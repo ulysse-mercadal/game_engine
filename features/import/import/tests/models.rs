@@ -4,7 +4,7 @@ use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
 use import_types::{
     ImportError, ImportReport, ImportReports, ImportedLight, ImportedModel, ImportedNode, Importer,
-    Importers, Model, ModelSpawned, SourceFile,
+    Importers, Model, ModelPart, ModelSpawned, SourceFile,
 };
 use light_types::{LightMask, PointLight};
 use scene_types::{GlobalTransform, Mesh, MeshInstance, Name, Transform};
@@ -563,4 +563,77 @@ fn a_model_from_a_saved_scene_still_follows_its_file() {
     }
     model.change(vec![node("Body", None, 0.7)]);
     assert_eq!(model.x("Body"), 0.7);
+}
+
+#[test]
+fn what_was_moved_disabled_or_copied_stays() {
+    let old = ["Base", "Moved", "Dark", "Copied"];
+    let old = old.map(|name| node(name, None, 1.0));
+    let mut lit = old.to_vec();
+    lit[2].light = Some(ImportedLight::Point(PointLight::default()));
+    let mut model = Changing::new(lit);
+    let base = model.one("Base");
+    model.put("Moved", ChildOf(base));
+    let (dark, copied) = (model.one("Dark"), model.one("Copied"));
+    let world = model.engine.world_mut();
+    assert!(world.set_enabled::<PointLight>(dark, false));
+    let copy = world.spawn(()).unwrap();
+    for id in world.lasting_ids(copied) {
+        let value = world.value(copied, id).unwrap().unwrap();
+        world.insert_value(copy, id, value).unwrap();
+    }
+    model.change(vec![node("Base", None, 1.0)]);
+    assert_eq!((model.count("Moved"), model.count("Dark")), (1, 1));
+    assert_eq!(model.one("Copied"), copy);
+}
+
+#[test]
+fn an_object_given_to_another_model_does_not_follow_it() {
+    let mut model = Changing::new(vec![node("Wheel", None, 1.0)]);
+    let wheel = model.one("Wheel");
+    let other = spawn(&mut model.engine, "bus.fake");
+    let world = model.engine.world_mut();
+    world.insert(wheel, ChildOf(other)).unwrap();
+    model.change(vec![node("Wheel", None, 2.0)]);
+    let place = |it| {
+        model
+            .engine
+            .world()
+            .get::<Transform>(it)
+            .unwrap()
+            .translation
+            .x
+    };
+    assert_eq!(place(wheel), 1.0);
+    assert_eq!(model.count("Wheel"), 2);
+    model.change(Vec::new());
+    assert_eq!(model.one("Wheel"), wheel);
+}
+
+/// As the history of the editor does.
+#[test]
+fn an_object_follows_again_once_its_change_is_undone() {
+    let mut model = Changing::new(vec![node("Body", None, 1.0)]);
+    let body = model.one("Body");
+    model.put("Body", Transform::at(Vec3::X * 9.0));
+    model.change(vec![node("Body", None, 2.0)]);
+    model.put("Body", Transform::at(Vec3::X));
+    model.change(vec![node("Body", None, 3.0)]);
+    assert_eq!((model.one("Body"), model.x("Body")), (body, 3.0));
+}
+
+#[test]
+fn what_stays_after_another_file_is_chosen_does_not_follow_it() {
+    let mut model = Changing::new(vec![node("Body", None, 1.0), node("Wheel", Some(0), 1.0)]);
+    let (body, wheel) = (model.one("Body"), model.one("Wheel"));
+    let world = model.engine.world_mut();
+    let root = world.get::<ChildOf>(body).unwrap().0;
+    world.insert(wheel, ChildOf(root)).unwrap();
+    let path = "bus.fake".into();
+    world.insert(root, Model { path }).unwrap();
+    update(&mut model.engine);
+    update(&mut model.engine);
+    assert!(!model.engine.world().is_alive(body));
+    assert!(!model.engine.world().has::<ModelPart>(wheel));
+    assert_eq!(model.count("Wheel"), 2);
 }

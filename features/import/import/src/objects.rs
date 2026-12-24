@@ -1,9 +1,10 @@
 use crate::digest::digest;
 use engine_api::ecs::Component;
-use import_types::{GivenComponent, ImportedLight, ImportedNode, ModelPart};
+use import_types::{GivenComponent, ImportedLight, ImportedNode};
 use light_types::{DirectionalLight, PointLight};
 use scene_types::{Camera, MeshInstance, Name, Transform};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
 
 /// What the entities of a model are made from.
 pub struct Content {
@@ -17,7 +18,9 @@ pub struct Content {
 pub struct Object {
     /// Position in the list of objects.
     pub parent: Option<usize>,
-    pub part: ModelPart,
+    /// See [`import_types::ModelPart`].
+    pub key: String,
+    pub given: Vec<GivenComponent>,
     pub name: Name,
     pub transform: Transform,
     pub mesh: Option<MeshInstance>,
@@ -36,7 +39,8 @@ impl Content {
             positions.push(list.add_node(node, parent.copied()));
         }
         let objects = list.objects;
-        let parts: Vec<_> = objects.iter().map(|object| &object.part).collect();
+        let parts = objects.iter().map(|object| (&object.key, &object.given));
+        let parts: Vec<_> = parts.collect();
         let digest = digest(&parts);
         Self { objects, digest }
     }
@@ -46,6 +50,8 @@ impl Content {
 struct List {
     objects: Vec<Object>,
     keys: BTreeSet<String>,
+    /// How many keys were tried for each name.
+    tries: BTreeMap<String, usize>,
 }
 
 impl List {
@@ -87,10 +93,8 @@ impl List {
     }
 
     fn add(&mut self, mut object: Object) -> usize {
-        object.part = ModelPart {
-            key: self.create_key(&object),
-            given: object.given(),
-        };
+        object.key = self.create_key(&object);
+        object.given = object.given();
         self.objects.push(object);
         self.objects.len() - 1
     }
@@ -99,15 +103,20 @@ impl List {
     fn create_key(&mut self, object: &Object) -> String {
         let name = &object.name.0;
         let base = match object.parent {
-            Some(parent) => format!("{}/{name}", self.objects[parent].part.key),
+            Some(parent) => format!("{}/{name}", self.objects[parent].key),
             None => name.clone(),
         };
-        let others = (2..).map(|number| format!("{base}#{number}"));
-        let mut keys = std::iter::once(base.clone()).chain(others);
-        let key = keys.find(|key| !self.keys.contains(key));
-        let key = key.expect("numbers do not end");
-        self.keys.insert(key.clone());
-        key
+        let tries = self.tries.entry(base.clone()).or_default();
+        loop {
+            *tries += 1;
+            let key = match *tries {
+                1 => base.clone(),
+                number => format!("{base}#{number}"),
+            };
+            if self.keys.insert(key.clone()) {
+                return key;
+            }
+        }
     }
 }
 
@@ -125,7 +134,7 @@ impl Object {
     }
 }
 
-fn give<C: Component + std::fmt::Debug>(component: &C) -> GivenComponent {
+pub fn give<C: Component + Debug>(component: &C) -> GivenComponent {
     GivenComponent {
         id: C::ID.to_owned(),
         digest: digest(component),
