@@ -80,6 +80,10 @@ impl Shown {
 
 fn read_sources(folder: &Path, sources: &mut Vec<TokenStream>) {
     for path in entries(folder) {
+        // What is said to an AI is always in English.
+        if path.ends_with("src/assistant") {
+            continue;
+        }
         if path.is_dir() {
             read_sources(&path, sources);
         } else if path.extension().is_some_and(|it| it == "rs") {
@@ -140,6 +144,41 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     None
 }
 
+/// Names, which are the same in every language, and what is not for the user.
+const NOT_TRANSLATED: [&str; 8] = [
+    "English",
+    "Français",
+    "Figtree",
+    "Inter",
+    "JetBrains Mono",
+    // A variant of `Option`.
+    "Some",
+    // How egui calls the key.
+    "Delete",
+    // For an AI.
+    "New problems in the editor:\n{}",
+];
+
+/// Whether a text of the code is for the user, from how it is written.
+fn is_for_users(text: &str) -> bool {
+    let mut letters = text.chars();
+    let starts = letters.next().is_some_and(char::is_uppercase);
+    let goes_on = letters.next().is_some_and(char::is_lowercase);
+    starts && goes_on && !text.contains(['/', '+']) && !NOT_TRANSLATED.contains(&text)
+}
+
+const FRENCH_WORDS: [&str; 16] = [
+    "attend", "aucun", "aucune", "avec", "dans", "des", "du", "est", "fichier", "fichiers", "IA",
+    "la", "le", "les", "objet", "objets",
+];
+
+fn is_french(text: &str) -> bool {
+    let mut words = text.split(|letter: char| !letter.is_alphabetic());
+    text != "Français"
+        && (text.contains(['é', 'è', 'à', 'ê', 'ç', '«'])
+            || words.any(|word| FRENCH_WORDS.contains(&word)))
+}
+
 /// The names between braces.
 fn values(text: &str) -> BTreeSet<&str> {
     let parts = text.split('{').skip(1);
@@ -154,7 +193,10 @@ fn every_text_is_translated() {
         let folder = shown.folder.display();
         assert!(!shown.files.is_empty(), "{folder} has no text");
         for (file, texts) in &shown.files {
-            let missing = shown.translated().into_iter();
+            let literals = shown.literals().into_iter();
+            let mut needed = shown.translated();
+            needed.extend(literals.filter(|text| is_for_users(text)));
+            let missing = needed.into_iter();
             let missing: Vec<_> = missing.filter(|text| !texts.contains_key(text)).collect();
             assert!(missing.is_empty(), "{} misses {missing:#?}", file.display());
         }
@@ -197,11 +239,9 @@ fn crates_agree_on_a_text() {
 
 #[test]
 fn the_code_is_in_english() {
-    // The name of the language is the same in every language.
-    let is_french =
-        |text: &String| text != "Français" && text.contains(['é', 'è', 'à', 'ê', 'ç', '«']);
     for shown in shown() {
-        let french: Vec<_> = shown.literals().into_iter().filter(is_french).collect();
+        let french = shown.literals().into_iter();
+        let french: Vec<_> = french.filter(|text| is_french(text)).collect();
         assert!(french.is_empty(), "{}: {french:#?}", shown.folder.display());
     }
 }

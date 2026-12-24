@@ -153,7 +153,7 @@ fn confirm(ui: &Ui, replaced: &[String]) -> Option<bool> {
         ui.set_width(WIDTH);
         ui.label(RichText::new(tr("Replace these files?")).font(semibold(13.0)));
         let secondary = Theme::of(ui).secondary;
-        let help = tr("They are already in the project, with another content.");
+        let help = tr("They are already in the project, with different content.");
         ui.label(RichText::new(help).color(secondary));
         ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
             for path in replaced {

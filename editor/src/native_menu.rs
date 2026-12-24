@@ -4,7 +4,7 @@ use crate::Editor;
 use crate::menus::{Item, Line, Menu as Content};
 use editor_api::Level;
 use editor_api::egui::{Context, KeyboardShortcut};
-use editor_api::ui_kit::tr_with;
+use editor_api::ui_kit::{tr, tr_with};
 use muda::accelerator::Accelerator;
 use muda::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use std::sync::Arc;
@@ -76,9 +76,9 @@ fn build(content: &[Content]) -> muda::Result<Menu> {
         "game_engine",
         true,
         &[
-            &PredefinedMenuItem::hide(None),
-            &PredefinedMenuItem::hide_others(None),
-            &PredefinedMenuItem::show_all(None),
+            &PredefinedMenuItem::hide(Some(tr("Hide"))),
+            &PredefinedMenuItem::hide_others(Some(tr("Hide the others"))),
+            &PredefinedMenuItem::show_all(Some(tr("Show all"))),
         ],
     )?;
     bar.append(&program)?;

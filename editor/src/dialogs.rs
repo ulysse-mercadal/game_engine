@@ -77,7 +77,7 @@ impl Editor {
                     Some(name) => Answer::SaveAs(name, next.clone()),
                     None => Answer::Close,
                 }),
-            Dialog::Unsaved(next) => unsaved_ui(ui, &self.scene, next),
+            Dialog::Unsaved(next) => unsaved_ui(ui, self.scene_name(), next),
         }
     }
 
@@ -167,7 +167,7 @@ impl Editor {
             ("Go to the object, in the 3D view", "F"),
             ("Turn around", "right or middle button"),
             ("Turn with a trackpad, on macOS and Wayland", "two fingers"),
-            ("Move the view sideways", "the same with Shift"),
+            ("Pan the view", "the same with Shift"),
             ("Go closer", "wheel, pinch, or Ctrl + two fingers"),
             ("Change a number more precisely", "Shift while dragging"),
         ];

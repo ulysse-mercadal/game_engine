@@ -243,7 +243,7 @@ impl SceneView {
         // The game hides all of them.
         if ctx.game == GameState::Stopped {
             self.overlay_toggles(&mut ui, ctx);
-            overlay::toggle(&mut ui, Icon::Gizmo, tr("Marks"), &mut self.shows_marks);
+            overlay::toggle(&mut ui, Icon::Gizmo, tr("Gizmos"), &mut self.shows_marks);
         }
     }
 
@@ -291,7 +291,7 @@ impl SceneView {
         let is_known = |label: &&String| modes.iter().any(|(mode, _)| mode == label);
         let current = self.mode.clone().filter(|label| is_known(&label));
         let shown = current.as_deref().unwrap_or(PROJECT_MODE);
-        let button = overlay::menu_button(ui, Icon::Material, tr(shown), tr("How to draw"));
+        let button = overlay::menu_button(ui, Icon::Material, tr(shown), tr("Render mode"));
         menu(&button, |ui| {
             for (label, key) in [(PROJECT_MODE, Some(Key::Num1))].into_iter().chain(modes) {
                 let mut entry = Entry::new(tr(label)).checked(label == shown);

@@ -2,7 +2,6 @@
 
 use crate::panels::Panels;
 use editor_api::egui::TextureId;
-use editor_api::ui_kit::tr;
 use editor_api::{View, ViewRequest, ViewStats};
 use egui_wgpu::RenderState;
 use engine_api::ecs::{World, catch_panic};
@@ -112,7 +111,7 @@ impl Views {
         // Nothing was drawn if there is no pass.
         let frame = frame.filter(|frame| !frame.passes.is_empty());
         self.stats.extend(frame.map(|frame| ViewStats {
-            title: tr(title).to_owned(),
+            title: title.to_owned(),
             frame,
         }));
     }

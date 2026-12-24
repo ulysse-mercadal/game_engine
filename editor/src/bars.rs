@@ -48,7 +48,7 @@ impl Editor {
             );
         };
         add(&format!("{} / ", self.project), theme.muted);
-        add(&self.scene, theme.text);
+        add(self.scene_name(), theme.text);
         if self.is_changed() {
             add(tr(" (changed)"), theme.muted);
         }
@@ -72,7 +72,9 @@ impl Editor {
             (redo, Icon::Redo, tr("Redo"), Choice::Redo),
             (undo, Icon::Undo, tr("Undo"), Choice::Undo),
         ] {
-            let help = change.as_ref().map(|change| format!("{name} : {change}"));
+            let help = change
+                .as_ref()
+                .map(|change| tr_with("{name}: {change}", &[("name", &name), ("change", change)]));
             let button = tool_button(&mut right, icon, name, change.is_some());
             let button = button.on_hover_text(help.as_deref().unwrap_or(name));
             choice = choice.or(button.clicked().then_some(action));

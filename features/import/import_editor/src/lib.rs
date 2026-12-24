@@ -125,7 +125,7 @@ impl Panel for ReportsPanel {
         let reports = ctx.world.resource::<ImportReports>();
         let reports: Vec<_> = reports.iter().flat_map(|reports| &reports.0).collect();
         if reports.is_empty() {
-            let help = tr("The files that the scene uses will be here.");
+            let help = tr("The files that the scene uses will appear here.");
             empty_state(ui, Icon::File, tr("No imported file"), help);
             return;
         }
@@ -151,7 +151,10 @@ fn report_ui(ui: &mut Ui, path: &str, report: &ImportReport) {
                 row(ui, Level::Warning, warning);
             }
         }
-        ImportReport::Failed(error) => row(ui, Level::Error, &format!("{path} : {error}")),
+        ImportReport::Failed(error) => {
+            let text = tr_with("{path}: {error}", &[("path", &path), ("error", error)]);
+            row(ui, Level::Error, &text);
+        }
     }
 }
 

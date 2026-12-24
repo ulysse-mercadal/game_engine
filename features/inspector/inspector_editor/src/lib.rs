@@ -75,7 +75,7 @@ impl Panel for Inspector {
         };
         if entities.len() > MAX_ENTITIES {
             let title = tr_with("{count} selected objects", &[("count", &entities.len())]);
-            let help = tr("This is too many to change their properties together.");
+            let help = tr("There are too many objects to change their properties together.");
             empty_state(ui, Icon::Group, &title, help);
             return;
         }
@@ -172,7 +172,7 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     match entities {
         [entity] => name_field(&mut part(ui, field), ctx, *entity),
         _ => {
-            let count = format!("{} objets", entities.len());
+            let count = tr_with("{count} objects", &[("count", &entities.len())]);
             part(ui, field).label(RichText::new(count).font(semibold(12.0)));
         }
     }

@@ -4,7 +4,7 @@
   "All types": "Tous types",
   "Assets": "Assets",
   "Cancel": "Annuler",
-  "Click Import to copy files there.": "Cliquez sur Importer pour y copier des fichiers.",
+  "Click Import to copy files here.": "Cliquez sur Importer pour y copier des fichiers.",
   "Copy the path": "Copier le chemin",
   "Folder": "Dossier",
   "Images": "Images",
@@ -19,14 +19,14 @@
   "Shaders": "Shaders",
   "The import stopped. {error}": "L'import s'est arrêté. {error}",
   "These files are already in the project.": "Ces fichiers sont déjà dans le projet.",
-  "They are already in the project, with another content.": "Ils sont déjà dans le projet, avec un autre contenu.",
+  "They are already in the project, with different content.": "Ils sont déjà dans le projet, avec un autre contenu.",
   "This folder is empty": "Ce dossier est vide",
   "Type of asset": "Type d'asset",
-  "scene": "scène",
   "{count} files imported": "{count} fichiers importés",
   "{file} cannot be read: {error}": "{file} ne peut pas être lu : {error}",
   "{file} is not a file.": "{file} n'est pas un fichier.",
   "{file} needs {path}, which does not exist.": "{file} a besoin de {path}, qui est introuvable.",
   "{file} needs {path}, which would be out of the folder of the assets.": "{file} a besoin de {path}, qui irait hors du dossier des assets.",
-  "{first} and {second} would go to the same place. Import them in different folders.": "{first} et {second} iraient au même endroit. Importez-les dans des dossiers différents."
+  "{first} and {second} would go to the same place. Import them in different folders.": "{first} et {second} iraient au même endroit. Importez-les dans des dossiers différents.",
+  "{path}: {error}": "{path} : {error}"
 }

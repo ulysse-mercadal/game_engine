@@ -117,7 +117,8 @@ impl Editor {
                 ctx.plugin_or_default::<Hands>().lock().stop();
             }
         } else if self.assistant.is_none() {
-            let folder = Place::folder().ok_or_else(|| tr("the user has no folder").into());
+            let folder =
+                Place::folder().ok_or_else(|| tr("no folder was found for the user").into());
             let opened = folder.and_then(|folder| {
                 let opened = self.allow_ai(ctx, &folder);
                 opened.map_err(|error| error.to_string())

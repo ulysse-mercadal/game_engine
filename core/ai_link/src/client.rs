@@ -41,7 +41,7 @@ impl Client {
     pub fn new(folder: PathBuf) -> Self {
         Self {
             folder,
-            name: Arc::new(Mutex::new("IA".to_owned())),
+            name: Arc::new(Mutex::new("AI".to_owned())),
             connection: None,
             current: Current::default(),
         }
@@ -94,7 +94,8 @@ impl Client {
 }
 
 const NOT_OPEN: &str = "The editor cannot be reached. Ask the user to open it, then to allow the \
-                        connection in the menu Extensions > Connexion d'une IA.";
+                        connection in the menu Extensions > Connect an AI, which is \
+                        `Connexion d'une IA` in French.";
 
 impl Current {
     /// The editor sees that nobody waits for the answer anymore.

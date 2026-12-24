@@ -14,7 +14,7 @@ pub fn tables(ui: &mut Ui, ctx: &PanelContext) {
     section(ui, name, tr("Graphics card"), 0.0, |ui| card(ui, ctx));
     for view in &stats.views {
         let name = Id::unique(("stats view", &view.title));
-        let title = tr_with("View · {title}", &[("title", &view.title)]);
+        let title = tr_with("View · {title}", &[("title", &tr(&view.title))]);
         section(ui, name, &title, 0.0, |ui| {
             counts(ui, ctx, view);
             passes(ui, view);
