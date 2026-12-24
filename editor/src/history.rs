@@ -51,6 +51,11 @@ impl History {
         self.saved = Some(self.current());
     }
 
+    /// Tells that the world changed in a way that no command knows about.
+    pub fn mark_unsaved(&mut self) {
+        self.saved = None;
+    }
+
     /// The change that the world is just after.
     fn current(&self) -> u64 {
         self.done.last().map_or(0, |entry| entry.number)

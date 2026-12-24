@@ -2,7 +2,7 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{Name, Position};
-use ecs::{ChildOf, Component, Entity, Inactive, World};
+use ecs::{ChildOf, Component, Entity, Inactive, Lifecycle, World};
 
 #[derive(Component, Reflect, Default, Clone, Copy, PartialEq, Debug)]
 #[component(id = "test.follows")]
@@ -32,6 +32,27 @@ fn a_world_comes_back_as_it_was() {
     assert_eq!(world.is_enabled::<Position>(children[1]), Some(false));
     assert!(!world.is_active(children[1]));
     assert!(added.iter().all(|entity| !world.is_alive(*entity)));
+}
+
+#[test]
+fn callbacks_leave_nothing_in_the_world() {
+    let mut world = World::new();
+    for moment in [Lifecycle::Added, Lifecycle::Removed] {
+        let observe = world.observe::<Position>(moment, |_, _, deferred| {
+            deferred.spawn(Name("effect".into()));
+        });
+        observe.unwrap();
+    }
+    let entity = world.spawn(Position(1.0)).unwrap();
+    world.flush();
+    assert_eq!(world.entity_count(), 2);
+    let snapshot = world.snapshot().unwrap();
+    world.despawn(entity);
+
+    assert!(world.go_back(snapshot).is_empty());
+    world.flush();
+    assert_eq!(world.entity_count(), 2);
+    assert!(world.is_alive(entity));
 }
 
 #[test]

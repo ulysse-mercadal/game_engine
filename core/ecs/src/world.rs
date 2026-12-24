@@ -727,6 +727,15 @@ impl World {
         }
     }
 
+    /// Drops the changes and the events that are still waiting.
+    pub(crate) fn forget_changes(&mut self) {
+        std::mem::take(&mut self.pending).discard(self);
+        for (_, mut queue) in std::mem::take(&mut self.callback_changes) {
+            queue.discard(self);
+        }
+        self.clear_events();
+    }
+
     /// Callbacks that failed since the last call. They no longer run.
     pub fn take_failures(&mut self) -> Vec<CallbackFailure> {
         std::mem::take(&mut self.failures)
