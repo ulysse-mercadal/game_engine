@@ -1,5 +1,8 @@
 use super::sparse_index::SparseIndex;
+use crate::component::{Component, Value};
 use crate::entity::Entity;
+use crate::panic::catch_panic;
+use crate::persist::{from_value, registry_of, to_value};
 use crate::tick::Tick;
 use atomic_refcell::AtomicRefCell;
 use std::any::Any;
@@ -76,6 +79,23 @@ impl<T> Column<T> {
             self.index.set(moved.index(), row);
         }
         Some(self.values.swap_remove(row))
+    }
+
+    /// Returns whether the state changed, or `None` without this component.
+    pub fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool> {
+        let row = self.row(entity)?;
+        if self.enabled[row] == enabled {
+            return Some(false);
+        }
+        self.enabled[row] = enabled;
+        if enabled {
+            self.disabled_count -= 1;
+            self.added[row] = tick;
+            self.changed[row] = tick;
+        } else {
+            self.disabled_count += 1;
+        }
+        Some(true)
     }
 
     pub fn is_enabled(&self, entity: Entity) -> Option<bool> {
@@ -203,6 +223,44 @@ impl<T> ColumnPtr<T> {
     }
 }
 
+/// A component in a form that does not depend on its type.
+pub struct SavedRow {
+    pub entity: Entity,
+    pub value: Value,
+    pub enabled: bool,
+}
+
+impl<T: Component> Column<T> {
+    /// Rebuilds a column from rows saved by version `from` of the component.
+    pub fn load(rows: Vec<SavedRow>, from: u32, tick: Tick) -> Result<Self, String> {
+        let registry = registry_of::<T>();
+        let mut column = Self::default();
+        for row in rows {
+            let value = if from == T::VERSION {
+                row.value
+            } else {
+                catch_panic(|| T::migrate(from, row.value))?.map_err(|error| error.to_string())?
+            };
+            column.insert(row.entity, from_value(value, &registry)?, tick);
+            column.set_enabled(row.entity, row.enabled, tick);
+        }
+        Ok(column)
+    }
+
+    fn save(&self) -> Result<Vec<SavedRow>, String> {
+        let registry = registry_of::<T>();
+        let rows = self.entities.iter().zip(&self.values).zip(&self.enabled);
+        rows.map(|((entity, value), enabled)| {
+            Ok(SavedRow {
+                entity: *entity,
+                value: to_value(value, &registry)?,
+                enabled: *enabled,
+            })
+        })
+        .collect()
+    }
+}
+
 /// Column whose component type is only known at run time.
 pub trait AnyColumn: Any + Send + Sync {
     fn as_any(&self) -> &dyn Any;
@@ -212,9 +270,10 @@ pub trait AnyColumn: Any + Send + Sync {
     fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool>;
     fn len(&mut self) -> usize;
     fn memory_bytes(&mut self) -> usize;
+    fn save(&mut self) -> Result<Vec<SavedRow>, String>;
 }
 
-impl<T: Send + Sync + 'static> AnyColumn for AtomicRefCell<Column<T>> {
+impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -228,20 +287,7 @@ impl<T: Send + Sync + 'static> AnyColumn for AtomicRefCell<Column<T>> {
     }
 
     fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool> {
-        let column = self.get_mut();
-        let row = column.row(entity)?;
-        if column.enabled[row] == enabled {
-            return Some(false);
-        }
-        column.enabled[row] = enabled;
-        if enabled {
-            column.disabled_count -= 1;
-            column.added[row] = tick;
-            column.changed[row] = tick;
-        } else {
-            column.disabled_count += 1;
-        }
-        Some(true)
+        self.get_mut().set_enabled(entity, enabled, tick)
     }
 
     fn len(&mut self) -> usize {
@@ -255,5 +301,9 @@ impl<T: Send + Sync + 'static> AnyColumn for AtomicRefCell<Column<T>> {
             + column.values.capacity() * size_of::<T>()
             + (column.added.capacity() + column.changed.capacity()) * size_of::<Tick>()
             + column.enabled.capacity()
+    }
+
+    fn save(&mut self) -> Result<Vec<SavedRow>, String> {
+        self.get_mut().save()
     }
 }

@@ -17,6 +17,7 @@ mod error;
 mod event;
 mod observer;
 mod panic;
+mod persist;
 mod query;
 mod resource;
 mod schedule;
@@ -30,12 +31,14 @@ mod world;
 pub use access::Access;
 pub use bundle::Bundle;
 pub use component::{Component, ComponentDescriptor, MigrationError, Value};
+pub use components::PreparedComponents;
 pub use deferred::Deferred;
 pub use ecs_derive::{Component, Event, Resource};
 pub use entity::Entity;
 pub use error::EcsError;
 pub use event::{Event, SubscriptionId};
 pub use observer::Lifecycle;
+pub use panic::catch_panic;
 pub use query::{
     Added, Changed, Mut, Query, QueryData, QueryIter, ReadOnlyQueryData, With, Without,
 };

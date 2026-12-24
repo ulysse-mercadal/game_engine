@@ -3,6 +3,7 @@ use crate::error::EcsError;
 use crate::event::SubscriptionId;
 use crate::observer::{Lifecycle, Observer};
 use crate::storage::{AnyColumn, Column};
+use crate::tick::Tick;
 use crate::type_map::TypeMap;
 use crate::world::ComponentStats;
 use atomic_refcell::{AtomicRef, AtomicRefCell, AtomicRefMut};
@@ -23,22 +24,99 @@ struct Entry {
     observers: Vec<Observer>,
 }
 
+/// Storages rebuilt for new definitions of their components, ready to be put in
+/// the world.
+pub struct PreparedComponents {
+    columns: Vec<(ComponentDescriptor, Box<dyn AnyColumn>)>,
+}
+
 impl Components {
+    /// Rebuilds the storage of each component through saved values, which never
+    /// reuses the memory of the old one. Changes nothing by itself.
+    pub fn prepare(
+        &mut self,
+        descriptors: &[ComponentDescriptor],
+        tick: Tick,
+    ) -> Result<PreparedComponents, EcsError> {
+        let mut columns = Vec::with_capacity(descriptors.len());
+        for descriptor in descriptors {
+            self.check_owner(descriptor, descriptors)?;
+            columns.push((*descriptor, self.rebuild(descriptor, tick)?));
+        }
+        Ok(PreparedComponents { columns })
+    }
+
+    pub fn commit(&mut self, prepared: PreparedComponents) {
+        for (descriptor, column) in prepared.columns {
+            let Some(index) = self.by_id.get(descriptor.id).copied() else {
+                self.add(descriptor, column);
+                continue;
+            };
+            let entry = &mut self.entries[index];
+            entry.descriptor = descriptor;
+            entry.column = column;
+        }
+        self.by_type = (self.entries.iter().enumerate())
+            .map(|(index, entry)| (entry.descriptor.type_id, index))
+            .collect();
+    }
+
+    fn rebuild(
+        &mut self,
+        descriptor: &ComponentDescriptor,
+        tick: Tick,
+    ) -> Result<Box<dyn AnyColumn>, EcsError> {
+        let Some(index) = self.by_id.get(descriptor.id) else {
+            return Ok((descriptor.new_column)());
+        };
+        let entry = &mut self.entries[*index];
+        let rows = entry.column.save();
+        rows.and_then(|rows| (descriptor.load_column)(rows, entry.descriptor.version, tick))
+            .map_err(|message| EcsError::Migration {
+                id: descriptor.id,
+                message,
+            })
+    }
+
+    /// Two components cannot use the same type, nor the same id within a batch.
+    fn check_owner(
+        &self,
+        given: &ComponentDescriptor,
+        batch: &[ComponentDescriptor],
+    ) -> Result<(), EcsError> {
+        let is_replaced = |id| batch.iter().any(|descriptor| descriptor.id == id);
+        let registered = (self.entries.iter().map(|entry| &entry.descriptor))
+            .filter(|registered| !is_replaced(registered.id))
+            .chain(batch);
+        for registered in registered {
+            let same_id = registered.id == given.id;
+            let same_type = registered.type_id == given.type_id;
+            if same_id != same_type {
+                return Err(conflict(registered, given));
+            }
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, descriptor: ComponentDescriptor, column: Box<dyn AnyColumn>) -> usize {
+        let index = self.entries.len();
+        self.entries.push(Entry {
+            descriptor,
+            column,
+            observers: Vec::new(),
+        });
+        self.by_type.insert(descriptor.type_id, index);
+        self.by_id.insert(descriptor.id, index);
+        index
+    }
+
     pub fn register(&mut self, descriptor: ComponentDescriptor) -> Result<usize, EcsError> {
         let known = self.by_id.get(descriptor.id);
         if let Some(index) = known.or_else(|| self.by_type.get(&descriptor.type_id)) {
             let registered = &self.entries[*index].descriptor;
             return check_same(registered, &descriptor).map(|()| *index);
         }
-        let index = self.entries.len();
-        self.entries.push(Entry {
-            descriptor,
-            column: (descriptor.new_column)(),
-            observers: Vec::new(),
-        });
-        self.by_type.insert(descriptor.type_id, index);
-        self.by_id.insert(descriptor.id, index);
-        Ok(index)
+        Ok(self.add(descriptor, (descriptor.new_column)()))
     }
 
     pub fn register_type<T: Component>(&mut self) -> Result<usize, EcsError> {
@@ -58,6 +136,10 @@ impl Components {
             T::ID
         );
         Some(index)
+    }
+
+    pub fn descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> + '_ {
+        self.entries.iter().map(|entry| &entry.descriptor)
     }
 
     pub fn column_mut(&mut self, index: usize) -> &mut dyn AnyColumn {
@@ -131,11 +213,7 @@ fn check_same(
     given: &ComponentDescriptor,
 ) -> Result<(), EcsError> {
     if registered.type_id != given.type_id || registered.id != given.id {
-        return Err(EcsError::ComponentConflict {
-            id: given.id,
-            registered: registered.type_name,
-            given: given.type_name,
-        });
+        return Err(conflict(registered, given));
     }
     if !registered.is_same_definition(given) {
         return Err(EcsError::ComponentOutdated {
@@ -145,6 +223,14 @@ fn check_same(
         });
     }
     Ok(())
+}
+
+fn conflict(registered: &ComponentDescriptor, given: &ComponentDescriptor) -> EcsError {
+    EcsError::ComponentConflict {
+        id: given.id,
+        registered: registered.type_name,
+        given: given.type_name,
+    }
 }
 
 fn already_borrowed(id: &str) -> ! {

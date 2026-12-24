@@ -1,6 +1,6 @@
 use crate::bundle::Bundle;
 use crate::component::{Component, ComponentDescriptor};
-use crate::components::Components;
+use crate::components::{Components, PreparedComponents};
 use crate::deferred::{Deferred, DeferredQueue};
 use crate::entity::{Entities, Entity};
 use crate::error::EcsError;
@@ -65,6 +65,27 @@ impl World {
 
     pub fn register_descriptor(&mut self, descriptor: ComponentDescriptor) -> Result<(), EcsError> {
         self.components.register(descriptor).map(|_| ())
+    }
+
+    /// Rebuilds the storage of these components to match new definitions, for a
+    /// plugin reload. Data goes through [`Component::migrate`] when the version
+    /// changed. Nothing changes until [`World::commit_components`].
+    pub fn prepare_components(
+        &mut self,
+        descriptors: &[ComponentDescriptor],
+    ) -> Result<PreparedComponents, EcsError> {
+        let tick = self.advance_tick();
+        self.components.prepare(descriptors, tick)
+    }
+
+    /// Every rebuilt component counts as added. Do not change the world between
+    /// the two calls, the changes would be lost.
+    pub fn commit_components(&mut self, prepared: PreparedComponents) {
+        self.components.commit(prepared);
+    }
+
+    pub fn component_descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> + '_ {
+        self.components.descriptors()
     }
 
     pub fn spawn(&mut self, bundle: impl Bundle) -> Result<Entity, EcsError> {

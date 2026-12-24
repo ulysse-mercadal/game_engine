@@ -65,30 +65,45 @@ impl Schedule {
         phase: Phase,
         system: impl Into<SystemConfig>,
     ) -> Result<SystemId, ScheduleError> {
-        let id = SystemId(self.next_id);
-        self.phases[phase as usize].add(id, system.into())?;
-        self.next_id += 1;
-        Ok(id)
+        let ids = self.swap(&[], vec![(phase, system.into())])?;
+        Ok(ids[0])
     }
 
-    /// Swaps a system for another one of the same phase, without changing the
-    /// order in which conflicting systems run. The old one is kept on error.
-    pub fn replace(
+    /// Unknown systems are ignored.
+    pub fn remove(&mut self, systems: &[SystemId]) {
+        self.swap(systems, Vec::new())
+            .expect("removing systems cannot break the order of the others");
+    }
+
+    /// Removes and adds systems in one go, or changes nothing on error. A system
+    /// that replaces one of the same name keeps its place among the systems it
+    /// conflicts with.
+    pub fn swap(
         &mut self,
-        old: SystemId,
-        system: impl Into<SystemConfig>,
-    ) -> Result<SystemId, ScheduleError> {
-        let id = SystemId(self.next_id);
-        let phase = self.phases.iter_mut().find(|phase| phase.contains(old));
-        phase
-            .ok_or(ScheduleError::UnknownSystem)?
-            .replace(old, id, system.into())?;
-        self.next_id += 1;
-        Ok(id)
-    }
+        removed: &[SystemId],
+        added: Vec<(Phase, SystemConfig)>,
+    ) -> Result<Vec<SystemId>, ScheduleError> {
+        let mut added_by_phase: [Vec<_>; Phase::ALL.len()] = Default::default();
+        let mut ids = Vec::with_capacity(added.len());
+        for (phase, config) in added {
+            let id = SystemId(self.next_id);
+            self.next_id += 1;
+            ids.push(id);
+            added_by_phase[phase as usize].push((id, config));
+        }
 
-    pub fn remove(&mut self, id: SystemId) -> bool {
-        self.phases.iter_mut().any(|phase| phase.remove(id))
+        let mut done = Vec::new();
+        for (index, added) in added_by_phase.into_iter().enumerate() {
+            let (change, result) = self.phases[index].swap(removed, added);
+            done.push((index, change));
+            if let Err(error) = result {
+                for (index, change) in done {
+                    self.phases[index].undo(change);
+                }
+                return Err(error);
+            }
+        }
+        Ok(ids)
     }
 
     /// Runs one frame. `delta` is the time since the previous one, or zero to
