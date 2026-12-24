@@ -49,10 +49,10 @@ impl LogicRegistrar {
         self.add_component(ComponentDescriptor::of::<T>());
     }
 
-    /// Asks to keep these components in the same order in memory, see
-    /// [`World::group`]. This also declares them.
+    /// Asks to keep these components in the same order in memory, which makes queries that
+    /// read them together faster. This also declares them.
     ///
-    /// It only makes queries faster. If another plugin already grouped one of them
+    /// Attaching and detaching them gets a little slower. If another plugin already grouped one of them
     /// differently, this group waits until that plugin is gone.
     pub fn group<S: ComponentSet>(&mut self) {
         for descriptor in S::descriptors() {
@@ -112,7 +112,8 @@ impl LogicRegistrar {
         self.registration.systems.push((phase, system));
     }
 
-    /// See [`World::subscribe`]. This also declares the event.
+    /// Calls `callback` for each event of this type, once the systems of the phase are done.
+    /// This also declares the event.
     pub fn subscribe<E: Event>(
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
@@ -122,7 +123,8 @@ impl LogicRegistrar {
         self.registration.callbacks.push(subscribe);
     }
 
-    /// See [`World::observe`]. This also declares the component.
+    /// Calls `callback` when a component is attached to or detached from an entity, once the
+    /// systems of the phase are done. This also declares the component.
     pub fn observe<T: Component>(
         &mut self,
         moment: Lifecycle,

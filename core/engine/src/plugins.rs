@@ -7,7 +7,8 @@ use ecs::{
     ComponentDescriptor, Definition, EcsError, GroupId, Host, Resource, Schedule, SubscriptionId,
     SystemId, World, catch_panic, drop_safely,
 };
-use engine_api::{AddGroup, Extensions, LogicPlugin, Manifest, Reset};
+use engine_api::host::{AddGroup, Reset};
+use engine_api::{Extensions, LogicPlugin, Manifest};
 use std::sync::Arc;
 
 /// What a plugin is doing.
