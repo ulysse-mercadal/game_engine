@@ -1,4 +1,4 @@
-use super::values::{describe, merge, whole};
+use super::values::{describe, merge};
 use super::{has, some_or};
 use crate::Editor;
 use ai_link::Change;
@@ -232,11 +232,15 @@ fn to_command(
 /// Of a component that is added, whose value may not be given.
 fn first_value(world: &World, component: &str, value: Value) -> Result<Value, CommandError> {
     let descriptor = world.descriptor(component)?;
-    let value = match value.is_null() {
-        true => (descriptor.default_value)(),
-        false => whole(Some((descriptor.type_info)()), value),
+    let default = (descriptor.default_value)();
+    let first = match value.is_null() {
+        true => default,
+        false => {
+            let mut first = default.unwrap_or_default();
+            merge(Some((descriptor.type_info)()), &mut first, value).map(|()| first)
+        }
     };
-    value.map_err(|error| CommandError::new(format!("{component}: {error}")))
+    first.map_err(|error| CommandError::new(format!("{component}: {error}")))
 }
 
 /// `object` is the id of an entity, or the key of one that was just created.
