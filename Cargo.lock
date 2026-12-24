@@ -1596,6 +1596,7 @@ dependencies = [
  "engine_api",
  "libloading 0.9.1",
  "plugin_host",
+ "render_api",
  "tempfile",
 ]
 
