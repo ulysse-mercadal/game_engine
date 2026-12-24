@@ -7,10 +7,12 @@
     "import",
     "gltf_import"
   ],
-  "editor_logic": ["overlay"],
+  "editor_logic": ["overlay", "debug_view"],
   "editor_plugins": [
     "scene_editor",
+    "gizmo_editor",
     "overlay_editor",
+    "debug_view_editor",
     "light_editor",
     "inspector_editor",
     "stats_editor",

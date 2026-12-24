@@ -46,6 +46,9 @@ light = { path = "features/light/light" }
 light_editor = { path = "features/light/light_editor" }
 light_render_types = { path = "features/light/light_render_types" }
 light_types = { path = "features/light/light_types" }
+debug_view = { path = "features/debug_view/debug_view" }
+debug_view_editor = { path = "features/debug_view/debug_view_editor" }
+gizmo_editor = { path = "features/gizmo/gizmo_editor" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 scene = { path = "features/scene/scene" }

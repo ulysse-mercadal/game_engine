@@ -1,6 +1,6 @@
 //! Controls for the value of any type.
 
-use crate::numbers;
+use crate::numbers::{self, Angle};
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
@@ -16,12 +16,14 @@ const MAX_ITEMS: usize = 100;
 const MAX_VECTOR: usize = 4;
 
 /// How a value was changed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edit {
     /// The widget on which the mouse is held, when more changes are likely to follow.
     pub gesture: Option<Id>,
     /// Where the part that changed is in the value, see [`Value::pointer`].
     pub path: String,
+    /// The part is a rotation, and only this changed.
+    pub angle: Option<Angle>,
 }
 
 impl Edit {
@@ -44,10 +46,12 @@ struct Field<'a> {
     /// What differs between the values that this one stands for, see [`differences`].
     mixed: &'a Value,
     indent: f32,
+    /// What angles are multiples of, in degrees.
+    angle_step: Option<f64>,
 }
 
 /// Shows the value of a component, whose type may be unknown, and lets the user change
-/// it. `mixed` comes from [`differences`].
+/// it. `mixed` comes from [`differences`]. Rotations go by `angle_step` degrees, if any.
 pub fn edit(
     ui: &mut Ui,
     value: &mut Value,
@@ -55,6 +59,7 @@ pub fn edit(
     default: Option<&Value>,
     look: Option<&ComponentLook>,
     mixed: &Value,
+    angle_step: Option<f64>,
 ) -> Option<Edit> {
     let field = Field {
         label: "Valeur",
@@ -63,6 +68,7 @@ pub fn edit(
         look: None,
         mixed,
         indent: 0.0,
+        angle_step,
     };
     let looks = look.map_or(&[][..], |look| &look.fields);
     match (value, info) {
@@ -134,7 +140,9 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         Value::Bool(is_checked) => {
             let shown = (!is_mixed).then_some(*is_checked);
             let is_clicked = check_row(ui, label, shown);
-            *is_checked = (*is_checked && !is_mixed) != is_clicked;
+            if is_clicked {
+                *is_checked = is_mixed || !*is_checked;
+            }
             is_clicked.then(Edit::default)
         }
         Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),
@@ -144,7 +152,7 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
             Some(Edit::default())
         }
         Value::Array(items) if path(info) == "glam::Quat" => {
-            numbers::edit_rotation(ui, label, items, is_mixed)
+            numbers::edit_rotation(ui, label, items, is_mixed, field.angle_step)
         }
         Value::Array(items) if is_color(field) => numbers::edit_color(ui, label, items, is_mixed),
         Value::Array(items) => {
@@ -327,6 +335,7 @@ fn edit_named(
             look,
             mixed: part(owner.mixed, name),
             indent: owner.indent,
+            angle_step: owner.angle_step,
         };
         let edit = ui.push_id(name, |ui| edit_field(ui, value, field));
         result = result.or(edit.inner.map(|edit| edit.inside(name)));

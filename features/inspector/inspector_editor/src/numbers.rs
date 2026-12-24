@@ -49,12 +49,14 @@ pub fn edit_vector(
 }
 
 /// Edits a quaternion as angles in degrees.
-pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value], is_mixed: bool) -> Option<Edit> {
-    let parts: Vec<_> = items.iter().filter_map(Value::as_f64).collect();
-    let [x, y, z, w] = parts[..] else {
-        return None;
-    };
-    let rotation = Quat::from_xyzw(x as f32, y as f32, z as f32, w as f32);
+pub fn edit_rotation(
+    ui: &mut Ui,
+    name: &str,
+    items: &mut [Value],
+    is_mixed: bool,
+    step: Option<f64>,
+) -> Option<Edit> {
+    let rotation = rotation(items)?;
     // Several angles give the same rotation. Those that the user chose are kept for as
     // long as the rotation is the one they gave.
     let id = ui.scope_id().with("angles");
@@ -67,17 +69,54 @@ pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value], is_mixed: boo
         unit: "°",
         decimals: 1,
         speed: 0.5,
+        step,
         ..Control::default()
     };
     let shown = angles.map(|angle| (!is_mixed).then_some(f64::from(angle)));
     let (index, edited) = vector(ui, name, &shown, &control)?;
     angles[index] = edited.value as f32;
     ui.data_mut(|data| data.insert_temp(id, angles));
-    let changed = from_angles(angles)
-        .to_array()
-        .map(|part| f64::from(part).into());
-    items.clone_from_slice(&changed);
-    Some(edit_of(edited))
+    items.clone_from_slice(&saved(from_angles(angles)));
+    let angle = Some(Angle {
+        axis: index,
+        degrees: angles[index],
+    });
+    Some(Edit {
+        angle,
+        ..edit_of(edited)
+    })
+}
+
+/// One of the angles of a rotation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Angle {
+    axis: usize,
+    degrees: f32,
+}
+
+impl Angle {
+    /// Gives it to a saved rotation, whose other angles stay the same.
+    pub fn set(self, value: &mut Value) {
+        let items = value.as_array_mut();
+        let Some((items, rotation)) = items.and_then(|it| rotation(it).map(|old| (it, old))) else {
+            return;
+        };
+        let mut angles = to_angles(rotation);
+        angles[self.axis] = self.degrees;
+        items.clone_from_slice(&saved(from_angles(angles)));
+    }
+}
+
+fn rotation(items: &[Value]) -> Option<Quat> {
+    let parts: Vec<_> = items.iter().filter_map(Value::as_f64).collect();
+    let [x, y, z, w] = parts[..] else {
+        return None;
+    };
+    Some(Quat::from_xyzw(x as f32, y as f32, z as f32, w as f32))
+}
+
+fn saved(rotation: Quat) -> [Value; 4] {
+    rotation.to_array().map(|part| f64::from(part).into())
 }
 
 /// Edits a linear color as the screen shows it. What is brighter than the screen can

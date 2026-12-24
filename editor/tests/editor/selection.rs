@@ -5,9 +5,10 @@ use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use light_types::PointLight;
 use scene_types::{Name, Transform};
+use std::f32::consts::FRAC_PI_2;
 
 /// Two lamps that only differ by their range and their height.
 fn open_with_lamps() -> (Window, [Entity; 2]) {
@@ -30,6 +31,15 @@ fn click_with(window: &mut Window, keys: Modifiers, label: &str) {
     let row = window.get_by_role_and_label(Role::Button, label);
     row.click_modifiers(keys);
     window.run_steps(3);
+}
+
+fn write_number(window: &mut Window, field: &str, text: &str) {
+    let field = window.get_by_role_and_label(Role::SpinButton, field);
+    field.focus();
+    window.run_steps(2);
+    press(window, Modifiers::COMMAND, Key::A);
+    type_text(window, text);
+    press(window, Modifiers::NONE, Key::Enter);
 }
 
 fn selected(window: &mut Window) -> Vec<Entity> {
@@ -71,10 +81,7 @@ fn a_change_goes_to_every_selected_object_and_leaves_the_rest() {
     // The ranges differ: a number written there replaces both.
     let field = window.get_by_role_and_label(Role::SpinButton, "Portée");
     assert_eq!(field.value().as_deref(), Some("Plusieurs"));
-    field.focus();
-    window.run_steps(2);
-    type_text(&mut window, "5");
-    press(&mut window, Modifiers::NONE, Key::Enter);
+    write_number(&mut window, "Portée", "5");
     assert_eq!(read(&window).map(|light| light.range), [5.0, 5.0]);
     undo(&mut window);
     assert_eq!(read(&window), [first, second]);
@@ -95,4 +102,45 @@ fn a_parent_and_its_child_are_deleted_together() {
     assert_eq!(alive(&window), [true, true]);
     assert_eq!(selected(&mut window), [a]);
     no_message(&window);
+}
+
+#[test]
+fn an_angle_changes_without_the_others() {
+    let (mut window, lamps) = open_with_lamps();
+    let world = window.state_mut().world_mut();
+    for (lamp, turn) in lamps.into_iter().zip([0.5, 1.0]) {
+        let mut place = world.get_mut::<Transform>(lamp).unwrap();
+        place.rotation = Quat::from_rotation_y(turn);
+    }
+    click(&mut window, "A");
+    click_with(&mut window, Modifiers::COMMAND, "B");
+    write_number(&mut window, "Rotation X", "90");
+    let world = window.state().world();
+    for (lamp, turn) in lamps.into_iter().zip([0.5, 1.0]) {
+        let expected = Quat::from_rotation_y(turn) * Quat::from_rotation_x(FRAC_PI_2);
+        let rotation = world.get::<Transform>(lamp).unwrap().rotation;
+        assert!(rotation.angle_between(expected) < 1e-2, "{rotation}");
+    }
+}
+
+#[test]
+fn a_mixed_box_stays_when_something_else_changes() {
+    let mut window = open_with(TestPlugin, TestPanels::default());
+    let world = window.state_mut().world_mut();
+    let objects = [false, true].map(|is_on| {
+        let sample = Sample {
+            is_on,
+            ..Sample::default()
+        };
+        world.spawn(sample).unwrap()
+    });
+    window.run_steps(2);
+    window.state_mut().selection().select_all(objects);
+    window.run_steps(3);
+    write_number(&mut window, "Cell X", "4");
+    let world = window.state().world();
+    for (object, is_on) in objects.into_iter().zip([false, true]) {
+        let sample = world.get::<Sample>(object).unwrap();
+        assert_eq!((sample.cell.x, sample.is_on), (4, is_on));
+    }
 }

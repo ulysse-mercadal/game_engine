@@ -7,18 +7,27 @@ use glam::Vec3;
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{Color, RenderPassDescriptor, TextureFormat};
 use render_api::{
-    CreateContext, Format, NodeDesc, NodeKind, Output, OutputPort, PassContext, Pipeline,
-    PrepareContext, RenderError, RenderNode, RenderNodes, Size, TextureDesc, TextureWrite,
+    CreateContext, Format, InputKind, InputPort, NodeDesc, NodeKind, Output, OutputPort,
+    PassContext, Pipeline, PrepareContext, RenderError, RenderNode, RenderNodes, Size, TextureDesc,
+    TextureKind, TextureWrite,
 };
 use scene_render_types::Highlight;
-use scene_types::{Camera, Mesh, MeshInstance, Transform};
+use scene_types::{Camera, Material, Mesh, MeshInstance, Transform, Transparency};
+use serde::Deserialize;
 use std::time::Duration;
 
 const SIZE: [u32; 2] = [200, 200];
 const PLAIN: [u8; 3] = [0, 0, 0];
 
-/// Fills the image with black.
-struct Plain;
+/// Fills an image with black. It can look at the one of the previous frame.
+struct Plain {
+    scale: f32,
+}
+
+#[derive(Deserialize)]
+struct Settings {
+    scale: f32,
+}
 
 impl LogicPlugin for Plain {
     fn manifest(&self) -> Manifest {
@@ -26,7 +35,7 @@ impl LogicPlugin for Plain {
     }
 
     fn register(&self, registrar: &mut LogicRegistrar) {
-        registrar.provide::<RenderNodes>(Box::new(Plain));
+        registrar.provide::<RenderNodes>(Box::new(Self { scale: 1.0 }));
     }
 }
 
@@ -35,19 +44,25 @@ impl NodeKind for Plain {
         "plain"
     }
 
-    fn create(&self, _: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
-        Ok(Box::new(Plain))
+    fn create(&self, context: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
+        let Settings { scale } = context.settings()?;
+        Ok(Box::new(Self { scale }))
     }
 }
 
 impl RenderNode for Plain {
     fn describe(&self) -> NodeDesc {
         NodeDesc {
+            inputs: vec![InputPort {
+                name: "history".to_owned(),
+                kind: InputKind::Texture(TextureKind::Float),
+                optional: true,
+            }],
             outputs: vec![OutputPort {
                 name: "color".to_owned(),
                 content: Output::Texture(TextureDesc {
                     format: Format::Exact(TextureFormat::Rgba8Unorm),
-                    size: Size::Viewport { scale: 1.0 },
+                    size: Size::Viewport { scale: self.scale },
                     write: TextureWrite::Attachment,
                 }),
             }],
@@ -68,6 +83,12 @@ impl RenderNode for Plain {
     }
 }
 
+const PLAIN_IMAGE: &str = r#"{
+    "version": 1,
+    "nodes": { "plain": { "kind": "plain", "settings": { "scale": 1.0 } } },
+    "output": "plain.color"
+}"#;
+
 struct Studio {
     gpu: &'static Gpu,
     engine: Engine,
@@ -77,27 +98,30 @@ struct Studio {
 impl Studio {
     /// Looks at the origin, with one of the overlays.
     fn new(gpu: &'static Gpu, overlay: &str, from: Vec3) -> Self {
+        let camera = (
+            Camera::default(),
+            Transform::at(from).looking_at(Vec3::ZERO),
+        );
+        Self::over(gpu, PLAIN_IMAGE, overlay, camera)
+    }
+
+    fn over(gpu: &'static Gpu, below: &str, overlay: &str, camera: (Camera, Transform)) -> Self {
         let mut engine = Engine::default();
         let plugins = vec![
-            Box::new(Plain) as Box<dyn LogicPlugin>,
+            Box::new(Plain { scale: 1.0 }) as Box<dyn LogicPlugin>,
             (scene::ENGINE_PLUGIN.create)(),
             (overlay::ENGINE_PLUGIN.create)(),
         ];
         engine.install(plugins).expect("the plugins start");
         let assets = engine.world().resource_mut::<Assets>();
         assets.unwrap().insert("cube", Mesh::cuboid(Vec3::ONE));
-        let camera = Transform::at(from).looking_at(Vec3::ZERO);
-        let camera = engine.world_mut().spawn((Camera::default(), camera));
+        let camera = engine.world_mut().spawn(camera);
         camera.expect("the world has room");
 
-        let plain = r#"{
-            "version": 1,
-            "nodes": { "plain": { "kind": "plain" } },
-            "output": "plain.color"
-        }"#;
-        let mut pipeline = Pipeline::from_text(plain).expect("the pipeline is valid");
+        let mut pipeline = Pipeline::from_text(below).expect("the pipeline is valid");
         let overlay = Pipeline::from_text(overlay).expect("the overlay is valid");
-        pipeline.add_overlay("overlay", &overlay);
+        let added = pipeline.add_overlay("overlay", &overlay);
+        added.expect("the overlay only reads the image");
         let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
         let loaded = renderer.load(pipeline, engine.world(), &ShaderFolder::new("."), SIZE);
         loaded.expect("the pipeline works");
@@ -123,21 +147,29 @@ impl Studio {
         let result = self.renderer.render(self.engine.world(), SIZE);
         result.expect("the frame is drawn");
         let image = self.renderer.image().expect("an image was drawn");
-        Image(self.gpu.read(&image.texture).expect("the pixels are read"))
+        Image {
+            width: image.texture.width(),
+            pixels: self.gpu.read(&image.texture).expect("the pixels are read"),
+        }
     }
 }
 
-struct Image(Vec<u8>);
+struct Image {
+    width: u32,
+    pixels: Vec<u8>,
+}
 
 impl Image {
     fn at(&self, [x, y]: [u32; 2]) -> [u8; 3] {
-        let start = (y * SIZE[0] + x) as usize * 4;
-        self.0[start..start + 3].try_into().unwrap()
+        let start = (y * self.width + x) as usize * 4;
+        self.pixels[start..start + 3].try_into().unwrap()
     }
 
     /// The colors from the left to the middle of the image, without repetition.
     fn towards_center(&self) -> Vec<[u8; 3]> {
-        let mut colors: Vec<_> = (0..=SIZE[0] / 2).map(|x| self.at([x, 100])).collect();
+        let mut colors: Vec<_> = (0..=self.width / 2)
+            .map(|x| self.at([x, self.width / 2]))
+            .collect();
         colors.dedup();
         colors
     }
@@ -211,6 +243,92 @@ fn the_grid_has_colored_axes_and_goes_behind_objects() {
         let image = studio.render();
         assert_eq!(image.at([100, 100]), PLAIN);
         assert_ne!(image.at([60, 100]), PLAIN);
+    }
+}
+
+#[test]
+fn an_object_with_holes_has_no_line_where_it_is_not_drawn() {
+    for gpu in render_testing::all() {
+        let mut studio = Studio::new(gpu, OUTLINE, Vec3::Z * 5.0);
+        let cube = studio.cube(Vec3::ZERO);
+        let invisible = Material {
+            opacity: 0.0,
+            transparency: Transparency::Holes(0.5),
+            ..Material::default()
+        };
+        let assets = studio.engine.world().resource_mut::<Assets>();
+        assets.unwrap().insert("", invisible);
+        studio.renderer.settings.insert(Highlight {
+            selected: vec![cube],
+            hovered: None,
+        });
+        assert_eq!(studio.render().towards_center(), [PLAIN]);
+    }
+}
+
+#[test]
+fn an_overlay_follows_the_size_of_the_image() {
+    for gpu in render_testing::all() {
+        let half = PLAIN_IMAGE.replace("1.0", "0.5");
+        let eye = Transform::at(Vec3::Z * 5.0);
+        let mut studio = Studio::over(gpu, &half, OUTLINE, (Camera::default(), eye));
+        let cube = studio.cube(Vec3::ZERO);
+        studio.renderer.settings.insert(Highlight {
+            selected: vec![cube],
+            hovered: None,
+        });
+        let image = studio.render();
+        assert_eq!(image.width, SIZE[0] / 2);
+        let is_line = |x: &u32| image.at([*x, image.width / 2]) != PLAIN;
+        let lines: Vec<_> = (0..image.width).filter(is_line).collect();
+        let (left, right) = (lines[0], image.width - 1 - lines[lines.len() - 1]);
+        assert!(left > 10 && left.abs_diff(right) <= 1, "{lines:?}");
+    }
+}
+
+#[test]
+fn a_pipeline_that_reads_its_last_image_can_have_an_overlay() {
+    let below = r#"{
+        "version": 1,
+        "nodes": {
+            "plain": {
+                "kind": "plain",
+                "settings": { "scale": 1.0 },
+                "inputs": { "history": "plain.color@previous" }
+            }
+        },
+        "output": "plain.color"
+    }"#;
+    for gpu in render_testing::all() {
+        for overlay in [GRID, OUTLINE] {
+            let eye = (Camera::default(), Transform::at(Vec3::Z));
+            Studio::over(gpu, below, overlay, eye).render();
+        }
+    }
+}
+
+#[test]
+fn the_grid_stays_in_place_far_from_the_origin() {
+    for gpu in render_testing::all() {
+        // Close to the ground, as when the user looks at something small.
+        let camera = Camera {
+            near: 0.005,
+            ..Camera::default()
+        };
+        let place = Vec3::new(500.5, 1.0, 500.5);
+        let below = Vec3::new(500.5, 0.0, 500.49);
+        let eye = Transform::at(place).looking_at(below);
+        let mut studio = Studio::over(gpu, PLAIN_IMAGE, GRID, (camera, eye));
+        let image = studio.render();
+        // The lines are at half a meter on each side.
+        let is_line = |x: &u32| image.at([*x, 100]) != PLAIN;
+        let lines: Vec<_> = (0..SIZE[0]).filter(is_line).collect();
+        let half = 100.0 * 0.5 / (camera.field_of_view / 2.0).tan();
+        for expected in [100.0 - half, 100.0 + half] {
+            let is_there = |x: &u32| (*x as f32 + 0.5 - expected).abs() < 1.5;
+            assert!(lines.iter().any(is_there), "{lines:?}, not {expected}");
+        }
+        assert!(lines.len() <= 6, "{lines:?}");
     }
 }
 

@@ -1,9 +1,3 @@
-struct View {
-    projection: mat4x4f,
-    position: vec3f,
-    inverse: mat4x4f,
-}
-
 @group(0) @binding(0) var<uniform> view: View;
 
 struct Vertex {

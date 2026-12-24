@@ -1069,6 +1069,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "debug_view"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine",
+ "engine_api",
+ "glam",
+ "render",
+ "render_api",
+ "render_testing",
+ "scene",
+ "scene_render_types",
+ "scene_types",
+ "serde",
+]
+
+[[package]]
+name = "debug_view_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "render_api",
+ "scene_editor_types",
+]
+
+[[package]]
 name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1192,6 +1219,8 @@ version = "0.1.0"
 dependencies = [
  "bevy_reflect",
  "chrono",
+ "debug_view",
+ "debug_view_editor",
  "editor_api",
  "eframe",
  "egui-wgpu",
@@ -1199,6 +1228,7 @@ dependencies = [
  "engine",
  "engine_api",
  "forward",
+ "gizmo_editor",
  "glam",
  "gltf_import",
  "image",
@@ -1847,6 +1877,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gizmo_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "glam",
+ "scene_editor_types",
+ "scene_types",
+]
+
+[[package]]
 name = "gl_generator"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2237,6 +2278,7 @@ dependencies = [
  "editor_api",
  "engine_api",
  "glam",
+ "scene_editor_types",
  "scene_types",
  "serde_json",
 ]
@@ -3118,6 +3160,7 @@ dependencies = [
  "scene",
  "scene_render_types",
  "scene_types",
+ "serde",
 ]
 
 [[package]]

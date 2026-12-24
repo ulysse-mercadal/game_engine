@@ -29,10 +29,13 @@ pub fn editor(project: &Project) -> Editor {
         &import::ENGINE_PLUGIN,
         &gltf_import::ENGINE_PLUGIN,
         &overlay::ENGINE_PLUGIN,
+        &debug_view::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
+        &gizmo_editor::EDITOR_PLUGIN,
         &overlay_editor::EDITOR_PLUGIN,
+        &debug_view_editor::EDITOR_PLUGIN,
         &light_editor::EDITOR_PLUGIN,
         &inspector_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
@@ -55,6 +58,7 @@ pub type Window = Harness<'static, Editor>;
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "test.sample")]
 pub struct Sample {
+    pub is_on: bool,
     pub cell: IVec3,
     pub color: Paint,
     pub far: Vec3,

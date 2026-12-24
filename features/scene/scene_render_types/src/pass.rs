@@ -1,15 +1,16 @@
-use crate::{Batch, InstanceData};
+use crate::{Batch, InstanceData, SceneMeshes};
 use render_api::wgpu::{
-    self, ColorTargetState, DepthStencilState, Device, Face, FragmentState, FrontFace, IndexFormat,
-    PipelineLayout, PrimitiveState, RenderPass, RenderPipeline, RenderPipelineDescriptor,
-    ShaderModule, VertexAttribute, VertexBufferLayout, VertexState, VertexStepMode,
+    self, ColorTargetState, CompareFunction, DepthStencilState, Device, Face, FragmentState,
+    FrontFace, IndexFormat, PipelineLayout, PrimitiveState, RenderPass, RenderPipeline,
+    RenderPipelineDescriptor, ShaderModule, TextureFormat, VertexAttribute, VertexBufferLayout,
+    VertexState, VertexStepMode,
 };
 use scene_types::Vertex;
 use std::ops::Range;
 
 /// WGSL of `vertex()`, which places the vertices of objects, and of the `Fragment` that it
 /// gives. It reads the [`ViewUniform`](crate::ViewUniform) in the group 0, binding 0.
-pub const MESH_SHADER: &str = include_str!("mesh.wgsl");
+pub const MESH_SHADER: &str = concat!(include_str!("view.wgsl"), include_str!("mesh.wgsl"));
 
 const VERTEX_ATTRIBUTES: [VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
@@ -30,6 +31,18 @@ pub const VERTEX_BUFFERS: [VertexBufferLayout<'static>; 2] = [
         attributes: &INSTANCE_ATTRIBUTES,
     },
 ];
+
+/// Keeps what is closest. Clear the depth with 0, which is far away: closer things have a
+/// greater depth.
+pub fn closest_depth(format: TextureFormat) -> DepthStencilState {
+    DepthStencilState {
+        format,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(CompareFunction::Greater),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
 
 /// How a pass draws meshes, apart from what the meshes decide.
 pub struct MeshPass<'a> {
@@ -66,24 +79,29 @@ impl MeshPipelines {
         }
     }
 
-    /// Draws some instances of a batch. The instances of the scene must be in the second
-    /// vertex buffer. `uses_material` is for passes that have its layout at the group 1.
+    /// Draws everything. The pass must have the layout of the materials at the group 1.
+    pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes) {
+        for batch in &meshes.batches {
+            self.draw(pass, meshes, batch, batch.instances.clone());
+        }
+    }
+
+    /// Draws some instances of a batch, like [`draw_all`](Self::draw_all).
     pub fn draw(
         &self,
         pass: &mut RenderPass,
+        meshes: &SceneMeshes,
         batch: &Batch,
         instances: Range<u32>,
-        uses_material: bool,
     ) {
         // An empty buffer cannot be bound.
         if batch.mesh.index_count == 0 {
             return;
         }
         pass.set_pipeline(self.get(batch));
-        if uses_material {
-            pass.set_bind_group(1, &batch.material.group, &[]);
-        }
+        pass.set_bind_group(1, &batch.material.group, &[]);
         pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
+        pass.set_vertex_buffer(1, meshes.instances.slice(..));
         pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
         pass.draw_indexed(0..batch.mesh.index_count, 0, instances);
     }

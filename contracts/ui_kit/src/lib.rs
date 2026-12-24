@@ -26,7 +26,7 @@ mod vector;
 
 pub use button::{Button, ButtonKind, icon_button, tool_button, tool_toggle};
 pub use check::{check_box, check_row};
-pub use choice::choice;
+pub use choice::{choice, tool_choice};
 pub use color::color;
 pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};

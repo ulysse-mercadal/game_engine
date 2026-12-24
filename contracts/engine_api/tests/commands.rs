@@ -17,10 +17,15 @@ struct Lamp {
 #[component(id = "test.aims_at", relation = "detach")]
 struct AimsAt(Entity);
 
+#[derive(Component, Reflect, Default)]
+#[component(id = "test.owned_by", relation = "despawn")]
+struct OwnedBy(Entity);
+
 fn world() -> World {
     let mut world = World::new();
     world.register::<Lamp>().unwrap();
     world.register::<AimsAt>().unwrap();
+    world.register::<OwnedBy>().unwrap();
     world.register::<ChildOf>().unwrap();
     world
 }
@@ -123,6 +128,16 @@ fn a_parent_is_removed_along_with_its_child_and_another_entity() {
     let child = world.spawn((lamp(2.0), ChildOf(parent))).unwrap();
     let other = world.spawn(lamp(3.0)).unwrap();
     check_round_trip(&mut world, DespawnAll(vec![child, parent, other]));
+}
+
+#[test]
+fn entities_that_depend_on_each_other_are_removed() {
+    let mut world = world();
+    let owner = world.spawn(lamp(1.0)).unwrap();
+    let owned = world.spawn((ChildOf(owner), lamp(2.0))).unwrap();
+    world.insert(owner, OwnedBy(owned)).unwrap();
+    apply(&mut world, DespawnAll(vec![owner, owned]));
+    assert!(!world.is_alive(owner) && !world.is_alive(owned));
 }
 
 #[test]

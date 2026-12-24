@@ -3,6 +3,7 @@
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Batch, Command, DespawnAll, RemoveComponent, SetComponent, Spawn};
+use scene_editor_types::{ancestors, parent_of};
 use scene_types::{GlobalTransform, Name, Transform};
 use std::collections::HashSet;
 
@@ -54,9 +55,9 @@ fn run_all<C: Command + 'static>(
     label: &str,
     changes: impl Iterator<Item = C>,
 ) {
-    let changes: Vec<_> = changes.map(|it| Box::new(it) as Box<dyn Command>).collect();
-    if !changes.is_empty() {
-        commands.run(label, Batch(changes));
+    let changes = Batch::of(changes);
+    if !changes.0.is_empty() {
+        commands.run(label, changes);
     }
 }
 
@@ -66,15 +67,6 @@ fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
     let is_below = |entity: &Entity| ancestors(world, *entity).any(|it| all.contains(&it));
     let tops = entities.iter().filter(|entity| !is_below(entity));
     tops.copied().collect()
-}
-
-/// The parent of an entity, then the parent of the parent, and so on.
-pub fn ancestors(world: WorldView, entity: Entity) -> impl Iterator<Item = Entity> {
-    std::iter::successors(parent_of(world, entity), move |it| parent_of(world, *it))
-}
-
-pub fn parent_of(world: WorldView, entity: Entity) -> Option<Entity> {
-    world.get::<ChildOf>(entity).map(|link| link.0)
 }
 
 /// `None` if the entity has no place, or if its parent is flat.

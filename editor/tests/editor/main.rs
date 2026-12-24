@@ -2,6 +2,7 @@
 
 mod extensions;
 mod selection;
+mod tools;
 mod window;
 
 use editor::Editor;
@@ -179,6 +180,7 @@ fn an_import_is_undone_after_a_deleted_entity() {
 fn every_kind_of_field_can_be_changed() {
     let mut window = open_with(TestPlugin, TestPanels::default());
     let sample = Sample {
+        is_on: false,
         cell: IVec3::splat(10),
         color: Paint::Mix(20, 21),
         note: Some("red".to_owned()),
@@ -319,6 +321,28 @@ fn render_state(gpu: &Gpu) -> egui_wgpu::RenderState {
 fn choose(window: &mut Window, menu: &str, item: &str) {
     click(window, menu);
     click(window, item);
+}
+
+#[test]
+fn each_way_to_draw_has_a_key() {
+    let mut window = open();
+    let shown = |window: &Window| {
+        let menu = window.get_by_role_and_label(Role::ComboBox, "Mode de rendu");
+        menu.value().expect("the menu shows the mode")
+    };
+    assert_eq!(shown(&window), "Éclairé");
+    window.hover_at(pos2(695.0, 397.0));
+    for (key, label) in [
+        (Key::Num2, "Non éclairé"),
+        (Key::Num3, "Fil de fer"),
+        (Key::Num4, "Normales"),
+        (Key::Num5, "Profondeur"),
+        (Key::Num1, "Éclairé"),
+    ] {
+        press(&mut window, Modifiers::NONE, key);
+        assert_eq!(shown(&window), label);
+    }
+    no_message(&window);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Entry, Icon, menu, size};
-use editor_api::{Panel, PanelContext, ViewRequest, Viewpoint};
+use editor_api::{Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{Projection, ToolContext, ViewModes, ViewOverlays};
@@ -127,8 +127,7 @@ impl SceneView {
         if response.contains_pointer() {
             let scrolled = ui.input(|input| input.smooth_scroll_delta.y);
             self.orbit.zoom(scrolled * 0.005);
-            let wants_focus =
-                !ui.ctx().text_edit_focused() && ui.input(|input| input.key_pressed(Key::F));
+            let wants_focus = is_shortcut_pressed(ui, Key::F);
             let around = || bounds_of_all(ctx.world, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
                 self.orbit.focus(center, radius);
@@ -162,17 +161,16 @@ impl SceneView {
 
     /// One number for each way to draw.
     fn mode_keys(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
-        if ui.ctx().text_edit_focused() || !response.contains_pointer() {
+        if !response.contains_pointer() {
             return;
         }
-        let is_pressed = |key| ui.input(|input| input.key_pressed(key));
-        if is_pressed(Key::Num1) {
+        if is_shortcut_pressed(ui, Key::Num1) {
             self.mode = None;
         }
         for mode in ctx.extensions.get::<ViewModes>() {
             let mode = mode.call(|mode| (mode.key, mode.label.to_owned()));
             if let Some((Some(key), label)) = mode
-                && is_pressed(key)
+                && is_shortcut_pressed(ui, key)
             {
                 self.mode = Some(label);
             }
@@ -211,7 +209,7 @@ impl SceneView {
         let is_known = |label: &&String| modes.iter().any(|(mode, _)| mode == label);
         let current = self.mode.clone().filter(|label| is_known(&label));
         let shown = current.as_deref().unwrap_or(PROJECT_MODE);
-        let button = overlay::menu_button(ui, Icon::Sun, shown, "Mode de rendu");
+        let button = overlay::menu_button(ui, Icon::Material, shown, "Mode de rendu");
         menu(&button, |ui| {
             for (label, key) in [(PROJECT_MODE, Some(Key::Num1))].into_iter().chain(modes) {
                 let mut entry = Entry::new(label).checked(label == shown);
