@@ -34,13 +34,20 @@ struct Loaded {
     nodes: BTreeMap<String, LoadedNode>,
     /// Current value of every parameter.
     parameters: BTreeMap<String, Value>,
+    layout: Layout,
+    /// Size asked for the last frame.
     size: [u32; 2],
-    plan: Plan,
-    memory: Memory,
-    /// A node was turned on or off since the plan was made.
+    /// Something else than the size changed since the layout was made.
     outdated: bool,
     /// Why drawing stopped. Trying again every frame would fail in the same way.
     failure: Option<Vec<GraphError>>,
+}
+
+/// The passes to run and the memory they use, for an image of a given size.
+struct Layout {
+    size: [u32; 2],
+    plan: Plan,
+    memory: Memory,
 }
 
 impl Renderer {
@@ -58,7 +65,8 @@ impl Renderer {
     }
 
     /// Replaces the pipeline. Everything that can fail is tried now, for an image of
-    /// `size` pixels. If something does, the previous pipeline stays in use.
+    /// `size` pixels, except the nodes that are off. If something does, the previous
+    /// pipeline stays in use.
     ///
     /// Must be called again when a plugin that provides nodes is reloaded.
     pub fn load(
@@ -75,18 +83,24 @@ impl Renderer {
                 parameters.insert(name.clone(), value.clone());
             }
         }
-        let plan = self.plan(&pipeline, &nodes, &parameters, size)?;
         let nothing = Memory::default();
-        let old = self.loaded.as_ref().map_or(&nothing, |old| &old.memory);
-        let memory = self.allocate(&plan, old)?;
-        self.prepare(&plan, &mut nodes)?;
+        let old = self.loaded.as_ref();
+        let old = old.map_or(&nothing, |old| &old.layout.memory);
+        let mut layout = self.layout(&pipeline, &mut nodes, &parameters, size, old);
+        if layout.is_err() {
+            // The switches may have been turned for another pipeline.
+            for switch in switches(&pipeline) {
+                let default = pipeline.parameters.get(switch).cloned();
+                parameters.extend(default.map(|value| (switch.clone(), value)));
+            }
+            layout = self.layout(&pipeline, &mut nodes, &parameters, size, old);
+        }
         let loaded = Loaded {
+            layout: layout?,
             pipeline,
             nodes,
             parameters,
             size,
-            plan,
-            memory,
             outdated: false,
             failure: None,
         };
@@ -104,48 +118,54 @@ impl Renderer {
     ) -> Result<(), Vec<GraphError>> {
         let values = values.into_iter();
         let values: BTreeMap<_, _> = values.map(|(name, it)| (name.to_owned(), it)).collect();
-        let Some(loaded) = &self.loaded else {
+        let Some(mut loaded) = self.loaded.take() else {
             let unknown = values.into_keys().map(Problem::UnknownParameter);
             return none_or(unknown.map(GraphError::global).collect());
         };
-        let turns_nodes = self.check_parameters(loaded, &values)?;
-        self.changed.extend(values.clone());
-        if let Some(loaded) = &mut self.loaded {
-            loaded.parameters.extend(values);
-            loaded.outdated |= turns_nodes;
-        }
-        Ok(())
+        let result = self.change(&mut loaded, &values);
+        self.loaded = Some(loaded);
+        result.map(|()| self.changed.extend(values))
     }
 
-    /// Returns whether the new values turn a node on or off.
-    fn check_parameters(
+    fn change(
         &self,
-        loaded: &Loaded,
+        loaded: &mut Loaded,
         values: &BTreeMap<String, Value>,
-    ) -> Result<bool, Vec<GraphError>> {
-        let Loaded {
-            pipeline,
-            nodes,
-            parameters,
-            size,
-            ..
-        } = loaded;
+    ) -> Result<(), Vec<GraphError>> {
         let checks = values.iter();
-        let checks = checks.map(|(name, value)| check_parameter(pipeline, nodes, name, value));
+        let checks =
+            checks.map(|(name, it)| check_parameter(&loaded.pipeline, &loaded.nodes, name, it));
         let problems = checks.filter_map(Result::err);
         none_or(problems.map(GraphError::global).collect())?;
-        let changes = |name| values.contains_key(name) && values.get(name) != parameters.get(name);
-        let mut switches = pipeline
-            .nodes
-            .values()
-            .filter_map(|node| node.when.as_ref());
-        let turns_nodes = switches.any(changes);
-        if turns_nodes {
-            let mut parameters = parameters.clone();
-            parameters.extend(values.clone());
-            self.plan(pipeline, nodes, &parameters, *size)?;
+        let is_new =
+            |name| values.contains_key(name) && values.get(name) != loaded.parameters.get(name);
+        let turns_nodes = switches(&loaded.pipeline).any(is_new);
+        let mut parameters = loaded.parameters.clone();
+        parameters.extend(values.clone());
+        let old = std::mem::replace(&mut loaded.parameters, parameters);
+        if !turns_nodes {
+            return Ok(());
         }
-        Ok(turns_nodes)
+        let result = self.try_layout(loaded);
+        if result.is_err() {
+            loaded.parameters = old;
+        }
+        // If it failed, some nodes may be prepared for ports they will not have.
+        loaded.outdated = true;
+        result
+    }
+
+    /// Makes the layout again after a change, and checks that every node can draw.
+    /// The size is the last one that worked, because the current one may be the
+    /// problem.
+    fn try_layout(&self, loaded: &mut Loaded) -> Result<(), Vec<GraphError>> {
+        let layout = self.updated_layout(loaded, loaded.layout.size)?;
+        let old = std::mem::replace(&mut loaded.layout, layout);
+        let result = self.record(loaded);
+        if result.is_err() {
+            loaded.layout = old;
+        }
+        result.map(drop)
     }
 
     /// Draws a frame of `size` pixels. Does nothing without a pipeline, or if the
@@ -175,34 +195,48 @@ impl Renderer {
         if loaded.outdated || loaded.size != size {
             loaded.outdated = false;
             loaded.size = size;
-            self.update_plan(loaded)?;
+            loaded.layout = self.updated_layout(loaded, size)?;
         } else if let Some(failure) = &loaded.failure {
             return Err(failure.clone());
         }
         let commands = self.record(loaded)?;
         self.checked(|| self.queue.submit(commands))
             .map_err(|problem| vec![GraphError::global(problem)])?;
-        let Loaded { plan, memory, .. } = &*loaded;
+        let Layout { plan, memory, .. } = &loaded.layout;
         let image = memory.image(plan, plan.output, self.frame);
         self.image = image.cloned();
         self.frame += 1;
         Ok(())
     }
 
-    fn update_plan(&self, loaded: &mut Loaded) -> Result<(), Vec<GraphError>> {
+    fn updated_layout(
+        &self,
+        loaded: &mut Loaded,
+        size: [u32; 2],
+    ) -> Result<Layout, Vec<GraphError>> {
         let Loaded {
             pipeline,
             nodes,
             parameters,
-            size,
+            layout,
             ..
         } = loaded;
-        let plan = self.plan(pipeline, nodes, parameters, *size)?;
-        let memory = self.allocate(&plan, &loaded.memory)?;
+        self.layout(pipeline, nodes, parameters, size, &layout.memory)
+    }
+
+    /// Plans the passes, allocates their memory and prepares their nodes.
+    fn layout(
+        &self,
+        pipeline: &Pipeline,
+        nodes: &mut BTreeMap<String, LoadedNode>,
+        parameters: &BTreeMap<String, Value>,
+        size: [u32; 2],
+        old: &Memory,
+    ) -> Result<Layout, Vec<GraphError>> {
+        let plan = self.plan(pipeline, nodes, parameters, size)?;
+        let memory = self.allocate(&plan, old)?;
         self.prepare(&plan, nodes)?;
-        loaded.plan = plan;
-        loaded.memory = memory;
-        Ok(())
+        Ok(Layout { size, plan, memory })
     }
 
     fn plan(
@@ -261,8 +295,8 @@ impl Renderer {
 
     /// Records each step on its own, to know which one an error comes from.
     fn record(&self, loaded: &Loaded) -> Result<Vec<CommandBuffer>, Vec<GraphError>> {
-        let mut commands = Vec::with_capacity(loaded.plan.steps.len());
-        for step in &loaded.plan.steps {
+        let mut commands = Vec::with_capacity(loaded.layout.plan.steps.len());
+        for step in &loaded.layout.plan.steps {
             match self.checked(|| self.record_step(loaded, step)) {
                 Ok(Ok(buffer)) => commands.push(buffer),
                 Err(problem) | Ok(Err(problem)) => {
@@ -274,7 +308,7 @@ impl Renderer {
     }
 
     fn record_step(&self, loaded: &Loaded, step: &Step) -> Result<CommandBuffer, Problem> {
-        let Loaded { plan, memory, .. } = loaded;
+        let Layout { plan, memory, .. } = &loaded.layout;
         let input = |access| memory.input(plan, access, self.frame);
         let output = |access| memory.output(plan, access, self.frame);
         let empty = step.inputs.iter();
@@ -322,6 +356,12 @@ impl Renderer {
             None => Ok(result),
         }
     }
+}
+
+/// Parameters that turn nodes on and off.
+fn switches(pipeline: &Pipeline) -> impl Iterator<Item = &String> {
+    let nodes = pipeline.nodes.values();
+    nodes.filter_map(|node| node.when.as_ref())
 }
 
 fn pass_mut<'a>(nodes: &'a mut BTreeMap<String, LoadedNode>, step: &Step) -> &'a mut LoadedPass {

@@ -491,6 +491,61 @@ fn a_switch_that_would_break_the_pipeline_is_refused() {
     });
 }
 
+/// Pipeline whose pass can be replaced by what it reads.
+fn with_switch(node: serde_json::Value, bypass: bool) -> serde_json::Value {
+    let mut node = node;
+    node["when"] = json!("on");
+    if bypass {
+        node["bypass"] = json!({ "color": "source" });
+    }
+    json!({
+        "version": 1,
+        "parameters": { "on": true },
+        "nodes": { "gradient": shader("gradient", json!({})), "last": node },
+        "output": "last.color"
+    })
+}
+
+#[test]
+fn a_switch_of_another_pipeline_does_not_prevent_loading() {
+    with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
+        let invert = shader("invert", json!({ "source": "gradient.color" }));
+        studio.load(with_switch(invert.clone(), true)).unwrap();
+        studio.set("on", Value::Bool(false)).unwrap();
+        // This one shows nothing without its last pass.
+        studio.load(with_switch(invert, false)).unwrap();
+        studio.render();
+        assert_close(studio.pixel(0, 0), [239, 223, 255, 255]);
+    });
+}
+
+#[test]
+fn a_node_is_tried_when_it_is_turned_on() {
+    with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
+        let mut wrong = shader("invert", json!({ "source": "gradient.color" }));
+        wrong["settings"]["outputs"]["color"]["format"] = json!("rgba8uint");
+        let mut pipeline = with_switch(wrong, true);
+        pipeline["parameters"]["on"] = json!(false);
+        studio.load(pipeline).unwrap();
+        let errors = studio.set("on", Value::Bool(true)).unwrap_err();
+        assert_eq!(errors[0].node.as_deref(), Some("last"));
+        studio.render();
+        assert_close(studio.pixel(0, 0), [16, 32, 0, 255]);
+    });
+}
+
+#[test]
+fn a_switch_works_after_a_size_that_does_not() {
+    with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
+        let invert = shader("invert", json!({ "source": "gradient.color" }));
+        studio.load(with_switch(invert, true)).unwrap();
+        assert!(studio.renderer.render([1_000_000, 4]).is_err());
+        studio.set("on", Value::Bool(false)).unwrap();
+        studio.render();
+        assert_close(studio.pixel(0, 0), [16, 32, 0, 255]);
+    });
+}
+
 #[test]
 fn a_broken_shader_leaves_the_previous_pipeline_in_place() {
     let broken = "@fragment fn main() -> @location(0) vec4f { return missing; }";
