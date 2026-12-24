@@ -1,6 +1,7 @@
 use crate::{Action, ComponentLook, Panel};
 use engine_api::ecs::Definition;
 use engine_api::{ExtensionPoint, Extensions, Manifest};
+use ui_kit::Language;
 
 /// The visible half of a feature.
 pub trait EditorPlugin: Send + Sync {
@@ -30,6 +31,8 @@ pub struct EditorRegistration {
     /// Extension points that it fills or reads.
     pub definitions: Vec<Definition>,
     pub extensions: Vec<Provide>,
+    /// See [`EditorRegistrar::texts`].
+    pub texts: Vec<(Language, &'static str)>,
 }
 
 pub struct RegisteredPanel {
@@ -48,6 +51,13 @@ pub enum Place {
 }
 
 impl EditorRegistrar {
+    /// Gives what the user reads in a language, as [`ui_kit::add_texts`] wants it: what the
+    /// plugin translates with [`ui_kit::tr`], and the names that it registers. Those are in
+    /// English, and the editor translates them.
+    pub fn texts(&mut self, language: Language, file: &'static str) {
+        self.registration.texts.push((language, file));
+    }
+
     /// `id` is a stable name, prefixed by the plugin. The layout of the window is saved
     /// with it.
     pub fn panel(&mut self, id: &'static str, place: Place, panel: impl Panel + 'static) {

@@ -3,7 +3,8 @@ use crate::number::Edited;
 use crate::paint::{field, ink, input, line_text};
 use crate::picker::picker;
 use crate::text::{Written, is_written, write};
-use crate::{SEVERAL, Theme, size};
+use crate::tr;
+use crate::{SEVERAL, Theme, size, tr_with};
 use egui::{
     Align2, Color32, FontId, Frame, Popup, PopupCloseBehavior, Rect, Role, Sense, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -30,7 +31,7 @@ pub fn color(
 
 fn code(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<[u8; 3]> {
     let id = ui.scope_id().with(("color", name));
-    let text = value.map_or_else(|| SEVERAL.to_owned(), code_of);
+    let text = value.map_or_else(|| tr(SEVERAL).to_owned(), code_of);
     let inside = area
         .with_min_x(area.left() + 28.0)
         .with_max_x(area.right() - eyedropper_width());
@@ -64,7 +65,7 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<Ed
     let id = ui.scope_id().with(("dot", name));
     let response = ui.interact(place, id, Sense::click());
     let enabled = ui.is_enabled();
-    let label = format!("Choisir la couleur : {name}");
+    let label = tr_with("Choose the color: {name}", &[("name", &name)]);
     response.widget_info(|| WidgetInfo::labeled(Role::ColorWell, enabled, &label));
     let shown = value.map_or(Theme::of(ui).button, |[red, green, blue]| {
         Color32::from_rgb(red, green, blue)

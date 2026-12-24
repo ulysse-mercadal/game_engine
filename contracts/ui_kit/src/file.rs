@@ -1,6 +1,6 @@
 use crate::paint::{field, image_shape, ink, line_text, outline, pill};
 use crate::property::side_button;
-use crate::{Icon, SEVERAL, SMALL, Theme, size};
+use crate::{Icon, SEVERAL, SMALL, Theme, size, tr, tr_with};
 use egui::{Align2, FontId, Rect, Response, Role, Sense, TextureId, Ui, Vec2, WidgetInfo, vec2};
 
 /// Side of the picture of the file.
@@ -33,8 +33,8 @@ impl FileField<'_> {
         let (area, response) = ui.allocate_exact_size(space, Sense::click());
         let is_empty = self.path == Some("");
         let shown = match (self.path, self.problem) {
-            (None, _) => SEVERAL,
-            (Some(""), _) => "Aucun",
+            (None, _) => tr(SEVERAL),
+            (Some(""), _) => tr("None"),
             (_, Some(problem)) => problem,
             (Some(path), None) => path.rsplit('/').next().unwrap_or(path),
         };
@@ -95,7 +95,7 @@ impl FileField<'_> {
     fn remove_button(&self, ui: &Ui, center: egui::Pos2) -> bool {
         let area = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
         let id = ui.scope_id().with(("remove", self.name));
-        let name = format!("Retirer : {}", self.name);
-        side_button(ui, id, area, Icon::Close, &name, "Retirer")
+        let name = tr_with("Remove: {name}", &[("name", &self.name)]);
+        side_button(ui, id, area, Icon::Close, &name, tr("Remove"))
     }
 }

@@ -1,6 +1,6 @@
 use crate::WorldView;
 use engine_api::ecs::Entity;
-use ui_kit::Icon;
+use ui_kit::{Icon, tr};
 
 /// How panels show a component. One that has none is still shown, from its type.
 ///
@@ -165,7 +165,7 @@ impl FieldLook {
     /// What the user reads for a variant.
     pub fn variant_label<'a>(&self, name: &'a str) -> &'a str {
         let known = self.variants.iter().find(|(known, _)| *known == name);
-        known.map_or(name, |(_, label)| label)
+        known.map_or(name, |(_, label)| tr(label))
     }
 
     pub fn kind(mut self, kind: FieldKind) -> Self {

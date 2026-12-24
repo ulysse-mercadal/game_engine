@@ -1,5 +1,5 @@
 use crate::property::{MARGIN, gutter, side_button};
-use crate::{CHEVRON, Icon, Theme, size};
+use crate::{CHEVRON, Icon, Theme, size, tr, tr_with};
 use egui::{CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Stroke, Ui};
 use egui::{Vec2, WidgetInfo, pos2, vec2};
 
@@ -48,9 +48,12 @@ impl<'a> ListItems<'a> {
         let drawn = ui.push_id(index, content);
         self.areas.push(drawn.response.rect);
         self.handle(ui, line, index);
-        let name = format!("Retirer {} {index}", self.name);
+        let name = tr_with(
+            "Remove {name} {index}",
+            &[("name", &self.name), ("index", &index)],
+        );
         let id = ui.scope_id().with(("remove", index));
-        if side_button(ui, id, gutter(line), Icon::Remove, &name, "Retirer") {
+        if side_button(ui, id, gutter(line), Icon::Remove, &name, tr("Remove")) {
             self.action = Some(ItemAction::Remove(index));
         }
         drawn.inner
@@ -80,7 +83,10 @@ impl<'a> ListItems<'a> {
         let center = pos2(line.left() + MARGIN + self.indent - HANDLE, line.center().y);
         let area = Rect::from_center_size(center, vec2(size::INDENT, line.height()));
         let response = ui.interact(area, self.handle_id(ui, index), Sense::click_and_drag());
-        let name = format!("Déplacer {} {index}", self.name);
+        let name = tr_with(
+            "Move {name} {index}",
+            &[("name", &self.name), ("index", &index)],
+        );
         response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &name));
         let color = if !ui.is_enabled() {
             theme.disabled
@@ -160,8 +166,8 @@ pub fn list_buttons(
         let label = format!("{verb} {name}");
         side_button(ui, id.with(verb), area, icon, &label, &label).then_some(action)
     };
-    let add = can_add.then(|| button(ListAction::Add, last, Icon::Add, "Ajouter à"));
-    let reset = is_changed.then(|| button(ListAction::Reset, first, Icon::Reset, "Rétablir"));
+    let add = can_add.then(|| button(ListAction::Add, last, Icon::Add, tr("Add to")));
+    let reset = is_changed.then(|| button(ListAction::Reset, first, Icon::Reset, tr("Reset")));
     add.flatten().or(reset.flatten())
 }
 

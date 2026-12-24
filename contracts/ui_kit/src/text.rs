@@ -1,4 +1,5 @@
 use crate::paint::{field, ink, input, line_text, line_top};
+use crate::tr;
 use crate::{Icon, SEVERAL, SMALL, Theme, size};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
@@ -137,7 +138,7 @@ pub fn text<'a>(
     let font = FontId::proportional(12.0);
     let value = value.into();
     if !is_written(ui, id) {
-        let value = value.unwrap_or(SEVERAL);
+        let value = value.unwrap_or(tr(SEVERAL));
         let response = ui.interact(area, id, Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| {

@@ -1,6 +1,6 @@
 use crate::check::check_box;
 use crate::paint::{line_text, pill, strong};
-use crate::{CHEVRON, Icon, SMALL, Theme, fonts, icon_button, size};
+use crate::{CHEVRON, Icon, SMALL, Theme, fonts, icon_button, size, tr, tr_with};
 use egui::collapsing_header::CollapsingState;
 use egui::{
     Align, Align2, FontId, Id, Layout, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2,
@@ -92,8 +92,8 @@ impl<'a> Property<'a> {
 
     fn reset_button(&self, ui: &mut Ui, area: Rect) -> bool {
         let id = ui.scope_id().with(("reset", self.label));
-        let name = format!("Rétablir {}", self.label);
-        side_button(ui, id, area, Icon::Reset, &name, "Valeur d'origine")
+        let name = tr_with("Reset {name}", &[("name", &self.label)]);
+        side_button(ui, id, area, Icon::Reset, &name, tr("Original value"))
     }
 }
 
@@ -214,10 +214,14 @@ pub fn header(ui: &mut Ui, id: Id, icon: Icon, title: &str, enabled: Option<bool
     let layout = Layout::right_to_left(Align::Center);
     let right = area.with_max_x(area.right() - 4.0);
     let mut buttons = ui.new_child(UiBuilder::new().max_rect(right).layout(layout));
-    let options = icon_button(&mut buttons, Icon::Options, &format!("Options de {title}"));
+    let options = icon_button(
+        &mut buttons,
+        Icon::Options,
+        &tr_with("Options of {title}", &[("title", &title)]),
+    );
     let mut is_toggled = false;
     if let Some(is_on) = enabled {
-        let action = if is_on { "Désactiver" } else { "Activer" };
+        let action = if is_on { tr("Disable") } else { tr("Enable") };
         is_toggled = check_box(&mut buttons, &format!("{action} {title}"), is_on);
     }
     let mut left = area
@@ -226,7 +230,7 @@ pub fn header(ui: &mut Ui, id: Id, icon: Icon, title: &str, enabled: Option<bool
     if !is_on {
         let font = FontId::proportional(11.0);
         let align = Align2::RIGHT_CENTER;
-        let note = line_text(ui, left, "Désactivé", font, theme.muted, align);
+        let note = line_text(ui, left, tr("Disabled"), font, theme.muted, align);
         left.max.x = note.area.left() - 6.0;
     }
     let font = fonts::bold(12.0);

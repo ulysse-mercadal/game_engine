@@ -1,0 +1,207 @@
+//! Checks that everything that the user reads is in every language.
+
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+type Texts = BTreeMap<String, String>;
+
+/// A crate that shows something to the user.
+struct Shown {
+    folder: PathBuf,
+    /// Its own code, then the one of the types that it shares.
+    sources: Vec<TokenStream>,
+    /// Those of each language.
+    files: BTreeMap<PathBuf, Texts>,
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn entries(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<_> = entries.map(|entry| entry.unwrap().path()).collect();
+    entries.sort();
+    entries
+}
+
+fn shown() -> Vec<Shown> {
+    let mut folders = vec![root().join("editor"), root().join("contracts/ui_kit")];
+    for feature in entries(&root().join("features")) {
+        let crates = entries(&feature).into_iter();
+        folders.extend(crates.filter(|it| it.to_string_lossy().ends_with("_editor")));
+    }
+    folders.into_iter().map(Shown::read).collect()
+}
+
+impl Shown {
+    fn read(folder: PathBuf) -> Self {
+        let types = format!("{}_types", folder.display());
+        let mut sources = Vec::new();
+        read_sources(&folder.join("src"), &mut sources);
+        read_sources(&Path::new(&types).join("src"), &mut sources);
+        let files = entries(&folder.join("texts")).into_iter().map(|file| {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let texts = serde_json::from_str(&text).expect("the file is valid");
+            (file, texts)
+        });
+        Self {
+            files: files.collect(),
+            sources,
+            folder,
+        }
+    }
+
+    /// Every text of the code.
+    fn literals(&self) -> BTreeSet<String> {
+        let mut literals = BTreeSet::new();
+        for source in &self.sources {
+            visit(source, &mut |tokens| {
+                literals.extend(tokens.iter().filter_map(text_of));
+            });
+        }
+        literals
+    }
+
+    /// The texts that the code asks to translate.
+    fn translated(&self) -> BTreeSet<String> {
+        let mut translated = BTreeSet::new();
+        for source in &self.sources {
+            visit(source, &mut |tokens| {
+                translated.extend((0..tokens.len()).filter_map(|at| translated_at(tokens, at)));
+            });
+        }
+        translated
+    }
+}
+
+fn read_sources(folder: &Path, sources: &mut Vec<TokenStream>) {
+    for path in entries(folder) {
+        if path.is_dir() {
+            read_sources(&path, sources);
+        } else if path.extension().is_some_and(|it| it == "rs") {
+            let code = std::fs::read_to_string(&path).unwrap();
+            let code = code.split("#[cfg(test)]\nmod tests").next().unwrap();
+            sources.push(code.parse().expect("the code is valid"));
+        }
+    }
+}
+
+/// Calls `see` with the tokens that follow each other at every level.
+fn visit(tokens: &TokenStream, see: &mut impl FnMut(&[TokenTree])) {
+    let tokens: Vec<_> = tokens.clone().into_iter().collect();
+    see(&tokens);
+    for token in &tokens {
+        if let TokenTree::Group(group) = token {
+            visit(&group.stream(), see);
+        }
+    }
+}
+
+fn text_of(token: &TokenTree) -> Option<String> {
+    let TokenTree::Literal(literal) = token else {
+        return None;
+    };
+    let text = syn::parse_str::<syn::LitStr>(&literal.to_string()).ok()?;
+    Some(text.value())
+}
+
+fn is_name(token: &TokenTree, name: &str) -> bool {
+    matches!(token, TokenTree::Ident(ident) if ident == name)
+}
+
+/// The text that a call or a field starting there translates.
+fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
+    let after = |distance: usize| tokens.get(at + distance);
+    let argument = |distance: usize, position: usize| match after(distance)? {
+        TokenTree::Group(group) if group.delimiter() == Delimiter::Parenthesis => {
+            let tokens: Vec<_> = group.stream().into_iter().collect();
+            text_of(tokens.get(position)?)
+        }
+        _ => None,
+    };
+    let token = &tokens[at];
+    if ["tr", "tr_with", "absent"]
+        .iter()
+        .any(|it| is_name(token, it))
+    {
+        return argument(1, 0).filter(|text| !text.is_empty());
+    }
+    if is_name(token, "label") {
+        return text_of(after(2)?);
+    }
+    // `FieldLook::new("name", "Label")`
+    if is_name(token, "FieldLook") {
+        return argument(4, 2);
+    }
+    None
+}
+
+/// The names between braces.
+fn values(text: &str) -> BTreeSet<&str> {
+    let parts = text.split('{').skip(1);
+    parts
+        .filter_map(|part| Some(part.split_once('}')?.0))
+        .collect()
+}
+
+#[test]
+fn every_text_is_translated() {
+    for shown in shown() {
+        let folder = shown.folder.display();
+        assert!(!shown.files.is_empty(), "{folder} has no text");
+        for (file, texts) in &shown.files {
+            let missing = shown.translated().into_iter();
+            let missing: Vec<_> = missing.filter(|text| !texts.contains_key(text)).collect();
+            assert!(missing.is_empty(), "{} misses {missing:#?}", file.display());
+        }
+    }
+}
+
+#[test]
+fn no_translation_is_left_behind() {
+    for shown in shown() {
+        let literals = shown.literals();
+        for (file, texts) in &shown.files {
+            let unused: Vec<_> = texts.keys().filter(|it| !literals.contains(*it)).collect();
+            assert!(unused.is_empty(), "{}: {unused:#?}", file.display());
+        }
+    }
+}
+
+#[test]
+fn a_translation_keeps_the_values() {
+    for (file, texts) in shown().iter().flat_map(|it| &it.files) {
+        for (english, text) in texts {
+            assert_eq!(values(english), values(text), "{}", file.display());
+        }
+    }
+}
+
+/// They are put together, so one would hide the other.
+#[test]
+fn crates_agree_on_a_text() {
+    let mut known: BTreeMap<_, String> = BTreeMap::new();
+    for (file, texts) in shown().iter().flat_map(|it| &it.files) {
+        let language = file.file_name().unwrap().to_owned();
+        for (english, text) in texts {
+            let key = (language.clone(), english.clone());
+            let other = known.entry(key).or_insert_with(|| text.clone());
+            assert_eq!(other, text, "{}: {english}", file.display());
+        }
+    }
+}
+
+#[test]
+fn the_code_is_in_english() {
+    // The name of the language is the same in every language.
+    let is_french =
+        |text: &String| text != "Français" && text.contains(['é', 'è', 'à', 'ê', 'ç', '«']);
+    for shown in shown() {
+        let french: Vec<_> = shown.literals().into_iter().filter(is_french).collect();
+        assert!(french.is_empty(), "{}: {french:#?}", shown.folder.display());
+    }
+}

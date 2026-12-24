@@ -1,5 +1,5 @@
 use crate::property::side_button;
-use crate::{Icon, Theme, size};
+use crate::{Icon, Theme, size, tr, tr_with};
 use egui::epaint::RectShape;
 use egui::mutex::Mutex;
 use egui::{
@@ -50,14 +50,14 @@ pub fn eyedropper_width() -> f32 {
 fn button(ui: &Ui, id: Id, name: &str, field: Rect) -> bool {
     let center = field.right_center() - vec2(eyedropper_width() / 2.0 + 2.0, 0.0);
     let area = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
-    let label = format!("Prélever la couleur : {name}");
+    let label = tr_with("Pick the color: {name}", &[("name", &name)]);
     side_button(
         ui,
         id,
         area,
         Icon::Eyedropper,
         &label,
-        "Prélever dans la fenêtre",
+        tr("Pick in the window"),
     )
 }
 
