@@ -3,7 +3,7 @@
 use engine_api::Extensions;
 use render::{Gpu, Problem, Renderer};
 use render_api::wgpu::{
-    Backends, Color, Features, RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource as Wgsl,
+    Color, Features, RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource as Wgsl,
     TextureFormat,
 };
 use render_api::{
@@ -127,10 +127,6 @@ impl ShaderSource for NoShader {
     }
 }
 
-fn gpu() -> Gpu {
-    Gpu::headless(Backends::all()).expect("a graphics API works on this machine")
-}
-
 fn new_renderer(gpu: &Gpu) -> Renderer {
     Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone())
 }
@@ -166,8 +162,8 @@ fn first_pixel(gpu: &Gpu, renderer: &Renderer) -> [u8; 4] {
 
 #[test]
 fn faults_are_found_before_the_pipeline_is_used() {
-    let gpu = gpu();
-    let mut renderer = new_renderer(&gpu);
+    let gpu = test_gpus::any();
+    let mut renderer = new_renderer(gpu);
     let (good, _) = extensions(Fault::None, 0);
     let pipeline = pipeline(json!({ "kind": "good" }));
     renderer.load(pipeline, &good, &NoShader, SIZE).unwrap();
@@ -186,15 +182,15 @@ fn faults_are_found_before_the_pipeline_is_used() {
         let message = errors[0].to_string();
         assert!(message.contains(expected), "{message}");
         renderer.render(SIZE).unwrap();
-        assert_eq!(first_pixel(&gpu, &renderer), [255; 4]);
+        assert_eq!(first_pixel(gpu, &renderer), [255; 4]);
     }
 }
 
 #[test]
 fn a_node_that_fails_while_drawing_is_not_called_again() {
-    let gpu = gpu();
+    let gpu = test_gpus::any();
     for fault in [Fault::PanicInRecord, Fault::InvalidCommands] {
-        let mut renderer = new_renderer(&gpu);
+        let mut renderer = new_renderer(gpu);
         // Loading records once, then two frames are drawn.
         let (extensions, recorded) = extensions(fault, 3);
         renderer
@@ -205,7 +201,7 @@ fn a_node_that_fails_while_drawing_is_not_called_again() {
         let errors = renderer.render(SIZE).unwrap_err();
         assert_eq!(renderer.render(SIZE).unwrap_err(), errors);
         assert_eq!(recorded.load(Relaxed), 4);
-        assert_eq!(first_pixel(&gpu, &renderer), [255; 4]);
+        assert_eq!(first_pixel(gpu, &renderer), [255; 4]);
         // Another size is a reason to try again.
         assert!(renderer.render([2, 2]).is_err());
         assert_eq!(recorded.load(Relaxed), 5);
@@ -214,8 +210,8 @@ fn a_node_that_fails_while_drawing_is_not_called_again() {
 
 #[test]
 fn a_fallback_replaces_what_the_gpu_cannot_do() {
-    let gpu = gpu();
-    let mut renderer = new_renderer(&gpu);
+    let gpu = test_gpus::any();
+    let mut renderer = new_renderer(gpu);
     let (extensions, _) = extensions(Fault::Greedy, 0);
     let errors = renderer.load(faulty(), &extensions, &NoShader, SIZE);
     assert!(matches!(
@@ -235,8 +231,8 @@ fn a_fallback_replaces_what_the_gpu_cannot_do() {
 
 #[test]
 fn a_kind_must_come_from_exactly_one_plugin() {
-    let gpu = gpu();
-    let mut renderer = new_renderer(&gpu);
+    let gpu = test_gpus::any();
+    let mut renderer = new_renderer(gpu);
     let (mut extensions, recorded) = extensions(Fault::None, 0);
     let mut problem = |extensions: &Extensions, kind: &str| {
         let pipeline = pipeline(json!({ "kind": kind }));
@@ -261,8 +257,8 @@ fn a_kind_must_come_from_exactly_one_plugin() {
 
 #[test]
 fn a_node_that_panics_when_dropped_does_no_harm() {
-    let gpu = gpu();
-    let mut renderer = new_renderer(&gpu);
+    let gpu = test_gpus::any();
+    let mut renderer = new_renderer(gpu);
     let (extensions, _) = extensions(Fault::PanicInDrop, 0);
     for _ in 0..2 {
         renderer
@@ -274,8 +270,8 @@ fn a_node_that_panics_when_dropped_does_no_harm() {
 
 #[test]
 fn a_refused_variant_that_panics_when_dropped_does_no_harm() {
-    let gpu = gpu();
-    let mut renderer = new_renderer(&gpu);
+    let gpu = test_gpus::any();
+    let mut renderer = new_renderer(gpu);
     let (extensions, _) = extensions(Fault::GreedyAndPanicInDrop, 0);
     let errors = renderer.load(faulty(), &extensions, &NoShader, SIZE);
     assert!(errors.is_err());
@@ -283,8 +279,8 @@ fn a_refused_variant_that_panics_when_dropped_does_no_harm() {
 
 #[test]
 fn a_minimized_window_draws_nothing() {
-    let gpu = gpu();
-    let mut renderer = new_renderer(&gpu);
+    let gpu = test_gpus::any();
+    let mut renderer = new_renderer(gpu);
     let (extensions, recorded) = extensions(Fault::None, 0);
     renderer
         .load(faulty(), &extensions, &NoShader, SIZE)

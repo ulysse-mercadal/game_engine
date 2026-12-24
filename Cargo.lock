@@ -1526,6 +1526,7 @@ dependencies = [
  "pollster",
  "render_api",
  "serde_json",
+ "test_gpus",
  "thiserror",
 ]
 
@@ -1661,6 +1662,7 @@ dependencies = [
  "render_api",
  "serde",
  "serde_json",
+ "test_gpus",
 ]
 
 [[package]]
@@ -1765,6 +1767,14 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "test_gpus"
+version = "0.1.0"
+dependencies = [
+ "render",
+ "render_api",
 ]
 
 [[package]]

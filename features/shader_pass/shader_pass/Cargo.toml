@@ -21,3 +21,4 @@ engine.workspace = true
 pollster.workspace = true
 render.workspace = true
 serde_json.workspace = true
+test_gpus.workspace = true
