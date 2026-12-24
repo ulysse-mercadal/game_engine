@@ -133,6 +133,13 @@ impl World {
         self.entities.restore(entity)
     }
 
+    /// Makes sure that [`World::restore`] works whatever happens after an entity is
+    /// despawned. Its index is never used again for another one, which costs a few
+    /// bytes.
+    pub fn keep_handle(&mut self, entity: Entity) {
+        self.entities.keep(entity);
+    }
+
     /// Also despawns the entities that depend on it through a relation, each one
     /// before those it depends on. Disabled relations count too.
     /// Returns `false` if the entity was already dead.
@@ -324,7 +331,8 @@ impl World {
     }
 }
 
-/// Components whose type is unknown, by id.
+/// Components whose type is unknown, by id. The id that a component had before a reload
+/// still works.
 impl World {
     /// Attaches a component from a saved value. Fields that are missing get their
     /// default value.
