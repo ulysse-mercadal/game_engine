@@ -8,13 +8,16 @@ use proc_macro::TokenStream;
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
-use syn::{DeriveInput, Ident, parse_macro_input};
+use syn::{Data, DeriveInput, Ident, LitStr, Member, parse_macro_input};
 
 /// Implements `ecs::Component`.
 ///
 /// `#[component(id = "light.point")]` is required: this name identifies the
 /// component in scenes and across plugin reloads. `version = 2` is optional,
 /// and `migrate = path::to::function` handles data saved by older versions.
+///
+/// `relation = "despawn"` or `relation = "detach"` also implements `ecs::Relation`.
+/// The first field is the target.
 #[proc_macro_derive(Component, attributes(component))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     expand(input, expand_component)
@@ -49,12 +52,19 @@ fn expand(input: TokenStream, derive: fn(&DeriveInput) -> syn::Result<Tokens>) -
 }
 
 fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
-    let attributes = Attributes::parse(input, "component", &["id", "version", "migrate"])?;
+    let attributes = Attributes::parse(
+        input,
+        "component",
+        &["id", "version", "migrate", "relation"],
+    )?;
     let ecs = ecs_path();
     let name = &input.ident;
     let id = &attributes.id;
     let version = attributes.version;
     let schema = token::unique_token();
+    let relation = attributes.relation;
+    let relation = relation.map(|rule| expand_relation(input, &rule, &ecs));
+    let (rule, relation) = relation.transpose()?.unzip();
     let migrate = attributes.migrate.map(|function| {
         quote! {
             fn migrate(from: u32, old: #ecs::Value) -> ::core::result::Result<#ecs::Value, #ecs::MigrationError> {
@@ -68,8 +78,56 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
             const ID: &'static str = #id;
             const VERSION: u32 = #version;
             const SCHEMA: #ecs::Schema = #ecs::Schema::new(#schema);
+            #rule
             #migrate
         }
+
+        #relation
+    })
+}
+
+/// The rule of a relation, for `Component`, and the implementation of `Relation`.
+fn expand_relation(
+    input: &DeriveInput,
+    rule: &LitStr,
+    ecs: &Tokens,
+) -> syn::Result<(Tokens, Tokens)> {
+    let name = &input.ident;
+    let rule = match rule.value().as_str() {
+        "despawn" => quote!(Despawn),
+        "detach" => quote!(Detach),
+        _ => {
+            return Err(syn::Error::new_spanned(
+                rule,
+                "expected \"despawn\" or \"detach\"",
+            ));
+        }
+    };
+    let target = first_field(input)?;
+    let constant = quote! {
+        const RELATION: ::core::option::Option<#ecs::RelationRule<Self>> =
+            ::core::option::Option::Some(#ecs::RelationRule {
+                on_target_despawn: #ecs::OnTargetDespawn::#rule,
+                target: |relation| relation.#target,
+            });
+    };
+    let implementation = quote! {
+        impl #ecs::Relation for #name {
+            fn target(&self) -> #ecs::Entity {
+                self.#target
+            }
+        }
+    };
+    Ok((constant, implementation))
+}
+
+fn first_field(input: &DeriveInput) -> syn::Result<Member> {
+    let fields = match &input.data {
+        Data::Struct(data) => data.fields.members().next(),
+        _ => None,
+    };
+    fields.ok_or_else(|| {
+        syn::Error::new_spanned(&input.ident, "a relation needs a first field, its target")
     })
 }
 

@@ -66,9 +66,18 @@ fn run_operation(operation: Operation, world: &mut World) -> Result<(), String> 
     catch_panic(|| operation(world))?.map_err(|error| error.to_string())
 }
 
+/// An entity can always die between a change and its application.
+fn ignore_dead(result: Result<(), EcsError>) -> Result<(), EcsError> {
+    match result {
+        Err(EcsError::DeadEntity(_) | EcsError::DeadTarget(_)) => Ok(()),
+        result => result,
+    }
+}
+
 /// Records changes to apply once no system is running.
 ///
-/// Changes aimed at an entity that died in the meantime are ignored.
+/// Changes aimed at an entity that died in the meantime are ignored. So is a bundle
+/// with a relation to such an entity, whether it is inserted or spawned.
 pub struct Deferred<'a> {
     entities: &'a Entities,
     queue: &'a mut DeferredQueue,
@@ -88,9 +97,9 @@ impl<'a> Deferred<'a> {
         self.queue.reserved.push(entity);
         self.push(move |world| {
             let mut guard = SpawnGuard::new(world, entity);
-            bundle.insert(guard.world, entity)?;
-            guard.complete = true;
-            Ok(())
+            let result = bundle.insert(guard.world, entity);
+            guard.complete = result.is_ok();
+            ignore_dead(result)
         });
         entity
     }
@@ -102,10 +111,7 @@ impl<'a> Deferred<'a> {
     }
 
     pub fn insert(&mut self, entity: Entity, bundle: impl Bundle) {
-        self.push(move |world| match bundle.insert(world, entity) {
-            Err(EcsError::DeadEntity(_)) => Ok(()),
-            result => result,
-        });
+        self.push(move |world| ignore_dead(bundle.insert(world, entity)));
     }
 
     pub fn remove<T: Component>(&mut self, entity: Entity) {

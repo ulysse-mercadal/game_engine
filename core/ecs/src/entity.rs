@@ -17,6 +17,13 @@ pub struct Entity {
     generation: u32,
 }
 
+/// A handle to nothing, that no entity ever has.
+impl Default for Entity {
+    fn default() -> Self {
+        Self::new(u32::MAX, u32::MAX)
+    }
+}
+
 impl Entity {
     /// Limits what a corrupt scene file can make the engine allocate.
     pub const MAX_INDEX: u32 = (1 << 24) - 1;

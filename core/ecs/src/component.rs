@@ -1,4 +1,5 @@
 use crate::persist::check_savable;
+use crate::relation::{OnTargetDespawn, RelationRule};
 use crate::schema::{Definition, Schema};
 use crate::storage::{AnyColumn, Column, SavedRow};
 use crate::tick::Tick;
@@ -28,6 +29,9 @@ pub trait Component:
 
     const SCHEMA: Schema;
 
+    /// Set for a [`Relation`](crate::Relation).
+    const RELATION: Option<RelationRule<Self>> = None;
+
     /// Converts data saved by version `from`. Fields that only appeared or
     /// disappeared are already handled, renames and unit changes are not.
     fn migrate(_from: u32, old: Value) -> Result<Value, MigrationError> {
@@ -43,6 +47,7 @@ pub struct ComponentDescriptor {
     pub id: &'static str,
     pub version: u32,
     pub schema: Schema,
+    pub(crate) relation: Option<OnTargetDespawn>,
     pub(crate) type_id: TypeId,
     pub(crate) type_name: &'static str,
     pub(crate) new_column: fn() -> Box<dyn AnyColumn>,
@@ -56,6 +61,7 @@ impl ComponentDescriptor {
             id: T::ID,
             version: T::VERSION,
             schema: T::SCHEMA,
+            relation: T::RELATION.map(|rule| rule.on_target_despawn),
             type_id: TypeId::of::<T>(),
             type_name: type_name::<T>(),
             new_column: || Box::new(AtomicRefCell::new(Column::<T>::default())),
