@@ -7,7 +7,7 @@ use engine_api::ecs::{
     ComponentDescriptor, Definition, EcsError, GroupId, Resource, Schedule, SubscriptionId,
     SystemId, World, catch_panic, drop_safely,
 };
-use engine_api::{AddGroup, Extensions, LogicPlugin, Manifest};
+use engine_api::{AddGroup, Extensions, LogicPlugin, Manifest, Reset};
 use std::sync::Arc;
 
 /// What a plugin is doing.
@@ -43,6 +43,8 @@ struct Footprint {
     definitions: Vec<Definition>,
     components: Vec<ComponentDescriptor>,
     resources: Vec<&'static str>,
+    /// Put the resources of the game back to their first value.
+    resets: Vec<Reset>,
     systems: Vec<SystemId>,
     callbacks: Vec<SubscriptionId>,
     groups: Vec<GroupId>,
@@ -153,6 +155,17 @@ impl Plugins {
         };
         let plugin = self.known.iter().find(|plugin| owns(&plugin.footprint));
         plugin.map(|plugin| plugin.manifest.id)
+    }
+
+    /// See [`Engine::restart`]. A plugin that panics is stopped.
+    pub fn restart(&mut self, world: &mut World, schedule: &mut Schedule) {
+        let mut failures = Vec::new();
+        for plugin in &self.known {
+            let resets = &plugin.footprint.resets;
+            let result = catch_panic(|| resets.iter().for_each(|reset| reset(world)));
+            failures.extend(result.err().map(|message| (plugin.manifest.id, message)));
+        }
+        self.fail(failures, world, schedule);
     }
 
     /// Stops plugins after an error, and those that depend on them. Only the

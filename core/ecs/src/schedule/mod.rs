@@ -109,8 +109,9 @@ impl Schedule {
         Ok(ids)
     }
 
-    /// Runs one frame. `delta` is the time since the previous one, or zero to
-    /// pause the fixed phase.
+    /// Runs one frame. `delta` is the time since the previous one. When it is zero, the
+    /// fixed phase and the systems that are
+    /// [only in the game](SystemConfig::only_in_game) do not run.
     pub fn run(&mut self, world: &mut World, delta: Duration) {
         let steps = self.fixed.advance(delta);
         self.elapsed += delta;
@@ -122,6 +123,18 @@ impl Schedule {
                 _ => self.phases[phase as usize].run(world, self.frame_time(delta)),
             }
         }
+    }
+
+    /// Starts to count time from zero again, for another game.
+    pub fn restart(&mut self) {
+        self.fixed.restart();
+        self.elapsed = Duration::ZERO;
+        self.fixed_elapsed = Duration::ZERO;
+    }
+
+    /// Time between two runs of the fixed phase.
+    pub fn fixed_step(&self) -> Duration {
+        self.fixed.step()
     }
 
     /// Systems that failed since the last call. They no longer run.

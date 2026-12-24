@@ -208,6 +208,29 @@ fn failing_callback_stops_its_plugin() {
 }
 
 #[test]
+fn a_resource_of_the_game_goes_back_to_its_first_value() {
+    #[derive(Resource, Clone)]
+    #[resource(id = "test.score")]
+    struct Score(u32);
+
+    let mut engine = Engine::default();
+    let game = plugin("game", &[], |registrar| {
+        registrar.game_resource(Score(3));
+        registrar.resource(Rules(1));
+    });
+    engine.install(vec![game]).unwrap();
+    engine.world().resource_mut::<Score>().unwrap().0 = 7;
+    engine.world().resource_mut::<Rules>().unwrap().0 = 7;
+    engine.restart();
+    assert_eq!(engine.world().resource::<Score>().unwrap().0, 3);
+    assert_eq!(engine.world().resource::<Rules>().unwrap().0, 7);
+
+    engine.uninstall("game");
+    engine.restart();
+    assert!(engine.world().resource::<Score>().is_none());
+}
+
+#[test]
 fn uninstalled_plugin_leaves_no_code_behind() {
     let mut engine = Engine::default();
     let game = plugin("game", &[], |registrar| {
