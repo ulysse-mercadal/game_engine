@@ -1,15 +1,15 @@
-use crate::HostError;
+use crate::{HostError, Target};
+use engine_api::PluginEntry;
 use engine_api::ecs::catch_panic;
-use engine_api::{BUILD_ID, LogicPlugin, PluginEntry};
 use libloading::Library;
 use std::path::Path;
 
 /// A loaded library that is known to match this build of the engine.
-pub struct PluginLibrary {
-    entry: &'static PluginEntry,
+pub struct PluginLibrary<T: Target> {
+    entry: &'static PluginEntry<T::Plugin>,
 }
 
-impl PluginLibrary {
+impl<T: Target> PluginLibrary<T> {
     /// Loads `copy`, a copy of `original` built from `crate_name`.
     pub fn open(original: &Path, copy: &Path, crate_name: &str) -> Result<Self, HostError> {
         let load_error = |source| HostError::Load {
@@ -21,15 +21,15 @@ impl PluginLibrary {
         let library = unsafe { Library::new(copy) }.map_err(load_error)?;
         let library: &'static Library = Box::leak(Box::new(library));
 
-        let symbol = PluginEntry::symbol(crate_name);
-        // SAFETY: only `export_plugin!` defines symbols with this prefix, and
-        // they are all of this type.
-        let entry = unsafe { library.get::<*const PluginEntry>(symbol.as_bytes()) };
+        let symbol = T::symbol(crate_name);
+        // SAFETY: only the macro that goes with the target defines symbols with
+        // this prefix, and they are all of this type.
+        let entry = unsafe { library.get::<*const PluginEntry<T::Plugin>>(symbol.as_bytes()) };
         let entry = *entry.map_err(load_error)?;
 
         // SAFETY: the symbol is a static of a library that is never unloaded.
         // `build_id` is the first field whatever the version of the struct.
-        if unsafe { entry.cast::<u64>().read() } != BUILD_ID {
+        if unsafe { entry.cast::<u64>().read() } != T::BUILD_ID {
             return Err(HostError::IncompatibleBuild(original.to_owned()));
         }
         Ok(Self {
@@ -39,10 +39,10 @@ impl PluginLibrary {
     }
 
     /// Creates the plugin and asks its id, which runs its code for the first time.
-    pub fn create_plugin(&self) -> Result<(&'static str, Box<dyn LogicPlugin>), String> {
+    pub fn create_plugin(&self) -> Result<(&'static str, Box<T::Plugin>), String> {
         catch_panic(|| {
             let plugin = (self.entry.create)();
-            (plugin.manifest().id, plugin)
+            (T::manifest(&plugin).id, plugin)
         })
     }
 }

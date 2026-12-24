@@ -3,14 +3,16 @@
 mod copies;
 mod library;
 mod stamp;
+mod target;
 
 use copies::Copies;
-use engine::{Engine, PluginError};
-use engine_api::LogicPlugin;
+use engine::PluginError;
 use library::PluginLibrary;
 use stamp::Stamp;
 use std::io;
+use std::marker::PhantomData;
 use std::path::PathBuf;
+pub use target::Target;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -38,14 +40,16 @@ impl HostError {
     }
 }
 
-/// Links the plugins of an [`Engine`] to the library files they come from.
+/// Links the plugins of an [`Engine`](engine::Engine), or of another [`Target`], to
+/// the library files they come from.
 ///
-/// Libraries are never unloaded, since the engine may keep pointers to their code
+/// Libraries are never unloaded, since the target may keep pointers to their code
 /// and constants.
-pub struct PluginHost {
+pub struct PluginHost<T> {
     directory: PathBuf,
     copies: Copies,
     watched: Vec<Watched>,
+    target: PhantomData<fn(T)>,
 }
 
 struct Watched {
@@ -53,7 +57,7 @@ struct Watched {
     name: String,
     /// Version of the file at the last look, if it was there.
     seen: Option<Stamp>,
-    /// What the engine runs. `None` if nothing could be installed so far.
+    /// What the target runs. `None` if nothing could be installed so far.
     installed: Option<Installed>,
 }
 
@@ -63,10 +67,10 @@ struct Installed {
 }
 
 /// Plugin ready to be installed.
-struct Candidate {
+struct Candidate<P: ?Sized> {
     name: String,
     installed: Installed,
-    code: Box<dyn LogicPlugin>,
+    code: Box<P>,
 }
 
 /// Outcome of [`PluginHost::reload_changed`].
@@ -77,7 +81,7 @@ pub struct Reload {
     pub errors: Vec<HostError>,
 }
 
-impl PluginHost {
+impl<T: Target> PluginHost<T> {
     /// `directory` is where the build puts the libraries.
     pub fn new(directory: impl Into<PathBuf>) -> io::Result<Self> {
         let directory = directory.into();
@@ -85,6 +89,7 @@ impl PluginHost {
             copies: Copies::new(&directory)?,
             directory,
             watched: Vec::new(),
+            target: PhantomData,
         })
     }
 
@@ -92,7 +97,7 @@ impl PluginHost {
     ///
     /// The file is watched even if this fails, so that a fixed build is picked
     /// up by [`PluginHost::reload_changed`].
-    pub fn load(&mut self, engine: &mut Engine, name: &str) -> Result<(), HostError> {
+    pub fn load(&mut self, target: &mut T, name: &str) -> Result<(), HostError> {
         let seen = Stamp::of(&self.library_path(name)).ok();
         match self.watched.iter_mut().find(|known| known.name == name) {
             Some(known) => known.seen = seen,
@@ -102,16 +107,16 @@ impl PluginHost {
                 installed: None,
             }),
         }
-        self.install(engine, &[name.to_owned()])
+        self.install(target, &[name.to_owned()])
     }
 
     /// Uninstalls the plugin built from the crate `name` and stops watching it.
-    pub fn unload(&mut self, engine: &mut Engine, name: &str) -> bool {
+    pub fn unload(&mut self, target: &mut T, name: &str) -> bool {
         let Some(index) = self.watched.iter().position(|known| known.name == name) else {
             return false;
         };
         let installed = self.watched.remove(index).installed;
-        installed.is_some_and(|installed| engine.uninstall(installed.plugin))
+        installed.is_some_and(|installed| target.uninstall(installed.plugin))
     }
 
     /// Installs the libraries that were rebuilt. Call it between two frames, once
@@ -123,8 +128,8 @@ impl PluginHost {
     /// keep running, and all of them are tried again after the next change.
     /// Plugins that never worked are tried one by one, and do not hold back the
     /// others.
-    pub fn reload_changed(&mut self, engine: &mut Engine) -> Reload {
-        self.forget_uninstalled(engine);
+    pub fn reload_changed(&mut self, target: &mut T) -> Reload {
+        self.forget_uninstalled(target);
         let mut reload = Reload::default();
         if !self.look_for_changes(&mut reload.errors) {
             return reload;
@@ -137,7 +142,7 @@ impl PluginHost {
         batches.extend(others.chunks(1).map(names));
 
         for batch in batches {
-            match self.install(engine, &batch) {
+            match self.install(target, &batch) {
                 Ok(()) => reload.reloaded.extend(batch),
                 Err(error) => {
                     if error.may_go_away() {
@@ -160,9 +165,9 @@ impl PluginHost {
     }
 
     /// Plugins may also be uninstalled directly through the engine.
-    fn forget_uninstalled(&mut self, engine: &Engine) {
+    fn forget_uninstalled(&mut self, target: &T) {
         self.watched.retain(|known| match &known.installed {
-            Some(installed) => engine.plugin_state(installed.plugin).is_some(),
+            Some(installed) => target.is_installed(installed.plugin),
             None => true,
         });
     }
@@ -188,7 +193,7 @@ impl PluginHost {
     }
 
     /// Installs all of these plugins, or none.
-    fn install(&mut self, engine: &mut Engine, names: &[String]) -> Result<(), HostError> {
+    fn install(&mut self, target: &mut T, names: &[String]) -> Result<(), HostError> {
         if names.is_empty() {
             return Ok(());
         }
@@ -206,7 +211,7 @@ impl PluginHost {
             plugins.push(candidate.code);
             installed.push((candidate.name, candidate.installed));
         }
-        engine.replace(&replaced, plugins)?;
+        target.replace(&replaced, plugins)?;
         for (name, installed) in installed {
             if let Some(known) = self.watched.iter_mut().find(|known| known.name == name) {
                 known.installed = Some(installed);
@@ -217,7 +222,11 @@ impl PluginHost {
 
     /// The engine takes a plugin with a known id for a new version of it, but it
     /// could also come from another library, copied without changing the id.
-    fn check_ids(&self, candidates: &[Candidate], names: &[String]) -> Result<(), PluginError> {
+    fn check_ids(
+        &self,
+        candidates: &[Candidate<T::Plugin>],
+        names: &[String],
+    ) -> Result<(), PluginError> {
         let others = self.watched.iter();
         let others = others.filter(|known| !names.contains(&known.name));
         for installed in others.filter_map(|known| known.installed.as_ref()) {
@@ -229,10 +238,10 @@ impl PluginHost {
         Ok(())
     }
 
-    fn open(&mut self, name: &str) -> Result<Candidate, HostError> {
+    fn open(&mut self, name: &str) -> Result<Candidate<T::Plugin>, HostError> {
         let path = self.library_path(name);
         let (copy, stamp) = self.copies.copy(&path)?;
-        let library = PluginLibrary::open(&path, &copy, name)?;
+        let library = PluginLibrary::<T>::open(&path, &copy, name)?;
         let (plugin, code) = library
             .create_plugin()
             .map_err(|message| HostError::Create { path, message })?;
