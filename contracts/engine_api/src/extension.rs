@@ -50,6 +50,7 @@ macro_rules! extension_point {
 #[resource(id = "engine.extensions")]
 pub struct Extensions {
     points: HashMap<&'static str, Vec<Provided>>,
+    revisions: HashMap<&'static str, u64>,
     failures: Mutex<Vec<ExtensionFailure>>,
 }
 
@@ -113,6 +114,12 @@ impl Extensions {
         })
     }
 
+    /// Changes each time an item is plugged into `P` or removed, for those who keep
+    /// what they got from the items.
+    pub fn revision<P: ExtensionPoint>(&self) -> u64 {
+        self.revisions.get(P::ID).copied().unwrap_or(0)
+    }
+
     pub fn provide<P: ExtensionPoint>(&mut self, plugin: &'static str, item: Box<P::Item>) {
         let provided = Provided {
             plugin,
@@ -122,13 +129,17 @@ impl Extensions {
         let point = self.points.entry(P::ID).or_default();
         let position = point.partition_point(|other| other.plugin <= plugin);
         point.insert(position, provided);
+        *self.revisions.entry(P::ID).or_default() += 1;
     }
 
     /// Unplugs everything a plugin brought.
     pub fn remove_plugin(&mut self, plugin: &str) {
-        for point in self.points.values_mut() {
+        for (id, point) in &mut self.points {
             let removed = point.extract_if(.., |provided| provided.plugin == plugin);
-            removed.for_each(drop_safely);
+            for provided in removed {
+                drop_safely(provided);
+                *self.revisions.entry(id).or_default() += 1;
+            }
         }
     }
 
