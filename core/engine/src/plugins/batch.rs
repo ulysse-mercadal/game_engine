@@ -5,7 +5,8 @@ use ecs::{
     ComponentDescriptor, Definition, Host, Phase, Schedule, SystemConfig, SystemId, World,
     catch_panic, drop_safely,
 };
-use engine_api::{Extensions, LogicPlugin, Manifest, Registration};
+use engine_api::host::Registration;
+use engine_api::{Extensions, LogicPlugin, Manifest};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

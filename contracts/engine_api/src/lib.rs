@@ -8,7 +8,11 @@
 //! No crate may define a `#[global_allocator]`: only one library would use it.
 
 /// Entities, components and systems, as plugins may use them. What runs a world is only for
-/// those who depend on the `ecs` crate.
+/// those who depend on the `ecs` crate:
+///
+/// ```compile_fail,E0432
+/// use engine_api::ecs::Host;
+/// ```
 pub mod ecs {
     pub use ::ecs::{
         Access, Added, Bundle, Change, Changed, ChildOf, Component, ComponentDescriptor,
@@ -19,6 +23,11 @@ pub mod ecs {
         SystemStats, Time, Value, With, Without, World, catch_panic, drop_safely, unique_token,
         value_of,
     };
+}
+
+/// What plugins declared, for the engine that loads them. Plugins have no use for it.
+pub mod host {
+    pub use crate::registrar::{AddGroup, Registration, Reset, ResourceSetup};
 }
 
 mod assets;
@@ -40,6 +49,6 @@ pub use entry::{BUILD_ID, PluginEntry};
 pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions, SharedExtension};
 pub use input::{Buttons, Cursor, Gamepad, GamepadButton, Input, Key, Mouse, MouseButton};
 pub use plugin::{LogicPlugin, Manifest};
-pub use registrar::{AddGroup, LogicRegistrar, Registration, Reset, ResourceSetup};
+pub use registrar::LogicRegistrar;
 pub use resource_map::ResourceMap;
 pub use tasks::{Task, Tasks};

@@ -18,7 +18,7 @@ use crate::query::{Mut, Query, QueryData};
 use crate::relation::{OnTargetDespawn, Relation};
 use crate::resource::{Resource, Resources};
 use crate::storage::{AnyColumn, ComponentMasks};
-use crate::tick::{Tick, Ticks};
+use crate::tick::Tick;
 use atomic_refcell::{AtomicRef, AtomicRefMut};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -494,15 +494,10 @@ impl World {
 
 /// Queries.
 impl World {
-    /// Every component counts as changed. Use [`World::query_since`] to only
+    /// Every component counts as changed. Use [`Host::query_since`] to only
     /// get recent changes.
     pub fn query<D: QueryData>(&self) -> Query<'_, D> {
         self.query_since(Tick::ZERO)
-    }
-
-    pub fn query_since<D: QueryData>(&self, last_run: Tick) -> Query<'_, D> {
-        let this_run = self.next_tick();
-        Query::new(self, Ticks { last_run, this_run })
     }
 
     pub(crate) fn next_tick(&self) -> Tick {

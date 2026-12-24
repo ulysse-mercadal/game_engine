@@ -10,8 +10,9 @@ use crate::event::{Event, SubscriptionId};
 use crate::groups::{ComponentSet, GroupId};
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::catch_panic;
+use crate::query::{Query, QueryData};
 use crate::snapshot::Snapshot;
-use crate::tick::Tick;
+use crate::tick::{Tick, Ticks};
 
 /// What only the owner of a world may do: load plugins, run frames, go back in time.
 ///
@@ -66,7 +67,9 @@ pub trait Host {
     /// bytes.
     fn keep_handle(&mut self, entity: Entity);
 
-    /// Date of the latest change, to give to [`World::query_since`] later on.
+    fn query_since<D: QueryData>(&self, last_run: Tick) -> Query<'_, D>;
+
+    /// Date of the latest change, to give to [`Host::query_since`] later on.
     ///
     /// Takes the world exclusively because an open query dates its writes from
     /// when it was created.
@@ -186,6 +189,11 @@ impl Host for World {
 
     fn keep_handle(&mut self, entity: Entity) {
         self.entities.keep(entity);
+    }
+
+    fn query_since<D: QueryData>(&self, last_run: Tick) -> Query<'_, D> {
+        let this_run = self.next_tick();
+        Query::new(self, Ticks { last_run, this_run })
     }
 
     fn tick(&mut self) -> Tick {

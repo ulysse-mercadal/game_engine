@@ -173,7 +173,7 @@ impl Extensions {
         *self.revisions.entry(P::ID).or_default() += 1;
     }
 
-    /// Unplugs everything a plugin brought.
+    /// Unplugs everything a plugin brought. For the engine.
     pub fn remove_plugin(&mut self, plugin: &str) {
         for (id, point) in &mut self.points {
             let removed = point.extract_if(.., |provided| provided.plugin == plugin);
@@ -184,7 +184,7 @@ impl Extensions {
         }
     }
 
-    /// Failures since the last call.
+    /// Failures since the last call. For the engine and the editor, which show them.
     pub fn take_failures(&mut self) -> Vec<ExtensionFailure> {
         let provided = self.points.values().flatten();
         let failures = provided.flat_map(|provided| {
