@@ -23,9 +23,9 @@ pub struct ModelPicture {
 impl Thumbnail for ModelPicture {
     fn files(&self) -> Vec<PathBuf> {
         let file = self.folder.join(&self.path);
-        let related = self.importer.call(|importer| importer.related(&file));
+        let related = self.importer.try_call(|importer| importer.related(&file));
         // Without them the model is not complete, which shows in its picture.
-        let related = related.and_then(Result::ok).unwrap_or_default();
+        let related = related.ok().and_then(Result::ok).unwrap_or_default();
         let folder = file.parent().unwrap_or(Path::new("")).to_owned();
         let related = related.into_iter().map(|path| folder.join(path));
         let related: Vec<_> = related.filter(|path| path.exists()).collect();
@@ -34,8 +34,7 @@ impl Thumbnail for ModelPicture {
 
     fn draw(&self) -> Result<Drawing, String> {
         let file = SourceFile::new(self.folder.clone(), &self.path);
-        let model = self.importer.call(|importer| importer.import(&file));
-        let model = model.ok_or("the plugin that reads it panicked")?;
+        let model = self.importer.try_call(|importer| importer.import(&file))?;
         let model = model.map_err(|error| error.to_string())?;
         let objects = objects(&model);
         let (center, radius) = bounds(&model, &objects).ok_or("there is nothing to draw")?;
