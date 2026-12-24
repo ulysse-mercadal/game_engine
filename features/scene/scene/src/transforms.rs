@@ -1,25 +1,21 @@
-use engine_api::ecs::{Access, ChildOf, Deferred, Entity, FnSystem, Query, SystemContext, World};
+use engine_api::ecs::{Access, ChildOf, Entity, FnSystem, Query, SystemContext, With, Without};
 use glam::Affine3A;
 use scene_types::{GlobalTransform, Transform};
-
-/// Gives a [`GlobalTransform`] to an entity that just got a transform.
-pub fn add_global(world: &World, entity: Entity, deferred: &mut Deferred<'_>) {
-    if !world.has::<GlobalTransform>(entity) {
-        let affine = world.get::<Transform>(entity).map(|it| it.affine());
-        let affine = affine.unwrap_or_default();
-        deferred.insert(entity, GlobalTransform { affine });
-    }
-}
 
 pub fn system() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     let access = Access::new()
         .query::<(Entity, &Transform, Option<&ChildOf>)>()
+        .query::<(Entity, With<GlobalTransform>, Without<Transform>)>()
         .query::<&mut GlobalTransform>();
-    FnSystem::new("scene.transforms", access, propagate)
+    FnSystem::new("scene.transforms", access, |ctx| {
+        propagate(ctx);
+        remove_outdated(ctx);
+    })
 }
 
 /// Goes down from each entity that does not follow another one.
 fn propagate(ctx: &mut SystemContext<'_>) {
+    let mut missing = Vec::new();
     let transforms = ctx.query::<(Entity, &Transform, Option<&ChildOf>)>();
     let mut globals = ctx.query::<&mut GlobalTransform>();
     let mut waiting = Vec::new();
@@ -30,7 +26,9 @@ fn propagate(ctx: &mut SystemContext<'_>) {
         }
         waiting.push((entity, transform.affine()));
         while let Some((entity, affine)) = waiting.pop() {
-            store(&mut globals, entity, affine);
+            if !store(&mut globals, entity, affine) {
+                missing.push((entity, GlobalTransform { affine }));
+            }
             for &child in ctx.sources::<ChildOf>(entity) {
                 // Its relation can be disabled, in which case it is on its own.
                 if let Some((_, transform, Some(_))) = transforms.get(child) {
@@ -39,11 +37,29 @@ fn propagate(ctx: &mut SystemContext<'_>) {
             }
         }
     }
+    drop((transforms, globals));
+    let mut deferred = ctx.deferred();
+    for (entity, global) in missing {
+        deferred.insert(entity, global);
+    }
 }
 
-/// Only marks the component as changed if it did.
-fn store(globals: &mut Query<'_, &mut GlobalTransform>, entity: Entity, affine: Affine3A) {
-    if let Some(mut global) = globals.get_mut(entity) {
+/// Only marks the component as changed if it did. Returns whether the entity has one.
+fn store(globals: &mut Query<'_, &mut GlobalTransform>, entity: Entity, affine: Affine3A) -> bool {
+    let global = globals.get_mut(entity);
+    let is_there = global.is_some();
+    if let Some(mut global) = global {
         global.set_if_neq(GlobalTransform { affine });
+    }
+    is_there
+}
+
+/// An entity that lost its transform is not anywhere anymore.
+fn remove_outdated(ctx: &mut SystemContext<'_>) {
+    let outdated = ctx.query::<(Entity, With<GlobalTransform>, Without<Transform>)>();
+    let outdated: Vec<_> = outdated.iter().map(|(entity, ..)| entity).collect();
+    let mut deferred = ctx.deferred();
+    for entity in outdated {
+        deferred.remove::<GlobalTransform>(entity);
     }
 }

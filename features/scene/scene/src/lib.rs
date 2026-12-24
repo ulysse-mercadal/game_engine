@@ -4,7 +4,7 @@ mod camera;
 mod meshes;
 mod transforms;
 
-use engine_api::ecs::{ChildOf, Lifecycle, Phase};
+use engine_api::ecs::{ChildOf, Phase};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use render_api::Extractors;
 use scene_types::{Camera, GlobalTransform, MeshInstance, Transform};
@@ -24,7 +24,7 @@ impl LogicPlugin for ScenePlugin {
         registrar.component::<ChildOf>();
         registrar.component::<Camera>();
         registrar.component::<MeshInstance>();
-        registrar.observe::<Transform>(Lifecycle::Added, transforms::add_global);
+        registrar.component::<Transform>();
         registrar.system(Phase::Transform, transforms::system());
         registrar.provide::<Extractors>(Box::new(camera::ExtractView));
         registrar.provide::<Extractors>(Box::new(meshes::ExtractMeshes));
