@@ -84,11 +84,12 @@ impl World {
         self.components.commit(prepared);
     }
 
-    /// Once closed, only registered components and declared resources can be
-    /// added. The engine closes the world while plugins run, so that a missing
+    /// Once closed, only registered components, declared resources and declared
+    /// events can be used, and no callback can be added. The engine closes the world while plugins run, so that a missing
     /// declaration is an error right away and not at the next reload.
     pub fn set_closed(&mut self, closed: bool) {
         self.components.closed = closed;
+        self.events.closed = closed;
         self.resources.closed = closed;
     }
 
@@ -298,6 +299,11 @@ impl World {
 
 /// Events, observers and deferred changes.
 impl World {
+    /// Lets a closed world accept this event.
+    pub fn declare_event<E: Event>(&mut self) {
+        self.events.declare::<E>();
+    }
+
     pub fn emit<E: Event>(&mut self, event: E) {
         self.events.emit(event);
     }
@@ -307,6 +313,7 @@ impl World {
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> SubscriptionId {
+        self.check_open_to_callbacks();
         let id = self.new_subscription();
         self.events.subscribe(id, move |world, event, queue| {
             callback(world, event, &mut Deferred::new(&world.entities, queue));
@@ -320,6 +327,7 @@ impl World {
         moment: Lifecycle,
         callback: impl Fn(&World, Entity, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> Result<SubscriptionId, EcsError> {
+        self.check_open_to_callbacks();
         let component = self.components.register_type::<T>()?;
         let id = self.new_subscription();
         let observer = Observer {
@@ -435,6 +443,14 @@ impl World {
             self.unsubscribe(id);
         }
         self.failures.push(CallbackFailure { id, message });
+    }
+
+    /// A callback added by a plugin while it runs would outlive it.
+    fn check_open_to_callbacks(&self) {
+        assert!(
+            !self.components.closed,
+            "callbacks must be declared by the plugin, not added while it runs"
+        );
     }
 
     fn new_subscription(&mut self) -> SubscriptionId {

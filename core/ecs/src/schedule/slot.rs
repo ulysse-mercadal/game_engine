@@ -40,6 +40,10 @@ impl SystemConfig {
         }
     }
 
+    pub fn access(&self) -> &Access {
+        &self.access
+    }
+
     /// Runs before the system with this name. Ignored while there is none in
     /// the phase, since the plugin that brings it may not be loaded.
     pub fn before(mut self, name: impl Into<String>) -> Self {

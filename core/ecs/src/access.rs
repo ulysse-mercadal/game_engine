@@ -1,6 +1,7 @@
 use crate::component::Component;
 use crate::query::QueryData;
 use crate::resource::Resource;
+use crate::schema::Definition;
 use std::fmt;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,6 +25,7 @@ impl fmt::Display for Target {
 pub struct Access {
     reads: Vec<Target>,
     writes: Vec<Target>,
+    definitions: Vec<Definition>,
 }
 
 impl Access {
@@ -33,7 +35,11 @@ impl Access {
 
     /// Declares everything a query needs, such as `query::<(&mut Position, &Velocity)>()`.
     pub fn query<D: QueryData>(mut self) -> Self {
-        for (target, write) in Self::of_query::<D>().targets() {
+        let query = Self::of_query::<D>();
+        for definition in &query.definitions {
+            self.define(*definition);
+        }
+        for (target, write) in query.targets() {
             if write {
                 self.add_write(target);
             } else {
@@ -63,13 +69,20 @@ impl Access {
     }
 
     pub fn read_resource<R: Resource>(mut self) -> Self {
+        self.define(Definition::resource::<R>());
         self.add_read(Target::Resource(R::ID));
         self
     }
 
     pub fn write_resource<R: Resource>(mut self) -> Self {
+        self.define(Definition::resource::<R>());
         self.add_write(Target::Resource(R::ID));
         self
+    }
+
+    /// The types it is about, as this code knows them.
+    pub fn definitions(&self) -> &[Definition] {
+        &self.definitions
     }
 
     pub fn conflicts_with(&self, other: &Self) -> bool {
@@ -78,11 +91,13 @@ impl Access {
     }
 
     pub(crate) fn read_component<T: Component>(&mut self) {
+        self.define(Definition::component::<T>());
         self.add_read(Target::Component(T::ID));
     }
 
     /// Keeps duplicates, for [`Access::of_query`] to find them.
     pub(crate) fn write_component<T: Component>(&mut self) {
+        self.define(Definition::component::<T>());
         self.writes.push(Target::Component(T::ID));
     }
 
@@ -103,6 +118,12 @@ impl Access {
             target: *target,
             write: false,
         })
+    }
+
+    fn define(&mut self, definition: Definition) {
+        if !self.definitions.contains(&definition) {
+            self.definitions.push(definition);
+        }
     }
 
     fn touches(&self, target: &Target) -> bool {

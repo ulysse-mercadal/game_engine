@@ -9,25 +9,28 @@ use ecs::{
     Access, Component, ComponentDescriptor, EcsError, Entity, Event, FnSystem, Lifecycle, Phase,
     Resource, Schedule, World,
 };
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 const FRAME: Duration = Duration::from_millis(16);
 
-/// Panics when dropped, unless a panic is already going on.
+/// Panics when dropped. Two of them in the same call would abort the process.
 struct Bomb;
 
 impl Drop for Bomb {
     fn drop(&mut self) {
-        if !std::thread::panicking() {
-            panic!("boom");
-        }
+        panic!("boom");
     }
 }
 
 #[derive(Resource)]
 #[resource(id = "test.bomb")]
 struct BombResource(#[allow(dead_code)] Bomb);
+
+#[derive(Resource)]
+#[resource(id = "test.score")]
+struct Score(#[allow(dead_code)] u32);
 
 #[derive(Event)]
 struct BombEvent(#[allow(dead_code)] Bomb);
@@ -54,6 +57,7 @@ fn panicking_destructors_are_contained() {
     assert!(!world.has_resource("test.bomb"));
 
     world.emit(BombEvent(Bomb));
+    world.emit(BombEvent(Bomb));
     world.advance_events();
     world.advance_events();
     world.emit(BombEvent(Bomb));
@@ -74,6 +78,8 @@ fn panicking_destructor_of_a_dropped_change_is_contained() {
         ctx.deferred().run(move |_| {
             let _bomb = bomb;
         });
+        ctx.emit(BombEvent(Bomb));
+        ctx.emit(BombEvent(Bomb));
         panic!("no config");
     });
     schedule.add(Phase::Update, system).unwrap();
@@ -108,16 +114,16 @@ fn system_finds_its_place_again_after_an_absence() {
 fn closed_world_only_accepts_what_was_declared() {
     let mut world = World::new();
     world.register::<Position>().unwrap();
-    world.declare_resource("test.bomb");
+    world.declare_resource("test.score");
     world.set_closed(true);
 
     world.spawn(Position(1.0)).unwrap();
     let undeclared = Err(EcsError::Undeclared("test.renamed"));
     assert_eq!(world.spawn(Renamed(1)), undeclared);
-    world.insert_resource(BombResource(Bomb));
-    assert!(world.remove_resource_by_id("test.bomb"));
-    let refused = ecs::catch_panic(|| world.insert_resource(BombResource(Bomb)).is_some());
-    let message = "resource `test.bomb` was not declared by any plugin";
+    world.insert_resource(Score(1));
+    assert!(world.remove_resource_by_id("test.score"));
+    let refused = ecs::catch_panic(|| world.insert_resource(Score(1)).is_some());
+    let message = "resource `test.score` was not declared by any plugin";
     assert_eq!(refused, Err(message.to_owned()));
 
     world.set_closed(false);
@@ -142,16 +148,11 @@ fn renamed_component_keeps_its_data() {
     world.insert(row, Renamed(4)).unwrap();
     assert_eq!(world.component_descriptors().count(), count);
 
-    // Someone else takes the old id at the same time: the data has two heirs.
-    let heirs = [old, with_id(ComponentDescriptor::of::<Other>(), new.id)];
-    let result = world.prepare_components(&heirs);
-    assert!(matches!(
-        result.err(),
-        Some(EcsError::ComponentConflict { .. })
-    ));
-
-    let prepared = world.prepare_components(&[old]).unwrap();
+    // Someone else takes the id at the same time: the data follows its type.
+    let batch = [old, with_id(ComponentDescriptor::of::<Other>(), new.id)];
+    let prepared = world.prepare_components(&batch).unwrap();
     world.commit_components(prepared);
+    assert!(world.value(row, "test.renamed").is_none());
     let value = world.value(row, "test.old").unwrap().unwrap();
     assert_eq!(value, 4);
 }
@@ -194,4 +195,49 @@ fn observer_of_a_renamed_component_still_runs() {
     world.spawn(Renamed(1)).unwrap();
     world.flush();
     assert_eq!(world.entity_count(), 2);
+}
+
+#[test]
+fn components_with_panicking_destructors_can_be_removed() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.explosive")]
+    struct Explosive {
+        #[reflect(ignore)]
+        _bomb: Option<Bomb>,
+    }
+
+    let mut world = World::new();
+    let mut spawn = || world.spawn(Explosive { _bomb: Some(Bomb) }).unwrap();
+    let (first, _, _) = (spawn(), spawn(), spawn());
+    assert!(world.despawn(first));
+    assert!(!world.is_alive(first));
+
+    let prepared = world
+        .prepare_components(&[ComponentDescriptor::of::<Explosive>()])
+        .unwrap();
+    world.commit_components(prepared);
+    assert_eq!(world.query::<&Explosive>().iter().count(), 2);
+}
+
+#[test]
+fn types_that_only_sometimes_save_are_refused_too() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.list")]
+    struct List(Vec<Arc<u32>>);
+
+    #[derive(Reflect, Default, PartialEq, Eq, Hash)]
+    struct Key(u32, u32);
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.map")]
+    struct Map(HashMap<Key, u32>);
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.savable")]
+    struct Savable(HashMap<String, Option<Vec<u32>>>, HashMap<u32, String>);
+
+    let check = |descriptor| World::new().prepare_components(&[descriptor]).map(drop);
+    assert!(check(ComponentDescriptor::of::<List>()).is_err());
+    assert!(check(ComponentDescriptor::of::<Map>()).is_err());
+    assert_eq!(check(ComponentDescriptor::of::<Savable>()), Ok(()));
 }

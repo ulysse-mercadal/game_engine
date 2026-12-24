@@ -1,5 +1,5 @@
 use crate::deferred::DeferredQueue;
-use crate::panic::{catch_panic, drop_safely};
+use crate::panic::drop_safely;
 use crate::schema::Schema;
 use crate::type_map::TypeMap;
 use crate::world::World;
@@ -32,6 +32,8 @@ type Callback = Box<dyn Fn(&dyn Any, Range<usize>, &World, &mut DeferredQueue) +
 pub(crate) struct Events {
     channels: Vec<Channel>,
     by_type: TypeMap<usize>,
+    /// Refuses the events that were not declared.
+    pub closed: bool,
 }
 
 struct Channel {
@@ -52,6 +54,11 @@ pub(crate) struct Subscriber {
 }
 
 impl Events {
+    /// Gets ready for this version of the event.
+    pub fn declare<E: Event>(&mut self) {
+        self.channel_mut::<E>();
+    }
+
     pub fn emit<E: Event>(&mut self, event: E) {
         self.append(&mut vec![event]);
     }
@@ -70,6 +77,11 @@ impl Events {
 
     pub fn read<E: Event>(&self, cursors: &mut EventCursors) -> &[E] {
         let Some(channel) = self.channel::<E>() else {
+            assert!(
+                !self.closed,
+                "event `{}` was not declared",
+                type_name::<E>()
+            );
             return &[];
         };
         let cursor = cursors.0.entry(TypeId::of::<E>()).or_default();
@@ -135,7 +147,7 @@ impl Events {
         for channel in &mut self.channels {
             let old = channel.position(channel.recent);
             if let Some(queue) = &mut channel.queue {
-                let _ = catch_panic(|| queue.drop_first(old));
+                queue.drop_first(old);
             }
             channel.start += old as u64;
             channel.recent = channel.end();
@@ -157,6 +169,11 @@ impl Events {
     }
 
     fn channel_mut<E: Event>(&mut self) -> &mut Channel {
+        assert!(
+            !self.closed || self.channel::<E>().is_some(),
+            "event `{}` was not declared",
+            type_name::<E>()
+        );
         let index = *self.by_type.entry(TypeId::of::<E>()).or_insert_with(|| {
             self.channels.push(Channel::new(E::SCHEMA));
             self.channels.len() - 1
@@ -198,7 +215,9 @@ impl Channel {
         self.start = self.end();
         self.recent = self.start;
         self.undispatched = self.start;
-        drop_safely(self.queue.take());
+        if let Some(mut queue) = self.queue.take() {
+            queue.drop_first(queue.len());
+        }
     }
 
     fn len(&self) -> usize {
@@ -243,7 +262,8 @@ impl<E: Event> ErasedQueue for Vec<E> {
     }
 
     fn drop_first(&mut self, count: usize) {
-        self.drain(..count);
+        // One by one: two destructors that panic at once would abort the process.
+        self.drain(..count).for_each(drop_safely);
     }
 }
 

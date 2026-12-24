@@ -2,11 +2,14 @@
 
 use crate::component::{Component, Value};
 use crate::panic::catch_panic;
+use bevy_reflect::enums::VariantInfo;
 use bevy_reflect::serde::{
     ReflectDeserializerProcessor, ReflectSerializerProcessor, TypedReflectDeserializer,
     TypedReflectSerializer,
 };
-use bevy_reflect::{PartialReflect, TypeInfo, TypeRegistration, TypeRegistry};
+use bevy_reflect::{
+    PartialReflect, ReflectDeserialize, ReflectSerialize, TypeInfo, TypeRegistration, TypeRegistry,
+};
 use serde::de::{DeserializeSeed, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -47,11 +50,42 @@ pub fn from_value<T: Component>(mut value: Value, registry: &TypeRegistry) -> Re
     })?
 }
 
-/// Finds the types that can never be saved, before any data depends on it.
+/// Finds the types that cannot be saved, before any data depends on it.
 pub fn check_savable<T: Component>() -> Result<(), String> {
     let registry = registry_of::<T>();
+    registry.iter().try_for_each(check_type)?;
     let component = catch_panic(T::default)?;
     from_value::<T>(to_value(&component, &registry)?, &registry).map(drop)
+}
+
+/// Looks at a single type, the registry also holds those of its fields.
+fn check_type(registration: &TypeRegistration) -> Result<(), String> {
+    let info = registration.type_info();
+    let is_savable = registration.data::<ReflectSerialize>().is_some()
+        && registration.data::<ReflectDeserialize>().is_some();
+    match info {
+        TypeInfo::Opaque(_) if !is_savable => {
+            Err(format!("`{}` cannot be serialized", info.type_path()))
+        }
+        TypeInfo::Map(map) if !map.key_info().is_none_or(is_text) => {
+            let key = map.key_ty().path();
+            Err(format!(
+                "`{key}` cannot be the key of a map, it is not a text"
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether JSON can write the type as the key of an object.
+fn is_text(key: &'static TypeInfo) -> bool {
+    match key {
+        TypeInfo::Opaque(_) => true,
+        TypeInfo::Enum(info) => info
+            .iter()
+            .all(|variant| matches!(variant, VariantInfo::Unit(_))),
+        _ => false,
+    }
 }
 
 fn drop_unknown_fields(value: &mut Value, info: &'static TypeInfo) {

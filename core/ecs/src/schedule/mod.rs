@@ -8,7 +8,6 @@ pub use graph::ScheduleError;
 pub use slot::{SystemConfig, SystemFailure, SystemId, SystemStats};
 pub use time::{FixedStep, Time};
 
-use crate::panic::drop_safely;
 use crate::world::World;
 use phase::PhaseSystems;
 use std::time::Duration;
@@ -104,7 +103,9 @@ impl Schedule {
                 return Err(error);
             }
         }
-        drop_safely(done);
+        for (_, change) in done {
+            change.finish();
+        }
         Ok(ids)
     }
 

@@ -44,7 +44,7 @@ impl PhaseSystems {
         let (added, kept): (Vec<_>, _) = std::mem::take(&mut self.systems)
             .into_iter()
             .partition(|system| change.added.contains(&system.id));
-        drop_safely(added);
+        added.into_iter().for_each(drop_safely);
         self.systems = kept;
         self.systems.extend(change.removed);
         self.sort()
@@ -100,4 +100,11 @@ impl PhaseSystems {
 pub(super) struct Change {
     removed: Vec<SystemSlot>,
     added: Vec<SystemId>,
+}
+
+impl Change {
+    /// Drops the systems that were removed.
+    pub fn finish(self) {
+        self.removed.into_iter().for_each(drop_safely);
+    }
 }
