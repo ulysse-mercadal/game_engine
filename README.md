@@ -40,7 +40,7 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 
 ## Plugins
 
-A plugin is a `dylib` crate that implements `LogicPlugin` and ends with
+A plugin is a `cdylib` crate that implements `LogicPlugin` and ends with
 `export_plugin!(MyPlugin)`. It only depends on `engine_api`, on `_types` crates and
 on approved external libraries, never on another plugin. What two plugins share
 goes in a `_types` crate.
