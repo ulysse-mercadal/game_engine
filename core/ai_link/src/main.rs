@@ -7,5 +7,5 @@ use std::io::{stdin, stdout};
 fn main() -> Result<(), Box<dyn Error>> {
     let folder = Place::folder().ok_or("the user has no folder")?;
     let mut client = Client::new(folder);
-    Ok(serve(stdin().lock(), stdout().lock(), &mut client)?)
+    Ok(serve(stdin().lock(), stdout(), &mut client)?)
 }

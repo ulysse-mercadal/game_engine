@@ -1,13 +1,28 @@
 //! What the editor and `engine-mcp` say to each other: one JSON value on each line.
 
+use crate::host::to_hex;
+use hmac::{Hmac, KeyInit, Mac};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use std::io::{self, BufRead, Read, Write};
 
 /// The longest line, in bytes. A picture of a large window fits.
 const LONGEST: u64 = 64 * 1024 * 1024;
 
-/// The first line, from the program.
+/// The first line, from the program: a text that never comes twice.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Greeting {
+    pub challenge: String,
+}
+
+/// The answer of the editor, which only those who know the token can make.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Proof {
+    pub proof: String,
+}
+
+/// Then who the program is.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Hello {
     /// See [`Place`](crate::Place).
@@ -53,6 +68,21 @@ impl Reply {
             ..Self::text(text)
         }
     }
+}
+
+/// What shows that one knows the token, without telling it.
+pub fn prove(token: &str, challenge: &str) -> io::Result<String> {
+    Ok(to_hex(&signed(token, challenge)?.finalize().into_bytes()))
+}
+
+pub fn is_proof(token: &str, challenge: &str, proof: &str) -> bool {
+    prove(token, challenge).is_ok_and(|expected| expected == proof)
+}
+
+fn signed(token: &str, challenge: &str) -> io::Result<Hmac<Sha256>> {
+    let mut signed = Hmac::<Sha256>::new_from_slice(token.as_bytes()).map_err(io::Error::other)?;
+    signed.update(challenge.as_bytes());
+    Ok(signed)
 }
 
 pub fn send(to: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
