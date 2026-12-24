@@ -50,6 +50,14 @@ pub enum Choice {
 }
 
 impl Choice {
+    /// Whether it makes sense while the user writes.
+    fn is_about_files(&self) -> bool {
+        matches!(
+            self,
+            Self::NewScene | Self::OpenScene | Self::SaveScene | Self::SaveSceneAs
+        )
+    }
+
     /// Whether it is on or off, rather than something to do.
     #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
     pub fn is_state(&self) -> bool {
@@ -245,14 +253,16 @@ impl Editor {
     }
 
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
-        // A text being written has its own undo.
-        if ui.ctx().text_edit_focused() || self.dialog.is_some() {
+        if self.dialog.is_some() {
             return;
         }
+        let is_writing = ui.ctx().text_edit_focused();
         let mut shortcuts = vec![(REDO_ON_WINDOWS, Choice::Redo)];
         for menu in self.menus() {
             let items = menu.lines.into_iter().filter_map(Line::item);
-            let items = items.filter(|item| item.is_enabled);
+            // What is being written is not a change yet, but it will be.
+            let is_ready = |item: &Item| is_writing && item.choice.is_about_files();
+            let items = items.filter(|item| item.is_enabled || is_ready(item));
             shortcuts.extend(items.filter_map(|item| Some((item.shortcut?, item.choice))));
         }
         if cfg!(target_os = "macos") {
@@ -265,14 +275,30 @@ impl Editor {
                 (KeyboardShortcut::new(modifiers, Key::Backspace), choice)
             }));
         }
+        // A text being written has its own undo, for instance.
+        shortcuts.retain(|(_, choice)| !is_writing || choice.is_about_files());
         // First, or the shorter shortcut would take it.
         shortcuts.sort_by_key(|(shortcut, _)| !shortcut.modifiers.shift);
         let pressed = shortcuts
             .into_iter()
             .find(|(shortcut, _)| ui.input_mut(|input| input.consume_shortcut(shortcut)));
-        if let Some((_, choice)) = pressed {
-            self.choose(ui.ctx(), choice);
+        match pressed {
+            Some((_, choice)) if is_writing => self.choose_after_text(ui.ctx(), choice),
+            Some((_, choice)) => self.choose(ui.ctx(), choice),
+            None => {}
         }
+    }
+
+    /// Leaves the text that is being written, which changes the scene, then does this at the
+    /// next frame.
+    pub(crate) fn choose_after_text(&mut self, ctx: &Context, choice: Choice) {
+        ctx.memory_mut(|memory| {
+            if let Some(text) = memory.focused() {
+                memory.surrender_focus(text);
+            }
+        });
+        self.waiting = Some(choice);
+        ctx.request_repaint();
     }
 
     fn act(&mut self, id: &str) {

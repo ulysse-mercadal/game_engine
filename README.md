@@ -89,6 +89,9 @@ the window needs the library `xkbcommon-x11` under X11.
   magnet of the toolbar makes changes go step by step.
 - Press 1 to 5 over the view for the render modes: lit, unlit, wireframe, normals and
   depth.
+- Choose a plan, from the front, the right or the top, in the list of cameras of the view.
+- Press Ctrl+D to duplicate what is selected, Ctrl+G to put it in a group, and H to hide
+  it. The box at the top of the properties turns an object off, for every system.
 - Drag an object on another one in the hierarchy to make it its child, and press F2 to
   rename it.
 - Drag a number to change it, slower with shift. Double-click it to write a value or an
@@ -99,7 +102,9 @@ the window needs the library `xkbcommon-x11` under X11.
 
 The other shortcuts are in the menu `Aide`. On macOS, the menus are in the bar of the system.
 
-Scenes cannot be saved yet.
+Scenes are files `.scene` of the project. They keep every entity with its components, by
+id, except what a component marks `#[reflect(ignore)]` and those that are `transient`. A
+file only changes where the scene did, so versions of it can be compared.
 
 ### Panels
 

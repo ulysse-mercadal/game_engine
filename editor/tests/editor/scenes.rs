@@ -181,3 +181,30 @@ fn a_scene_that_cannot_be_read_leaves_the_open_one() {
     find(window.state().world(), "Lamp");
     assert_eq!(window.state().messages().iter().count(), 1);
 }
+
+#[test]
+fn a_text_being_written_is_saved_too() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    click(&mut window, "Lamp");
+    write(&mut window, "Nom", "Moon");
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert!(copy.read("start.scene").contains("Moon"));
+    no_message(&window);
+}
+
+#[test]
+fn a_scene_that_cannot_be_saved_can_be_saved_elsewhere() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    rename_lamp(&mut window);
+    // A folder has the name of the draft.
+    let folder = copy.0.path().join("scenes/start.scene.tmp");
+    std::fs::create_dir(&folder).unwrap();
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert!(copy.read("start.scene").contains("Lamp"));
+    write(&mut window, "Nom de la scène", "other");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    click(&mut window, "Enregistrer");
+    assert!(copy.read("other.scene").contains("Moon"));
+}

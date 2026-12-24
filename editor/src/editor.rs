@@ -1,11 +1,12 @@
 use crate::dialogs::Dialog;
 use crate::dock::{Contents, Layout, Tab};
 use crate::history::History;
+use crate::menus::Choice;
 use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
 use crate::preferences::Preferences;
 use crate::project::{Project, ProjectError};
-use crate::scenes::SceneFile;
+use crate::scenes::{SceneFile, UNTITLED};
 use crate::views::Views;
 use editor_api::egui::{Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{
@@ -33,6 +34,8 @@ pub struct Editor {
     pub(crate) session: ResourceMap,
     pub(crate) preferences: Preferences,
     pub(crate) dialog: Option<Dialog>,
+    /// See [`Editor::choose_after_text`].
+    pub(crate) waiting: Option<Choice>,
     /// Names of what is open.
     pub(crate) project: String,
     pub(crate) scene: String,
@@ -69,8 +72,9 @@ impl Default for Editor {
             session: ResourceMap::default(),
             preferences: Preferences::default(),
             dialog: None,
+            waiting: None,
             project: String::new(),
-            scene: String::new(),
+            scene: UNTITLED.to_owned(),
             file: SceneFile::default(),
             stats: Stats::default(),
             stopped: Vec::new(),
@@ -129,6 +133,9 @@ impl Editor {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.apply_preferences(ui);
         self.layout.add_missing(&self.panels);
+        if let Some(choice) = self.waiting.take() {
+            self.choose(ui.ctx(), choice);
+        }
         self.keep_changes(ui.ctx());
         self.shortcuts(ui);
         let window = ui.max_rect();
