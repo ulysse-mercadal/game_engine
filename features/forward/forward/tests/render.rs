@@ -2,7 +2,7 @@
 
 use engine::Engine;
 use engine_api::Assets;
-use engine_api::ecs::{ChildOf, Entity, Inactive};
+use engine_api::ecs::{ChildOf, Entity, Inactive, World};
 use glam::{Quat, Vec3};
 use light_render_types::MAX_LIGHTS;
 use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
@@ -38,14 +38,7 @@ impl Studio {
             (forward::ENGINE_PLUGIN.create)(),
         ];
         engine.install(plugins).expect("the plugins start");
-        let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
-        let assets = root().join("assets");
-        let text = std::fs::read_to_string(assets.join("pipelines/forward.json"));
-        let pipeline = Pipeline::from_text(&text.expect("the file exists"));
-        let pipeline = pipeline.expect("the pipeline is valid");
-        let shaders = ShaderFolder::new(assets);
-        let loaded = renderer.load(pipeline, engine.world(), &shaders, SIZE);
-        loaded.expect("the pipeline works");
+        let renderer = new_renderer(gpu, &engine);
         Self {
             gpu,
             engine,
@@ -111,6 +104,19 @@ impl Studio {
         let [r, g, b, _] = self.render()[(y * SIZE[0] + x) as usize];
         [r, g, b]
     }
+}
+
+/// With the default pipeline of games.
+fn new_renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
+    let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
+    let assets = root().join("assets");
+    let text = std::fs::read_to_string(assets.join("pipelines/forward.json"));
+    let pipeline = Pipeline::from_text(&text.expect("the file exists"));
+    let pipeline = pipeline.expect("the pipeline is valid");
+    let shaders = ShaderFolder::new(assets);
+    let loaded = renderer.load(pipeline, engine.world(), &shaders, SIZE);
+    loaded.expect("the pipeline works");
+    renderer
 }
 
 fn root() -> PathBuf {
@@ -820,5 +826,72 @@ fn an_image_tells_what_it_cost() {
         let nothing = studio.renderer.render(studio.engine.world(), [0, 0]);
         nothing.expect("a minimized window is fine");
         assert_eq!(*studio.renderer.stats(), FrameStats::default());
+    });
+}
+
+/// A renderer only reads what changed since the last image. It must give the same as another
+/// one that has never seen the scene.
+#[test]
+fn every_change_shows() {
+    type Step = fn(&mut Studio, &[Entity]);
+    fn world(studio: &mut Studio) -> &mut World {
+        studio.engine.world_mut()
+    }
+    fn move_to(studio: &mut Studio, entity: Entity, change: impl Fn(&mut Transform)) {
+        change(&mut world(studio).get_mut::<Transform>(entity).unwrap());
+    }
+    let steps: [Step; 16] = [
+        |_, _| {},
+        |studio, all| move_to(studio, all[0], |place| place.translation.y = 1.0),
+        |studio, all| move_to(studio, all[1], |place| place.translation.y = -1.0),
+        // Inside out.
+        |studio, all| {
+            move_to(studio, all[1], |place| {
+                place.scale = Vec3::new(-1.0, 2.0, 1.0)
+            })
+        },
+        |studio, all| _ = world(studio).insert(all[2], ChildOf(all[0])).unwrap(),
+        |studio, all| _ = world(studio).insert(all[0], Hidden).unwrap(),
+        |studio, all| _ = world(studio).remove::<Hidden>(all[0]).unwrap(),
+        |studio, all| _ = world(studio).insert(all[1], Inactive).unwrap(),
+        |studio, all| _ = world(studio).remove::<Inactive>(all[1]).unwrap(),
+        |studio, all| {
+            let mut object = world(studio).get_mut::<MeshInstance>(all[1]).unwrap();
+            object.material = "red".to_owned();
+        },
+        |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::splat(0.5)))),
+        |studio, _| studio.assets(|assets| _ = assets.remove::<Mesh>("cube")),
+        |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::ONE))),
+        |studio, all| {
+            let mut camera = world(studio).get_mut::<Camera>(all[3]).unwrap();
+            camera.layers = vec!["ghosts".to_owned()];
+        },
+        |studio, all| {
+            let layer = Layer("ghosts".to_owned());
+            world(studio).insert(all[0], layer).unwrap();
+        },
+        |studio, all| assert!(world(studio).despawn(all[0])),
+    ];
+    with_every_api(|studio| {
+        let camera = studio.camera(Vec3::Z * 6.0);
+        studio.material("red", glowing(RED));
+        studio.material("white", matte(Vec3::ONE));
+        studio.sun(Vec3::new(-0.5, -1.0, -1.0), 3.0);
+        let places = [-1.5, 0.0, 1.5].map(|x| Transform::at(Vec3::X * x));
+        let mut all = places.map(|it| studio.object("cube", "white", it)).to_vec();
+        all.push(camera);
+        let mut before = Vec::new();
+        for (index, step) in steps.iter().enumerate() {
+            step(studio, &all);
+            let image = studio.render();
+            let known = std::mem::replace(
+                &mut studio.renderer,
+                new_renderer(studio.gpu, &studio.engine),
+            );
+            assert!(image == studio.render(), "after the step {index}");
+            assert!(image != before, "the step {index} shows");
+            studio.renderer = known;
+            before = image;
+        }
     });
 }

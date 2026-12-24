@@ -4,6 +4,7 @@ mod camera;
 mod images;
 mod meshes;
 mod mipmaps;
+mod objects;
 mod transforms;
 mod uploads;
 

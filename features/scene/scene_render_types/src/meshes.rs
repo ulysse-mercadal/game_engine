@@ -14,9 +14,9 @@ pub struct SceneMeshes {
     /// One [`InstanceData`] for each object.
     pub instances: Buffer,
     /// The object of each instance.
-    pub entities: Vec<Entity>,
+    pub entities: Arc<Vec<Entity>>,
     /// Around each instance, in the world.
-    pub bounds: Vec<Sphere>,
+    pub bounds: Arc<Vec<Sphere>>,
     pub batches: Vec<Batch>,
     pub uploads: Uploads,
 }
