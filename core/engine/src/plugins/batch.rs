@@ -57,13 +57,14 @@ impl Batch {
         })
     }
 
-    /// Checks everything first, so that nothing changes on error.
+    /// Checks everything first, so that nothing changes on error. Returns the
+    /// plugins that could not start all the same, which are to be stopped.
     pub fn apply(
         self,
         plugins: &mut Plugins,
         world: &mut World,
         schedule: &mut Schedule,
-    ) -> Result<(), PluginError> {
+    ) -> Result<Vec<Failed>, PluginError> {
         let mut registrations = (self.ready.iter())
             .map(Candidate::register)
             .collect::<Result<Vec<_>, _>>()?;
@@ -74,7 +75,9 @@ impl Batch {
         let components = plugins.components_to_rebuild(&ids, &new)?;
 
         // Pending changes could need the plugins that are about to go.
+        world.set_closed(true);
         world.flush();
+        world.set_closed(false);
         let components = world.prepare_components(&components)?;
         let removed = plugins.systems_of(&ids);
         let systems = swap_systems(schedule, &removed, &mut registrations)?;
@@ -84,10 +87,19 @@ impl Batch {
             plugins.take_footprint(id).remove_from_world(id, world);
         }
         world.commit_components(components);
+        let mut failures = Vec::new();
         let started = self.ready.into_iter().zip(registrations).zip(systems);
         for ((candidate, registration), systems) in started {
-            let footprint = add_to_world(registration, systems, candidate.manifest.id, world);
+            let id = candidate.manifest.id;
+            let mut footprint = Footprint {
+                systems,
+                ..Footprint::default()
+            };
+            let started = catch_panic(|| footprint.fill(registration, id, world));
             plugins.set(candidate, PluginState::Active, footprint);
+            if let Err(message) = started.and_then(|result| result) {
+                failures.push((id, message));
+            }
         }
         for candidate in self.waiting {
             let state = PluginState::Waiting(Vec::new());
@@ -96,7 +108,7 @@ impl Batch {
         for id in self.removed {
             plugins.forget(id);
         }
-        Ok(())
+        Ok(failures)
     }
 
     /// Every plugin whose installed version goes away.
@@ -125,6 +137,9 @@ impl Candidate {
         })
     }
 }
+
+/// Id of a plugin, and why it failed.
+type Failed = (&'static str, String);
 
 /// Plugins about to start, with what they declare.
 type New<'a> = [(&'static str, &'a Registration)];
@@ -254,6 +269,7 @@ impl Plugins {
             code: candidate.code,
             manifest: candidate.manifest,
             state,
+            is_refused: false,
             footprint,
         };
         match position {
@@ -297,36 +313,74 @@ fn swap_systems(
     Ok(groups.collect())
 }
 
-fn add_to_world(
-    registration: Registration,
-    systems: Vec<SystemId>,
-    plugin: &'static str,
-    world: &mut World,
-) -> Footprint {
-    let resources = registration
-        .resources
-        .iter()
-        .map(|resource| resource.id)
-        .collect();
-    for resource in registration.resources {
-        world.declare_resource(resource.id);
-        (resource.insert)(world);
+impl Footprint {
+    /// Adds what the plugin declared to the world. On error, the footprint still
+    /// tells what has to be removed.
+    fn fill(
+        &mut self,
+        registration: Registration,
+        plugin: &'static str,
+        world: &mut World,
+    ) -> Result<(), String> {
+        self.definitions = registration.definitions;
+        self.components = registration.components;
+        for resource in registration.resources {
+            self.resources.push(resource.id);
+            world.declare_resource(resource.id);
+            (resource.insert)(world);
+        }
+        for declare in registration.events {
+            declare(world);
+        }
+        for subscribe in registration.callbacks {
+            let callback = subscribe(world).map_err(|error| error.to_string())?;
+            self.callbacks.push(callback);
+        }
+        let mut extensions = world
+            .resource_mut::<Extensions>()
+            .ok_or("the extensions are missing")?;
+        for provide in registration.extensions {
+            provide(&mut extensions, plugin);
+        }
+        Ok(())
     }
-    let callbacks = registration.callbacks.into_iter().map(|subscribe| {
-        subscribe(world).expect("observed components are registered along with the plugin")
-    });
-    let callbacks = callbacks.collect();
-    let mut extensions = world
-        .resource_mut::<Extensions>()
-        .expect("the engine adds it before it installs plugins");
-    for provide in registration.extensions {
-        provide(&mut extensions, plugin);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_api::LogicRegistrar;
+    use engine_api::ecs::Resource;
+
+    #[derive(Resource)]
+    #[resource(id = "test.cache")]
+    struct Cache;
+
+    struct CachePlugin;
+
+    impl LogicPlugin for CachePlugin {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("cache", "1.0.0")
+        }
+
+        fn register(&self, registrar: &mut LogicRegistrar) {
+            registrar.resource(Cache);
+        }
     }
-    Footprint {
-        definitions: registration.definitions,
-        components: registration.components,
-        resources,
-        systems,
-        callbacks,
+
+    #[test]
+    fn plugin_that_only_started_in_part_can_be_removed() {
+        let mut world = World::new();
+        world.insert_resource(Extensions::default());
+        let mut registration = Registration::of(&CachePlugin);
+        let broken = |_: &mut World| panic!("no such event");
+        registration.callbacks.push(Box::new(broken));
+
+        let mut footprint = Footprint::default();
+        let started = catch_panic(|| footprint.fill(registration, "cache", &mut world));
+        assert_eq!(started, Err("no such event".to_owned()));
+        assert!(world.has_resource(Cache::ID));
+        footprint.remove_from_world("cache", &mut world);
+        assert!(!world.has_resource(Cache::ID));
     }
 }

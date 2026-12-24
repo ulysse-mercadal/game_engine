@@ -26,9 +26,7 @@ struct Bomb;
 
 impl Drop for Bomb {
     fn drop(&mut self) {
-        if !std::thread::panicking() {
-            panic!("boom");
-        }
+        panic!("boom");
     }
 }
 
@@ -249,6 +247,84 @@ fn only_members_of_a_cycle_are_reported() {
         Engine::default().install(batch),
         Err(PluginError::Cycle(vec!["a", "b"]))
     );
+}
+
+#[test]
+fn callbacks_cannot_be_added_while_running() {
+    let mut engine = Engine::default();
+    let game = plugin("game", &[], |registrar| {
+        registrar.event::<Ping>();
+        let subscribe = |ctx: &mut SystemContext<'_>| {
+            ctx.deferred().run(|world| {
+                world.subscribe::<Ping>(|_, _, _| {});
+            });
+        };
+        registrar.system(
+            Phase::Update,
+            FnSystem::new("listen", Access::new(), subscribe),
+        );
+    });
+    engine.install(vec![game]).unwrap();
+    engine.update(FRAME);
+    assert!(failure(&engine, "game").contains("callbacks must be declared"));
+}
+
+#[test]
+fn undeclared_events_are_refused() {
+    let mut engine = Engine::default();
+    let reader = plugin("reader", &[], |registrar| {
+        let read = |ctx: &mut SystemContext<'_>| {
+            ctx.events::<Ping>();
+        };
+        registrar.system(Phase::Update, FnSystem::new("read", Access::new(), read));
+    });
+    let sender = plugin("sender", &[], |registrar| {
+        let send = |ctx: &mut SystemContext<'_>| ctx.emit(Ping);
+        registrar.system(Phase::Update, FnSystem::new("send", Access::new(), send));
+    });
+    engine.install(vec![reader, sender]).unwrap();
+    assert!(engine.update(FRAME).is_empty());
+    for id in ["reader", "sender"] {
+        assert!(failure(&engine, id).contains("was not declared"));
+    }
+}
+
+/// The same component as `Position`, compiled another time.
+#[derive(Component, Reflect, Default)]
+#[component(id = "test.position")]
+struct NewPosition(f32);
+
+#[test]
+fn access_of_a_system_declares_what_it_uses() {
+    let mut engine = Engine::default();
+    let owner = plugin("owner", &[], |registrar| registrar.component::<Position>());
+    let reader = plugin("reader", &[], |registrar| {
+        let access = Access::new().query::<&NewPosition>();
+        registrar.system(Phase::Update, FnSystem::new("read", access, |_| {}));
+    });
+    let mismatch = Err(PluginError::Mismatch {
+        definition: "test.position",
+        plugins: ["owner", "reader"],
+    });
+    assert_eq!(engine.install(vec![owner, reader]), mismatch);
+}
+
+#[test]
+fn child_refused_because_of_its_parent_starts_once_it_is_fixed() {
+    let mut engine = Engine::default();
+    let child = plugin("child", &["parent"], |registrar| {
+        registrar.component::<NewPosition>();
+    });
+    engine.install(vec![child]).unwrap();
+    let old = plugin("parent", &[], |registrar| registrar.component::<Position>());
+    engine.install(vec![old]).unwrap();
+    assert!(failure(&engine, "child").contains("different versions of `test.position`"));
+
+    let new = plugin("parent", &[], |registrar| {
+        registrar.component::<NewPosition>();
+    });
+    engine.install(vec![new]).unwrap();
+    assert_eq!(engine.plugin_state("child"), Some(&PluginState::Active));
 }
 
 mod extensions {

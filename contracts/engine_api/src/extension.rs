@@ -82,7 +82,8 @@ impl<'a, T: ?Sized> Extension<'a, T> {
     }
 
     /// Uses the item. Returns `None` if it panics, in which case the plugin that
-    /// brought it is stopped at the end of the frame, and not the caller.
+    /// brought it is stopped at the end of the frame, and not the caller. So `run`
+    /// should only call the item: its own mistakes would be blamed on that plugin.
     pub fn call<R>(&self, run: impl FnOnce(&'a T) -> R) -> Option<R> {
         let item = self.item;
         let result = catch_panic(|| run(item));

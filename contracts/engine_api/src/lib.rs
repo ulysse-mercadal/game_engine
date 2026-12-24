@@ -16,4 +16,4 @@ pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};
 pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions};
 pub use plugin::{LogicPlugin, Manifest};
-pub use registrar::{Definition, DefinitionKind, LogicRegistrar, Registration, ResourceSetup};
+pub use registrar::{LogicRegistrar, Registration, ResourceSetup};

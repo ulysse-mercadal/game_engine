@@ -4,10 +4,10 @@ mod dependencies;
 use crate::{Engine, Failure, PluginError};
 use batch::Batch;
 use engine_api::ecs::{
-    ComponentDescriptor, Resource, Schedule, SubscriptionId, SystemId, World, catch_panic,
-    drop_safely,
+    ComponentDescriptor, Definition, Resource, Schedule, SubscriptionId, SystemId, World,
+    catch_panic, drop_safely,
 };
-use engine_api::{Definition, Extensions, LogicPlugin, Manifest};
+use engine_api::{Extensions, LogicPlugin, Manifest};
 use std::sync::Arc;
 
 /// What a plugin is doing.
@@ -31,6 +31,8 @@ struct Plugin {
     code: Arc<dyn LogicPlugin>,
     manifest: Manifest,
     state: PluginState,
+    /// Refused because of other plugins, and tried again when they change.
+    is_refused: bool,
     /// Empty unless the plugin is active.
     footprint: Footprint,
 }
@@ -76,6 +78,7 @@ impl Engine {
         let added = added.into_iter().map(Arc::from).collect();
         self.plugins
             .install(added, removed, &mut self.world, &mut self.schedule)?;
+        self.plugins.retry_refused();
         self.plugins.settle(&mut self.world, &mut self.schedule);
         Ok(())
     }
@@ -88,6 +91,7 @@ impl Engine {
         self.plugins
             .deactivate(index, &mut self.world, &mut self.schedule);
         drop_safely(self.plugins.known.remove(index));
+        self.plugins.retry_refused();
         self.plugins.settle(&mut self.world, &mut self.schedule);
         true
     }
@@ -115,7 +119,12 @@ impl Plugins {
     ) -> Result<(), PluginError> {
         let install = || Batch::new(added, removed, self)?.apply(self, world, schedule);
         // Even a refused plugin can panic, when it is dropped.
-        catch_panic(install).unwrap_or_else(|message| Err(PluginError::unknown(message)))
+        let result = catch_panic(install);
+        let failures = result.unwrap_or_else(|message| Err(PluginError::unknown(message)))?;
+        for (id, reason) in failures {
+            self.stop_failed(id, reason, world, schedule);
+        }
+        Ok(())
     }
 
     /// Id of the active plugin that owns the code that failed.
@@ -143,15 +152,24 @@ impl Plugins {
         schedule: &mut Schedule,
     ) {
         for (id, reason) in failures {
-            let Some(index) = self.position(id) else {
-                continue;
-            };
-            if self.known[index].state == PluginState::Active {
-                self.deactivate(index, world, schedule);
-                self.known[index].state = PluginState::Failed(reason);
-            }
+            self.stop_failed(id, reason, world, schedule);
         }
         self.settle(world, schedule);
+    }
+
+    fn stop_failed(
+        &mut self,
+        id: &str,
+        reason: String,
+        world: &mut World,
+        schedule: &mut Schedule,
+    ) {
+        if let Some(index) = self.position(id)
+            && self.known[index].state == PluginState::Active
+        {
+            self.deactivate(index, world, schedule);
+            self.known[index].state = PluginState::Failed(reason);
+        }
     }
 
     fn position(&self, id: &str) -> Option<usize> {
@@ -199,9 +217,18 @@ impl Plugins {
         };
         let code = self.known[index].code.clone();
         if let Err(error) = self.install(vec![code], &[], world, schedule) {
-            self.known[index].state = PluginState::Failed(error.to_string());
+            let plugin = &mut self.known[index];
+            plugin.state = PluginState::Failed(error.to_string());
+            plugin.is_refused = !matches!(error, PluginError::Panic { .. });
         }
         true
+    }
+
+    fn retry_refused(&mut self) {
+        for plugin in self.known.iter_mut().filter(|plugin| plugin.is_refused) {
+            plugin.is_refused = false;
+            plugin.state = PluginState::Waiting(Vec::new());
+        }
     }
 
     fn refresh_waiting(&mut self) {
