@@ -3,6 +3,7 @@ use super::graph::{Graph, ScheduleError, execution_order};
 use super::slot::{SystemConfig, SystemFailure, SystemId, SystemSlot, SystemStats};
 use super::{Phase, Time};
 use crate::world::World;
+use std::collections::HashSet;
 
 /// The systems of one phase, sorted in execution order.
 #[derive(Default)]
@@ -12,36 +13,39 @@ pub(super) struct PhaseSystems {
 }
 
 impl PhaseSystems {
-    pub fn add(&mut self, id: SystemId, config: SystemConfig) -> Result<(), ScheduleError> {
-        self.insert(SystemSlot::new(id, id.0, config))
-    }
-
-    /// Puts a new system at the rank of an old one, which goes away.
-    pub fn replace(
+    /// Swaps systems. A new system takes the rank of the old one that had its
+    /// name. On error, call [`PhaseSystems::undo`] with the change.
+    pub fn swap(
         &mut self,
-        old: SystemId,
-        id: SystemId,
-        config: SystemConfig,
-    ) -> Result<(), ScheduleError> {
-        let position = self.systems.iter().position(|system| system.id == old);
-        let position = position.ok_or(ScheduleError::UnknownSystem)?;
-        let old = self.systems.remove(position);
-        self.insert(SystemSlot::new(id, old.rank, config))
-            .inspect_err(|_| self.systems.insert(position, old))
-    }
-
-    pub fn contains(&self, id: SystemId) -> bool {
-        self.systems.iter().any(|system| system.id == id)
-    }
-
-    pub fn remove(&mut self, id: SystemId) -> bool {
-        let count = self.systems.len();
-        self.systems.retain(|system| system.id != id);
-        if self.systems.len() == count {
-            return false;
+        removed: &[SystemId],
+        added: Vec<(SystemId, SystemConfig)>,
+    ) -> (Change, Result<(), ScheduleError>) {
+        let (old, kept) = std::mem::take(&mut self.systems)
+            .into_iter()
+            .partition(|system| removed.contains(&system.id));
+        self.systems = kept;
+        let change = Change {
+            removed: old,
+            added: added.iter().map(|(id, _)| *id).collect(),
+        };
+        for (id, config) in added {
+            let mut slot = SystemSlot::new(id, config);
+            let previous = change.removed.iter().find(|old| old.name == slot.name);
+            if let Some(previous) = previous {
+                slot.rank = previous.rank;
+            }
+            self.systems.push(slot);
         }
-        self.graph = Graph::new(&self.systems);
-        true
+        let result = self.sort();
+        (change, result)
+    }
+
+    pub fn undo(&mut self, change: Change) {
+        self.systems
+            .retain(|system| !change.added.contains(&system.id));
+        self.systems.extend(change.removed);
+        self.sort()
+            .expect("the systems were in a valid order before the change");
     }
 
     pub fn is_empty(&self) -> bool {
@@ -66,18 +70,8 @@ impl PhaseSystems {
     }
 
     /// Leaves the systems untouched on error.
-    fn insert(&mut self, slot: SystemSlot) -> Result<(), ScheduleError> {
-        if self.systems.iter().any(|system| system.name == slot.name) {
-            return Err(ScheduleError::DuplicateName(slot.name));
-        }
-        self.systems.push(slot);
-        self.sort().inspect_err(|_| {
-            self.systems.pop();
-        })
-    }
-
-    /// Leaves the systems untouched on error.
     fn sort(&mut self) -> Result<(), ScheduleError> {
+        self.check_names()?;
         let order = execution_order(&self.systems)?;
         let mut slots: Vec<_> = self.systems.drain(..).map(Some).collect();
         self.systems
@@ -85,4 +79,22 @@ impl PhaseSystems {
         self.graph = Graph::new(&self.systems);
         Ok(())
     }
+
+    fn check_names(&self) -> Result<(), ScheduleError> {
+        let mut names = HashSet::new();
+        let duplicate = self
+            .systems
+            .iter()
+            .find(|system| !names.insert(&system.name));
+        match duplicate {
+            Some(system) => Err(ScheduleError::DuplicateName(system.name.clone())),
+            None => Ok(()),
+        }
+    }
+}
+
+/// What a swap did, to be able to undo it.
+pub(super) struct Change {
+    removed: Vec<SystemSlot>,
+    added: Vec<SystemId>,
 }

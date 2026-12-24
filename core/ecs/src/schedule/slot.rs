@@ -100,10 +100,10 @@ pub(super) struct SystemSlot {
 }
 
 impl SystemSlot {
-    pub fn new(id: SystemId, rank: u64, config: SystemConfig) -> Self {
+    pub fn new(id: SystemId, config: SystemConfig) -> Self {
         Self {
             id,
-            rank,
+            rank: id.0,
             access: config.system.access(),
             name: config.system.name().to_owned(),
             config,

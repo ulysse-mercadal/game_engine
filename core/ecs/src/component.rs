@@ -1,5 +1,6 @@
 use crate::schema::Schema;
-use crate::storage::{AnyColumn, Column};
+use crate::storage::{AnyColumn, Column, SavedRow};
+use crate::tick::Tick;
 use atomic_refcell::AtomicRefCell;
 use bevy_reflect::{GetTypeRegistration, Reflect, Typed};
 use std::any::{TypeId, type_name};
@@ -28,6 +29,8 @@ pub trait Component:
     }
 }
 
+type LoadColumn = fn(Vec<SavedRow>, u32, Tick) -> Result<Box<dyn AnyColumn>, String>;
+
 /// Everything the world needs to know about a component type.
 #[derive(Clone, Copy)]
 pub struct ComponentDescriptor {
@@ -37,6 +40,7 @@ pub struct ComponentDescriptor {
     pub(crate) type_id: TypeId,
     pub(crate) type_name: &'static str,
     pub(crate) new_column: fn() -> Box<dyn AnyColumn>,
+    pub(crate) load_column: LoadColumn,
 }
 
 impl ComponentDescriptor {
@@ -48,6 +52,10 @@ impl ComponentDescriptor {
             type_id: TypeId::of::<T>(),
             type_name: type_name::<T>(),
             new_column: || Box::new(AtomicRefCell::new(Column::<T>::default())),
+            load_column: |rows, from, tick| {
+                let column = Column::<T>::load(rows, from, tick)?;
+                Ok(Box::new(AtomicRefCell::new(column)))
+            },
         }
     }
 

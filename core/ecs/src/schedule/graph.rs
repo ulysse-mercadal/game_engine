@@ -6,8 +6,6 @@ pub enum ScheduleError {
     Cycle(Vec<String>),
     #[error("a system named `{0}` already exists in this phase")]
     DuplicateName(String),
-    #[error("this system is not in the schedule")]
-    UnknownSystem,
 }
 
 /// Which systems must wait for which.
