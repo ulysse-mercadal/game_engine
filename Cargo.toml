@@ -44,9 +44,11 @@ import_types = { path = "features/import/import_types" }
 inspector_editor = { path = "features/inspector/inspector_editor" }
 light = { path = "features/light/light" }
 light_editor = { path = "features/light/light_editor" }
+light_render_types = { path = "features/light/light_render_types" }
 light_types = { path = "features/light/light_types" }
 scene = { path = "features/scene/scene" }
 scene_editor = { path = "features/scene/scene_editor" }
+scene_render_types = { path = "features/scene/scene_render_types" }
 scene_types = { path = "features/scene/scene_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
 

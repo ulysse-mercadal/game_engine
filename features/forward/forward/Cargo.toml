@@ -14,8 +14,10 @@ workspace = true
 [dependencies]
 bytemuck.workspace = true
 engine_api.workspace = true
+light_render_types.workspace = true
 light_types.workspace = true
 render_api.workspace = true
+scene_render_types.workspace = true
 scene_types.workspace = true
 serde.workspace = true
 

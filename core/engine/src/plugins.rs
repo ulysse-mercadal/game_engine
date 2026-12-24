@@ -53,9 +53,18 @@ struct Footprint {
 #[derive(Default)]
 pub(crate) struct Plugins {
     known: Vec<Plugin>,
+    /// What the program itself shares with the plugins.
+    definitions: Vec<Definition>,
 }
 
 impl Engine {
+    /// Declares types that the program itself exchanges with plugins, such as the
+    /// extension points that it reads. Plugins that were built against other versions of
+    /// them are then refused, so this comes before the first installation.
+    pub fn share(&mut self, definitions: impl IntoIterator<Item = Definition>) {
+        self.plugins.definitions.extend(definitions);
+    }
+
     /// Installs plugins, or replaces those with the same id. Component data is
     /// kept, and migrated if its definition changed.
     ///

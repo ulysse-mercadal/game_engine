@@ -22,6 +22,13 @@ pub enum PluginError {
         definition: &'static str,
         plugins: [&'static str; 2],
     },
+    #[error(
+        "plugin `{plugin}` and the engine were built against different versions of `{definition}`"
+    )]
+    Outdated {
+        definition: &'static str,
+        plugin: &'static str,
+    },
     #[error(transparent)]
     Ecs(#[from] EcsError),
     #[error(transparent)]

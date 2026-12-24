@@ -4,11 +4,11 @@ use bytemuck::{Zeroable, bytes_of};
 use engine_api::ecs::{Definition, World};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
-use light_types::{
-    DirectionalLight, LightUniform, LightsUniform, MAX_LIGHTS, PointLight, SceneLights,
-};
+use light_render_types::{LightUniform, LightsUniform, MAX_LIGHTS, SceneLights};
+use light_types::{DirectionalLight, PointLight};
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
+use scene_render_types::viewpoint;
 use scene_types::{Camera, GlobalTransform};
 
 #[derive(Default)]
@@ -41,7 +41,7 @@ impl Extractor for ExtractLights {
         let old = ctx.inputs.remove::<SceneLights>();
         let mut lights = old.unwrap_or_else(|| create(ctx.device));
         let mut uniform = LightsUniform::zeroed();
-        let eye = Camera::viewpoint(ctx).map(|eye| eye.place.translation.into());
+        let eye = viewpoint(ctx).map(|eye| eye.place.translation.into());
         let eye = eye.unwrap_or(Vec3::ZERO);
         let mut count = 0;
         for light in all(ctx.world, eye) {

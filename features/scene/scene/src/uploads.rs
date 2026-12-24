@@ -7,7 +7,7 @@ use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindingResource, BufferUsages,
     Device, Queue,
 };
-use scene_types::render::{
+use scene_render_types::{
     GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, Uploads,
     material_layout,
 };

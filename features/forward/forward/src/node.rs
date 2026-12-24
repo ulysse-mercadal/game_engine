@@ -1,7 +1,7 @@
 use crate::pipelines::Pipelines;
 use bytemuck::{Pod, Zeroable, bytes_of};
 use engine_api::ecs::Definition;
-use light_types::SceneLights;
+use light_render_types::SceneLights;
 use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor, BufferUsages, Color,
     IndexFormat, RenderPass, RenderPassDescriptor, TextureFormat,
@@ -10,7 +10,7 @@ use render_api::{
     Format, NodeDesc, Output, OutputPort, PassContext, PrepareContext, RenderError, RenderNode,
     Size, TextureDesc, TextureWrite, Value, ValuePort, ValueType,
 };
-use scene_types::render::{Batch, SceneMeshes, SceneView};
+use scene_render_types::{Batch, SceneMeshes, SceneView};
 
 pub const COLOR: TextureFormat = TextureFormat::Rgba16Float;
 pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
