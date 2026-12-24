@@ -28,5 +28,6 @@ fn neutral(color: vec3f) -> vec3f {
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let color = textureLoad(source, vec2i(position.xy), 0).rgb;
-    return vec4f(neutral(color * settings.exposure), 1.0);
+    let exposed = min(color * settings.exposure, vec3f(65504.0));
+    return vec4f(neutral(exposed), 1.0);
 }
