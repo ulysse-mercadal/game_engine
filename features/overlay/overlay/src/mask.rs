@@ -5,7 +5,9 @@ use render_api::wgpu::{
     RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource, TextureFormat,
 };
 use render_api::{NodeDesc, OutputPort, PassContext, PrepareContext, RenderError, RenderNode};
-use scene_render_types::{MESH_SHADER, MeshPass, MeshPipelines, SceneMeshes, SceneView};
+use scene_render_types::{
+    MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, material_layout,
+};
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -40,14 +42,15 @@ impl RenderNode for MaskNode {
     fn prepare(&mut self, context: &PrepareContext) -> Result<(), RenderError> {
         let device = context.device;
         let label = Some("overlay mask");
+        let sources = [MESH_SHADER, SURFACE_SHADER, include_str!("mask.wgsl")];
         let shader = device.create_shader_module(ShaderModuleDescriptor {
             label,
-            source: ShaderSource::Wgsl([MESH_SHADER, include_str!("mask.wgsl")].concat().into()),
+            source: ShaderSource::Wgsl(sources.concat().into()),
         });
         let view_layout = SceneView::layout(device);
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label,
-            bind_group_layouts: &[Some(&view_layout)],
+            bind_group_layouts: &[Some(&view_layout), Some(&material_layout(device))],
             immediate_size: 0,
         });
         let writing = |write_mask| {
@@ -91,14 +94,13 @@ impl RenderNode for MaskNode {
         };
         let view = view.group(context.device, &gpu.layout);
         pass.set_bind_group(0, &view, &[]);
-        pass.set_vertex_buffer(1, meshes.instances.slice(..));
         for (pipelines, entities) in [
             (&gpu.selected, &highlighted.selected),
             (&gpu.hovered, &highlighted.hovered),
         ] {
             for batch in &meshes.batches {
                 for instances in runs(&meshes.entities, batch.instances.clone(), entities) {
-                    pipelines.draw(&mut pass, batch, instances, false);
+                    pipelines.draw(&mut pass, meshes, batch, instances);
                 }
             }
         }

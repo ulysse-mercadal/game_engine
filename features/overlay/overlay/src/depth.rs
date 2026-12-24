@@ -1,11 +1,12 @@
 use engine_api::ecs::Definition;
 use render_api::wgpu::{
-    BindGroupLayout, CompareFunction, DepthStencilState, PipelineLayoutDescriptor,
-    RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource, TextureFormat,
+    BindGroupLayout, PipelineLayoutDescriptor, RenderPassDescriptor, ShaderModuleDescriptor,
+    ShaderSource, TextureFormat,
 };
 use render_api::{NodeDesc, OutputPort, PassContext, PrepareContext, RenderError, RenderNode};
 use scene_render_types::{
-    MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, material_layout,
+    MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, closest_depth,
+    material_layout,
 };
 
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
@@ -48,14 +49,7 @@ impl RenderNode for DepthNode {
             shader: &shader,
             fragment: "fragment",
             targets: &[],
-            depth: Some(DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                // Closer things have a greater depth.
-                depth_compare: Some(CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth: Some(closest_depth(DEPTH)),
         };
         self.gpu = Some((view_layout, MeshPipelines::new(device, &pass)));
         Ok(())
@@ -77,9 +71,6 @@ impl RenderNode for DepthNode {
         };
         let view = view.group(context.device, layout);
         pass.set_bind_group(0, &view, &[]);
-        pass.set_vertex_buffer(1, meshes.instances.slice(..));
-        for batch in &meshes.batches {
-            pipelines.draw(&mut pass, batch, batch.instances.clone(), true);
-        }
+        pipelines.draw_all(&mut pass, meshes);
     }
 }

@@ -1,15 +1,16 @@
 use crate::COLOR;
 use engine_api::ecs::Definition;
 use render_api::wgpu::{
-    BindGroupLayout, Color, CompareFunction, DepthStencilState, PipelineLayoutDescriptor,
-    RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource, TextureFormat,
+    BindGroupLayout, Color, PipelineLayoutDescriptor, RenderPassDescriptor, ShaderModuleDescriptor,
+    ShaderSource, TextureFormat,
 };
 use render_api::{
     CreateContext, NodeDesc, NodeKind, OutputPort, PassContext, PrepareContext, RenderError,
     RenderNode,
 };
 use scene_render_types::{
-    MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, material_layout,
+    MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, closest_depth,
+    material_layout,
 };
 use serde::Deserialize;
 
@@ -104,14 +105,7 @@ impl RenderNode for SurfaceNode {
             shader: &shader,
             fragment: self.show.entry_point(),
             targets: &[Some(COLOR.into())],
-            depth: Some(DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                // Closer things have a greater depth.
-                depth_compare: Some(CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth: Some(closest_depth(DEPTH)),
         };
         let meshes = MeshPipelines::new(device, &pass);
         self.gpu = Some(GpuObjects { view, meshes });
@@ -134,10 +128,6 @@ impl RenderNode for SurfaceNode {
             return;
         };
         pass.set_bind_group(0, &view.group(context.device, &gpu.view), &[]);
-        pass.set_vertex_buffer(1, meshes.instances.slice(..));
-        for batch in &meshes.batches {
-            gpu.meshes
-                .draw(&mut pass, batch, batch.instances.clone(), true);
-        }
+        gpu.meshes.draw_all(&mut pass, meshes);
     }
 }

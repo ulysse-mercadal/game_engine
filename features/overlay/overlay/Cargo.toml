@@ -15,6 +15,7 @@ workspace = true
 engine_api.workspace = true
 render_api.workspace = true
 scene_render_types.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 engine.workspace = true

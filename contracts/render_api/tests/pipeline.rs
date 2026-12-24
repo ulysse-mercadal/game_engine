@@ -163,8 +163,8 @@ fn an_overlay_reads_the_image_below_and_keeps_its_own_names() {
         }"#,
     )
     .unwrap();
-    pipeline.add_overlay("a", &grid);
-    pipeline.add_overlay("b", &grid);
+    pipeline.add_overlay("a", &grid).unwrap();
+    pipeline.add_overlay("b", &grid).unwrap();
     assert_eq!(pipeline.output, Link::new("b/grid", "color"));
     let node = |name: &str| &pipeline.nodes[name];
     assert_eq!(node("a/grid").inputs["color"], Link::new("scene", "color"));
@@ -175,6 +175,12 @@ fn an_overlay_reads_the_image_below_and_keeps_its_own_names() {
     );
     assert_eq!(node("b/grid").when.as_deref(), Some("b/is_on"));
     assert_eq!(pipeline.parameters.len(), 4);
+    for link in ["below.depth", "below.color@previous"] {
+        let text = grid.to_text().unwrap().replace("below.color", link);
+        let wrong = Pipeline::from_text(&text).unwrap();
+        let error = pipeline.clone().add_overlay("c", &wrong).unwrap_err();
+        assert!(error.to_string().contains(link), "{error}");
+    }
     // It can still be saved.
     let text = pipeline.to_text().unwrap();
     assert_eq!(Pipeline::from_text(&text).unwrap(), pipeline);
