@@ -8,6 +8,9 @@ const MOST_THREADS: usize = 4;
 
 /// Work done in the background, for what is too slow for a frame, such as reading a file.
 ///
+/// A task must end by itself, since a game waits for all of them before it starts, and must not
+/// [wait](Self::wait) for others.
+///
 /// It cannot use the world: a system starts it with a copy of what it needs, then looks each
 /// frame whether the [`Task`] has a result.
 #[derive(Resource, Clone)]
@@ -112,7 +115,8 @@ impl Pool {
     /// Does what waits, until nothing does.
     fn work(&self) {
         while let Some(job) = self.next() {
-            job();
+            // What a job captured or gives can also panic when nobody wants it anymore.
+            _ = catch_panic(job);
         }
     }
 
@@ -169,6 +173,27 @@ mod tests {
         let next = tasks.start(|| 1);
         tasks.wait();
         assert_eq!(broken.take(), Some(Err::<(), _>("it broke".to_owned())));
+        assert_eq!(next.take(), Some(Ok(1)));
+    }
+
+    #[test]
+    fn what_panics_when_it_is_dropped_does_not_stop_the_others() {
+        struct Broken;
+        impl Drop for Broken {
+            fn drop(&mut self) {
+                panic!("it broke");
+            }
+        }
+        let tasks = tasks(1);
+        let (sender, wait) = channel::<()>();
+        let first = tasks.start(move || wait.recv().is_err());
+        let broken = Broken;
+        drop(tasks.start(move || drop(broken)));
+        drop(sender);
+        tasks.wait();
+        assert_eq!(first.take(), Some(Ok(true)));
+        let next = tasks.start(|| 1);
+        tasks.wait();
         assert_eq!(next.take(), Some(Ok(1)));
     }
 

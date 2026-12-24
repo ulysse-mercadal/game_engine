@@ -93,8 +93,8 @@ impl Engine {
         self.plugins.restart(&mut self.world, &mut self.schedule);
     }
 
-    /// Runs frames in which time stands still, until nothing is left in the background: every
-    /// file of the scene is read. Returns the failures of all these frames.
+    /// Runs frames in which time stands still, until one starts nothing in the background: the
+    /// files that the scene uses are read. Returns the failures of all these frames.
     pub fn settle(&mut self) -> Vec<Failure> {
         let mut failures = Vec::new();
         loop {

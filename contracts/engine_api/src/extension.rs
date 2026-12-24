@@ -55,16 +55,18 @@ macro_rules! extension_point {
 pub struct Extensions {
     points: HashMap<&'static str, Vec<Provided>>,
     revisions: HashMap<&'static str, u64>,
-    failures: Failures,
 }
 
-type Failures = Arc<Mutex<Vec<ExtensionFailure>>>;
+/// Messages of an item that panicked. It goes away with the item, so what an old version of a
+/// plugin still does on another thread is not blamed on the new one.
+type Failures = Arc<Mutex<Vec<String>>>;
 
 struct Provided {
     plugin: &'static str,
     schema: Schema,
     /// A `Box<P::Item>`, boxed again because the item may be unsized.
     item: Arc<dyn Any + Send + Sync>,
+    failures: Failures,
 }
 
 /// An item that panicked while the parent plugin was using it.
@@ -79,14 +81,12 @@ pub struct ExtensionFailure {
 pub struct Extension<'a, T: ?Sized> {
     item: &'a T,
     provided: &'a Provided,
-    failures: &'a Failures,
 }
 
 /// An [`Extension`] for another thread. It stays usable once its plugin is gone, but what
 /// it gives is then of no use.
 pub struct SharedExtension<T: ?Sized> {
     item: Arc<Box<T>>,
-    plugin: &'static str,
     failures: Failures,
 }
 
@@ -100,7 +100,7 @@ impl<'a, T: ?Sized> Extension<'a, T> {
     /// brought it is stopped at the end of the frame, and not the caller. So `run`
     /// should only call the item: its own mistakes would be blamed on that plugin.
     pub fn call<R>(&self, run: impl FnOnce(&'a T) -> R) -> Option<R> {
-        call(self.item, self.provided.plugin, self.failures, run)
+        call(self.item, &self.provided.failures, run)
     }
 }
 
@@ -110,8 +110,7 @@ impl<T: ?Sized + Send + Sync + 'static> Extension<'_, T> {
         let item = self.provided.item.clone().downcast();
         SharedExtension {
             item: item.unwrap_or_else(|_| unreachable!("it was read as the same type")),
-            plugin: self.provided.plugin,
-            failures: self.failures.clone(),
+            failures: self.provided.failures.clone(),
         }
     }
 }
@@ -119,20 +118,14 @@ impl<T: ?Sized + Send + Sync + 'static> Extension<'_, T> {
 impl<T: ?Sized> SharedExtension<T> {
     /// See [`Extension::call`].
     pub fn call<R>(&self, run: impl FnOnce(&T) -> R) -> Option<R> {
-        call(&**self.item, self.plugin, &self.failures, run)
+        call(&**self.item, &self.failures, run)
     }
 }
 
-fn call<T, R>(
-    item: T,
-    plugin: &'static str,
-    failures: &Failures,
-    run: impl FnOnce(T) -> R,
-) -> Option<R> {
-    let failure = |message| ExtensionFailure { plugin, message };
-    let result = catch_panic(|| run(item)).map_err(failure);
+fn call<T, R>(item: T, failures: &Failures, run: impl FnOnce(T) -> R) -> Option<R> {
+    let result = catch_panic(|| run(item));
     let mut failures = failures.lock().unwrap_or_else(PoisonError::into_inner);
-    result.map_err(|failure| failures.push(failure)).ok()
+    result.map_err(|message| failures.push(message)).ok()
 }
 
 impl Extensions {
@@ -146,7 +139,6 @@ impl Extensions {
         provided.iter().map(|provided| Extension {
             item: provided.item::<P>(),
             provided,
-            failures: &self.failures,
         })
     }
 
@@ -161,6 +153,7 @@ impl Extensions {
             plugin,
             schema: P::SCHEMA,
             item: Arc::new(item),
+            failures: Failures::default(),
         };
         let point = self.points.entry(P::ID).or_default();
         let position = point.partition_point(|other| other.plugin <= plugin);
@@ -181,8 +174,15 @@ impl Extensions {
 
     /// Failures since the last call.
     pub fn take_failures(&mut self) -> Vec<ExtensionFailure> {
-        let failures = self.failures.lock();
-        std::mem::take(&mut *failures.unwrap_or_else(PoisonError::into_inner))
+        let provided = self.points.values().flatten();
+        let failures = provided.flat_map(|provided| {
+            let failures = provided.failures.lock();
+            let messages = std::mem::take(&mut *failures.unwrap_or_else(PoisonError::into_inner));
+            let plugin = provided.plugin;
+            let messages = messages.into_iter();
+            messages.map(move |message| ExtensionFailure { plugin, message })
+        });
+        failures.collect()
     }
 }
 
