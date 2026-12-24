@@ -16,10 +16,9 @@ use editor_api::{GameState, ToolbarParts};
 const SPACING: f32 = 2.0;
 
 impl Editor {
-    /// The system shows the menus itself on macOS.
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui, area: Rect) {
         self.draw_title(ui, area);
-        if cfg!(target_os = "macos") {
+        if self.has_system_menu {
             return;
         }
         let mut bar = row(ui, area.with_min_x(area.left() + 8.0), Align::Min);
