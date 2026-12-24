@@ -14,6 +14,7 @@ base64.workspace = true
 bevy_reflect.workspace = true
 chrono.workspace = true
 editor_api.workspace = true
+ecs.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 engine.workspace = true

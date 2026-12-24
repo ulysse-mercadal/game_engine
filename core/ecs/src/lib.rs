@@ -62,4 +62,4 @@ pub use schema::{Definition, Schema};
 pub use snapshot::Snapshot;
 pub use system::{FnSystem, System, SystemContext};
 pub use tick::{Tick, Ticks};
-pub use world::{CallbackFailure, ComponentStats, World};
+pub use world::{CallbackFailure, ComponentStats, Host, World};

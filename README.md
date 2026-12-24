@@ -54,7 +54,11 @@ A plugin is a `cdylib` crate that implements `LogicPlugin` and ends with
 `export_plugin!(MyPlugin)`. It only depends on `engine_api`, on `_types` crates and
 on approved external libraries, never on another plugin. What two plugins share
 goes in a `_types` crate. What passes read on the GPU goes apart, in a `_render_types`
-crate, so that the code of a game does not depend on the renderer.
+crate, so that the code of a game does not depend on the renderer. `tests/architecture`
+checks these rules.
+
+`engine_api::ecs` holds what plugins may use of the ECS. The calls that run a world, such
+as flushing or snapshots, are in `ecs::Host`, for crates that depend on `ecs` directly.
 
 A plugin declares in `register` everything it uses: components, resources, events
 and extension points. The engine relies on it to refuse plugins built against

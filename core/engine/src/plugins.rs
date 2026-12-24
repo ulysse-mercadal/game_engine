@@ -3,8 +3,8 @@ mod dependencies;
 
 use crate::{Engine, Failure, PluginError};
 use batch::Batch;
-use engine_api::ecs::{
-    ComponentDescriptor, Definition, EcsError, GroupId, Resource, Schedule, SubscriptionId,
+use ecs::{
+    ComponentDescriptor, Definition, EcsError, GroupId, Host, Resource, Schedule, SubscriptionId,
     SystemId, World, catch_panic, drop_safely,
 };
 use engine_api::{AddGroup, Extensions, LogicPlugin, Manifest, Reset};

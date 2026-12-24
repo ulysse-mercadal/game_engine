@@ -2,7 +2,9 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{Name, Position, Velocity};
-use ecs::{Added, Changed, Component, ComponentDescriptor, EcsError, Entity, With, Without, World};
+use ecs::{
+    Added, Changed, Component, ComponentDescriptor, EcsError, Entity, Host, With, Without, World,
+};
 use std::collections::BTreeMap;
 
 /// Small generator, so that a failure can be reproduced.

@@ -3,7 +3,7 @@ use super::graph::{Graph, ScheduleError, execution_order};
 use super::slot::{SystemConfig, SystemFailure, SystemId, SystemSlot, SystemStats};
 use super::{Phase, Time};
 use crate::panic::drop_safely;
-use crate::world::World;
+use crate::world::{Host, World};
 use std::collections::{HashMap, HashSet};
 
 /// The systems of one phase, sorted in execution order.

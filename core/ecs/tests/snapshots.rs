@@ -2,7 +2,7 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{Name, Position};
-use ecs::{ChildOf, Component, Entity, Inactive, Lifecycle, World};
+use ecs::{ChildOf, Component, Entity, Host, Inactive, Lifecycle, World};
 
 #[derive(Component, Reflect, Default, Clone, Copy, PartialEq, Debug)]
 #[component(id = "test.follows")]

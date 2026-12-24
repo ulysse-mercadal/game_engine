@@ -1,6 +1,6 @@
 //! Plugins made of closures, for the tests.
 
-use engine_api::ecs::{Access, FnSystem, SystemContext};
+use ecs::{Access, FnSystem, SystemContext};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest};
 use std::time::Duration;
 

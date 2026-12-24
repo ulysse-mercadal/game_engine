@@ -5,9 +5,9 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{FRAME, idle, plugin};
+use ecs::{Access, Component, Event, FnSystem, Host, Phase, Resource, System, SystemContext};
 use engine::{Engine, PluginError, PluginState};
 use engine_api::Extensions;
-use engine_api::ecs::{Access, Component, Event, FnSystem, Phase, Resource, System, SystemContext};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -343,8 +343,7 @@ mod extensions {
 
     impl engine_api::ExtensionPoint for OtherFormats {
         const ID: &'static str = "test.formats";
-        const SCHEMA: engine_api::ecs::Schema =
-            engine_api::ecs::Schema::new(engine_api::ecs::unique_token!());
+        const SCHEMA: ecs::Schema = ecs::Schema::new(ecs::unique_token!());
         type Item = dyn Format;
     }
 
@@ -408,7 +407,7 @@ mod extensions {
         );
 
         let extensions = engine.world().resource::<Extensions>().unwrap();
-        let read = engine_api::ecs::catch_panic(|| extensions.get::<OtherFormats>().count());
+        let read = ecs::catch_panic(|| extensions.get::<OtherFormats>().count());
         assert!(read.unwrap_err().contains("built against another version"));
     }
 }

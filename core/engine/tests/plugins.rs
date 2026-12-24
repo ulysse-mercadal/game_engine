@@ -2,10 +2,10 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{FRAME, idle, plugin};
-use engine::{Engine, PluginError, PluginState};
-use engine_api::ecs::{
-    Access, Component, Event, FnSystem, Lifecycle, Phase, Resource, ScheduleError, World,
+use ecs::{
+    Access, Component, Event, FnSystem, Host, Lifecycle, Phase, Resource, ScheduleError, World,
 };
+use engine::{Engine, PluginError, PluginState};
 use engine_api::{ExtensionPoint, Extensions, LogicPlugin};
 
 engine_api::extension_point! {

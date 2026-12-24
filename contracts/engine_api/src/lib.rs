@@ -7,6 +7,20 @@
 //! Values cross the boundary between libraries and are freed on the other side.
 //! No crate may define a `#[global_allocator]`: only one library would use it.
 
+/// Entities, components and systems, as plugins may use them. What runs a world is only for
+/// those who depend on the `ecs` crate.
+pub mod ecs {
+    pub use ::ecs::{
+        Access, Added, Bundle, Change, Changed, ChildOf, Component, ComponentDescriptor,
+        ComponentSet, ComponentStats, Deferred, Definition, EcsError, Entity, Event, FnSystem,
+        Inactive, Lifecycle, MigrationError, Mut, OnTargetDespawn, Phase, Prefab, PrefabInstance,
+        PrefabNode, Query, QueryData, QueryIter, ReadOnlyQueryData, Relation, RelationRule,
+        Resource, SavedComponent, Scene, SceneNumber, Schema, System, SystemConfig, SystemContext,
+        SystemStats, Time, Value, With, Without, World, catch_panic, drop_safely, unique_token,
+        value_of,
+    };
+}
+
 mod assets;
 mod command;
 mod entry;
@@ -22,7 +36,6 @@ pub use command::{
     Batch, Command, CommandError, Despawn, DespawnAll, Duplicate, EnableComponent, RemoveComponent,
     SetComponent, Spawn, SpawnThen, apply_safely,
 };
-pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};
 pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions, SharedExtension};
 pub use input::{Buttons, Cursor, Gamepad, GamepadButton, Input, Key, Mouse, MouseButton};

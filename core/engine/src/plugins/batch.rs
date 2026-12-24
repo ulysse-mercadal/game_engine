@@ -1,9 +1,9 @@
 use super::dependencies::{find_cycle, split_ready};
 use super::{Footprint, Plugin, PluginState, Plugins};
 use crate::PluginError;
-use engine_api::ecs::{
-    ComponentDescriptor, Definition, Phase, Schedule, SystemConfig, SystemId, World, catch_panic,
-    drop_safely,
+use ecs::{
+    ComponentDescriptor, Definition, Host, Phase, Schedule, SystemConfig, SystemId, World,
+    catch_panic, drop_safely,
 };
 use engine_api::{Extensions, LogicPlugin, Manifest, Registration};
 use std::collections::{HashMap, HashSet};
@@ -373,8 +373,8 @@ impl Footprint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ecs::Resource;
     use engine_api::LogicRegistrar;
-    use engine_api::ecs::Resource;
 
     #[derive(Resource)]
     #[resource(id = "test.cache")]
