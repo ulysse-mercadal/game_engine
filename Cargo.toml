@@ -19,6 +19,7 @@ members = [
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",
+    "tests/texts",
     "tools/snapshot",
 ]
 
@@ -96,6 +97,9 @@ rayon = "1.12"
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"
+proc-macro2 = "1"
+syn = "2"
+sys-locale = "0.3"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
 base64 = "0.22"

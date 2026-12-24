@@ -1,4 +1,4 @@
-use crate::Theme;
+use crate::{Theme, tr};
 use egui::epaint::{Hsva, HsvaGamma, Mesh, Vertex, WHITE_UV};
 use egui::{
     Color32, Pos2, Rect, Response, Role, Sense, Shape, StrokeKind, Ui, Vec2, WidgetInfo, lerp,
@@ -28,7 +28,7 @@ pub fn picker(ui: &mut Ui, value: [u8; 3]) -> Option<[u8; 3]> {
 }
 
 fn square(ui: &mut Ui, color: &mut HsvaGamma) {
-    let (area, response) = surface(ui, vec2(SQUARE, SQUARE), "Saturation et luminosité");
+    let (area, response) = surface(ui, vec2(SQUARE, SQUARE), tr("Saturation and brightness"));
     if let Some(position) = held(area, &response) {
         color.s = position.x;
         color.v = 1.0 - position.y;
@@ -44,7 +44,7 @@ fn square(ui: &mut Ui, color: &mut HsvaGamma) {
 }
 
 fn bar(ui: &mut Ui, color: &mut HsvaGamma) {
-    let (area, response) = surface(ui, vec2(SQUARE, BAR), "Teinte");
+    let (area, response) = surface(ui, vec2(SQUARE, BAR), tr("Hue"));
     if let Some(position) = held(area, &response) {
         color.h = position.x;
     }

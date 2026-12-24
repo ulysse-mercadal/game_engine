@@ -15,6 +15,7 @@ mod eyedropper;
 mod file;
 mod fonts;
 mod icons;
+mod language;
 mod list;
 mod menu;
 mod number;
@@ -35,6 +36,7 @@ pub use color::color;
 pub use file::{FileField, FileResponse};
 pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
+pub use language::{Language, add_texts, language, set_language, tr, tr_with};
 pub use list::{ItemAction, ListAction, ListItems, list_buttons, next_line};
 pub use menu::{Entry, context_menu, menu};
 pub use number::{Edited, Number, number};
@@ -50,7 +52,7 @@ pub use vector::vector;
 use egui::{Context, Id};
 
 /// In a list or a text that stands for several values at once.
-const SEVERAL: &str = "Plusieurs";
+const SEVERAL: &str = "Several";
 /// The same, where there is only room for a number.
 const SEVERAL_NUMBERS: &str = "—";
 
