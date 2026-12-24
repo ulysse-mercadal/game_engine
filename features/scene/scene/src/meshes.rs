@@ -31,7 +31,7 @@ impl Extractor for ExtractMeshes {
         let batches = objects.groups.iter().filter_map(|group| {
             Some(Batch {
                 mesh: group.uploaded.clone()?,
-                material: uploader.material(&assets, &group.material)?,
+                material: uploader.material(&assets, &group.material),
                 instances: group.instances.clone(),
                 mirrored: group.mirrored,
             })

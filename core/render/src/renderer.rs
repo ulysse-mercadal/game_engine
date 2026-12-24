@@ -45,6 +45,8 @@ pub struct Renderer {
     /// Data of the scene, kept from one frame to the next.
     inputs: RenderInputs,
     is_waiting: bool,
+    /// The card refused what was sent last.
+    was_refused: bool,
     /// Number of frames drawn.
     frame: u64,
     image: Option<Image>,
@@ -84,6 +86,7 @@ impl Renderer {
             settings: ResourceMap::default(),
             sending_limit: None,
             is_waiting: false,
+            was_refused: false,
             capabilities: Capabilities::new(adapter, &device),
             adapter: adapter.clone(),
             device,
@@ -324,7 +327,9 @@ impl Renderer {
     fn extract(&mut self, loaded: &Loaded, world: &World) -> Result<SceneCounts, Vec<GraphError>> {
         let mut inputs = std::mem::take(&mut self.inputs);
         let mut counts = SceneCounts::default();
-        let mut sending = Sending::new(self.sending_limit);
+        // After a refusal, showing the scene again bit by bit would hide the last good image.
+        let limit = self.sending_limit.filter(|_| !self.was_refused);
+        let mut sending = Sending::new(limit);
         let mut context = ExtractContext {
             world,
             device: &self.device,
@@ -337,7 +342,8 @@ impl Renderer {
             counts: &mut counts,
         };
         let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));
-        self.is_waiting = sending.is_waiting();
+        self.was_refused = result.is_err();
+        self.is_waiting = sending.is_waiting() && !self.was_refused;
         // What the card refused is not kept: extractors believe that they sent it.
         let result = result.map_err(|problem| vec![GraphError::global(problem)])?;
         self.inputs = inputs;
