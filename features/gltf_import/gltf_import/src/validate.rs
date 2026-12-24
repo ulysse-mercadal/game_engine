@@ -1,0 +1,101 @@
+//! Checks what the `gltf` crate takes for granted, and would panic on. Files may come
+//! from anywhere.
+
+use gltf::accessor::{DataType, Dimensions};
+use gltf::buffer::View;
+use gltf::{Accessor, Primitive, Semantic};
+use import_types::ImportError;
+
+/// More than enough for a mesh. Without it, a tiny file could ask for all the memory.
+const MAX_COUNT: usize = 1 << 26;
+
+pub fn check_primitive(primitive: &Primitive) -> Result<(), ImportError> {
+    let is_float = |accessor: &Accessor| accessor.data_type() == DataType::F32;
+    for (semantic, accessor) in primitive.attributes() {
+        let is_expected = match semantic {
+            Semantic::Positions | Semantic::Normals => {
+                is_float(&accessor) && accessor.dimensions() == Dimensions::Vec3
+            }
+            Semantic::TexCoords(0) => {
+                let kinds = [DataType::F32, DataType::U8, DataType::U16];
+                let is_known = kinds.contains(&accessor.data_type());
+                is_known && accessor.dimensions() == Dimensions::Vec2
+            }
+            // The others are not read.
+            _ => continue,
+        };
+        check_accessor(&accessor, is_expected)?;
+    }
+    if let Some(indices) = primitive.indices() {
+        let kinds = [DataType::U8, DataType::U16, DataType::U32];
+        let is_known = kinds.contains(&indices.data_type());
+        check_accessor(
+            &indices,
+            is_known && indices.dimensions() == Dimensions::Scalar,
+        )?;
+    }
+    Ok(())
+}
+
+fn check_accessor(accessor: &Accessor, has_expected_type: bool) -> Result<(), ImportError> {
+    let index = accessor.index();
+    if !has_expected_type {
+        let message = format!("the accessor {index} has the wrong type");
+        return Err(ImportError::new(message));
+    }
+    let count = accessor.count();
+    if !(1..=MAX_COUNT).contains(&count) {
+        let message = format!("the accessor {index} cannot have {count} elements");
+        return Err(ImportError::new(message));
+    }
+    let size = accessor.size();
+    if let Some(view) = accessor.view() {
+        check_elements(&view, accessor.offset(), count, size)?;
+    }
+    if let Some(sparse) = accessor.sparse() {
+        let (indices, values) = (sparse.indices(), sparse.values());
+        let count = sparse.count();
+        let index_size = indices.index_type().size();
+        check_elements(&indices.view(), indices.offset(), count, index_size)?;
+        check_elements(&values.view(), values.offset(), count, size)?;
+    }
+    Ok(())
+}
+
+fn check_elements(
+    view: &View,
+    offset: usize,
+    count: usize,
+    size: usize,
+) -> Result<(), ImportError> {
+    view_range(view)?;
+    let stride = view.stride().unwrap_or(size);
+    let last = count
+        .checked_sub(1)
+        .and_then(|last| last.checked_mul(stride));
+    let end = last.and_then(|last| last.checked_add(offset)?.checked_add(size));
+    let fits = end.is_some_and(|end| end <= view.length());
+    (fits && stride >= size).then_some(()).ok_or_else(|| {
+        let index = view.index();
+        ImportError::new(format!("the buffer view {index} is too small"))
+    })
+}
+
+/// Where a view is in its buffer.
+pub fn view_range(view: &View) -> Result<std::ops::Range<usize>, ImportError> {
+    let start = view.offset();
+    let end = start.checked_add(view.length());
+    let end = end.filter(|end| *end <= view.buffer().length());
+    end.map(|end| start..end).ok_or_else(|| {
+        let index = view.index();
+        ImportError::new(format!("the buffer view {index} is out of its buffer"))
+    })
+}
+
+pub fn check_image(image: &gltf::json::Image) -> Result<(), ImportError> {
+    let is_embedded = image.buffer_view.is_some() && image.mime_type.is_some();
+    match (image.uri.is_some(), is_embedded) {
+        (false, false) => Err(ImportError::new("it does not say where its data is")),
+        _ => Ok(()),
+    }
+}

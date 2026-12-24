@@ -116,7 +116,7 @@ impl RenderNode for DepthNode {
 }
 
 fn with_every_api(shaders: &[(&'static str, &'static str)], test: impl Fn(&mut Studio)) {
-    for gpu in test_gpus::all() {
+    for gpu in render_testing::all() {
         let mut engine = Engine::default();
         let plugin = (shader_pass::ENGINE_PLUGIN.create)();
         let plugins = vec![plugin, Box::new(DepthPlugin)];

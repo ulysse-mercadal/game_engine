@@ -5,7 +5,8 @@ use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::Resource;
 use render_api::wgpu::{
     self, BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
-    Buffer, BufferBindingType, Device, ShaderStages, VertexAttribute, VertexBufferLayout,
+    Buffer, BufferBindingType, Device, Sampler, SamplerBindingType, ShaderStages,
+    TextureSampleType, TextureView, TextureViewDimension, VertexAttribute, VertexBufferLayout,
     VertexStepMode,
 };
 use std::collections::HashMap;
@@ -36,10 +37,32 @@ pub struct SceneMeshes {
     /// One [`InstanceData`] for each object.
     pub instances: Buffer,
     pub batches: Vec<Batch>,
-    /// What the batches use, by revision of the asset. The next frame takes it from
-    /// here instead of sending it again.
+    pub uploads: Uploads,
+}
+
+/// What the batches use, by revision of the assets. The next frame takes it from here
+/// instead of sending it again.
+#[derive(Default)]
+pub struct Uploads {
     pub meshes: HashMap<u64, Arc<GpuMesh>>,
-    pub materials: HashMap<u64, Arc<GpuMaterial>>,
+    pub images: HashMap<ImageKey, Arc<GpuImage>>,
+    pub materials: HashMap<MaterialKey, Arc<GpuMaterial>>,
+}
+
+/// Revision of an image, or 0 for a white one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ImageKey {
+    pub revision: u64,
+    /// The screen shows colors, not numbers: they are stored with more precision in
+    /// the dark.
+    pub is_color: bool,
+}
+
+/// Revision of a material, and its images in the order of [`material_layout`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MaterialKey {
+    pub revision: u64,
+    pub images: [ImageKey; IMAGE_COUNT],
 }
 
 /// Objects with the same mesh and material, drawn together.
@@ -62,6 +85,11 @@ pub struct GpuMesh {
     pub index_count: u32,
 }
 
+pub struct GpuImage {
+    pub view: TextureView,
+    pub sampler: Sampler,
+}
+
 pub struct GpuMaterial {
     /// Matches [`material_layout`].
     pub group: BindGroup,
@@ -75,6 +103,10 @@ pub struct MaterialUniform {
     pub roughness: f32,
     pub emission: [f32; 3],
     pub metallic: f32,
+    pub opacity: f32,
+    pub cutoff: f32,
+    pub relief: f32,
+    pub occlusion: f32,
 }
 
 /// Place of an object, as the three first rows of its matrix.
@@ -84,20 +116,34 @@ pub struct InstanceData {
     pub rows: [[f32; 4]; 3],
 }
 
-/// Layout of the materials. Passes that draw them put it at the group 1.
+/// How many images a material has.
+pub const IMAGE_COUNT: usize = 5;
+
+/// Layout of the materials: a [`MaterialUniform`], then each image followed by its
+/// sampler. Passes that draw materials put it at the group 1.
 pub fn material_layout(device: &Device) -> BindGroupLayout {
+    let uniform = BindingType::Buffer {
+        ty: BufferBindingType::Uniform,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let image = BindingType::Texture {
+        sample_type: TextureSampleType::Float { filterable: true },
+        view_dimension: TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let sampler = BindingType::Sampler(SamplerBindingType::Filtering);
+    let images = std::iter::repeat_n([image, sampler], IMAGE_COUNT).flatten();
+    let entries = (0..).zip([uniform].into_iter().chain(images));
+    let entries = entries.map(|(binding, ty)| BindGroupLayoutEntry {
+        binding,
+        visibility: ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    });
     device.create_bind_group_layout(&BindGroupLayoutDescriptor {
         label: Some("material"),
-        entries: &[BindGroupLayoutEntry {
-            binding: 0,
-            visibility: ShaderStages::VERTEX_FRAGMENT,
-            ty: BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
+        entries: &entries.collect::<Vec<_>>(),
     })
 }
 

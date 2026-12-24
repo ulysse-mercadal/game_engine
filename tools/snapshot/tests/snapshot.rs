@@ -1,0 +1,25 @@
+//! From a file on the disk to pixels, with every graphics API of the machine.
+
+use std::path::Path;
+
+const SIZE: [u32; 2] = [320, 240];
+
+#[test]
+fn a_gltf_file_is_drawn_like_the_reference() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    for gpu in render_testing::all() {
+        let snapshot = snapshot::draw(gpu, &tests.join("models/crates.gltf"), SIZE);
+        let snapshot = snapshot.unwrap();
+        assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+        let reference = tests.join("images/crates.png");
+        render_testing::compare(&snapshot.pixels, SIZE, &reference);
+    }
+}
+
+#[test]
+fn a_file_that_does_not_exist_is_an_error() {
+    let missing = Path::new("nothing.gltf");
+    let result = snapshot::draw(render_testing::any(), missing, SIZE);
+    let error = result.err().unwrap().to_string();
+    assert!(error.contains("cannot be read"), "{error}");
+}

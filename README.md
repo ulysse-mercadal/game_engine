@@ -36,7 +36,8 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 | `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
 | `core/render` | Checks and runs render pipelines |
 | `features` | Plugins of the engine, one folder per feature |
-| `tests` | Tests that need several built plugins |
+| `tests` | Tests that need several built plugins, and tools for tests |
+| `tools` | Programs for developers |
 
 ## Plugins
 
@@ -111,6 +112,22 @@ Passes never read the world. They ask for data by type, and the renderer only ru
 extractors that provide it. Meshes and materials are assets: components hold their name,
 and replacing one shows at once.
 
-Tests draw real images without a window. On a Linux machine without a graphics card,
+## Importing models
+
+An entity with the component `Model` gets the content of a file as children. Meshes,
+materials and images become assets, read again each time the game starts. The `import`
+plugin does it, and each format is another plugin that fills its extension point.
+`gltf_import` reads `.gltf` and `.glb` files. Animations, transparency and spot lights
+are not supported yet, and are reported as warnings.
+
+To see a model with the default pipeline, without a window:
+
+```sh
+build/dev/cargo/debug/snapshot model.glb image.png
+```
+
+## Tests
+
+`ctest --preset dev` runs them all. Tests draw real images without a window. On a Linux machine without a graphics card,
 they need a software driver such as `mesa-vulkan-drivers`. After a change that is meant
 to alter an image, `ENGINE_UPDATE_IMAGES=1` replaces the references in `tests/images`.

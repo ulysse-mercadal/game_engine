@@ -165,7 +165,7 @@ fn first_pixel(gpu: &Gpu, renderer: &Renderer) -> [u8; 4] {
 
 #[test]
 fn faults_are_found_before_the_pipeline_is_used() {
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     let mut renderer = new_renderer(gpu);
     let (good, _) = new_world(Fault::None, 0);
     let pipeline = pipeline(json!({ "kind": "good" }));
@@ -191,7 +191,7 @@ fn faults_are_found_before_the_pipeline_is_used() {
 
 #[test]
 fn a_node_that_fails_while_drawing_is_not_called_again() {
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     for fault in [Fault::PanicInRecord, Fault::InvalidCommands] {
         let mut renderer = new_renderer(gpu);
         // Loading records once, then two frames are drawn.
@@ -211,7 +211,7 @@ fn a_node_that_fails_while_drawing_is_not_called_again() {
 
 #[test]
 fn a_fallback_replaces_what_the_gpu_cannot_do() {
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     let mut renderer = new_renderer(gpu);
     let (world, _) = new_world(Fault::Greedy, 0);
     let errors = renderer.load(faulty(), &world, &NoShader, SIZE);
@@ -232,7 +232,7 @@ fn a_fallback_replaces_what_the_gpu_cannot_do() {
 
 #[test]
 fn a_kind_must_come_from_exactly_one_plugin() {
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     let mut renderer = new_renderer(gpu);
     let (world, recorded) = new_world(Fault::None, 0);
     let mut problem = |kind: &str| {
@@ -261,7 +261,7 @@ fn a_kind_must_come_from_exactly_one_plugin() {
 
 #[test]
 fn a_node_that_panics_when_dropped_does_no_harm() {
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     let mut renderer = new_renderer(gpu);
     let (world, _) = new_world(Fault::PanicInDrop, 0);
     for _ in 0..2 {
@@ -272,7 +272,7 @@ fn a_node_that_panics_when_dropped_does_no_harm() {
 
 #[test]
 fn a_refused_variant_that_panics_when_dropped_does_no_harm() {
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     let mut renderer = new_renderer(gpu);
     let (world, _) = new_world(Fault::GreedyAndPanicInDrop, 0);
     let errors = renderer.load(faulty(), &world, &NoShader, SIZE);
@@ -281,7 +281,7 @@ fn a_refused_variant_that_panics_when_dropped_does_no_harm() {
 
 #[test]
 fn a_minimized_window_draws_nothing() {
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     let mut renderer = new_renderer(gpu);
     let (world, recorded) = new_world(Fault::None, 0);
     renderer.load(faulty(), &world, &NoShader, SIZE).unwrap();
