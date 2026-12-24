@@ -2,6 +2,7 @@ use crate::game::Game;
 use crate::keys;
 use crate::screen::Screen;
 use engine_api::{Cursor, Input};
+use gamepads::Gamepads;
 use glam::Vec2;
 use render_api::wgpu::Backends;
 use std::error::Error;
@@ -22,8 +23,13 @@ const LINE: f32 = 50.0;
 pub fn run(game: Game, backends: Backends) -> Result<(), Box<dyn Error>> {
     let events = EventLoop::new()?;
     events.set_control_flow(ControlFlow::Poll);
+    let gamepads = Gamepads::new();
+    if let Err(error) = &gamepads {
+        eprintln!("the gamepads cannot be read: {error}");
+    }
     let mut player = Player {
         game,
+        gamepads: gamepads.ok(),
         backends,
         opened: None,
         last_frame: Instant::now(),
@@ -36,6 +42,8 @@ pub fn run(game: Game, backends: Backends) -> Result<(), Box<dyn Error>> {
 
 struct Player {
     game: Game,
+    /// `None` if they cannot be read.
+    gamepads: Option<Gamepads>,
     backends: Backends,
     /// `None` until the system is ready.
     opened: Option<Opened>,
@@ -116,6 +124,7 @@ impl Player {
     fn run_frame(&mut self) {
         let now = Instant::now();
         let delta = now - std::mem::replace(&mut self.last_frame, now);
+        self.read_gamepads();
         for problem in self.game.update(delta) {
             eprintln!("{problem}");
         }
@@ -130,6 +139,18 @@ impl Player {
         }
         self.told = problems;
         opened.window.request_redraw();
+    }
+}
+
+impl Player {
+    fn read_gamepads(&mut self) {
+        let is_here = |opened: &Opened| opened.window.has_focus();
+        let is_here = self.opened.as_ref().is_some_and(is_here);
+        match &mut self.gamepads {
+            Some(gamepads) if is_here => gamepads.read(&mut self.game.engine.input()),
+            Some(gamepads) => gamepads.skip(),
+            None => {}
+        }
     }
 }
 

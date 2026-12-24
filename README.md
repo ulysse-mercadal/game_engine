@@ -10,6 +10,9 @@ linker (gcc or clang on Linux, Xcode command line tools on macOS, MSVC Build
 Tools on Windows). The Rust toolchain and every dependency are pinned and
 fetched automatically.
 
+On Linux, reading gamepads needs `pkg-config` and the development files of `libudev`:
+`systemd-devel` on Fedora, `libudev-dev` on Debian and Ubuntu.
+
 ```sh
 cmake --preset dev
 cmake --build --preset dev
@@ -35,6 +38,7 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 | `contracts/ui_kit` | Colors, fonts, icons and controls that every panel uses |
 | `core/ecs` | Entity component system |
 | `core/engine` | World, schedule and plugin lifecycle |
+| `core/gamepads` | Reads the gamepads for the programs that run a game |
 | `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
 | `core/project` | A game on the disk: its plugins, its scene and its pipeline |
 | `core/render` | Checks and runs render pipelines |

@@ -1,9 +1,9 @@
 use ecs::Resource;
 use glam::Vec2;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::hash::Hash;
 
-/// What the player does with the keyboard and the mouse.
+/// What the player does with the keyboard, the mouse and gamepads.
 ///
 /// The program fills it before each frame. Keys that went down or up are only known during
 /// that frame, in which [`Phase::Fixed`](ecs::Phase::Fixed) may not run: read them in
@@ -13,6 +13,8 @@ use std::hash::Hash;
 pub struct Input {
     pub keys: Buttons<Key>,
     pub mouse: Mouse,
+    /// Those that are connected. A gamepad keeps its number, even when it comes back.
+    pub gamepads: BTreeMap<u32, Gamepad>,
 }
 
 impl Input {
@@ -22,6 +24,9 @@ impl Input {
         self.mouse.buttons.end_frame();
         self.mouse.motion = Vec2::ZERO;
         self.mouse.scroll = Vec2::ZERO;
+        for gamepad in self.gamepads.values_mut() {
+            gamepad.buttons.end_frame();
+        }
     }
 
     /// For when the player goes to another window, and lets go of keys there.
@@ -29,6 +34,9 @@ impl Input {
         self.keys.release_all();
         self.mouse.buttons.release_all();
         self.mouse.position = None;
+        for gamepad in self.gamepads.values_mut() {
+            gamepad.release_all();
+        }
     }
 }
 
@@ -42,6 +50,27 @@ pub struct Mouse {
     pub motion: Vec2,
     /// In lines, to the right and up.
     pub scroll: Vec2,
+}
+
+/// Sticks go to the right and up, from -1 to 1. Triggers go from 0 to 1.
+#[derive(Clone, Debug, Default)]
+pub struct Gamepad {
+    pub buttons: Buttons<GamepadButton>,
+    pub left_stick: Vec2,
+    pub right_stick: Vec2,
+    pub left_trigger: f32,
+    pub right_trigger: f32,
+}
+
+impl Gamepad {
+    fn release_all(&mut self) {
+        let mut buttons = std::mem::take(&mut self.buttons);
+        buttons.release_all();
+        *self = Self {
+            buttons,
+            ..Self::default()
+        };
+    }
 }
 
 /// Asked by the game to the program.
@@ -124,6 +153,31 @@ pub enum MouseButton {
     Forward,
 }
 
+/// A button of a gamepad, named after its place: South is A on an Xbox and a cross on a
+/// PlayStation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GamepadButton {
+    South,
+    East,
+    West,
+    North,
+    LeftShoulder,
+    RightShoulder,
+    /// Pressed when the trigger is down enough.
+    LeftTrigger,
+    RightTrigger,
+    /// Pressed by pushing on the stick.
+    LeftStick,
+    RightStick,
+    Select,
+    Start,
+    Home,
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
 /// A key, named after what it writes on an American keyboard. It is a place rather than a
 /// letter: W is Z on a French one, so W, A, S and D are together everywhere.
 #[rustfmt::skip]
@@ -154,6 +208,19 @@ mod tests {
         assert!(!keys.is_held(Key::Space));
         keys.end_frame();
         assert!(!keys.is_pressed(Key::Space) && !keys.is_released(Key::Space));
+    }
+
+    #[test]
+    fn a_gamepad_is_let_go_of() {
+        let mut input = Input::default();
+        let gamepad = input.gamepads.entry(0).or_default();
+        gamepad.buttons.press(GamepadButton::South);
+        gamepad.left_stick = Vec2::X;
+        input.end_frame();
+        input.release_all();
+        let gamepad = &input.gamepads[&0];
+        assert!(gamepad.buttons.is_released(GamepadButton::South));
+        assert_eq!(gamepad.left_stick, Vec2::ZERO);
     }
 
     #[test]

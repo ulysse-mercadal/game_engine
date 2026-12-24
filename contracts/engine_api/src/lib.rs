@@ -24,7 +24,7 @@ pub use command::{
 pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};
 pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions};
-pub use input::{Buttons, Cursor, Input, Key, Mouse, MouseButton};
+pub use input::{Buttons, Cursor, Gamepad, GamepadButton, Input, Key, Mouse, MouseButton};
 pub use plugin::{LogicPlugin, Manifest};
 pub use registrar::{AddGroup, LogicRegistrar, Registration, Reset, ResourceSetup};
 pub use resource_map::ResourceMap;
