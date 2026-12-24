@@ -43,6 +43,8 @@ pub enum Lens {
         field_of_view: f32,
     },
     /// Everything keeps its size, as on a plan.
+    ///
+    /// The nearest distance can be negative, to show what is behind the eye.
     Orthographic {
         /// Of what is seen, in the world.
         height: f32,

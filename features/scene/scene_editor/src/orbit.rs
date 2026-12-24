@@ -102,23 +102,24 @@ impl Orbit {
 
     pub fn viewpoint(&self) -> Viewpoint {
         let rotation = self.rotation();
-        // A plan starts far behind: it has to show what is in front of the target.
-        let (distance, lens, near) = match self.is_orthographic {
+        let (lens, near) = match self.is_orthographic {
             true => {
                 let reach = PLAN_REACH.max(self.distance * 10.0);
                 let lens = Lens::Orthographic {
                     height: self.height(),
-                    far: reach * 2.0,
+                    far: reach,
                 };
-                (reach, lens, 0.0)
+                // A plan has to show what is in front of the target too, even behind the
+                // eye. Moving the eye away instead would make it shake.
+                (lens, -reach)
             }
             false => {
                 let field_of_view = FIELD_OF_VIEW;
                 let lens = Lens::Perspective { field_of_view };
-                (self.distance, lens, self.distance * 0.01)
+                (lens, self.distance * 0.01)
             }
         };
-        let position = self.target + rotation * Vec3::Z * distance;
+        let position = self.target + rotation * Vec3::Z * self.distance;
         Viewpoint {
             place: Affine3A::from_rotation_translation(rotation, position),
             lens,
@@ -162,6 +163,26 @@ mod tests {
         assert!(plan.truncate().distance(perspective.truncate()) < 1e-4);
         assert!((0.0..=1.0).contains(&plan.z));
         assert_eq!(orbit.side(), None);
+    }
+
+    #[test]
+    fn a_plan_shows_what_is_behind_the_eye_and_does_not_shake() {
+        let mut orbit = Orbit {
+            is_orthographic: true,
+            target: Vec3::new(3.0, 1.0, 2.0),
+            distance: MIN_DISTANCE,
+            ..Orbit::default()
+        };
+        for _ in 0..50 {
+            orbit.turn(Vec2::new(0.013, 0.007));
+            let projection = orbit.viewpoint().projection(1.0);
+            let target = projection.project_point3(orbit.target);
+            // Less than a pixel of a large screen.
+            assert!(target.truncate().length() < 5e-4, "{target}");
+            let behind = orbit.target + orbit.rotation() * Vec3::Z * 500.0;
+            let depth = projection.project_point3(behind).z;
+            assert!((0.0..=1.0).contains(&depth), "{depth}");
+        }
     }
 
     #[test]
