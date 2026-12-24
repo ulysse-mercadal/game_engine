@@ -37,6 +37,8 @@ pub struct FieldLook {
     pub limits: Option<[f64; 2]>,
     /// The number that an option gets when it is turned on.
     pub start: Option<f64>,
+    /// What an option shows when it is turned off.
+    pub absent: &'static str,
 }
 
 /// What the numbers of a field mean.
@@ -50,6 +52,8 @@ pub enum FieldKind {
     Angle,
     /// A factor for each axis. The user can change them together.
     Scale,
+    /// The name of a layer of the scene.
+    Layer,
 }
 
 impl ComponentLook {
@@ -100,6 +104,7 @@ impl FieldLook {
             kind: FieldKind::Plain,
             limits: None,
             start: None,
+            absent: "Aucun",
         }
     }
 
@@ -122,6 +127,12 @@ impl FieldLook {
     /// See [`start`](Self::start). As the user sees it, like the limits.
     pub fn starts_at(mut self, start: f64) -> Self {
         self.start = Some(start);
+        self
+    }
+
+    /// See [`absent`](Self::absent).
+    pub fn absent(mut self, text: &'static str) -> Self {
+        self.absent = text;
         self
     }
 

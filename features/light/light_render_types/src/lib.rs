@@ -40,4 +40,7 @@ pub struct LightUniform {
     pub color: [f32; 3],
     /// Of the ball that shines. 0 for a point or a directional light.
     pub radius: f32,
+    /// Bits of the layers that it lights.
+    pub layers: u32,
+    pub padding: [u32; 3],
 }

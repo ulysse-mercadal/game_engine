@@ -9,7 +9,7 @@ use light_types::{DirectionalLight, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::{Lens, Pipeline, Value, Viewpoint};
 use scene_types::{
-    Camera, Filter, Hidden, Image, Material, MaterialImages, Mesh, MeshInstance, Transform,
+    Camera, Filter, Hidden, Image, Layer, Material, MaterialImages, Mesh, MeshInstance, Transform,
     Transparency,
 };
 use std::path::{Path, PathBuf};
@@ -205,6 +205,41 @@ fn a_point_light_fades_until_its_range() {
 }
 
 #[test]
+fn a_light_only_reaches_its_layers() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.material("white", matte(Vec3::ONE));
+        let object = studio.object("cube", "white", Transform::default());
+        let sun = studio.sun(-Vec3::Z, 3.0);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.layers = vec!["stage".to_owned()];
+        assert_eq!(studio.center(), [0; 3]);
+        let layer = Layer("stage".to_owned());
+        studio.engine.world_mut().insert(object, layer).unwrap();
+        assert!(studio.center()[0] > 200);
+    });
+}
+
+#[test]
+fn a_camera_only_sees_its_layers() {
+    with_every_api(|studio| {
+        studio.darken();
+        let camera = studio.camera(Vec3::Z * 5.0);
+        studio.material("red", glowing(RED));
+        let object = studio.object("cube", "red", Transform::default());
+        assert!(studio.center()[0] > 150);
+        let layer = Layer("ghosts".to_owned());
+        let world = studio.engine.world_mut();
+        world.insert(object, layer).unwrap();
+        let mut camera = world.get_mut::<Camera>(camera).unwrap();
+        camera.layers = vec![String::new()];
+        assert_eq!(studio.center(), [0; 3]);
+    });
+}
+
+#[test]
 fn a_large_light_has_a_large_reflection() {
     with_every_api(|studio| {
         studio.darken();
@@ -347,7 +382,11 @@ fn far_lights_are_left_out_first() {
         };
         for distance in [1000.0; MAX_LIGHTS].into_iter().chain([2.0]) {
             let place = Transform::at(Vec3::Z * distance);
-            studio.engine.world_mut().spawn((lamp, place)).unwrap();
+            studio
+                .engine
+                .world_mut()
+                .spawn((lamp.clone(), place))
+                .unwrap();
         }
         assert!(studio.center()[0] > 100);
     });

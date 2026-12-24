@@ -25,12 +25,12 @@ pub fn spawn_nodes(
 }
 
 fn add_content(deferred: &mut Deferred<'_>, entity: Entity, node: &ImportedNode) {
-    if let Some(camera) = node.camera {
-        deferred.insert(entity, camera);
+    if let Some(camera) = &node.camera {
+        deferred.insert(entity, camera.clone());
     }
-    match node.light {
-        Some(ImportedLight::Point(light)) => deferred.insert(entity, light),
-        Some(ImportedLight::Directional(light)) => deferred.insert(entity, light),
+    match &node.light {
+        Some(ImportedLight::Point(light)) => deferred.insert(entity, light.clone()),
+        Some(ImportedLight::Directional(light)) => deferred.insert(entity, light.clone()),
         None => {}
     }
     match node.meshes.as_slice() {

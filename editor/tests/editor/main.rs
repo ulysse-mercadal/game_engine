@@ -81,7 +81,7 @@ fn a_whole_drag_is_undone_at_once() {
     let mut window = open();
     click(&mut window, "Lamp");
     let lamp = find(window.state().world(), "Lamp");
-    let read = |window: &Window| *window.state().world().get::<PointLight>(lamp).unwrap();
+    let read = |window: &Window| light_of(window, lamp);
     let before = read(&window);
 
     drag_number(&mut window, "10");
@@ -459,7 +459,7 @@ fn escape_takes_back_a_drag() {
     let mut window = open();
     click(&mut window, "Lamp");
     let lamp = find(window.state().world(), "Lamp");
-    let read = |window: &Window| *window.state().world().get::<PointLight>(lamp).unwrap();
+    let read = |window: &Window| light_of(window, lamp);
     let before = read(&window);
     let start = window.get_by_label("Portée").rect().center();
     window.hover_at(start);

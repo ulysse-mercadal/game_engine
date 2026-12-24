@@ -14,11 +14,11 @@ pub const MESH_SHADER: &str = concat!(include_str!("view.wgsl"), include_str!("m
 
 const VERTEX_ATTRIBUTES: [VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
-const INSTANCE_ATTRIBUTES: [VertexAttribute; 3] =
-    wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4];
+const INSTANCE_ATTRIBUTES: [VertexAttribute; 4] =
+    wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Uint32];
 
 /// Vertex buffers of a pass that draws [`SceneMeshes`]: vertices, then instances.
-/// Their attributes are at locations 0 to 5.
+/// Their attributes are at locations 0 to 6.
 pub const VERTEX_BUFFERS: [VertexBufferLayout<'static>; 2] = [
     VertexBufferLayout {
         array_stride: size_of::<Vertex>() as u64,

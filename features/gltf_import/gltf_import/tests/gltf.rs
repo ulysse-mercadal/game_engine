@@ -199,15 +199,15 @@ fn nodes_keep_their_tree_their_cameras_and_their_lights() {
     let find = |name: &str| model.nodes.iter().find(|node| node.name == name).unwrap();
     let child = find("Child");
     assert_eq!(child.transform.translation, Vec3::new(1.0, 2.0, 3.0));
-    assert_eq!(child.camera.unwrap().near, 0.5);
-    let Some(ImportedLight::Point(light)) = find("Node 2").light else {
+    assert_eq!(child.camera.as_ref().unwrap().near, 0.5);
+    let Some(ImportedLight::Point(light)) = &find("Node 2").light else {
         panic!("it is a point light");
     };
     assert_eq!(
         (light.color, light.candela(), light.range),
         (Vec3::X, 4.0, 20.0)
     );
-    let sun = find("Node 3").light;
+    let sun = &find("Node 3").light;
     assert!(matches!(sun, Some(ImportedLight::Directional(_))));
     assert_eq!(find("Node 4").light, None);
     assert_eq!(model.warnings.len(), 2, "{:?}", model.warnings);

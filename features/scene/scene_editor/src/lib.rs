@@ -48,7 +48,7 @@ impl EditorPlugin for SceneEditor {
     }
 }
 
-fn looks() -> [ComponentLook; 9] {
+fn looks() -> [ComponentLook; 10] {
     let angle = FieldLook::new("field_of_view", "Champ")
         .kind(FieldKind::Angle)
         .limits(1.0, 179.0)
@@ -66,13 +66,15 @@ fn looks() -> [ComponentLook; 9] {
         ComponentLook::new("scene.camera", Icon::Camera)
             .field(angle)
             .field(FieldLook::new("near", "Plan proche").unit("m"))
-            .field(FieldLook::new("priority", "Priorité")),
+            .field(FieldLook::new("priority", "Priorité"))
+            .field(FieldLook::new("layers", "Calques visibles").kind(FieldKind::Layer)),
         // The name is above the components, and the hierarchy shows the links.
         ComponentLook::hidden("scene.name"),
         ComponentLook::hidden("engine.child_of"),
         ComponentLook::hidden("scene.global_transform"),
-        // The hierarchy and the top of the properties show these two.
+        // The hierarchy and the top of the properties show these.
         ComponentLook::hidden("scene.hidden"),
+        ComponentLook::hidden("scene.layer"),
         ComponentLook::hidden("engine.inactive"),
         ComponentLook::hidden("engine.scene_number"),
     ]

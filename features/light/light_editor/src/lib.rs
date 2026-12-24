@@ -24,25 +24,33 @@ impl EditorPlugin for LightEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         let color = FieldLook::new("color", "Couleur").kind(FieldKind::Color);
+        let layers = FieldLook::new("layers", "Calques éclairés").kind(FieldKind::Layer);
         let temperature = FieldLook::new("temperature", "Température")
             .unit("K")
             .decimals(0)
             .limits(1000.0, 15000.0)
-            .starts_at(6500.0);
+            .starts_at(6500.0)
+            .absent("Selon la couleur");
         registrar.component(
             ComponentLook::new("light.point", Icon::PointLight)
                 .field(color.clone())
                 .field(temperature.clone())
-                .field(FieldLook::new("intensity", "Intensité").unit("lm"))
+                .field(
+                    FieldLook::new("intensity", "Intensité")
+                        .unit("lm")
+                        .decimals(0),
+                )
                 .field(FieldLook::new("range", "Portée").unit("m"))
                 .field(FieldLook::new("radius", "Rayon").unit("m"))
+                .field(layers.clone())
                 .outline(range),
         );
         registrar.component(
             ComponentLook::new("light.directional", Icon::Sun)
                 .field(color)
                 .field(temperature)
-                .field(FieldLook::new("illuminance", "Éclairement").unit("lx")),
+                .field(FieldLook::new("illuminance", "Éclairement").unit("lx"))
+                .field(layers),
         );
     }
 }

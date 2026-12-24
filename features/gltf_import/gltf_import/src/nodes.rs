@@ -88,6 +88,7 @@ fn convert_camera(model: &mut ImportedModel, camera: &gltf::Camera) -> Option<Ca
             near: lens.znear(),
             // The game keeps its own camera if it has one.
             priority: -1,
+            ..Camera::default()
         }),
         Projection::Orthographic(_) => {
             model.warn("cameras without perspective are ignored");

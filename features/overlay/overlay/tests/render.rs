@@ -318,7 +318,7 @@ fn the_grid_stays_in_place_far_from_the_origin() {
         let place = Vec3::new(500.5, 1.0, 500.5);
         let below = Vec3::new(500.5, 0.0, 500.49);
         let eye = Transform::at(place).looking_at(below);
-        let mut studio = Studio::over(gpu, PLAIN_IMAGE, GRID, (camera, eye));
+        let mut studio = Studio::over(gpu, PLAIN_IMAGE, GRID, (camera.clone(), eye));
         let image = studio.render();
         // The lines are at half a meter on each side.
         let is_line = |x: &u32| image.at([*x, 100]) != PLAIN;

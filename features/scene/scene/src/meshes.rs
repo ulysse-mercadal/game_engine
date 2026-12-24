@@ -5,8 +5,8 @@ use engine_api::ecs::{ChildOf, Definition, Entity};
 use glam::Affine3A;
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
-use scene_render_types::{Batch, InstanceData, SceneMeshes};
-use scene_types::{GlobalTransform, Hidden, MeshInstance};
+use scene_render_types::{Batch, InstanceData, SceneMeshes, visible_layers};
+use scene_types::{GlobalTransform, Hidden, Layers, MeshInstance};
 use std::collections::HashMap;
 
 pub struct ExtractMeshes;
@@ -22,8 +22,12 @@ impl Extractor for ExtractMeshes {
         let query = ctx
             .world
             .query::<(Entity, &MeshInstance, &GlobalTransform)>();
-        let hidden = Hidden::spread(&ctx.world.query(), |it| ctx.world.sources::<ChildOf>(it));
-        let groups = group(query.iter().filter(|(it, ..)| !hidden.contains(it)));
+        let children = |it| ctx.world.sources::<ChildOf>(it);
+        let hidden = Hidden::spread(&ctx.world.query(), children);
+        let layers = Layers::new(&ctx.world.query(), children);
+        let visible = visible_layers(ctx, &layers);
+        let is_drawn = |it| !hidden.contains(&it) && layers.of(it) & visible != 0;
+        let groups = group(query.iter().filter(|(it, ..)| is_drawn(*it)), &layers);
 
         let old = ctx.inputs.remove::<SceneMeshes>();
         let old = old.map(|old| (old.instances, old.uploads));
@@ -69,6 +73,7 @@ struct Key<'a> {
 /// Sorted, so that a scene is always drawn in the same order.
 fn group<'a>(
     objects: impl Iterator<Item = (Entity, &'a MeshInstance, &'a GlobalTransform)>,
+    layers: &Layers,
 ) -> Vec<(Key<'a>, Vec<(Entity, InstanceData)>)> {
     let mut groups: HashMap<_, Vec<_>> = HashMap::new();
     for (entity, object, place) in objects {
@@ -78,19 +83,20 @@ fn group<'a>(
             mirrored: place.affine.matrix3.determinant() < 0.0,
         };
         let group = groups.entry(key).or_default();
-        group.push((entity, instance(&place.affine)));
+        group.push((entity, instance(&place.affine, layers.of(entity))));
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_unstable_by_key(|(key, _)| *key);
     groups
 }
 
-fn instance(affine: &Affine3A) -> InstanceData {
+fn instance(affine: &Affine3A, layer: u32) -> InstanceData {
     let columns = affine.matrix3.to_cols_array_2d();
     let translation = affine.translation.to_array();
     let row = |i: usize| [columns[0][i], columns[1][i], columns[2][i], translation[i]];
     InstanceData {
         rows: [row(0), row(1), row(2)],
+        layer,
     }
 }
 

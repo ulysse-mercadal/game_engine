@@ -14,6 +14,9 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
     let eye = towards_eye(view, in.position);
     var color = point.emission + settings.ambient * point.color * point.occlusion;
     for (var i = 0u; i < lights.count; i++) {
+        if (lights.all[i].layers & in.layer) == 0u {
+            continue;
+        }
         let light = incoming(lights.all[i], in.position);
         color += light.color * reflected(point, light, eye);
     }

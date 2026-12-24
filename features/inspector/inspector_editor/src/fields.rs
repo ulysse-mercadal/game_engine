@@ -12,6 +12,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{ComponentLook, FieldKind, FieldLook};
 use engine_api::ecs::Value;
+use scene_editor_types::layer_label;
 use serde_json::Map;
 use serde_json::value::Index;
 use std::cell::Cell;
@@ -49,6 +50,8 @@ pub struct Options {
     pub angle_step: Option<f64>,
     /// Whether the axes of a scale keep their proportions. The user can change it.
     pub links_scale: Cell<bool>,
+    /// Names of the layers that can be chosen.
+    pub layers: Vec<String>,
 }
 
 impl Edit {
@@ -175,6 +178,7 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
             is_clicked.then(Edit::default)
         }
         Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),
+        Value::String(layer) if is_layer(field) => edit_layer(ui, layer, field),
         Value::String(written) if !is_handle(info) => {
             let shown = (!is_mixed).then_some(&**written);
             *written = text(ui, label, shown, |_| None)?;
@@ -193,6 +197,16 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         Value::String(text) => note(ui, text),
         Value::Null | Value::Object(_) => note(ui, "Aucune valeur"),
     }
+}
+
+/// Chooses among the layers that objects are in.
+fn edit_layer(ui: &mut Ui, layer: &mut String, field: Field) -> Option<Edit> {
+    let names = &field.options.layers;
+    let labels: Vec<_> = names.iter().map(|name| layer_label(name)).collect();
+    let shown = (!field.is_mixed()).then(|| layer_label(layer));
+    let chosen = choice(ui, field.label, shown, &labels)?;
+    layer.clone_from(&names[chosen]);
+    Some(Edit::default())
 }
 
 fn note(ui: &mut Ui, text: &str) -> Option<Edit> {
@@ -313,6 +327,10 @@ fn is_handle(info: Option<&TypeInfo>) -> bool {
 
 fn is_color(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Color)
+}
+
+fn is_layer(field: Field) -> bool {
+    field.look.is_some_and(|look| look.kind == FieldKind::Layer)
 }
 
 fn is_scale(field: Field) -> bool {
@@ -453,6 +471,7 @@ fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<E
     // Items have no value of their own to go back to: they move.
     let owner = Field {
         default: None,
+        look: list.look,
         ..list.inside()
     };
     let mut lines = ListItems::new(list.label, owner.indent, items.len());
@@ -520,7 +539,7 @@ fn edit_option(
         match (is_some, is_simple) {
             (true, true) => control(ui, value, content),
             (true, false) => None,
-            (false, _) => note(ui, "Aucun"),
+            (false, _) => note(ui, field.look.map_or("Aucun", |look| look.absent)),
         }
     });
     if value.is_null() || is_simple {

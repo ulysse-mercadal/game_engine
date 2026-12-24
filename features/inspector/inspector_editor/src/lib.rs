@@ -4,6 +4,7 @@
 mod clipboard;
 mod fields;
 mod first_value;
+mod layer;
 mod list_change;
 mod numbers;
 mod proportions;
@@ -24,8 +25,9 @@ use engine_api::{
     Batch, Command, DespawnAll, Duplicate, EnableComponent, Manifest, RemoveComponent, SetComponent,
 };
 use fields::{Change, Edit, Options, differences};
+use layer::layer_field;
 use proportions::Proportions;
-use scene_editor_types::{ToolSettings, is_inactive, set_active};
+use scene_editor_types::{ToolSettings, is_inactive, layer_names, set_active};
 use scene_types::Name;
 use std::cell::Cell;
 
@@ -84,7 +86,9 @@ impl Panel for Inspector {
 /// for all of them.
 fn entities_ui(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     title(ui, ctx, entities);
-    ui.add_space(6.0);
+    ui.add_space(4.0);
+    placement(ui, ctx, entities);
+    ui.add_space(8.0);
     let shared = shared_components(ctx.world, entities);
     let looks = ctx.looks;
     let components = shared.iter().filter_map(|id| ctx.world.component(id));
@@ -155,9 +159,7 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     activity_box(&mut part(ui, first), ctx, entities);
     let center = area.left_center() + vec2(35.0, 0.0);
     icon.paint(ui, center, SMALL, Theme::of(ui).secondary);
-    let field = area
-        .with_min_x(area.left() + 52.0)
-        .with_max_x(area.right() - 34.0);
+    let field = beside_icon(area);
     match entities {
         [entity] => name_field(&mut part(ui, field), ctx, *entity),
         _ => {
@@ -179,6 +181,19 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
             ctx.commands.run("Supprimer", delete);
         }
     });
+}
+
+/// What the entities belong to, below their name.
+fn placement(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
+    let space = vec2(ui.available_width(), size::FIELD);
+    let (area, _) = ui.allocate_exact_size(space, Sense::hover());
+    layer_field(&mut part(ui, beside_icon(area)), ctx, entities);
+}
+
+/// Between the icon and the button of the title.
+fn beside_icon(line: Rect) -> Rect {
+    line.with_min_x(line.left() + 52.0)
+        .with_max_x(line.right() - 34.0)
 }
 
 fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
@@ -325,6 +340,7 @@ fn value_ui(
     let options = Options {
         angle_step: settings.steps().map(|steps| f64::from(steps.angle)),
         links_scale: Cell::new(settings.links_scale),
+        layers: layer_names(ctx.world),
     };
     let default = default.as_ref();
     let edit = fields::edit(ui, main, info, default, look, &mixed, &options);
