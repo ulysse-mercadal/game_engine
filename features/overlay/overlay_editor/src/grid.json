@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "nodes": {
+    "depth": { "kind": "overlay.depth" },
+    "grid": {
+      "kind": "overlay.grid",
+      "inputs": { "color": "below.color", "depth": "depth.depth" }
+    }
+  },
+  "output": "grid.color"
+}

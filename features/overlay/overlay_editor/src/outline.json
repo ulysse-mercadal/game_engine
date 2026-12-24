@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "nodes": {
+    "mask": { "kind": "overlay.mask" },
+    "outline": {
+      "kind": "overlay.outline",
+      "inputs": { "color": "below.color", "mask": "mask.mask" }
+    }
+  },
+  "output": "outline.color"
+}
