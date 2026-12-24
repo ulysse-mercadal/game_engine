@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 
 /// The longest that an AI can wait in one call, in seconds.
 const LONGEST_WAIT: f32 = 30.0;
+/// How often to check that AIs find this editor.
+const KEEP_PERIOD: Duration = Duration::from_secs(2);
 /// For the window to show what the last input did.
 const FRAMES_AFTER: u8 = 3;
 
@@ -30,6 +32,8 @@ pub struct Assistant {
     current: Option<Work>,
     /// Those that the user knows about.
     clients: Vec<String>,
+    /// When AIs were last sure to find this editor.
+    last_kept: Instant,
 }
 
 /// A call that takes several frames.
@@ -75,6 +79,7 @@ impl Editor {
             host,
             current: None,
             clients: Vec::new(),
+            last_kept: Instant::now(),
         });
         Ok(())
     }
@@ -85,6 +90,10 @@ impl Editor {
         let Some(mut assistant) = self.assistant.take() else {
             return;
         };
+        if assistant.last_kept.elapsed() >= KEEP_PERIOD {
+            assistant.last_kept = Instant::now();
+            assistant.host.keep_place();
+        }
         self.report_clients(&mut assistant);
         assistant.current = match assistant.current.take() {
             Some(work) => self.go_on_with(ctx, work),
@@ -230,7 +239,9 @@ impl Editor {
             Call::OpenScene { path, unsaved } => {
                 self.replace_scene(Some(&path), unsaved).map(Outcome::Now)
             }
-            Call::SaveScene { path } => self.save_for_ai(path.as_deref()).map(Outcome::Now),
+            Call::SaveScene { path, replace } => {
+                self.save_for_ai(path.as_deref(), replace).map(Outcome::Now)
+            }
             Call::ControlGame { action } => self.control_game(action),
             Call::Wait { seconds } => {
                 let end = Instant::now() + duration(seconds, LONGEST_WAIT)?;

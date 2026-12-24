@@ -58,7 +58,7 @@ impl Editor {
                             .to_owned(),
                     );
                 }
-                OnUnsaved::Save => _ = self.save_for_ai(None)?,
+                OnUnsaved::Save => _ = self.save_for_ai(None, false)?,
                 OnUnsaved::Discard => {}
             }
         }
@@ -71,7 +71,11 @@ impl Editor {
         Ok("done".to_owned())
     }
 
-    pub(super) fn save_for_ai(&mut self, path: Option<&str>) -> Result<String, String> {
+    pub(super) fn save_for_ai(
+        &mut self,
+        path: Option<&str>,
+        replace: bool,
+    ) -> Result<String, String> {
         if self.game.is_some() {
             return Err("the game changes the scene: stop it first".to_owned());
         }
@@ -84,6 +88,14 @@ impl Editor {
         };
         if path.extension().is_none_or(|it| it != EXTENSION) {
             return Err(format!("the name of a scene ends with `.{EXTENSION}`"));
+        }
+        let is_other = self.file.path.as_ref() != Some(&path);
+        if is_other && !replace && self.file.folder.join(&path).exists() {
+            return Err(
+                "another scene is there: choose another name, or set `replace` for it \
+                        to be lost"
+                    .to_owned(),
+            );
         }
         let text = format!("saved in {}", shown(&path));
         self.save_to(path).map_err(to_text)?;

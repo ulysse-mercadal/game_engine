@@ -199,7 +199,8 @@ fn a_scene_that_cannot_be_saved_can_be_saved_elsewhere() {
     let mut window = copy.open();
     rename_lamp(&mut window);
     // A folder has the name of the draft.
-    let folder = copy.0.path().join("scenes/start.scene.tmp");
+    let draft = format!("scenes/.start.scene.{}.tmp", std::process::id());
+    let folder = copy.0.path().join(draft);
     std::fs::create_dir(&folder).unwrap();
     press(&mut window, Modifiers::COMMAND, Key::S);
     assert!(copy.read("start.scene").contains("Lamp"));
