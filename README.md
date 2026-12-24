@@ -49,6 +49,10 @@ of a system already declares what it reads and writes. Adding a component, sendi
 an event or inserting a resource that was not declared stops the plugin with an
 error.
 
+Entities are linked with components too, such as `ChildOf(parent)`. The ECS keeps the
+list of children, refuses cycles and removes the children along with their parent. A
+plugin can define its own relations.
+
 When a plugin is reloaded, its components keep their data, except the fields
 marked `#[reflect(ignore)]`. Its resources start again from their initial value.
 
