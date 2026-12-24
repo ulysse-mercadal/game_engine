@@ -42,5 +42,13 @@ A plugin is a `dylib` crate that implements `LogicPlugin` and ends with
 on approved external libraries, never on another plugin. What two plugins share
 goes in a `_types` crate.
 
+A plugin declares in `register` everything it uses: components, resources, events
+and extension points. The engine relies on it to refuse plugins built against
+different versions of a type, which happens when a build stops halfway. Using
+something that was not declared stops the plugin with an error.
+
+When a plugin is reloaded, its components keep their data, except the fields
+marked `#[reflect(ignore)]`. Its resources start again from their initial value.
+
 `tests/plugin_fixtures` has a complete example: a parent plugin with an extension
 point, and a child that fills it.
