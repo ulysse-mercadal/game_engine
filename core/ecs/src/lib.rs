@@ -11,6 +11,7 @@ mod activity;
 mod bundle;
 mod component;
 mod components;
+mod copy;
 mod deferred;
 mod entity;
 mod error;
