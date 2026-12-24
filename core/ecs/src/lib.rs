@@ -15,8 +15,10 @@ mod observer;
 mod panic;
 mod query;
 mod resource;
+mod schedule;
 mod schema;
 mod storage;
+mod system;
 mod tick;
 mod type_map;
 mod world;
@@ -34,6 +36,11 @@ pub use query::{
     Added, Changed, Mut, Query, QueryData, QueryIter, ReadOnlyQueryData, With, Without,
 };
 pub use resource::Resource;
+pub use schedule::{
+    FixedStep, Phase, Schedule, ScheduleError, SystemConfig, SystemFailure, SystemId, SystemStats,
+    Time,
+};
 pub use schema::Schema;
+pub use system::{FnSystem, System, SystemContext};
 pub use tick::{Tick, Ticks};
 pub use world::{CallbackFailure, ComponentStats, World};
