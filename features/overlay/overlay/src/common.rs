@@ -2,16 +2,14 @@
 
 use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, BufferBindingType,
-    ColorTargetState, ColorWrites, Device, FragmentState, PipelineLayoutDescriptor,
-    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, ShaderModuleDescriptor,
-    ShaderSource, ShaderStages, TextureFormat, TextureSampleType, TextureView,
-    TextureViewDimension, VertexState,
+    BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, ColorTargetState,
+    ColorWrites, Device, FragmentState, PipelineLayoutDescriptor, RenderPassDescriptor,
+    RenderPipeline, RenderPipelineDescriptor, ShaderModuleDescriptor, ShaderSource, ShaderStages,
+    TextureSampleType, TextureView, TextureViewDimension, VertexState,
 };
 use render_api::{
-    CreateContext, Format, InputKind, InputPort, NodeKind, Output, OutputPort, PassContext,
-    PortResource, PrepareContext, RenderError, RenderNode, Size, TextureDesc, TextureKind,
-    TextureWrite,
+    CreateContext, InputKind, InputPort, NodeKind, Output, OutputPort, PassContext, PortResource,
+    PrepareContext, RenderError, RenderNode, TextureKind, TextureWrite,
 };
 
 /// Of the image that the passes draw over.
@@ -50,18 +48,6 @@ pub fn texture_input(name: &str, kind: TextureKind) -> InputPort {
     }
 }
 
-/// A texture as large as the image.
-pub fn texture_output(name: &str, format: TextureFormat) -> OutputPort {
-    OutputPort {
-        name: name.to_owned(),
-        content: Output::Texture(TextureDesc {
-            format: Format::Exact(format),
-            size: Size::Viewport { scale: 1.0 },
-            write: TextureWrite::Attachment,
-        }),
-    }
-}
-
 /// The image, drawn over in place.
 pub fn color_output() -> OutputPort {
     OutputPort {
@@ -80,20 +66,6 @@ pub fn input_view<'a>(context: &PassContext<'a>, name: &str) -> &'a TextureView 
     }
 }
 
-/// The view, for the shaders of meshes.
-pub fn view_entry(binding: u32) -> BindGroupLayoutEntry {
-    BindGroupLayoutEntry {
-        binding,
-        visibility: ShaderStages::VERTEX_FRAGMENT,
-        ty: BindingType::Buffer {
-            ty: BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
 pub fn texture_entry(binding: u32, sample_type: TextureSampleType) -> BindGroupLayoutEntry {
     BindGroupLayoutEntry {
         binding,
@@ -107,13 +79,14 @@ pub fn texture_entry(binding: u32, sample_type: TextureSampleType) -> BindGroupL
     }
 }
 
-/// A buffer or a texture, in the order of the bindings.
+/// What a shader reads.
 pub enum Resource<'a> {
     Buffer(&'a Buffer),
     Texture(&'a TextureView),
 }
 
-pub fn bind(
+/// The resources are in the order of the bindings.
+fn bind(
     device: &Device,
     label: &str,
     layout: &BindGroupLayout,

@@ -1,12 +1,10 @@
-use crate::common::{Resource, bind, texture_output, view_entry};
 use crate::highlight::Highlighted;
 use engine_api::ecs::{Definition, Entity};
 use render_api::wgpu::{
-    BindGroupLayout, BindGroupLayoutDescriptor, Color, ColorTargetState, ColorWrites,
-    PipelineLayoutDescriptor, RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource,
-    TextureFormat,
+    BindGroupLayout, Color, ColorTargetState, ColorWrites, PipelineLayoutDescriptor,
+    RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource, TextureFormat,
 };
-use render_api::{NodeDesc, PassContext, PrepareContext, RenderError, RenderNode};
+use render_api::{NodeDesc, OutputPort, PassContext, PrepareContext, RenderError, RenderNode};
 use scene_render_types::{MESH_SHADER, MeshPass, MeshPipelines, SceneMeshes, SceneView};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -29,7 +27,7 @@ struct Pipelines {
 impl RenderNode for MaskNode {
     fn describe(&self) -> NodeDesc {
         NodeDesc {
-            outputs: vec![texture_output("mask", MASK)],
+            outputs: vec![OutputPort::attachment("mask", MASK)],
             scene: vec![
                 Definition::resource::<SceneView>(),
                 Definition::resource::<SceneMeshes>(),
@@ -46,10 +44,7 @@ impl RenderNode for MaskNode {
             label,
             source: ShaderSource::Wgsl([MESH_SHADER, include_str!("mask.wgsl")].concat().into()),
         });
-        let view_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-            label,
-            entries: &[view_entry(0)],
-        });
+        let view_layout = SceneView::layout(device);
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label,
             bind_group_layouts: &[Some(&view_layout)],
@@ -94,8 +89,7 @@ impl RenderNode for MaskNode {
         let (Some((view, meshes)), Some(highlighted)) = (scene, highlighted) else {
             return;
         };
-        let view = [Resource::Buffer(&view.buffer)];
-        let view = bind(context.device, "overlay view", &gpu.layout, &view);
+        let view = view.group(context.device, &gpu.layout);
         pass.set_bind_group(0, &view, &[]);
         pass.set_vertex_buffer(1, meshes.instances.slice(..));
         for (pipelines, entities) in [
