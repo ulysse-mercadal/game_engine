@@ -497,6 +497,15 @@ fn a_renderer_can_draw_several_worlds() {
         assert!(studio.center()[0] > 150);
         std::mem::swap(&mut studio.engine, &mut other.engine);
         assert!(studio.center()[1] > 150);
+
+        studio.engine = Studio::new(studio.gpu).engine;
+        studio.darken();
+        studio.renderer.viewpoint = Some(Viewpoint {
+            place: Transform::at(Vec3::Z * 5.0).affine(),
+            lens: Lens::Perspective { field_of_view: 1.0 },
+            near: 0.1,
+        });
+        assert_eq!(studio.center(), [0; 3]);
     });
 }
 

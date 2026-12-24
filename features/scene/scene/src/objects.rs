@@ -74,7 +74,8 @@ impl Objects {
             || is_changed::<ChildOf>(world, since)
             || world.lost_since::<GlobalTransform>(since)
             || is_any(world.query_since::<Added<GlobalTransform>>(since).iter());
-        !is_changed && visible_layers(ctx, layers) == self.visible
+        // Another world may have nothing, not even changes.
+        world.knows(since) && !is_changed && visible_layers(ctx, layers) == self.visible
     }
 
     fn has_same_meshes(&self, mut mesh: impl FnMut(&str) -> Option<Arc<GpuMesh>>) -> bool {
