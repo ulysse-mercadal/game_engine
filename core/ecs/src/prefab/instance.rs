@@ -26,7 +26,9 @@ impl World {
     ///
     /// Fields that are not saved go back to their default value in the components that
     /// are updated. Nothing changes on error.
-    pub fn set_prefab(&mut self, name: &str, prefab: Prefab) -> Result<(), EcsError> {
+    pub fn set_prefab(&mut self, name: &str, mut prefab: Prefab) -> Result<(), EcsError> {
+        // It may come from a file older than the last reload.
+        prefab.rename_components(&self.components.renamed());
         self.check_prefab(&prefab)?;
         match self.prefabs.get(name).cloned() {
             Some(old) if old != prefab => {
