@@ -332,6 +332,10 @@ impl Footprint {
         for declare in registration.events {
             declare(world);
         }
+        for group in registration.groups {
+            self.add_group(group, world)
+                .map_err(|error| error.to_string())?;
+        }
         for subscribe in registration.callbacks {
             let callback = subscribe(world).map_err(|error| error.to_string())?;
             self.callbacks.push(callback);

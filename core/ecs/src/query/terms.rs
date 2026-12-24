@@ -1,4 +1,5 @@
 use super::data::{Mut, QueryData, ReadOnlyQueryData};
+use super::layout::Layout;
 use crate::access::Access;
 use crate::component::Component;
 use crate::entity::Entity;
@@ -57,6 +58,15 @@ impl<T: Component> Fetch<T> {
         let row = unsafe { column.enabled_row(entity, hint)? };
         Some((column, row))
     }
+
+    /// # Safety
+    /// The column must exist, which is the case if the layout has aligned rows.
+    #[inline]
+    unsafe fn aligned_column(&self) -> &ColumnPtr<T> {
+        debug_assert!(self.column.is_some());
+        // SAFETY: guaranteed by the caller.
+        unsafe { self.column.as_ref().unwrap_unchecked() }
+    }
 }
 
 /// Matches entities that have `T`, without reading it.
@@ -98,6 +108,10 @@ macro_rules! selects_entities {
     () => {
         const SELECTS_ENTITIES: bool = true;
 
+        fn layout(guard: &Self::Guard<'_>) -> Layout {
+            Layout::of_column(guard.as_deref())
+        }
+
         #[inline]
         unsafe fn candidates<'q>(cursor: &Self::Cursor) -> Option<&'q [Entity]> {
             // SAFETY: guaranteed by the caller.
@@ -132,6 +146,16 @@ unsafe impl<T: Component> QueryData for &T {
             let (column, row) = cursor.locate(entity, hint)?;
             Some(column.value(row))
         }
+    }
+
+    #[inline]
+    unsafe fn fetch_aligned<'q>(
+        cursor: &Fetch<T>,
+        _entity: Entity,
+        row: usize,
+    ) -> Option<Self::Item<'q>> {
+        // SAFETY: guaranteed by the caller.
+        Some(unsafe { cursor.aligned_column().value(row) })
     }
 }
 
@@ -169,6 +193,17 @@ unsafe impl<T: Component> QueryData for &mut T {
             Some(Mut::new(value, changed, cursor.ticks.this_run))
         }
     }
+
+    #[inline]
+    unsafe fn fetch_aligned<'q>(
+        cursor: &Fetch<T>,
+        _entity: Entity,
+        row: usize,
+    ) -> Option<Self::Item<'q>> {
+        // SAFETY: guaranteed by the caller, see `fetch`.
+        let (value, changed) = unsafe { cursor.aligned_column().value_mut(row) };
+        Some(Mut::new(value, changed, cursor.ticks.this_run))
+    }
 }
 
 // SAFETY: forwards to `D`, and `None` accesses nothing.
@@ -196,6 +231,20 @@ unsafe impl<D: QueryData> QueryData for Option<D> {
         // SAFETY: guaranteed by the caller.
         Some(unsafe { D::fetch(cursor, entity, hint) })
     }
+
+    fn layout(guard: &Self::Guard<'_>) -> Layout {
+        D::layout(guard).optional()
+    }
+
+    #[inline]
+    unsafe fn fetch_aligned<'q>(
+        cursor: &D::Cursor,
+        entity: Entity,
+        row: usize,
+    ) -> Option<Self::Item<'q>> {
+        // SAFETY: guaranteed by the caller.
+        Some(unsafe { D::fetch_aligned(cursor, entity, row) })
+    }
 }
 
 // SAFETY: forwards to read-only data.
@@ -219,6 +268,19 @@ unsafe impl QueryData for Entity {
     unsafe fn fetch<'q>(_cursor: &(), entity: Entity, _hint: usize) -> Option<Self::Item<'q>> {
         Some(entity)
     }
+
+    fn layout(_guard: &()) -> Layout {
+        Layout::NEUTRAL
+    }
+
+    #[inline]
+    unsafe fn fetch_aligned<'q>(
+        _cursor: &(),
+        entity: Entity,
+        _row: usize,
+    ) -> Option<Self::Item<'q>> {
+        Some(entity)
+    }
 }
 
 // SAFETY: accesses no component.
@@ -235,6 +297,15 @@ unsafe impl<T: Component> QueryData for With<T> {
     unsafe fn fetch<'q>(cursor: &Fetch<T>, entity: Entity, hint: usize) -> Option<Self::Item<'q>> {
         // SAFETY: guaranteed by the caller.
         unsafe { cursor.locate(entity, hint) }.map(|_| ())
+    }
+
+    #[inline]
+    unsafe fn fetch_aligned<'q>(
+        _cursor: &Fetch<T>,
+        _entity: Entity,
+        _row: usize,
+    ) -> Option<Self::Item<'q>> {
+        Some(())
     }
 }
 
@@ -254,6 +325,21 @@ unsafe impl<T: Component> QueryData for Without<T> {
         unsafe { cursor.locate(entity, hint) }
             .is_none()
             .then_some(())
+    }
+
+    /// Excludes entities that the group says nothing about.
+    fn layout(_guard: &Self::Guard<'_>) -> Layout {
+        Layout::UNKNOWN
+    }
+
+    #[inline]
+    unsafe fn fetch_aligned<'q>(
+        cursor: &Fetch<T>,
+        entity: Entity,
+        row: usize,
+    ) -> Option<Self::Item<'q>> {
+        // SAFETY: guaranteed by the caller.
+        unsafe { Self::fetch(cursor, entity, row) }
     }
 }
 
@@ -281,6 +367,17 @@ macro_rules! tick_filter {
                     let (column, row) = cursor.locate(entity, hint)?;
                     column.$tick(row)
                 };
+                (tick > cursor.ticks.last_run).then_some(())
+            }
+
+            #[inline]
+            unsafe fn fetch_aligned<'q>(
+                cursor: &Fetch<T>,
+                _entity: Entity,
+                row: usize,
+            ) -> Option<Self::Item<'q>> {
+                // SAFETY: guaranteed by the caller.
+                let tick: Tick = unsafe { cursor.aligned_column().$tick(row) };
                 (tick > cursor.ticks.last_run).then_some(())
             }
         }

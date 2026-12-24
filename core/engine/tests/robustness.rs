@@ -266,7 +266,7 @@ fn callbacks_cannot_be_added_while_running() {
     });
     engine.install(vec![game]).unwrap();
     engine.update(FRAME);
-    assert!(failure(&engine, "game").contains("callbacks must be declared"));
+    assert!(failure(&engine, "game").contains("must be declared by the plugin"));
 }
 
 #[test]
