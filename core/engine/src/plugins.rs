@@ -284,6 +284,7 @@ impl Plugins {
         let footprint = std::mem::take(&mut plugin.footprint);
         schedule.remove(&footprint.systems);
         footprint.remove_from_world(plugin.manifest.id, world);
+        drop_safely(footprint);
     }
 }
 

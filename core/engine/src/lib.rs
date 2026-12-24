@@ -61,7 +61,10 @@ impl Engine {
         self.world.set_closed(true);
         self.schedule.run(&mut self.world, delta.min(LONGEST_FRAME));
         self.world.set_closed(false);
-        self.input().end_frame();
+        // While time stands still, the game did not see it yet.
+        if !delta.is_zero() {
+            self.input().end_frame();
+        }
 
         let (mut owned, mut unowned) = (Vec::new(), Vec::new());
         for failure in self.take_failures() {
