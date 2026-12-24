@@ -20,6 +20,8 @@ pub(crate) struct Components {
     entries: Vec<Entry>,
     by_type: TypeMap<usize>,
     by_id: HashMap<&'static str, usize>,
+    /// Ids that components had before a reload.
+    former_ids: HashMap<&'static str, usize>,
     pub groups: Groups,
     /// Components that are relations.
     relations: Vec<usize>,
@@ -74,7 +76,9 @@ impl Components {
     /// relations are to be made again.
     pub fn commit(&mut self, prepared: PreparedComponents) -> Vec<(usize, &'static str)> {
         let replaced = prepared.columns.iter().filter_map(|column| column.index);
-        let replaced = replaced.map(|index| (index, self.id_of(index))).collect();
+        let replaced: Vec<_> = replaced.map(|index| (index, self.id_of(index))).collect();
+        self.former_ids
+            .extend(replaced.iter().map(|(index, id)| (*id, *index)));
         for prepared in prepared.columns {
             let Some(index) = prepared.index else {
                 self.add(prepared.descriptor, prepared.column);
@@ -199,7 +203,17 @@ impl Components {
     }
 
     pub fn index_by_id(&self, id: &str) -> Option<usize> {
-        self.by_id.get(id).copied()
+        let index = self.by_id.get(id).or_else(|| self.former_ids.get(id));
+        index.copied()
+    }
+
+    /// Each id that is not used anymore, with the one that replaced it.
+    pub fn renamed(&self) -> HashMap<&str, &str> {
+        let former = self.former_ids.iter();
+        let former = former.filter(|(id, _)| !self.by_id.contains_key(*id));
+        former
+            .map(|(id, index)| (*id, self.id_of(*index)))
+            .collect()
     }
 
     pub fn descriptor(&self, index: usize) -> &ComponentDescriptor {

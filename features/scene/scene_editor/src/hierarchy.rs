@@ -1,0 +1,323 @@
+use crate::edits::{add_entity, move_to, move_to_root};
+use editor_api::egui::collapsing_header::CollapsingState;
+use editor_api::egui::{Align, Id, Key, Label, Rect, RichText, ScrollArea, Sense, Ui};
+use editor_api::ui_kit::{
+    Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search,
+    write_over,
+};
+use editor_api::{Panel, PanelContext, WorldView};
+use engine_api::ecs::{ChildOf, Entity};
+use engine_api::{Despawn, SetComponent};
+use scene_types::Name;
+
+/// The entities as a tree of parents and children.
+#[derive(Default)]
+pub struct Hierarchy {
+    wanted: String,
+    /// The entity whose name is being written.
+    renamed: Option<Entity>,
+    /// The last selected entity that was brought into view.
+    shown: Option<Entity>,
+}
+
+/// How deep the tree is open at first.
+const OPEN_DEPTH: usize = 2;
+
+impl Panel for Hierarchy {
+    fn title(&self) -> &str {
+        "Hiérarchie"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Scene
+    }
+
+    fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        self.top(ui, ctx);
+        let selected = ctx.selection.entity();
+        let is_new = selected != self.shown;
+        self.shown = selected;
+        if let Some(entity) = selected.filter(|_| is_new) {
+            open_parents(ui, ctx.world, entity);
+        }
+        let mut tree = Tree {
+            renamed: &mut self.renamed,
+            is_renaming: false,
+            reveals: is_new,
+        };
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| match self.wanted.trim() {
+                "" => tree.scene(ui, ctx),
+                wanted => tree.found(ui, ctx, wanted),
+            });
+        if !tree.is_renaming {
+            // Its row is hidden, the field would open by surprise later.
+            self.renamed = None;
+        }
+        let wants_rename = ui.ui_contains_pointer()
+            && !ui.ctx().text_edit_focused()
+            && ui.input(|input| input.key_pressed(Key::F2));
+        if let Some(entity) = selected.filter(|_| wants_rename) {
+            open_parents(ui, ctx.world, entity);
+            self.renamed = Some(entity);
+        }
+    }
+}
+
+impl Hierarchy {
+    /// The search, and the button to add an entity.
+    fn top(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let width = ui.available_width() - 28.0;
+            ui.allocate_ui(editor_api::egui::vec2(width, 28.0), |ui| {
+                search(ui, "Rechercher un objet", &mut self.wanted);
+            });
+            ui.with_layout(
+                editor_api::egui::Layout::right_to_left(Align::Center),
+                |ui| {
+                    if icon_button(ui, Icon::Add, "Nouvel objet").clicked() {
+                        add_entity(ctx.commands, None);
+                    }
+                },
+            );
+        });
+        ui.add_space(2.0);
+    }
+}
+
+/// What the rows share while they are drawn.
+struct Tree<'a> {
+    renamed: &'a mut Option<Entity>,
+    /// Whether the row of that entity is there.
+    is_renaming: bool,
+    /// Scrolls to the selected row.
+    reveals: bool,
+}
+
+impl Tree<'_> {
+    /// The whole scene, below a row with its name.
+    fn scene(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let id = Id::unique("hierarchy scene");
+        let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, true);
+        let row = TreeRow {
+            depth: 0,
+            icon: Icon::Scene,
+            label: ctx.scene,
+            is_open: Some(state.is_open()),
+            is_selected: false,
+            is_hovered: false,
+            is_target: is_target(ui, id),
+        };
+        let response = row.show(ui, id.with("row"));
+        if response.is_toggled {
+            state.toggle(ui);
+        }
+        if state.is_open() {
+            let is_root = |entity: &Entity| ctx.world.get::<ChildOf>(*entity).is_none();
+            let roots: Vec<_> = ctx.world.entities().filter(is_root).collect();
+            for root in roots {
+                self.entity(ui, ctx, root, 1);
+            }
+        }
+        state.store(ui.ctx());
+        let empty = ui.available_size_before_wrap();
+        let below = ui.allocate_response(empty, Sense::click());
+        if below.clicked() || response.row.clicked() {
+            ctx.selection.clear();
+        }
+        remember_target(ui, id, response.row.dnd_hover_payload::<Entity>().is_some());
+        let dropped = below.dnd_release_payload::<Entity>();
+        let dropped = dropped.or_else(|| response.row.dnd_release_payload::<Entity>());
+        if let Some(dropped) = dropped {
+            move_to_root(ctx.world, ctx.commands, *dropped);
+        }
+    }
+
+    fn entity(&mut self, ui: &mut Ui, ctx: &mut PanelContext, entity: Entity, depth: usize) {
+        let mut children = ctx.world.sources::<ChildOf>(entity).to_vec();
+        // The order of the links changes when a child is removed and put back.
+        children.sort_by_key(|child| child.index());
+        let id = row_id(entity);
+        let is_open = depth < OPEN_DEPTH;
+        let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, is_open);
+        let is_open = (!children.is_empty()).then(|| state.is_open());
+        if self.row(ui, ctx, entity, depth, is_open) {
+            state.toggle(ui);
+        }
+        state.store(ui.ctx());
+        if is_open == Some(true) {
+            for child in children {
+                self.entity(ui, ctx, child, depth + 1);
+            }
+        }
+    }
+
+    /// The entities whose name has this text, without their parents.
+    fn found(&mut self, ui: &mut Ui, ctx: &mut PanelContext, wanted: &str) {
+        let wanted = wanted.to_lowercase();
+        let is_found = |entity: &Entity| name(ctx.world, *entity).to_lowercase().contains(&wanted);
+        let found: Vec<_> = ctx.world.entities().filter(is_found).collect();
+        if found.is_empty() {
+            ui.add_space(8.0);
+            let text = RichText::new("Aucun objet ne porte ce nom.");
+            let text = text.color(Theme::of(ui).muted);
+            ui.vertical_centered(|ui| ui.add(Label::new(text).wrap()));
+        }
+        for entity in found {
+            self.row(ui, ctx, entity, 0, None);
+        }
+    }
+
+    /// Returns whether the chevron was clicked.
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &mut PanelContext,
+        entity: Entity,
+        depth: usize,
+        is_open: Option<bool>,
+    ) -> bool {
+        let id = row_id(entity);
+        let name = name(ctx.world, entity);
+        let row = TreeRow {
+            depth,
+            icon: ctx.looks.icon(ctx.world, entity),
+            label: &name,
+            is_open,
+            is_selected: ctx.selection.contains(entity),
+            is_hovered: ctx.selection.hovered() == Some(entity),
+            is_target: is_target(ui, id),
+        };
+        let response = row.show(ui, id.with("row"));
+        if row.is_selected && self.reveals {
+            response.row.scroll_to_me(None);
+        }
+        if *self.renamed == Some(entity) {
+            self.is_renaming = true;
+            self.rename(ui, ctx, entity, &name, response.label);
+        }
+        self.react(ui, ctx, entity, &response);
+        response.is_toggled
+    }
+
+    fn react(&mut self, ui: &Ui, ctx: &mut PanelContext, entity: Entity, response: &RowResponse) {
+        let row = &response.row;
+        if row.hovered() {
+            ctx.selection.hover(entity);
+        }
+        if (row.clicked() && !response.is_toggled) || row.secondary_clicked() {
+            ctx.selection.select(entity);
+        }
+        if row.double_clicked() {
+            self.start_renaming(entity);
+        }
+        row.dnd_set_drag_payload(entity);
+        let dragged = row.dnd_hover_payload::<Entity>();
+        let is_target = dragged.is_some_and(|dragged| *dragged != entity);
+        remember_target(ui, row_id(entity), is_target);
+        if let Some(dropped) = row.dnd_release_payload::<Entity>() {
+            move_to(ctx.world, ctx.commands, *dropped, entity);
+        }
+        let mut choice = None;
+        context_menu(row, |ui| {
+            let has_parent = ctx.world.get::<ChildOf>(entity).is_some();
+            choice = menu(ui, has_parent);
+        });
+        match choice {
+            Some(Choice::AddChild) => add_entity(ctx.commands, Some(entity)),
+            Some(Choice::Rename) => self.start_renaming(entity),
+            Some(Choice::MoveToRoot) => move_to_root(ctx.world, ctx.commands, entity),
+            Some(Choice::Delete) => ctx.commands.run("Supprimer", Despawn(entity)),
+            None => {}
+        }
+    }
+
+    fn start_renaming(&mut self, entity: Entity) {
+        *self.renamed = Some(entity);
+        self.is_renaming = true;
+    }
+
+    fn rename(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &mut PanelContext,
+        entity: Entity,
+        name: &str,
+        label: Rect,
+    ) {
+        let area = label.expand2(editor_api::egui::vec2(8.0, 0.0));
+        let id = row_id(entity).with("rename");
+        let written = write_over(ui, id, area, name);
+        if written != Written::NotYet {
+            *self.renamed = None;
+        }
+        if let Written::Done(new) = written
+            && new != name
+            && !new.trim().is_empty()
+        {
+            let command = SetComponent::new(entity, &Name(new));
+            ctx.commands.run("Renommer", command);
+        }
+    }
+}
+
+enum Choice {
+    AddChild,
+    Rename,
+    MoveToRoot,
+    Delete,
+}
+
+fn menu(ui: &mut Ui, has_parent: bool) -> Option<Choice> {
+    let mut choice = None;
+    let mut entry = |ui: &mut Ui, entry: Entry, value| {
+        if entry.show(ui).clicked() {
+            choice = Some(value);
+        }
+    };
+    let add = Entry::new("Nouvel objet enfant").icon(Icon::Add);
+    entry(ui, add, Choice::AddChild);
+    entry(ui, Entry::new("Renommer").shortcut("F2"), Choice::Rename);
+    Entry::separator(ui);
+    let to_root = Entry::new("Placer à la racine").enabled(has_parent);
+    entry(ui, to_root, Choice::MoveToRoot);
+    Entry::separator(ui);
+    let delete = Entry::new("Supprimer").icon(Icon::Delete);
+    entry(ui, delete.shortcut("Suppr"), Choice::Delete);
+    choice
+}
+
+/// The same wherever the entity is in the tree.
+fn row_id(entity: Entity) -> Id {
+    Id::unique(("hierarchy", entity))
+}
+
+/// A row is drawn before it knows that something is dragged over it.
+fn is_target(ui: &Ui, row: Id) -> bool {
+    let id = row.with("target");
+    ui.data(|data| data.get_temp(id)).unwrap_or(false)
+}
+
+fn remember_target(ui: &Ui, row: Id, is_target: bool) {
+    let id = row.with("target");
+    ui.data_mut(|data| data.insert_temp(id, is_target));
+}
+
+/// Opens the tree down to an entity.
+fn open_parents(ui: &Ui, world: WorldView, entity: Entity) {
+    let parent = |entity: &Entity| world.get::<ChildOf>(*entity).map(|link| link.0);
+    for parent in std::iter::successors(parent(&entity), parent) {
+        let mut state = CollapsingState::load_with_default_open(ui.ctx(), row_id(parent), true);
+        state.set_open(true);
+        state.store(ui.ctx());
+    }
+}
+
+pub fn name(world: WorldView, entity: Entity) -> String {
+    let name = world.get::<Name>(entity).map(|name| name.0.clone());
+    let name = name.filter(|name| !name.is_empty());
+    name.unwrap_or_else(|| format!("Objet {entity:?}"))
+}

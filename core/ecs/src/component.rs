@@ -1,13 +1,14 @@
 use crate::entity::Entity;
 use crate::error::EcsError;
-use crate::persist::{Converted, check_savable, convert, from_value, registry_of};
+use crate::panic::catch_panic;
+use crate::persist::{Converted, check_savable, convert, from_value, registry_of, to_value};
 use crate::relation::{OnTargetDespawn, RelationRule};
 use crate::schema::{Definition, Schema};
 use crate::storage::{AnyColumn, Column, SavedRow};
 use crate::tick::Tick;
 use crate::world::{World, invalid_value};
 use atomic_refcell::AtomicRefCell;
-use bevy_reflect::{GetTypeRegistration, Reflect, Typed};
+use bevy_reflect::{GetTypeRegistration, Reflect, TypeInfo, Typed};
 use std::any::{TypeId, type_name};
 
 /// Untyped component data, used to save scenes and migrate components.
@@ -47,12 +48,21 @@ type LoadColumn = fn(Vec<SavedRow>, u32, Tick) -> Result<Box<dyn AnyColumn>, Str
 type InsertValue = fn(&mut World, Entity, Value) -> Result<(), EcsError>;
 type Convert = fn(Value, u32, &dyn Fn(Entity) -> Entity) -> Result<Converted, String>;
 
+/// Turns a component into what [`World::insert_value`] takes.
+pub fn value_of<T: Component>(component: &T) -> Result<Value, String> {
+    to_value(component, &registry_of::<T>())
+}
+
 /// Everything the world needs to know about a component type.
 #[derive(Clone, Copy)]
 pub struct ComponentDescriptor {
     pub id: &'static str,
     pub version: u32,
     pub schema: Schema,
+    /// The fields and their types.
+    pub type_info: fn() -> &'static TypeInfo,
+    /// What a new component holds.
+    pub default_value: fn() -> Result<Value, String>,
     pub(crate) relation: Option<OnTargetDespawn>,
     pub(crate) type_id: TypeId,
     pub(crate) type_name: &'static str,
@@ -69,6 +79,8 @@ impl ComponentDescriptor {
             id: T::ID,
             version: T::VERSION,
             schema: T::SCHEMA,
+            type_info: T::type_info,
+            default_value: || value_of(&catch_panic(T::default)?),
             relation: T::RELATION.map(|rule| rule.on_target_despawn),
             type_id: TypeId::of::<T>(),
             type_name: type_name::<T>(),
@@ -90,6 +102,11 @@ impl ComponentDescriptor {
     /// Whether the registered component is exactly `T`, as this code knows it.
     pub fn describes<T: Component>(&self) -> bool {
         self.schema == T::SCHEMA && self.version == T::VERSION && self.id == T::ID
+    }
+
+    /// Whether it links to another entity, see [`Relation`](crate::Relation).
+    pub fn is_relation(&self) -> bool {
+        self.relation.is_some()
     }
 
     pub fn definition(&self) -> Definition {

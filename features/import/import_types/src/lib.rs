@@ -7,7 +7,7 @@ pub use files::SourceFile;
 pub use model::{ImportedLight, ImportedModel, ImportedNode};
 
 use bevy_reflect::Reflect;
-use engine_api::ecs::{Component, Resource};
+use engine_api::ecs::{Component, Entity, Resource};
 use std::collections::BTreeMap;
 
 engine_api::extension_point! {
@@ -37,19 +37,26 @@ impl ImportError {
 
 /// Fills the entity with the content of a file, as children.
 ///
-/// The children are only created once, so they can be changed afterwards. Meshes and
-/// materials are read again each time the game starts.
+/// The children are only created once, so they can be changed afterwards. They are
+/// removed, changes included, when the path changes, or when this component is removed
+/// or disabled.
+/// Meshes and materials are read again each time the game starts.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "import.model")]
 pub struct Model {
-    /// From the folder of the assets.
+    /// From the folder of the assets. Nothing is read when it is empty.
     pub path: String,
 }
 
-/// Marks a [`Model`] whose children were created.
-#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What was created for a [`Model`].
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "import.spawned")]
-pub struct ModelSpawned;
+pub struct ModelSpawned {
+    /// The one that the model had.
+    pub path: String,
+    /// Without what they contain.
+    pub children: Vec<Entity>,
+}
 
 /// What happened to each file, by path.
 #[derive(Resource, Debug, Default)]

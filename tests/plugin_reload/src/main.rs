@@ -58,7 +58,7 @@ fn main() {
 
 struct Test {
     build: Build,
-    host: PluginHost,
+    host: PluginHost<Engine>,
     engine: Engine,
 }
 

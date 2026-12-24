@@ -1,0 +1,561 @@
+//! How the panels share the window. A tree of splits, where each leaf is a stack of
+//! tabs.
+
+mod drag;
+mod tabs;
+
+use crate::panels::Panels;
+use editor_api::Place;
+use editor_api::egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, UiBuilder, Vec2, vec2};
+use editor_api::ui_kit::{Theme, size};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub use tabs::Tab;
+
+/// Where the panels are in the window, by id. It is saved when the editor closes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Layout {
+    root: Option<Node>,
+    /// Panels that the user closed.
+    closed: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+enum Node {
+    Stack(Stack),
+    Split(Box<Split>),
+}
+
+/// Panels at the same place. There is at least one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Stack {
+    /// May hold panels of plugins that are not there for now.
+    panels: Vec<String>,
+    active: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Split {
+    is_vertical: bool,
+    parts: [Node; 2],
+    /// Whether the first part is the one that keeps its size when the window changes. The
+    /// other one takes the rest.
+    is_first_fixed: bool,
+    /// Of the fixed part, in points.
+    size: f32,
+}
+
+/// Where a panel goes, relative to a stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Tabs,
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// Enough for a tab bar and a few rows.
+const MIN_HEIGHT: f32 = 120.0;
+
+/// Everything that is needed to draw the panels.
+pub struct Contents<'a> {
+    /// `None` for a panel that no plugin has.
+    pub tab: &'a dyn Fn(&str) -> Option<Tab>,
+    pub draw: &'a mut dyn FnMut(&str, &mut Ui),
+}
+
+/// What the user did with the tabs. It is applied once everything is drawn.
+#[derive(Default)]
+struct Changes {
+    closed: Option<String>,
+    /// Under the pointer: a panel of the stack, and where to go from there.
+    target: Option<(String, Target)>,
+    /// The panel that was being dragged.
+    dropped: Option<String>,
+}
+
+impl Layout {
+    /// Adds the panels that have no place yet.
+    pub fn add_missing(&mut self, panels: &Panels) {
+        // The center comes first: others go around it.
+        for place in [Place::Center, Place::Bottom, Place::Left, Place::Right] {
+            for panel in panels.iter().filter(|panel| panel.place == place) {
+                if !self.is_open(panel.id) && !self.closed.contains(panel.id) {
+                    let mut neighbors = panels.iter().filter(|other| other.place == place);
+                    let neighbor = neighbors.find(|other| self.is_open(other.id));
+                    match (neighbor, place) {
+                        (None, Place::Center) => self.add_center(panel.id, panels),
+                        _ => self.add(panel.id, place, neighbor.map(|neighbor| neighbor.id)),
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn is_open(&self, panel: &str) -> bool {
+        let root = self.root.as_ref();
+        root.is_some_and(|root| root.find(panel).is_some())
+    }
+
+    pub fn open(&mut self, panel: &str) {
+        self.closed.remove(panel);
+    }
+
+    pub fn close(&mut self, panel: &str) {
+        self.take(panel);
+        self.closed.insert(panel.to_owned());
+    }
+
+    /// Shows a panel that may be behind others, or closed.
+    pub fn show(&mut self, panel: &str, panels: &Panels) {
+        self.open(panel);
+        self.add_missing(panels);
+        if let Some(stack) = self.root.as_mut().and_then(|root| root.find_mut(panel)) {
+            stack.activate(panel);
+        }
+    }
+
+    /// Draws the tabs, and each visible panel.
+    pub fn ui(&mut self, ui: &mut Ui, area: Rect, contents: &mut Contents) {
+        let mut changes = Changes::default();
+        if let Some(root) = &mut self.root {
+            let id = ui.scope_id().with("dock");
+            root.ui(ui, area, id, contents, &mut changes);
+        }
+        if let Some(panel) = changes.closed {
+            self.close(&panel);
+        }
+        if let Some(panel) = changes.dropped {
+            drag::end(ui);
+            if let Some((neighbor, target)) = changes.target {
+                self.move_to(&panel, &neighbor, target);
+            }
+        }
+    }
+
+    /// Gives a panel the room that nothing else needs. What took it goes back to the side
+    /// where its panels belong.
+    fn add_center(&mut self, panel: &str, panels: &Panels) {
+        let place_of = |id: &str| panels.iter().find(|it| it.id == id).map(|it| it.place);
+        let Some(root) = &mut self.root else {
+            return self.add(panel, Place::Center, None);
+        };
+        let rest = root.flexible_mut();
+        let place = match rest {
+            Node::Stack(stack) => stack.panels.first().and_then(|id| place_of(id)),
+            Node::Split(_) => None,
+        };
+        let (target, size) = side(place.unwrap_or(Place::Bottom));
+        let center = Node::Stack(Stack::new(panel));
+        let old = std::mem::replace(rest, Node::Stack(Stack::new("")));
+        *rest = Node::split(center, old, target, size);
+    }
+
+    /// Fixes what a damaged file could hold.
+    pub fn repaired(mut self) -> Self {
+        let mut known = BTreeSet::new();
+        self.root = self.root.and_then(|root| root.repaired(&mut known));
+        self
+    }
+
+    /// Puts a panel with a neighbor, or on a side of the window.
+    fn add(&mut self, panel: &str, place: Place, neighbor: Option<&str>) {
+        let stack = neighbor.and_then(|neighbor| self.root.as_mut()?.find_mut(neighbor));
+        if let Some(stack) = stack {
+            stack.panels.push(panel.to_owned());
+            return;
+        }
+        let new = Node::Stack(Stack::new(panel));
+        self.root = Some(match self.root.take() {
+            None => new,
+            Some(root) => {
+                let (target, size) = side(place);
+                Node::split(root, new, target, size)
+            }
+        });
+    }
+
+    fn move_to(&mut self, panel: &str, neighbor: &str, target: Target) {
+        let stack = self.root.as_ref().and_then(|root| root.find(neighbor));
+        // The neighbor may be the panel itself, that leaves its own stack.
+        let others = stack.map_or(&[][..], |stack| &stack.panels);
+        let Some(anchor) = others.iter().find(|other| *other != panel).cloned() else {
+            return;
+        };
+        self.take(panel);
+        let Some(root) = &mut self.root else {
+            return;
+        };
+        if target == Target::Tabs {
+            if let Some(stack) = root.find_mut(&anchor) {
+                stack.panels.push(panel.to_owned());
+                stack.active = stack.panels.len() - 1;
+            }
+        } else if let Some(node) = root.find_node(&anchor) {
+            let size = match target.is_vertical() {
+                true => size::PANEL_MIN,
+                false => 300.0,
+            };
+            let old = std::mem::replace(node, Node::Stack(Stack::new(panel)));
+            let new = std::mem::replace(node, Node::Stack(Stack::new("")));
+            *node = Node::split(old, new, target, size);
+        }
+    }
+
+    /// Removes a panel, and the place that it leaves empty.
+    fn take(&mut self, panel: &str) {
+        self.root = self.root.take().and_then(|root| root.without(panel));
+    }
+}
+
+/// Where the panels of a place go around the others, and the size that they get.
+fn side(place: Place) -> (Target, f32) {
+    match place {
+        Place::Left => (Target::Left, 250.0),
+        Place::Right | Place::Center => (Target::Right, 300.0),
+        Place::Bottom => (Target::Bottom, 212.0),
+    }
+}
+
+impl Target {
+    fn is_vertical(self) -> bool {
+        matches!(self, Self::Top | Self::Bottom)
+    }
+
+    fn is_first(self) -> bool {
+        matches!(self, Self::Top | Self::Left)
+    }
+}
+
+impl Stack {
+    fn new(panel: &str) -> Self {
+        Self {
+            panels: vec![panel.to_owned()],
+            active: 0,
+        }
+    }
+
+    fn activate(&mut self, panel: &str) {
+        let position = self.panels.iter().position(|it| it == panel);
+        self.active = position.unwrap_or(self.active);
+    }
+}
+
+impl Node {
+    /// Puts `new` on a side of `old`, with a size that it keeps.
+    fn split(old: Self, new: Self, target: Target, size: f32) -> Self {
+        let is_first = target.is_first();
+        let parts = if is_first { [new, old] } else { [old, new] };
+        Self::Split(Box::new(Split {
+            is_vertical: target.is_vertical(),
+            parts,
+            is_first_fixed: is_first,
+            size,
+        }))
+    }
+
+    fn find(&self, panel: &str) -> Option<&Stack> {
+        match self {
+            Self::Stack(stack) => stack.panels.iter().any(|it| it == panel).then_some(stack),
+            Self::Split(split) => split.parts.iter().find_map(|part| part.find(panel)),
+        }
+    }
+
+    /// The leaf that holds a panel.
+    fn find_node(&mut self, panel: &str) -> Option<&mut Self> {
+        if matches!(self, Self::Stack(_)) {
+            return self.find(panel).is_some().then_some(self);
+        }
+        match self {
+            Self::Stack(_) => None,
+            Self::Split(split) => {
+                let mut parts = split.parts.iter_mut();
+                parts.find_map(|part| part.find_node(panel))
+            }
+        }
+    }
+
+    fn find_mut(&mut self, panel: &str) -> Option<&mut Stack> {
+        match self.find_node(panel)? {
+            Self::Stack(stack) => Some(stack),
+            Self::Split(_) => None,
+        }
+    }
+
+    /// The leaf that takes what the window gains.
+    fn flexible_mut(&mut self) -> &mut Self {
+        match self {
+            Self::Stack(_) => self,
+            Self::Split(split) => {
+                let [first, second] = &mut split.parts;
+                let part = if split.is_first_fixed { second } else { first };
+                part.flexible_mut()
+            }
+        }
+    }
+
+    /// Keeps each panel once, and no empty place.
+    fn repaired(self, known: &mut BTreeSet<String>) -> Option<Self> {
+        match self {
+            Self::Stack(mut stack) => {
+                stack.panels.retain(|panel| known.insert(panel.clone()));
+                stack.active = stack.active.min(stack.panels.len().saturating_sub(1));
+                (!stack.panels.is_empty()).then_some(Self::Stack(stack))
+            }
+            Self::Split(mut split) => {
+                if !split.size.is_finite() {
+                    split.size = 300.0;
+                }
+                let parts = split.parts.map(|part| part.repaired(known));
+                match parts {
+                    [Some(first), Some(second)] => {
+                        split.parts = [first, second];
+                        Some(Self::Split(split))
+                    }
+                    [first, second] => first.or(second),
+                }
+            }
+        }
+    }
+
+    fn without(self, panel: &str) -> Option<Self> {
+        match self {
+            Self::Stack(mut stack) => {
+                let position = stack.panels.iter().position(|it| it == panel);
+                if let Some(position) = position {
+                    stack.panels.remove(position);
+                    if position < stack.active || stack.active == stack.panels.len() {
+                        stack.active = stack.active.saturating_sub(1);
+                    }
+                }
+                (!stack.panels.is_empty()).then_some(Self::Stack(stack))
+            }
+            Self::Split(mut split) => {
+                let [first, second] = split.parts.map(|part| part.without(panel));
+                match (first, second) {
+                    (Some(first), Some(second)) => {
+                        split.parts = [first, second];
+                        Some(Self::Split(split))
+                    }
+                    (first, second) => first.or(second),
+                }
+            }
+        }
+    }
+
+    /// The smallest size where everything can be used.
+    fn min_size(&self) -> Vec2 {
+        match self {
+            Self::Stack(_) => vec2(size::PANEL_MIN, MIN_HEIGHT),
+            Self::Split(split) => {
+                let [a, b] = split.parts.each_ref().map(Self::min_size);
+                match split.is_vertical {
+                    true => vec2(a.x.max(b.x), a.y + b.y + size::GAP),
+                    false => vec2(a.x + b.x + size::GAP, a.y.max(b.y)),
+                }
+            }
+        }
+    }
+
+    fn ui(
+        &mut self,
+        ui: &mut Ui,
+        area: Rect,
+        id: Id,
+        contents: &mut Contents,
+        changes: &mut Changes,
+    ) {
+        match self {
+            Self::Stack(stack) => tabs::ui(ui, area, id, stack, contents, changes),
+            Self::Split(split) => {
+                split.resize(ui, area, id);
+                let areas = split.areas(area);
+                for (index, part) in split.parts.iter_mut().enumerate() {
+                    part.ui(ui, areas[index], id.with(index), contents, changes);
+                }
+            }
+        }
+    }
+}
+
+impl Split {
+    fn areas(&self, area: Rect) -> [Rect; 2] {
+        let total = self.along(area.size()) - size::GAP;
+        let fixed = self.fixed_size(total);
+        let first = if self.is_first_fixed {
+            fixed
+        } else {
+            total - fixed
+        };
+        match self.is_vertical {
+            true => [
+                area.with_max_y(area.top() + first),
+                area.with_min_y(area.top() + first + size::GAP),
+            ],
+            false => [
+                area.with_max_x(area.left() + first),
+                area.with_min_x(area.left() + first + size::GAP),
+            ],
+        }
+    }
+
+    /// Leaves room for the other part when the window is small.
+    fn fixed_size(&self, total: f32) -> f32 {
+        let parts = self.parts.each_ref();
+        let [first, second] = parts.map(|part| self.along(part.min_size()));
+        let (fixed, other) = match self.is_first_fixed {
+            true => (first, second),
+            false => (second, first),
+        };
+        if fixed + other > total {
+            // Both are too small, in the same way.
+            return total * fixed / (fixed + other);
+        }
+        self.size.max(fixed).min(total - other)
+    }
+
+    fn along(&self, size: Vec2) -> f32 {
+        if self.is_vertical { size.y } else { size.x }
+    }
+
+    /// Lets the user drag what separates the two parts.
+    fn resize(&mut self, ui: &mut Ui, area: Rect, id: Id) {
+        let [first, second] = self.areas(area);
+        let (gap, cursor) = match self.is_vertical {
+            true => (
+                Rect::from_min_max(first.left_bottom(), second.right_top()),
+                CursorIcon::ResizeVertical,
+            ),
+            false => (
+                Rect::from_min_max(first.right_top(), second.left_bottom()),
+                CursorIcon::ResizeHorizontal,
+            ),
+        };
+        let handle = ui.interact(gap, id.with("resize"), Sense::drag());
+        let handle = handle.on_hover_cursor(cursor);
+        if handle.hovered() || handle.dragged() {
+            let color = Theme::of(ui).line;
+            let line = match self.is_vertical {
+                true => Rect::from_center_size(gap.center(), vec2(48.0, 2.0)),
+                false => Rect::from_center_size(gap.center(), vec2(2.0, 48.0)),
+            };
+            ui.painter().rect_filled(line, 1.0, color);
+        }
+        if let Some(pointer) = handle.interact_pointer_pos().filter(|_| handle.dragged()) {
+            // Follows the pointer rather than its moves, which go on past the limits.
+            let half = size::GAP / 2.0;
+            let edge = match (self.is_vertical, self.is_first_fixed) {
+                (true, true) => pointer.y - area.top(),
+                (true, false) => area.bottom() - pointer.y,
+                (false, true) => pointer.x - area.left(),
+                (false, false) => area.right() - pointer.x,
+            };
+            self.size = edge - half;
+            self.size = self.fixed_size(self.along(area.size()) - size::GAP);
+        }
+    }
+}
+
+/// Part of the window for something that is drawn inside of it.
+fn inside(ui: &mut Ui, id: Id, area: Rect) -> Ui {
+    let mut inside = ui.new_child(UiBuilder::new().scope_id(id).max_rect(area));
+    inside.set_clip_rect(area.intersect(ui.clip_rect()));
+    inside
+}
+
+/// The square around a point.
+fn square(center: Pos2, side: f32) -> Rect {
+    Rect::from_center_size(center, Vec2::splat(side))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::egui::pos2;
+
+    /// A stack of `a` and `b`, with `c` on its right.
+    fn layout() -> Layout {
+        let mut layout = Layout::default();
+        layout.add("a", Place::Center, None);
+        layout.add("b", Place::Center, Some("a"));
+        layout.add("c", Place::Right, None);
+        layout
+    }
+
+    fn stack<'a>(layout: &'a Layout, panel: &str) -> &'a [String] {
+        let stack = layout.root.as_ref().unwrap().find(panel);
+        &stack.expect("the panel is open").panels
+    }
+
+    #[test]
+    fn a_panel_joins_the_tabs_of_another_one() {
+        let mut layout = layout();
+        layout.move_to("c", "a", Target::Tabs);
+        assert_eq!(stack(&layout, "a"), ["a", "b", "c"]);
+        assert!(matches!(
+            layout.root,
+            Some(Node::Stack(Stack { active: 2, .. }))
+        ));
+    }
+
+    #[test]
+    fn a_panel_leaves_its_tabs_for_a_side() {
+        let mut layout = layout();
+        layout.move_to("b", "b", Target::Bottom);
+        assert_eq!(stack(&layout, "a"), ["a"]);
+        assert_eq!(stack(&layout, "b"), ["b"]);
+    }
+
+    #[test]
+    fn a_panel_alone_stays_where_it_is() {
+        let mut layout = layout();
+        let before = layout.root.clone();
+        layout.move_to("c", "c", Target::Left);
+        assert_eq!(layout.root, before);
+    }
+
+    #[test]
+    fn closing_the_last_panel_of_a_side_gives_its_place_back() {
+        let mut layout = layout();
+        layout.close("c");
+        assert!(matches!(layout.root, Some(Node::Stack(_))));
+        assert!(!layout.is_open("c"));
+        layout.close("a");
+        layout.close("b");
+        assert_eq!(layout.root, None);
+    }
+
+    #[test]
+    fn the_center_takes_what_the_window_gains() {
+        let Some(Node::Split(split)) = layout().root else {
+            panic!("there are two sides");
+        };
+        for width in [900.0, 1400.0, 2560.0] {
+            let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 500.0));
+            let [center, side] = split.areas(area);
+            assert_eq!(side.width(), 300.0);
+            assert_eq!(center.width(), width - 300.0 - size::GAP);
+        }
+    }
+
+    #[test]
+    fn a_damaged_layout_is_repaired() {
+        let mut layout = layout();
+        let Some(Node::Split(split)) = &mut layout.root else {
+            panic!("there are two sides");
+        };
+        split.size = f32::NAN;
+        split.parts[0] = Node::Stack(Stack {
+            panels: vec!["c".to_owned(), "a".to_owned(), "a".to_owned()],
+            active: 9,
+        });
+        let layout = layout.repaired();
+        assert_eq!(stack(&layout, "a"), ["c", "a"]);
+        assert!(matches!(
+            layout.root,
+            Some(Node::Stack(Stack { active: 1, .. }))
+        ));
+    }
+}

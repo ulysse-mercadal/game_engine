@@ -1,0 +1,23 @@
+use crate::{Commands, Selection, WorldView};
+use egui::KeyboardShortcut;
+use ui_kit::Icon;
+
+/// Something that the user can do from the menu "Scène", or with a shortcut.
+#[derive(Clone, Debug)]
+pub struct Action {
+    /// A stable name, prefixed by the plugin.
+    pub id: &'static str,
+    pub label: &'static str,
+    pub icon: Option<Icon>,
+    /// Ignored while the user writes.
+    pub shortcut: Option<KeyboardShortcut>,
+    /// Whether it means something now.
+    pub is_enabled: fn(&ActionContext) -> bool,
+    pub run: fn(&mut ActionContext),
+}
+
+pub struct ActionContext<'a> {
+    pub world: WorldView<'a>,
+    pub commands: &'a mut Commands,
+    pub selection: &'a mut Selection,
+}

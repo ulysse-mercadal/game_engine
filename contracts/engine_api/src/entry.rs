@@ -8,11 +8,12 @@ pub const BUILD_ID: u64 = ecs::unique_token!();
 /// What a plugin library exports.
 ///
 /// `build_id` comes first in a fixed layout: the host reads it before it trusts
-/// anything else in the library.
+/// anything else in the library. `P` is what the host installs: other contracts, such
+/// as the one of the editor, have their own.
 #[repr(C)]
-pub struct PluginEntry {
+pub struct PluginEntry<P: ?Sized + 'static = dyn LogicPlugin> {
     pub build_id: u64,
-    pub create: fn() -> Box<dyn LogicPlugin>,
+    pub create: fn() -> Box<P>,
 }
 
 impl PluginEntry {

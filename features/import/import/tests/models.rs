@@ -3,7 +3,8 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
 use import_types::{
-    ImportError, ImportReports, ImportedModel, ImportedNode, Importer, Importers, Model, SourceFile,
+    ImportError, ImportReports, ImportedModel, ImportedNode, Importer, Importers, Model,
+    ModelSpawned, SourceFile,
 };
 use scene_types::{GlobalTransform, Mesh, MeshInstance, Name, Transform};
 use std::sync::Arc;
@@ -195,4 +196,65 @@ fn a_file_that_cannot_be_read_is_reported_and_can_be_tried_again() {
     drop(reports);
     update(&mut engine);
     assert_eq!(reads.load(Relaxed), 3);
+}
+
+#[test]
+fn children_follow_the_model() {
+    let (mut engine, _) = engine();
+    let root = spawn(&mut engine, "");
+    let set = |engine: &mut Engine, path: &str| {
+        let model = Model { path: path.into() };
+        engine.world_mut().insert(root, model).unwrap();
+        update(engine);
+    };
+    update(&mut engine);
+    let reports = |engine: &Engine| engine.world().resource::<ImportReports>().unwrap().0.len();
+    assert_eq!(reports(&engine), 0);
+    let count = engine.world().entity_count();
+
+    set(&mut engine, "car.fake");
+    let old = find(&engine, "Body");
+    assert_eq!(old.len(), 1);
+    set(&mut engine, "bus.fake");
+    let new = find(&engine, "Body");
+    assert_eq!(new.len(), 1);
+    assert_ne!(old, new);
+    set(&mut engine, "broken.fake");
+    assert_eq!(engine.world().entity_count(), count);
+
+    set(&mut engine, "car.fake");
+    engine.world_mut().remove::<Model>(root);
+    update(&mut engine);
+    assert_eq!(engine.world().entity_count(), count);
+    assert!(engine.world().is_alive(root));
+}
+
+#[test]
+fn a_child_moved_out_of_its_model_stays() {
+    let (mut engine, _) = engine();
+    let root = spawn(&mut engine, "car.fake");
+    update(&mut engine);
+    let body = find(&engine, "Body")[0];
+    let world = engine.world_mut();
+    world.remove::<ChildOf>(body);
+    world.insert(root, ChildOf(body)).unwrap();
+    let path = "bus.fake".into();
+    world.insert(root, Model { path }).unwrap();
+    update(&mut engine);
+    assert!(engine.world().is_alive(root));
+    assert!(engine.world().is_alive(body));
+    assert_eq!(find(&engine, "Body").len(), 2);
+}
+
+#[test]
+fn a_model_whose_mark_is_disabled_is_not_filled_again() {
+    let (mut engine, _) = engine();
+    let root = spawn(&mut engine, "car.fake");
+    update(&mut engine);
+    let count = engine.world().entity_count();
+    let world = engine.world_mut();
+    assert!(world.set_enabled::<ModelSpawned>(root, false));
+    update(&mut engine);
+    update(&mut engine);
+    assert_eq!(engine.world().entity_count(), count);
 }

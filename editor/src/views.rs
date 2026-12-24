@@ -1,0 +1,174 @@
+//! Draws the scene for the panels that show it.
+
+mod present;
+
+use crate::panels::Panels;
+use editor_api::egui::TextureId;
+use editor_api::{View, ViewRequest};
+use egui_wgpu::RenderState;
+use engine_api::Extensions;
+use engine_api::ecs::World;
+use present::Presenter;
+use render::{GraphError, Renderer, ShaderFolder};
+use render_api::wgpu::{FilterMode, Texture, TextureViewDescriptor};
+use render_api::{Extractors, Pipeline, RenderNodes};
+use std::collections::HashMap;
+
+/// One renderer for each panel that shows the scene.
+pub struct Views {
+    gpu: RenderState,
+    pipeline: Pipeline,
+    shaders: ShaderFolder,
+    presenter: Presenter,
+    drawn: HashMap<&'static str, DrawnView>,
+}
+
+struct DrawnView {
+    renderer: Renderer,
+    /// What the pipeline was loaded with.
+    loaded: Option<Loaded>,
+    /// Why the pipeline could not be loaded.
+    refused: Vec<GraphError>,
+    shown: Option<Shown>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Loaded {
+    /// Versions of the plugins that draw.
+    plugins: Option<[u64; 2]>,
+    size: [u32; 2],
+}
+
+/// What egui shows.
+struct Shown {
+    texture: Texture,
+    id: TextureId,
+}
+
+impl Views {
+    pub fn new(gpu: RenderState, pipeline: Pipeline, shaders: ShaderFolder) -> Self {
+        Self {
+            presenter: Presenter::new(&gpu.device),
+            gpu,
+            pipeline,
+            shaders,
+            drawn: HashMap::new(),
+        }
+    }
+
+    /// Draws what the panels asked for. Must be called before egui draws the window.
+    /// Returns the errors that were not there the last time.
+    pub fn draw(&mut self, world: &World, panels: &mut Panels) -> Vec<String> {
+        self.forget_missing(panels);
+        let mut new = Vec::new();
+        for panel in panels.iter_mut() {
+            if let Some(request) = panel.view.take_request() {
+                let old = panel.view.errors().to_vec();
+                self.draw_one(panel.id, request, world, &mut panel.view);
+                let errors = panel.view.errors().iter();
+                new.extend(errors.filter(|error| !old.contains(error)).cloned());
+            }
+        }
+        new
+    }
+
+    fn draw_one(&mut self, id: &'static str, request: ViewRequest, world: &World, view: &mut View) {
+        if request.size.contains(&0) {
+            return;
+        }
+        let drawn = self.drawn.entry(id).or_insert_with(|| {
+            let RenderState {
+                adapter,
+                device,
+                queue,
+                ..
+            } = &self.gpu;
+            DrawnView::new(Renderer::new(adapter, device.clone(), queue.clone()))
+        });
+        if view.take_restart() {
+            drawn.loaded = None;
+        }
+        drawn.renderer.viewpoint = request.viewpoint;
+        drawn.load(&self.pipeline, world, &self.shaders, request.size);
+        let result = drawn.renderer.render(world, request.size);
+        let errors = drawn.refused.iter().cloned();
+        let errors = errors.chain(result.err().unwrap_or_default());
+        let errors = errors.map(|error| error.to_string()).collect();
+        drawn.show(&self.gpu, &self.presenter);
+        view.finish(drawn.shown.as_ref().map(|shown| shown.id), errors);
+    }
+
+    fn forget_missing(&mut self, panels: &Panels) {
+        let is_gone = |id: &&str| !panels.iter().any(|panel| panel.id == *id);
+        let gone = self.drawn.extract_if(|id, _| is_gone(id));
+        for shown in gone.filter_map(|(_, view)| view.shown) {
+            self.gpu.renderer.write().free_texture(&shown.id);
+        }
+    }
+}
+
+impl DrawnView {
+    fn new(renderer: Renderer) -> Self {
+        Self {
+            renderer,
+            loaded: None,
+            refused: Vec::new(),
+            shown: None,
+        }
+    }
+
+    /// Loads the pipeline at the start, and each time a plugin that draws is reloaded. If
+    /// it was refused, another size may be fine.
+    fn load(&mut self, pipeline: &Pipeline, world: &World, shaders: &ShaderFolder, size: [u32; 2]) {
+        let plugins = world.resource::<Extensions>().map(|extensions| {
+            [
+                extensions.revision::<RenderNodes>(),
+                extensions.revision::<Extractors>(),
+            ]
+        });
+        let new = Loaded { plugins, size };
+        let is_done = |old: &Loaded| match self.refused.is_empty() {
+            true => old.plugins == plugins,
+            false => *old == new,
+        };
+        if self.loaded.as_ref().is_some_and(is_done) {
+            return;
+        }
+        self.loaded = Some(new);
+        let result = self.renderer.load(pipeline.clone(), world, shaders, size);
+        self.refused = result.err().unwrap_or_default();
+    }
+
+    /// Copies the last image to a texture for egui.
+    fn show(&mut self, gpu: &RenderState, presenter: &Presenter) {
+        let Some(image) = self.renderer.image() else {
+            return;
+        };
+        let size = image.texture.size();
+        let fits = |shown: &Shown| shown.texture.size() == size;
+        if !self.shown.as_ref().is_some_and(fits) {
+            let texture = present::create_target(&gpu.device, size);
+            let id = self.shown.as_ref().map(|shown| shown.id);
+            let id = register(gpu, &texture, id);
+            self.shown = Some(Shown { texture, id });
+        }
+        if let Some(shown) = &self.shown {
+            presenter.copy(&gpu.device, &gpu.queue, &image.view, &shown.texture);
+        }
+    }
+}
+
+/// Keeps the same id if there is one, so that a panel that was already drawn shows the
+/// new texture.
+fn register(gpu: &RenderState, texture: &Texture, id: Option<TextureId>) -> TextureId {
+    let view = texture.create_view(&TextureViewDescriptor::default());
+    let mut renderer = gpu.renderer.write();
+    match id {
+        Some(id) => {
+            let filter = FilterMode::Linear;
+            renderer.update_egui_texture_from_wgpu_texture(&gpu.device, &view, filter, id);
+            id
+        }
+        None => renderer.register_native_texture(&gpu.device, &view, FilterMode::Linear),
+    }
+}
