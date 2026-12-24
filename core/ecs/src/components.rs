@@ -207,6 +207,15 @@ impl Components {
         index.copied()
     }
 
+    /// Each id that is not used anymore, with the one that replaced it.
+    pub fn renamed(&self) -> HashMap<&str, &str> {
+        let former = self.former_ids.iter();
+        let former = former.filter(|(id, _)| !self.by_id.contains_key(*id));
+        former
+            .map(|(id, index)| (*id, self.id_of(*index)))
+            .collect()
+    }
+
     pub fn descriptor(&self, index: usize) -> &ComponentDescriptor {
         &self.entries[index].descriptor
     }
