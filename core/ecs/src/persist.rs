@@ -1,6 +1,7 @@
 //! Conversion of components to and from untyped values.
 
 use crate::component::{Component, Value};
+use crate::entity::Entity;
 use crate::panic::catch_panic;
 use bevy_reflect::enums::VariantInfo;
 use bevy_reflect::serde::{
@@ -25,20 +26,53 @@ pub fn registry_of<T: Component>() -> TypeRegistry {
 
 pub fn to_value<T: Component>(component: &T, registry: &TypeRegistry) -> Result<Value, String> {
     let component = component.as_partial_reflect();
-    let serializer = TypedReflectSerializer::with_processor(component, registry, &NonFiniteFloats);
+    let processor = Processor::default();
+    let serializer = TypedReflectSerializer::with_processor(component, registry, &processor);
     serde_json::to_value(serializer).map_err(|error| error.to_string())
 }
 
 /// Rebuilds a component. Unknown fields are dropped, missing ones keep their
 /// default value.
-pub fn from_value<T: Component>(mut value: Value, registry: &TypeRegistry) -> Result<T, String> {
+pub fn from_value<T: Component>(value: Value, registry: &TypeRegistry) -> Result<T, String> {
+    read_value(value, registry, &mut Processor::default())
+}
+
+/// Brings a value to the current version of its component, and replaces each entity
+/// in it.
+pub fn convert<T: Component>(
+    value: Value,
+    from: u32,
+    entities: &dyn Fn(Entity) -> Entity,
+) -> Result<Value, String> {
+    let registry = registry_of::<T>();
+    let value = migrate::<T>(value, from)?;
+    let mut processor = Processor {
+        entities: Some(entities),
+    };
+    to_value(
+        &read_value::<T>(value, &registry, &mut processor)?,
+        &registry,
+    )
+}
+
+pub fn migrate<T: Component>(value: Value, from: u32) -> Result<Value, String> {
+    if from == T::VERSION {
+        return Ok(value);
+    }
+    catch_panic(|| T::migrate(from, value))?.map_err(|error| error.to_string())
+}
+
+fn read_value<T: Component>(
+    mut value: Value,
+    registry: &TypeRegistry,
+    processor: &mut Processor<'_>,
+) -> Result<T, String> {
     drop_unknown_fields(&mut value, T::type_info());
 
     let registration = registry
         .get(std::any::TypeId::of::<T>())
         .ok_or("the registry was made for another type")?;
-    let mut processor = NonFiniteFloats;
-    let seed = TypedReflectDeserializer::with_processor(registration, registry, &mut processor);
+    let seed = TypedReflectDeserializer::with_processor(registration, registry, processor);
     let saved = seed.deserialize(value).map_err(|error| error.to_string())?;
 
     catch_panic(|| {
@@ -129,7 +163,11 @@ fn drop_unknown_in(value: &mut Value, info: Option<&'static TypeInfo>) {
 }
 
 /// Saves floats that JSON cannot represent, infinities and NaN, as text.
-struct NonFiniteFloats;
+#[derive(Default)]
+struct Processor<'a> {
+    /// Replaces the entities that are read.
+    entities: Option<&'a dyn Fn(Entity) -> Entity>,
+}
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -147,7 +185,7 @@ impl Float {
     }
 }
 
-impl ReflectSerializerProcessor for NonFiniteFloats {
+impl ReflectSerializerProcessor for Processor<'_> {
     fn try_serialize<S: Serializer>(
         &self,
         value: &dyn PartialReflect,
@@ -162,13 +200,19 @@ impl ReflectSerializerProcessor for NonFiniteFloats {
     }
 }
 
-impl ReflectDeserializerProcessor for NonFiniteFloats {
+impl ReflectDeserializerProcessor for Processor<'_> {
     fn try_deserialize<'de, D: Deserializer<'de>>(
         &mut self,
         registration: &TypeRegistration,
         _registry: &TypeRegistry,
         deserializer: D,
     ) -> Result<Result<Box<dyn PartialReflect>, D>, D::Error> {
+        if let Some(entities) = self.entities
+            && registration.type_info().is::<Entity>()
+        {
+            let entity = entities(Entity::deserialize(deserializer)?);
+            return Ok(Ok(Box::new(entity)));
+        }
         let is_single = registration.type_info().is::<f32>();
         if !is_single && !registration.type_info().is::<f64>() {
             return Ok(Err(deserializer));

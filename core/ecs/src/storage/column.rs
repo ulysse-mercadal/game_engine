@@ -1,8 +1,8 @@
 use super::sparse_index::SparseIndex;
 use crate::component::{Component, Value};
 use crate::entity::Entity;
-use crate::panic::{catch_panic, drop_safely};
-use crate::persist::{from_value, registry_of, to_value};
+use crate::panic::drop_safely;
+use crate::persist::{from_value, migrate, registry_of, to_value};
 use crate::tick::Tick;
 use atomic_refcell::AtomicRefCell;
 use std::any::Any;
@@ -277,11 +277,7 @@ impl<T: Component> Column<T> {
         let registry = registry_of::<T>();
         let mut column = Self::default();
         for row in rows {
-            let value = if from == T::VERSION {
-                row.value
-            } else {
-                catch_panic(|| T::migrate(from, row.value))?.map_err(|error| error.to_string())?
-            };
+            let value = migrate::<T>(row.value, from)?;
             column.insert(row.entity, from_value(value, &registry)?, tick);
             column.set_enabled(row.entity, row.enabled, tick);
         }
@@ -313,6 +309,8 @@ pub trait AnyColumn: Any + Send + Sync {
     fn row_of(&mut self, entity: Entity) -> Option<usize>;
     fn entity_at(&mut self, row: usize) -> Entity;
     fn has_enabled(&mut self, entity: Entity) -> bool;
+    /// Panics if the column is being written. `None` without this component.
+    fn is_enabled(&self, entity: Entity) -> Option<bool>;
     /// Exchanges the entity with the one at `row`. It must have this component.
     fn move_to_row(&mut self, entity: Entity, row: usize);
     fn set_group(&mut self, group: Option<ColumnGroup>);
@@ -358,6 +356,10 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
 
     fn has_enabled(&mut self, entity: Entity) -> bool {
         self.get_mut().is_enabled(entity) == Some(true)
+    }
+
+    fn is_enabled(&self, entity: Entity) -> Option<bool> {
+        self.borrow().is_enabled(entity)
     }
 
     fn move_to_row(&mut self, entity: Entity, row: usize) {

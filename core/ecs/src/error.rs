@@ -29,6 +29,14 @@ pub enum EcsError {
         source_entity: Entity,
         target: Entity,
     },
+    #[error("component `{0}` is unknown")]
+    UnknownComponent(String),
+    #[error("prefab `{0}` does not exist")]
+    UnknownPrefab(String),
+    #[error("a prefab needs a node 0, its root")]
+    PrefabWithoutRoot,
+    #[error("the value of component `{id}` is not valid: {message}")]
+    InvalidValue { id: String, message: String },
     #[error("the data of component `{id}` cannot be kept: {message}")]
     Migration { id: &'static str, message: String },
     /// The same type with other fields or another version, after a plugin reload.

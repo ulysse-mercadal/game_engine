@@ -1,8 +1,11 @@
-use crate::persist::check_savable;
+use crate::entity::Entity;
+use crate::error::EcsError;
+use crate::persist::{check_savable, convert, from_value, registry_of};
 use crate::relation::{OnTargetDespawn, RelationRule};
 use crate::schema::{Definition, Schema};
 use crate::storage::{AnyColumn, Column, SavedRow};
 use crate::tick::Tick;
+use crate::world::{World, invalid_value};
 use atomic_refcell::AtomicRefCell;
 use bevy_reflect::{GetTypeRegistration, Reflect, Typed};
 use std::any::{TypeId, type_name};
@@ -41,6 +44,9 @@ pub trait Component:
 
 type LoadColumn = fn(Vec<SavedRow>, u32, Tick) -> Result<Box<dyn AnyColumn>, String>;
 
+type InsertValue = fn(&mut World, Entity, Value) -> Result<(), EcsError>;
+type Convert = fn(Value, u32, &dyn Fn(Entity) -> Entity) -> Result<Value, String>;
+
 /// Everything the world needs to know about a component type.
 #[derive(Clone, Copy)]
 pub struct ComponentDescriptor {
@@ -52,6 +58,8 @@ pub struct ComponentDescriptor {
     pub(crate) type_name: &'static str,
     pub(crate) new_column: fn() -> Box<dyn AnyColumn>,
     pub(crate) load_column: LoadColumn,
+    pub(crate) insert_value: InsertValue,
+    pub(crate) convert: Convert,
     pub(crate) check_savable: fn() -> Result<(), String>,
 }
 
@@ -69,6 +77,12 @@ impl ComponentDescriptor {
                 let column = Column::<T>::load(rows, from, tick)?;
                 Ok(Box::new(AtomicRefCell::new(column)))
             },
+            insert_value: |world, entity, value| {
+                let value = from_value::<T>(value, &registry_of::<T>());
+                let value = value.map_err(|message| invalid_value(T::ID, message))?;
+                world.insert(entity, value).map(|_| ())
+            },
+            convert: convert::<T>,
             check_savable: check_savable::<T>,
         }
     }

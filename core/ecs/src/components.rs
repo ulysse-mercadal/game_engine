@@ -174,6 +174,14 @@ impl Components {
         }
     }
 
+    /// For components that belong to the ECS, allowed even if nothing declared them.
+    pub fn register_builtin<T: Component>(&mut self) -> Result<usize, EcsError> {
+        let closed = std::mem::replace(&mut self.closed, false);
+        let index = self.register_type::<T>();
+        self.closed = closed;
+        index
+    }
+
     /// Panics if `T` was registered with another definition, which happens
     /// when a plugin still runs code built against an older version of `T`.
     pub fn index_of<T: Component>(&self) -> Option<usize> {
@@ -190,9 +198,16 @@ impl Components {
         self.entries.iter().map(|entry| &entry.descriptor)
     }
 
+    pub fn index_by_id(&self, id: &str) -> Option<usize> {
+        self.by_id.get(id).copied()
+    }
+
+    pub fn descriptor(&self, index: usize) -> &ComponentDescriptor {
+        &self.entries[index].descriptor
+    }
+
     pub fn column(&self, id: &str) -> Option<&dyn AnyColumn> {
-        let index = self.by_id.get(id)?;
-        Some(&*self.entries[*index].column)
+        Some(&*self.entries[self.index_by_id(id)?].column)
     }
 
     pub fn id_of(&self, index: usize) -> &'static str {

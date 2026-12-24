@@ -18,6 +18,7 @@ mod groups;
 mod observer;
 mod panic;
 mod persist;
+mod prefab;
 mod query;
 mod relation;
 mod resource;
@@ -41,6 +42,7 @@ pub use event::{Event, SubscriptionId};
 pub use groups::{ComponentSet, GroupId};
 pub use observer::Lifecycle;
 pub use panic::{catch_panic, drop_safely};
+pub use prefab::{Change, Prefab, PrefabInstance, PrefabNode, SavedComponent};
 pub use query::{
     Added, Changed, Mut, Query, QueryData, QueryIter, ReadOnlyQueryData, With, Without,
 };
