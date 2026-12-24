@@ -1210,6 +1210,8 @@ dependencies = [
  "light_editor",
  "light_types",
  "muda",
+ "overlay",
+ "overlay_editor",
  "plugin_host",
  "render",
  "render_api",
@@ -3101,6 +3103,31 @@ checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "overlay"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "engine_api",
+ "glam",
+ "render",
+ "render_api",
+ "render_testing",
+ "scene",
+ "scene_render_types",
+ "scene_types",
+]
+
+[[package]]
+name = "overlay_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "render_api",
+ "scene_editor_types",
 ]
 
 [[package]]

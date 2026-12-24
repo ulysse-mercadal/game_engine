@@ -7,8 +7,10 @@
     "import",
     "gltf_import"
   ],
+  "editor_logic": ["overlay"],
   "editor_plugins": [
     "scene_editor",
+    "overlay_editor",
     "light_editor",
     "inspector_editor",
     "stats_editor",

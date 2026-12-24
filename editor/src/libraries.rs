@@ -19,7 +19,7 @@ impl Libraries {
     pub fn load(directory: &Path, project: &Project, editor: &mut Editor) -> io::Result<Self> {
         let mut logic = PluginHost::new(directory)?;
         let mut panels = PluginHost::new(directory)?;
-        for name in &project.settings.plugins {
+        for name in project.settings.logic() {
             let loaded = logic.load(&mut editor.engine, name);
             report(editor, loaded);
         }
