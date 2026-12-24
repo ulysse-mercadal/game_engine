@@ -359,14 +359,15 @@ fn the_place_in_the_tree_can_be_reverted() {
     assert!(world.has::<ChildOf>(first));
 }
 
-/// Position, lamp and children of an entity, without handles.
+/// Position, lamp, relation and children of an entity, without handles.
 fn describe(world: &World, entity: Entity) -> String {
     let position = world.value(entity, "test.position");
     let lamp = world.value(entity, "test.lamp");
     let children = world.sources::<ChildOf>(entity).iter();
     let mut children: Vec<_> = children.map(|child| describe(world, *child)).collect();
     children.sort();
-    format!("({position:?} {lamp:?} {children:?})")
+    let has_power = world.has::<PoweredBy>(entity);
+    format!("({position:?} {lamp:?} {has_power} {children:?})")
 }
 
 #[test]
@@ -379,9 +380,11 @@ fn an_untouched_instance_is_the_same_as_a_new_one() {
             seed ^= seed << 17;
             (seed % limit as u64) as usize
         };
-        let (mut world, [model, _], [untouched, _]) = street();
-        for _ in 0..40 {
-            let mut tree = vec![model];
+        let (mut world, [model, _], [untouched, changed]) = street();
+        for _ in 0..60 {
+            // The other instance is changed by hand, which must never be a problem.
+            let root = if below(3) == 0 { changed } else { model };
+            let mut tree = vec![root];
             let mut position = 0;
             while let Some(entity) = tree.get(position) {
                 tree.extend(world.sources::<ChildOf>(*entity));
@@ -389,12 +392,15 @@ fn an_untouched_instance_is_the_same_as_a_new_one() {
             }
             let entity = tree[below(tree.len())];
             let value = below(100) as f32;
-            match below(7) {
+            match below(8) {
                 0 => drop(world.spawn((Position(value), ChildOf(entity)))),
                 1 => drop(world.insert(entity, lamp(value, value))),
                 2 => drop(world.remove::<Lamp>(entity)),
-                3 if entity != model => drop(world.despawn(entity)),
-                4 | 5 if entity != model => {
+                3 if entity != root => drop(world.despawn(entity)),
+                6 if entity != root => {
+                    drop(world.insert(entity, PoweredBy(tree[below(tree.len())])))
+                }
+                4 | 5 if entity != root => {
                     drop(world.insert(entity, ChildOf(tree[below(tree.len())])));
                 }
                 _ => {
@@ -408,4 +414,107 @@ fn an_untouched_instance_is_the_same_as_a_new_one() {
             }
         }
     }
+}
+
+#[derive(Component, Reflect, Default)]
+#[component(id = "test.powered_by", relation = "despawn")]
+struct PoweredBy(Entity);
+
+#[test]
+fn a_reference_changed_by_hand_is_kept_whole() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.wires")]
+    struct Wires {
+        first: Entity,
+        second: Entity,
+    }
+
+    let mut world = World::new();
+    // The handle set by hand has another generation than those of the prefab.
+    let reused = world.spawn(()).unwrap();
+    world.despawn(reused);
+    let other = world.spawn(()).unwrap();
+    let [post, bulb] = street_light(&mut world);
+    let wires = |first, second| Wires { first, second };
+    world.insert(post, wires(post, post)).unwrap();
+    world.save_prefab("light", post).unwrap();
+    let copy = world.spawn_prefab("light").unwrap();
+    world.get_mut::<Wires>(copy).unwrap().first = other;
+
+    world.insert(post, wires(bulb, bulb)).unwrap();
+    world.save_prefab("light", post).unwrap();
+    let wires = world.get::<Wires>(copy).unwrap();
+    assert_eq!(wires.first, other);
+    assert_eq!(wires.second, only_child(&world, copy));
+}
+
+#[test]
+fn a_relation_between_nodes_can_be_reversed() {
+    let (mut world, [post, bulb], [copy, _]) = street();
+    world.insert(bulb, PoweredBy(post)).unwrap();
+    world.save_prefab("light", post).unwrap();
+    world.remove::<PoweredBy>(bulb);
+    world.insert(post, PoweredBy(bulb)).unwrap();
+    world.save_prefab("light", post).unwrap();
+    let copied = world.get::<PoweredBy>(copy).unwrap().target();
+    assert_eq!(copied, only_child(&world, copy));
+    assert!(!world.has::<PoweredBy>(copied));
+}
+
+#[test]
+fn what_depends_on_a_removed_node_is_kept() {
+    let (mut world, [model, model_bulb], [first, second]) = street();
+    let device = world.spawn(PoweredBy(only_child(&world, first))).unwrap();
+    world.despawn(model_bulb);
+    world.save_prefab("light", model).unwrap();
+    assert!(world.is_alive(device));
+    assert!(world.sources::<ChildOf>(second).is_empty());
+}
+
+#[test]
+fn moves_that_clash_with_manual_ones_are_skipped() {
+    let mut world = World::new();
+    let root = world.spawn(Name("root".into())).unwrap();
+    let add = |world: &mut World, name: &str, parent| {
+        let node = (Name(name.into()), ChildOf(parent));
+        world.spawn(node).unwrap()
+    };
+    let k = add(&mut world, "k", root);
+    let p = add(&mut world, "p", k);
+    let y = add(&mut world, "y", p);
+    let m = add(&mut world, "m", root);
+    let q = add(&mut world, "q", root);
+    world.save_prefab("tree", root).unwrap();
+    let copy = world.spawn_prefab("tree").unwrap();
+    let find = |world: &World, name: &str| {
+        let query = world.query::<(Entity, &Name, &PrefabInstance)>();
+        let mut found = query
+            .iter()
+            .filter(|(_, n, i)| n.0 == name && i.root == copy);
+        found.next().unwrap().0
+    };
+    let copied_y = find(&world, "y");
+    for name in ["m", "q"] {
+        let entity = find(&world, name);
+        world.insert(entity, ChildOf(copied_y)).unwrap();
+    }
+
+    world.insert(p, ChildOf(m)).unwrap();
+    world.insert(y, ChildOf(q)).unwrap();
+    assert_eq!(world.save_prefab("tree", root), Ok(()));
+    let copied_p = find(&world, "p");
+    assert_eq!(world.get::<ChildOf>(copied_y).unwrap().target(), copied_p);
+}
+
+#[test]
+fn a_part_can_become_a_prefab_and_stay_in_its_instance() {
+    let (mut world, [model, model_bulb], [first, _]) = street();
+    world.save_prefab("bulb", model_bulb).unwrap();
+    world.spawn_prefab("bulb").unwrap();
+    let copied = only_child(&world, first);
+    world.get_mut::<Lamp>(copied).unwrap().power = 9.0;
+    world.insert(model_bulb, lamp(4.0, 4.0)).unwrap();
+    world.save_prefab("light", model).unwrap();
+    assert_eq!(only_child(&world, first), copied);
+    assert_eq!(*world.get::<Lamp>(copied).unwrap(), lamp(4.0, 9.0));
 }
