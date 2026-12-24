@@ -32,6 +32,7 @@ impl EditorPlugin for ImportEditor {
         registrar.provide::<AssetKinds>(Box::new(ModelFiles));
         registrar.component(ComponentLook::new("import.model", Icon::Mesh).field(path));
         registrar.component(ComponentLook::hidden("import.spawned"));
+        registrar.component(ComponentLook::hidden("import.part"));
     }
 }
 

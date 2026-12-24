@@ -1,10 +1,10 @@
 use engine::{Engine, PluginState};
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::{ChildOf, Component, Entity};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
 use import_types::{
-    ImportError, ImportReport, ImportReports, ImportedModel, ImportedNode, Importer, Importers,
-    Model, ModelSpawned, SourceFile,
+    ImportError, ImportReport, ImportReports, ImportedLight, ImportedModel, ImportedNode, Importer,
+    Importers, Model, ModelSpawned, SourceFile,
 };
 use light_types::{LightMask, PointLight};
 use scene_types::{GlobalTransform, Mesh, MeshInstance, Name, Transform};
@@ -18,7 +18,11 @@ struct FakePlugin {
     reads: Arc<AtomicU32>,
     /// Held while files must not be read to the end.
     door: Arc<Mutex<()>>,
+    /// What to read instead of the usual objects.
+    nodes: Nodes,
 }
+
+type Nodes = Arc<Mutex<Option<Vec<ImportedNode>>>>;
 
 impl LogicPlugin for FakePlugin {
     fn manifest(&self) -> Manifest {
@@ -27,13 +31,16 @@ impl LogicPlugin for FakePlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         let (reads, door) = (self.reads.clone(), self.door.clone());
-        registrar.provide::<Importers>(Box::new(FakeImporter { reads, door }));
+        let nodes = self.nodes.clone();
+        let importer = FakeImporter { reads, door, nodes };
+        registrar.provide::<Importers>(Box::new(importer));
     }
 }
 
 struct FakeImporter {
     reads: Arc<AtomicU32>,
     door: Arc<Mutex<()>>,
+    nodes: Nodes,
 }
 
 impl Importer for FakeImporter {
@@ -71,6 +78,9 @@ impl Importer for FakeImporter {
                 ..ImportedNode::default()
             },
         ];
+        if let Some(nodes) = &*self.nodes.lock().unwrap() {
+            model.nodes = nodes.clone();
+        }
         model.warn("no color");
         if read > 0 {
             model.warn(format!("read again {read}"));
@@ -402,4 +412,155 @@ fn a_plugin_that_was_replaced_cannot_stop_the_new_one() {
     let mut plugins = engine.plugins();
     assert!(plugins.all(|plugin| matches!(plugin.state, PluginState::Active)));
     assert_eq!(find(&engine, "Body").len(), 1);
+}
+
+fn node(name: &str, parent: Option<usize>, x: f32) -> ImportedNode {
+    ImportedNode {
+        name: name.into(),
+        parent,
+        transform: Transform::at(Vec3::X * x),
+        ..ImportedNode::default()
+    }
+}
+
+/// A model whose file can be changed.
+struct Changing {
+    engine: Engine,
+    nodes: Nodes,
+}
+
+impl Changing {
+    fn new(nodes: Vec<ImportedNode>) -> Self {
+        let fake = FakePlugin::default();
+        let shared = fake.nodes.clone();
+        let mut engine = engine_with(fake);
+        spawn(&mut engine, "car.fake");
+        let mut changing = Self {
+            engine,
+            nodes: shared,
+        };
+        changing.change(nodes);
+        changing
+    }
+
+    fn change(&mut self, nodes: Vec<ImportedNode>) {
+        *self.nodes.lock().unwrap() = Some(nodes);
+        let assets = self.engine.world().resource_mut::<Assets>();
+        assets.unwrap().files_changed();
+        update(&mut self.engine);
+        update(&mut self.engine);
+    }
+
+    fn one(&self, name: &str) -> Entity {
+        let [entity] = find(&self.engine, name)[..] else {
+            panic!("there is one {name}");
+        };
+        entity
+    }
+
+    fn count(&self, name: &str) -> usize {
+        find(&self.engine, name).len()
+    }
+
+    fn x(&self, name: &str) -> f32 {
+        let transform = self.engine.world().get::<Transform>(self.one(name));
+        transform.unwrap().translation.x
+    }
+
+    fn put(&mut self, name: &str, component: impl Component) {
+        let entity = self.one(name);
+        self.engine.world_mut().insert(entity, component).unwrap();
+    }
+}
+
+#[test]
+fn the_objects_of_a_model_follow_its_file() {
+    let old = vec![
+        node("Body", None, 1.0),
+        node("Wheel", Some(0), 2.0),
+        node("Horn", Some(0), 3.0),
+        node("Bolt", Some(2), 0.0),
+    ];
+    let mut model = Changing::new(old);
+    let (body, wheel) = (model.one("Body"), model.one("Wheel"));
+    let mut lit = node("Wheel", Some(0), 5.0);
+    let light = PointLight::default();
+    lit.light = Some(ImportedLight::Point(light));
+    model.change(vec![
+        node("Body", None, 1.0),
+        node("Door", Some(0), 4.0),
+        node("Handle", Some(1), 0.0),
+        lit,
+        node("Roof", None, 0.0),
+    ]);
+    assert_eq!((model.one("Body"), model.one("Wheel")), (body, wheel));
+    assert_eq!((model.x("Wheel"), model.x("Door")), (5.0, 4.0));
+    assert_eq!((model.count("Horn"), model.count("Bolt")), (0, 0));
+    let parent = |name| model.engine.world().get::<ChildOf>(model.one(name));
+    assert_eq!(parent("Door").unwrap().0, body);
+    assert_eq!(parent("Handle").unwrap().0, model.one("Door"));
+    assert_eq!(parent("Roof").unwrap().0, parent("Body").unwrap().0);
+    assert!(model.engine.world().has::<PointLight>(wheel));
+
+    model.change(vec![node("Wheel", None, 0.0)]);
+    assert_eq!((model.count("Body"), model.count("Roof")), (0, 0));
+    assert_ne!(model.one("Wheel"), wheel);
+}
+
+#[test]
+fn what_was_changed_in_a_model_stays() {
+    let old = vec![
+        node("Moved", None, 1.0),
+        node("Deleted", None, 1.0),
+        node("Lit", None, 1.0),
+        node("Full", None, 1.0),
+        node("Same", None, 1.0),
+    ];
+    let mut model = Changing::new(old);
+    model.put("Moved", Transform::at(Vec3::X * 9.0));
+    model.put("Lit", PointLight::default());
+    let (full, deleted) = (model.one("Full"), model.one("Deleted"));
+    let world = model.engine.world_mut();
+    world.despawn(deleted);
+    world.spawn((Name("Mine".into()), ChildOf(full))).unwrap();
+    model.change(vec![
+        node("Moved", None, 2.0),
+        node("Deleted", None, 2.0),
+        node("Screw", Some(1), 2.0),
+    ]);
+    assert_eq!(model.x("Moved"), 9.0);
+    let count = |name| model.count(name);
+    assert_eq!((count("Deleted"), count("Screw"), count("Same")), (0, 0, 0));
+    assert_eq!((count("Lit"), count("Full"), count("Mine")), (1, 1, 1));
+
+    // They belong to the user now, so the file does not get them back.
+    model.change(vec![node("Moved", None, 3.0), node("Lit", None, 3.0)]);
+    assert_eq!((model.count("Lit"), model.x("Moved")), (2, 9.0));
+}
+
+#[test]
+fn objects_with_the_same_name_are_told_apart() {
+    let mut model = Changing::new(vec![node("A", None, 1.0), node("A", None, 2.0)]);
+    model.change(vec![node("A", None, 3.0), node("A", None, 4.0)]);
+    let world = model.engine.world();
+    let place = |entity| world.get::<Transform>(entity).unwrap().translation.x;
+    let places: Vec<_> = find(&model.engine, "A").into_iter().map(place).collect();
+    assert_eq!(places, [3.0, 4.0]);
+}
+
+/// A scene can be saved, then opened after its file changed.
+#[test]
+fn a_model_from_a_saved_scene_still_follows_its_file() {
+    let mut model = Changing::new(vec![node("Body", None, 0.1)]);
+    let body = model.one("Body");
+    let world = model.engine.world_mut();
+    for id in world.lasting_ids(body) {
+        let value = world.value(body, id).unwrap().unwrap();
+        let value = serde_json::from_str(&value.to_string()).unwrap();
+        if id != ChildOf::ID {
+            world.insert_value(body, id, value).unwrap();
+        }
+    }
+    model.change(vec![node("Body", None, 0.7)]);
+    assert_eq!(model.x("Body"), 0.7);
 }
