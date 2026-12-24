@@ -88,8 +88,7 @@ fn a_removed_component_comes_back_disabled_if_it_was() {
     let mut world = world();
     let entity = world.spawn(lamp(1.0)).unwrap();
     world.set_enabled::<Lamp>(entity, false);
-    let component = Lamp::ID.to_owned();
-    check_round_trip(&mut world, RemoveComponent { entity, component });
+    check_round_trip(&mut world, RemoveComponent::new::<Lamp>(entity));
 }
 
 #[test]
@@ -119,8 +118,7 @@ fn a_removed_entity_comes_back_with_its_children_and_what_aimed_at_it() {
 #[test]
 fn a_new_entity_keeps_its_handle_when_it_is_made_again() {
     let mut world = world();
-    let parts = vec![(Lamp::ID.to_owned(), json!({ "power": 4.0 }))];
-    let undo = apply(&mut world, Spawn(parts));
+    let undo = apply(&mut world, Spawn::default().with(&lamp(4.0)));
     let entity = undo.target().unwrap();
     let redo = undo.apply(&mut world).unwrap();
     assert_eq!(world.entity_count(), 0);
@@ -135,13 +133,7 @@ fn a_refused_command_changes_nothing() {
     let child = world.spawn(ChildOf(parent)).unwrap();
     let before = content(&world);
 
-    let cycle = SetComponent {
-        entity: parent,
-        component: ChildOf::ID.to_owned(),
-        value: json!(["1v0"]),
-    };
-    assert_eq!(child, Entity::new(1, 0));
-    error(&mut world, cycle);
+    error(&mut world, SetComponent::new(parent, &ChildOf(child)));
     error(&mut world, set(parent, json!({ "power": "a lot" })));
     let unknown = vec![
         (Lamp::ID.to_owned(), json!({})),

@@ -1,4 +1,4 @@
-use ecs::{EcsError, Entity, SavedComponent, Value, World};
+use ecs::{Component, EcsError, Entity, SavedComponent, Value, World, value_of};
 
 /// A change to the world that can be undone. The editor changes nothing without one.
 pub trait Command: Send {
@@ -56,7 +56,22 @@ impl Command for Batch {
 }
 
 /// Creates an entity with these components, by id.
+#[derive(Default)]
 pub struct Spawn(pub Vec<(String, Value)>);
+
+impl Spawn {
+    pub fn with<T: Component>(mut self, component: &T) -> Self {
+        self.0.push((T::ID.to_owned(), saved_value(component)));
+        self
+    }
+}
+
+/// Panics if a value inside refuses to be saved. Whether the type can be is already
+/// checked when the component is declared.
+fn saved_value<T: Component>(component: &T) -> Value {
+    let value = value_of(component);
+    value.unwrap_or_else(|error| panic!("component `{}` cannot be saved: {error}", T::ID))
+}
 
 impl Command for Spawn {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
@@ -189,6 +204,16 @@ pub struct SetComponent {
     pub value: Value,
 }
 
+impl SetComponent {
+    pub fn new<T: Component>(entity: Entity, component: &T) -> Self {
+        Self {
+            entity,
+            component: T::ID.to_owned(),
+            value: saved_value(component),
+        }
+    }
+}
+
 impl Command for SetComponent {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let Self {
@@ -216,6 +241,15 @@ impl Command for SetComponent {
 pub struct RemoveComponent {
     pub entity: Entity,
     pub component: String,
+}
+
+impl RemoveComponent {
+    pub fn new<T: Component>(entity: Entity) -> Self {
+        Self {
+            entity,
+            component: T::ID.to_owned(),
+        }
+    }
 }
 
 impl Command for RemoveComponent {
