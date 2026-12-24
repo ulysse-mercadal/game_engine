@@ -18,12 +18,22 @@ pub struct Project {
 pub struct Settings {
     /// Crates of the logic plugins.
     pub plugins: Vec<String>,
+    /// Those that only the editor needs, such as what draws a grid.
+    #[serde(default)]
+    pub editor_logic: Vec<String>,
     /// Crates of the plugins that add panels.
     pub editor_plugins: Vec<String>,
     /// How the scene is drawn.
     pub pipeline: PathBuf,
     /// Prefab that is opened at the start.
     pub scene: PathBuf,
+}
+
+impl Settings {
+    /// Every logic plugin that the editor loads.
+    pub fn logic(&self) -> impl Iterator<Item = &String> {
+        self.plugins.iter().chain(&self.editor_logic)
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

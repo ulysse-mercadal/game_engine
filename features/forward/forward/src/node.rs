@@ -4,13 +4,13 @@ use engine_api::ecs::Definition;
 use light_render_types::SceneLights;
 use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor, BufferUsages, Color,
-    IndexFormat, RenderPass, RenderPassDescriptor, TextureFormat,
+    RenderPassDescriptor, TextureFormat,
 };
 use render_api::{
     Format, NodeDesc, Output, OutputPort, PassContext, PrepareContext, RenderError, RenderNode,
     Size, TextureDesc, TextureWrite, Value, ValuePort, ValueType,
 };
-use scene_render_types::{Batch, SceneMeshes, SceneView};
+use scene_render_types::{SceneMeshes, SceneView};
 
 pub const COLOR: TextureFormat = TextureFormat::Rgba16Float;
 pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
@@ -88,22 +88,11 @@ impl RenderNode for ForwardNode {
             pass.set_bind_group(0, &frame, &[]);
             pass.set_vertex_buffer(1, meshes.instances.slice(..));
             for batch in &meshes.batches {
-                draw(&mut pass, &gpu.pipelines, batch);
+                let instances = batch.instances.clone();
+                gpu.pipelines.meshes.draw(&mut pass, batch, instances, true);
             }
         }
     }
-}
-
-fn draw(pass: &mut RenderPass, pipelines: &Pipelines, batch: &Batch) {
-    // An empty buffer cannot be bound.
-    if batch.mesh.index_count == 0 {
-        return;
-    }
-    pass.set_pipeline(pipelines.get(batch));
-    pass.set_bind_group(1, &batch.material.group, &[]);
-    pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
-    pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
-    pass.draw_indexed(0..batch.mesh.index_count, 0, batch.instances.clone());
 }
 
 /// What is the same for the whole pass.

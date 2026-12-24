@@ -1,0 +1,6 @@
+@fragment
+fn fragment(in: Fragment) {
+    if !surface(SurfaceInput(in.position, unit(in.normal), in.uv)).visible {
+        discard;
+    }
+}

@@ -46,7 +46,7 @@ impl<'a> Uploader<'a> {
         let (mesh, revision) = mesh.filter(|(mesh, _)| largest_buffer(mesh) <= largest)?;
         let (used, old) = (&mut self.used.meshes, &mut self.old.meshes);
         Some(share(used, old, revision, || {
-            upload_mesh(self.device, name, mesh)
+            upload_mesh(self.device, name, mesh, revision)
         }))
     }
 
@@ -158,7 +158,7 @@ fn largest_buffer(mesh: &Mesh) -> u64 {
     size_of_val(mesh.vertices()).max(size_of_val(mesh.indices())) as u64
 }
 
-fn upload_mesh(device: &Device, name: &str, mesh: &Mesh) -> GpuMesh {
+fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, revision: u64) -> GpuMesh {
     let buffer = |contents, usage| {
         device.create_buffer_init(&BufferInitDescriptor {
             label: Some(name),
@@ -170,6 +170,7 @@ fn upload_mesh(device: &Device, name: &str, mesh: &Mesh) -> GpuMesh {
         vertices: buffer(cast_slice(mesh.vertices()), BufferUsages::VERTEX),
         indices: buffer(cast_slice(mesh.indices()), BufferUsages::INDEX),
         index_count: mesh.indices().len() as u32,
+        revision,
     }
 }
 
