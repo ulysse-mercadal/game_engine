@@ -20,7 +20,7 @@ use editor_api::{
     WorldView,
 };
 use egui_wgpu::RenderState;
-use engine::{Engine, PluginError, PluginState, PluginStatus};
+use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks};
 use gamepads::Gamepads;
@@ -191,8 +191,8 @@ impl Editor {
         self.menu_bar(ui, menus);
         // After what the user undoes, for systems to run on the result.
         let time = self.time_to_run(ui);
-        self.update(time);
         self.follow_tasks(ui);
+        self.update(time);
         self.capture_cursor(ui.ctx());
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
@@ -263,9 +263,7 @@ impl Editor {
         let start = Instant::now();
         let failures = self.engine.update(time);
         self.stats.update = start.elapsed();
-        for failure in failures {
-            self.report("extension", failure.to_string());
-        }
+        self.report_failures(failures);
         self.report_stopped_plugins();
         self.update_extensions();
         self.stats.systems = self.engine.schedule().stats();
@@ -274,7 +272,14 @@ impl Editor {
         self.selection.keep(|entity| world.is_alive(entity));
     }
 
+    pub(crate) fn report_failures(&mut self, failures: Vec<Failure>) {
+        for failure in failures {
+            self.report("extension", failure.to_string());
+        }
+    }
+
     /// What is done in the background shows without waiting for the mouse.
+    /// Before the frame looks at the results, not to miss one that comes meanwhile.
     fn follow_tasks(&self, ui: &Ui) {
         let tasks = self.engine.world().resource::<Tasks>();
         if tasks.is_some_and(|tasks| !tasks.is_idle()) {

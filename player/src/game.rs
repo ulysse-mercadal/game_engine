@@ -12,6 +12,8 @@ pub struct Game {
     pub project: Project,
     /// Plugins whose problem was already told.
     stopped: Vec<&'static str>,
+    /// From before the first frame, not told yet.
+    problems: Vec<String>,
     /// Holds the code of the plugins.
     _libraries: PluginHost<Engine>,
 }
@@ -32,6 +34,7 @@ impl Game {
             engine,
             project,
             stopped: Vec::new(),
+            problems: Vec::new(),
             _libraries: libraries,
         };
         let problems = game.new_problems();
@@ -41,10 +44,7 @@ impl Game {
         game.load_scene()?;
         // The game starts with everything that it needs.
         let failures = game.engine.settle();
-        let failures: Vec<_> = failures.iter().map(ToString::to_string).collect();
-        if !failures.is_empty() {
-            return Err(failures.join("\n").into());
-        }
+        game.problems = failures.iter().map(ToString::to_string).collect();
         game.engine.restart();
         Ok(game)
     }
@@ -60,7 +60,8 @@ impl Game {
     /// Runs one frame. Returns what went wrong, once for each problem.
     pub fn update(&mut self, delta: Duration) -> Vec<String> {
         let failures = self.engine.update(delta);
-        let mut problems: Vec<_> = failures.iter().map(ToString::to_string).collect();
+        let mut problems = std::mem::take(&mut self.problems);
+        problems.extend(failures.iter().map(ToString::to_string));
         problems.extend(self.new_problems());
         problems
     }
