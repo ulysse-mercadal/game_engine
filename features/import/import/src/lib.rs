@@ -58,18 +58,22 @@ impl LogicPlugin for ImportPlugin {
     }
 }
 
-/// Nodes of each file already read, by path.
+/// What was already read.
 #[derive(Resource, Default)]
 #[resource(id = "import.nodes")]
-struct ModelNodes(BTreeMap<String, Vec<ImportedNode>>);
+struct ModelNodes {
+    by_path: BTreeMap<String, Vec<ImportedNode>>,
+    /// See [`Extensions::revision`].
+    importers: u64,
+}
 
 fn import_models(ctx: &mut SystemContext<'_>) {
     read_new_files(ctx);
     fill_new_models(ctx);
 }
 
-/// Reads the files that no report mentions. After a reload there is no report, so
-/// every asset is made again.
+/// Reads the files that no report mentions. Every file is read again when a plugin
+/// that reads them comes, goes or is reloaded.
 fn read_new_files(ctx: &SystemContext<'_>) {
     let resources = (
         ctx.resource::<Extensions>(),
@@ -80,14 +84,20 @@ fn read_new_files(ctx: &SystemContext<'_>) {
     let (Some(extensions), Some(mut assets), Some(mut reports), Some(mut nodes)) = resources else {
         return;
     };
+    let importers = extensions.revision::<Importers>();
+    if nodes.importers != importers {
+        nodes.importers = importers;
+        reports.0.clear();
+    }
     for model in ctx.query::<&Model>().iter() {
         let path = &model.path;
         if reports.0.contains_key(path) {
             continue;
         }
+        nodes.by_path.remove(path);
         let file = SourceFile::new(assets.folder.clone(), path);
         let report = read(&extensions, &file).map(|model| {
-            nodes.0.insert(path.clone(), model.nodes);
+            nodes.by_path.insert(path.clone(), model.nodes);
             add_all(&mut assets, model.images);
             add_all(&mut assets, model.materials);
             add_all(&mut assets, model.meshes);
@@ -127,7 +137,7 @@ fn fill_new_models(ctx: &mut SystemContext<'_>) {
     };
     let models = ctx.query::<NewModels>();
     for (entity, model, transform, _) in models.iter() {
-        let Some(nodes) = nodes.0.get(&model.path) else {
+        let Some(nodes) = nodes.by_path.get(&model.path) else {
             continue;
         };
         let mut deferred = ctx.deferred();
