@@ -5,7 +5,7 @@ mod tables;
 
 use chart::Chart;
 use editor_api::egui::{Layout, ScrollArea, Ui, UiBuilder, vec2};
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     CountLabels, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, export_editor_plugin,
 };
@@ -23,6 +23,7 @@ impl EditorPlugin for StatsEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.extension_point::<CountLabels>();
         registrar.panel("stats.frame", Place::Bottom, StatsPanel::default());
     }
@@ -38,7 +39,7 @@ const NARROW: f32 = 480.0;
 
 impl Panel for StatsPanel {
     fn title(&self) -> &str {
-        "Statistiques"
+        "Statistics"
     }
 
     fn icon(&self) -> Icon {

@@ -10,7 +10,7 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{
     Button, Entry, Icon, SMALL, Theme, Tile, choice, context_menu, empty_state, icon_button,
-    line_text, search, size,
+    line_text, search, size, tr, tr_with,
 };
 use editor_api::{DraggedFile, Panel, PanelContext};
 use engine_api::Assets;
@@ -24,7 +24,7 @@ const FOLDERS: f32 = 172.0;
 const TILE: f32 = 89.0;
 /// In a narrow panel.
 const FEWEST_TILES: usize = 3;
-const ALL_KINDS: &str = "Tous types";
+const ALL_KINDS: &str = "All types";
 
 /// The panel that shows the files.
 #[derive(Default)]
@@ -120,7 +120,7 @@ impl Browser {
         let (_, line) = ui.allocate_space(vec2(ui.available_width(), size::SEARCH));
         let layout = Layout::right_to_left(Align::Center);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(line).layout(layout));
-        let import = Button::new("Importer").icon(Icon::Add);
+        let import = Button::new(tr("Import")).icon(Icon::Add);
         if import.show(&mut ui).clicked() {
             import::ask(ctx);
         }
@@ -128,7 +128,7 @@ impl Browser {
         ui.allocate_ui(space, |ui| self.kind_choice(ui, kinds));
         let space = vec2(190.0, size::SEARCH);
         ui.allocate_ui(space, |ui| {
-            search(ui, "Rechercher un asset", &mut self.wanted);
+            search(ui, tr("Search for an asset"), &mut self.wanted);
         });
         let place = line.with_max_x(ui.min_rect().left() - size::GAP);
         self.path(&ui, place);
@@ -155,11 +155,13 @@ impl Browser {
     }
 
     fn kind_choice(&mut self, ui: &mut Ui, kinds: &[KindInfo]) {
-        let labels = std::iter::once(ALL_KINDS).chain(kinds.iter().map(|kind| kind.label));
+        let labels = std::iter::once(ALL_KINDS)
+            .chain(kinds.iter().map(|kind| kind.label))
+            .map(tr);
         let labels: Vec<_> = labels.collect();
         let current = kinds.iter().position(|kind| Some(kind.id) == self.kind);
         let current = current.map_or(0, |index| index + 1);
-        if let Some(chosen) = choice(ui, "Type d'asset", Some(labels[current]), &labels) {
+        if let Some(chosen) = choice(ui, tr("Type of asset"), Some(labels[current]), &labels) {
             self.kind = chosen.checked_sub(1).map(|index| kinds[index].id);
         }
     }
@@ -175,9 +177,9 @@ impl Browser {
             ui.spacing_mut().item_spacing.x = 4.0;
             let space = vec2(ui.available_width() - 28.0, size::SEARCH);
             ui.allocate_ui(space, |ui| {
-                search(ui, "Rechercher un asset", &mut self.wanted);
+                search(ui, tr("Search for an asset"), &mut self.wanted);
             });
-            if icon_button(ui, Icon::Add, "Importer").clicked() {
+            if icon_button(ui, Icon::Add, tr("Import")).clicked() {
                 import::ask(ctx);
             }
         });
@@ -252,10 +254,10 @@ impl Browser {
 
     fn nothing(&self, ui: &mut Ui) {
         if self.wanted.trim().is_empty() && self.kind.is_none() {
-            let help = "Cliquez sur Importer pour y copier des fichiers.";
-            return empty_state(ui, Icon::Folder, "Ce dossier est vide", help);
+            let help = tr("Click Import to copy files there.");
+            return empty_state(ui, Icon::Folder, tr("This folder is empty"), help);
         }
-        let text = RichText::new("Aucun asset ne correspond.");
+        let text = RichText::new(tr("No asset matches."));
         let text = text.color(Theme::of(ui).muted);
         ui.add_space(8.0);
         ui.vertical_centered(|ui| ui.label(text));
@@ -299,13 +301,13 @@ impl Browser {
 fn menu(ui: &mut Ui, ctx: &PanelContext, path: &str) -> Option<Choice> {
     let mut choice = None;
     let use_it = match spawn(ctx.extensions, ctx.world, path) {
-        Some(_) => Entry::new("Ajouter à la scène").icon(Icon::Add),
-        None => Entry::new("Ouvrir").enabled(can_open(ctx.extensions, ctx.world, path)),
+        Some(_) => Entry::new(tr("Add to the scene")).icon(Icon::Add),
+        None => Entry::new(tr("Open")).enabled(can_open(ctx.extensions, ctx.world, path)),
     };
     if use_it.show(ui).clicked() {
         choice = Some(Choice::Use);
     }
-    let copy = Entry::new("Copier le chemin").icon(Icon::Duplicate);
+    let copy = Entry::new(tr("Copy the path")).icon(Icon::Duplicate);
     if copy.show(ui).clicked() {
         choice = Some(Choice::CopyPath);
     }
@@ -317,7 +319,7 @@ fn use_file(ctx: &mut PanelContext, path: &str) {
     match spawn(ctx.extensions, ctx.world, path) {
         Some(object) => {
             let object = object.with(&Transform::default());
-            let label = format!("Ajouter {}", name_of(path));
+            let label = tr_with("Add {name}", &[("name", &name_of(path))]);
             ctx.commands.run(label, object);
         }
         None => open(ctx.extensions, ctx.world, path, ctx.commands),

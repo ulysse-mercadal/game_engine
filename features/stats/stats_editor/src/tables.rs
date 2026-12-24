@@ -1,5 +1,5 @@
 use editor_api::egui::{Align2, FontId, Id, Rect, Response, Sense, Ui, vec2};
-use editor_api::ui_kit::{Theme, caption, line_text, section, size};
+use editor_api::ui_kit::{Theme, caption, line_text, section, size, tr, tr_with};
 use editor_api::{CountLabels, PanelContext, Stats, ViewStats};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -11,34 +11,38 @@ pub fn tables(ui: &mut Ui, ctx: &PanelContext) {
     processor(ui, ctx);
     ui.add_space(8.0);
     let name = Id::unique("stats card");
-    section(ui, name, "Carte graphique", 0.0, |ui| card(ui, ctx));
+    section(ui, name, tr("Graphics card"), 0.0, |ui| card(ui, ctx));
     for view in &stats.views {
         let name = Id::unique(("stats view", &view.title));
-        let title = format!("Vue · {}", view.title);
+        let title = tr_with("View · {title}", &[("title", &view.title)]);
         section(ui, name, &title, 0.0, |ui| {
             counts(ui, ctx, view);
             passes(ui, view);
         });
     }
-    section(ui, Id::unique("stats systems"), "Systèmes", 0.0, |ui| {
+    section(ui, Id::unique("stats systems"), tr("Systems"), 0.0, |ui| {
         for system in &stats.systems {
             row(ui, &system.name, &milliseconds(system.average));
         }
-        caption(ui, "Durées moyennes");
+        caption(ui, tr("Average times"));
     });
     let name = Id::unique("stats components");
-    section(ui, name, "Composants", 0.0, |ui| components(ui, stats));
+    section(ui, name, tr("Components"), 0.0, |ui| components(ui, stats));
 }
 
 fn processor(ui: &mut Ui, ctx: &PanelContext) {
     let stats = ctx.stats;
     let components = stats.components.iter();
     let memory: usize = components.map(|component| component.memory_bytes).sum();
-    row(ui, "Systèmes", &milliseconds(stats.update));
-    row(ui, "Panneaux", &milliseconds(stats.panels));
-    row(ui, "Rendu, côté processeur", &milliseconds(stats.render));
-    row(ui, "Objets", &ctx.world.entities().count().to_string());
-    row(ui, "Mémoire des composants", &bytes(memory as u64));
+    row(ui, tr("Systems"), &milliseconds(stats.update));
+    row(ui, tr("Panels"), &milliseconds(stats.panels));
+    row(
+        ui,
+        tr("Rendering, on the processor"),
+        &milliseconds(stats.render),
+    );
+    row(ui, tr("Objects"), &ctx.world.entities().count().to_string());
+    row(ui, tr("Memory of the components"), &bytes(memory as u64));
 }
 
 /// Adds up the views that are shown.
@@ -47,16 +51,16 @@ fn card(ui: &mut Ui, ctx: &PanelContext) {
     let sum = |of: fn(&ViewStats) -> u64| views.iter().map(of).sum::<u64>();
     let times = views.iter().filter_map(|view| view.frame.time());
     let time = times.map(|time| time.average).reduce(|a, b| a + b);
-    row(ui, "Durée des passes", &measured(time));
+    row(ui, tr("Time of the passes"), &measured(time));
     let calls = sum(|view| view.frame.calls());
-    row(ui, "Appels de dessin", &thousands(calls));
+    row(ui, tr("Draw calls"), &thousands(calls));
     let triangles = sum(|view| view.frame.triangles());
-    row(ui, "Triangles", &thousands(triangles));
+    row(ui, tr("Triangles"), &thousands(triangles));
     let memory = sum(|view| view.frame.memory);
-    row(ui, "Mémoire des images de rendu", &bytes(memory));
+    row(ui, tr("Memory of the rendered images"), &bytes(memory));
     let memory = ctx.stats.card_memory.map(bytes);
-    let memory = memory.as_deref().unwrap_or(UNKNOWN);
-    row(ui, "Mémoire graphique allouée", memory);
+    let memory = memory.as_deref().unwrap_or(tr(UNKNOWN));
+    row(ui, tr("Allocated graphics memory"), memory);
 }
 
 /// What the scene has in a view, with the names that the user knows.
@@ -65,7 +69,7 @@ fn counts(ui: &mut Ui, ctx: &PanelContext, view: &ViewStats) {
     let labels = labels.filter_map(|label| label.call(|label| (label.count, label.label)));
     let labels: BTreeMap<_, _> = labels.collect();
     for (count, value) in &view.frame.scene {
-        let label = labels.get(count).copied().unwrap_or(count);
+        let label = labels.get(count).map_or(*count, |label| tr(label));
         row(ui, label, &thousands(*value));
     }
 }
@@ -75,15 +79,17 @@ fn passes(ui: &mut Ui, view: &ViewStats) {
         // What is drawn over the scene has the name of its pipeline in front.
         let name = pass.node.rsplit('/').next().unwrap_or(&pass.node);
         let time = measured(pass.time.map(|time| time.average));
-        let details = format!(
-            "{}\nAppels de dessin : {}\nTriangles : {}",
-            pass.node,
-            thousands(pass.calls),
-            thousands(pass.triangles),
+        let details = tr_with(
+            "{pass}\nDraw calls: {calls}\nTriangles: {triangles}",
+            &[
+                ("pass", &pass.node),
+                ("calls", &thousands(pass.calls)),
+                ("triangles", &thousands(pass.triangles)),
+            ],
         );
         row(ui, name, &time).on_hover_text(details);
     }
-    caption(ui, "Durées moyennes");
+    caption(ui, tr("Average times"));
 }
 
 fn components(ui: &mut Ui, stats: &Stats) {
@@ -94,10 +100,10 @@ fn components(ui: &mut Ui, stats: &Stats) {
 }
 
 /// What the card does not tell.
-const UNKNOWN: &str = "non mesuré";
+const UNKNOWN: &str = "not measured";
 
 fn measured(time: Option<Duration>) -> String {
-    time.map_or_else(|| UNKNOWN.to_owned(), milliseconds)
+    time.map_or_else(|| tr(UNKNOWN).to_owned(), milliseconds)
 }
 
 /// With spaces between the thousands.
@@ -136,10 +142,11 @@ fn milliseconds(time: Duration) -> String {
 
 fn bytes(bytes: u64) -> String {
     let kibibytes = bytes as f64 / 1024.0;
-    match kibibytes < 1024.0 {
-        true => format!("{kibibytes:.1} Kio"),
-        false => format!("{:.1} Mio", kibibytes / 1024.0),
-    }
+    let (size, text) = match kibibytes < 1024.0 {
+        true => (kibibytes, "{size} KiB"),
+        false => (kibibytes / 1024.0, "{size} MiB"),
+    };
+    tr_with(text, &[("size", &format!("{size:.1}"))])
 }
 
 #[cfg(test)]
@@ -150,6 +157,6 @@ mod tests {
     fn large_numbers_are_easy_to_read() {
         let texts = [0, 999, 1000, 1_234_567].map(thousands);
         assert_eq!(texts, ["0", "999", "1 000", "1 234 567"]);
-        assert_eq!([512, 3 << 20].map(bytes), ["0.5 Kio", "3.0 Mio"]);
+        assert_eq!([512, 3 << 20].map(bytes), ["0.5 KiB", "3.0 MiB"]);
     }
 }

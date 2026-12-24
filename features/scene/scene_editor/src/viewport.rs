@@ -8,7 +8,7 @@ use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, vec2,
 };
-use editor_api::ui_kit::{Entry, Icon, Theme, menu, size};
+use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
 use editor_api::{GameState, Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
 use engine_api::ecs::Entity;
 use glam::Vec2;
@@ -17,7 +17,7 @@ use scene_render_types::{Highlight, camera_viewpoint};
 use std::collections::HashSet;
 
 /// The way to draw of the project.
-const PROJECT_MODE: &str = "Éclairé";
+const PROJECT_MODE: &str = "Lit";
 
 /// The scene as it is drawn, seen from a free camera or from the one of the game.
 pub struct SceneView {
@@ -46,10 +46,10 @@ enum Camera {
 impl Camera {
     fn label(self) -> &'static str {
         match self {
-            Self::Perspective => "Perspective",
-            Self::Plan(None) => "Orthographique",
+            Self::Perspective => tr("Perspective"),
+            Self::Plan(None) => tr("Orthographic"),
             Self::Plan(Some(side)) => side.label(),
-            Self::Game => "Caméra du jeu",
+            Self::Game => tr("Camera of the game"),
         }
     }
 }
@@ -77,7 +77,7 @@ impl Default for SceneView {
 
 impl Panel for SceneView {
     fn title(&self) -> &str {
-        "Scène"
+        "Scene"
     }
 
     fn icon(&self) -> Icon {
@@ -121,7 +121,7 @@ pub struct GameView;
 
 impl Panel for GameView {
     fn title(&self) -> &str {
-        "Jeu"
+        "Game"
     }
 
     fn icon(&self) -> Icon {
@@ -243,13 +243,13 @@ impl SceneView {
         // The game hides all of them.
         if ctx.game == GameState::Stopped {
             self.overlay_toggles(&mut ui, ctx);
-            overlay::toggle(&mut ui, Icon::Gizmo, "Repères", &mut self.shows_marks);
+            overlay::toggle(&mut ui, Icon::Gizmo, tr("Marks"), &mut self.shows_marks);
         }
     }
 
     fn camera_menu(&mut self, ui: &mut Ui) {
         let current = self.camera();
-        let button = overlay::menu_button(ui, Icon::Camera, current.label(), "Caméra");
+        let button = overlay::menu_button(ui, Icon::Camera, current.label(), tr("Camera"));
         menu(&button, |ui| {
             let sides = Side::ALL.map(|side| Camera::Plan(Some(side)));
             let all = [Camera::Perspective, Camera::Plan(None)].into_iter();
@@ -291,10 +291,10 @@ impl SceneView {
         let is_known = |label: &&String| modes.iter().any(|(mode, _)| mode == label);
         let current = self.mode.clone().filter(|label| is_known(&label));
         let shown = current.as_deref().unwrap_or(PROJECT_MODE);
-        let button = overlay::menu_button(ui, Icon::Material, shown, "Mode de rendu");
+        let button = overlay::menu_button(ui, Icon::Material, tr(shown), tr("How to draw"));
         menu(&button, |ui| {
             for (label, key) in [(PROJECT_MODE, Some(Key::Num1))].into_iter().chain(modes) {
-                let mut entry = Entry::new(label).checked(label == shown);
+                let mut entry = Entry::new(tr(label)).checked(label == shown);
                 if let Some(key) = key {
                     entry = entry.shortcut(key.symbol_or_name());
                 }
@@ -316,7 +316,7 @@ impl SceneView {
             }
             seen.push(label);
             let mut is_shown = !self.hidden.contains(label);
-            overlay::toggle(ui, icon, label, &mut is_shown);
+            overlay::toggle(ui, icon, tr(label), &mut is_shown);
             match is_shown {
                 true => _ = self.hidden.remove(label),
                 false => _ = self.hidden.insert(label.to_owned()),

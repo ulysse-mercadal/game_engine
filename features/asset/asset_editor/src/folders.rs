@@ -3,7 +3,7 @@
 use asset_editor_types::{Listing, name_of};
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{Id, ScrollArea, Ui};
-use editor_api::ui_kit::{Icon, TreeRow, choice};
+use editor_api::ui_kit::{Icon, TreeRow, choice, tr};
 
 /// Name of the folder of the assets.
 pub const ROOT: &str = "assets";
@@ -58,7 +58,7 @@ pub fn list(ui: &mut Ui, listing: &Listing, current: &mut String) {
     let shown: Vec<_> = shown.collect();
     let position = folders.iter().position(|path| path == current);
     let position = position.unwrap_or(0);
-    if let Some(chosen) = choice(ui, "Dossier", Some(shown[position]), &shown) {
+    if let Some(chosen) = choice(ui, tr("Folder"), Some(shown[position]), &shown) {
         folders[chosen].clone_into(current);
     }
 }

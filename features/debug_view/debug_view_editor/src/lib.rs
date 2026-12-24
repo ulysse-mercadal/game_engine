@@ -1,6 +1,7 @@
 //! Lists the ways to look at a scene in its view.
 
 use editor_api::egui::Key;
+use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
 use render_api::Pipeline;
@@ -20,11 +21,12 @@ impl EditorPlugin for DebugViewEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         for (label, key, pipeline) in [
-            ("Non éclairé", Key::Num2, include_str!("unlit.json")),
-            ("Fil de fer", Key::Num3, include_str!("wireframe.json")),
-            ("Normales", Key::Num4, include_str!("normals.json")),
-            ("Profondeur", Key::Num5, include_str!("depth.json")),
+            ("Unlit", Key::Num2, include_str!("unlit.json")),
+            ("Wireframe", Key::Num3, include_str!("wireframe.json")),
+            ("Normals", Key::Num4, include_str!("normals.json")),
+            ("Depth", Key::Num5, include_str!("depth.json")),
         ] {
             let pipeline = Pipeline::from_text(pipeline).expect("the pipeline is valid");
             registrar.provide::<ViewModes>(Box::new(ViewMode {

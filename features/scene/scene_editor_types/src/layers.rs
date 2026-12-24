@@ -1,5 +1,6 @@
 use crate::ancestors;
 use editor_api::WorldView;
+use editor_api::ui_kit::tr;
 use engine_api::ecs::Entity;
 use scene_types::Layer;
 use std::collections::BTreeSet;
@@ -22,7 +23,7 @@ pub fn layer_of(world: WorldView, entity: Entity) -> String {
 /// What the user reads for the name of a layer.
 pub fn layer_label(name: &str) -> &str {
     match name {
-        "" => "Défaut",
+        "" => tr("Default"),
         name => name,
     }
 }

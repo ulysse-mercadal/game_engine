@@ -1,6 +1,6 @@
 use asset_editor_types::{AssetFiles, KindInfo, Listing, kinds, name_of, picture};
 use editor_api::egui::{Response, RichText, ScrollArea, TextureId, Ui};
-use editor_api::ui_kit::{Entry, FileField, Icon, Theme, menu};
+use editor_api::ui_kit::{Entry, FileField, Icon, Theme, menu, tr};
 use editor_api::{ComponentLook, DraggedFile, FieldKind, FieldLook, PanelContext};
 use engine_api::Assets;
 use engine_api::ecs::Value;
@@ -77,7 +77,7 @@ pub fn file_field(
         path,
         problem: path
             .is_some_and(is_missing)
-            .then_some("Fichier introuvable"),
+            .then_some(tr("The file does not exist")),
         is_target: is_file_over(ui, name, kind),
     };
     let response = field.show(ui);
@@ -124,7 +124,7 @@ fn file_menu(
     let files = files.filter(|path| kind.is_some_and(|kind| kind.includes(path)));
     let files: Vec<_> = files.collect();
     if files.is_empty() {
-        let text = RichText::new("Le projet n'a aucun fichier de ce type.");
+        let text = RichText::new(tr("The project has no file of this type."));
         ui.label(text.color(Theme::of(ui).muted));
         return None;
     }

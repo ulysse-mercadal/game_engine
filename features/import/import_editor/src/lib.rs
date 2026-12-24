@@ -4,7 +4,7 @@ mod picture;
 
 use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::egui::{Align2, FontId, ScrollArea, Sense, Ui, vec2};
-use editor_api::ui_kit::{Icon, SMALL, Theme, empty_state, line_text};
+use editor_api::ui_kit::{Icon, Language, SMALL, Theme, empty_state, line_text, tr, tr_with};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Level, Panel, PanelContext,
     Place, Thumbnail, WorldView, export_editor_plugin,
@@ -26,8 +26,9 @@ impl EditorPlugin for ImportEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.panel("import.reports", Place::Bottom, ReportsPanel);
-        let path = FieldLook::new("path", "Fichier").kind(FieldKind::File(ModelFiles::ID));
+        let path = FieldLook::new("path", "File").kind(FieldKind::File(ModelFiles::ID));
         registrar.provide::<AssetKinds>(Box::new(ModelFiles));
         registrar.component(ComponentLook::new("import.model", Icon::Mesh).field(path));
         registrar.component(ComponentLook::hidden("import.spawned"));
@@ -47,7 +48,7 @@ impl AssetKind for ModelFiles {
     }
 
     fn label(&self) -> &'static str {
-        "Modèles"
+        "Models"
     }
 
     fn icon(&self) -> Icon {
@@ -113,7 +114,7 @@ struct ReportsPanel;
 
 impl Panel for ReportsPanel {
     fn title(&self) -> &str {
-        "Fichiers importés"
+        "Imported files"
     }
 
     fn icon(&self) -> Icon {
@@ -124,8 +125,8 @@ impl Panel for ReportsPanel {
         let reports = ctx.world.resource::<ImportReports>();
         let reports: Vec<_> = reports.iter().flat_map(|reports| &reports.0).collect();
         if reports.is_empty() {
-            let help = "Les fichiers que la scène utilise apparaîtront ici.";
-            empty_state(ui, Icon::File, "Aucun fichier importé", help);
+            let help = tr("The files that the scene uses will be here.");
+            empty_state(ui, Icon::File, tr("No imported file"), help);
             return;
         }
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -142,7 +143,7 @@ fn report_ui(ui: &mut Ui, path: &str, report: &ImportReport) {
         ImportReport::Reading => row(
             ui,
             Level::Information,
-            &format!("{path} : lecture en cours…"),
+            &tr_with("{path}: being read…", &[("path", &path)]),
         ),
         ImportReport::Imported(warnings) => {
             row(ui, Level::Information, path);

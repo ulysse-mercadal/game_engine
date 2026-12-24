@@ -10,7 +10,7 @@ use editor_api::egui::{
 use editor_api::egui::{Margin, RichText, StrokeKind};
 use editor_api::ui_kit::{
     Button, ButtonKind, CHEVRON, Icon, SMALL, Theme, empty_state, error_details, line_text,
-    line_top, semibold, size, view,
+    line_top, semibold, size, tr, tr_with, view,
 };
 use editor_api::{Level, Outline, PanelContext};
 use engine_api::ecs::{Entity, catch_panic};
@@ -98,7 +98,7 @@ pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn>
     let place = Rect::from_center_size(center, Vec2::splat(LENGTH * 2.0 + 20.0));
     let id = ui.scope_id().with("orientation");
     let response = ui.interact(place, id, Sense::click_and_drag());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Tourner la vue"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr("Turn the view")));
     if response.hovered() || response.dragged() {
         let color = Theme::of(ui).panel.gamma_multiply(0.7);
         ui.painter()
@@ -125,7 +125,9 @@ pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn>
         }
     }
     let dragged = response.dragged().then(|| Turn::By(response.drag_delta()));
-    response.on_hover_text("Glisser pour tourner la vue, cliquer un axe pour la voir de ce côté");
+    response.on_hover_text(tr(
+        "Drag to turn the view, click an axis to look from there",
+    ));
     clicked.or(dragged)
 }
 
@@ -165,7 +167,10 @@ fn lines_of(
     let world = ctx.world;
     catch_panic(|| outline(world, entity)).unwrap_or_else(|error| {
         ui.data_mut(|data| data.insert_temp(id, true));
-        let text = format!("Un repère de la vue 3D s'est arrêté : {error}");
+        let text = tr_with(
+            "A mark of the 3D view stopped: {error}",
+            &[("error", &error)],
+        );
         ctx.messages.add(Level::Error, "extension", text);
         Vec::new()
     })
@@ -230,13 +235,14 @@ pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> 
     line_text(
         &ui,
         text,
-        "Le rendu s'est arrêté",
+        tr("The rendering stopped"),
         semibold(13.0),
         theme.text,
         align,
     );
-    let help = "L'image affichée est la dernière reçue. La scène reste modifiable et rien \
-                n'est perdu.";
+    let help = tr(
+        "The image is the last one that was drawn. The scene can still be changed and nothing is lost.",
+    );
     let help = RichText::new(help).font(FontId::proportional(12.0));
     ui.label(help.color(theme.secondary));
     ui.add_space(8.0);
@@ -244,9 +250,9 @@ pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> 
     error_details(&mut ui, &report, room.max(32.0));
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        let restart = Button::new("Relancer le rendu").icon(Icon::Restart);
+        let restart = Button::new(tr("Restart the rendering")).icon(Icon::Restart);
         let restart = restart.kind(ButtonKind::Main).show(ui).clicked();
-        let copy = Button::new("Copier le rapport").show(ui).clicked();
+        let copy = Button::new(tr("Copy the report")).show(ui).clicked();
         let restart = restart.then_some(Repair::Restart);
         restart.or(copy.then_some(Repair::CopyReport))
     })
@@ -254,6 +260,6 @@ pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> 
 }
 
 pub fn no_camera(ui: &mut Ui) {
-    let help = "Ajoutez un composant Camera à un objet pour voir la scène comme dans le jeu.";
-    empty_state(ui, Icon::Camera, "Aucune caméra", help);
+    let help = tr("Add a Camera component to an object to see the scene as in the game.");
+    empty_state(ui, Icon::Camera, tr("No camera"), help);
 }

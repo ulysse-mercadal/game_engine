@@ -1,6 +1,8 @@
 //! Which files to copy to bring some in the project.
 
+use editor_api::ui_kit::tr_with;
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
@@ -37,7 +39,7 @@ impl Plan {
             let copies = copies(file, Path::new(folder), &related, &mut plan.problems);
             match copies {
                 Ok(copies) => plan.add(copies, assets),
-                Err(error) => plan.problems.push(format!("{} {error}", file.display())),
+                Err(error) => plan.problems.push(error),
             }
         }
         plan
@@ -66,17 +68,26 @@ fn copies(
     problems: &mut Vec<String>,
 ) -> Result<Vec<FileCopy>, String> {
     let name = file.file_name().filter(|_| file.is_file());
-    let name = name.ok_or("n'est pas un fichier.")?;
+    let name =
+        name.ok_or_else(|| tr_with("{file} is not a file.", &[("file", &file.display())]))?;
     let mut copies = Vec::new();
-    for path in related(file).map_err(|error| format!("ne peut pas être lu : {error}"))? {
-        let to = simplify(&folder.join(&path))
-            .ok_or_else(|| format!("a besoin de {path}, qui irait hors du dossier des assets."))?;
+    let shown = file.display();
+    let related = related(file).map_err(|error| {
+        let values: [(&str, &dyn Display); 2] = [("file", &shown), ("error", &error)];
+        tr_with("{file} cannot be read: {error}", &values)
+    })?;
+    for path in related {
+        let values: [(&str, &dyn Display); 2] = [("file", &shown), ("path", &path)];
+        let to = simplify(&folder.join(&path)).ok_or_else(|| {
+            let text = "{file} needs {path}, which would be out of the folder of the assets.";
+            tr_with(text, &values)
+        })?;
         let from = file.with_file_name(&path);
         match from.is_file() {
             true => copies.push(FileCopy { from, to }),
             false => {
-                let file = file.display();
-                problems.push(format!("{file} a besoin de {path}, qui est introuvable."));
+                let text = "{file} needs {path}, which does not exist.";
+                problems.push(tr_with(text, &values));
             }
         }
     }
@@ -111,11 +122,11 @@ pub fn replaced(copies: &[FileCopy], assets: &Path) -> Result<Vec<String>, Strin
         let place = to.to_string_lossy().to_lowercase();
         let other = sources.insert(place, from);
         if let Some(other) = other.filter(|other| !has_same_content(other, from)) {
-            return Err(format!(
-                "{} et {} iraient au même endroit. Importez-les dans des dossiers différents.",
-                other.display(),
-                from.display(),
-            ));
+            let text = "{first} and {second} would go to the same place. Import them in \
+                        different folders.";
+            let values: [(&str, &dyn Display); 2] =
+                [("first", &other.display()), ("second", &from.display())];
+            return Err(tr_with(text, &values));
         }
         let old = assets.join(to);
         if old.exists() && !has_same_content(from, &old) {
@@ -158,12 +169,12 @@ pub fn copy_all(copies: &[FileCopy], assets: &Path) -> Result<(), String> {
         let to = assets.join(&copy.to);
         let draft = draft_of(&to, drafts.len());
         drafts.push((draft.clone(), to.clone()));
-        write_draft(&copy.from, &draft).map_err(|error| format!("{} : {error}", to.display()))
+        write_draft(&copy.from, &draft).map_err(|error| format!("{}: {error}", to.display()))
     });
     let result = result.and_then(|()| {
         drafts.iter().try_for_each(|(draft, to)| {
             let moved = std::fs::rename(draft, to);
-            moved.map_err(|error| format!("{} : {error}", to.display()))
+            moved.map_err(|error| format!("{}: {error}", to.display()))
         })
     });
     if result.is_err() {

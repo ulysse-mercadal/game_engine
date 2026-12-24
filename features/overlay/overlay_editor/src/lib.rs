@@ -1,6 +1,6 @@
 //! Adds the grid and the lines around objects to the view of the scene.
 
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
 use render_api::Pipeline;
@@ -20,9 +20,10 @@ impl EditorPlugin for OverlayEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         for (label, icon, pipeline) in [
-            ("Grille", Icon::Grid, include_str!("grid.json")),
-            ("Contours", Icon::Select, include_str!("outline.json")),
+            ("Grid", Icon::Grid, include_str!("grid.json")),
+            ("Outlines", Icon::Select, include_str!("outline.json")),
         ] {
             let pipeline = Pipeline::from_text(pipeline).expect("the pipeline is valid");
             registrar.provide::<ViewOverlays>(Box::new(ViewOverlay {

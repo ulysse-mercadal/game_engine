@@ -12,7 +12,7 @@ mod viewport;
 
 use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     Action, ActionContext, Commands, ComponentLook, CountLabel, CountLabels, EditorPlugin,
     EditorRegistrar, FieldKind, FieldLook, Place, ToolbarParts, WorldView, export_editor_plugin,
@@ -36,6 +36,7 @@ impl EditorPlugin for SceneEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.panel("scene.hierarchy", Place::Left, Hierarchy::default());
         registrar.panel("scene.viewport", Place::Center, SceneView::default());
         registrar.panel("scene.game", Place::Center, GameView);
@@ -46,7 +47,7 @@ impl EditorPlugin for SceneEditor {
         registrar.provide::<AssetKinds>(Box::new(SceneFiles));
         registrar.provide::<CountLabels>(Box::new(CountLabel {
             count: DRAWN_OBJECTS,
-            label: "Objets dessinés",
+            label: "Drawn objects",
         }));
         looks()
             .into_iter()
@@ -66,7 +67,7 @@ impl AssetKind for SceneFiles {
     }
 
     fn label(&self) -> &'static str {
-        "Scènes"
+        "Scenes"
     }
 
     fn icon(&self) -> Icon {
@@ -87,10 +88,10 @@ impl AssetKind for SceneFiles {
 }
 
 fn looks() -> [ComponentLook; 10] {
-    let layers = FieldLook::new("layers", "Calques visibles")
+    let layers = FieldLook::new("layers", "Visible layers")
         .kind(FieldKind::Layer)
-        .absent("Tous les calques");
-    let angle = FieldLook::new("field_of_view", "Champ")
+        .absent("All layers");
+    let angle = FieldLook::new("field_of_view", "Field of view")
         .kind(FieldKind::Angle)
         .limits(1.0, 179.0)
         .unit("°")
@@ -100,14 +101,14 @@ fn looks() -> [ComponentLook; 10] {
             .always_on()
             .field(FieldLook::new("translation", "Position").decimals(3))
             .field(FieldLook::new("rotation", "Rotation"))
-            .field(FieldLook::new("scale", "Échelle").kind(FieldKind::Scale)),
+            .field(FieldLook::new("scale", "Scale").kind(FieldKind::Scale)),
         ComponentLook::new("scene.mesh_instance", Icon::Mesh)
-            .field(FieldLook::new("mesh", "Maillage"))
-            .field(FieldLook::new("material", "Matériau")),
+            .field(FieldLook::new("mesh", "Mesh"))
+            .field(FieldLook::new("material", "Material")),
         ComponentLook::new("scene.camera", Icon::Camera)
             .field(angle)
-            .field(FieldLook::new("near", "Plan proche").unit("m"))
-            .field(FieldLook::new("priority", "Priorité"))
+            .field(FieldLook::new("near", "Near plane").unit("m"))
+            .field(FieldLook::new("priority", "Priority"))
             .field(layers),
         // The name is above the components, and the hierarchy shows the links.
         ComponentLook::hidden("scene.name"),
@@ -135,7 +136,7 @@ fn actions() -> Vec<Action> {
     vec![
         Action {
             id: "scene.add_entity",
-            label: "Nouvel objet",
+            label: "New object",
             icon: Some(Icon::Add),
             shortcut: Some(KeyboardShortcut::new(
                 Modifiers::COMMAND.plus(Modifiers::SHIFT),
@@ -146,7 +147,7 @@ fn actions() -> Vec<Action> {
         },
         Action {
             id: "scene.duplicate",
-            label: "Dupliquer",
+            label: "Duplicate",
             icon: Some(Icon::Duplicate),
             shortcut: Some(edits::DUPLICATE),
             is_enabled: has_selection,
@@ -154,7 +155,7 @@ fn actions() -> Vec<Action> {
         },
         Action {
             id: "scene.group",
-            label: "Grouper",
+            label: "Make a group",
             icon: Some(Icon::Group),
             shortcut: Some(edits::GROUP),
             is_enabled: has_selection,
@@ -171,7 +172,7 @@ fn actions() -> Vec<Action> {
         }),
         Action {
             id: "scene.hide",
-            label: "Masquer ou afficher",
+            label: "Hide or show",
             icon: Some(Icon::Hidden),
             shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::H)),
             is_enabled: has_selection,
@@ -183,7 +184,7 @@ fn actions() -> Vec<Action> {
         },
         Action {
             id: "scene.delete",
-            label: "Supprimer",
+            label: "Delete",
             icon: Some(Icon::Delete),
             shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::Delete)),
             is_enabled: has_selection,

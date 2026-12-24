@@ -1,6 +1,7 @@
 //! What the user can do to the tree of entities.
 
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
+use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{
@@ -15,20 +16,20 @@ pub const DUPLICATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND
 pub const GROUP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
 
 pub fn add_entity(commands: &mut Commands, parent: Option<Entity>) {
-    let name = Name("Objet".to_owned());
+    let name = Name(tr("Object").to_owned());
     let mut spawn = Spawn::default().with(&name).with(&Transform::default());
     if let Some(parent) = parent {
         spawn = spawn.with(&ChildOf(parent));
     }
-    commands.run("Nouvel objet", spawn);
+    commands.run(tr("New object"), spawn);
 }
 
 pub fn delete(commands: &mut Commands, entities: &[Entity]) {
-    commands.run("Supprimer", DespawnAll(entities.to_vec()));
+    commands.run(tr("Delete"), DespawnAll(entities.to_vec()));
 }
 
 pub fn duplicate(commands: &mut Commands, entities: &[Entity]) {
-    commands.run("Dupliquer", Duplicate(entities.to_vec()));
+    commands.run(tr("Duplicate"), Duplicate(entities.to_vec()));
 }
 
 /// Puts entities below a new one, in the middle of them. They stay at the same place.
@@ -41,7 +42,7 @@ pub fn group(world: WorldView, commands: &mut Commands, entities: &[Entity]) {
     let center = places.iter().sum::<Vec3>() / places.len().max(1) as f32;
     let place = Affine3A::from_translation(center);
     let parent = shared_parent(world, &tops);
-    let mut spawn = Spawn::default().with(&Name("Groupe".to_owned()));
+    let mut spawn = Spawn::default().with(&Name(tr("Group").to_owned()));
     if let Some(parent) = parent {
         spawn = spawn.with(&ChildOf(parent));
     }
@@ -62,7 +63,7 @@ pub fn group(world: WorldView, commands: &mut Commands, entities: &[Entity]) {
             )
         }),
     };
-    commands.run("Grouper", command);
+    commands.run(tr("Make a group"), command);
 }
 
 /// The parent of every entity, if it is the same.
@@ -84,9 +85,9 @@ impl Axis {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::X => "Aligner en X",
-            Self::Y => "Aligner en Y",
-            Self::Z => "Aligner en Z",
+            Self::X => "Align on X",
+            Self::Y => "Align on Y",
+            Self::Z => "Align on Z",
         }
     }
 }
@@ -115,7 +116,7 @@ pub fn align(world: WorldView, commands: &mut Commands, entities: &[Entity], axi
         let is_valid = transform.translation.is_finite();
         is_valid.then(|| SetComponent::new(entity, &transform))
     });
-    run_all(commands, axis.label(), changes);
+    run_all(commands, tr(axis.label()), changes);
 }
 
 /// Puts entities below another one, or at the root. They stay at the same place.
@@ -133,7 +134,7 @@ pub fn move_to(
         let transform = place.and_then(|place| local(place_of(world, parent), place.affine));
         Batch(put_under(entity, parent, transform))
     });
-    run_all(commands, "Déplacer dans la hiérarchie", changes);
+    run_all(commands, tr("Move in the hierarchy"), changes);
 }
 
 /// Changes the parent of an entity, and its place if there is a new one.

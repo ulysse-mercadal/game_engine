@@ -1,3 +1,4 @@
+use editor_api::ui_kit::tr;
 use editor_api::{Lens, Viewpoint};
 use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3};
 use std::f32::consts::FRAC_PI_2;
@@ -26,9 +27,9 @@ impl Side {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Front => "Face",
-            Self::Right => "Droite",
-            Self::Top => "Dessus",
+            Self::Front => tr("Front"),
+            Self::Right => tr("Right"),
+            Self::Top => tr("Top"),
         }
     }
 

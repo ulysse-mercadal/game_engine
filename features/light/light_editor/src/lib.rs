@@ -1,6 +1,6 @@
 //! How the editor shows lights.
 
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, CountLabel, CountLabels, EditorPlugin, EditorRegistrar, FieldKind, FieldLook,
     WorldView, export_editor_plugin,
@@ -23,29 +23,30 @@ impl EditorPlugin for LightEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         register_counts(registrar);
-        let color = FieldLook::new("color", "Couleur").kind(FieldKind::Color);
+        let color = FieldLook::new("color", "Color").kind(FieldKind::Color);
         let shadows = shadows();
-        let layers = FieldLook::new("layers", "Calques éclairés").kind(FieldKind::Layer);
-        let layers = layers.absent("Tous les calques");
-        let temperature = FieldLook::new("temperature", "Température")
+        let layers = FieldLook::new("layers", "Lit layers").kind(FieldKind::Layer);
+        let layers = layers.absent("All layers");
+        let temperature = FieldLook::new("temperature", "Temperature")
             .unit("K")
             .decimals(0)
             .limits(1000.0, 15000.0)
             .starts_at(6500.0)
-            .absent("Selon la couleur");
+            .absent("From the color");
         registrar.component(
             ComponentLook::new("light.point", Icon::PointLight)
                 .field(color.clone())
                 .field(temperature.clone())
                 .field(
-                    FieldLook::new("intensity", "Intensité")
+                    FieldLook::new("intensity", "Intensity")
                         .unit("lm")
                         .at_least(0.0)
                         .decimals(0),
                 )
-                .field(FieldLook::new("range", "Portée").unit("m").at_least(0.0))
-                .field(FieldLook::new("radius", "Rayon").unit("m").at_least(0.0))
+                .field(FieldLook::new("range", "Range").unit("m").at_least(0.0))
+                .field(FieldLook::new("radius", "Radius").unit("m").at_least(0.0))
                 .field(shadows.clone())
                 .field(layers.clone())
                 .outline(range),
@@ -55,13 +56,13 @@ impl EditorPlugin for LightEditor {
                 .field(color)
                 .field(temperature)
                 .field(
-                    FieldLook::new("illuminance", "Éclairement")
+                    FieldLook::new("illuminance", "Illuminance")
                         .unit("lx")
                         .at_least(0.0),
                 )
                 .field(shadows)
                 .field(
-                    FieldLook::new("shadow_distance", "Portée des ombres")
+                    FieldLook::new("shadow_distance", "Range of the shadows")
                         .unit("m")
                         .at_least(0.0),
                 )
@@ -72,20 +73,20 @@ impl EditorPlugin for LightEditor {
 
 fn register_counts(registrar: &mut EditorRegistrar) {
     for (count, label) in [
-        (ACTIVE_LIGHTS, "Lumières actives"),
-        (LEFT_OUT_LIGHTS, "Lumières en trop"),
+        (ACTIVE_LIGHTS, "Active lights"),
+        (LEFT_OUT_LIGHTS, "Lights left out"),
     ] {
         registrar.provide::<CountLabels>(Box::new(CountLabel { count, label }));
     }
 }
 
 fn shadows() -> FieldLook {
-    let quality = FieldLook::new("quality", "Qualité");
-    let quality = quality.variants(&[("Low", "Basse"), ("Medium", "Moyenne"), ("High", "Haute")]);
-    FieldLook::new("shadows", "Ombres")
-        .field(FieldLook::new("is_on", "Projeter"))
+    let quality = FieldLook::new("quality", "Quality");
+    let quality = quality.variants(&[("Low", "Low"), ("Medium", "Medium"), ("High", "High")]);
+    FieldLook::new("shadows", "Shadows")
+        .field(FieldLook::new("is_on", "Cast"))
         .field(quality)
-        .field(FieldLook::new("softness", "Adoucir").limits(0.0, 1.0))
+        .field(FieldLook::new("softness", "Soften").limits(0.0, 1.0))
 }
 
 const CIRCLE_POINTS: u16 = 96;

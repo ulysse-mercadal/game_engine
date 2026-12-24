@@ -4,6 +4,7 @@ use crate::Editor;
 use crate::menus::{Item, Line, Menu as Content};
 use editor_api::Level;
 use editor_api::egui::{Context, KeyboardShortcut};
+use editor_api::ui_kit::tr_with;
 use muda::accelerator::Accelerator;
 use muda::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use std::sync::Arc;
@@ -60,7 +61,7 @@ impl NativeMenu {
                 self.bar = Some(bar);
             }
             Err(error) => {
-                let text = format!("Les menus ne s'affichent pas : {error}");
+                let text = tr_with("The menus cannot be shown: {error}", &[("error", &error)]);
                 editor.messages.add(Level::Error, "macOS", text);
             }
         }

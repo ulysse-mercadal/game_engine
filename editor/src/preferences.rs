@@ -1,6 +1,16 @@
 use editor_api::egui::{Context, Id, Theme};
-use editor_api::ui_kit::{self, Typeface};
+use editor_api::ui_kit::{self, Language, Typeface};
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
+
+/// Asked once, because it does not change while the editor runs.
+fn system_language() -> Language {
+    static LANGUAGE: LazyLock<Language> = LazyLock::new(|| {
+        let locale = sys_locale::get_locale().unwrap_or_default();
+        Language::of_locale(&locale)
+    });
+    *LANGUAGE
+}
 
 /// What the user chose for every project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -8,6 +18,8 @@ use serde::{Deserialize, Serialize};
 pub struct Preferences {
     pub is_dark: bool,
     pub typeface: Typeface,
+    /// `None` for the one of the system.
+    pub language: Option<Language>,
     /// See [`crate::assistant`].
     pub allows_ai: bool,
 }
@@ -17,12 +29,17 @@ impl Default for Preferences {
         Self {
             is_dark: true,
             typeface: Typeface::default(),
+            language: None,
             allows_ai: false,
         }
     }
 }
 
 impl Preferences {
+    pub fn language(self) -> Language {
+        self.language.unwrap_or_else(system_language)
+    }
+
     /// Returns false if the window already follows them.
     pub fn apply(self, ctx: &Context) -> bool {
         let id = Id::unique("preferences");
@@ -36,6 +53,7 @@ impl Preferences {
         } else {
             Theme::Light
         });
+        ui_kit::set_language(self.language());
         self.typeface.install(ctx);
         true
     }
