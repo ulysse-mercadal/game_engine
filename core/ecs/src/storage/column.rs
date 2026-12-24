@@ -17,9 +17,26 @@ pub struct Column<T> {
     values: Vec<T>,
     added: Vec<Tick>,
     changed: Vec<Tick>,
-    enabled: Vec<bool>,
-    disabled_count: usize,
+    states: Vec<State>,
+    /// Number of rows that queries do not see.
+    hidden_count: usize,
     group: Option<ColumnGroup>,
+}
+
+/// Whether queries see a component. Both have to be true.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct State {
+    /// Chosen for this component alone. This is what is saved.
+    enabled: bool,
+    /// Follows the entity, see [`Inactive`](crate::Inactive).
+    active: bool,
+}
+
+impl State {
+    const VISIBLE: Self = Self {
+        enabled: true,
+        active: true,
+    };
 }
 
 /// Group that a column belongs to. Its first `len` rows are the entities that have
@@ -42,8 +59,8 @@ impl<T> Default for Column<T> {
             values: Vec::new(),
             added: Vec::new(),
             changed: Vec::new(),
-            enabled: Vec::new(),
-            disabled_count: 0,
+            states: Vec::new(),
+            hidden_count: 0,
             group: None,
         }
     }
@@ -87,7 +104,7 @@ impl<T> Column<T> {
         self.values.swap(a, b);
         self.added.swap(a, b);
         self.changed.swap(a, b);
-        self.enabled.swap(a, b);
+        self.states.swap(a, b);
         self.index.set(self.entities[a].index(), a);
         self.index.set(self.entities[b].index(), b);
     }
@@ -103,7 +120,7 @@ impl<T> Column<T> {
         self.values.push(value);
         self.added.push(tick);
         self.changed.push(tick);
-        self.enabled.push(true);
+        self.states.push(State::VISIBLE);
         None
     }
 
@@ -113,8 +130,8 @@ impl<T> Column<T> {
         self.entities.swap_remove(row);
         self.added.swap_remove(row);
         self.changed.swap_remove(row);
-        if !self.enabled.swap_remove(row) {
-            self.disabled_count -= 1;
+        if self.states.swap_remove(row) != State::VISIBLE {
+            self.hidden_count -= 1;
         }
         if let Some(moved) = self.entities.get(row) {
             self.index.set(moved.index(), row);
@@ -122,25 +139,37 @@ impl<T> Column<T> {
         Some(self.values.swap_remove(row))
     }
 
-    /// Returns whether the state changed, or `None` without this component.
+    /// Returns whether queries see it differently, or `None` without this component.
     pub fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool> {
         let row = self.row(entity)?;
-        if self.enabled[row] == enabled {
-            return Some(false);
-        }
-        self.enabled[row] = enabled;
-        if enabled {
-            self.disabled_count -= 1;
-            self.added[row] = tick;
-            self.changed[row] = tick;
-        } else {
-            self.disabled_count += 1;
-        }
-        Some(true)
+        let state = self.states[row];
+        Some(self.set_state(row, State { enabled, ..state }, tick))
     }
 
+    /// Same as [`Column::set_enabled`], for the state of the whole entity.
+    pub fn set_active(&mut self, entity: Entity, active: bool, tick: Tick) -> Option<bool> {
+        let row = self.row(entity)?;
+        let state = self.states[row];
+        Some(self.set_state(row, State { active, ..state }, tick))
+    }
+
+    fn set_state(&mut self, row: usize, state: State, tick: Tick) -> bool {
+        let old = std::mem::replace(&mut self.states[row], state);
+        match (old == State::VISIBLE, state == State::VISIBLE) {
+            (false, true) => {
+                self.hidden_count -= 1;
+                self.added[row] = tick;
+                self.changed[row] = tick;
+            }
+            (true, false) => self.hidden_count += 1,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Whether the component itself is enabled, even if its entity is inactive.
     pub fn is_enabled(&self, entity: Entity) -> Option<bool> {
-        self.row(entity).map(|row| self.enabled[row])
+        self.row(entity).map(|row| self.states[row].enabled)
     }
 
     pub fn as_ptr(&mut self) -> ColumnPtr<T> {
@@ -150,8 +179,8 @@ impl<T> Column<T> {
             values: self.values.as_mut_ptr(),
             added: self.added.as_ptr(),
             changed: self.changed.as_mut_ptr(),
-            enabled: self.enabled.as_ptr(),
-            has_disabled: self.disabled_count > 0,
+            states: self.states.as_ptr(),
+            has_hidden: self.hidden_count > 0,
         }
     }
 
@@ -163,8 +192,8 @@ impl<T> Column<T> {
             values: self.values.as_ptr().cast_mut(),
             added: self.added.as_ptr(),
             changed: self.changed.as_ptr().cast_mut(),
-            enabled: self.enabled.as_ptr(),
-            has_disabled: self.disabled_count > 0,
+            states: self.states.as_ptr(),
+            has_hidden: self.hidden_count > 0,
         }
     }
 }
@@ -178,8 +207,8 @@ pub struct ColumnPtr<T> {
     values: *mut T,
     added: *const Tick,
     changed: *mut Tick,
-    enabled: *const bool,
-    has_disabled: bool,
+    states: *const State,
+    has_hidden: bool,
 }
 
 impl<T> Clone for ColumnPtr<T> {
@@ -205,13 +234,13 @@ impl<T> ColumnPtr<T> {
         unsafe { self.entities.as_ref() }
     }
 
-    /// Row of an entity whose component is enabled. `hint` is tried first,
+    /// Row of an entity whose component is visible. `hint` is tried first,
     /// which skips the index when columns are in the same order.
     ///
     /// # Safety
     /// The borrow behind this view must be held.
     #[inline]
-    pub unsafe fn enabled_row(&self, entity: Entity, hint: usize) -> Option<usize> {
+    pub unsafe fn visible_row(&self, entity: Entity, hint: usize) -> Option<usize> {
         // SAFETY: guaranteed by the caller, and rows come from the column so
         // they are in bounds of its parallel vectors.
         unsafe {
@@ -226,7 +255,7 @@ impl<T> ColumnPtr<T> {
                     row
                 }
             };
-            (!self.has_disabled || *self.enabled.add(row)).then_some(row)
+            (!self.has_hidden || *self.states.add(row) == State::VISIBLE).then_some(row)
         }
     }
 
@@ -286,12 +315,12 @@ impl<T: Component> Column<T> {
 
     fn save(&self) -> Result<Vec<SavedRow>, String> {
         let registry = registry_of::<T>();
-        let rows = self.entities.iter().zip(&self.values).zip(&self.enabled);
-        rows.map(|((entity, value), enabled)| {
+        let rows = self.entities.iter().zip(&self.values).zip(&self.states);
+        rows.map(|((entity, value), state)| {
             Ok(SavedRow {
                 entity: *entity,
                 value: to_value(value, &registry)?,
-                enabled: *enabled,
+                enabled: state.enabled,
             })
         })
         .collect()
@@ -303,13 +332,16 @@ pub trait AnyColumn: Any + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
     fn remove(&mut self, entity: Entity) -> bool;
-    /// Returns whether the state changed, or `None` without this component.
+    /// Returns whether queries see it differently, or `None` without this component.
     fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool>;
+    /// Same as `set_enabled`, for the state of the whole entity.
+    fn set_active(&mut self, entity: Entity, active: bool, tick: Tick) -> Option<bool>;
     fn len(&mut self) -> usize;
     fn row_of(&mut self, entity: Entity) -> Option<usize>;
     fn entity_at(&mut self, row: usize) -> Entity;
-    fn has_enabled(&mut self, entity: Entity) -> bool;
-    /// Panics if the column is being written. `None` without this component.
+    fn is_visible(&mut self, entity: Entity) -> bool;
+    /// Whether the component itself is enabled, even if its entity is inactive. Panics
+    /// if the column is being written. `None` without this component.
     fn is_enabled(&self, entity: Entity) -> Option<bool>;
     /// Exchanges the entity with the one at `row`. It must have this component.
     fn move_to_row(&mut self, entity: Entity, row: usize);
@@ -342,6 +374,10 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
         self.get_mut().set_enabled(entity, enabled, tick)
     }
 
+    fn set_active(&mut self, entity: Entity, active: bool, tick: Tick) -> Option<bool> {
+        self.get_mut().set_active(entity, active, tick)
+    }
+
     fn len(&mut self) -> usize {
         self.get_mut().entities.len()
     }
@@ -354,8 +390,10 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
         self.get_mut().entities[row]
     }
 
-    fn has_enabled(&mut self, entity: Entity) -> bool {
-        self.get_mut().is_enabled(entity) == Some(true)
+    fn is_visible(&mut self, entity: Entity) -> bool {
+        let column = self.get_mut();
+        let row = column.row(entity);
+        row.is_some_and(|row| column.states[row] == State::VISIBLE)
     }
 
     fn is_enabled(&self, entity: Entity) -> Option<bool> {
@@ -383,7 +421,7 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
             + column.entities.capacity() * size_of::<Entity>()
             + column.values.capacity() * size_of::<T>()
             + (column.added.capacity() + column.changed.capacity()) * size_of::<Tick>()
-            + column.enabled.capacity()
+            + column.states.capacity() * size_of::<State>()
     }
 
     fn save(&mut self) -> Result<Vec<SavedRow>, String> {

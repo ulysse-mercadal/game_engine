@@ -164,7 +164,7 @@ impl Components {
     fn has_all_of(&mut self, group: usize, entity: Entity) -> bool {
         (0..self.groups.all[group].components.len()).all(|position| {
             let component = self.groups.all[group].components[position];
-            self.column_mut(component).has_enabled(entity)
+            self.column_mut(component).is_visible(entity)
         })
     }
 

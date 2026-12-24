@@ -36,7 +36,7 @@ pub struct RelationRule<T> {
 
 /// Parent of an entity in the scene hierarchy. Children die with their parent.
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
-#[component(id = "engine.child_of", relation = "despawn")]
+#[component(id = "engine.child_of", relation = "despawn", always_active)]
 pub struct ChildOf(pub Entity);
 
 /// Links of one relation, readable from both ends.

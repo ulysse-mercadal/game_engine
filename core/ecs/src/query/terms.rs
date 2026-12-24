@@ -55,7 +55,7 @@ impl<T: Component> Fetch<T> {
     unsafe fn locate(&self, entity: Entity, hint: usize) -> Option<(&ColumnPtr<T>, usize)> {
         let column = self.column.as_ref()?;
         // SAFETY: guaranteed by the caller.
-        let row = unsafe { column.enabled_row(entity, hint)? };
+        let row = unsafe { column.visible_row(entity, hint)? };
         Some((column, row))
     }
 

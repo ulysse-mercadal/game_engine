@@ -5,13 +5,13 @@ use glam::{Affine3A, Quat, Vec3};
 
 /// What the editor shows for an entity. Several can have the same.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
-#[component(id = "scene.name")]
+#[component(id = "scene.name", always_active)]
 pub struct Name(pub String);
 
 /// Position, rotation and scale, relative to the parent if there is one. An object
 /// looks towards -Z, and Y is up.
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
-#[component(id = "scene.transform")]
+#[component(id = "scene.transform", always_active)]
 pub struct Transform {
     pub translation: Vec3,
     pub rotation: Quat,
@@ -58,7 +58,7 @@ impl Transform {
 /// and the parents. Entities get it when they get a transform, and lose it when the
 /// transform is removed or disabled: from then on they do not move their children.
 #[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
-#[component(id = "scene.global_transform")]
+#[component(id = "scene.global_transform", always_active)]
 pub struct GlobalTransform {
     /// Not saved, since it can be computed again.
     #[reflect(ignore)]
