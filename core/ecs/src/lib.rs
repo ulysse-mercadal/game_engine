@@ -47,7 +47,7 @@ pub use schedule::{
     FixedStep, Phase, Schedule, ScheduleError, SystemConfig, SystemFailure, SystemId, SystemStats,
     Time,
 };
-pub use schema::Schema;
+pub use schema::{Definition, Schema};
 pub use system::{FnSystem, System, SystemContext};
 pub use tick::{Tick, Ticks};
 pub use world::{CallbackFailure, ComponentStats, World};

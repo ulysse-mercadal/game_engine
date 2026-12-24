@@ -1,7 +1,7 @@
 use super::sparse_index::SparseIndex;
 use crate::component::{Component, Value};
 use crate::entity::Entity;
-use crate::panic::catch_panic;
+use crate::panic::{catch_panic, drop_safely};
 use crate::persist::{from_value, registry_of, to_value};
 use crate::tick::Tick;
 use atomic_refcell::AtomicRefCell;
@@ -31,6 +31,14 @@ impl<T> Default for Column<T> {
             changed: Vec::new(),
             enabled: Vec::new(),
             disabled_count: 0,
+        }
+    }
+}
+
+impl<T> Drop for Column<T> {
+    fn drop(&mut self) {
+        if std::mem::needs_drop::<T>() {
+            self.values.drain(..).for_each(drop_safely);
         }
     }
 }
@@ -285,7 +293,10 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
     }
 
     fn remove(&mut self, entity: Entity) -> bool {
-        self.get_mut().remove(entity).is_some()
+        let removed = self.get_mut().remove(entity);
+        let was_there = removed.is_some();
+        drop_safely(removed);
+        was_there
     }
 
     fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool> {

@@ -30,7 +30,14 @@ struct Entry {
 /// Storages rebuilt for new definitions of their components, ready to be put in
 /// the world.
 pub struct PreparedComponents {
-    columns: Vec<(ComponentDescriptor, Box<dyn AnyColumn>)>,
+    columns: Vec<PreparedColumn>,
+}
+
+struct PreparedColumn {
+    descriptor: ComponentDescriptor,
+    column: Box<dyn AnyColumn>,
+    /// Entry it replaces, if any.
+    index: Option<usize>,
 }
 
 impl Components {
@@ -43,22 +50,27 @@ impl Components {
     ) -> Result<PreparedComponents, EcsError> {
         let mut columns = Vec::with_capacity(descriptors.len());
         for descriptor in descriptors {
-            self.check_owner(descriptor, descriptors)?;
+            check_batch(descriptor, descriptors)?;
             check_savable(descriptor)?;
-            columns.push((*descriptor, self.rebuild(descriptor, tick)?));
+            let index = self.predecessor(descriptor, descriptors)?;
+            columns.push(PreparedColumn {
+                descriptor: *descriptor,
+                column: self.rebuild(index, descriptor, tick)?,
+                index,
+            });
         }
         Ok(PreparedComponents { columns })
     }
 
     pub fn commit(&mut self, prepared: PreparedComponents) {
-        for (descriptor, column) in prepared.columns {
-            let Some(index) = self.position(&descriptor) else {
-                self.add(descriptor, column);
+        for prepared in prepared.columns {
+            let Some(index) = prepared.index else {
+                self.add(prepared.descriptor, prepared.column);
                 continue;
             };
             let entry = &mut self.entries[index];
-            entry.descriptor = descriptor;
-            drop_safely(std::mem::replace(&mut entry.column, column));
+            entry.descriptor = prepared.descriptor;
+            drop_safely(std::mem::replace(&mut entry.column, prepared.column));
         }
         let descriptors = || {
             self.entries
@@ -72,21 +84,34 @@ impl Components {
         self.by_id = by_id.collect();
     }
 
-    /// Storage that a new definition takes over: the one with the same id, or
-    /// else the one of the same type if its id was renamed.
-    fn position(&self, descriptor: &ComponentDescriptor) -> Option<usize> {
-        let index = self.by_id.get(descriptor.id);
-        index
-            .or_else(|| self.by_type.get(&descriptor.type_id))
-            .copied()
+    /// Entry whose data goes to this definition. It follows the type, which may
+    /// have changed its id. Without one, it goes to the new type that took the id.
+    fn predecessor(
+        &self,
+        given: &ComponentDescriptor,
+        batch: &[ComponentDescriptor],
+    ) -> Result<Option<usize>, EcsError> {
+        let same_type = self.by_type.get(&given.type_id).copied();
+        let same_id = self.by_id.get(given.id).copied().filter(|index| {
+            let registered = &self.entries[*index].descriptor;
+            registered.is_same_type(given)
+                || !batch.iter().any(|other| other.is_same_type(registered))
+        });
+        match (same_type, same_id) {
+            (Some(moved), Some(replaced)) if moved != replaced => {
+                Err(conflict(&self.entries[replaced].descriptor, given))
+            }
+            (same_type, same_id) => Ok(same_type.or(same_id)),
+        }
     }
 
     fn rebuild(
         &mut self,
+        index: Option<usize>,
         descriptor: &ComponentDescriptor,
         tick: Tick,
     ) -> Result<Box<dyn AnyColumn>, EcsError> {
-        let Some(index) = self.position(descriptor) else {
+        let Some(index) = index else {
             return Ok((descriptor.new_column)());
         };
         let entry = &mut self.entries[index];
@@ -96,30 +121,6 @@ impl Components {
                 id: descriptor.id,
                 message,
             })
-    }
-
-    /// Two components cannot use the same type or the same id. A type may change
-    /// its id, as long as the new one is free.
-    fn check_owner(
-        &self,
-        given: &ComponentDescriptor,
-        batch: &[ComponentDescriptor],
-    ) -> Result<(), EcsError> {
-        for other in batch {
-            if other.id == given.id || other.is_same_type(given) {
-                check_same(other, given)?;
-            }
-        }
-        let is_replaced = |id| batch.iter().any(|descriptor| descriptor.id == id);
-        let is_new_id = !self.by_id.contains_key(given.id);
-        let registered = (self.entries.iter().map(|entry| &entry.descriptor))
-            .find(|registered| registered.is_same_type(given));
-        match registered {
-            Some(registered) if is_new_id == is_replaced(registered.id) => {
-                Err(conflict(registered, given))
-            }
-            _ => Ok(()),
-        }
     }
 
     fn add(&mut self, descriptor: ComponentDescriptor, column: Box<dyn AnyColumn>) -> usize {
@@ -238,6 +239,14 @@ impl Components {
         let index = self.index_of::<T>()?;
         self.entries[index].column.as_any().downcast_ref()
     }
+}
+
+/// Two components of a batch cannot share a type or an id.
+fn check_batch(given: &ComponentDescriptor, batch: &[ComponentDescriptor]) -> Result<(), EcsError> {
+    batch
+        .iter()
+        .filter(|other| other.id == given.id || other.is_same_type(given))
+        .try_for_each(|other| check_same(other, given))
 }
 
 fn check_savable(descriptor: &ComponentDescriptor) -> Result<(), EcsError> {
