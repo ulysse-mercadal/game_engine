@@ -57,8 +57,10 @@ impl Default for Editor {
         let mut panels = Panels::default();
         let own = panels.replace(&[], vec![Box::new(EditorPanels)]);
         own.expect("no other plugin is there yet");
+        let mut engine = Engine::default();
+        engine.share(render::definitions());
         Self {
-            engine: Engine::default(),
+            engine,
             panels,
             history: History::default(),
             messages: Messages::default(),

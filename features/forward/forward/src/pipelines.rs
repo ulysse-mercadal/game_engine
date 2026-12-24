@@ -1,5 +1,5 @@
 use crate::node::{COLOR, DEPTH};
-use light_types::LIGHTS_SHADER;
+use light_render_types::LIGHTS_SHADER;
 use render_api::wgpu::{
     BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
     BufferBindingType, ColorTargetState, CompareFunction, DepthStencilState, Device, Face,
@@ -7,7 +7,7 @@ use render_api::wgpu::{
     RenderPipeline, RenderPipelineDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource,
     ShaderStages, VertexState,
 };
-use scene_types::render::{Batch, SURFACE_SHADER, VERTEX_BUFFERS, material_layout};
+use scene_render_types::{Batch, SURFACE_SHADER, VERTEX_BUFFERS, material_layout};
 
 const PASS_SHADER: &str = concat!(
     include_str!("reflection.wgsl"),

@@ -13,5 +13,4 @@ bevy_reflect.workspace = true
 bytemuck.workspace = true
 engine_api.workspace = true
 glam.workspace = true
-render_api.workspace = true
 thiserror.workspace = true

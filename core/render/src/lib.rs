@@ -14,3 +14,13 @@ pub use gpu::{Gpu, GpuError};
 pub use memory::Image;
 pub use renderer::Renderer;
 pub use shaders::ShaderFolder;
+
+use engine_api::ExtensionPoint;
+use engine_api::ecs::Definition;
+use render_api::{Extractors, RenderNodes};
+
+/// What a [`Renderer`] reads from plugins. The engine has to know, to refuse those that
+/// were built against another version.
+pub fn definitions() -> [Definition; 2] {
+    [RenderNodes::definition(), Extractors::definition()]
+}

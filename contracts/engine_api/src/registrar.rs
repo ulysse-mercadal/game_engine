@@ -88,7 +88,7 @@ impl LogicRegistrar {
 
     /// Declares an extension point that the plugin reads, usually its own.
     pub fn extension_point<P: ExtensionPoint>(&mut self) {
-        self.define(Definition::new("extension point", P::ID, P::SCHEMA));
+        self.define(P::definition());
     }
 
     pub fn system(&mut self, phase: Phase, system: impl Into<SystemConfig>) {

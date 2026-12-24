@@ -9,7 +9,7 @@ use editor_api::ui_kit::{Entry, Icon, menu, size};
 use editor_api::{Panel, PanelContext, ViewRequest, Viewpoint};
 use engine_api::ecs::Entity;
 use glam::Vec2;
-use scene_types::Camera;
+use scene_render_types::camera_viewpoint;
 
 /// The scene as it is drawn, seen from a free camera or from the one of the game.
 pub struct SceneView {
@@ -60,7 +60,7 @@ impl Panel for SceneView {
         let area = response.rect;
         let viewpoint = (!self.uses_scene_camera).then(|| self.orbit.viewpoint());
         draw(ui, area, viewpoint, ctx);
-        let eye = viewpoint.or_else(|| Camera::active(&ctx.world.query()));
+        let eye = viewpoint.or_else(|| camera_viewpoint(&ctx.world.query()));
         match eye {
             Some(eye) => self.show_marks(ui, &response, &eye, ctx),
             None => overlay::no_camera(&mut ui.new_child(UiBuilder::new().max_rect(area))),
@@ -87,7 +87,7 @@ impl Panel for GameView {
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        if Camera::active(&ctx.world.query()).is_none() {
+        if camera_viewpoint(&ctx.world.query()).is_none() {
             return overlay::no_camera(ui);
         }
         let area = ui.available_rect_before_wrap();
