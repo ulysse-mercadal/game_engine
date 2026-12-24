@@ -126,6 +126,11 @@ impl Editor {
         self.file.path = path;
     }
 
+    /// The game changes the scene, which cannot be saved until it is stopped.
+    pub(crate) fn can_save(&self) -> bool {
+        self.is_changed() && self.game.is_none()
+    }
+
     /// Saves the scene where it is, or asks for a name if it has none. `next` is done
     /// after that.
     pub(crate) fn save_scene(&mut self, ctx: &Context, next: Option<Next>) {
@@ -167,9 +172,10 @@ impl Editor {
         write_whole(&full, &(text + "\n")).map_err(|error| failed(&full, error))
     }
 
-    /// Asks what to do with the changes first, if there are some.
+    /// Stops the game, then asks what to do with the changes if there are some.
     pub(crate) fn leave_scene(&mut self, ctx: &Context, next: Next) {
-        match self.history.is_changed() {
+        self.stop_game();
+        match self.is_changed() {
             true => self.dialog = Some(Dialog::Unsaved(next)),
             false => self.go_on(ctx, next),
         }
@@ -196,8 +202,9 @@ impl Editor {
         if ctx.text_edit_focused() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.choose_after_text(ctx, Choice::Quit);
-        } else if self.history.is_changed() {
+        } else if self.is_changed() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.stop_game();
             self.dialog = Some(Dialog::Unsaved(Next::Quit));
         }
     }

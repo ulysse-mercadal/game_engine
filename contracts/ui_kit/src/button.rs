@@ -1,6 +1,8 @@
 use crate::paint::{focus_ring, line_text, pill, text_width};
 use crate::{Icon, LARGE, SMALL, Theme, fonts, size};
-use egui::{Align2, Color32, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{
+    Align2, Color32, FontId, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonKind {
@@ -20,9 +22,10 @@ pub struct Button<'a> {
     icon: Option<Icon>,
     kind: ButtonKind,
     fills_width: bool,
+    height: f32,
+    padding: f32,
 }
 
-const PADDING: f32 = 14.0;
 const ICON_SPACE: f32 = SMALL + 5.0;
 
 impl<'a> Button<'a> {
@@ -32,6 +35,8 @@ impl<'a> Button<'a> {
             icon: None,
             kind: ButtonKind::Normal,
             fills_width: false,
+            height: size::FIELD,
+            padding: 14.0,
         }
     }
 
@@ -51,18 +56,37 @@ impl<'a> Button<'a> {
         self
     }
 
-    pub fn show(self, ui: &mut Ui) -> Response {
-        let font = match self.kind {
+    /// For the most important one of the window.
+    pub fn large(mut self) -> Self {
+        self.height = size::LARGE_BUTTON;
+        self.padding = 20.0;
+        self
+    }
+
+    /// Unless it is as wide as what it is in.
+    pub fn width(&self, ui: &Ui) -> f32 {
+        self.content_width(ui) + 2.0 * self.padding
+    }
+
+    fn content_width(&self, ui: &Ui) -> f32 {
+        let icon = if self.icon.is_some() { ICON_SPACE } else { 0.0 };
+        icon + text_width(ui, self.label, self.font())
+    }
+
+    fn font(&self) -> FontId {
+        match self.kind {
             ButtonKind::Main => fonts::bold(12.0),
             _ => fonts::semibold(12.0),
-        };
-        let icon_space = if self.icon.is_some() { ICON_SPACE } else { 0.0 };
-        let content = icon_space + text_width(ui, self.label, font.clone());
+        }
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let content = self.content_width(ui);
         let width = match self.fills_width {
             true => ui.available_width(),
-            false => content + 2.0 * PADDING,
+            false => self.width(ui),
         };
-        let (area, response) = ui.allocate_exact_size(vec2(width, size::FIELD), Sense::click());
+        let (area, response) = ui.allocate_exact_size(vec2(width, self.height), Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, self.label));
         let (fill, ink) = self.colors(ui, &response);
@@ -74,8 +98,15 @@ impl<'a> Button<'a> {
             icon.paint(ui, center, SMALL, ink);
             inside.min.x += ICON_SPACE;
         }
-        inside.max.x = inside.max.x.max(area.right() - PADDING);
-        line_text(ui, inside, self.label, font, ink, Align2::LEFT_CENTER);
+        inside.max.x = inside.max.x.max(area.right() - self.padding);
+        line_text(
+            ui,
+            inside,
+            self.label,
+            self.font(),
+            ink,
+            Align2::LEFT_CENTER,
+        );
         response
     }
 
@@ -157,6 +188,9 @@ pub fn tool_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response
     response
 }
 
+/// Size of a [`tool_button`].
+pub const TOOL_BUTTON: Vec2 = vec2(30.0, 28.0);
+
 /// The same in the toolbar, where icons are larger. It has no tooltip of its own.
 pub fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_enabled: bool) -> Response {
     let theme = Theme::of(ui);
@@ -165,7 +199,7 @@ pub fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_enabled: bool) -> Res
     } else {
         Sense::hover()
     };
-    let (area, response) = ui.allocate_exact_size(vec2(30.0, 28.0), sense);
+    let (area, response) = ui.allocate_exact_size(TOOL_BUTTON, sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, name));
     if is_enabled && response.hovered() {
         pill(ui, area, theme.button);

@@ -43,6 +43,17 @@ pub struct PanelContext<'a> {
     pub session: &'a mut ResourceMap,
     /// Name of the scene.
     pub scene: &'a str,
+    pub game: GameState,
+}
+
+/// What the game does inside the editor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GameState {
+    /// The user edits the scene.
+    #[default]
+    Stopped,
+    Running,
+    Paused,
 }
 
 /// What the last frame cost.

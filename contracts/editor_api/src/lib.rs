@@ -26,7 +26,7 @@ pub use engine_api;
 pub use entry::{BUILD_ID, symbol};
 pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
-pub use panel::{Panel, PanelContext, Stats};
+pub use panel::{GameState, Panel, PanelContext, Stats};
 pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };

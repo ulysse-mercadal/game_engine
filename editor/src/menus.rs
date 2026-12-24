@@ -39,6 +39,11 @@ pub enum Choice {
     Quit,
     Undo,
     Redo,
+    StartGame,
+    StopGame,
+    PauseGame(bool),
+    /// Runs one frame of the game.
+    StepGame,
     /// An action of a plugin, by id.
     Action(&'static str),
     DarkTheme(bool),
@@ -139,13 +144,14 @@ impl Editor {
     fn file_menu(&self) -> Menu {
         let item = |label: &str, choice, shortcut| Item::new(label, choice).shortcut(shortcut);
         let save = item("Enregistrer", Choice::SaveScene, SAVE).icon(Icon::Save);
+        let save_as = item("Enregistrer sous…", Choice::SaveSceneAs, SAVE_AS);
         let mut menu = menu(
             "Fichier",
             [
                 item("Nouvelle scène", Choice::NewScene, NEW).icon(Icon::File),
                 item("Ouvrir une scène…", Choice::OpenScene, OPEN).icon(Icon::Folder),
-                save.enabled(self.history.is_changed()),
-                item("Enregistrer sous…", Choice::SaveSceneAs, SAVE_AS),
+                save.enabled(self.can_save()),
+                save_as.enabled(self.game.is_none()),
             ],
         );
         menu.lines.push(Line::Separator);
@@ -225,6 +231,10 @@ impl Editor {
             Choice::Quit => self.leave_scene(ctx, Next::Quit),
             Choice::Undo => self.undo(),
             Choice::Redo => self.redo(),
+            Choice::StartGame => self.start_game(),
+            Choice::StopGame => self.stop_game(),
+            Choice::PauseGame(is_paused) => self.pause_game(is_paused),
+            Choice::StepGame => self.step_game(),
             Choice::Action(id) => self.act(id),
             Choice::DarkTheme(is_dark) => self.preferences.is_dark = is_dark,
             Choice::Typeface(typeface) => self.preferences.typeface = typeface,
@@ -257,11 +267,12 @@ impl Editor {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();
+        let is_editing = self.game.is_none();
         let mut shortcuts = vec![(REDO_ON_WINDOWS, Choice::Redo)];
         for menu in self.menus() {
             let items = menu.lines.into_iter().filter_map(Line::item);
             // What is being written is not a change yet, but it will be.
-            let is_ready = |item: &Item| is_writing && item.choice.is_about_files();
+            let is_ready = |item: &Item| is_writing && is_editing && item.choice.is_about_files();
             let items = items.filter(|item| item.is_enabled || is_ready(item));
             shortcuts.extend(items.filter_map(|item| Some((item.shortcut?, item.choice))));
         }

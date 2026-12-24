@@ -1,5 +1,6 @@
 use crate::dialogs::Dialog;
 use crate::dock::{Contents, Layout, Tab};
+use crate::game::Game;
 use crate::history::History;
 use crate::menus::Choice;
 use crate::messages::EditorPanels;
@@ -27,6 +28,8 @@ pub struct Editor {
     pub(crate) engine: Engine,
     pub(crate) panels: Panels,
     pub(crate) history: History,
+    /// See [`crate::game`].
+    pub(crate) game: Option<Game>,
     pub(crate) messages: Messages,
     pub(crate) layout: Layout,
     pub(crate) selection: Selection,
@@ -66,6 +69,7 @@ impl Default for Editor {
             engine,
             panels,
             history: History::default(),
+            game: None,
             messages: Messages::default(),
             layout: Layout::default(),
             selection: Selection::default(),
@@ -128,7 +132,7 @@ impl Editor {
         &mut self.selection
     }
 
-    /// Runs the systems without letting time go by, draws the window, then makes the
+    /// Runs the systems, without letting time go by unless there is a game, draws the window, then makes the
     /// changes that the panels asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
         self.apply_preferences(ui);
@@ -144,7 +148,8 @@ impl Editor {
         let menus = window.with_max_y(window.top() + size::MENU_BAR);
         self.menu_bar(ui, menus);
         // After what the user undoes, for systems to run on the result.
-        self.update();
+        let time = self.time_to_run(ui);
+        self.update(time);
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
         self.toolbar(ui, tools);
@@ -201,9 +206,9 @@ impl Editor {
         self.messages.add(Level::Error, source, error);
     }
 
-    fn update(&mut self) {
+    fn update(&mut self, time: Duration) {
         let start = Instant::now();
-        let failures = self.engine.update(Duration::ZERO);
+        let failures = self.engine.update(time);
         self.stats.update = start.elapsed();
         for failure in failures {
             self.report("extension", failure.to_string());
@@ -241,6 +246,7 @@ impl Editor {
             let known = tabs.iter().find(|(panel, _)| *panel == id);
             known.map(|(_, tab)| tab.clone())
         };
+        let game = self.game_state();
         let Self {
             engine,
             panels,
@@ -281,6 +287,7 @@ impl Editor {
                 extensions,
                 session,
                 scene,
+                game,
             };
             let margin = if panel.is_full { 0.0 } else { size::GAP };
             let area = ui.max_rect();
