@@ -24,6 +24,7 @@ mod prefab;
 mod query;
 mod relation;
 mod resource;
+mod scene;
 mod schedule;
 mod schema;
 mod storage;
@@ -51,6 +52,7 @@ pub use query::{
 };
 pub use relation::{ChildOf, OnTargetDespawn, Relation, RelationRule};
 pub use resource::Resource;
+pub use scene::{Scene, SceneNumber};
 pub use schedule::{
     FixedStep, Phase, Schedule, ScheduleError, SystemConfig, SystemFailure, SystemId, SystemStats,
     Time,

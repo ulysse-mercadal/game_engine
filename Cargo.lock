@@ -1253,6 +1253,7 @@ dependencies = [
  "serde_json",
  "shader_pass",
  "stats_editor",
+ "tempfile",
  "thiserror 2.0.24",
 ]
 
