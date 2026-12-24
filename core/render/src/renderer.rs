@@ -319,8 +319,10 @@ impl Renderer {
             counts: &mut counts,
         };
         let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));
+        // What the card refused is not kept: extractors believe that they sent it.
+        let result = result.map_err(|problem| vec![GraphError::global(problem)])?;
         self.inputs = inputs;
-        result.map_err(|problem| vec![GraphError::global(problem)])??;
+        result?;
         Ok(counts)
     }
 

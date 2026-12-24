@@ -169,7 +169,8 @@ fn a_component_that_queries_stop_to_see_is_lost() {
 #[test]
 fn the_moments_of_another_world_are_before_everything() {
     let (world, _) = moving_world(3);
-    let (_, other) = (world.moment(), World::new().moment());
+    let other = World::new().moment();
+    assert!(world.knows(world.moment()) && !world.knows(other));
     let changed = world.query_since::<Changed<Position>>(other);
     assert_eq!(changed.iter().count(), 3);
     let changed = world.query_since::<Changed<Position>>(world.moment());
