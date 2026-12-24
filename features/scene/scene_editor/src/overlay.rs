@@ -3,9 +3,8 @@
 use crate::hierarchy::name;
 use crate::picking::bounds;
 use crate::projection::Projection;
-use editor_api::PanelContext;
 use editor_api::egui::{
-    Align2, Color32, FontId, Popup, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, WidgetInfo,
+    Align2, Color32, FontId, Id, Popup, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, WidgetInfo,
     pos2, vec2,
 };
 use editor_api::egui::{Margin, RichText, StrokeKind};
@@ -13,7 +12,8 @@ use editor_api::ui_kit::{
     Button, ButtonKind, CHEVRON, Icon, SMALL, Theme, empty_state, error_details, line_text,
     line_top, semibold, size, view,
 };
-use engine_api::ecs::Entity;
+use editor_api::{Level, Outline, PanelContext};
+use engine_api::ecs::{Entity, catch_panic};
 use glam::Vec3;
 
 const PILL_HEIGHT: f32 = 28.0;
@@ -101,7 +101,7 @@ pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) {
 }
 
 /// The lines that the components of an entity ask for.
-pub fn outlines(ui: &Ui, ctx: &PanelContext, projection: &Projection, entity: Entity) {
+pub fn outlines(ui: &Ui, ctx: &mut PanelContext, projection: &Projection, entity: Entity) {
     let color = view::SELECTION.gamma_multiply(0.7);
     for component in ctx.world.components_of(entity) {
         let look = ctx.looks.get(component);
@@ -110,7 +110,7 @@ pub fn outlines(ui: &Ui, ctx: &PanelContext, projection: &Projection, entity: En
         let Some(outline) = outline.filter(|_| is_enabled) else {
             continue;
         };
-        let lines = outline(ctx.world, entity).into_iter();
+        let lines = lines_of(ui, ctx, outline, entity).into_iter();
         let segments = lines.flat_map(|points| {
             let ends = points.windows(2).map(|ends| [ends[0], ends[1]]);
             ends.map(|ends| ends.map(Vec3::from)).collect::<Vec<_>>()
@@ -119,6 +119,27 @@ pub fn outlines(ui: &Ui, ctx: &PanelContext, projection: &Projection, entity: En
         let shapes = segments.map(|ends| Shape::line_segment(ends, (1.0, color)));
         ui.painter().extend(shapes);
     }
+}
+
+/// Calls the code of another plugin. If it fails, it is not called again: that would stop
+/// the whole view.
+fn lines_of(
+    ui: &Ui,
+    ctx: &mut PanelContext,
+    outline: Outline,
+    entity: Entity,
+) -> Vec<Vec<[f32; 3]>> {
+    let id = Id::unique(("failed outline", outline as usize));
+    if ui.data(|data| data.get_temp::<bool>(id)).is_some() {
+        return Vec::new();
+    }
+    let world = ctx.world;
+    catch_panic(|| outline(world, entity)).unwrap_or_else(|error| {
+        ui.data_mut(|data| data.insert_temp(id, true));
+        let text = format!("Un repère de la vue 3D s'est arrêté : {error}");
+        ctx.messages.add(Level::Error, "extension", text);
+        Vec::new()
+    })
 }
 
 /// The name of what is under the mouse, above it.
