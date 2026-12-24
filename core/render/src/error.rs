@@ -70,6 +70,11 @@ pub enum Problem {
     MissingSceneData(&'static str),
     #[error("`{0}` comes from a plugin built against another version of it")]
     OutdatedSceneData(&'static str),
+    #[error("several plugins provide `{data}`: {}", .plugins.join(", "))]
+    AmbiguousSceneData {
+        data: &'static str,
+        plugins: Vec<String>,
+    },
     #[error("nothing is linked to the input `{0}`")]
     MissingInput(String),
     #[error("the input `{input}` reads `{link}`, whose node is off and nothing replaces it")]
