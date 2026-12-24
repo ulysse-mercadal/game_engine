@@ -13,6 +13,7 @@ members = [
     "core/render",
     "editor",
     "features/*/*",
+    "player",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",
@@ -91,6 +92,8 @@ muda = { version = "0.22", default-features = false }
 png = "0.18"
 pollster = "0.4"
 thiserror = "2"
+# eframe decides the version.
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-csd-adwaita", "wayland-dlopen", "x11"] }
 # egui-wgpu decides the version: the editor shares its device with the engine.
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "metal", "dx12", "gles", "wgsl", "serde"] }
 
