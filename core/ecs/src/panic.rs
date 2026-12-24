@@ -10,6 +10,12 @@ pub fn catch_panic<R>(run: impl FnOnce() -> R) -> Result<R, String> {
     catch_unwind(AssertUnwindSafe(run)).map_err(message)
 }
 
+/// Drops foreign values, whose destructor may panic. The panic was already
+/// reported by the panic hook, and nothing else can be done about it.
+pub fn drop_safely<T>(value: T) {
+    let _ = catch_panic(|| drop(value));
+}
+
 fn message(payload: Box<dyn Any + Send>) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
         return (*message).to_owned();

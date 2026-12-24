@@ -33,12 +33,12 @@ pub use bundle::Bundle;
 pub use component::{Component, ComponentDescriptor, MigrationError, Value};
 pub use components::PreparedComponents;
 pub use deferred::Deferred;
-pub use ecs_derive::{Component, Event, Resource};
+pub use ecs_derive::{Component, Event, Resource, unique_token};
 pub use entity::Entity;
 pub use error::EcsError;
 pub use event::{Event, SubscriptionId};
 pub use observer::Lifecycle;
-pub use panic::catch_panic;
+pub use panic::{catch_panic, drop_safely};
 pub use query::{
     Added, Changed, Mut, Query, QueryData, QueryIter, ReadOnlyQueryData, With, Without,
 };

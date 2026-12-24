@@ -8,6 +8,7 @@ pub use graph::ScheduleError;
 pub use slot::{SystemConfig, SystemFailure, SystemId, SystemStats};
 pub use time::{FixedStep, Time};
 
+use crate::panic::drop_safely;
 use crate::world::World;
 use phase::PhaseSystems;
 use std::time::Duration;
@@ -76,7 +77,7 @@ impl Schedule {
     }
 
     /// Removes and adds systems in one go, or changes nothing on error. A system
-    /// that replaces one of the same name keeps its place among the systems it
+    /// takes the place that the last one of the same name had among the systems it
     /// conflicts with.
     pub fn swap(
         &mut self,
@@ -103,6 +104,7 @@ impl Schedule {
                 return Err(error);
             }
         }
+        drop_safely(done);
         Ok(ids)
     }
 
