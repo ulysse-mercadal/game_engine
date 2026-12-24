@@ -10,10 +10,9 @@ use editor_api::egui::{
 use editor_api::ui_kit::{Entry, Icon, Theme, line_top, menu, size, tool_button};
 
 impl Editor {
-    /// The system shows the menus itself on macOS.
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui, area: Rect) {
         self.draw_title(ui, area);
-        if cfg!(target_os = "macos") {
+        if self.has_system_menu {
             return;
         }
         let mut bar = row(ui, area.with_min_x(area.left() + 8.0), Align::Min);

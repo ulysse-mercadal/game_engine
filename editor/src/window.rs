@@ -59,6 +59,7 @@ impl Window {
         context: &CreationContext,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let mut editor = Editor::new(project);
+        editor.has_system_menu = cfg!(target_os = "macos");
         let gpu = context.wgpu_render_state.clone();
         let ready = editor.use_gpu(project, gpu.ok_or("the window has no graphics card")?);
         let libraries = Libraries::load(libraries, project, &mut editor)?;
