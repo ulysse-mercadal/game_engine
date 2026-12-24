@@ -35,5 +35,5 @@ pub use selection::Selection;
 pub use shortcut::is_shortcut_pressed;
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
-pub use view::{View, ViewRequest};
+pub use view::{PlayerView, View, ViewRequest};
 pub use world::WorldView;
