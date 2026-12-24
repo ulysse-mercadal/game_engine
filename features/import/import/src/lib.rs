@@ -3,7 +3,7 @@
 mod spawn;
 
 use engine_api::ecs::{
-    Access, ChildOf, Deferred, Entity, FnSystem, Phase, Resource, SystemContext, Without,
+    Access, ChildOf, Deferred, Entity, FnSystem, Phase, Resource, SystemContext, Without, World,
 };
 use engine_api::{Asset, Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use import_types::{
@@ -15,18 +15,14 @@ use scene_types::{Camera, MeshInstance, Name, Transform};
 use spawn::spawn_nodes;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Default)]
 struct ImportPlugin;
 
 export_plugin!(ImportPlugin);
 
-type Models = (
-    Entity,
-    &'static Model,
-    Option<&'static ModelSpawned>,
-    Option<&'static Transform>,
-);
+type Models = (Entity, &'static Model, Option<&'static ModelSpawned>);
 /// What was created for a model that is not there anymore.
 type Leftovers = (Entity, &'static ModelSpawned, Without<Model>);
 
@@ -66,7 +62,7 @@ impl LogicPlugin for ImportPlugin {
 #[derive(Resource, Default)]
 #[resource(id = "import.nodes")]
 struct ModelNodes {
-    by_path: BTreeMap<String, Vec<ImportedNode>>,
+    by_path: BTreeMap<String, Arc<[ImportedNode]>>,
     /// See [`Extensions::revision`].
     importers: u64,
 }
@@ -102,7 +98,7 @@ fn read_new_files(ctx: &SystemContext<'_>) {
         nodes.by_path.remove(path);
         let file = SourceFile::new(assets.folder.clone(), path);
         let report = read(&extensions, &file).map(|model| {
-            nodes.by_path.insert(path.clone(), model.nodes);
+            nodes.by_path.insert(path.clone(), model.nodes.into());
             add_all(&mut assets, model.images);
             add_all(&mut assets, model.materials);
             add_all(&mut assets, model.meshes);
@@ -142,9 +138,15 @@ fn remove_leftovers(ctx: &mut SystemContext<'_>) {
     }
 }
 
+/// Children that the user moved somewhere else stay.
 fn remove_children(deferred: &mut Deferred<'_>, entity: Entity, spawned: &ModelSpawned) {
-    for child in &spawned.children {
-        deferred.despawn(*child);
+    for child in spawned.children.iter().copied() {
+        deferred.run(move |world| {
+            let parent = world.get::<ChildOf>(child).map(|link| link.0);
+            if parent == Some(entity) {
+                world.despawn(child);
+            }
+        });
     }
     deferred.remove::<ModelSpawned>(entity);
 }
@@ -155,7 +157,7 @@ fn fill_models(ctx: &mut SystemContext<'_>) {
         return;
     };
     let models = ctx.query::<Models>();
-    for (entity, model, spawned, transform) in models.iter() {
+    for (entity, model, spawned) in models.iter() {
         if spawned.is_some_and(|spawned| spawned.path == model.path) {
             continue;
         }
@@ -163,14 +165,24 @@ fn fill_models(ctx: &mut SystemContext<'_>) {
         if let Some(spawned) = spawned {
             remove_children(&mut deferred, entity, spawned);
         }
-        let Some(nodes) = nodes.by_path.get(&model.path) else {
-            continue;
-        };
-        if transform.is_none() {
-            deferred.insert(entity, Transform::default());
+        if let Some(nodes) = nodes.by_path.get(&model.path).cloned() {
+            let path = model.path.clone();
+            deferred.run(move |world| fill(world, entity, path, &nodes));
         }
-        let children = spawn_nodes(&mut deferred, entity, nodes);
-        let path = model.path.clone();
-        deferred.insert(entity, ModelSpawned { path, children });
     }
+}
+
+fn fill(world: &mut World, entity: Entity, path: String, nodes: &[ImportedNode]) {
+    // Queries do not see it when it is disabled, but the children are there.
+    if world.is_enabled::<ModelSpawned>(entity) == Some(false) {
+        world.set_enabled::<ModelSpawned>(entity, true);
+        return;
+    }
+    let has_place = world.has::<Transform>(entity);
+    let mut deferred = world.deferred();
+    if !has_place {
+        deferred.insert(entity, Transform::default());
+    }
+    let children = spawn_nodes(&mut deferred, entity, nodes);
+    deferred.insert(entity, ModelSpawned { path, children });
 }
