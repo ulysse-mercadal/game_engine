@@ -13,8 +13,7 @@ pub struct Panels {
 struct Installed {
     manifest: Manifest,
     panels: Vec<PanelSlot>,
-    /// Its code comes from here, so it goes last.
-    _plugin: Box<dyn EditorPlugin>,
+    plugin: Box<dyn EditorPlugin>,
 }
 
 pub struct PanelSlot {
@@ -124,8 +123,14 @@ impl Installed {
         Ok(Self {
             manifest,
             panels,
-            _plugin: plugin,
+            plugin,
         })
+    }
+
+    /// Stops the plugin, whose destructors may panic.
+    fn remove(self) {
+        self.panels.into_iter().for_each(drop_safely);
+        drop_safely(self.plugin);
     }
 }
 
@@ -148,7 +153,10 @@ impl Target for Panels {
     ) -> Result<(), PluginError> {
         let added = added.into_iter().map(Installed::new);
         let added = added.collect::<Result<Vec<_>, _>>()?;
-        self.check(removed, &added)?;
+        if let Err(error) = self.check(removed, &added) {
+            added.into_iter().for_each(Installed::remove);
+            return Err(error);
+        }
         let ids = added.iter().map(|plugin| plugin.manifest.id);
         for id in removed.iter().copied().chain(ids) {
             self.uninstall(id);
@@ -160,11 +168,7 @@ impl Target for Panels {
     fn uninstall(&mut self, id: &str) -> bool {
         let position = self.plugins.iter().position(|it| it.manifest.id == id);
         let removed = position.map(|index| self.plugins.remove(index));
-        let was_there = removed.is_some();
-        for panel in removed.into_iter().flat_map(|plugin| plugin.panels) {
-            drop_safely(panel);
-        }
-        was_there
+        removed.map(Installed::remove).is_some()
     }
 
     fn is_installed(&self, id: &str) -> bool {

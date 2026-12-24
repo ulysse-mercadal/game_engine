@@ -10,11 +10,18 @@ pub struct View {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ViewRequest {
-    /// In pixels of the screen, not in points of egui.
     pub size: [u32; 2],
     /// `None` for the camera of the scene.
     pub viewpoint: Option<Viewpoint>,
+}
+
+impl ViewRequest {
+    /// The size is in pixels of the screen, not in points of egui.
+    pub fn new(size: [u32; 2], viewpoint: Option<Viewpoint>) -> Self {
+        Self { size, viewpoint }
+    }
 }
 
 impl View {

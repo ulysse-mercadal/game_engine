@@ -23,12 +23,15 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+bevy_reflect.workspace = true
 egui_kittest.workspace = true
 forward.workspace = true
+glam.workspace = true
 gltf_import.workspace = true
 image.workspace = true
 import.workspace = true
 import_editor.workspace = true
+import_types.workspace = true
 inspector_editor.workspace = true
 light.workspace = true
 light_types.workspace = true

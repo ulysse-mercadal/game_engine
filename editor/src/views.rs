@@ -25,11 +25,18 @@ pub struct Views {
 
 struct DrawnView {
     renderer: Renderer,
-    /// Version of the plugins that the pipeline was loaded with.
-    plugins: Option<[u64; 2]>,
+    /// What the pipeline was loaded with.
+    loaded: Option<Loaded>,
     /// Why the pipeline could not be loaded.
     refused: Vec<GraphError>,
     shown: Option<Shown>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Loaded {
+    /// Versions of the plugins that draw.
+    plugins: Option<[u64; 2]>,
+    size: [u32; 2],
 }
 
 /// What egui shows.
@@ -95,13 +102,14 @@ impl DrawnView {
     fn new(renderer: Renderer) -> Self {
         Self {
             renderer,
-            plugins: None,
+            loaded: None,
             refused: Vec::new(),
             shown: None,
         }
     }
 
-    /// Loads the pipeline at the start, and each time a plugin that draws is reloaded.
+    /// Loads the pipeline at the start, and each time a plugin that draws is reloaded. If
+    /// it was refused, another size may be fine.
     fn load(&mut self, pipeline: &Pipeline, world: &World, shaders: &ShaderFolder, size: [u32; 2]) {
         let plugins = world.resource::<Extensions>().map(|extensions| {
             [
@@ -109,10 +117,15 @@ impl DrawnView {
                 extensions.revision::<Extractors>(),
             ]
         });
-        if self.plugins.is_some() && self.plugins == plugins {
+        let new = Loaded { plugins, size };
+        let is_done = |old: &Loaded| match self.refused.is_empty() {
+            true => old.plugins == plugins,
+            false => *old == new,
+        };
+        if self.loaded.as_ref().is_some_and(is_done) {
             return;
         }
-        self.plugins = plugins;
+        self.loaded = Some(new);
         let result = self.renderer.load(pipeline.clone(), world, shaders, size);
         self.refused = result.err().unwrap_or_default();
     }
