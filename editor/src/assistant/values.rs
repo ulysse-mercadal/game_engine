@@ -1,7 +1,7 @@
 //! Describes the values of components.
 
 use bevy_reflect::TypeInfo;
-use bevy_reflect::enums::VariantInfo;
+use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use engine_api::ecs::{ComponentDescriptor, Value};
 use serde_json::{Map, json};
 
@@ -58,12 +58,7 @@ fn find_choices(
         }
         TypeInfo::List(info) => go_on(info.item_info(), "[]"),
         TypeInfo::Array(info) => go_on(info.item_info(), "[]"),
-        TypeInfo::Enum(info) if is_option(info.type_path_table().module_path()) => {
-            let some = info.variant("Some");
-            if let Some(VariantInfo::Tuple(some)) = some {
-                go_on(some.field_at(0).and_then(|field| field.type_info()), "?");
-            }
-        }
+        TypeInfo::Enum(info) if is_option(info) => go_on(some_type(info), "?"),
         TypeInfo::Enum(info) => {
             let variants = info.iter().map(variant).collect();
             choices.insert(path.to_owned(), variants);
@@ -72,8 +67,16 @@ fn find_choices(
     }
 }
 
-fn is_option(module: Option<&str>) -> bool {
-    module == Some("core::option")
+fn is_option(info: &EnumInfo) -> bool {
+    info.type_path_table().module_path() == Some("core::option")
+}
+
+/// What an option holds when it is not empty. It is written without the option.
+fn some_type(info: &'static EnumInfo) -> Option<&'static TypeInfo> {
+    match info.variant("Some").filter(|_| is_option(info))? {
+        VariantInfo::Tuple(some) => some.field_at(0)?.type_info(),
+        _ => None,
+    }
 }
 
 /// As it is written: a name, or an object with the name and what is inside.
@@ -103,34 +106,96 @@ fn short(kind: &str) -> Value {
     format!("<{kind}>").into()
 }
 
-/// Puts the fields of `new` in `old`, and keeps the others.
-pub fn merge(old: &mut Value, new: Value) {
-    match (old, new) {
-        // The variant of an enum is replaced, not mixed with another.
-        (Value::Object(old), Value::Object(new)) if new.keys().all(|it| old.contains_key(it)) => {
+/// Puts the fields of `new` in `old`, a value of the type `info`, and keeps the others. Fails
+/// if there is a field that the type does not have, which would be forgotten.
+pub fn merge(info: Option<&'static TypeInfo>, old: &mut Value, new: Value) -> Result<(), String> {
+    match (info, new) {
+        (Some(TypeInfo::Struct(info)), Value::Object(new)) => {
+            if !old.is_object() {
+                *old = Map::new().into();
+            }
             for (name, value) in new {
-                match old.get_mut(&name) {
-                    Some(old) => merge(old, value),
-                    None => _ = old.insert(name, value),
-                }
+                let field = info.field(&name).ok_or_else(|| {
+                    let known = info.iter().map(|field| field.name()).collect::<Vec<_>>();
+                    format!("there is no field `{name}`, only: {}", known.join(", "))
+                })?;
+                merge(field.type_info(), &mut old[&name], value)?;
             }
         }
-        (old, new) => *old = new,
+        (Some(TypeInfo::List(info)), Value::Array(new)) => {
+            let items = new.into_iter().map(|item| whole(info.item_info(), item));
+            *old = items.collect::<Result<_, _>>()?;
+        }
+        (Some(TypeInfo::Enum(info)), new) if !new.is_null() => match some_type(info) {
+            Some(some) => merge(Some(some), old, new)?,
+            None => *old = new,
+        },
+        (_, new) => *old = new,
     }
+    Ok(())
+}
+
+/// A value that replaces another, once its fields are checked.
+pub fn whole(info: Option<&'static TypeInfo>, new: Value) -> Result<Value, String> {
+    let mut value = Value::Null;
+    merge(info, &mut value, new)?;
+    Ok(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_reflect::{Reflect, Typed};
+
+    #[derive(Reflect)]
+    struct Lamp {
+        place: Place,
+        kind: Kind,
+        parts: Vec<Place>,
+        spare: Option<Place>,
+    }
+
+    #[derive(Reflect)]
+    struct Place {
+        x: f32,
+        y: f32,
+    }
+
+    #[derive(Reflect)]
+    enum Kind {
+        Round(f32),
+        Flat { size: f32 },
+    }
 
     #[test]
     fn only_the_fields_that_are_given_change() {
-        let mut value = json!({ "place": { "x": 1, "y": 2 }, "kind": { "Round": 1 }, "list": [1] });
-        let new = json!({ "place": { "y": 3 }, "kind": { "Flat": 2 }, "list": [] });
-        merge(&mut value, new);
+        let info = Some(Lamp::type_info());
+        let place = json!({ "x": 1, "y": 2 });
+        let mut value = json!({
+            "place": place, "kind": { "Round": 1 }, "parts": [place], "spare": null,
+        });
+        let new = json!({
+            "place": { "y": 3 }, "kind": { "Flat": { "size": 2 } }, "parts": [], "spare": place,
+        });
+        merge(info, &mut value, new).unwrap();
         let expected = json!({
-            "place": { "x": 1, "y": 3 }, "kind": { "Flat": 2 }, "list": [],
+            "place": { "x": 1, "y": 3 }, "kind": { "Flat": { "size": 2 } }, "parts": [],
+            "spare": place,
         });
         assert_eq!(value, expected);
+    }
+
+    #[test]
+    fn a_field_that_does_not_exist_is_told() {
+        let info = Some(Lamp::type_info());
+        for wrong in [
+            json!({ "position": [1, 2] }),
+            json!({ "place": { "z": 1 } }),
+            json!({ "parts": [{ "z": 1 }] }),
+            json!({ "spare": { "z": 1 } }),
+        ] {
+            let error = whole(info, wrong).unwrap_err();
+            assert!(error.contains("there is no field"), "{error}");
+        }
     }
 }

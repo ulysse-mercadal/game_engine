@@ -1,4 +1,4 @@
-use super::values::{describe, merge};
+use super::values::{describe, merge, whole};
 use super::{has, some_or};
 use crate::Editor;
 use ai_link::Change;
@@ -169,7 +169,11 @@ fn to_command(
             if key.is_some_and(|key| keys.contains_key(&key)) {
                 return Err(CommandError::new("another object has the same key"));
             }
-            let mut spawn = Spawn(components.into_iter().collect());
+            let components = components.into_iter().map(|(component, value)| {
+                let value = first_value(world, &component, value)?;
+                Ok((component, value))
+            });
+            let mut spawn = Spawn(components.collect::<Result<_, CommandError>>()?);
             if let Some(name) = name {
                 spawn.0.push((NAME.to_owned(), name.into()));
             }
@@ -186,9 +190,11 @@ fn to_command(
             value,
         } => {
             let entity = find(&object)?;
+            let info = world.descriptor(&component)?.type_info;
             let value = match world.value(entity, &component) {
                 Some(Ok(mut old)) if !value.is_null() => {
-                    merge(&mut old, value);
+                    let merged = merge(Some(info()), &mut old, value);
+                    merged.map_err(|error| CommandError::new(format!("{component}: {error}")))?;
                     old
                 }
                 _ => first_value(world, &component, value)?,
@@ -225,11 +231,12 @@ fn to_command(
 
 /// Of a component that is added, whose value may not be given.
 fn first_value(world: &World, component: &str, value: Value) -> Result<Value, CommandError> {
-    if !value.is_null() {
-        return Ok(value);
-    }
-    let default = world.descriptor(component)?.default_value;
-    default().map_err(CommandError::new)
+    let descriptor = world.descriptor(component)?;
+    let value = match value.is_null() {
+        true => (descriptor.default_value)(),
+        false => whole(Some((descriptor.type_info)()), value),
+    };
+    value.map_err(|error| CommandError::new(format!("{component}: {error}")))
 }
 
 /// `object` is the id of an entity, or the key of one that was just created.
