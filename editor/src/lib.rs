@@ -1,5 +1,6 @@
 //! The editor, without its window: a world, and the panels that show it.
 
+mod assistant;
 mod bars;
 mod dialogs;
 mod dock;
@@ -15,6 +16,7 @@ mod messages;
 mod native_menu;
 mod panels;
 mod preferences;
+mod project_files;
 mod scenes;
 mod views;
 mod window;

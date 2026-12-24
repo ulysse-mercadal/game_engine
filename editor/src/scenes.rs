@@ -3,16 +3,15 @@
 use crate::Editor;
 use crate::dialogs::Dialog;
 use crate::menus::Choice;
+use crate::project_files::{self, write_whole};
 use editor_api::egui::{Context, ViewportCommand};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use project::{Project, ProjectError, file_name, read_scene};
-use std::fs::File;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Extension of the files.
-const EXTENSION: &str = "scene";
+pub const EXTENSION: &str = "scene";
 /// Name of a scene that has no file.
 pub const UNTITLED: &str = "Sans titre";
 
@@ -20,9 +19,9 @@ pub const UNTITLED: &str = "Sans titre";
 #[derive(Default)]
 pub struct SceneFile {
     /// Of the project.
-    folder: PathBuf,
+    pub folder: PathBuf,
     /// From the folder of the project. `None` for a scene that was never saved.
-    path: Option<PathBuf>,
+    pub path: Option<PathBuf>,
     /// Where the next new scene goes, from the folder of the project.
     scenes: PathBuf,
 }
@@ -52,23 +51,9 @@ impl SceneFile {
 
     /// Every scene of the project, from its folder.
     fn all(&self) -> Vec<PathBuf> {
-        let mut found = Vec::new();
-        let mut folders = vec![PathBuf::new()];
-        while let Some(folder) = folders.pop() {
-            let entries = std::fs::read_dir(self.folder.join(&folder));
-            for entry in entries.into_iter().flatten().flatten() {
-                let path = folder.join(entry.file_name());
-                let is_hidden = entry.file_name().to_string_lossy().starts_with('.');
-                // Links are not followed, since they can lead back here.
-                match entry.file_type() {
-                    Ok(kind) if kind.is_dir() && !is_hidden => folders.push(path),
-                    Ok(_) if path.extension().is_some_and(|it| it == EXTENSION) => found.push(path),
-                    _ => {}
-                }
-            }
-        }
-        found.sort();
-        found
+        let mut files = project_files::all(&self.folder);
+        files.retain(|path| path.extension().is_some_and(|it| it == EXTENSION));
+        files
     }
 }
 
@@ -115,7 +100,7 @@ impl Editor {
         }
     }
 
-    fn new_scene(&mut self) {
+    pub(crate) fn new_scene(&mut self) {
         let old = self.world().entities().collect();
         self.start_scene(old, None);
     }
@@ -160,17 +145,23 @@ impl Editor {
     }
 
     pub(crate) fn save_scene_to(&mut self, ctx: &Context, path: PathBuf, next: Option<Next>) {
-        if let Err(error) = self.write_scene(&path) {
+        if let Err(error) = self.save_to(path.clone()) {
             let name = file_name(&path);
             let error = Some(error.to_string());
             self.dialog = Some(Dialog::SaveAs { name, next, error });
             return;
         }
-        self.set_path(Some(path));
-        self.history.mark_saved();
         if let Some(next) = next {
             self.go_on(ctx, next);
         }
+    }
+
+    /// `path` starts from the folder of the project.
+    pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
+        self.write_scene(&path)?;
+        self.set_path(Some(path));
+        self.history.mark_saved();
+        Ok(())
     }
 
     fn write_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
@@ -231,21 +222,4 @@ impl Editor {
             self.dialog = Some(Dialog::Unsaved(Next::Quit));
         }
     }
-}
-
-/// Never leaves a file that is only written in part.
-fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let mut draft = path.as_os_str().to_owned();
-    draft.push(".tmp");
-    let write = || {
-        let mut file = File::create(&draft)?;
-        file.write_all(text.as_bytes())?;
-        // On the disk before the name, or a power cut could leave an empty file.
-        file.sync_all()?;
-        std::fs::rename(&draft, path)
-    };
-    write().inspect_err(|_| _ = std::fs::remove_file(&draft))
 }
