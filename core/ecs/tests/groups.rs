@@ -1,7 +1,8 @@
 mod common;
 
+use bevy_reflect::Reflect;
 use common::{Name, Position, Velocity};
-use ecs::{Added, Changed, ComponentDescriptor, EcsError, Entity, With, Without, World};
+use ecs::{Added, Changed, Component, ComponentDescriptor, EcsError, Entity, With, Without, World};
 use std::collections::BTreeMap;
 
 /// Small generator, so that a failure can be reproduced.
@@ -220,4 +221,74 @@ fn group_survives_a_rebuilt_storage() {
     let mut found: Vec<_> = query.iter().map(|(entity, p, _)| (entity, p.0)).collect();
     found.sort_by_key(|(entity, _)| *entity);
     assert_eq!(found, [(entities[2], 2.0), (entities[4], 4.0)]);
+}
+
+#[test]
+fn a_component_is_listed_once_in_a_group() {
+    let mut world = World::new();
+    let repeated = Err(EcsError::RepeatedInGroup("test.position"));
+    assert_eq!(world.group::<(Position, Position)>(), repeated);
+    world.group::<(Position, Velocity)>().unwrap();
+}
+
+#[test]
+fn a_query_can_read_two_groups() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.mass")]
+    struct Mass(u32);
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.charge")]
+    struct Charge(u32);
+
+    let mut random = Random(0x2545_f491_4f6c_dd1d);
+    let mut world = World::new();
+    world.group::<(Position, Velocity)>().unwrap();
+    world.group::<(Mass, Charge)>().unwrap();
+    let mut expected = Vec::new();
+    for i in 0..if cfg!(miri) { 30 } else { 1000 } {
+        let entity = world.spawn(()).unwrap();
+        // Random subsets give each group its own members, in its own order.
+        let has = [0; 5].map(|_| random.below(4) > 0);
+        if has[0] {
+            world.insert(entity, Position(i as f32)).unwrap();
+        }
+        if has[1] {
+            world.insert(entity, Velocity(i as f32)).unwrap();
+        }
+        if has[2] {
+            world.insert(entity, Mass(i)).unwrap();
+        }
+        if has[3] {
+            world.insert(entity, Charge(i)).unwrap();
+        }
+        if has[4] {
+            world.insert(entity, Name(i.to_string())).unwrap();
+        }
+        if has[..4] == [true; 4] {
+            expected.push((entity, i, has[4]));
+        }
+    }
+
+    type Moving<'a> = (&'a Position, &'a Velocity);
+    type Charged<'a> = (&'a Mass, &'a Charge);
+    let query = world.query::<(Entity, Moving, Charged)>();
+    let mut found = Vec::new();
+    for (entity, (position, velocity), (mass, charge)) in &query {
+        assert_eq!((position.0, velocity.0), (mass.0 as f32, mass.0 as f32));
+        assert_eq!(charge.0, mass.0);
+        found.push((entity, mass.0));
+    }
+    found.sort();
+    let complete = expected.iter().map(|(entity, value, _)| (*entity, *value));
+    assert_eq!(found, complete.collect::<Vec<_>>());
+
+    let query = world.query::<(Entity, Moving, Charged, Option<&Name>)>();
+    let named = query.iter().map(|(entity, _, (mass, _), name)| {
+        assert!(name.is_none_or(|name| name.0 == mass.0.to_string()));
+        (entity, mass.0, name.is_some())
+    });
+    let mut named: Vec<_> = named.collect();
+    named.sort();
+    assert_eq!(named, expected);
 }
