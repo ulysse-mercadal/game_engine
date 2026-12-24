@@ -11,6 +11,7 @@ mod values;
 
 use crate::Editor;
 use crate::menus::Line;
+use crate::views::Views;
 use ai_link::{Call, GameAction, Host, Job, Place, Reply};
 use editor_api::egui::Context;
 use editor_api::ui_kit::{tr, tr_with};
@@ -50,6 +51,8 @@ enum Step {
     Input(u8),
     /// Reads the window once it was drawn again.
     Window(Option<String>, u8),
+    /// Until the scene is whole and was drawn this many times, then takes a picture.
+    Scene(u8),
     Picture(Picture),
     Until(Instant),
 }
@@ -182,6 +185,7 @@ impl Editor {
     }
 
     fn go_on_with(&mut self, ctx: &Context, mut work: Work) -> Option<Work> {
+        let is_waiting = self.views.as_ref().is_some_and(Views::is_waiting);
         let reply = match &mut work.step {
             _ if work.job.is_late() => {
                 ctx.plugin_or_default::<Hands>().lock().stop();
@@ -195,6 +199,12 @@ impl Editor {
                 let hands = ctx.plugin_or_default::<Hands>();
                 Reply::text(hands.lock().describe(search.as_deref()))
             }),
+            Step::Scene(frames) => {
+                if is_over(frames) && !is_waiting {
+                    work.step = Step::Picture(Picture::take(ctx));
+                }
+                None
+            }
             Step::Picture(picture) => picture.reply(),
             Step::Until(end) => (Instant::now() >= *end).then(|| Reply::text("done")),
         };
@@ -252,7 +262,7 @@ impl Editor {
                 let end = Instant::now() + duration(seconds, LONGEST_WAIT)?;
                 Ok(Outcome::Later(Step::Until(end)))
             }
-            Call::TakeScreenshot {} => Ok(Outcome::Later(Step::Picture(Picture::take(ctx)))),
+            Call::TakeScreenshot {} => Ok(Outcome::Later(Step::Scene(1))),
             Call::ReadWindow { search } => Ok(Outcome::Later(Step::Window(search, 1))),
             Call::Click { .. }
             | Call::MoveMouse { .. }

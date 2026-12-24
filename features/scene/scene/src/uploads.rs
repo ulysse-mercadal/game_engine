@@ -57,30 +57,54 @@ impl<'a> Uploader<'a> {
         keep(named, before, name, sent)
     }
 
-    /// A plain white material if there is no such one. `None` if it has to wait, unless it
-    /// replaces another one.
-    pub fn material(&mut self, assets: &Assets, name: &str) -> Option<Arc<GpuMaterial>> {
+    /// A plain white material if there is no such one. While its images wait, it is the one that
+    /// it replaces, or has none of them.
+    pub fn material(&mut self, assets: &Assets, name: &str) -> Arc<GpuMaterial> {
         let nothing = Material::default();
         let material = assets.get_with_revision::<Material>(name);
         let (material, revision) = material.unwrap_or((&nothing, 0));
         let slots = slots(material).map(|slot| self.find(assets, slot));
+        // Even if the material is already there, its images are still in use.
+        let images = slots.map(|slot| self.image(slot));
+        let is_whole = images.iter().all(Option::is_some);
+        let before = self.old.named_materials.get(name);
+        let shown = match before.filter(|_| !is_whole) {
+            Some(before) => before.clone(),
+            None => self.create_material(name, (material, revision), slots, images),
+        };
+        let named = &mut self.used.named_materials;
+        named.insert(name.to_owned(), shown.clone());
+        shown
+    }
+
+    fn create_material(
+        &mut self,
+        name: &str,
+        (material, revision): (&Material, u64),
+        mut slots: [Slot; IMAGE_COUNT],
+        images: [Option<Arc<GpuImage>>; IMAGE_COUNT],
+    ) -> Arc<GpuMaterial> {
+        let mut sent = Vec::with_capacity(IMAGE_COUNT);
+        for (slot, image) in slots.iter_mut().zip(images) {
+            let image = image.or_else(|| {
+                *slot = slot.without_image();
+                self.image(*slot)
+            });
+            sent.extend(image);
+        }
         let key = MaterialKey {
             revision,
             images: slots.map(|slot| slot.key),
         };
         let uniform = describe(material, &slots);
-        // Even if the material is already there, its images are still in use.
-        let images = slots.map(|slot| self.image(slot));
-        let images: Option<Vec<_>> = images.into_iter().collect();
         let (used, old) = (&mut self.used.materials, &mut self.old.materials);
-        let sent = share(used, old, key, || {
+        let shared = share(used, old, key, || {
             Some(GpuMaterial {
-                group: create_group(self.device, &self.layout, name, &uniform, &images?),
+                group: create_group(self.device, &self.layout, name, &uniform, &sent),
                 double_sided: material.double_sided,
             })
         });
-        let (named, before) = (&mut self.used.named_materials, &self.old.named_materials);
-        keep(named, before, name, sent)
+        shared.expect("it does not wait")
     }
 
     /// Finds an image that the card accepts.
@@ -164,6 +188,18 @@ struct Slot<'a> {
     key: ImageKey,
     /// Plain white if absent.
     image: Option<&'a Image>,
+}
+
+impl Slot<'_> {
+    fn without_image(self) -> Self {
+        Self {
+            key: ImageKey {
+                revision: 0,
+                ..self.key
+            },
+            image: None,
+        }
+    }
 }
 
 /// The numbers of a material. An image that is missing changes nothing, except that

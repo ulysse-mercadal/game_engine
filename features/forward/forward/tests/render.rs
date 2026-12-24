@@ -918,11 +918,13 @@ fn a_large_scene_comes_over_several_images() {
         studio.darken();
         studio.camera(Vec3::Z * 5.0);
         studio.renderer.sending_limit = Some(1);
+        let mut objects = Vec::new();
         for (name, x) in [("a", -2.0), ("b", 0.0), ("c", 2.0)] {
             studio.assets(|assets| assets.insert(name, Mesh::cuboid(Vec3::ONE)));
             studio.material(name, glowing(Vec3::ONE));
-            studio.object(name, name, Transform::at(Vec3::X * x));
+            objects.push(studio.object(name, name, Transform::at(Vec3::X * x)));
         }
+        let middle = objects[1];
         let mut images = Vec::new();
         while images.is_empty() || studio.renderer.is_waiting() {
             images.push(drawn(studio));
@@ -960,5 +962,29 @@ fn a_large_scene_comes_over_several_images() {
         studio.material("a", material);
         assert!(drawn(studio)[0] && studio.renderer.is_waiting());
         assert!(!drawn(studio)[0] && !studio.renderer.is_waiting());
+
+        // One that replaces nothing has none of its images at first.
+        let mut material = matte(Vec3::ONE);
+        material.images.color = Some("glass".to_owned());
+        material.images.occlusion = Some("shade".to_owned());
+        studio.assets(|assets| {
+            assets.insert("glass", pixels([0, 0, 0, 255]));
+            assets.insert("shade", pixels([255; 4]));
+            assets.insert("d", Mesh::cuboid(Vec3::ONE));
+        });
+        studio.material("glass", material);
+        studio.sun(Vec3::NEG_Z, 5.0);
+        let object = MeshInstance {
+            mesh: "d".to_owned(),
+            material: "glass".to_owned(),
+        };
+        let world = studio.engine.world_mut();
+        world.insert(middle, object).unwrap();
+        assert!(drawn(studio)[1] && studio.renderer.is_waiting());
+        let mut shown = Vec::new();
+        while studio.renderer.is_waiting() {
+            shown.push(drawn(studio)[1]);
+        }
+        assert_eq!((shown[0], shown.last()), (true, Some(&false)));
     });
 }

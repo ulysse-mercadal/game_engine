@@ -21,7 +21,8 @@ impl Sending {
     /// always goes, however large it is.
     pub fn allows(&mut self, bytes: u64) -> bool {
         let total = self.sent.saturating_add(bytes);
-        let is_allowed = self.sent == 0 || self.limit.is_none_or(|limit| total <= limit);
+        let is_allowed =
+            bytes == 0 || self.sent == 0 || self.limit.is_none_or(|limit| total <= limit);
         match is_allowed {
             true => self.sent = total,
             false => self.is_waiting = true,
@@ -49,7 +50,7 @@ mod tests {
     #[test]
     fn something_always_goes() {
         let mut sending = Sending::new(Some(10));
-        assert!(sending.allows(50) && !sending.allows(1));
+        assert!(sending.allows(50) && !sending.allows(1) && sending.allows(0));
         let mut unlimited = Sending::default();
         assert!(unlimited.allows(50) && unlimited.allows(50) && !unlimited.is_waiting());
     }
