@@ -35,7 +35,7 @@ pub struct Stats {
 /// What the graphics card did for a panel.
 #[derive(Clone, Debug)]
 pub struct ViewStats {
-    /// The title of the panel.
+    /// The title of the panel, in English.
     pub title: String,
     pub frame: FrameStats,
 }

@@ -3,7 +3,7 @@ use egui::KeyboardShortcut;
 use engine_api::{Extensions, ResourceMap};
 use ui_kit::Icon;
 
-/// Something that the user can do from the menu "Scène", or with a shortcut.
+/// Something that the user can do from the menu "Scene", or with a shortcut.
 #[derive(Clone, Debug)]
 pub struct Action {
     /// A stable name, prefixed by the plugin.

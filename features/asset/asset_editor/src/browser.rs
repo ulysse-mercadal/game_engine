@@ -254,7 +254,7 @@ impl Browser {
 
     fn nothing(&self, ui: &mut Ui) {
         if self.wanted.trim().is_empty() && self.kind.is_none() {
-            let help = tr("Click Import to copy files there.");
+            let help = tr("Click Import to copy files here.");
             return empty_state(ui, Icon::Folder, tr("This folder is empty"), help);
         }
         let text = RichText::new(tr("No asset matches."));

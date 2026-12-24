@@ -1,5 +1,5 @@
 {
-  "A mark of the 3D view stopped: {error}": "Un repère de la vue 3D s'est arrêté : {error}",
+  "A gizmo of the 3D view stopped: {error}": "Un repère de la vue 3D s'est arrêté : {error}",
   "Add a Camera component to an object to see the scene as in the game.": "Ajoutez un composant Camera à un objet pour voir la scène comme dans le jeu.",
   "Add {name}": "Ajouter {name}",
   "Align on X": "Aligner en X",
@@ -20,14 +20,13 @@
   "Field of view": "Champ",
   "Front": "Face",
   "Game": "Jeu",
+  "Gizmos": "Repères",
   "Group": "Groupe",
   "Hide": "Masquer",
   "Hide or show": "Masquer ou afficher",
   "Hierarchy": "Hiérarchie",
-  "How to draw": "Mode de rendu",
   "Lit": "Éclairé",
   "Make a group": "Grouper",
-  "Marks": "Repères",
   "Material": "Matériau",
   "Mesh": "Maillage",
   "Move in the hierarchy": "Déplacer dans la hiérarchie",
@@ -43,6 +42,7 @@
   "Position": "Position",
   "Priority": "Priorité",
   "Rename": "Renommer",
+  "Render mode": "Mode de rendu",
   "Restart the rendering": "Relancer le rendu",
   "Right": "Droite",
   "Rotation": "Rotation",
@@ -56,6 +56,5 @@
   "The rendering stopped": "Le rendu s'est arrêté",
   "Top": "Dessus",
   "Turn the view": "Tourner la vue",
-  "Visible layers": "Calques visibles",
-  "scene": "scène"
+  "Visible layers": "Calques visibles"
 }

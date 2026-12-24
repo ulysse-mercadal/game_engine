@@ -32,9 +32,9 @@
   "Same as the parent": "Comme le parent",
   "The file does not exist": "Fichier introuvable",
   "The project has no file of this type.": "Le projet n'a aucun fichier de ce type.",
-  "This is too many to change their properties together.": "C'est trop pour modifier leurs propriétés ensemble.",
+  "There are too many objects to change their properties together.": "C'est trop pour modifier leurs propriétés ensemble.",
   "Too many items to show them": "Trop d'éléments pour les afficher",
   "Value": "Valeur",
-  "scene": "scène",
+  "{count} objects": "{count} objets",
   "{count} selected objects": "{count} objets sélectionnés"
 }

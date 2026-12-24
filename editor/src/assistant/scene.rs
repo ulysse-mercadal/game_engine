@@ -3,6 +3,7 @@ use super::{has, some_or};
 use crate::Editor;
 use ai_link::Change;
 use editor_api::Request;
+use editor_api::ui_kit::tr;
 use engine_api::ecs::{ChildOf, Entity, Value, World};
 use engine_api::{
     Batch, Command, CommandError, Despawn, Duplicate, EnableComponent, RemoveComponent,
@@ -86,7 +87,7 @@ impl Editor {
             created: Arc::clone(&created),
         };
         let request = Request {
-            label: format!("{label} (IA)"),
+            label: format!("{label} ({})", tr("AI")),
             gesture: None,
             command: Box::new(command),
         };

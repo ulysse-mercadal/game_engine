@@ -78,11 +78,19 @@ pub fn name_problem(name: &str) -> Option<&'static str> {
     let is_refused = |letter: char| letter.is_control() || r#"/\:*?"<>|"#.contains(letter);
     let is_wrong = name.starts_with('.') || name.contains(is_refused);
     is_wrong.then_some(tr(
-        "The name of a file cannot have / \\ : * ? \" < > |, or start with a dot.",
+        "A file name cannot contain / \\ : * ? \" < > |, or start with a dot.",
     ))
 }
 
 impl Editor {
+    /// What the user reads.
+    pub(crate) fn scene_name(&self) -> &str {
+        match self.file.path.is_some() {
+            true => &self.scene,
+            false => tr(&self.scene),
+        }
+    }
+
     /// Replaces the scene with one of the project. `path` starts from its folder. The open
     /// scene stays on error. The plugins that the new one uses must be there.
     pub fn open_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
@@ -118,7 +126,7 @@ impl Editor {
 
     fn set_path(&mut self, path: Option<PathBuf>) {
         let name = path.as_deref().map(file_name);
-        self.scene = name.unwrap_or_else(|| tr(UNTITLED).to_owned());
+        self.scene = name.unwrap_or_else(|| UNTITLED.to_owned());
         self.file.path = path;
     }
 
@@ -137,7 +145,7 @@ impl Editor {
     }
 
     pub(crate) fn ask_name(&mut self, next: Option<Next>) {
-        let name = self.scene.clone();
+        let name = self.scene_name().to_owned();
         self.dialog = Some(Dialog::SaveAs {
             name,
             next,

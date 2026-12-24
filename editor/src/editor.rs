@@ -106,7 +106,7 @@ impl Default for Editor {
             waiting: None,
             has_system_menu: false,
             project: String::new(),
-            scene: tr(UNTITLED).to_owned(),
+            scene: UNTITLED.to_owned(),
             file: SceneFile::default(),
             stats: Stats::default(),
             stopped: Vec::new(),
@@ -231,7 +231,8 @@ impl Editor {
         }
     }
 
-    /// Of the window, instead of the one that the user chose.
+    /// Chooses the language of the window, from the next frame. It is saved with the other
+    /// preferences.
     pub fn set_language(&mut self, language: Language) {
         self.preferences.language = Some(language);
     }
@@ -333,6 +334,7 @@ impl Editor {
             known.map(|(_, tab)| tab.clone())
         };
         let game = self.game_state();
+        let scene = self.scene_name().to_owned();
         let Self {
             engine,
             panels,
@@ -343,7 +345,6 @@ impl Editor {
             files,
             thumbnails,
             stats,
-            scene,
             ..
         } = self;
         let mut commands = Commands::default();
@@ -379,7 +380,7 @@ impl Editor {
                 session,
                 files,
                 thumbnails,
-                scene,
+                scene: &scene,
                 game,
             };
             let margin = if panel.is_full { 0.0 } else { size::GAP };
@@ -510,7 +511,10 @@ fn problem(plugin: PluginStatus) -> Option<String> {
     let id = plugin.manifest.id;
     match plugin.state {
         PluginState::Active => None,
-        PluginState::Waiting(missing) => Some(format!("{id} attend {}", missing.join(", "))),
+        PluginState::Waiting(missing) => Some(tr_with(
+            "{id} waits for {names}",
+            &[("id", &id), ("names", &missing.join(", "))],
+        )),
         PluginState::Failed(reason) => Some(tr_with(
             "{id} stopped: {reason}",
             &[("id", &id), ("reason", &reason)],

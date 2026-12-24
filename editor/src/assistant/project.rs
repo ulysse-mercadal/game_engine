@@ -4,7 +4,6 @@ use crate::project_files::{all, inside, write_whole};
 use crate::scenes::EXTENSION;
 use ai_link::OnUnsaved;
 use editor_api::egui::Context;
-use editor_api::ui_kit::tr;
 use engine::PluginState;
 use serde_json::json;
 use std::fmt::Display;
@@ -19,7 +18,7 @@ impl Editor {
         let folder = folder.unwrap_or_else(|_| self.file.folder.clone());
         let plugins = self.engine.plugins().map(|plugin| {
             let state = match plugin.state {
-                PluginState::Active => tr("running").to_owned(),
+                PluginState::Active => "running".to_owned(),
                 PluginState::Waiting(missing) => format!("waits for {}", missing.join(", ")),
                 PluginState::Failed(why) => format!("stopped: {why}"),
             };

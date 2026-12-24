@@ -168,7 +168,7 @@ fn lines_of(
     catch_panic(|| outline(world, entity)).unwrap_or_else(|error| {
         ui.data_mut(|data| data.insert_temp(id, true));
         let text = tr_with(
-            "A mark of the 3D view stopped: {error}",
+            "A gizmo of the 3D view stopped: {error}",
             &[("error", &error)],
         );
         ctx.messages.add(Level::Error, "extension", text);

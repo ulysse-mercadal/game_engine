@@ -196,7 +196,8 @@ impl Editor {
 
     fn edit_menu(&self) -> Menu {
         let item = |name: &str, change: Option<&str>, choice| {
-            let label = change.map(|change| format!("{name}: {change}"));
+            let label = change
+                .map(|change| tr_with("{name}: {change}", &[("name", &name), ("change", &change)]));
             let is_enabled = label.is_some();
             Item::new(label.unwrap_or_else(|| name.to_owned()), choice).enabled(is_enabled)
         };
@@ -280,7 +281,11 @@ impl Editor {
             Choice::StepGame => self.step_game(),
             Choice::Action(id) => self.act(id),
             Choice::DarkTheme(is_dark) => self.preferences.is_dark = is_dark,
-            Choice::Language(language) => self.preferences.language = Some(language),
+            Choice::Language(language) => {
+                self.set_language(language);
+                // The menus are already drawn.
+                ctx.request_repaint();
+            }
             Choice::Typeface(typeface) => self.preferences.typeface = typeface,
             Choice::TogglePanel(panel) => match self.layout.is_open(&panel) {
                 true => self.layout.close(&panel),

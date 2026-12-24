@@ -161,6 +161,11 @@ pub fn shown(path: &Path) -> String {
     names.collect::<Vec<_>>().join("/")
 }
 
+fn about(path: &Path, error: &dyn Display) -> String {
+    let values: [(&str, &dyn Display); 2] = [("path", &path.display()), ("error", error)];
+    tr_with("{path}: {error}", &values)
+}
+
 /// Copies every file. The project only changes once all of them are on its disk, so that
 /// nobody sees a file in part.
 pub fn copy_all(copies: &[FileCopy], assets: &Path) -> Result<(), String> {
@@ -169,12 +174,12 @@ pub fn copy_all(copies: &[FileCopy], assets: &Path) -> Result<(), String> {
         let to = assets.join(&copy.to);
         let draft = draft_of(&to, drafts.len());
         drafts.push((draft.clone(), to.clone()));
-        write_draft(&copy.from, &draft).map_err(|error| format!("{}: {error}", to.display()))
+        write_draft(&copy.from, &draft).map_err(|error| about(&to, &error))
     });
     let result = result.and_then(|()| {
         drafts.iter().try_for_each(|(draft, to)| {
             let moved = std::fs::rename(draft, to);
-            moved.map_err(|error| format!("{}: {error}", to.display()))
+            moved.map_err(|error| about(to, &error))
         })
     });
     if result.is_err() {

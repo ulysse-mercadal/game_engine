@@ -73,7 +73,7 @@ impl EditorRegistrar {
         self.registration.looks.push(look);
     }
 
-    /// Adds a line to the menu "Scène".
+    /// Adds a line to the menu "Scene".
     pub fn action(&mut self, action: Action) {
         self.registration.actions.push(action);
     }

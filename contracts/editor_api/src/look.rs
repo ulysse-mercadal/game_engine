@@ -8,7 +8,7 @@ use ui_kit::{Icon, tr};
 /// # use editor_api::{ComponentLook, FieldLook};
 /// # use editor_api::ui_kit::Icon;
 /// ComponentLook::new("light.point", Icon::PointLight)
-///     .field(FieldLook::new("range", "Portée").unit("m"));
+///     .field(FieldLook::new("range", "Range").unit("m"));
 /// ```
 #[derive(Clone, Debug)]
 pub struct ComponentLook {

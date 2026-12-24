@@ -86,7 +86,7 @@ fn shadows() -> FieldLook {
     FieldLook::new("shadows", "Shadows")
         .field(FieldLook::new("is_on", "Cast"))
         .field(quality)
-        .field(FieldLook::new("softness", "Soften").limits(0.0, 1.0))
+        .field(FieldLook::new("softness", "Softness").limits(0.0, 1.0))
 }
 
 const CIRCLE_POINTS: u16 = 96;

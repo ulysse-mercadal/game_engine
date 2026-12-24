@@ -114,14 +114,14 @@ the window needs the library `xkbcommon-x11` under X11.
 - Drag a number to change it, slower with shift. Double-click it to write a value or an
   operation, such as `8 * 1.5`.
 - Drag a file of the panel `Assets` in the view, on an object of the hierarchy or on a field.
-  Double-click it to add it to the scene, or to open it if it is a scene. `Importer` copies
+  Double-click it to add it to the scene, or to open it if it is a scene. `Import` copies
   files of the disk in the project, with those they need. So does dropping them on the
   window, except under Wayland.
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
-  theme and the font, which are in the menu `Affichage`.
+  theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
 
-The other shortcuts are in the menu `Aide`. On macOS, the menus are in the bar of the system.
+The other shortcuts are in the menu `Help`. On macOS, the menus are in the bar of the system.
 
 Scenes are files `.scene` of the project. They keep every entity with its components, by
 id, except what a component marks `#[reflect(ignore)]` and those that are `transient`. A
@@ -130,7 +130,7 @@ file only changes where the scene did, so versions of it can be compared.
 ### Use it with an AI
 
 An AI can build scenes and use the editor like a person does, with the Model Context
-Protocol. Open `Extensions > Connexion d'une IA`, allow the connection, and copy the command
+Protocol. Open `Extensions > Connect an AI`, allow the connection, and copy the command
 for Claude Code or the settings for another AI. The AI then starts `engine-mcp`, which is
 beside the editor and finds it by itself.
 
@@ -153,9 +153,16 @@ takes it back, so every change can be undone. A panel that panics is stopped, an
 of the editor goes on.
 
 Panels are drawn with the controls of `editor_api::ui_kit`, so that they look the same and
-follow the theme. The interface is in French.
+follow the theme.
 
-A plugin also adds actions to the menu `Scène`, with their shortcuts, and tells how its
+The code is in English. What the user reads goes through `ui_kit::tr`, or `tr_with` when it
+has values, which look for it in the language of the user. Each crate that shows something
+has a file for each language, such as `texts/fr.json`, that `EditorRegistrar::texts` gives to
+the editor. The names that a plugin registers are in English too, and the editor translates
+them. Tests fail when a text is missing. To add a language, add it to `Language` and write
+its files.
+
+A plugin also adds actions to the menu `Scene`, with their shortcuts, and tells how its
 components look: their icon, the names and units of their fields, and lines to draw over
 the view. `light_editor` does only that. Components need no panel: the inspector builds
 theirs from their type.
