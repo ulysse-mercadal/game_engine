@@ -16,6 +16,7 @@ members = [
     "editor",
     "features/*/*",
     "player",
+    "tests/architecture",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",

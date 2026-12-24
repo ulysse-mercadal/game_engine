@@ -247,6 +247,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "architecture"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
