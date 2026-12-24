@@ -70,6 +70,9 @@ impl Editor {
         });
         let mouse = [
             ("Renommer l'objet, dans la hiérarchie", "F2"),
+            ("Ajouter à la sélection", "Ctrl ou Maj + clic"),
+            ("Sélectionner, déplacer, tourner, redimensionner", "Q W E R"),
+            ("Changer de mode de rendu, dans la vue 3D", "1 à 5"),
             ("Aller à l'objet, dans la vue 3D", "F"),
             ("Tourner autour", "clic du milieu ou droit"),
             ("Glisser la vue", "Maj + clic du milieu ou droit"),

@@ -243,7 +243,7 @@ fn drag(ui: &Ui, response: &Response, value: f64, options: &Number) -> Option<Ed
     let start = ui.data(|data| data.get_temp::<f64>(exact)).unwrap_or(value);
     let moved = clamp(start + moved * speed, &options.range);
     ui.data_mut(|data| data.insert_temp(exact, moved));
-    let rounded = round(moved, options, is_slow);
+    let rounded = clamp(round(moved, options, is_slow), &options.range);
     (rounded != value).then_some(Edited {
         value: rounded,
         gesture: Some(response.id),

@@ -58,6 +58,7 @@ pub type Window = Harness<'static, Editor>;
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "test.sample")]
 pub struct Sample {
+    pub is_on: bool,
     pub cell: IVec3,
     pub color: Paint,
     pub far: Vec3,

@@ -38,7 +38,8 @@ pub struct PanelContext<'a> {
     /// What other plugins of the editor plugged into the extension points of this one.
     pub extensions: &'a Extensions,
     /// What the user chose since the editor is open, shared by every panel, such as the
-    /// current tool. Each value is a resource that a `_types` crate defines.
+    /// current tool. A value that plugins share is a resource of a `_types` crate. The
+    /// others are lost when their plugin is reloaded.
     pub session: &'a mut ResourceMap,
     /// Name of the scene.
     pub scene: &'a str,

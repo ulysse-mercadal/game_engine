@@ -3,8 +3,9 @@
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Batch, Command, DespawnAll, RemoveComponent, SetComponent, Spawn};
-use scene_editor_types::{parent_of, without_children};
+use scene_editor_types::{ancestors, parent_of};
 use scene_types::{GlobalTransform, Name, Transform};
+use std::collections::HashSet;
 
 pub fn add_entity(commands: &mut Commands, parent: Option<Entity>) {
     let name = Name("Objet".to_owned());
@@ -54,10 +55,18 @@ fn run_all<C: Command + 'static>(
     label: &str,
     changes: impl Iterator<Item = C>,
 ) {
-    let changes: Vec<_> = changes.map(|it| Box::new(it) as Box<dyn Command>).collect();
-    if !changes.is_empty() {
-        commands.run(label, Batch(changes));
+    let changes = Batch::of(changes);
+    if !changes.0.is_empty() {
+        commands.run(label, changes);
     }
+}
+
+/// Leaves out the entities that go along with another one, being below it.
+fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
+    let all: HashSet<_> = entities.iter().copied().collect();
+    let is_below = |entity: &Entity| ancestors(world, *entity).any(|it| all.contains(&it));
+    let tops = entities.iter().filter(|entity| !is_below(entity));
+    tops.copied().collect()
 }
 
 /// `None` if the entity has no place, or if its parent is flat.

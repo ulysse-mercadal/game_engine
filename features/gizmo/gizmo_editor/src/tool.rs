@@ -4,8 +4,8 @@ use crate::gizmo::{Gizmo, Handle};
 use crate::shapes::{Drawn, handles, under};
 use editor_api::egui::{Id, Key, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::Icon;
-use engine_api::{Batch, Command, SetComponent};
-use scene_editor_types::{ToolContext, ToolSettings, ViewTool, without_children};
+use engine_api::{Batch, SetComponent};
+use scene_editor_types::{ToolContext, ToolSettings, ViewTool};
 use scene_types::{GlobalTransform, Transform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,7 +91,11 @@ impl TransformTool {
     /// Follows the mouse. Returns the handle that is still held.
     fn go_on(&self, ui: &Ui, ctx: &mut ToolContext, settings: &ToolSettings) -> Option<Handle> {
         let drag = ctx.session.remove::<Drag>();
-        let drag = drag.filter(|drag| drag.is_of(self.0))?;
+        let frame = ui.ctx().cumulative_frame_nr();
+        // Another tool, or a hidden view, may have missed the end of the last one.
+        let is_going_on = |drag: &Drag| drag.is_of(self.0) && drag.frame + 1 >= frame;
+        let mut drag = drag.filter(is_going_on)?;
+        drag.frame = frame;
         let handle = drag.handle;
         if ui.input(|input| input.key_pressed(Key::Escape)) {
             let old = drag.objects.iter().map(|it| (*it, it.transform));
@@ -123,11 +127,9 @@ impl TransformTool {
         }
         let start: Pos2 = ui.input(|input| input.pointer.press_origin())?;
         let drawn = under(handles, start)?;
-        let objects = without_children(ctx.world, ctx.selection.entities());
-        let objects = objects.into_iter();
-        let objects = objects.filter_map(|entity| Before::of(ctx.world, entity));
-        let objects = objects.collect();
-        let drag = Drag::start(self.0, drawn, gizmo, objects, start, ctx.projection);
+        let objects = Before::of_all(ctx.world, ctx.selection.entities());
+        let frame = ui.ctx().cumulative_frame_nr();
+        let drag = Drag::start(self.0, drawn, gizmo, objects, start, ctx.projection, frame);
         ctx.session.insert(drag);
         Some(drawn.handle)
     }
@@ -143,14 +145,11 @@ impl TransformTool {
             let current = ctx.world.get::<Transform>(before.entity);
             new.affine().is_finite() && current.is_some_and(|current| *current != *new)
         });
-        let changes = changed.map(|(before, new)| {
-            let change = SetComponent::new(before.entity, &new);
-            Box::new(change) as Box<dyn Command>
-        });
-        let changes: Vec<_> = changes.collect();
-        if !changes.is_empty() {
+        let changes = changed.map(|(before, new)| SetComponent::new(before.entity, &new));
+        let changes = Batch::of(changes);
+        if !changes.0.is_empty() {
             let gesture = Id::unique("gizmo");
-            ctx.commands.drag(gesture, self.label(), Batch(changes));
+            ctx.commands.drag(gesture, self.label(), changes);
         }
     }
 }
