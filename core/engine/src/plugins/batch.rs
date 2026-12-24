@@ -2,7 +2,8 @@ use super::dependencies::{find_cycle, split_ready};
 use super::{Footprint, Plugin, PluginState, Plugins};
 use crate::PluginError;
 use engine_api::ecs::{
-    ComponentDescriptor, Phase, Schedule, SystemConfig, SystemId, World, catch_panic, drop_safely,
+    ComponentDescriptor, EcsError, Phase, Schedule, SystemConfig, SystemId, World, catch_panic,
+    drop_safely,
 };
 use engine_api::{Extensions, LogicPlugin, Manifest, Registration};
 use std::collections::{HashMap, HashSet};
@@ -331,6 +332,14 @@ impl Footprint {
         }
         for declare in registration.events {
             declare(world);
+        }
+        for group in registration.groups {
+            match group(world) {
+                Ok(group) => self.groups.push(group),
+                // Groups are only there for speed, the first one wins.
+                Err(EcsError::GroupConflict(_)) => {}
+                Err(error) => return Err(error.to_string()),
+            }
         }
         for subscribe in registration.callbacks {
             let callback = subscribe(world).map_err(|error| error.to_string())?;

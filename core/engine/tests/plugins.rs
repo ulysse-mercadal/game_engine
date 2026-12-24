@@ -254,6 +254,40 @@ fn replaced_plugin_keeps_component_data() {
 }
 
 #[test]
+fn groups_live_as_long_as_their_plugin() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.armor")]
+    struct Armor(u32);
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.shield")]
+    struct Shield(u32);
+
+    let mut engine = Engine::default();
+    let game = || {
+        plugin("game", &[], |registrar| {
+            registrar.group::<(Health, Armor)>();
+        })
+    };
+    let other = plugin("other", &[], |registrar| {
+        registrar.group::<(Health, Shield)>();
+    });
+    engine.install(vec![game(), other]).unwrap();
+    assert_eq!(engine.plugin_state("other"), Some(&PluginState::Active));
+    let bundle = (Health(1), Armor(2));
+    let entity = engine.world_mut().spawn(bundle).unwrap();
+
+    engine.install(vec![game()]).unwrap();
+    let query = engine.world().query::<(&Health, &Armor)>();
+    let found = query.get(entity).map(|(health, armor)| (health.0, armor.0));
+    assert_eq!(found, Some((1, 2)));
+    drop(query);
+    assert!(engine.world_mut().group::<(Health, Shield)>().is_err());
+    engine.uninstall("game");
+    engine.world_mut().group::<(Health, Shield)>().unwrap();
+}
+
+#[test]
 fn plugin_can_be_replaced_by_one_with_another_id() {
     let mut engine = Engine::default();
     let game = |id| {
