@@ -35,6 +35,8 @@ pub struct Editor {
     pub(crate) session: ResourceMap,
     pub(crate) preferences: Preferences,
     pub(crate) dialog: Option<Dialog>,
+    /// The system shows the menus itself, as on macOS.
+    pub(crate) has_system_menu: bool,
     /// Names of what is open.
     pub(crate) project: String,
     pub(crate) scene: String,
@@ -69,6 +71,7 @@ impl Default for Editor {
             session: ResourceMap::default(),
             preferences: Preferences::default(),
             dialog: None,
+            has_system_menu: false,
             project: String::new(),
             scene: String::new(),
             stats: Stats::default(),
