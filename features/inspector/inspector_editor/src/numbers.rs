@@ -17,8 +17,11 @@ pub fn edit(
     let scale = scale(look);
     let shown = value.as_f64()? * scale;
     let edited = number(ui, name, shown, &control(value, kind, look))?;
-    *value = to_number(edited.value / scale, value, kind)?;
-    Some(edit_of(edited))
+    let new = to_number(edited.value / scale, value, kind)?;
+    // A whole number may be the same once it is rounded.
+    let has_changed = new != *value;
+    *value = new;
+    has_changed.then(|| edit_of(edited))
 }
 
 /// Edits numbers that go together.
@@ -34,8 +37,10 @@ pub fn edit_vector(
     let values = items.iter().map(|item| item.as_f64().unwrap_or_default());
     let values: Vec<_> = values.map(|value| value * scale).collect();
     let (index, edited) = vector(ui, name, &values, &control(&first, kind, look))?;
-    items[index] = to_number(edited.value / scale, &first, kind)?.into();
-    Some(edit_of(edited))
+    let new = to_number(edited.value / scale, &first, kind)?.into();
+    let has_changed = new != items[index];
+    items[index] = new;
+    has_changed.then(|| edit_of(edited))
 }
 
 /// Edits a quaternion as angles in degrees.
