@@ -68,6 +68,9 @@ pub enum Call {
         /// is none.
         #[serde(default)]
         path: Option<String>,
+        /// Whether to replace another scene that is already there. It cannot come back.
+        #[serde(default)]
+        replace: bool,
     },
     /// Starts or stops the game in the editor. The scene comes back as it was when the game
     /// stops. Click in the view of the game before pressing the keys that play it.
@@ -80,7 +83,8 @@ pub enum Call {
     /// Takes a picture of the window.
     TakeScreenshot {},
     /// Lists what is in the window: buttons, fields, texts, with their name, their value and
-    /// where they are. More precise than a picture to click on something.
+    /// where they are. More precise than a picture to click on something. What is `out of sight`
+    /// has to be scrolled to first.
     ReadWindow {
         /// Only what has this text in its name or its value.
         #[serde(default)]
@@ -112,7 +116,7 @@ pub enum Call {
     /// Turns the wheel of the mouse.
     Scroll {
         target: Target,
-        /// Lines, positive to see what is above or to get closer in the 3D view.
+        /// Lines, 100 at most, positive to see what is above or to get closer in the 3D view.
         lines: f32,
         #[serde(default)]
         modifiers: Vec<Modifier>,
@@ -175,7 +179,7 @@ pub enum Change {
     Set {
         object: String,
         component: String,
-        /// Fields that are missing keep the value they have.
+        /// Fields that are missing keep the value they have, or get their default value.
         #[serde(default)]
         value: Value,
     },

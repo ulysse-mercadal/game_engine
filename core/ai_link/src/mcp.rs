@@ -1,11 +1,16 @@
 //! The Model Context Protocol, on the standard input and output of a program.
 
+use crate::client::Current;
+use crate::host::lock;
 use crate::{Client, tools};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
 
-/// The latest version that is known here, and those before that say the same.
-const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+/// The latest version that is known here first. The others say the same for tools.
+const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "This server drives the editor of a 3D game engine, on the computer of \
     the user, who sees everything you do. Start with describe_editor. Prefer change_scene to \
@@ -16,53 +21,167 @@ const INSTRUCTIONS: &str = "This server drives the editor of a 3D game engine, o
 
 // Codes of JSON-RPC.
 const NOT_JSON: i32 = -32700;
+const NOT_A_MESSAGE: i32 = -32600;
 const UNKNOWN_METHOD: i32 = -32601;
 const WRONG_ARGUMENTS: i32 = -32602;
 
-/// Answers an AI until it closes the input.
-pub fn serve(input: impl BufRead, mut output: impl Write, client: &mut Client) -> io::Result<()> {
-    for line in input.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
+/// A tool to use, with the id of the message that asks for it.
+struct Asked {
+    id: Value,
+    call: Value,
+}
+
+/// The calls that are not done yet.
+struct Calls {
+    /// Ids of the messages, the current one first.
+    left: Mutex<Vec<Value>>,
+    current: Current,
+}
+
+/// Answers an AI until it closes the input. Calls are done one after the other by another
+/// thread, for the AI to be able to give them up meanwhile.
+pub fn serve(
+    mut input: impl BufRead,
+    output: impl Write + Send,
+    client: &mut Client,
+) -> io::Result<()> {
+    let name = client.name();
+    let calls = Calls {
+        left: Mutex::default(),
+        current: client.current(),
+    };
+    let output = Mutex::new(output);
+    thread::scope(|scope| {
+        let (sender, asked) = channel();
+        scope.spawn(|| do_calls(asked, &calls, client, &output));
+        let mut line = Vec::new();
+        let result = loop {
+            line.clear();
+            match input.read_until(b'\n', &mut line) {
+                Ok(0) => break Ok(()),
+                Ok(_) if line.trim_ascii().is_empty() => continue,
+                Ok(_) => {}
+                Err(error) => break Err(error),
+            }
+            let answer = match serde_json::from_slice::<Value>(&line) {
+                Ok(message) if message["method"] == "tools/call" && !message["id"].is_null() => {
+                    let id = message["id"].clone();
+                    match to_call(&message["params"]) {
+                        Ok(call) => {
+                            lock(&calls.left).push(id.clone());
+                            // The other thread only ends after this one.
+                            _ = sender.send(Asked { id, call });
+                            None
+                        }
+                        Err(error) => Some(failure(&id, WRONG_ARGUMENTS, &error)),
+                    }
+                }
+                Ok(message) if message["method"] == "notifications/cancelled" => {
+                    calls.give_up(&message["params"]["requestId"]);
+                    None
+                }
+                Ok(message) => answer(&message, &name),
+                Err(error) => Some(failure(&Value::Null, NOT_JSON, &error.to_string())),
+            };
+            if let Some(Err(error)) = answer.map(|answer| write(&output, &answer)) {
+                break Err(error);
+            }
+        };
+        // The AI is gone.
+        calls.give_up_all();
+        result
+    })
+}
+
+fn do_calls(
+    asked: Receiver<Asked>,
+    calls: &Calls,
+    client: &mut Client,
+    output: &Mutex<impl Write>,
+) {
+    for Asked { id, call } in asked {
+        if !calls.start(&id) {
             continue;
         }
-        let answer = match serde_json::from_str::<Value>(&line) {
-            Ok(message) => answer(&message, client),
-            Err(error) => Some(failure(&Value::Null, NOT_JSON, &error.to_string())),
-        };
-        if let Some(answer) = answer {
-            writeln!(output, "{answer}")?;
-            output.flush()?;
+        let reply = client.call(&call);
+        // What was given up is not answered.
+        if calls.end(&id) {
+            let answer = json!({ "jsonrpc": "2.0", "id": id, "result": reply });
+            // The other thread finds out that the AI is gone.
+            _ = write(output, &answer);
         }
     }
-    Ok(())
+}
+
+impl Calls {
+    /// Returns `false` if it was given up.
+    fn start(&self, id: &Value) -> bool {
+        let left = lock(&self.left);
+        self.current.start();
+        left.contains(id)
+    }
+
+    /// The same.
+    fn end(&self, id: &Value) -> bool {
+        let mut left = lock(&self.left);
+        let position = left.iter().position(|it| it == id);
+        position.map(|position| left.remove(position)).is_some()
+    }
+
+    fn give_up(&self, id: &Value) {
+        let mut left = lock(&self.left);
+        let Some(position) = left.iter().position(|it| it == id) else {
+            return;
+        };
+        left.remove(position);
+        // Those before are done or given up.
+        if position == 0 {
+            self.current.stop();
+        }
+    }
+
+    fn give_up_all(&self) {
+        let mut left = lock(&self.left);
+        left.clear();
+        self.current.stop();
+    }
+}
+
+fn write(output: &Mutex<impl Write>, message: &Value) -> io::Result<()> {
+    let mut output = lock(output);
+    writeln!(output, "{message}")?;
+    output.flush()
 }
 
 /// `None` for what expects no answer.
-fn answer(message: &Value, client: &mut Client) -> Option<Value> {
-    let id = message.get("id")?;
-    let method = message["method"].as_str()?;
-    let result = match method {
-        "initialize" => Ok(initialize(&message["params"], client)),
-        "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" => call(&message["params"], client),
-        _ => Err((UNKNOWN_METHOD, format!("unknown method `{method}`"))),
+fn answer(message: &Value, name: &Mutex<String>) -> Option<Value> {
+    let Some(method) = message["method"].as_str() else {
+        // An answer to a question that nobody asked, or something else.
+        let is_answer = message.get("result").or(message.get("error")).is_some();
+        let error = "a message is an object with a `method`";
+        return (!is_answer).then(|| failure(&message["id"], NOT_A_MESSAGE, error));
     };
-    Some(match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err((code, error)) => failure(id, code, &error),
-    })
+    let id = message.get("id")?;
+    let result = match method {
+        "initialize" => initialize(&message["params"], name),
+        "ping" => json!({}),
+        "tools/list" => json!({ "tools": tools() }),
+        _ => {
+            let error = format!("unknown method `{method}`");
+            return Some(failure(id, UNKNOWN_METHOD, &error));
+        }
+    };
+    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
 fn failure(id: &Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-fn initialize(params: &Value, client: &mut Client) -> Value {
+fn initialize(params: &Value, name: &Mutex<String>) -> Value {
     let info = &params["clientInfo"];
-    if let Some(name) = info["title"].as_str().or_else(|| info["name"].as_str()) {
-        client.name = name.chars().take(60).collect();
+    if let Some(given) = info["title"].as_str().or_else(|| info["name"].as_str()) {
+        *lock(name) = given.chars().take(60).collect();
     }
     let wanted = params["protocolVersion"].as_str().unwrap_or_default();
     let known = VERSIONS.iter().find(|version| **version == wanted);
@@ -74,14 +193,13 @@ fn initialize(params: &Value, client: &mut Client) -> Value {
     })
 }
 
-/// A tool that fails is a result, for the AI to read why.
-fn call(params: &Value, client: &mut Client) -> Result<Value, (i32, String)> {
+/// What the editor gets. It tells itself what is wrong with the arguments, for the AI to read.
+fn to_call(params: &Value) -> Result<Value, String> {
     let name = params["name"].as_str().unwrap_or_default();
     if !tools().iter().any(|tool| tool.name == name) {
-        return Err((WRONG_ARGUMENTS, format!("unknown tool `{name}`")));
+        return Err(format!("unknown tool `{name}`"));
     }
     let arguments = params.get("arguments").filter(|it| !it.is_null());
     let arguments = arguments.cloned().unwrap_or_else(|| json!({}));
-    let reply = client.call(&json!({ "name": name, "arguments": arguments }));
-    Ok(json!(reply))
+    Ok(json!({ "name": name, "arguments": arguments }))
 }
