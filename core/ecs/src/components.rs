@@ -320,6 +320,23 @@ mod tests {
     }
 
     #[test]
+    fn a_rebuilt_storage_is_put_back_in_its_group() {
+        #[derive(Component, Reflect, Default)]
+        #[component(id = "test.speed")]
+        struct Speed(f32);
+
+        let mut components = Components::default();
+        let descriptors = [
+            ComponentDescriptor::of::<Angle>(),
+            ComponentDescriptor::of::<Speed>(),
+        ];
+        components.add_group(&descriptors).unwrap();
+        let prepared = components.prepare(&descriptors[..1], Tick::default());
+        components.commit(prepared.unwrap());
+        assert!(components.borrow::<Angle>().unwrap().members().is_some());
+    }
+
+    #[test]
     fn a_type_has_a_single_id() {
         let mut components = Components::default();
         let renamed = ComponentDescriptor {

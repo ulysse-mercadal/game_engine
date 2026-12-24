@@ -20,6 +20,8 @@ pub enum EcsError {
     Undeclared(&'static str),
     #[error("component `{0}` already belongs to another group")]
     GroupConflict(&'static str),
+    #[error("component `{0}` is listed twice in the same group")]
+    RepeatedInGroup(&'static str),
     #[error("the data of component `{id}` cannot be kept: {message}")]
     Migration { id: &'static str, message: String },
     /// The same type with other fields or another version, after a plugin reload.
