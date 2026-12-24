@@ -1,9 +1,8 @@
 use crate::RenderError;
-use engine_api::ecs::{Definition, Resource, Schema, World, drop_safely};
+use engine_api::ResourceMap;
+use engine_api::ecs::{Definition, World};
 use glam::camera::rh::view::look_to_mat4;
 use glam::{Affine3A, Mat4, Vec3};
-use std::any::Any;
-use std::collections::HashMap;
 use wgpu::{Device, Queue};
 
 engine_api::extension_point! {
@@ -53,46 +52,10 @@ pub struct ExtractContext<'a> {
     pub size: [u32; 2],
     /// Replaces the camera of the scene, for an editor.
     pub viewpoint: Option<Viewpoint>,
+    /// What else is only for this view, such as "outline this object".
+    pub settings: &'a ResourceMap,
     pub inputs: &'a mut RenderInputs,
 }
 
 /// Data of the scene on the GPU, by type. It is shared by every pass of a frame.
-#[derive(Default)]
-pub struct RenderInputs {
-    entries: HashMap<&'static str, Entry>,
-}
-
-struct Entry {
-    schema: Schema,
-    value: Box<dyn Any + Send + Sync>,
-}
-
-impl RenderInputs {
-    pub fn insert<R: Resource>(&mut self, value: R) {
-        let entry = Entry {
-            schema: R::SCHEMA,
-            value: Box::new(value),
-        };
-        drop_safely(self.entries.insert(R::ID, entry));
-    }
-
-    /// `None` if nobody wrote it, or if its type was compiled again since.
-    pub fn get<R: Resource>(&self) -> Option<&R> {
-        let entry = self.entries.get(R::ID);
-        let current = entry.filter(|entry| entry.schema == R::SCHEMA)?;
-        current.value.downcast_ref()
-    }
-
-    /// Takes a value out, usually to write it again.
-    pub fn remove<R: Resource>(&mut self) -> Option<R> {
-        self.get::<R>()?;
-        let entry = self.entries.remove(R::ID)?;
-        entry.value.downcast().ok().map(|value| *value)
-    }
-
-    /// Forgets the inputs whose id is refused.
-    pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
-        let removed = self.entries.extract_if(|id, _| !keep(id));
-        removed.for_each(drop_safely);
-    }
-}
+pub type RenderInputs = ResourceMap;

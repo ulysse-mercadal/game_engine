@@ -1,5 +1,7 @@
 use egui::TextureId;
-use render_api::Viewpoint;
+use engine_api::ResourceMap;
+use render_api::{Pipeline, Viewpoint};
+use std::sync::Arc;
 
 /// Image of the scene, drawn for a panel. Each panel has its own.
 #[derive(Default)]
@@ -10,18 +12,29 @@ pub struct View {
     is_restarted: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ViewRequest {
     pub size: [u32; 2],
     /// `None` for the camera of the scene.
     pub viewpoint: Option<Viewpoint>,
+    /// `None` for the one of the project.
+    pub pipeline: Option<Arc<Pipeline>>,
+    /// Drawn over the image, in this order. See [`Pipeline::add_overlay`].
+    pub overlays: Vec<Arc<Pipeline>>,
+    /// What the passes need to know about this view, for extractors.
+    pub settings: ResourceMap,
 }
 
 impl ViewRequest {
     /// The size is in pixels of the screen, not in points of egui.
     pub fn new(size: [u32; 2], viewpoint: Option<Viewpoint>) -> Self {
-        Self { size, viewpoint }
+        Self {
+            size,
+            viewpoint,
+            pipeline: None,
+            overlays: Vec::new(),
+            settings: ResourceMap::default(),
+        }
     }
 }
 
