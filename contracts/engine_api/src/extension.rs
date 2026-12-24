@@ -121,6 +121,12 @@ impl<T: ?Sized> SharedExtension<T> {
     pub fn call<R>(&self, run: impl FnOnce(&T) -> R) -> Option<R> {
         call(&**self.item, &self.failures, run)
     }
+
+    /// Uses the item for something that the user did not ask for: if it panics, its plugin
+    /// goes on.
+    pub fn try_call<R>(&self, run: impl FnOnce(&T) -> R) -> Result<R, String> {
+        catch_panic(|| run(&**self.item))
+    }
 }
 
 fn call<T, R>(item: T, failures: &Failures, run: impl FnOnce(T) -> R) -> Option<R> {
