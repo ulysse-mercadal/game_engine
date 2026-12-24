@@ -2,7 +2,7 @@ use super::{duration, has, some_or};
 use ai_link::{Button, Call, Modifier, Target};
 use editor_api::egui::accesskit::{Node, NodeId, Role, Toggled};
 use editor_api::egui::{
-    Context, Event, FullOutput, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Plugin,
+    Context, Event, FullOutput, Key, LayerId, Modifiers, MouseWheelSource, MouseWheelUnit, Plugin,
     PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2, pos2,
 };
 use std::collections::{HashMap, VecDeque};
@@ -75,11 +75,17 @@ impl Plugin for Hands {
         };
         let seen = seen_areas(ctx);
         let elements = update.nodes.iter().filter_map(|(id, node)| {
-            let element = element(*id, node)?;
-            // The part that is not hidden by the edge of a list, for instance.
-            let seen = seen.get(id).copied().unwrap_or(element.area);
-            let area = element.area.intersect(seen).intersect(window);
-            Some(Element { area, ..element })
+            let mut element = element(*id, node)?;
+            element.area = element.area.intersect(window);
+            if let Some((layer, area)) = seen.get(id) {
+                // The part that is not hidden by the edge of a list, for instance.
+                element.area = element.area.intersect(*area);
+                let top = ctx.layer_id_at(element.area.center());
+                if top.is_some_and(|top| top != *layer) {
+                    element.area = Rect::NOTHING;
+                }
+            }
+            Some(element)
         });
         self.elements = elements.collect();
     }
@@ -156,7 +162,8 @@ impl Hands {
                 let found = self.elements.iter().find(|it| it.id.0.to_string() == *id);
                 let error = || format!("`{id}` is not in the window anymore, see read_window");
                 let found = found.ok_or_else(error)?;
-                let error = || format!("`{id}` is out of sight: scroll to it first");
+                let error =
+                    || format!("`{id}` is out of sight: scroll to it, or close what is above");
                 found.place().ok_or_else(error)
             }
         }
@@ -188,18 +195,26 @@ impl Element {
     }
 }
 
-/// Where each widget of the last frame reacts to the mouse.
-fn seen_areas(ctx: &Context) -> HashMap<NodeId, Rect> {
+/// Where each widget of the last frame reacts to the mouse, and on which layer.
+fn seen_areas(ctx: &Context) -> HashMap<NodeId, (LayerId, Rect)> {
     ctx.viewport(|viewport| {
         let widgets = viewport.prev_pass.widgets.layers();
-        let widgets = widgets.flat_map(|(_, widgets)| widgets);
-        let areas = widgets.map(|widget| (widget.id.accesskit_id(), widget.interact_rect));
+        let areas = widgets.flat_map(|(layer, widgets)| {
+            let areas = widgets
+                .iter()
+                .map(|widget| (widget.id, widget.interact_rect));
+            areas.map(|(id, area)| (id.accesskit_id(), (*layer, area)))
+        });
         areas.collect()
     })
 }
 
-/// `None` for what says nothing, such as a frame around others.
+/// `None` for what says nothing, such as a frame around others, or the lines of a text, which
+/// the text gives already.
 fn element(id: NodeId, node: &Node) -> Option<Element> {
+    if node.role() == Role::TextRun {
+        return None;
+    }
     let name = node.label().unwrap_or_default().to_owned();
     let number = || node.numeric_value().map(|value| value.to_string());
     let value = node.value().map(str::to_owned).or_else(number);
