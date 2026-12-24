@@ -26,6 +26,15 @@ impl GraphError {
     }
 }
 
+/// Fails if there is any error.
+pub(crate) fn none_or(errors: Vec<GraphError>) -> Result<(), Vec<GraphError>> {
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
 impl fmt::Display for GraphError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.node {
@@ -59,7 +68,7 @@ pub enum Problem {
     UnknownLink(Link),
     #[error("nothing is linked to the input `{0}`")]
     MissingInput(String),
-    #[error("the input `{input}` reads `{link}`, whose node is off and has no bypass for it")]
+    #[error("the input `{input}` reads `{link}`, whose node is off and nothing replaces it")]
     SourceOff { input: String, link: Link },
     #[error("the value `{name}` cannot be {value:?}")]
     WrongValue { name: String, value: Value },
@@ -77,7 +86,11 @@ pub enum Problem {
     UpdatesPrevious(String),
     #[error("`{output}` follows the input `{input}`, which is not a texture of this frame")]
     NothingToFollow { output: String, input: String },
-    #[error("the output of the pipeline must be a color texture of the current frame")]
+    #[error("`{0}` would have to be kept for two frames, only one is possible")]
+    TooOld(Link),
+    #[error("its plugin describes it wrongly: {0}")]
+    WrongDescription(String),
+    #[error("the output of the pipeline must be a color texture")]
     WrongFinalOutput,
     #[error("`{output}` would be {width}x{height}, the GPU accepts up to {max}")]
     TextureTooLarge {

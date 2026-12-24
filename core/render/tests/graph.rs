@@ -34,6 +34,7 @@ fn describe(kind: &str) -> NodeDesc {
             }],
             ..node(&["source", "history"], &[("color", like_source(1.0))])
         },
+        "ids" => node(&[], &[("color", new(TextureFormat::R32Uint))]),
         "count" => node(&[], &[("buffer", Output::Buffer(BufferDesc { size: 16 }))]),
         "huge" => node(&[], &[("color", exact([100_000, 1]))]),
         "rays" => NodeDesc {
@@ -110,7 +111,7 @@ fn plan(pipeline: &Pipeline) -> Result<Plan, Vec<(Option<String>, Problem)>> {
         .collect();
     let capabilities = Capabilities {
         features: Features::empty(),
-        limits: Limits::default(),
+        ..Capabilities::default()
     };
     compile(
         pipeline,
@@ -195,10 +196,10 @@ fn a_node_can_read_its_own_previous_image() {
     ))
     .unwrap();
     assert_eq!(names(&plan), ["scene", "taa"]);
-    assert_eq!(plan.resources[plan.output].slot, Slot::History);
+    assert_eq!(plan.resources[plan.output.resource].slot, Slot::History);
     let (_, history) = &plan.steps[1].inputs[1];
     assert!(history.previous);
-    assert_eq!(history.resource, plan.output);
+    assert_eq!(history.resource, plan.output.resource);
 }
 
 #[test]
@@ -231,7 +232,7 @@ fn a_repeated_node_reads_its_own_result() {
     ))
     .unwrap();
     assert_eq!(names(&plan), ["scene", "shrink", "shrink#1", "shrink#2"]);
-    assert_eq!(size_of(&plan, plan.output), [100, 75]);
+    assert_eq!(size_of(&plan, plan.output.resource), [100, 75]);
 }
 
 #[test]
@@ -271,6 +272,98 @@ fn reading_a_node_that_is_off_without_bypass_is_an_error() {
         link: "scene.color".parse().unwrap(),
     };
     assert_eq!(result.unwrap_err(), on("tonemap", expected));
+}
+
+#[test]
+fn a_node_nobody_uses_cannot_stop_the_pipeline() {
+    let plan = plan(&pipeline_with(
+        json!({ "extra": false }),
+        json!({
+            "scene": { "kind": "draw" },
+            "extra": { "kind": "draw", "when": "extra" },
+            "debug": { "kind": "filter", "inputs": { "source": "extra.color" } },
+        }),
+        "scene.color",
+    ));
+    assert_eq!(names(&plan.unwrap()), ["scene"]);
+}
+
+/// A trail that is off, and replaced by the previous image of the scene.
+fn replaced_by_the_past(output: &str) -> Result<Plan, Vec<(Option<String>, Problem)>> {
+    plan(&pipeline_with(
+        json!({ "on": false }),
+        json!({
+            "scene": { "kind": "draw" },
+            "trail": {
+                "kind": "filter",
+                "inputs": { "source": "scene.color@previous" },
+                "when": "on",
+                "bypass": { "color": "source" }
+            },
+        }),
+        output,
+    ))
+}
+
+#[test]
+fn a_bypass_keeps_the_delay_of_its_input() {
+    let plan = replaced_by_the_past("trail.color").unwrap();
+    assert_eq!(names(&plan), ["scene"]);
+    assert!(plan.output.previous);
+    assert_eq!(plan.resources[plan.output.resource].slot, Slot::History);
+    let too_old = Problem::TooOld("scene.color@previous".parse().unwrap());
+    let result = replaced_by_the_past("trail.color@previous");
+    assert_eq!(result.unwrap_err(), [(None, too_old)]);
+}
+
+#[test]
+fn mistakes_of_a_plugin_are_not_blamed_on_the_pipeline() {
+    let two_outputs = [("color", new(COLOR)), ("color", new(COLOR))];
+    let wrong_default = NodeDesc {
+        values: vec![ValuePort {
+            name: "amount".into(),
+            kind: ValueType::Float,
+            default: Value::Bool(true),
+        }],
+        ..node(&[], &[("color", new(COLOR))])
+    };
+    let negative = texture(Format::Exact(COLOR), Size::Viewport { scale: -1.0 });
+    for (desc, expected) in [
+        (node(&["a", "a"], &[]), "two inputs are named `a`"),
+        (node(&[], &two_outputs), "two outputs are named `color`"),
+        (node(&[], &[("color", updated("a"))]), "not an input"),
+        (
+            node(&[], &[("color", like_source(1.0))]),
+            "follows `source`",
+        ),
+        (node(&[], &[("color", exact([0, 4]))]), "has no pixel"),
+        (node(&[], &[("color", negative)]), "scale of -1"),
+        (wrong_default, "default of another type"),
+    ] {
+        let pipeline = pipeline(json!({ "a": { "kind": "any" } }), "a.color");
+        let nodes = BTreeMap::from([("a".to_owned(), desc)]);
+        let capabilities = Capabilities::default();
+        let result = compile(&pipeline, &nodes, &BTreeMap::new(), &capabilities, [8, 8]);
+        let errors = result.unwrap_err();
+        assert!(errors[0].to_string().contains(expected), "{}", errors[0]);
+    }
+}
+
+#[test]
+fn an_error_is_not_repeated_by_what_follows_it() {
+    let errors = plan(&pipeline(
+        json!({
+            "a": { "kind": "filter", "inputs": { "source": "b.color@previous" } },
+            "b": { "kind": "filter", "inputs": { "source": "a.color" } },
+        }),
+        "b.color",
+    ))
+    .unwrap_err();
+    let expected = Problem::NothingToFollow {
+        output: "color".into(),
+        input: "source".into(),
+    };
+    assert_eq!(errors, on("a", expected));
 }
 
 #[test]
@@ -422,15 +515,15 @@ fn ports_must_have_the_same_type() {
     let read = |link: &str| {
         plan(&pipeline(
             json!({
-                "scene": { "kind": "draw" },
                 "count": { "kind": "count" },
+                "ids": { "kind": "ids" },
                 "z": { "kind": "filter", "inputs": { "source": link } },
             }),
             "z.color",
         ))
         .unwrap_err()
     };
-    for link in ["count.buffer", "scene.depth"] {
+    for link in ["count.buffer", "ids.color"] {
         let wrong = Problem::WrongType {
             input: "source".into(),
             output: link.into(),
@@ -509,7 +602,7 @@ fn random_pipelines_give_valid_plans() {
         nodes.insert("n0".into(), json!({ "kind": "draw" }));
         for index in 1..count {
             let previous = if random(5) == 0 { "@previous" } else { "" };
-            let node = match random(3) {
+            let mut node = match random(3) {
                 0 => json!({ "kind": "overlay", "inputs": {
                     "target": format!("n{}.color", random(index))
                 } }),
@@ -523,10 +616,16 @@ fn random_pipelines_give_valid_plans() {
                     "repeat": { "times": 1 + random(3), "output": "color", "input": "source" }
                 }),
             };
+            if random(4) == 0 {
+                let input = node["inputs"].as_object().unwrap().keys().next().cloned();
+                node["when"] = json!("on");
+                node["bypass"] = json!({ "color": input });
+            }
             nodes.insert(format!("n{index}"), node);
         }
         let output = format!("n{}.color", count - 1);
-        if let Ok(plan) = plan(&pipeline(nodes.into(), &output)) {
+        let on = json!({ "on": random(2) == 0 });
+        if let Ok(plan) = plan(&pipeline_with(on, nodes.into(), &output)) {
             compiled += 1;
             check_contents(&plan);
         }
@@ -553,7 +652,10 @@ fn check_contents(plan: &Plan) {
             }
         }
     }
-    if let Slot::Shared(slot) = plan.resources[plan.output].slot {
-        assert_eq!(slots[&slot], plan.output, "the final image is overwritten");
+    if let Slot::Shared(slot) = plan.resources[plan.output.resource].slot {
+        assert_eq!(
+            slots[&slot], plan.output.resource,
+            "the final image is overwritten"
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Checks a pipeline as it is written, including the nodes that are off.
 
 use super::MAX_REPEAT;
-use crate::error::{GraphError, Problem};
+use crate::error::{GraphError, Problem, none_or};
 use render_api::{
     InputKind, Link, NodeDesc, Output, Pipeline, PipelineNode, Repeat, Value, ValueSource,
 };
@@ -31,16 +31,10 @@ pub fn check(
         None => errors.push(GraphError::global(Problem::UnknownLink(
             pipeline.output.clone(),
         ))),
-        Some(is_texture) if pipeline.output.previous || !is_texture => {
-            errors.push(GraphError::global(Problem::WrongFinalOutput));
-        }
-        Some(_) => {}
+        Some(false) => errors.push(GraphError::global(Problem::WrongFinalOutput)),
+        Some(true) => {}
     }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
+    none_or(errors)
 }
 
 fn check_inputs(node: &PipelineNode, desc: &NodeDesc, nodes: &Nodes, problems: &mut Vec<Problem>) {
