@@ -1,7 +1,7 @@
 use crate::uploads::Uploader;
 use bytemuck::cast_slice;
 use engine_api::Assets;
-use engine_api::ecs::Definition;
+use engine_api::ecs::{Definition, Entity};
 use glam::Affine3A;
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
@@ -19,21 +19,26 @@ impl Extractor for ExtractMeshes {
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
         let assets = ctx.world.resource::<Assets>();
         let assets = assets.ok_or_else(|| RenderError::new("the world has no assets"))?;
-        let query = ctx.world.query::<(&MeshInstance, &GlobalTransform)>();
+        let query = ctx
+            .world
+            .query::<(Entity, &MeshInstance, &GlobalTransform)>();
         let groups = group(query.iter());
 
         let old = ctx.inputs.remove::<SceneMeshes>();
         let old = old.map(|old| (old.instances, old.uploads));
         let (buffer, uploads) = old.unzip();
         let mut uploader = Uploader::new(ctx.device, ctx.queue, uploads.unwrap_or_default());
-        let mut instances = Vec::new();
+        let (mut instances, mut entities) = (Vec::new(), Vec::new());
         let mut batches = Vec::new();
-        for (key, places) in groups {
+        for (key, objects) in groups {
             let Some(mesh) = uploader.mesh(&assets, key.mesh) else {
                 continue;
             };
             let first = instances.len() as u32;
-            instances.extend(places);
+            for (entity, place) in objects {
+                entities.push(entity);
+                instances.push(place);
+            }
             batches.push(Batch {
                 mesh,
                 material: uploader.material(&assets, key.material),
@@ -44,6 +49,7 @@ impl Extractor for ExtractMeshes {
         let instances = write_instances(ctx, buffer, &instances);
         ctx.inputs.insert(SceneMeshes {
             instances,
+            entities,
             batches,
             uploads: uploader.finish(),
         });
@@ -61,16 +67,17 @@ struct Key<'a> {
 
 /// Sorted, so that a scene is always drawn in the same order.
 fn group<'a>(
-    objects: impl Iterator<Item = (&'a MeshInstance, &'a GlobalTransform)>,
-) -> Vec<(Key<'a>, Vec<InstanceData>)> {
+    objects: impl Iterator<Item = (Entity, &'a MeshInstance, &'a GlobalTransform)>,
+) -> Vec<(Key<'a>, Vec<(Entity, InstanceData)>)> {
     let mut groups: HashMap<_, Vec<_>> = HashMap::new();
-    for (object, place) in objects {
+    for (entity, object, place) in objects {
         let key = Key {
             mesh: &object.mesh,
             material: &object.material,
             mirrored: place.affine.matrix3.determinant() < 0.0,
         };
-        groups.entry(key).or_default().push(instance(&place.affine));
+        let group = groups.entry(key).or_default();
+        group.push((entity, instance(&place.affine)));
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_unstable_by_key(|(key, _)| *key);

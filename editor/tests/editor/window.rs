@@ -28,9 +28,11 @@ pub fn editor(project: &Project) -> Editor {
         &shader_pass::ENGINE_PLUGIN,
         &import::ENGINE_PLUGIN,
         &gltf_import::ENGINE_PLUGIN,
+        &overlay::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
+        &overlay_editor::EDITOR_PLUGIN,
         &light_editor::EDITOR_PLUGIN,
         &inspector_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
