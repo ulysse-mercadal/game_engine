@@ -1,12 +1,14 @@
 use crate::extension::{ExtensionPoint, Extensions};
 use crate::plugin::LogicPlugin;
 use ecs::{
-    Component, ComponentDescriptor, Deferred, Definition, EcsError, Entity, Event, Lifecycle,
-    Phase, Resource, SubscriptionId, SystemConfig, World,
+    Component, ComponentDescriptor, ComponentSet, Deferred, Definition, EcsError, Entity, Event,
+    GroupId, Lifecycle, Phase, Resource, SubscriptionId, SystemConfig, World,
 };
 
 type Subscribe = Box<dyn FnOnce(&mut World) -> Result<SubscriptionId, EcsError>>;
 type DeclareEvent = Box<dyn FnOnce(&mut World)>;
+/// Can be called again if the group was refused.
+pub type AddGroup = fn(&mut World) -> Result<GroupId, EcsError>;
 type Provide = Box<dyn FnOnce(&mut Extensions, &'static str)>;
 
 /// Collects what a plugin brings to the engine. Nothing is applied until the
@@ -24,6 +26,7 @@ pub struct Registration {
     pub components: Vec<ComponentDescriptor>,
     pub resources: Vec<ResourceSetup>,
     pub events: Vec<DeclareEvent>,
+    pub groups: Vec<AddGroup>,
     pub systems: Vec<(Phase, SystemConfig)>,
     pub callbacks: Vec<Subscribe>,
     pub extensions: Vec<Provide>,
@@ -40,15 +43,19 @@ pub struct ResourceSetup {
 impl LogicRegistrar {
     /// Adding a component that is not declared is an error.
     pub fn component<T: Component>(&mut self) {
-        self.define(Definition::component::<T>());
-        let descriptor = ComponentDescriptor::of::<T>();
-        let known = &mut self.registration.components;
-        let is_known = known
-            .iter()
-            .any(|known| known.id == descriptor.id && known.describes::<T>());
-        if !is_known {
-            known.push(descriptor);
+        self.add_component(ComponentDescriptor::of::<T>());
+    }
+
+    /// Asks to keep these components in the same order in memory, see
+    /// [`World::group`]. This also declares them.
+    ///
+    /// It only makes queries faster. If another plugin already grouped one of them
+    /// differently, this group waits until that plugin is gone.
+    pub fn group<S: ComponentSet>(&mut self) {
+        for descriptor in S::descriptors() {
+            self.add_component(descriptor);
         }
+        self.registration.groups.push(World::group::<S>);
     }
 
     /// The resource lives as long as the plugin, and goes back to this value
@@ -121,6 +128,17 @@ impl LogicRegistrar {
             extensions.provide::<P>(plugin, item);
         });
         self.registration.extensions.push(provide);
+    }
+
+    fn add_component(&mut self, descriptor: ComponentDescriptor) {
+        self.define(descriptor.definition());
+        let known = &mut self.registration.components;
+        let is_known = known
+            .iter()
+            .any(|known| known.id == descriptor.id && known.is_same_definition(&descriptor));
+        if !is_known {
+            known.push(descriptor);
+        }
     }
 
     fn own_resource<R: Resource>(&mut self, insert: impl FnOnce(&mut World) + 'static) {

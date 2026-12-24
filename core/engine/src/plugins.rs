@@ -4,10 +4,10 @@ mod dependencies;
 use crate::{Engine, Failure, PluginError};
 use batch::Batch;
 use engine_api::ecs::{
-    ComponentDescriptor, Definition, Resource, Schedule, SubscriptionId, SystemId, World,
-    catch_panic, drop_safely,
+    ComponentDescriptor, Definition, EcsError, GroupId, Resource, Schedule, SubscriptionId,
+    SystemId, World, catch_panic, drop_safely,
 };
-use engine_api::{Extensions, LogicPlugin, Manifest};
+use engine_api::{AddGroup, Extensions, LogicPlugin, Manifest};
 use std::sync::Arc;
 
 /// What a plugin is doing.
@@ -45,6 +45,9 @@ struct Footprint {
     resources: Vec<&'static str>,
     systems: Vec<SystemId>,
     callbacks: Vec<SubscriptionId>,
+    groups: Vec<GroupId>,
+    /// Groups that clash with those of another plugin.
+    refused_groups: Vec<AddGroup>,
 }
 
 #[derive(Default)]
@@ -192,6 +195,18 @@ impl Plugins {
     /// waiting, until nothing changes.
     fn settle(&mut self, world: &mut World, schedule: &mut Schedule) {
         while self.stop_orphan(world, schedule) || self.start_waiting(world, schedule) {}
+        self.retry_groups(world);
+    }
+
+    /// Creates the groups that were refused because of a plugin that is gone.
+    fn retry_groups(&mut self, world: &mut World) {
+        for plugin in &mut self.known {
+            let refused = std::mem::take(&mut plugin.footprint.refused_groups);
+            for group in refused {
+                // It was accepted before, up to the clash.
+                let _ = plugin.footprint.add_group(group, world);
+            }
+        }
     }
 
     fn stop_orphan(&mut self, world: &mut World, schedule: &mut Schedule) -> bool {
@@ -251,9 +266,23 @@ impl Plugins {
 }
 
 impl Footprint {
+    /// Groups are only there for speed, so a clash is not an error: the first
+    /// plugin wins.
+    fn add_group(&mut self, group: AddGroup, world: &mut World) -> Result<(), EcsError> {
+        match group(world) {
+            Ok(id) => self.groups.push(id),
+            Err(EcsError::GroupConflict(_)) => self.refused_groups.push(group),
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
     fn remove_from_world(&self, plugin: &str, world: &mut World) {
         for callback in &self.callbacks {
             world.unsubscribe(*callback);
+        }
+        for group in &self.groups {
+            world.ungroup(*group);
         }
         for resource in &self.resources {
             world.remove_resource_by_id(resource);
