@@ -8,12 +8,15 @@ use crate::event::{Event, Events, SubscriptionId};
 use crate::groups::{ComponentSet, GroupId};
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::catch_panic;
+use crate::persist::Converted;
+use crate::prefab::Prefab;
 use crate::query::{Mut, Query, QueryData};
 use crate::relation::{OnTargetDespawn, Relation};
 use crate::resource::{Resource, Resources};
 use crate::storage::ComponentMasks;
 use crate::tick::{Tick, Ticks};
 use atomic_refcell::{AtomicRef, AtomicRefMut};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Observers may trigger each other. Past this many rounds in a single flush,
@@ -44,6 +47,7 @@ pub struct World {
     pub(crate) components: Components,
     pub(crate) events: Events,
     masks: ComponentMasks,
+    pub(crate) prefabs: BTreeMap<String, Prefab>,
     resources: Resources,
     pending: DeferredQueue,
     /// Changes made by callbacks, kept apart to know which one is at fault.
@@ -85,8 +89,17 @@ impl World {
     ///
     /// A relation is removed if its migration gave it a target it cannot have.
     pub fn commit_components(&mut self, prepared: PreparedComponents) {
-        for component in self.components.commit(prepared) {
-            self.restore_links(component);
+        let replaced = self.components.commit(prepared);
+        for (component, _) in &replaced {
+            self.restore_links(*component);
+        }
+        let renamed = replaced
+            .into_iter()
+            .map(|(component, old)| (old, self.components.id_of(component)))
+            .filter(|(old, new)| old != new);
+        let renamed = renamed.collect();
+        for prefab in self.prefabs.values_mut() {
+            prefab.rename_components(&renamed);
         }
     }
 
@@ -254,6 +267,10 @@ impl World {
         let Some(component) = self.components.index_of::<T>() else {
             return false;
         };
+        self.set_enabled_untyped(component, entity, enabled)
+    }
+
+    fn set_enabled_untyped(&mut self, component: usize, entity: Entity, enabled: bool) -> bool {
         let tick = self.advance_tick();
         if !enabled {
             self.components.leave_group(component, entity);
@@ -304,6 +321,63 @@ impl World {
 
     pub fn component_stats(&mut self) -> Vec<ComponentStats> {
         self.components.stats()
+    }
+}
+
+/// Components whose type is unknown, by id.
+impl World {
+    /// Attaches a component from a saved value. Fields that are missing get their
+    /// default value.
+    pub fn insert_value(
+        &mut self,
+        entity: Entity,
+        component: &str,
+        value: Value,
+    ) -> Result<(), EcsError> {
+        let insert = self.descriptor(component)?.insert_value;
+        insert(self, entity, value)
+    }
+
+    pub(crate) fn descriptor(&self, id: &str) -> Result<&ComponentDescriptor, EcsError> {
+        let index = self.components.index_by_id(id);
+        let index = index.ok_or_else(|| EcsError::UnknownComponent(id.to_owned()))?;
+        Ok(self.components.descriptor(index))
+    }
+
+    /// See [`convert`](crate::persist::convert).
+    pub(crate) fn convert(
+        &self,
+        id: &str,
+        value: Value,
+        from: u32,
+        entities: &dyn Fn(Entity) -> Entity,
+    ) -> Result<Converted, EcsError> {
+        (self.descriptor(id)?.convert)(value, from, entities)
+            .map_err(|message| invalid_value(id, message))
+    }
+
+    pub(crate) fn component_ids(&self, entity: Entity) -> Vec<&'static str> {
+        let components = self.masks.components(entity).into_iter();
+        components
+            .map(|component| self.components.id_of(component))
+            .collect()
+    }
+
+    pub(crate) fn is_enabled_by_id(&self, entity: Entity, id: &str) -> Option<bool> {
+        self.components.column(id)?.is_enabled(entity)
+    }
+
+    pub(crate) fn set_enabled_by_id(&mut self, entity: Entity, id: &str, enabled: bool) {
+        if let Some(component) = self.components.index_by_id(id) {
+            self.set_enabled_untyped(component, entity, enabled);
+        }
+    }
+
+    pub(crate) fn remove_by_id(&mut self, entity: Entity, id: &str) {
+        let has = self.is_enabled_by_id(entity, id).is_some();
+        if let Some(component) = self.components.index_by_id(id).filter(|_| has) {
+            self.remove_untyped(component, entity);
+        }
     }
 }
 
@@ -613,6 +687,13 @@ impl World {
     fn new_subscription(&mut self) -> SubscriptionId {
         self.next_subscription += 1;
         SubscriptionId(self.next_subscription)
+    }
+}
+
+pub(crate) fn invalid_value(id: &str, message: String) -> EcsError {
+    EcsError::InvalidValue {
+        id: id.to_owned(),
+        message,
     }
 }
 
