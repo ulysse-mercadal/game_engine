@@ -1,12 +1,12 @@
 use crate::extension::{ExtensionPoint, Extensions};
 use crate::plugin::LogicPlugin;
 use ecs::{
-    Component, ComponentDescriptor, Deferred, EcsError, Entity, Event, Lifecycle, Phase, Resource,
-    Schema, SubscriptionId, SystemConfig, World,
+    Component, ComponentDescriptor, Deferred, Definition, EcsError, Entity, Event, Lifecycle,
+    Phase, Resource, SubscriptionId, SystemConfig, World,
 };
-use std::any::type_name;
 
 type Subscribe = Box<dyn FnOnce(&mut World) -> Result<SubscriptionId, EcsError>>;
+type DeclareEvent = Box<dyn FnOnce(&mut World)>;
 type Provide = Box<dyn FnOnce(&mut Extensions, &'static str)>;
 
 /// Collects what a plugin brings to the engine. Nothing is applied until the
@@ -23,26 +23,10 @@ pub struct Registration {
     pub definitions: Vec<Definition>,
     pub components: Vec<ComponentDescriptor>,
     pub resources: Vec<ResourceSetup>,
+    pub events: Vec<DeclareEvent>,
     pub systems: Vec<(Phase, SystemConfig)>,
     pub callbacks: Vec<Subscribe>,
     pub extensions: Vec<Provide>,
-}
-
-/// Version of a type that the plugin was built against. Plugins that use the same
-/// one must agree on it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Definition {
-    pub kind: DefinitionKind,
-    pub name: &'static str,
-    pub schema: Schema,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DefinitionKind {
-    Component,
-    Resource,
-    Event,
-    ExtensionPoint,
 }
 
 pub struct ResourceSetup {
@@ -56,7 +40,7 @@ pub struct ResourceSetup {
 impl LogicRegistrar {
     /// Adding a component that is not declared is an error.
     pub fn component<T: Component>(&mut self) {
-        self.define(DefinitionKind::Component, T::ID, T::SCHEMA);
+        self.define(Definition::component::<T>());
         let descriptor = ComponentDescriptor::of::<T>();
         let known = &mut self.registration.components;
         let is_known = known
@@ -81,23 +65,31 @@ impl LogicRegistrar {
         self.own_resource::<R>(|_| {});
     }
 
-    /// Declares a resource that belongs to another plugin.
+    /// Declares a resource of another plugin that a callback uses. The access of a
+    /// system already declares those it needs.
     pub fn shared_resource<R: Resource>(&mut self) {
-        self.define(DefinitionKind::Resource, R::ID, R::SCHEMA);
+        self.define(Definition::resource::<R>());
     }
 
-    /// Declares an event that the plugin sends or reads.
+    /// Declares an event that the plugin sends or reads. Using one that is not
+    /// declared is an error.
     pub fn event<E: Event>(&mut self) {
-        self.define(DefinitionKind::Event, type_name::<E>(), E::SCHEMA);
+        let declare: DeclareEvent = Box::new(World::declare_event::<E>);
+        self.define(Definition::event::<E>());
+        self.registration.events.push(declare);
     }
 
     /// Declares an extension point that the plugin reads, usually its own.
     pub fn extension_point<P: ExtensionPoint>(&mut self) {
-        self.define(DefinitionKind::ExtensionPoint, P::ID, P::SCHEMA);
+        self.define(Definition::new("extension point", P::ID, P::SCHEMA));
     }
 
     pub fn system(&mut self, phase: Phase, system: impl Into<SystemConfig>) {
-        self.registration.systems.push((phase, system.into()));
+        let system = system.into();
+        for definition in system.access().definitions() {
+            self.define(*definition);
+        }
+        self.registration.systems.push((phase, system));
     }
 
     /// See [`World::subscribe`]. This also declares the event.
@@ -139,8 +131,7 @@ impl LogicRegistrar {
         });
     }
 
-    fn define(&mut self, kind: DefinitionKind, name: &'static str, schema: Schema) {
-        let definition = Definition { kind, name, schema };
+    fn define(&mut self, definition: Definition) {
         if !self.registration.definitions.contains(&definition) {
             self.registration.definitions.push(definition);
         }
