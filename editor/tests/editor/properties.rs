@@ -170,6 +170,9 @@ fn an_object_goes_to_a_new_layer_and_back() {
     assert_eq!(layer(&window).as_deref(), Some("Décor"));
     choose(&mut window, "Défaut");
     assert_eq!(layer(&window).as_deref(), Some(""));
+    choose(&mut window, "Comme le parent");
+    assert_eq!(layer(&window), None);
+    undo(&mut window);
     undo(&mut window);
     undo(&mut window);
     assert_eq!(layer(&window), None);

@@ -185,8 +185,11 @@ fn control(value: &Number, kind: &str, look: Option<&FieldLook>) -> Control {
         control.decimals = look.decimals.unwrap_or(control.decimals);
         if let Some([low, high]) = look.limits {
             control.range = low..=high;
-            control.has_gauge = true;
-            control.speed = (high - low) / 400.0;
+            // Without an end, there is nothing to fill.
+            if high.is_finite() {
+                control.has_gauge = true;
+                control.speed = (high - low) / 400.0;
+            }
         }
     }
     control

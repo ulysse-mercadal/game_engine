@@ -2,13 +2,14 @@ use crate::run_all;
 use editor_api::PanelContext;
 use editor_api::egui::{Id, Rect, Sense, Ui, vec2};
 use editor_api::ui_kit::{Written, choice, size, write_over};
-use engine_api::SetComponent;
 use engine_api::ecs::Entity;
-use scene_editor_types::{layer_label, layer_names, layer_of};
+use engine_api::{RemoveComponent, SetComponent};
+use scene_editor_types::{layer_label, layer_names, layer_of, parent_of};
 use scene_types::Layer;
 
-/// The last line of the list.
+/// The last lines of the list.
 const NEW: &str = "Nouveau calque…";
+const INHERIT: &str = "Comme le parent";
 
 /// A list to choose the layer of the entities, or to write the name of a new one.
 pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
@@ -19,6 +20,14 @@ pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let names = layer_names(ctx.world);
     let mut labels: Vec<_> = names.iter().map(|name| layer_label(name)).collect();
     labels.push(NEW);
+    let own: Vec<_> = entities
+        .iter()
+        .copied()
+        .filter(|it| can_inherit(ctx, *it))
+        .collect();
+    if !own.is_empty() {
+        labels.push(INHERIT);
+    }
     let current = shared_layer(ctx, entities);
     let shown = current.as_deref().map(layer_label);
     let Some(chosen) = choice(ui, "Calque", shown, &labels) else {
@@ -26,10 +35,19 @@ pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     };
     match names.get(chosen) {
         Some(name) => set_layer(ctx, entities, name),
+        None if labels[chosen] == INHERIT => {
+            let changes = own.into_iter().map(RemoveComponent::new::<Layer>);
+            run_all(ctx, "Changer de calque", changes);
+        }
         None => {
             ui.data_mut(|data| data.insert_temp(writing, true));
         }
     }
+}
+
+/// Whether the entity has a layer of its own instead of the one of its parent.
+fn can_inherit(ctx: &PanelContext, entity: Entity) -> bool {
+    ctx.world.get::<Layer>(entity).is_some() && parent_of(ctx.world, entity).is_some()
 }
 
 /// `None` if they are not all in the same one.
