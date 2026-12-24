@@ -32,6 +32,8 @@ thiserror.workspace = true
 muda.workspace = true
 
 [dev-dependencies]
+asset_editor.workspace = true
+asset_editor_types.workspace = true
 bevy_reflect.workspace = true
 egui_kittest.workspace = true
 forward.workspace = true

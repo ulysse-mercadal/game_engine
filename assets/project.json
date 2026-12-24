@@ -16,6 +16,7 @@
     "debug_view_editor",
     "light_editor",
     "inspector_editor",
+    "asset_editor",
     "stats_editor",
     "import_editor"
   ],
