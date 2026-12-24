@@ -1,14 +1,17 @@
 //! Shows what happened to the files that were imported.
 
+mod picture;
+
 use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::egui::{Align2, FontId, ScrollArea, Sense, Ui, vec2};
 use editor_api::ui_kit::{Icon, SMALL, Theme, empty_state, line_text};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Level, Panel, PanelContext,
-    Place, WorldView, export_editor_plugin,
+    Place, Thumbnail, WorldView, export_editor_plugin,
 };
-use engine_api::{Extensions, Manifest, Spawn};
+use engine_api::{Assets, Extension, Extensions, Manifest, Spawn};
 use import_types::{ImportReport, ImportReports, Importer, Importers, Model};
+use picture::ModelPicture;
 use scene_types::Name;
 use std::path::Path;
 
@@ -71,18 +74,35 @@ impl AssetKind for ModelFiles {
     }
 
     fn related(&self, world: WorldView, file: &Path) -> Result<Vec<String>, String> {
-        let extension = file.extension().unwrap_or_default();
-        let extension = extension.to_string_lossy().to_lowercase();
-        let reads = |it: &dyn Importer| it.extensions().contains(&extension.as_str());
         let Some(extensions) = world.resource::<Extensions>() else {
             return Ok(Vec::new());
         };
-        let mut known = extensions.get::<Importers>();
-        let importer = known.find(|importer| importer.call(reads) == Some(true));
+        let importer = find_importer(&extensions, file);
         let related = importer.and_then(|importer| importer.call(|it| it.related(file)));
         let related = related.unwrap_or_else(|| Ok(Vec::new()));
         related.map_err(|error| error.to_string())
     }
+
+    fn thumbnail(&self, world: WorldView, path: &str) -> Option<Box<dyn Thumbnail>> {
+        let extensions = world.resource::<Extensions>()?;
+        Some(Box::new(ModelPicture {
+            importer: find_importer(&extensions, Path::new(path))?.share(),
+            folder: world.resource::<Assets>()?.folder.clone(),
+            path: path.to_owned(),
+        }))
+    }
+}
+
+/// The plugin that knows the format of a file.
+fn find_importer<'a>(
+    extensions: &'a Extensions,
+    file: &Path,
+) -> Option<Extension<'a, dyn Importer>> {
+    let extension = file.extension().unwrap_or_default();
+    let extension = extension.to_string_lossy().to_lowercase();
+    let reads = |it: &dyn Importer| it.extensions().contains(&extension.as_str());
+    let mut known = extensions.get::<Importers>();
+    known.find(|importer| importer.call(reads) == Some(true))
 }
 
 fn to_texts(names: &[&str]) -> Vec<String> {

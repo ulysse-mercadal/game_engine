@@ -1,8 +1,10 @@
-use asset_editor_types::{AssetFiles, KindInfo, Listing, kinds, name_of};
-use editor_api::egui::{Response, RichText, ScrollArea, Ui};
+use asset_editor_types::{AssetFiles, KindInfo, Listing, kinds, name_of, picture};
+use editor_api::egui::{Response, RichText, ScrollArea, TextureId, Ui};
 use editor_api::ui_kit::{Entry, FileField, Icon, Theme, menu};
 use editor_api::{ComponentLook, DraggedFile, FieldKind, FieldLook, PanelContext};
 use engine_api::Assets;
+use engine_api::ecs::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The files that fields can refer to.
@@ -11,11 +13,18 @@ pub struct FileChoices {
     kinds: Vec<KindInfo>,
     /// `None` until the disk is read.
     listing: Option<Arc<Listing>>,
+    /// Of the files that the component has now.
+    pictures: HashMap<String, TextureId>,
 }
 
 impl FileChoices {
     /// Reads nothing for a component that has no such field.
-    pub fn read(ui: &Ui, ctx: &mut PanelContext, look: Option<&ComponentLook>) -> Self {
+    pub fn read(
+        ui: &Ui,
+        ctx: &mut PanelContext,
+        look: Option<&ComponentLook>,
+        value: &Value,
+    ) -> Self {
         let assets = ctx.world.resource::<Assets>();
         let folder = assets.map(|assets| assets.folder.clone());
         let uses_files = look.is_some_and(|look| look.fields.iter().any(is_file));
@@ -23,10 +32,24 @@ impl FileChoices {
             return Self::default();
         };
         let files = ctx.session.get_or_default::<AssetFiles>();
+        let listing = files.update(&folder, ui.ctx());
+        let used = texts(value).filter(|path| listing.as_ref().is_some_and(|it| it.has_file(path)));
+        let pictures = used.filter_map(|path| Some((path.to_owned(), picture(ctx, path)?)));
         Self {
-            listing: files.update(&folder, ui.ctx()),
+            pictures: pictures.collect(),
             kinds: kinds(ctx.extensions, ctx.world),
+            listing,
         }
+    }
+}
+
+/// Every text inside a value.
+fn texts(value: &Value) -> Box<dyn Iterator<Item = &str> + '_> {
+    match value {
+        Value::String(text) => Box::new(std::iter::once(&**text)),
+        Value::Array(items) => Box::new(items.iter().flat_map(texts)),
+        Value::Object(fields) => Box::new(fields.values().flat_map(texts)),
+        _ => Box::new(std::iter::empty()),
     }
 }
 
@@ -50,6 +73,7 @@ pub fn file_field(
     let field = FileField {
         name,
         icon: kind.map_or(Icon::File, |kind| kind.icon),
+        picture: path.and_then(|path| choices.pictures.get(path).copied()),
         path,
         problem: path
             .is_some_and(is_missing)

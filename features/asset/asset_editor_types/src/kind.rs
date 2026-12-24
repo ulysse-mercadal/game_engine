@@ -1,5 +1,6 @@
+use editor_api::egui::TextureId;
 use editor_api::ui_kit::Icon;
-use editor_api::{Commands, WorldView};
+use editor_api::{Commands, PanelContext, Thumbnail, WorldView};
 use engine_api::{Extensions, Spawn};
 use std::path::Path;
 
@@ -37,6 +38,12 @@ pub trait AssetKind: Send + Sync {
     /// Opens a file, such as a scene.
     fn open(&self, path: &str, commands: &mut Commands) {
         _ = (path, commands);
+    }
+
+    /// What draws a small picture of a file. Without one, the user sees the icon.
+    fn thumbnail(&self, world: WorldView, path: &str) -> Option<Box<dyn Thumbnail>> {
+        _ = (world, path);
+        None
     }
 
     /// Paths of the files that this one needs, from its own folder. They are copied along
@@ -96,6 +103,15 @@ pub fn can_open(extensions: &Extensions, world: WorldView, path: &str) -> bool {
 /// See [`AssetKind::open`].
 pub fn open(extensions: &Extensions, world: WorldView, path: &str, commands: &mut Commands) {
     with_kind(extensions, world, path, |kind| kind.open(path, commands));
+}
+
+/// The picture of a file, to call at each frame where it is shown. See
+/// [`AssetKind::thumbnail`].
+pub fn picture(ctx: &mut PanelContext, path: &str) -> Option<TextureId> {
+    let (extensions, world) = (ctx.extensions, ctx.world);
+    ctx.thumbnails.get(path, || {
+        with_kind(extensions, world, path, |kind| kind.thumbnail(world, path)).flatten()
+    })
 }
 
 /// See [`AssetKind::related`].
