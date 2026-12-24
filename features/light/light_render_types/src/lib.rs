@@ -26,7 +26,7 @@ pub struct SceneLights {
 }
 
 /// WGSL that reads a [`LightsUniform`] in the group 0, binding 1, and tells what a
-/// point receives from a light.
+/// point receives from a light. [`SHADOWS_SHADER`] has to come with it.
 pub const LIGHTS_SHADER: &str = include_str!("lights.wgsl");
 
 #[repr(C)]

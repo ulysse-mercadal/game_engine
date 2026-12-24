@@ -21,8 +21,11 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
             continue;
         }
         let light = incoming(lights.all[i], in.position);
-        let part = lit_part(lights.all[i], in.position, side);
-        color += part * light.color * reflected(point, light, eye);
+        let received = light.color * reflected(point, light, eye);
+        // Shadows are slow to read.
+        if any(received > vec3f(0.0)) {
+            color += received * lit_part(lights.all[i], in.position, side);
+        }
     }
     // Greater values do not fit in the image.
     return vec4f(min(color, vec3f(65504.0)), 1.0);

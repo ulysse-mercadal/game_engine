@@ -10,6 +10,8 @@ struct Shadow {
 @group(0) @binding(3) var shadow_maps: texture_depth_2d;
 @group(0) @binding(4) var shadow_sampler: sampler_comparison;
 
+// A map of the sun leaves its edge to the next one, which is larger.
+const INSIDE: f32 = 0.95;
 // Of the blur, in pixels of the map.
 const SHARP: f32 = 1.0;
 const SOFT: f32 = 5.0;
@@ -28,9 +30,8 @@ fn lit_part(light: Light, position: vec3f, normal: vec3f) -> f32 {
     }
     for (var i = 0u; i < light.map_count; i++) {
         let map = light.first_map + i;
-        // Its edge is left to the next one, which is larger.
         let place = lights.shadows[map].projection * vec4f(position, 1.0);
-        if max(abs(place.x), abs(place.y)) < 0.95 {
+        if max(abs(place.x), abs(place.y)) < INSIDE {
             return lit_in_map(map, position, normal, 1.0);
         }
     }

@@ -40,10 +40,11 @@ impl EditorPlugin for LightEditor {
                 .field(
                     FieldLook::new("intensity", "Intensité")
                         .unit("lm")
+                        .at_least(0.0)
                         .decimals(0),
                 )
-                .field(FieldLook::new("range", "Portée").unit("m"))
-                .field(FieldLook::new("radius", "Rayon").unit("m"))
+                .field(FieldLook::new("range", "Portée").unit("m").at_least(0.0))
+                .field(FieldLook::new("radius", "Rayon").unit("m").at_least(0.0))
                 .field(shadows.clone())
                 .field(layers.clone())
                 .outline(range),
@@ -52,9 +53,17 @@ impl EditorPlugin for LightEditor {
             ComponentLook::new("light.directional", Icon::Sun)
                 .field(color)
                 .field(temperature)
-                .field(FieldLook::new("illuminance", "Éclairement").unit("lx"))
+                .field(
+                    FieldLook::new("illuminance", "Éclairement")
+                        .unit("lx")
+                        .at_least(0.0),
+                )
                 .field(shadows)
-                .field(FieldLook::new("shadow_distance", "Portée des ombres").unit("m"))
+                .field(
+                    FieldLook::new("shadow_distance", "Portée des ombres")
+                        .unit("m")
+                        .at_least(0.0),
+                )
                 .field(layers),
         );
     }
