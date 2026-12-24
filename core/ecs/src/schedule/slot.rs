@@ -16,6 +16,8 @@ pub struct SystemId(pub(super) u64);
 
 /// A system with its ordering constraints.
 pub struct SystemConfig {
+    pub(super) name: String,
+    pub(super) access: Access,
     pub(super) system: Box<dyn System>,
     pub(super) before: Vec<String>,
     pub(super) after: Vec<String>,
@@ -29,6 +31,8 @@ impl SystemConfig {
 
     pub fn from_box(system: Box<dyn System>) -> Self {
         Self {
+            name: system.name().to_owned(),
+            access: system.access(),
             system,
             before: Vec::new(),
             after: Vec::new(),
@@ -88,8 +92,6 @@ pub(super) struct SystemSlot {
     /// Rank among the systems of the phase, before explicit constraints.
     pub rank: u64,
     pub config: SystemConfig,
-    pub access: Access,
-    pub name: String,
     queue: DeferredQueue,
     cursors: EventCursors,
     last_run: Tick,
@@ -100,12 +102,10 @@ pub(super) struct SystemSlot {
 }
 
 impl SystemSlot {
-    pub fn new(id: SystemId, config: SystemConfig) -> Self {
+    pub fn new(id: SystemId, rank: u64, config: SystemConfig) -> Self {
         Self {
             id,
-            rank: id.0,
-            access: config.system.access(),
-            name: config.system.name().to_owned(),
+            rank,
             config,
             queue: DeferredQueue::default(),
             cursors: EventCursors::default(),
@@ -128,7 +128,7 @@ impl SystemSlot {
         let this_run = world.next_tick();
         let mut ctx = SystemContext {
             world,
-            access: &self.access,
+            access: &self.config.access,
             queue: &mut self.queue,
             cursors: &mut self.cursors,
             ticks: Ticks {
@@ -163,7 +163,7 @@ impl SystemSlot {
     pub fn take_failure(&mut self) -> Option<SystemFailure> {
         self.failure.take().map(|message| SystemFailure {
             id: self.id,
-            system: self.name.clone(),
+            system: self.config.name.clone(),
             message,
         })
     }
@@ -171,7 +171,7 @@ impl SystemSlot {
     pub fn stats(&self, phase: Phase) -> SystemStats {
         SystemStats {
             id: self.id,
-            name: self.name.clone(),
+            name: self.config.name.clone(),
             phase,
             last: self.last,
             average: self.average,

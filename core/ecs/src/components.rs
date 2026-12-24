@@ -2,6 +2,7 @@ use crate::component::{Component, ComponentDescriptor};
 use crate::error::EcsError;
 use crate::event::SubscriptionId;
 use crate::observer::{Lifecycle, Observer};
+use crate::panic::drop_safely;
 use crate::storage::{AnyColumn, Column};
 use crate::tick::Tick;
 use crate::type_map::TypeMap;
@@ -16,6 +17,8 @@ pub(crate) struct Components {
     entries: Vec<Entry>,
     by_type: TypeMap<usize>,
     by_id: HashMap<&'static str, usize>,
+    /// Refuses the components that are not registered yet.
+    pub closed: bool,
 }
 
 struct Entry {
@@ -41,6 +44,7 @@ impl Components {
         let mut columns = Vec::with_capacity(descriptors.len());
         for descriptor in descriptors {
             self.check_owner(descriptor, descriptors)?;
+            check_savable(descriptor)?;
             columns.push((*descriptor, self.rebuild(descriptor, tick)?));
         }
         Ok(PreparedComponents { columns })
@@ -48,17 +52,33 @@ impl Components {
 
     pub fn commit(&mut self, prepared: PreparedComponents) {
         for (descriptor, column) in prepared.columns {
-            let Some(index) = self.by_id.get(descriptor.id).copied() else {
+            let Some(index) = self.position(&descriptor) else {
                 self.add(descriptor, column);
                 continue;
             };
             let entry = &mut self.entries[index];
             entry.descriptor = descriptor;
-            entry.column = column;
+            drop_safely(std::mem::replace(&mut entry.column, column));
         }
-        self.by_type = (self.entries.iter().enumerate())
-            .map(|(index, entry)| (entry.descriptor.type_id, index))
-            .collect();
+        let descriptors = || {
+            self.entries
+                .iter()
+                .map(|entry| entry.descriptor)
+                .enumerate()
+        };
+        let by_type = descriptors().map(|(index, descriptor)| (descriptor.type_id, index));
+        let by_id = descriptors().map(|(index, descriptor)| (descriptor.id, index));
+        self.by_type = by_type.collect();
+        self.by_id = by_id.collect();
+    }
+
+    /// Storage that a new definition takes over: the one with the same id, or
+    /// else the one of the same type if its id was renamed.
+    fn position(&self, descriptor: &ComponentDescriptor) -> Option<usize> {
+        let index = self.by_id.get(descriptor.id);
+        index
+            .or_else(|| self.by_type.get(&descriptor.type_id))
+            .copied()
     }
 
     fn rebuild(
@@ -66,10 +86,10 @@ impl Components {
         descriptor: &ComponentDescriptor,
         tick: Tick,
     ) -> Result<Box<dyn AnyColumn>, EcsError> {
-        let Some(index) = self.by_id.get(descriptor.id) else {
+        let Some(index) = self.position(descriptor) else {
             return Ok((descriptor.new_column)());
         };
-        let entry = &mut self.entries[*index];
+        let entry = &mut self.entries[index];
         let rows = entry.column.save();
         rows.and_then(|rows| (descriptor.load_column)(rows, entry.descriptor.version, tick))
             .map_err(|message| EcsError::Migration {
@@ -78,24 +98,28 @@ impl Components {
             })
     }
 
-    /// Two components cannot use the same type, nor the same id within a batch.
+    /// Two components cannot use the same type or the same id. A type may change
+    /// its id, as long as the new one is free.
     fn check_owner(
         &self,
         given: &ComponentDescriptor,
         batch: &[ComponentDescriptor],
     ) -> Result<(), EcsError> {
-        let is_replaced = |id| batch.iter().any(|descriptor| descriptor.id == id);
-        let registered = (self.entries.iter().map(|entry| &entry.descriptor))
-            .filter(|registered| !is_replaced(registered.id))
-            .chain(batch);
-        for registered in registered {
-            let same_id = registered.id == given.id;
-            let same_type = registered.type_id == given.type_id;
-            if same_id != same_type {
-                return Err(conflict(registered, given));
+        for other in batch {
+            if other.id == given.id || other.is_same_type(given) {
+                check_same(other, given)?;
             }
         }
-        Ok(())
+        let is_replaced = |id| batch.iter().any(|descriptor| descriptor.id == id);
+        let is_new_id = !self.by_id.contains_key(given.id);
+        let registered = (self.entries.iter().map(|entry| &entry.descriptor))
+            .find(|registered| registered.is_same_type(given));
+        match registered {
+            Some(registered) if is_new_id == is_replaced(registered.id) => {
+                Err(conflict(registered, given))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn add(&mut self, descriptor: ComponentDescriptor, column: Box<dyn AnyColumn>) -> usize {
@@ -115,6 +139,9 @@ impl Components {
         if let Some(index) = known.or_else(|| self.by_type.get(&descriptor.type_id)) {
             let registered = &self.entries[*index].descriptor;
             return check_same(registered, &descriptor).map(|()| *index);
+        }
+        if self.closed {
+            return Err(EcsError::Undeclared(descriptor.id));
         }
         Ok(self.add(descriptor, (descriptor.new_column)()))
     }
@@ -211,6 +238,13 @@ impl Components {
         let index = self.index_of::<T>()?;
         self.entries[index].column.as_any().downcast_ref()
     }
+}
+
+fn check_savable(descriptor: &ComponentDescriptor) -> Result<(), EcsError> {
+    (descriptor.check_savable)().map_err(|message| EcsError::Migration {
+        id: descriptor.id,
+        message,
+    })
 }
 
 fn check_same(

@@ -2,18 +2,22 @@ use super::executor;
 use super::graph::{Graph, ScheduleError, execution_order};
 use super::slot::{SystemConfig, SystemFailure, SystemId, SystemSlot, SystemStats};
 use super::{Phase, Time};
+use crate::panic::drop_safely;
 use crate::world::World;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The systems of one phase, sorted in execution order.
 #[derive(Default)]
 pub(super) struct PhaseSystems {
     systems: Vec<SystemSlot>,
     graph: Graph,
+    /// Rank given to each name, kept so that a system finds its place again even
+    /// if it was removed for a while.
+    ranks: HashMap<String, u64>,
 }
 
 impl PhaseSystems {
-    /// Swaps systems. A new system takes the rank of the old one that had its
+    /// Swaps systems. A new system takes the rank of the last one that had its
     /// name. On error, call [`PhaseSystems::undo`] with the change.
     pub fn swap(
         &mut self,
@@ -29,20 +33,19 @@ impl PhaseSystems {
             added: added.iter().map(|(id, _)| *id).collect(),
         };
         for (id, config) in added {
-            let mut slot = SystemSlot::new(id, config);
-            let previous = change.removed.iter().find(|old| old.name == slot.name);
-            if let Some(previous) = previous {
-                slot.rank = previous.rank;
-            }
-            self.systems.push(slot);
+            let rank = *self.ranks.entry(config.name.clone()).or_insert(id.0);
+            self.systems.push(SystemSlot::new(id, rank, config));
         }
         let result = self.sort();
         (change, result)
     }
 
     pub fn undo(&mut self, change: Change) {
-        self.systems
-            .retain(|system| !change.added.contains(&system.id));
+        let (added, kept): (Vec<_>, _) = std::mem::take(&mut self.systems)
+            .into_iter()
+            .partition(|system| change.added.contains(&system.id));
+        drop_safely(added);
+        self.systems = kept;
         self.systems.extend(change.removed);
         self.sort()
             .expect("the systems were in a valid order before the change");
@@ -85,9 +88,9 @@ impl PhaseSystems {
         let duplicate = self
             .systems
             .iter()
-            .find(|system| !names.insert(&system.name));
+            .find(|system| !names.insert(&system.config.name));
         match duplicate {
-            Some(system) => Err(ScheduleError::DuplicateName(system.name.clone())),
+            Some(system) => Err(ScheduleError::DuplicateName(system.config.name.clone())),
             None => Ok(()),
         }
     }

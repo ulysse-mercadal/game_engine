@@ -84,6 +84,14 @@ impl World {
         self.components.commit(prepared);
     }
 
+    /// Once closed, only registered components and declared resources can be
+    /// added. The engine closes the world while plugins run, so that a missing
+    /// declaration is an error right away and not at the next reload.
+    pub fn set_closed(&mut self, closed: bool) {
+        self.components.closed = closed;
+        self.resources.closed = closed;
+    }
+
     pub fn component_descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> + '_ {
         self.components.descriptors()
     }
@@ -251,7 +259,14 @@ impl World {
 
 /// Resources.
 impl World {
-    /// Returns the value it replaces, if any.
+    /// Lets a closed world accept this resource, until
+    /// [`World::remove_resource_by_id`] is called.
+    pub fn declare_resource(&mut self, id: &'static str) {
+        self.resources.declare(id);
+    }
+
+    /// Returns the value it replaces, if any. Panics if the world is closed and
+    /// the resource was not declared.
     pub fn insert_resource<R: Resource>(&mut self, resource: R) -> Option<R> {
         self.resources.insert(resource)
     }
@@ -320,7 +335,9 @@ impl World {
 
     /// Removes a subscriber or an observer.
     pub fn unsubscribe(&mut self, id: SubscriptionId) -> bool {
-        self.events.unsubscribe(id) || self.components.remove_observer(id)
+        // The callback may own values whose destructor panics.
+        catch_panic(|| self.events.unsubscribe(id) || self.components.remove_observer(id))
+            .unwrap_or(true)
     }
 
     /// Changes to apply at the next flush.

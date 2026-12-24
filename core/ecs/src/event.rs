@@ -1,15 +1,16 @@
 use crate::deferred::DeferredQueue;
+use crate::panic::{catch_panic, drop_safely};
 use crate::schema::Schema;
 use crate::type_map::TypeMap;
 use crate::world::World;
-use std::any::{Any, TypeId};
+use std::any::{Any, TypeId, type_name};
 use std::ops::Range;
 
 /// Message broadcast to every system that reads this type.
 ///
 /// Implement it with `#[derive(Event)]`.
 pub trait Event: Send + Sync + 'static {
-    fn schema() -> Schema;
+    const SCHEMA: Schema;
 }
 
 /// Handle to a subscriber or an observer, used to remove it.
@@ -134,7 +135,7 @@ impl Events {
         for channel in &mut self.channels {
             let old = channel.position(channel.recent);
             if let Some(queue) = &mut channel.queue {
-                queue.drop_first(old);
+                let _ = catch_panic(|| queue.drop_first(old));
             }
             channel.start += old as u64;
             channel.recent = channel.end();
@@ -152,19 +153,23 @@ impl Events {
     fn channel<E: Event>(&self) -> Option<&Channel> {
         let index = self.by_type.get(&TypeId::of::<E>())?;
         let channel = &self.channels[*index];
-        (channel.schema == E::schema()).then_some(channel)
+        (channel.schema == E::SCHEMA).then_some(channel)
     }
 
     fn channel_mut<E: Event>(&mut self) -> &mut Channel {
         let index = *self.by_type.entry(TypeId::of::<E>()).or_insert_with(|| {
-            self.channels.push(Channel::new(E::schema()));
+            self.channels.push(Channel::new(E::SCHEMA));
             self.channels.len() - 1
         });
         let channel = &mut self.channels[index];
-        if channel.schema != E::schema() {
+        if channel.schema != E::SCHEMA {
+            assert!(
+                channel.subscribers.is_empty(),
+                "event `{}` has subscribers built against another version of it",
+                type_name::<E>()
+            );
             channel.clear();
-            channel.subscribers.clear();
-            channel.schema = E::schema();
+            channel.schema = E::SCHEMA;
         }
         channel
     }
@@ -193,7 +198,7 @@ impl Channel {
         self.start = self.end();
         self.recent = self.start;
         self.undispatched = self.start;
-        self.queue = None;
+        drop_safely(self.queue.take());
     }
 
     fn len(&self) -> usize {
@@ -250,9 +255,7 @@ mod tests {
     struct Hit(u32);
 
     impl Event for Hit {
-        fn schema() -> Schema {
-            Schema::of::<Self>("struct Hit(u32)", &[0])
-        }
+        const SCHEMA: Schema = Schema::new(1);
     }
 
     #[test]

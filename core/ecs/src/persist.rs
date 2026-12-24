@@ -47,6 +47,13 @@ pub fn from_value<T: Component>(mut value: Value, registry: &TypeRegistry) -> Re
     })?
 }
 
+/// Finds the types that can never be saved, before any data depends on it.
+pub fn check_savable<T: Component>() -> Result<(), String> {
+    let registry = registry_of::<T>();
+    let component = catch_panic(T::default)?;
+    from_value::<T>(to_value(&component, &registry)?, &registry).map(drop)
+}
+
 fn drop_unknown_fields(value: &mut Value, info: &'static TypeInfo) {
     match (value, info) {
         (Value::Object(fields), TypeInfo::Struct(info)) => {

@@ -3,7 +3,7 @@ use crate::component::Component;
 use crate::entity::{Entities, Entity};
 use crate::error::EcsError;
 use crate::event::{Event, Events};
-use crate::panic::catch_panic;
+use crate::panic::{catch_panic, drop_safely};
 use crate::world::World;
 use std::any::{Any, TypeId};
 
@@ -30,7 +30,7 @@ impl DeferredQueue {
             result = result.and(run_operation(operation, world));
         }
         for (_, batch) in &mut self.events {
-            batch.move_to(&mut world.events);
+            result = result.and(catch_panic(|| batch.move_to(&mut world.events)));
         }
         self.reserved.clear();
         result
@@ -47,13 +47,13 @@ impl DeferredQueue {
     }
 
     pub fn clear_events(&mut self) {
-        self.events.clear();
+        drop_safely(std::mem::take(&mut self.events));
     }
 
     /// Drops every change, including the entities already reserved.
     pub fn discard(&mut self, world: &mut World) {
-        self.operations.clear();
-        self.events.clear();
+        drop_safely(std::mem::take(&mut self.operations));
+        self.clear_events();
         for entity in self.reserved.drain(..) {
             world.despawn(entity);
         }
