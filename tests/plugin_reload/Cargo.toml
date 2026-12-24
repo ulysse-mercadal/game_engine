@@ -13,3 +13,4 @@ engine.workspace = true
 engine_api.workspace = true
 libloading.workspace = true
 plugin_host.workspace = true
+tempfile.workspace = true

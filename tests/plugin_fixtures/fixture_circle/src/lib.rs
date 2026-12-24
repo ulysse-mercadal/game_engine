@@ -12,6 +12,11 @@ export_plugin!(CirclePlugin);
 struct Circle;
 
 impl ShapeKind for Circle {
+    #[cfg(second_version)]
+    fn area(&self) -> f64 {
+        std::f64::consts::PI
+    }
+
     fn name(&self) -> &str {
         "circle"
     }

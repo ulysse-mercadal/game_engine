@@ -562,7 +562,6 @@ name = "engine_api"
 version = "0.1.0"
 dependencies = [
  "ecs",
- "thiserror",
 ]
 
 [[package]]
@@ -640,6 +639,13 @@ dependencies = [
 
 [[package]]
 name = "fixture_other_build"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+]
+
+[[package]]
+name = "fixture_renamed"
 version = "0.1.0"
 dependencies = [
  "engine_api",
@@ -951,6 +957,7 @@ dependencies = [
  "engine_api",
  "libloading",
  "plugin_host",
+ "tempfile",
 ]
 
 [[package]]

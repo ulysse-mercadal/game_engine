@@ -1,7 +1,6 @@
 //! What the shape plugins share.
 
 use bevy_reflect::Reflect;
-use engine_api::ExtensionPoint;
 use engine_api::ecs::Component;
 
 #[cfg(not(second_version))]
@@ -22,14 +21,16 @@ pub struct Shape {
     pub name: String,
 }
 
-/// Kinds of shapes, each one brought by a plugin.
-pub struct ShapeKinds;
-
-impl ExtensionPoint for ShapeKinds {
-    const ID: &'static str = "fixture.shape_kinds";
-    type Item = dyn ShapeKind;
+engine_api::extension_point! {
+    /// Kinds of shapes, each one brought by a plugin.
+    pub ShapeKinds("fixture.shape_kinds"): dyn ShapeKind
 }
 
+/// The second version moves `name`, so that calling an item of the other version
+/// would run the wrong function.
 pub trait ShapeKind: Send + Sync {
+    #[cfg(second_version)]
+    fn area(&self) -> f64;
+
     fn name(&self) -> &str;
 }
