@@ -1,14 +1,16 @@
 //! Loads plugins from shared libraries, and reloads them when they are rebuilt.
 
+mod copies;
 mod library;
 mod stamp;
 
+use copies::Copies;
 use engine::{Engine, PluginError};
+use engine_api::LogicPlugin;
 use library::PluginLibrary;
 use stamp::Stamp;
 use std::io;
-use std::path::{Path, PathBuf};
-use tempfile::TempDir;
+use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -21,34 +23,49 @@ pub enum HostError {
     },
     #[error("{} was built against another version of the engine, rebuild the whole project", .0.display())]
     IncompatibleBuild(PathBuf),
+    #[error("{} is still being written", .0.display())]
+    BeingWritten(PathBuf),
+    #[error("the plugin of {} cannot be created: {message}", path.display())]
+    Create { path: PathBuf, message: String },
     #[error(transparent)]
     Plugin(#[from] PluginError),
 }
 
 /// Links the plugins of an [`Engine`] to the library files they come from.
 ///
-/// Libraries are copied before they are loaded, so that the build can replace
-/// the original. They are never unloaded, since the engine may keep pointers to
-/// their code and constants.
+/// Libraries are never unloaded, since the engine may keep pointers to their code
+/// and constants.
 pub struct PluginHost {
     directory: PathBuf,
-    copies: TempDir,
-    copy_count: u32,
+    copies: Copies,
     watched: Vec<Watched>,
 }
 
 struct Watched {
     /// Name of the plugin's crate.
     name: String,
+    /// Version of the file at the last look, if it was there.
+    seen: Option<Stamp>,
+    /// What the engine runs. `None` if nothing could be installed so far.
+    installed: Option<Installed>,
+}
+
+struct Installed {
     stamp: Stamp,
-    /// Whether a version of it was installed.
-    installed: bool,
+    plugin: &'static str,
+}
+
+/// Plugin ready to be installed.
+struct Candidate {
+    name: String,
+    installed: Installed,
+    code: Box<dyn LogicPlugin>,
 }
 
 /// Outcome of [`PluginHost::reload_changed`].
 #[derive(Debug, Default)]
 pub struct Reload {
-    /// Names of the plugins that now run their new version.
+    /// Names of the libraries whose new version was installed.
     pub reloaded: Vec<String>,
     pub errors: Vec<HostError>,
 }
@@ -56,12 +73,10 @@ pub struct Reload {
 impl PluginHost {
     /// `directory` is where the build puts the libraries.
     pub fn new(directory: impl Into<PathBuf>) -> io::Result<Self> {
+        let directory = directory.into();
         Ok(Self {
-            directory: directory.into(),
-            copies: tempfile::Builder::new()
-                .prefix("engine-plugins-")
-                .tempdir()?,
-            copy_count: 0,
+            copies: Copies::new(&directory)?,
+            directory,
             watched: Vec::new(),
         })
     }
@@ -71,31 +86,50 @@ impl PluginHost {
     /// The file is watched even if this fails, so that a fixed build is picked
     /// up by [`PluginHost::reload_changed`].
     pub fn load(&mut self, engine: &mut Engine, name: &str) -> Result<(), HostError> {
-        let stamp = self.stamp(name)?;
-        self.watched.retain(|watched| watched.name != name);
-        self.watched.push(Watched {
-            name: name.to_owned(),
-            stamp,
-            installed: false,
-        });
+        let seen = Stamp::of(&self.library_path(name)).ok();
+        match self.watched.iter_mut().find(|known| known.name == name) {
+            Some(known) => known.seen = seen,
+            None => self.watched.push(Watched {
+                name: name.to_owned(),
+                seen,
+                installed: None,
+            }),
+        }
         self.install(engine, &[name.to_owned()])
     }
 
-    /// Reloads the libraries that were rebuilt. Call it between two frames, once
-    /// the build is over.
+    /// Uninstalls the plugin built from the crate `name` and stops watching it.
+    pub fn unload(&mut self, engine: &mut Engine, name: &str) -> bool {
+        let Some(index) = self.watched.iter().position(|known| known.name == name) else {
+            return false;
+        };
+        let installed = self.watched.remove(index).installed;
+        installed.is_some_and(|installed| engine.uninstall(installed.plugin))
+    }
+
+    /// Installs the libraries that were rebuilt. Call it between two frames, once
+    /// the build is over: a library that is only half written can crash the
+    /// process.
     ///
     /// Running plugins are swapped together, because a change in a `_types` crate
     /// rebuilds several of them. If one is refused, the previous versions all
-    /// keep running. Plugins that could not be loaded before are tried one by
-    /// one, and do not hold back the others.
+    /// keep running, and all of them are tried again after the next change.
+    /// Plugins that never worked are tried one by one, and do not hold back the
+    /// others.
     pub fn reload_changed(&mut self, engine: &mut Engine) -> Reload {
+        self.forget_uninstalled(engine);
         let mut reload = Reload::default();
-        let changed = self.take_changed(&mut reload.errors);
-        let (running, others): (Vec<_>, Vec<_>) = changed
-            .into_iter()
-            .partition(|name| self.is_installed(name));
-        let batches = others.into_iter().map(|name| vec![name]);
-        for batch in std::iter::once(running).chain(batches) {
+        if !self.look_for_changes(&mut reload.errors) {
+            return reload;
+        }
+        let outdated = self.watched.iter().filter(|known| known.is_outdated());
+        let (running, others): (Vec<_>, Vec<_>) =
+            outdated.partition(|known| known.installed.is_some());
+        let names = |batch: &[&Watched]| batch.iter().map(|known| known.name.clone()).collect();
+        let mut batches: Vec<Vec<String>> = vec![names(&running)];
+        batches.extend(others.chunks(1).map(names));
+
+        for batch in batches {
             match self.install(engine, &batch) {
                 Ok(()) => reload.reloaded.extend(batch),
                 Err(error) => reload.errors.push(error),
@@ -104,71 +138,83 @@ impl PluginHost {
         reload
     }
 
-    fn install(&mut self, engine: &mut Engine, names: &[String]) -> Result<(), HostError> {
-        if names.is_empty() {
-            return Ok(());
-        }
-        let libraries = names.iter().map(|name| self.open(name));
-        let libraries: Vec<_> = libraries.collect::<Result<_, _>>()?;
-        engine.install(libraries.iter().map(PluginLibrary::create_plugin).collect())?;
-        for watched in &mut self.watched {
-            watched.installed |= names.contains(&watched.name);
-        }
-        Ok(())
+    /// Plugins may also be uninstalled directly through the engine.
+    fn forget_uninstalled(&mut self, engine: &Engine) {
+        self.watched.retain(|known| match &known.installed {
+            Some(installed) => engine.plugin_state(installed.plugin).is_some(),
+            None => true,
+        });
     }
 
-    fn is_installed(&self, name: &str) -> bool {
-        self.watched
-            .iter()
-            .any(|watched| watched.name == name && watched.installed)
-    }
-
-    /// Lists the files written since the last call. They count as seen even if
-    /// they turn out to be broken, so that an error is only reported once.
-    fn take_changed(&mut self, errors: &mut Vec<HostError>) -> Vec<String> {
-        let mut changed = Vec::new();
+    /// Returns whether a file changed since the last look.
+    fn look_for_changes(&mut self, errors: &mut Vec<HostError>) -> bool {
+        let mut changed = false;
         for index in 0..self.watched.len() {
-            match self.stamp(&self.watched[index].name) {
-                Ok(stamp) if stamp != self.watched[index].stamp => {
-                    let watched = &mut self.watched[index];
-                    watched.stamp = stamp;
-                    changed.push(watched.name.clone());
+            let path = self.library_path(&self.watched[index].name);
+            let seen = match Stamp::of(&path) {
+                Ok(stamp) => Some(stamp),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(source) => {
+                    errors.push(HostError::Io { path, source });
+                    continue;
                 }
-                Ok(_) => {}
-                Err(error) => errors.push(error),
-            }
+            };
+            let known = &mut self.watched[index];
+            changed |= known.seen != seen;
+            known.seen = seen;
         }
         changed
     }
 
-    fn stamp(&self, name: &str) -> Result<Stamp, HostError> {
-        let path = self.library_path(name);
-        Stamp::of(&path).map_err(|source| HostError::Io { path, source })
-    }
-
-    fn open(&mut self, name: &str) -> Result<PluginLibrary, HostError> {
-        let path = self.library_path(name);
-        let copy = self.copy(&path)?;
-        PluginLibrary::open(&path, &copy, name)
-    }
-
-    /// Each copy has its own name, or the system would hand back the library
-    /// that is already loaded.
-    fn copy(&mut self, path: &Path) -> Result<PathBuf, HostError> {
-        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-        let copy = self.copies.path();
-        let copy = copy.join(format!("{}-{file_name}", self.copy_count));
-        self.copy_count += 1;
-        match std::fs::copy(path, &copy) {
-            Ok(_) => Ok(copy),
-            Err(source) => Err(HostError::Io {
-                path: path.to_owned(),
-                source,
-            }),
+    /// Installs all of these plugins, or none.
+    fn install(&mut self, engine: &mut Engine, names: &[String]) -> Result<(), HostError> {
+        if names.is_empty() {
+            return Ok(());
         }
+        let candidates = names.iter().map(|name| self.open(name));
+        let candidates: Vec<_> = candidates.collect::<Result<_, _>>()?;
+        let replaced: Vec<_> = (self.watched.iter())
+            .filter(|known| names.contains(&known.name))
+            .filter_map(|known| Some(known.installed.as_ref()?.plugin))
+            .collect();
+
+        let mut plugins = Vec::new();
+        let mut installed = Vec::new();
+        for candidate in candidates {
+            plugins.push(candidate.code);
+            installed.push((candidate.name, candidate.installed));
+        }
+        engine.replace(&replaced, plugins)?;
+        for (name, installed) in installed {
+            if let Some(known) = self.watched.iter_mut().find(|known| known.name == name) {
+                known.installed = Some(installed);
+            }
+        }
+        Ok(())
+    }
+
+    fn open(&mut self, name: &str) -> Result<Candidate, HostError> {
+        let path = self.library_path(name);
+        let (copy, stamp) = self.copies.copy(&path)?;
+        let library = PluginLibrary::open(&path, &copy, name)?;
+        let (plugin, code) = library
+            .create_plugin()
+            .map_err(|message| HostError::Create { path, message })?;
+        Ok(Candidate {
+            name: name.to_owned(),
+            installed: Installed { stamp, plugin },
+            code,
+        })
     }
 
     fn library_path(&self, name: &str) -> PathBuf {
         self.directory.join(libloading::library_filename(name))
+    }
+}
+
+impl Watched {
+    fn is_outdated(&self) -> bool {
+        let running = self.installed.as_ref().map(|installed| installed.stamp);
+        self.seen.is_some() && self.seen != running
     }
 }

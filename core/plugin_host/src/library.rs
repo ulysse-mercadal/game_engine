@@ -1,4 +1,5 @@
 use crate::HostError;
+use engine_api::ecs::catch_panic;
 use engine_api::{BUILD_ID, LogicPlugin, PluginEntry};
 use libloading::Library;
 use std::path::Path;
@@ -37,7 +38,11 @@ impl PluginLibrary {
         })
     }
 
-    pub fn create_plugin(&self) -> Box<dyn LogicPlugin> {
-        (self.entry.create)()
+    /// Creates the plugin and asks its id, which runs its code for the first time.
+    pub fn create_plugin(&self) -> Result<(&'static str, Box<dyn LogicPlugin>), String> {
+        catch_panic(|| {
+            let plugin = (self.entry.create)();
+            (plugin.manifest().id, plugin)
+        })
     }
 }
