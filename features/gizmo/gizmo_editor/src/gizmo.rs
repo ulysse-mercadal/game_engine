@@ -2,6 +2,10 @@ use editor_api::egui::{Pos2, Vec2, vec2};
 use glam::{Affine3A, Mat3, Quat, Vec3};
 use scene_editor_types::{Projection, Ray};
 
+/// Handles that are almost seen from the side, or straight ahead, would send objects very
+/// far for a small move. As the sine of an angle.
+const FLATTEST: f32 = 0.05;
+
 /// Length of the arrows, and radius of the ring around everything, in points of the
 /// screen.
 pub const LENGTH: f32 = 111.0;
@@ -68,8 +72,10 @@ impl Gizmo {
             }
             Handle::Plane(axis) => {
                 let normal = self.axes.col(axis);
-                let distance = (self.center - ray.origin).dot(normal) / ray.direction.dot(normal);
-                let is_seen = distance.is_finite() && distance > ray.start;
+                let slope = ray.direction.dot(normal);
+                let distance = (self.center - ray.origin).dot(normal) / slope;
+                let is_flat = slope.abs() < FLATTEST * ray.direction.length();
+                let is_seen = !is_flat && distance > ray.start;
                 let hit = ray.origin + ray.direction * distance;
                 let mut held = self.axes.transpose() * (hit - self.center);
                 held[axis] = 0.0;
@@ -89,16 +95,18 @@ fn rotation(place: &Affine3A) -> Quat {
     }
 }
 
-/// How far along a line is its closest point to a ray.
+/// How far along a line is its closest point to a ray. `None` behind the eye.
 fn along(start: Vec3, axis: Vec3, ray: Ray) -> Option<f32> {
     let direction = ray.direction.normalize();
     let cosine = axis.dot(direction);
     let sine_squared = 1.0 - cosine * cosine;
-    if sine_squared < 1e-4 {
+    if sine_squared < FLATTEST * FLATTEST {
         return None;
     }
     let from_eye = start - ray.origin;
-    Some((cosine * direction.dot(from_eye) - axis.dot(from_eye)) / sine_squared)
+    let distance = (cosine * direction.dot(from_eye) - axis.dot(from_eye)) / sine_squared;
+    let is_ahead = (from_eye + axis * distance).dot(direction) > 0.0;
+    is_ahead.then_some(distance)
 }
 
 /// Closest point of a line to another point, both on the screen.
@@ -114,4 +122,49 @@ pub fn closest_on_line(point: Pos2, [start, end]: [Pos2; 2]) -> Pos2 {
 /// A quarter turn on the screen.
 pub fn perpendicular(vector: Vec2) -> Vec2 {
     vec2(-vector.y, vector.x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GIZMO: Gizmo = Gizmo {
+        center: Vec3::ZERO,
+        axes: Mat3::IDENTITY,
+        towards_eye: Vec3::Z,
+        unit: 0.01,
+    };
+
+    /// From an eye in front of the center, a bit above.
+    fn towards(point: Vec3) -> Ray {
+        let origin = Vec3::new(0.0, 1.0, 5.0);
+        Ray {
+            origin,
+            direction: point - origin,
+            start: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_handle_is_held_under_the_mouse() {
+        let held = |handle, point| GIZMO.held(handle, towards(point)).unwrap();
+        let on_axis = held(Handle::Axis(0), Vec3::X * 2.0);
+        assert!(on_axis.distance(Vec3::X * 2.0) < 1e-4, "{on_axis}");
+        let on_plane = held(Handle::Plane(2), Vec3::new(1.0, 2.0, 0.0));
+        assert!(on_plane.distance(Vec3::new(1.0, 2.0, 0.0)) < 1e-4);
+    }
+
+    #[test]
+    fn nothing_is_held_towards_the_horizon() {
+        let eye = towards(Vec3::ZERO).origin;
+        let held = |handle, direction| GIZMO.held(handle, towards(eye + direction));
+        // The ground, straight ahead and above.
+        for direction in [Vec3::NEG_Z, Vec3::new(0.0, 0.2, -1.0)] {
+            assert_eq!(held(Handle::Plane(1), direction), None);
+        }
+        // The axis that goes away from the eye, at its end and beyond.
+        for direction in [Vec3::NEG_Z, Vec3::new(0.0, 0.2, -1.0)] {
+            assert_eq!(held(Handle::Axis(2), direction), None);
+        }
+    }
 }

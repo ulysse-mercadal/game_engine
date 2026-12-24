@@ -2,7 +2,7 @@
 
 use crate::gizmo::{Gizmo, Handle, LENGTH, closest_on_line, perpendicular};
 use crate::tool::Kind;
-use editor_api::egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
+use editor_api::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 use editor_api::ui_kit::view;
 use glam::Vec3;
 use scene_editor_types::Projection;
@@ -14,6 +14,8 @@ const RING: f32 = 96.0;
 const HEAD: f32 = 14.0;
 /// Middle and half of the side of a plane.
 const PLANE: (f32, f32) = (34.0, 9.0);
+/// Planes seen from the side cannot be used either. As the sine of an angle.
+const FLATTEST_PLANE: f32 = 0.12;
 const SQUARE: f32 = 9.0;
 /// Axes that go almost straight to the eye cannot be used.
 const SHORTEST: f32 = 12.0;
@@ -63,6 +65,9 @@ fn line(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
 }
 
 fn plane(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
+    if gizmo.axes.col(axis).dot(gizmo.towards_eye).abs() < FLATTEST_PLANE {
+        return None;
+    }
     let (middle, half) = PLANE;
     let (across, up) = (Vec3::AXES[(axis + 1) % 3], Vec3::AXES[(axis + 2) % 3]);
     let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
@@ -126,7 +131,7 @@ impl Drawn {
     }
 
     /// The direction on the screen in which a ring turns, close to the mouse.
-    pub fn tangent(&self, pointer: Pos2) -> Option<editor_api::egui::Vec2> {
+    pub fn tangent(&self, pointer: Pos2) -> Option<Vec2> {
         let Outline::Ring(parts) = &self.outline else {
             return None;
         };

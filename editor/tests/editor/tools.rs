@@ -5,6 +5,7 @@ use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, Pos2, Vec2, pos2, vec2};
 use editor_api::ui_kit::view;
 use egui_kittest::kittest::Queryable;
+use engine_api::ecs::ChildOf;
 use glam::Vec3;
 use scene_types::Transform;
 
@@ -152,6 +153,52 @@ fn angles_of_the_properties_follow_the_magnet() {
     let steps = angle.to_degrees() / 15.0;
     assert!(steps > 0.9, "{steps}");
     assert!((steps - steps.round()).abs() < 1e-2, "{steps}");
+}
+
+#[test]
+fn a_tool_is_kept_until_the_mouse_is_released() {
+    let mut window = open_on_crate(Key::W);
+    let start = end_of_axis(&window, 1);
+    let up = vec2(0.0, -60.0);
+    drag(&mut window, start, up);
+    press(&mut window, Modifiers::NONE, Key::Q);
+    drop(&mut window, start + up);
+    let moved = crate_place(&mut window);
+    press(&mut window, Modifiers::NONE, Key::Q);
+    window.hover_at(start + vec2(80.0, 90.0));
+    press(&mut window, Modifiers::NONE, Key::W);
+    assert_eq!(crate_place(&mut window), moved);
+    undo(&mut window);
+    assert_ne!(crate_place(&mut window), moved);
+}
+
+#[test]
+fn several_objects_turn_around_the_main_one() {
+    let mut window = open();
+    let world = window.state_mut().world_mut();
+    let near = world.spawn(Transform::at(Vec3::Y)).unwrap();
+    let below = Transform::at(Vec3::X);
+    let child = world.spawn((below, ChildOf(near))).unwrap();
+    let main = world.spawn(Transform::default()).unwrap();
+    window.run_steps(2);
+    let selection = window.state_mut().selection();
+    selection.select_all([child, near, main]);
+    press(&mut window, Modifiers::NONE, Key::W);
+    let top = end_of_axis(&window, 1);
+    press(&mut window, Modifiers::NONE, Key::E);
+    let start = top - vec2(0.0, 1.0) * ring_offset(&window, top);
+    let moved = vec2(60.0, 0.0);
+    drag(&mut window, start, moved);
+    drop(&mut window, start + moved);
+
+    let world = window.state().world();
+    let place = |entity| *world.get::<Transform>(entity).unwrap();
+    assert_eq!(place(main).translation, Vec3::ZERO);
+    let turned = place(near);
+    assert!(turned.translation.distance(Vec3::Y) > 0.3);
+    assert!((turned.translation.length() - 1.0).abs() < 1e-4);
+    // Its parent already moves it.
+    assert_eq!(place(child), below);
 }
 
 /// How far above a point the outer ring is.

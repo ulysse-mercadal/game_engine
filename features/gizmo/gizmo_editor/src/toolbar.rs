@@ -41,7 +41,7 @@ impl ToolbarPart for SnapControls {
         icon.on_hover_text("Aimant : avancer par pas");
         let distance = Number {
             unit: "m",
-            range: 0.001..=1000.0,
+            range: 0.01..=1000.0,
             ..Number::default()
         };
         step(

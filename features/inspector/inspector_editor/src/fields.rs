@@ -1,6 +1,6 @@
 //! Controls for the value of any type.
 
-use crate::numbers;
+use crate::numbers::{self, Angle};
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
@@ -16,12 +16,14 @@ const MAX_ITEMS: usize = 100;
 const MAX_VECTOR: usize = 4;
 
 /// How a value was changed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edit {
     /// The widget on which the mouse is held, when more changes are likely to follow.
     pub gesture: Option<Id>,
     /// Where the part that changed is in the value, see [`Value::pointer`].
     pub path: String,
+    /// The part is a rotation, and only this changed.
+    pub angle: Option<Angle>,
 }
 
 impl Edit {
@@ -138,7 +140,9 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         Value::Bool(is_checked) => {
             let shown = (!is_mixed).then_some(*is_checked);
             let is_clicked = check_row(ui, label, shown);
-            *is_checked = (*is_checked && !is_mixed) != is_clicked;
+            if is_clicked {
+                *is_checked = is_mixed || !*is_checked;
+            }
             is_clicked.then(Edit::default)
         }
         Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),

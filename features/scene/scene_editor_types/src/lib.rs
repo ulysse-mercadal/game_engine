@@ -6,7 +6,7 @@ mod overlay;
 mod projection;
 mod tool;
 
-pub use hierarchy::{ancestors, parent_of, without_children};
+pub use hierarchy::{ancestors, parent_of};
 pub use overlay::{ViewMode, ViewModes, ViewOverlay, ViewOverlays};
 pub use projection::{Projection, Ray};
 pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ViewTool, ViewTools};

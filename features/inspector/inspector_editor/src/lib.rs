@@ -163,11 +163,7 @@ fn run_all<C: Command + 'static>(
     label: impl Into<String>,
     changes: impl Iterator<Item = C>,
 ) {
-    ctx.commands.run(label, batch(changes));
-}
-
-fn batch<C: Command + 'static>(changes: impl Iterator<Item = C>) -> Batch {
-    Batch(changes.map(|it| Box::new(it) as Box<dyn Command>).collect())
+    ctx.commands.run(label, Batch::of(changes));
 }
 
 fn component_ui(
@@ -278,7 +274,7 @@ fn value_ui(
     };
     copy_change(main, others, &edit);
     let changes = entities.iter().zip(values);
-    let changes = batch(changes.map(|(entity, value)| SetComponent {
+    let changes = Batch::of(changes.map(|(entity, value)| SetComponent {
         entity: *entity,
         component: component.id.to_owned(),
         value,
@@ -299,7 +295,10 @@ fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     let parts = others
         .iter_mut()
         .filter_map(|it| it.pointer_mut(&edit.path));
-    parts.for_each(|part| part.clone_from(new));
+    match edit.angle {
+        Some(angle) => parts.for_each(|part| angle.set(part)),
+        None => parts.for_each(|part| part.clone_from(new)),
+    }
 }
 
 fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &[&str]) {

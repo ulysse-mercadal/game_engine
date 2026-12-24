@@ -1,7 +1,7 @@
 use editor_api::WorldView;
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Quat, Vec3};
-use scene_editor_types::{Snap, parent_of};
+use scene_editor_types::{Snap, ancestors, parent_of};
 use scene_types::{GlobalTransform, Transform};
 
 /// What a tool does to objects, in the world.
@@ -40,6 +40,12 @@ impl Before {
         })
     }
 
+    /// Leaves out the objects that already follow another one.
+    pub fn of_all(world: WorldView, entities: &[Entity]) -> Vec<Self> {
+        let first = entities.iter().filter(|it| !follows(world, **it, entities));
+        first.filter_map(|it| Self::of(world, *it)).collect()
+    }
+
     pub fn after(&self, change: Change) -> Transform {
         let mut new = self.transform;
         let to_parent = self.parent.inverse();
@@ -63,6 +69,14 @@ impl Before {
         }
         new
     }
+}
+
+/// Whether an object moves along with one of these, being below it. A parent without a place
+/// moves nothing.
+fn follows(world: WorldView, entity: Entity, others: &[Entity]) -> bool {
+    let has_place = |parent: &Entity| world.get::<Transform>(*parent).is_some();
+    let mut parents = ancestors(world, entity).take_while(has_place);
+    parents.any(|parent| others.contains(&parent))
 }
 
 /// The closest multiple of a step.

@@ -14,6 +14,7 @@ mod message;
 mod panel;
 mod plugin;
 mod selection;
+mod shortcut;
 mod toolbar;
 mod view;
 mod world;
@@ -31,6 +32,7 @@ pub use plugin::{
 };
 pub use render_api::Viewpoint;
 pub use selection::Selection;
+pub use shortcut::is_shortcut_pressed;
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
 pub use view::{View, ViewRequest};

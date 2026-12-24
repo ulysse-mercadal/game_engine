@@ -21,6 +21,8 @@ pub struct Drag {
     held: Vec3,
     /// The direction on the screen that turns objects.
     tangent: Vec2,
+    /// The last frame where it was held.
+    pub frame: u64,
 }
 
 impl Drag {
@@ -31,6 +33,7 @@ impl Drag {
         objects: Vec<Before>,
         start: Pos2,
         projection: &Projection,
+        frame: u64,
     ) -> Self {
         let handle = drawn.handle;
         let held = gizmo.held(handle, projection.ray(start));
@@ -42,6 +45,7 @@ impl Drag {
             start,
             held: held.unwrap_or_default(),
             tangent: drawn.tangent(start).unwrap_or_default(),
+            frame,
         }
     }
 
