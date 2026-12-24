@@ -1,12 +1,14 @@
 //! Derive macros for the `ecs` crate.
 
 mod attributes;
+mod schema;
 
 use attributes::Attributes;
 use proc_macro::TokenStream;
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
+use schema::schema_function;
 use syn::{DeriveInput, Ident, parse_macro_input};
 
 /// Implements `ecs::Component`.
@@ -16,20 +18,36 @@ use syn::{DeriveInput, Ident, parse_macro_input};
 /// and `migrate = path::to::function` handles data saved by older versions.
 #[proc_macro_derive(Component, attributes(component))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
+    expand(input, expand_component)
+}
+
+/// Implements `ecs::Resource`. `#[resource(id = "physics.gravity")]` is required.
+#[proc_macro_derive(Resource, attributes(resource))]
+pub fn derive_resource(input: TokenStream) -> TokenStream {
+    expand(input, expand_resource)
+}
+
+/// Implements `ecs::Event`.
+#[proc_macro_derive(Event)]
+pub fn derive_event(input: TokenStream) -> TokenStream {
+    expand(input, expand_event)
+}
+
+fn expand(input: TokenStream, derive: fn(&DeriveInput) -> syn::Result<Tokens>) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    expand_component(&input)
+    reject_generics(&input)
+        .and_then(|()| derive(&input))
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
 
 fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
-    let attributes = Attributes::parse(input)?;
-    reject_generics(input)?;
-
+    let attributes = Attributes::parse(input, "component", &["id", "version", "migrate"])?;
     let ecs = ecs_path();
     let name = &input.ident;
     let id = &attributes.id;
     let version = attributes.version;
+    let schema = schema_function(input, &ecs, &quote!(of_reflected));
     let migrate = attributes.migrate.map(|function| {
         quote! {
             fn migrate(from: u32, old: #ecs::Value) -> ::core::result::Result<#ecs::Value, #ecs::MigrationError> {
@@ -42,13 +60,35 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
         impl #ecs::Component for #name {
             const ID: &'static str = #id;
             const VERSION: u32 = #version;
-
-            fn schema() -> #ecs::Schema {
-                static SCHEMA: ::std::sync::OnceLock<#ecs::Schema> = ::std::sync::OnceLock::new();
-                *SCHEMA.get_or_init(#ecs::Schema::of::<Self>)
-            }
-
+            #schema
             #migrate
+        }
+    })
+}
+
+fn expand_resource(input: &DeriveInput) -> syn::Result<Tokens> {
+    let attributes = Attributes::parse(input, "resource", &["id"])?;
+    let ecs = ecs_path();
+    let name = &input.ident;
+    let id = &attributes.id;
+    let schema = schema_function(input, &ecs, &quote!(of));
+
+    Ok(quote! {
+        impl #ecs::Resource for #name {
+            const ID: &'static str = #id;
+            #schema
+        }
+    })
+}
+
+fn expand_event(input: &DeriveInput) -> syn::Result<Tokens> {
+    let ecs = ecs_path();
+    let name = &input.ident;
+    let schema = schema_function(input, &ecs, &quote!(of));
+
+    Ok(quote! {
+        impl #ecs::Event for #name {
+            #schema
         }
     })
 }
@@ -59,7 +99,7 @@ fn reject_generics(input: &DeriveInput) -> syn::Result<()> {
     }
     Err(syn::Error::new_spanned(
         &input.generics,
-        "a component cannot be generic: its id would be shared by several types",
+        "this type cannot be generic, it needs a single definition",
     ))
 }
 

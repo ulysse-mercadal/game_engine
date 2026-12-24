@@ -208,7 +208,8 @@ pub trait AnyColumn: Any + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
     fn remove(&mut self, entity: Entity) -> bool;
-    fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> bool;
+    /// Returns whether the state changed, or `None` without this component.
+    fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool>;
     fn len(&mut self) -> usize;
     fn memory_bytes(&mut self) -> usize;
 }
@@ -226,20 +227,21 @@ impl<T: Send + Sync + 'static> AnyColumn for AtomicRefCell<Column<T>> {
         self.get_mut().remove(entity).is_some()
     }
 
-    fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> bool {
+    fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool> {
         let column = self.get_mut();
-        let Some(row) = column.row(entity) else {
-            return false;
-        };
-        if column.enabled[row] != enabled {
-            column.enabled[row] = enabled;
-            column.changed[row] = tick;
-            match enabled {
-                true => column.disabled_count -= 1,
-                false => column.disabled_count += 1,
-            }
+        let row = column.row(entity)?;
+        if column.enabled[row] == enabled {
+            return Some(false);
         }
-        true
+        column.enabled[row] = enabled;
+        if enabled {
+            column.disabled_count -= 1;
+            column.added[row] = tick;
+            column.changed[row] = tick;
+        } else {
+            column.disabled_count += 1;
+        }
+        Some(true)
     }
 
     fn len(&mut self) -> usize {

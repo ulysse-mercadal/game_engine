@@ -13,14 +13,25 @@ pub(super) struct PhaseSystems {
 
 impl PhaseSystems {
     pub fn add(&mut self, id: SystemId, config: SystemConfig) -> Result<(), ScheduleError> {
-        let slot = SystemSlot::new(id, config);
-        if self.systems.iter().any(|system| system.name == slot.name) {
-            return Err(ScheduleError::DuplicateName(slot.name));
-        }
-        self.systems.push(slot);
-        self.sort().inspect_err(|_| {
-            self.systems.pop();
-        })
+        self.insert(SystemSlot::new(id, id.0, config))
+    }
+
+    /// Puts a new system at the rank of an old one, which goes away.
+    pub fn replace(
+        &mut self,
+        old: SystemId,
+        id: SystemId,
+        config: SystemConfig,
+    ) -> Result<(), ScheduleError> {
+        let position = self.systems.iter().position(|system| system.id == old);
+        let position = position.ok_or(ScheduleError::UnknownSystem)?;
+        let old = self.systems.remove(position);
+        self.insert(SystemSlot::new(id, old.rank, config))
+            .inspect_err(|_| self.systems.insert(position, old))
+    }
+
+    pub fn contains(&self, id: SystemId) -> bool {
+        self.systems.iter().any(|system| system.id == id)
     }
 
     pub fn remove(&mut self, id: SystemId) -> bool {
@@ -52,6 +63,17 @@ impl PhaseSystems {
 
     pub fn stats(&self, phase: Phase) -> impl Iterator<Item = SystemStats> + '_ {
         self.systems.iter().map(move |system| system.stats(phase))
+    }
+
+    /// Leaves the systems untouched on error.
+    fn insert(&mut self, slot: SystemSlot) -> Result<(), ScheduleError> {
+        if self.systems.iter().any(|system| system.name == slot.name) {
+            return Err(ScheduleError::DuplicateName(slot.name));
+        }
+        self.systems.push(slot);
+        self.sort().inspect_err(|_| {
+            self.systems.pop();
+        })
     }
 
     /// Leaves the systems untouched on error.

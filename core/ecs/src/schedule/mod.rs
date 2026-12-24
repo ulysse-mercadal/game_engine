@@ -45,6 +45,8 @@ pub struct Schedule {
     phases: [PhaseSystems; Phase::ALL.len()],
     fixed: FixedStep,
     elapsed: Duration,
+    /// Time simulated by the fixed phase.
+    fixed_elapsed: Duration,
     next_id: u64,
 }
 
@@ -69,26 +71,42 @@ impl Schedule {
         Ok(id)
     }
 
+    /// Swaps a system for another one of the same phase, without changing the
+    /// order in which conflicting systems run. The old one is kept on error.
+    pub fn replace(
+        &mut self,
+        old: SystemId,
+        system: impl Into<SystemConfig>,
+    ) -> Result<SystemId, ScheduleError> {
+        let id = SystemId(self.next_id);
+        let phase = self.phases.iter_mut().find(|phase| phase.contains(old));
+        phase
+            .ok_or(ScheduleError::UnknownSystem)?
+            .replace(old, id, system.into())?;
+        self.next_id += 1;
+        Ok(id)
+    }
+
     pub fn remove(&mut self, id: SystemId) -> bool {
         self.phases.iter_mut().any(|phase| phase.remove(id))
     }
 
-    /// Runs one frame. `delta` is the time since the previous one.
+    /// Runs one frame. `delta` is the time since the previous one, or zero to
+    /// pause the fixed phase.
     pub fn run(&mut self, world: &mut World, delta: Duration) {
         let steps = self.fixed.advance(delta);
         self.elapsed += delta;
-        self.advance_events(world, steps);
+        self.advance_events(world, steps, delta);
 
         for phase in Phase::ALL {
-            let runs = if phase == Phase::Fixed { steps } else { 1 };
-            let time = self.time(phase, delta);
-            for _ in 0..runs {
-                self.phases[phase as usize].run(world, time);
+            match phase {
+                Phase::Fixed => self.run_fixed(world, steps),
+                _ => self.phases[phase as usize].run(world, self.frame_time(delta)),
             }
         }
     }
 
-    /// Systems that panicked since the last call. They no longer run.
+    /// Systems that failed since the last call. They no longer run.
     pub fn take_failures(&mut self) -> Vec<SystemFailure> {
         self.phases
             .iter_mut()
@@ -104,20 +122,32 @@ impl Schedule {
             .collect()
     }
 
+    fn run_fixed(&mut self, world: &mut World, steps: u32) {
+        for _ in 0..steps {
+            self.fixed_elapsed += self.fixed.step();
+            let time = Time {
+                delta: self.fixed.step(),
+                elapsed: self.fixed_elapsed,
+                interpolation: 0.0,
+            };
+            self.phases[Phase::Fixed as usize].run(world, time);
+        }
+    }
+
     /// Fixed systems would miss the events of a frame in which they do not run,
-    /// so events are only dropped on frames that have a fixed step.
-    fn advance_events(&self, world: &mut World, steps: u32) {
-        if steps > 0 || self.phases[Phase::Fixed as usize].is_empty() {
+    /// so events are kept until the next step. While the game is paused there is
+    /// no next step, and fixed systems do not get the events of the pause.
+    fn advance_events(&self, world: &mut World, steps: u32, delta: Duration) {
+        let has_fixed_systems = !self.phases[Phase::Fixed as usize].is_empty();
+        let step_is_coming = steps == 0 && !delta.is_zero();
+        if !(has_fixed_systems && step_is_coming) {
             world.advance_events();
         }
     }
 
-    fn time(&self, phase: Phase, delta: Duration) -> Time {
+    fn frame_time(&self, delta: Duration) -> Time {
         Time {
-            delta: match phase {
-                Phase::Fixed => self.fixed.step(),
-                _ => delta,
-            },
+            delta,
             elapsed: self.elapsed,
             interpolation: self.fixed.interpolation(),
         }

@@ -1,11 +1,16 @@
 use crate::deferred::DeferredQueue;
+use crate::schema::Schema;
 use crate::type_map::TypeMap;
 use crate::world::World;
 use std::any::{Any, TypeId};
 use std::ops::Range;
 
 /// Message broadcast to every system that reads this type.
-pub trait Event: Send + Sync + 'static {}
+///
+/// Implement it with `#[derive(Event)]`.
+pub trait Event: Send + Sync + 'static {
+    fn schema() -> Schema;
+}
 
 /// Handle to a subscriber or an observer, used to remove it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -28,8 +33,8 @@ pub(crate) struct Events {
     by_type: TypeMap<usize>,
 }
 
-#[derive(Default)]
 struct Channel {
+    schema: Schema,
     queue: Option<AnyQueue>,
     subscribers: Vec<Subscriber>,
     /// Number of the first event still in the queue.
@@ -139,24 +144,29 @@ impl Events {
     /// Frees every queue. Numbering goes on, so readers stay valid.
     pub fn clear(&mut self) {
         for channel in &mut self.channels {
-            channel.start = channel.end();
-            channel.recent = channel.start;
-            channel.undispatched = channel.start;
-            channel.queue = None;
+            channel.clear();
         }
     }
 
+    /// `None` if the channel holds events of an older version of `E`.
     fn channel<E: Event>(&self) -> Option<&Channel> {
         let index = self.by_type.get(&TypeId::of::<E>())?;
-        Some(&self.channels[*index])
+        let channel = &self.channels[*index];
+        (channel.schema == E::schema()).then_some(channel)
     }
 
     fn channel_mut<E: Event>(&mut self) -> &mut Channel {
         let index = *self.by_type.entry(TypeId::of::<E>()).or_insert_with(|| {
-            self.channels.push(Channel::default());
+            self.channels.push(Channel::new(E::schema()));
             self.channels.len() - 1
         });
-        &mut self.channels[index]
+        let channel = &mut self.channels[index];
+        if channel.schema != E::schema() {
+            channel.clear();
+            channel.subscribers.clear();
+            channel.schema = E::schema();
+        }
+        channel
     }
 
     fn subscriber_count(&self) -> usize {
@@ -168,6 +178,24 @@ impl Events {
 }
 
 impl Channel {
+    fn new(schema: Schema) -> Self {
+        Self {
+            schema,
+            queue: None,
+            subscribers: Vec::new(),
+            start: 0,
+            recent: 0,
+            undispatched: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.start = self.end();
+        self.recent = self.start;
+        self.undispatched = self.start;
+        self.queue = None;
+    }
+
     fn len(&self) -> usize {
         self.queue.as_ref().map_or(0, |queue| queue.len())
     }
@@ -220,7 +248,12 @@ mod tests {
 
     #[derive(Debug, PartialEq)]
     struct Hit(u32);
-    impl Event for Hit {}
+
+    impl Event for Hit {
+        fn schema() -> Schema {
+            Schema::of::<Self>("struct Hit(u32)", &[0])
+        }
+    }
 
     #[test]
     fn each_reader_sees_an_event_once() {

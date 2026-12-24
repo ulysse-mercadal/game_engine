@@ -158,8 +158,8 @@ fn undeclared_access_is_reported() {
     );
 }
 
+#[derive(Event)]
 struct Ping(u32);
-impl Event for Ping {}
 
 #[test]
 fn every_phase_reads_each_event_once() {
@@ -223,4 +223,106 @@ fn changed_filter_only_reports_changes_since_the_last_run() {
     schedule.run(&mut world, FRAME);
     assert_eq!(seen.lock().unwrap().len(), 2);
     assert_eq!(schedule.stats()[0].name, "watch");
+}
+
+#[test]
+fn schedule_runs_inside_a_busy_pool() {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let (mut world, mut schedule) = (World::new(), schedule());
+    for i in 0..3 {
+        let system = FnSystem::new(i.to_string(), Access::new(), |ctx| {
+            ctx.deferred().spawn(Position(0.0));
+        });
+        let mut config = SystemConfig::new(system);
+        if i == 0 {
+            config = config.on_main_thread().after("1");
+        }
+        schedule.add(Phase::Update, config).unwrap();
+    }
+    pool.install(|| schedule.run(&mut world, FRAME));
+    assert_eq!(world.entity_count(), 3);
+}
+
+#[test]
+fn main_thread_system_does_not_hold_back_the_others() {
+    if rayon::current_num_threads() < 2 {
+        return;
+    }
+    let (mut world, mut schedule) = (World::new(), schedule());
+    // The main thread system only returns once the end of the chain has run.
+    let barrier = Arc::new(Barrier::new(2));
+    let main = barrier.clone();
+    let blocked = FnSystem::new("main", Access::new(), move |_| {
+        main.wait();
+    });
+    let blocked = SystemConfig::new(blocked).on_main_thread();
+    schedule.add(Phase::Update, blocked).unwrap();
+    let first = FnSystem::new("first", Access::new(), |_| {});
+    schedule.add(Phase::Update, first).unwrap();
+    let second = FnSystem::new("second", Access::new(), move |_| {
+        barrier.wait();
+    });
+    let second = SystemConfig::new(second).after("first");
+    schedule.add(Phase::Update, second).unwrap();
+    schedule.run(&mut world, FRAME);
+}
+
+#[test]
+fn replaced_system_keeps_its_rank() {
+    let (mut world, mut schedule, log) = (World::new(), schedule(), Log::default());
+    let first = schedule.add(Phase::Update, logger(&log, "a")).unwrap();
+    schedule.add(Phase::Update, logger(&log, "b")).unwrap();
+
+    let duplicate = schedule.replace(first, logger(&log, "b"));
+    assert_eq!(duplicate, Err(ScheduleError::DuplicateName("b".into())));
+    let new = schedule.replace(first, logger(&log, "a2")).unwrap();
+    assert_eq!(
+        schedule.replace(first, logger(&log, "c")),
+        Err(ScheduleError::UnknownSystem)
+    );
+    schedule.run(&mut world, FRAME);
+    assert_eq!(*log.lock().unwrap(), ["a2", "b"]);
+    assert!(schedule.remove(new));
+}
+
+#[test]
+fn events_do_not_pile_up_while_paused() {
+    let (mut world, mut schedule) = (World::new(), schedule());
+    let idle = FnSystem::new("idle", Access::new(), |_| {});
+    schedule.add(Phase::Fixed, idle).unwrap();
+    let sender = FnSystem::new("sender", Access::new(), |ctx| ctx.emit(Ping(1)));
+    schedule.add(Phase::Update, sender).unwrap();
+    for _ in 0..100 {
+        schedule.run(&mut world, Duration::ZERO);
+    }
+
+    let count = Arc::new(Mutex::new(0));
+    let total = count.clone();
+    let late = FnSystem::new("late", Access::new(), move |ctx| {
+        *total.lock().unwrap() = ctx.events::<Ping>().len();
+    });
+    schedule.add(Phase::Input, late).unwrap();
+    schedule.run(&mut world, Duration::ZERO);
+    assert_eq!(*count.lock().unwrap(), 1);
+}
+
+#[test]
+fn fixed_time_does_not_depend_on_the_frame_rate() {
+    let elapsed_for = |frames: &[u32]| {
+        let (mut world, mut schedule) = (World::new(), schedule());
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let times = log.clone();
+        let system = FnSystem::new("clock", Access::new(), move |ctx| {
+            times.lock().unwrap().push(ctx.time().elapsed);
+        });
+        schedule.add(Phase::Fixed, system).unwrap();
+        for frame in frames {
+            schedule.run(&mut world, FRAME * *frame);
+        }
+        log.lock().unwrap().clone()
+    };
+    assert_eq!(elapsed_for(&[1, 1, 1]), elapsed_for(&[3]));
 }

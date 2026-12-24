@@ -1,37 +1,60 @@
+use crate::schema::Schema;
 use atomic_refcell::{AtomicRef, AtomicRefCell, AtomicRefMut};
 use std::any::Any;
 use std::collections::HashMap;
 
 /// Data that exists once in a world, outside of any entity.
+///
+/// Implement it with `#[derive(Resource)]`.
 pub trait Resource: Send + Sync + 'static {
     /// Stable name, unique across the engine and its plugins.
     const ID: &'static str;
+
+    fn schema() -> Schema;
 }
 
-type AnyResource = Box<dyn Any + Send + Sync>;
+struct Entry {
+    schema: Schema,
+    value: Box<dyn Any + Send + Sync>,
+}
+
+impl Entry {
+    fn new<R: Resource>(value: R) -> Self {
+        Self {
+            schema: R::schema(),
+            value: Box::new(AtomicRefCell::new(value)),
+        }
+    }
+
+    /// `None` if the value is of another type, or of an older version of `R`
+    /// left by a plugin that was reloaded since.
+    fn cell<R: Resource>(&self) -> Option<&AtomicRefCell<R>> {
+        if self.schema != R::schema() {
+            return None;
+        }
+        self.value.downcast_ref()
+    }
+
+    fn into_inner<R: Resource>(self) -> Option<R> {
+        self.cell::<R>()?;
+        let cell = self.value.downcast::<AtomicRefCell<R>>().ok()?;
+        Some(cell.into_inner())
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Resources {
-    values: HashMap<&'static str, AnyResource>,
+    values: HashMap<&'static str, Entry>,
 }
 
 impl Resources {
     pub fn insert<R: Resource>(&mut self, value: R) -> Option<R> {
-        let previous = self
-            .values
-            .insert(R::ID, Box::new(AtomicRefCell::new(value)))?;
-        let previous = previous.downcast::<AtomicRefCell<R>>().ok()?;
-        Some(previous.into_inner())
+        self.values.insert(R::ID, Entry::new(value))?.into_inner()
     }
 
     pub fn remove<R: Resource>(&mut self) -> Option<R> {
-        let is_same_type = self.values.get(R::ID)?.is::<AtomicRefCell<R>>();
-        if !is_same_type {
-            return None;
-        }
-        let value = self.values.remove(R::ID)?;
-        let value = value.downcast::<AtomicRefCell<R>>().ok()?;
-        Some(value.into_inner())
+        self.cell::<R>()?;
+        self.values.remove(R::ID)?.into_inner()
     }
 
     pub fn remove_by_id(&mut self, id: &str) -> bool {
@@ -53,7 +76,7 @@ impl Resources {
     }
 
     fn cell<R: Resource>(&self) -> Option<&AtomicRefCell<R>> {
-        self.values.get(R::ID)?.downcast_ref()
+        self.values.get(R::ID)?.cell()
     }
 }
 

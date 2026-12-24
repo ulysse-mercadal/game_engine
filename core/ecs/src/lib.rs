@@ -3,6 +3,10 @@
 //! Systems declare what they read and write, so accesses are checked once per
 //! query and never while iterating.
 
+// Lets the derive macros name this crate from its own tests.
+#[cfg(test)]
+extern crate self as ecs;
+
 mod access;
 mod bundle;
 mod component;
@@ -27,7 +31,7 @@ pub use access::Access;
 pub use bundle::Bundle;
 pub use component::{Component, ComponentDescriptor, MigrationError, Value};
 pub use deferred::Deferred;
-pub use ecs_derive::Component;
+pub use ecs_derive::{Component, Event, Resource};
 pub use entity::Entity;
 pub use error::EcsError;
 pub use event::{Event, SubscriptionId};

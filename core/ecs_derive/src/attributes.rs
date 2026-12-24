@@ -1,6 +1,7 @@
+use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, Error, LitInt, LitStr, Path, Result};
 
-/// Content of `#[component(...)]`.
+/// Content of `#[component(...)]` or `#[resource(...)]`.
 pub struct Attributes {
     pub id: String,
     pub version: u32,
@@ -8,52 +9,39 @@ pub struct Attributes {
 }
 
 impl Attributes {
-    pub fn parse(input: &DeriveInput) -> Result<Self> {
-        let mut id = None;
-        let mut version = 1;
-        let mut migrate = None;
-
+    /// Reads the attribute called `name`, which only accepts the keys in `allowed`.
+    pub fn parse(input: &DeriveInput, name: &str, allowed: &[&str]) -> Result<Self> {
+        let mut attributes = Self {
+            id: String::new(),
+            version: 1,
+            migrate: None,
+        };
         for attribute in &input.attrs {
-            if !attribute.path().is_ident("component") {
-                continue;
+            if attribute.path().is_ident(name) {
+                attribute.parse_nested_meta(|meta| attributes.read(&meta, allowed))?;
             }
-            attribute.parse_nested_meta(|meta| {
-                if meta.path.is_ident("id") {
-                    id = Some(parse_id(&meta.value()?.parse()?)?);
-                } else if meta.path.is_ident("version") {
-                    version = parse_version(&meta.value()?.parse()?)?;
-                } else if meta.path.is_ident("migrate") {
-                    migrate = Some(meta.value()?.parse()?);
-                } else {
-                    return Err(meta.error("expected `id`, `version` or `migrate`"));
-                }
-                Ok(())
-            })?;
         }
-
-        let id = id.ok_or_else(|| {
-            Error::new_spanned(
+        if attributes.id.is_empty() {
+            return Err(Error::new_spanned(
                 &input.ident,
-                "missing component id, add `#[component(id = \"feature.name\")]`",
-            )
-        })?;
-        Ok(Self {
-            id,
-            version,
-            migrate,
-        })
+                format!("missing id, add `#[{name}(id = \"feature.name\")]`"),
+            ));
+        }
+        Ok(attributes)
     }
-}
 
-fn parse_id(literal: &LitStr) -> Result<String> {
-    let id = literal.value();
-    if id.is_empty() {
-        return Err(Error::new_spanned(
-            literal,
-            "the component id cannot be empty",
-        ));
+    fn read(&mut self, meta: &ParseNestedMeta<'_>, allowed: &[&str]) -> Result<()> {
+        let Some(key) = allowed.iter().find(|key| meta.path.is_ident(key)) else {
+            return Err(meta.error(format!("expected one of: {}", allowed.join(", "))));
+        };
+        let value = meta.value()?;
+        match *key {
+            "id" => self.id = value.parse::<LitStr>()?.value(),
+            "version" => self.version = parse_version(&value.parse()?)?,
+            _ => self.migrate = Some(value.parse()?),
+        }
+        Ok(())
     }
-    Ok(id)
 }
 
 fn parse_version(literal: &LitInt) -> Result<u32> {

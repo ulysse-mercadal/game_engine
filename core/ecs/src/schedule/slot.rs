@@ -63,7 +63,7 @@ impl<S: System + 'static> From<S> for SystemConfig {
     }
 }
 
-/// A system that panicked and was stopped.
+/// A system that panicked, or deferred a change that failed. It was stopped.
 #[derive(Clone, Debug)]
 pub struct SystemFailure {
     pub id: SystemId,
@@ -85,6 +85,8 @@ pub struct SystemStats {
 /// A system and the state kept between its runs.
 pub(super) struct SystemSlot {
     pub id: SystemId,
+    /// Rank among the systems of the phase, before explicit constraints.
+    pub rank: u64,
     pub config: SystemConfig,
     pub access: Access,
     pub name: String,
@@ -98,9 +100,10 @@ pub(super) struct SystemSlot {
 }
 
 impl SystemSlot {
-    pub fn new(id: SystemId, config: SystemConfig) -> Self {
+    pub fn new(id: SystemId, rank: u64, config: SystemConfig) -> Self {
         Self {
             id,
+            rank,
             access: config.system.access(),
             name: config.system.name().to_owned(),
             config,
@@ -112,6 +115,10 @@ impl SystemSlot {
             failure: None,
             failed: false,
         }
+    }
+
+    pub fn main_thread(&self) -> bool {
+        self.config.main_thread
     }
 
     pub fn run(&mut self, world: &World, time: Time) {
@@ -140,10 +147,11 @@ impl SystemSlot {
         }
     }
 
-    /// Applies the changes deferred by the last run, or drops them if it failed.
+    /// Applies the changes deferred by the last run, or drops them if it
+    /// panicked. When a change fails, the others are still applied.
     pub fn apply(&mut self, world: &mut World) {
         if !self.failed
-            && let Err(message) = catch_panic(|| self.queue.apply(world))
+            && let Err(message) = self.queue.apply(world)
         {
             self.fail(message);
         }

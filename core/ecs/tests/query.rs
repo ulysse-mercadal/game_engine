@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Name, Position, Velocity};
-use ecs::{Added, Changed, Entity, With, Without, World};
+use ecs::{Access, Added, Changed, Entity, With, Without, World};
 
 fn moving_world(count: u16) -> (World, Vec<Entity>) {
     let mut world = World::new();
@@ -127,4 +127,31 @@ fn parallel_iteration_visits_each_entity_once() {
     let positions = world.query::<&Position>();
     let expected = (0..count).map(|i| f32::from(i) + 1.0);
     assert!(positions.iter().map(|position| position.0).eq(expected));
+}
+
+#[test]
+fn enabled_component_counts_as_added() {
+    let (mut world, entities) = moving_world(2);
+    world.set_enabled::<Position>(entities[0], false);
+    let start = world.tick();
+    assert_eq!(world.query::<With<Position>>().iter().count(), 1);
+
+    world.set_enabled::<Position>(entities[0], true);
+    let added = world.query_since::<(Entity, Added<Position>)>(start);
+    let added: Vec<_> = added.iter().map(|(entity, ())| entity).collect();
+    assert_eq!(added, [entities[0]]);
+}
+
+#[test]
+fn replacing_a_disabled_component_does_not_enable_it() {
+    let (mut world, entities) = moving_world(1);
+    world.set_enabled::<Position>(entities[0], false);
+    world.insert(entities[0], Position(3.0)).unwrap();
+    assert_eq!(world.is_enabled::<Position>(entities[0]), Some(false));
+}
+
+#[test]
+#[should_panic(expected = "a query cannot write component `test.position`")]
+fn declaring_a_query_that_conflicts_with_itself_is_refused() {
+    let _ = Access::new().query::<(&mut Position, Changed<Position>)>();
 }

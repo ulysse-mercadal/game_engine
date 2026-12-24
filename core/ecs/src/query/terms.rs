@@ -65,10 +65,10 @@ pub struct With<T>(PhantomData<T>);
 /// Matches entities that do not have `T`, or have it disabled.
 pub struct Without<T>(PhantomData<T>);
 
-/// Matches entities whose `T` was attached since the last run.
+/// Matches entities whose `T` was attached or enabled since the last run.
 pub struct Added<T>(PhantomData<T>);
 
-/// Matches entities whose `T` was attached or written since the last run.
+/// Matches entities whose `T` was attached, enabled or written since the last run.
 ///
 /// This reads `T`, so it cannot be combined with `&mut T` in the same query.
 pub struct Changed<T>(PhantomData<T>);
