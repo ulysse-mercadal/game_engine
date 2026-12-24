@@ -43,6 +43,9 @@ impl HostError {
 /// Links the plugins of an [`Engine`](engine::Engine), or of another [`Target`], to
 /// the library files they come from.
 ///
+/// The contracts are libraries too, and the program must be linked to all those that its
+/// plugins use. They are not looked for anywhere else.
+///
 /// Libraries are never unloaded, since the target may keep pointers to their code
 /// and constants.
 pub struct PluginHost<T> {
