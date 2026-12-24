@@ -1,5 +1,6 @@
 //! What the user turns off without removing it.
 
+use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{Component, Entity, Inactive};
 use engine_api::{Batch, Command, EnableComponent, RemoveComponent, SetComponent};
@@ -15,7 +16,7 @@ pub fn is_any_visible(world: WorldView, entities: &[Entity]) -> bool {
 }
 
 pub fn set_hidden(world: WorldView, commands: &mut Commands, entities: &[Entity], hidden: bool) {
-    let label = if hidden { "Masquer" } else { "Afficher" };
+    let label = if hidden { tr("Hide") } else { tr("Show") };
     mark(world, commands, label, entities, &Hidden, hidden);
 }
 
@@ -29,7 +30,7 @@ pub fn is_any_active(world: WorldView, entities: &[Entity]) -> bool {
 }
 
 pub fn set_active(world: WorldView, commands: &mut Commands, entities: &[Entity], active: bool) {
-    let label = if active { "Activer" } else { "Désactiver" };
+    let label = if active { tr("Enable") } else { tr("Disable") };
     mark(world, commands, label, entities, &Inactive, !active);
 }
 

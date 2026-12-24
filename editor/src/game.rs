@@ -3,6 +3,7 @@
 use crate::Editor;
 use crate::history::History;
 use editor_api::egui::Ui;
+use editor_api::ui_kit::tr_with;
 use editor_api::{GameState, Level};
 use engine_api::ecs::Snapshot;
 use std::time::Duration;
@@ -36,8 +37,8 @@ impl Editor {
         let scene = match self.engine.world_mut().snapshot() {
             Ok(scene) => scene,
             Err(error) => {
-                let text = format!("Le jeu ne peut pas être lancé : {error}");
-                return self.report("jeu", text);
+                let text = tr_with("The game cannot start: {error}", &[("error", &error)]);
+                return self.report("game", text);
             }
         };
         self.engine.restart();
@@ -63,8 +64,11 @@ impl Editor {
             self.history.mark_unsaved();
         }
         for error in errors {
-            let text = format!("Une valeur n'a pas pu revenir : {error}");
-            self.messages.add(Level::Error, "jeu", text);
+            let text = tr_with(
+                "A value could not be restored: {error}",
+                &[("error", &error)],
+            );
+            self.messages.add(Level::Error, "game", text);
         }
         self.engine.restart();
     }

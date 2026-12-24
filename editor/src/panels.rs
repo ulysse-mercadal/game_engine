@@ -1,6 +1,6 @@
 use crate::messages::EditorPanels;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, add_texts};
 use editor_api::{
     Action, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
     View,
@@ -232,6 +232,9 @@ impl Installed {
     fn new(plugin: Box<dyn EditorPlugin>) -> Result<Self, PluginError> {
         let created = catch_panic(|| {
             let registration = EditorRegistration::of(&*plugin);
+            for (language, file) in registration.texts {
+                add_texts(language, file);
+            }
             let panels = registration.panels.into_iter();
             let panels = panels.map(|registered| PanelSlot {
                 id: registered.id,

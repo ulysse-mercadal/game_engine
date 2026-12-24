@@ -14,7 +14,8 @@ use editor_api::egui::{
     Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{
-    Button, ButtonKind, Icon, Theme, empty_state, error_details, semibold, size,
+    Button, ButtonKind, Icon, Language, Theme, add_texts, empty_state, error_details, semibold,
+    size, tr, tr_with,
 };
 use editor_api::{
     Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Request, Selection, Stats,
@@ -105,7 +106,7 @@ impl Default for Editor {
             waiting: None,
             has_system_menu: false,
             project: String::new(),
-            scene: UNTITLED.to_owned(),
+            scene: tr(UNTITLED).to_owned(),
             file: SceneFile::default(),
             stats: Stats::default(),
             stopped: Vec::new(),
@@ -118,6 +119,7 @@ impl Default for Editor {
 
 impl Editor {
     pub fn new(project: &Project) -> Self {
+        add_texts(Language::French, include_str!("../texts/fr.json"));
         let editor = Self {
             project: project.name(),
             file: SceneFile::new(project),
@@ -140,8 +142,8 @@ impl Editor {
         match Gamepads::new() {
             Ok(gamepads) => self.gamepads = Some(gamepads),
             Err(error) => {
-                let text = format!("Les manettes ne peuvent pas être lues : {error}");
-                self.messages.add(Level::Warning, "jeu", text);
+                let text = tr_with("Gamepads cannot be read: {error}", &[("error", &error)]);
+                self.messages.add(Level::Warning, "game", text);
             }
         }
     }
@@ -229,6 +231,11 @@ impl Editor {
         }
     }
 
+    /// Of the window, instead of the one that the user chose.
+    pub fn set_language(&mut self, language: Language) {
+        self.preferences.language = Some(language);
+    }
+
     fn apply_preferences(&mut self, ui: &mut Ui) {
         if self.preferences.apply(ui.ctx()) {
             // The style of this frame was chosen before.
@@ -258,7 +265,7 @@ impl Editor {
                 changed.retain(|entity| self.engine.world().is_alive(*entity));
                 self.selection.show(changed);
             }
-            Err(error) => self.report("scène", error.to_string()),
+            Err(error) => self.report("scene", error.to_string()),
         }
     }
 
@@ -296,7 +303,13 @@ impl Editor {
 
     fn update_extensions(&mut self) {
         for (plugin, error) in self.panels.update_extensions(&self.engine) {
-            self.report("extension", format!("{plugin} s'est arrêté : {error}"));
+            self.report(
+                "extension",
+                tr_with(
+                    "{plugin} stopped: {error}",
+                    &[("plugin", &plugin), ("error", &error)],
+                ),
+            );
         }
     }
 
@@ -338,15 +351,18 @@ impl Editor {
         let mut draw = |id: &str, ui: &mut Ui| {
             let missing = panels.missing(id, engine);
             let Some((panel, looks, extensions)) = panels.get_with_shared(id) else {
-                let help = format!("Aucune extension n'a le panneau « {id} ».");
-                return panel_problem(ui, "Panneau absent", &help);
+                let help = tr_with("No extension has the panel “{id}”.", &[("id", &id)]);
+                return panel_problem(ui, tr("Missing panel"), &help);
             };
             if !missing.is_empty() {
-                let help = format!("Il a besoin de : {}.", missing.join(", "));
-                return panel_problem(ui, "Extension arrêtée", &help);
+                let help = tr_with(
+                    "It needs: {extensions}.",
+                    &[("extensions", &missing.join(", "))],
+                );
+                return panel_problem(ui, tr("Extension stopped"), &help);
             }
             if let Some(failure) = panel.failure() {
-                let repair = failed_ui(ui, &panel.title, failure);
+                let repair = failed_ui(ui, tr(&panel.title), failure);
                 repairs.extend(repair.map(|repair| (panel.id, repair)));
                 return;
             }
@@ -377,7 +393,10 @@ impl Editor {
             let failure = panel.ui(&mut inside, &mut context);
             panel.view = view;
             if let Some(failure) = failure {
-                let text = format!("{} s'est arrêté : {failure}", panel.title);
+                let text = tr_with(
+                    "{panel} stopped: {error}",
+                    &[("panel", &tr(&panel.title)), ("error", &failure)],
+                );
                 messages.add(Level::Error, "extension", text);
             }
         };
@@ -400,7 +419,7 @@ impl Editor {
             return;
         }
         let Some(panel) = self.panels.iter().find(|panel| panel.takes_files) else {
-            let text = "Aucun panneau ne prend de fichiers.".to_owned();
+            let text = tr("No panel takes files.").to_owned();
             return self.messages.add(Level::Warning, "assets", text);
         };
         self.layout.show(panel.id, &self.panels);
@@ -414,7 +433,7 @@ impl Editor {
             _ => 0,
         };
         Tab {
-            title: panel.title.clone(),
+            title: tr(&panel.title).to_owned(),
             icon: panel.icon,
             errors: count(Level::Error),
             warnings: count(Level::Warning),
@@ -438,7 +457,7 @@ impl Editor {
         let start = Instant::now();
         if let Some(views) = &mut self.views {
             for error in views.draw(self.engine.world(), &mut self.panels) {
-                self.messages.add(Level::Error, "rendu", error);
+                self.messages.add(Level::Error, "rendering", error);
             }
             self.stats.views = views.take_stats();
             self.stats.render = start.elapsed();
@@ -459,18 +478,19 @@ fn failed_ui(ui: &mut Ui, title: &str, failure: &str) -> Option<Repair> {
         ui.horizontal(|ui| {
             let (area, _) = ui.allocate_exact_size(vec2(20.0, 22.0), Sense::hover());
             Icon::Plugin.paint(ui, area.center(), 18.0, theme.error);
-            let text = RichText::new(format!("{title} s'est arrêté"));
+            let text = RichText::new(tr_with("{title} stopped", &[("title", &title)]));
             ui.label(text.font(semibold(13.0)));
         });
-        let help = "Ce panneau est isolé : le reste de l'éditeur fonctionne et vos réglages \
-                    sont conservés.";
+        let help = tr(
+            "Only this panel stopped: the rest of the editor works, and your settings are kept.",
+        );
         ui.label(RichText::new(help).color(theme.secondary));
         error_details(ui, failure, f32::INFINITY);
         ui.horizontal_wrapped(|ui| {
-            let restart = Button::new("Relancer").icon(Icon::Restart);
+            let restart = Button::new(tr("Restart")).icon(Icon::Restart);
             let restart = restart.kind(ButtonKind::Main).show(ui).clicked();
-            let show = Button::new("Voir l'erreur").show(ui).clicked();
-            let close = Button::new("Désactiver").kind(ButtonKind::Quiet).show(ui);
+            let show = Button::new(tr("Show the error")).show(ui).clicked();
+            let close = Button::new(tr("Disable")).kind(ButtonKind::Quiet).show(ui);
             let restart = restart.then_some(Repair::Restart);
             let show = show.then_some(Repair::ShowMessages);
             let close = close.clicked().then_some(Repair::Close);
@@ -491,6 +511,9 @@ fn problem(plugin: PluginStatus) -> Option<String> {
     match plugin.state {
         PluginState::Active => None,
         PluginState::Waiting(missing) => Some(format!("{id} attend {}", missing.join(", "))),
-        PluginState::Failed(reason) => Some(format!("{id} s'est arrêté : {reason}")),
+        PluginState::Failed(reason) => Some(tr_with(
+            "{id} stopped: {reason}",
+            &[("id", &id), ("reason", &reason)],
+        )),
     }
 }

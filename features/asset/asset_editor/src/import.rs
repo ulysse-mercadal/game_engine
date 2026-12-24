@@ -3,7 +3,7 @@
 use crate::plan::{FileCopy, Plan, copy_all, replaced, shown};
 use asset_editor_types::{AssetFiles, kinds, related};
 use editor_api::egui::{Align, Context, Frame, Id, Layout, Modal, RichText, ScrollArea, Ui, vec2};
-use editor_api::ui_kit::{Button, ButtonKind, Theme, semibold, size};
+use editor_api::ui_kit::{Button, ButtonKind, Theme, semibold, size, tr, tr_with};
 use editor_api::{FileQuestion, Level, PanelContext};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -51,7 +51,7 @@ pub fn ask(ctx: &mut PanelContext) {
     let kinds = kinds(ctx.extensions, ctx.world).into_iter();
     ctx.files.ask(FileQuestion {
         id: QUESTION,
-        title: "Importer des fichiers".to_owned(),
+        title: tr("Import files").to_owned(),
         extensions: kinds.flat_map(|kind| kind.extensions).collect(),
     });
 }
@@ -106,7 +106,7 @@ fn start(
         ctx.messages.add(Level::Warning, "assets", problem);
     }
     if is_there {
-        let text = "Ces fichiers sont déjà dans le projet.";
+        let text = tr("These files are already in the project.");
         ctx.messages.add(Level::Information, "assets", text);
     }
     if copies.is_empty() {
@@ -132,15 +132,15 @@ fn finish(ctx: &mut PanelContext, copies: &[FileCopy], result: &Result<(), Strin
         return fail(ctx, error);
     }
     let text = match copies.len() {
-        1 => "Un fichier importé".to_owned(),
-        count => format!("{count} fichiers importés"),
+        1 => tr("One file imported").to_owned(),
+        count => tr_with("{count} files imported", &[("count", &count)]),
     };
     ctx.messages.add(Level::Information, "assets", text);
     Import::Idle
 }
 
 fn fail(ctx: &mut PanelContext, error: &str) -> Import {
-    let text = format!("L'import s'est arrêté. {error}");
+    let text = tr_with("The import stopped. {error}", &[("error", &error)]);
     ctx.messages.add(Level::Error, "assets", text);
     Import::Idle
 }
@@ -151,9 +151,9 @@ fn confirm(ui: &Ui, replaced: &[String]) -> Option<bool> {
     let modal = Modal::new(Id::unique("asset import")).frame(frame);
     let modal = modal.show(ui.ctx(), |ui| {
         ui.set_width(WIDTH);
-        ui.label(RichText::new("Remplacer ces fichiers ?").font(semibold(13.0)));
+        ui.label(RichText::new(tr("Replace these files?")).font(semibold(13.0)));
         let secondary = Theme::of(ui).secondary;
-        let help = "Ils sont déjà dans le projet, avec un autre contenu.";
+        let help = tr("They are already in the project, with another content.");
         ui.label(RichText::new(help).color(secondary));
         ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
             for path in replaced {
@@ -164,8 +164,8 @@ fn confirm(ui: &Ui, replaced: &[String]) -> Option<bool> {
         let space = vec2(ui.available_width(), size::FIELD);
         let layout = Layout::right_to_left(Align::Center);
         ui.allocate_ui_with_layout(space, layout, |ui| {
-            let replace = Button::new("Remplacer").kind(ButtonKind::Risky).show(ui);
-            let cancel = Button::new("Annuler").show(ui);
+            let replace = Button::new(tr("Replace")).kind(ButtonKind::Risky).show(ui);
+            let cancel = Button::new(tr("Cancel")).show(ui);
             match (replace.clicked(), cancel.clicked()) {
                 (true, _) => Some(true),
                 (_, true) => Some(false),

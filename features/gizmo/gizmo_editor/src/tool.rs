@@ -29,9 +29,9 @@ impl ViewTool for TransformTool {
 
     fn label(&self) -> &'static str {
         match self.0 {
-            Kind::Move => "Déplacer",
-            Kind::Turn => "Tourner",
-            Kind::Scale => "Redimensionner",
+            Kind::Move => "Move",
+            Kind::Turn => "Rotate",
+            Kind::Scale => "Resize",
         }
     }
 

@@ -15,8 +15,8 @@ use bevy_reflect::TypeInfo;
 use clipboard::Copied;
 use editor_api::egui::{Align, Id, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{
-    Button, Entry, Icon, SMALL, Theme, check_box, empty_state, error_details, header, icon_button,
-    menu, semibold, size, text,
+    Button, Entry, Icon, Language, SMALL, Theme, check_box, empty_state, error_details, header,
+    icon_button, menu, semibold, size, text, tr, tr_with,
 };
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Panel, PanelContext, Place,
@@ -45,6 +45,7 @@ impl EditorPlugin for InspectorEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.panel("inspector.entity", Place::Right, Inspector);
         registrar.extension_point::<AssetKinds>();
     }
@@ -57,7 +58,7 @@ struct Inspector;
 
 impl Panel for Inspector {
     fn title(&self) -> &str {
-        "Propriétés"
+        "Properties"
     }
 
     fn icon(&self) -> Icon {
@@ -67,14 +68,14 @@ impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let entities = ctx.selection.entities().to_vec();
         let Some(main) = ctx.selection.main() else {
-            let help = "Cliquez sur un objet dans la vue 3D ou la hiérarchie pour modifier \
-                        ses propriétés.";
-            empty_state(ui, Icon::Select, "Rien n'est sélectionné", help);
+            let help =
+                tr("Click an object in the 3D view or in the hierarchy to change its properties.");
+            empty_state(ui, Icon::Select, tr("Nothing is selected"), help);
             return;
         };
         if entities.len() > MAX_ENTITIES {
-            let title = format!("{} objets sélectionnés", entities.len());
-            let help = "C'est trop pour modifier leurs propriétés ensemble.";
+            let title = tr_with("{count} selected objects", &[("count", &entities.len())]);
+            let help = tr("This is too many to change their properties together.");
             empty_state(ui, Icon::Group, &title, help);
             return;
         }
@@ -142,8 +143,12 @@ fn activity(world: WorldView, entities: &[Entity]) -> Option<bool> {
 fn activity_box(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let is_active = activity(ctx.world, entities);
     let activates = is_active != Some(true);
-    let label = if activates { "Activer" } else { "Désactiver" };
-    if check_box(ui, &format!("{label} l'objet"), is_active) {
+    let label = if activates {
+        tr("Enable the object")
+    } else {
+        tr("Disable the object")
+    };
+    if check_box(ui, label, is_active) {
         set_active(ctx.world, ctx.commands, entities, activates);
     }
 }
@@ -172,17 +177,21 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
         }
     }
     let button = area.with_min_x(area.right() - 28.0);
-    let button = icon_button(&mut part(ui, button), Icon::Options, "Options de l'objet");
+    let button = icon_button(
+        &mut part(ui, button),
+        Icon::Options,
+        tr("Options of the object"),
+    );
     menu(&button, |ui| {
-        let duplicate = Entry::new("Dupliquer").icon(Icon::Duplicate);
+        let duplicate = Entry::new(tr("Duplicate")).icon(Icon::Duplicate);
         if duplicate.show(ui).clicked() {
             let duplicate = Duplicate(entities.to_vec());
-            ctx.commands.run("Dupliquer", duplicate);
+            ctx.commands.run(tr("Duplicate"), duplicate);
         }
-        let delete = Entry::new("Supprimer").icon(Icon::Delete);
+        let delete = Entry::new(tr("Delete")).icon(Icon::Delete);
         if delete.show(ui).clicked() {
             let delete = DespawnAll(entities.to_vec());
-            ctx.commands.run("Supprimer", delete);
+            ctx.commands.run(tr("Delete"), delete);
         }
     });
 }
@@ -203,10 +212,14 @@ fn beside_icon(line: Rect) -> Rect {
 fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
     let name = ctx.world.get::<Name>(entity).map(|name| name.0.clone());
     let name = name.unwrap_or_default();
-    let problem = |name: &str| name.trim().is_empty().then_some("Donnez un nom à l'objet.");
-    if let Some(name) = text(ui, "Nom", &*name, problem) {
+    let problem = |name: &str| {
+        name.trim()
+            .is_empty()
+            .then_some(tr("Give the object a name."))
+    };
+    if let Some(name) = text(ui, tr("Name"), &*name, problem) {
         let command = SetComponent::new(entity, &Name(name));
-        ctx.commands.run("Renommer", command);
+        ctx.commands.run(tr("Rename"), command);
     }
 }
 
@@ -245,7 +258,11 @@ fn component_ui(
         can_change.then_some(is_enabled),
     );
     if title.is_toggled {
-        let action = if is_enabled { "Désactiver" } else { "Activer" };
+        let action = if is_enabled {
+            tr("Disable")
+        } else {
+            tr("Enable")
+        };
         let changes = entities.iter().map(|entity| EnableComponent {
             entity: *entity,
             component: component.id.to_owned(),
@@ -271,14 +288,14 @@ fn component_menu(
     component: &ComponentDescriptor,
 ) {
     let default = (component.default_value)().ok();
-    let reset = Entry::new("Valeurs d'origine").icon(Icon::Reset);
+    let reset = Entry::new(tr("Original values")).icon(Icon::Reset);
     // A link has none: it needs another entity.
     let reset = reset.enabled(default.is_some() && !component.is_relation());
     if reset.show(ui).clicked() {
         let value = default.unwrap_or_default();
-        set_all(ctx, entities, component, "Rétablir", &value);
+        set_all(ctx, entities, component, tr("Reset"), &value);
     }
-    let copy = Entry::new("Copier les valeurs").icon(Icon::Duplicate);
+    let copy = Entry::new(tr("Copy the values")).icon(Icon::Duplicate);
     let main = entities.last();
     if copy.show(ui).clicked()
         && let Some(Ok(value)) = main.and_then(|main| ctx.world.value(*main, component.id))
@@ -289,18 +306,18 @@ fn component_menu(
     let copied = copied
         .and_then(|copied| copied.value_for(component))
         .cloned();
-    let paste = Entry::new("Coller les valeurs").enabled(copied.is_some());
+    let paste = Entry::new(tr("Paste the values")).enabled(copied.is_some());
     if paste.show(ui).clicked() {
         let value = copied.unwrap_or_default();
-        set_all(ctx, entities, component, "Coller", &value);
+        set_all(ctx, entities, component, tr("Paste"), &value);
     }
-    let remove = Entry::new("Retirer").icon(Icon::Delete);
+    let remove = Entry::new(tr("Remove")).icon(Icon::Delete);
     if remove.show(ui).clicked() {
         let changes = entities.iter().map(|entity| RemoveComponent {
             entity: *entity,
             component: component.id.to_owned(),
         });
-        run_all(ctx, label("Retirer", component), changes);
+        run_all(ctx, label(tr("Remove"), component), changes);
     }
 }
 
@@ -366,7 +383,7 @@ fn value_ui(
         component: component.id.to_owned(),
         value,
     }));
-    let label = label("Modifier", component);
+    let label = label(tr("Change"), component);
     match edit.gesture {
         None => ctx.commands.run(label, changes),
         Some(gesture) => ctx.commands.drag(gesture, label, changes),
@@ -423,7 +440,7 @@ fn keep_proportions(
 }
 
 fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &[&str]) {
-    let button = Button::new("Ajouter un composant").icon(Icon::Add);
+    let button = Button::new(tr("Add a component")).icon(Icon::Add);
     ui.add_space(4.0);
     let (_, area) = ui.allocate_space(vec2(ui.available_width(), size::FIELD));
     let button = button
@@ -454,7 +471,7 @@ fn add(ctx: &mut PanelContext, entities: &[Entity], component: &ComponentDescrip
     let entities: Vec<_> = entities.iter().copied().filter(is_missing).collect();
     // Without a default value, applying the command tells what is wrong.
     let value = (component.default_value)().unwrap_or_default();
-    set_all(ctx, &entities, component, "Ajouter", &value);
+    set_all(ctx, &entities, component, tr("Add"), &value);
 }
 
 /// Name of the Rust type.

@@ -8,7 +8,7 @@ mod plan;
 
 use asset_editor_types::{AssetKind, AssetKinds};
 use browser::Browser;
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     EditorPlugin, EditorRegistrar, Place, Thumbnail, WorldView, export_editor_plugin,
 };
@@ -26,6 +26,7 @@ impl EditorPlugin for AssetEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.panel("asset.browser", Place::Bottom, Browser::default());
         registrar.extension_point::<AssetKinds>();
         for kind in KINDS {

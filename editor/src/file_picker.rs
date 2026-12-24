@@ -1,6 +1,7 @@
 //! Shows the window of the system where the user chooses files.
 
 use editor_api::egui::Context;
+use editor_api::ui_kit::tr;
 use editor_api::{FilePicker, FileQuestion};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use rfd::{AsyncFileDialog, FileHandle};
@@ -53,7 +54,7 @@ impl OpenPicker {
             .set_title(question.title)
             .set_parent(parent);
         if !question.extensions.is_empty() {
-            dialog = dialog.add_filter("Fichiers", &both_cases(&question.extensions));
+            dialog = dialog.add_filter(tr("Files"), &both_cases(&question.extensions));
         }
         // Some systems only let the main thread open it, but any can wait for it.
         let answer = dialog.pick_files();

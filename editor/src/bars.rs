@@ -8,7 +8,8 @@ use editor_api::egui::{
     pos2, vec2,
 };
 use editor_api::ui_kit::{
-    Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button,
+    Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button, tr,
+    tr_with,
 };
 use editor_api::{GameState, ToolbarParts};
 
@@ -49,7 +50,7 @@ impl Editor {
         add(&format!("{} / ", self.project), theme.muted);
         add(&self.scene, theme.text);
         if self.is_changed() {
-            add(" (modifié)", theme.muted);
+            add(tr(" (changed)"), theme.muted);
         }
         let galley = ui.painter().layout_job(title);
         let left = area.center().x - galley.size().x / 2.0;
@@ -68,8 +69,8 @@ impl Editor {
         let redo = self.history.next_redo().map(str::to_owned);
         let mut choice = None;
         for (change, icon, name, action) in [
-            (redo, Icon::Redo, "Rétablir", Choice::Redo),
-            (undo, Icon::Undo, "Annuler", Choice::Undo),
+            (redo, Icon::Redo, tr("Redo"), Choice::Redo),
+            (undo, Icon::Undo, tr("Undo"), Choice::Undo),
         ] {
             let help = change.as_ref().map(|change| format!("{name} : {change}"));
             let button = tool_button(&mut right, icon, name, change.is_some());
@@ -77,16 +78,19 @@ impl Editor {
             choice = choice.or(button.clicked().then_some(action));
         }
         let can_save = self.can_save();
-        let help = format!("Enregistrer la scène ({})", shortcut_text(ui, &SAVE));
-        let save = tool_button(&mut right, Icon::Save, "Enregistrer la scène", can_save);
+        let help = tr_with(
+            "Save the scene ({shortcut})",
+            &[("shortcut", &shortcut_text(ui, &SAVE))],
+        );
+        let save = tool_button(&mut right, Icon::Save, tr("Save the scene"), can_save);
         choice = choice.or(save
             .on_hover_text(help)
             .clicked()
             .then_some(Choice::SaveScene));
         separator(&mut right);
         let (icon, name) = match self.preferences.is_dark {
-            true => (Icon::Sun, "Passer au thème clair"),
-            false => (Icon::Moon, "Passer au thème sombre"),
+            true => (Icon::Sun, tr("Use the light theme")),
+            false => (Icon::Moon, tr("Use the dark theme")),
         };
         let button = tool_button(&mut right, icon, name, true).on_hover_text(name);
         let switch = Choice::DarkTheme(!self.preferences.is_dark);
@@ -110,8 +114,8 @@ impl Editor {
         let state = self.game_state();
         let is_stopped = state == GameState::Stopped;
         let (icon, name, action) = match is_stopped {
-            true => (Icon::Play, "Lancer", Choice::StartGame),
-            false => (Icon::Stop, "Arrêter", Choice::StopGame),
+            true => (Icon::Play, tr("Play"), Choice::StartGame),
+            false => (Icon::Stop, tr("Stop"), Choice::StopGame),
         };
         let start = Button::new(name).icon(icon);
         let start = start.kind(ButtonKind::Main).large();
@@ -120,13 +124,13 @@ impl Editor {
         let mut row = row(ui, area.with_min_x(left), Align::Min);
         let is_paused = state == GameState::Paused;
         let (icon, name) = match is_paused {
-            true => (Icon::Play, "Reprendre"),
-            false => (Icon::Pause, "Pause"),
+            true => (Icon::Play, tr("Resume")),
+            false => (Icon::Pause, tr("Pause")),
         };
         let start = start.show(&mut row).clicked().then_some(action);
         let pause = tool_button(&mut row, icon, name, !is_stopped).on_hover_text(name);
         let pause = pause.clicked().then_some(Choice::PauseGame(!is_paused));
-        let name = "Image suivante";
+        let name = tr("Next frame");
         let step = tool_button(&mut row, Icon::NextFrame, name, !is_stopped);
         let step = step.on_hover_text(name).clicked();
         let choice = start.or(pause).or(step.then_some(Choice::StepGame));

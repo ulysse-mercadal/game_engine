@@ -18,8 +18,9 @@ use editor_api::egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Theme, TouchPhase,
     Vec2, pos2, vec2,
 };
+use editor_api::ui_kit::tr;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_wgpu::{RendererOptions, WgpuSetupExisting};
 use engine_api::ecs::ChildOf;
 use engine_api::{Command, Despawn, Spawn};
@@ -702,4 +703,26 @@ fn the_view_takes_its_place_back_once_it_is_opened_again() {
     window.run_steps(3);
     assert_eq!(left(&window, "Scène"), before);
     assert!(left(&window, "Scène") < left(&window, "Propriétés"));
+}
+
+#[test]
+fn nothing_stays_in_english() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    let world = window.state().world();
+    let names: Vec<_> = {
+        let names = world.query::<&Name>();
+        names.iter().map(|name| name.0.clone()).collect()
+    };
+    for tab in ["Statistiques", "Fichiers importés", "Messages", "Assets"] {
+        window.get_by_role_and_label(Role::Tab, tab).click();
+        window.run_steps(3);
+        for node in window.root().children_recursive() {
+            let node = node.accesskit_node();
+            for text in [node.label(), node.value()].into_iter().flatten() {
+                let is_name = names.contains(&text);
+                assert!(is_name || tr(&text) == text, "`{text}` in {tab}");
+            }
+        }
+    }
 }

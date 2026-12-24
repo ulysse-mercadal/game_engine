@@ -8,7 +8,7 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, Theme, check_box, error_details, icon_button, line_text,
-    semibold, size, text,
+    semibold, size, text, tr, tr_with,
 };
 use engine::PluginState;
 use serde_json::json;
@@ -65,10 +65,10 @@ impl Editor {
 
     fn dialog_ui(&mut self, ui: &mut Ui, dialog: &mut Dialog) -> Option<Answer> {
         match dialog {
-            Dialog::Extensions => rows_ui(ui, "Extensions chargées", self.extensions()),
+            Dialog::Extensions => rows_ui(ui, tr("Loaded extensions"), self.extensions()),
             Dialog::Shortcuts => {
                 let rows = self.shortcut_rows(ui);
-                rows_ui(ui, "Raccourcis", rows)
+                rows_ui(ui, tr("Shortcuts"), rows)
             }
             Dialog::Assistant => self.assistant_ui(ui),
             Dialog::Open(scenes) => open_ui(ui, scenes),
@@ -82,15 +82,16 @@ impl Editor {
     }
 
     fn assistant_ui(&mut self, ui: &mut Ui) -> Option<Answer> {
-        title(ui, "Connexion d'une IA");
+        title(ui, tr("Connect an AI"));
         let secondary = Theme::of(ui).secondary;
-        let help = "Une IA, comme Claude, peut construire des scènes, écrire dans le dossier du \
-                    projet et se servir de l'éditeur à votre place. Seuls les programmes de cet \
-                    ordinateur peuvent se connecter.";
+        let help = tr(
+            "An AI, such as Claude, can build scenes, write in the folder of the project and use \
+             the editor for you. Only the programs of this computer can connect.",
+        );
         ui.label(RichText::new(help).color(secondary));
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            let label = "Autoriser la connexion";
+            let label = tr("Allow the connection");
             if check_box(ui, label, self.preferences.allows_ai) {
                 self.preferences.allows_ai = !self.preferences.allows_ai;
             }
@@ -99,8 +100,8 @@ impl Editor {
         ui.add_space(10.0);
         if let Some(clients) = self.assistants() {
             let state = match clients {
-                [] => "Aucune IA n'est connectée.".to_owned(),
-                clients => format!("Connecté : {}.", clients.join(", ")),
+                [] => tr("No AI is connected.").to_owned(),
+                clients => tr_with("Connected: {names}.", &[("names", &clients.join(", "))]),
             };
             ui.label(RichText::new(state).color(secondary));
             ui.add_space(10.0);
@@ -108,13 +109,13 @@ impl Editor {
         let program = bridge().display().to_string();
         let settings = json!({ "mcpServers": { "game-engine": { "command": program } } });
         let command = format!("claude mcp add game-engine -- \"{program}\"");
-        copied_ui(ui, "Avec Claude Code, dans un terminal :", &command);
+        copied_ui(ui, tr("With Claude Code, in a terminal:"), &command);
         copied_ui(
             ui,
-            "Avec une autre IA, dans ses réglages MCP :",
+            tr("With another AI, in its MCP settings:"),
             &format!("{settings:#}"),
         );
-        let is_closed = buttons(ui, |ui| Button::new("Fermer").show(ui).clicked());
+        let is_closed = buttons(ui, |ui| Button::new(tr("Close")).show(ui).clicked());
         is_closed.then_some(Answer::Close)
     }
 
@@ -135,16 +136,18 @@ impl Editor {
         let logic = self.engine.plugins().map(|plugin| {
             let manifest = plugin.manifest;
             let state = match plugin.state {
-                PluginState::Active => "active".to_owned(),
-                PluginState::Waiting(missing) => format!("attend {}", missing.join(", ")),
-                PluginState::Failed(_) => "arrêtée".to_owned(),
+                PluginState::Active => tr("running").to_owned(),
+                PluginState::Waiting(missing) => {
+                    tr_with("waits for {names}", &[("names", &missing.join(", "))])
+                }
+                PluginState::Failed(_) => tr("stopped").to_owned(),
             };
             (format!("{} {}", manifest.id, manifest.version), state)
         });
         let panels = self.panels.manifests();
         let panels = panels.map(|manifest| {
             let name = format!("{} {}", manifest.id, manifest.version);
-            (name, "interface".to_owned())
+            (name, tr("panels").to_owned())
         });
         logic.chain(panels).collect()
     }
@@ -157,21 +160,18 @@ impl Editor {
             Some((item.label, shortcut))
         });
         let mouse = [
-            ("Renommer l'objet, dans la hiérarchie", "F2"),
-            ("Ajouter à la sélection", "Ctrl ou Maj + clic"),
-            ("Sélectionner, déplacer, tourner, redimensionner", "Q W E R"),
-            ("Changer de mode de rendu, dans la vue 3D", "1 à 5"),
-            ("Aller à l'objet, dans la vue 3D", "F"),
-            ("Tourner autour", "clic droit ou du milieu"),
-            (
-                "Tourner au pavé tactile, sous macOS et Wayland",
-                "deux doigts",
-            ),
-            ("Glisser la vue", "la même chose avec Maj"),
-            ("Approcher", "molette, pincer, ou Ctrl + deux doigts"),
-            ("Régler un nombre plus finement", "Maj en glissant"),
+            ("Rename the object, in the hierarchy", "F2"),
+            ("Add to the selection", "Ctrl or Shift + click"),
+            ("Select, move, rotate, resize", "Q W E R"),
+            ("Change how the scene is drawn, in the 3D view", "1 to 5"),
+            ("Go to the object, in the 3D view", "F"),
+            ("Turn around", "right or middle button"),
+            ("Turn with a trackpad, on macOS and Wayland", "two fingers"),
+            ("Move the view sideways", "the same with Shift"),
+            ("Go closer", "wheel, pinch, or Ctrl + two fingers"),
+            ("Change a number more precisely", "Shift while dragging"),
         ];
-        let mouse = mouse.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let mouse = mouse.map(|(name, value)| (tr(name).to_owned(), tr(value).to_owned()));
         rows.chain(mouse).collect()
     }
 }
@@ -192,7 +192,13 @@ fn bridge() -> PathBuf {
 fn copied_ui(ui: &mut Ui, help: &str, text: &str) {
     ui.horizontal(|ui| {
         ui.label(help);
-        if icon_button(ui, Icon::Duplicate, &format!("Copier : {help}")).clicked() {
+        if icon_button(
+            ui,
+            Icon::Duplicate,
+            &tr_with("Copy: {help}", &[("help", &help)]),
+        )
+        .clicked()
+        {
             ui.ctx().copy_text(text.to_owned());
         }
     });
@@ -227,14 +233,14 @@ fn rows_ui(ui: &mut Ui, name: &str, rows: Vec<(String, String)>) -> Option<Answe
             row(ui, &name, &value);
         }
     });
-    let is_closed = buttons(ui, |ui| Button::new("Fermer").show(ui).clicked());
+    let is_closed = buttons(ui, |ui| Button::new(tr("Close")).show(ui).clicked());
     is_closed.then_some(Answer::Close)
 }
 
 fn open_ui(ui: &mut Ui, scenes: &[PathBuf]) -> Option<Answer> {
-    title(ui, "Ouvrir une scène");
+    title(ui, tr("Open a scene"));
     if scenes.is_empty() {
-        ui.label(RichText::new("Le projet n'a pas de scène.").color(Theme::of(ui).muted));
+        ui.label(RichText::new(tr("The project has no scene.")).color(Theme::of(ui).muted));
     }
     let chosen = ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
         let chosen = scenes.iter().find(|path| {
@@ -245,7 +251,7 @@ fn open_ui(ui: &mut Ui, scenes: &[PathBuf]) -> Option<Answer> {
         });
         chosen.cloned()
     });
-    let is_closed = buttons(ui, |ui| Button::new("Annuler").show(ui).clicked());
+    let is_closed = buttons(ui, |ui| Button::new(tr("Cancel")).show(ui).clicked());
     let closed = is_closed.then_some(Answer::Close);
     chosen.inner.map(Answer::Open).or(closed)
 }
@@ -257,14 +263,14 @@ fn save_ui(
     error: Option<&str>,
     file: &SceneFile,
 ) -> Option<Option<String>> {
-    title(ui, "Enregistrer la scène sous");
-    if let Some(new) = text(ui, "Nom de la scène", &**name, name_problem) {
+    title(ui, tr("Save the scene as"));
+    if let Some(new) = text(ui, tr("Name of the scene"), &**name, name_problem) {
         *name = new;
     }
     let replaces = file.would_replace(name);
     if replaces {
         ui.add_space(8.0);
-        let warning = "Une scène a déjà ce nom : elle sera remplacée.";
+        let warning = tr("A scene already has this name: it will be replaced.");
         ui.colored_label(Theme::of(ui).error, warning);
     }
     if let Some(error) = error {
@@ -274,11 +280,11 @@ fn save_ui(
     let is_valid = name_problem(name).is_none();
     buttons(ui, |ui| {
         let save = match replaces {
-            true => Button::new("Remplacer").kind(ButtonKind::Risky),
-            false => Button::new("Enregistrer").kind(ButtonKind::Main),
+            true => Button::new(tr("Replace")).kind(ButtonKind::Risky),
+            false => Button::new(tr("Save")).kind(ButtonKind::Main),
         };
         let save = ui.add_enabled_ui(is_valid, |ui| save.show(ui)).inner;
-        let cancel = Button::new("Annuler").show(ui);
+        let cancel = Button::new(tr("Cancel")).show(ui);
         match (save.clicked(), cancel.clicked()) {
             (true, _) => Some(Some(name.clone())),
             (_, true) => Some(None),
@@ -288,13 +294,13 @@ fn save_ui(
 }
 
 fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next) -> Option<Answer> {
-    title(ui, &format!("Enregistrer « {scene} » ?"));
-    let help = "Les changements qui ne sont pas enregistrés seront perdus.";
+    title(ui, &tr_with("Save “{scene}”?", &[("scene", &scene)]));
+    let help = tr("Changes that are not saved will be lost.");
     ui.label(RichText::new(help).color(Theme::of(ui).secondary));
     buttons(ui, |ui| {
-        let save = Button::new("Enregistrer").kind(ButtonKind::Main).show(ui);
-        let cancel = Button::new("Annuler").show(ui);
-        let give_up = Button::new("Ne pas enregistrer").kind(ButtonKind::Risky);
+        let save = Button::new(tr("Save")).kind(ButtonKind::Main).show(ui);
+        let cancel = Button::new(tr("Cancel")).show(ui);
+        let give_up = Button::new(tr("Do not save")).kind(ButtonKind::Risky);
         let give_up = give_up.show(ui);
         let answers = [
             (save, Answer::Save(next.clone())),

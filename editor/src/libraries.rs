@@ -1,6 +1,7 @@
 use crate::panels::Panels;
 use crate::{Editor, Project};
 use editor_api::Level;
+use editor_api::ui_kit::tr_with;
 use engine::Engine;
 use plugin_host::{HostError, PluginHost, Reload};
 use std::io;
@@ -40,7 +41,7 @@ impl Libraries {
         }
         for Reload { reloaded, errors } in [logic, panels] {
             for name in reloaded {
-                let text = format!("{name} a été rechargé");
+                let text = tr_with("{name} was reloaded", &[("name", &name)]);
                 editor.messages.add(Level::Information, "extension", text);
             }
             for error in errors {

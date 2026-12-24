@@ -7,6 +7,7 @@ mod shapes;
 mod tool;
 mod toolbar;
 
+use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, ToolbarParts, export_editor_plugin};
 use engine_api::Manifest;
 use scene_editor_types::ViewTools;
@@ -24,6 +25,7 @@ impl EditorPlugin for GizmoEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
         for kind in [Kind::Move, Kind::Turn, Kind::Scale] {
             registrar.provide::<ViewTools>(Box::new(TransformTool(kind)));
         }

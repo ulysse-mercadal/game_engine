@@ -2,7 +2,7 @@
 
 use asset_editor_types::{name_of, spawn};
 use editor_api::egui::{Response, StrokeKind, Ui};
-use editor_api::ui_kit::{size, view};
+use editor_api::ui_kit::{size, tr_with, view};
 use editor_api::{DraggedFile, PanelContext};
 use engine_api::Spawn;
 use engine_api::ecs::{ChildOf, Entity};
@@ -28,7 +28,8 @@ pub fn drop_below(response: &Response, ctx: &mut PanelContext, parent: Option<En
     if let Some(parent) = parent {
         object = object.with(&ChildOf(parent));
     }
-    ctx.commands.run(format!("Ajouter {name}"), object);
+    ctx.commands
+        .run(tr_with("Add {name}", &[("name", &name)]), object);
 }
 
 /// Adds the file that is dropped on the view, where the mouse is. `distance` finds what
@@ -70,7 +71,8 @@ pub fn drop_in_view(
         ..Transform::default()
     };
     let object = object.with(&place);
-    ctx.commands.run(format!("Ajouter {name}"), object);
+    ctx.commands
+        .run(tr_with("Add {name}", &[("name", &name)]), object);
 }
 
 /// The name of the file, and the object that it becomes.

@@ -9,7 +9,7 @@ use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
 use editor_api::ui_kit::{
     ItemAction, ListAction, ListItems, Property, Theme, check_box, check_row, choice, link_toggle,
-    list_buttons, next_line, section, size, text,
+    list_buttons, next_line, section, size, text, tr,
 };
 use editor_api::{ComponentLook, FieldKind, FieldLook};
 use engine_api::ecs::Value;
@@ -91,7 +91,7 @@ pub fn edit(
     options: &Options,
 ) -> Option<Edit> {
     let field = Field {
-        label: "Valeur",
+        label: tr("Value"),
         info,
         default,
         look: None,
@@ -155,7 +155,7 @@ fn edit_line(
     let (edit, is_reset) = line.show(ui, |ui| control(ui, value));
     if is_scale(field) {
         let links = &field.options.links_scale;
-        if link_toggle(ui, place, "Garder les proportions", links.get()) {
+        if link_toggle(ui, place, tr("Keep the proportions"), links.get()) {
             links.set(!links.get());
         }
     }
@@ -204,7 +204,7 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         }
         // The text of an entity means nothing to edit by hand.
         Value::String(text) => note(ui, text),
-        Value::Null | Value::Object(_) => note(ui, "Aucune valeur"),
+        Value::Null | Value::Object(_) => note(ui, tr("No value")),
     }
 }
 
@@ -298,7 +298,7 @@ impl<'a> Field<'a> {
 
     /// What to show when there is no value.
     fn absent(self, usual: &'static str) -> &'static str {
-        let own = self.look.map(|look| look.absent);
+        let own = self.look.map(|look| tr(look.absent));
         own.filter(|text| !text.is_empty()).unwrap_or(usual)
     }
 
@@ -423,7 +423,7 @@ fn edit_named(
     let mut result = None;
     for (name, value) in fields {
         let look = looks.iter().find(|look| look.name == name);
-        let label = look.map_or_else(|| label(name), |look| look.label.to_owned());
+        let label = look.map_or_else(|| label(name), |look| tr(look.label).to_owned());
         let field = Field {
             label: &label,
             info: type_of(name),
@@ -449,10 +449,10 @@ fn label(name: &str) -> String {
 
 fn edit_items(ui: &mut Ui, items: &mut [Value], owner: Field) -> Option<Edit> {
     if items.is_empty() {
-        return note(ui, "Liste vide");
+        return note(ui, tr("Empty list"));
     }
     if items.len() > MAX_ITEMS {
-        return note(ui, "Trop d'éléments pour les afficher");
+        return note(ui, tr("Too many items to show them"));
     }
     let mut result = None;
     for (index, item) in items.iter_mut().enumerate() {
@@ -486,10 +486,10 @@ fn edit_list(ui: &mut Ui, items: &mut Vec<Value>, field: Field) -> Option<Edit> 
 
 fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<Edit> {
     if items.is_empty() {
-        return list_note(ui, list, list.absent("Liste vide"));
+        return list_note(ui, list, list.absent(tr("Empty list")));
     }
     if items.len() > MAX_ITEMS {
-        return list_note(ui, list, "Trop d'éléments pour les afficher");
+        return list_note(ui, list, tr("Too many items to show them"));
     }
     // Items have no value of their own to go back to: they move.
     let owner = Field {
@@ -569,7 +569,7 @@ fn edit_option(
         match (is_some, is_simple) {
             (true, true) => control(ui, value, content),
             (true, false) => None,
-            (false, _) => note(ui, field.absent("Aucun")),
+            (false, _) => note(ui, field.absent(tr("None"))),
         }
     });
     if value.is_null() || is_simple {
@@ -577,7 +577,7 @@ fn edit_option(
     }
     edit.or_else(|| {
         let content = Field {
-            label: "Contenu",
+            label: tr("Content"),
             ..content.inside()
         };
         ui.push_id("content", |ui| edit_field(ui, value, content))
@@ -648,7 +648,7 @@ fn edit_variant(
                 ui,
                 content,
                 Field {
-                    label: "Contenu",
+                    label: tr("Content"),
                     info,
                     ..field
                 },

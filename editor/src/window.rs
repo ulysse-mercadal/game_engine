@@ -3,6 +3,7 @@ use crate::thumbnails::Folder;
 use crate::{Editor, Layout, Libraries, Preferences, Project};
 use editor_api::Level;
 use editor_api::egui::{Context, RawInput, Ui, ViewportBuilder};
+use editor_api::ui_kit::set_language;
 use eframe::{App, CreationContext, NativeOptions, Storage};
 use egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
 use render::Gpu;
@@ -80,7 +81,14 @@ impl Window {
         libraries: &Path,
         context: &CreationContext,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let preferences = context.storage;
+        let preferences =
+            preferences.and_then(|it| eframe::get_value::<Preferences>(it, PREFERENCES));
+        let preferences = preferences.unwrap_or_default();
+        // Before anything can fail with a message.
+        set_language(preferences.language());
         let mut editor = Editor::new(project);
+        editor.preferences = preferences;
         editor.use_gamepads();
         editor.has_system_menu = cfg!(target_os = "macos");
         let gpu = context.wgpu_render_state.clone();
@@ -96,13 +104,11 @@ impl Window {
         let opened = editor.open_scene(&project.settings.scene);
         for error in [ready, opened].into_iter().filter_map(Result::err) {
             let text = error.to_string();
-            editor.messages.add(Level::Error, "projet", text);
+            editor.messages.add(Level::Error, "project", text);
         }
         if let Some(storage) = context.storage {
             let layout = eframe::get_value::<Layout>(storage, LAYOUT);
             editor.layout = layout.unwrap_or_default().repaired();
-            let preferences = eframe::get_value::<Preferences>(storage, PREFERENCES);
-            editor.preferences = preferences.unwrap_or_default();
         }
         Ok(Self {
             editor,

@@ -1,5 +1,5 @@
 use editor_api::egui::{Align2, Color32, FontId, Rect, Sense, Shape, Ui, pos2, vec2};
-use editor_api::ui_kit::{Theme, line_text};
+use editor_api::ui_kit::{Theme, line_text, tr};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -81,13 +81,13 @@ impl Chart {
         let mut rest = area;
         for (name, color, time) in [
             ("CPU", theme.warning, self.average(Frame::cpu)),
-            ("Passes GPU", theme.green_text, self.average(Frame::gpu)),
+            (tr("GPU passes"), theme.green_text, self.average(Frame::gpu)),
         ] {
             if let Some(time) = time {
                 rest = legend_entry(ui, rest, name, color, time);
             }
         }
-        let help = "Pointillé : 16.7 ms (60 i/s)";
+        let help = tr("Dashes: 16.7 ms (60 fps)");
         let font = FontId::proportional(11.0);
         line_text(ui, rest, help, font, theme.muted, Align2::LEFT_CENTER);
     }

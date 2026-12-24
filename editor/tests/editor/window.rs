@@ -4,7 +4,7 @@ use bevy_reflect::Reflect;
 use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Ui, Vec2};
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, ViewRequest};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -45,6 +45,7 @@ pub fn editor(project: &Project) -> Editor {
         &import_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
+    editor.set_language(Language::French);
     let logic = logic.map(|plugin| (plugin.create)()).into();
     let panels = panels.map(|plugin| (plugin.create)()).into();
     editor.install(logic, panels).expect("the plugins start");

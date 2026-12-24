@@ -1,15 +1,15 @@
 use crate::run_all;
 use editor_api::PanelContext;
 use editor_api::egui::{Id, Rect, Sense, Ui, vec2};
-use editor_api::ui_kit::{Written, choice, size, write_over};
+use editor_api::ui_kit::{Written, choice, size, tr, write_over};
 use engine_api::ecs::Entity;
 use engine_api::{RemoveComponent, SetComponent};
 use scene_editor_types::{layer_label, layer_names, layer_of, parent_of};
 use scene_types::Layer;
 
 /// The last lines of the list.
-const NEW: &str = "Nouveau calque…";
-const INHERIT: &str = "Comme le parent";
+const NEW: &str = "New layer…";
+const INHERIT: &str = "Same as the parent";
 
 /// A list to choose the layer of the entities, or to write the name of a new one.
 pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
@@ -19,25 +19,25 @@ pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     }
     let names = layer_names(ctx.world);
     let mut labels: Vec<_> = names.iter().map(|name| layer_label(name)).collect();
-    labels.push(NEW);
+    labels.push(tr(NEW));
     let own: Vec<_> = entities
         .iter()
         .copied()
         .filter(|it| can_inherit(ctx, *it))
         .collect();
     if !own.is_empty() {
-        labels.push(INHERIT);
+        labels.push(tr(INHERIT));
     }
     let current = shared_layer(ctx, entities);
     let shown = current.as_deref().map(layer_label);
-    let Some(chosen) = choice(ui, "Calque", shown, &labels) else {
+    let Some(chosen) = choice(ui, tr("Layer"), shown, &labels) else {
         return;
     };
     match names.get(chosen) {
         Some(name) => set_layer(ctx, entities, name),
-        None if labels[chosen] == INHERIT => {
+        None if labels[chosen] == tr(INHERIT) => {
             let changes = own.into_iter().map(RemoveComponent::new::<Layer>);
-            run_all(ctx, "Changer de calque", changes);
+            run_all(ctx, tr("Change the layer"), changes);
         }
         None => {
             ui.data_mut(|data| data.insert_temp(writing, true));
@@ -75,5 +75,5 @@ fn new_layer(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], writing: 
 fn set_layer(ctx: &mut PanelContext, entities: &[Entity], name: &str) {
     let layer = Layer(name.to_owned());
     let changes = entities.iter().map(|it| SetComponent::new(*it, &layer));
-    run_all(ctx, "Changer de calque", changes);
+    run_all(ctx, tr("Change the layer"), changes);
 }

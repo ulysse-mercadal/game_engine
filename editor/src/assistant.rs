@@ -13,6 +13,7 @@ use crate::Editor;
 use crate::menus::Line;
 use ai_link::{Call, GameAction, Host, Job, Place, Reply};
 use editor_api::egui::Context;
+use editor_api::ui_kit::{tr, tr_with};
 use editor_api::{GameState, Level};
 use hands::Hands;
 use picture::Picture;
@@ -116,7 +117,7 @@ impl Editor {
                 ctx.plugin_or_default::<Hands>().lock().stop();
             }
         } else if self.assistant.is_none() {
-            let folder = Place::folder().ok_or_else(|| "aucun dossier pour l'utilisateur".into());
+            let folder = Place::folder().ok_or_else(|| tr("the user has no folder").into());
             let opened = folder.and_then(|folder| {
                 let opened = self.allow_ai(ctx, &folder);
                 opened.map_err(|error| error.to_string())
@@ -124,8 +125,11 @@ impl Editor {
             if let Err(error) = opened {
                 self.preferences.allows_ai = false;
                 self.report(
-                    "IA",
-                    format!("La connexion ne peut pas être ouverte : {error}"),
+                    "AI",
+                    tr_with(
+                        "The connection cannot be opened: {error}",
+                        &[("error", &error)],
+                    ),
                 );
             }
         }
@@ -138,14 +142,14 @@ impl Editor {
             match old.iter().position(|it| *it == client) {
                 Some(known) => _ = old.remove(known),
                 None => {
-                    let text = format!("{client} est connecté");
-                    self.messages.add(Level::Information, "IA", text);
+                    let text = tr_with("{client} is connected", &[("client", &client)]);
+                    self.messages.add(Level::Information, "AI", text);
                 }
             }
         }
         for client in old {
-            let text = format!("{client} est parti");
-            self.messages.add(Level::Information, "IA", text);
+            let text = tr_with("{client} left", &[("client", &client)]);
+            self.messages.add(Level::Information, "AI", text);
         }
     }
 

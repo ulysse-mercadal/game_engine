@@ -5,6 +5,7 @@ use crate::dialogs::Dialog;
 use crate::menus::Choice;
 use crate::project_files::{self, write_whole};
 use editor_api::egui::{Context, ViewportCommand};
+use editor_api::ui_kit::tr;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use project::{Project, ProjectError, file_name, read_scene};
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// Extension of the files.
 pub const EXTENSION: &str = "scene";
 /// Name of a scene that has no file.
-pub const UNTITLED: &str = "Sans titre";
+pub const UNTITLED: &str = "Untitled";
 
 /// Where the open scene is.
 #[derive(Default)]
@@ -72,13 +73,13 @@ pub enum Next {
 pub fn name_problem(name: &str) -> Option<&'static str> {
     let name = name.trim();
     if name.is_empty() {
-        return Some("Donnez un nom à la scène.");
+        return Some(tr("Give the scene a name."));
     }
     let is_refused = |letter: char| letter.is_control() || r#"/\:*?"<>|"#.contains(letter);
     let is_wrong = name.starts_with('.') || name.contains(is_refused);
-    is_wrong.then_some(
-        "Un nom de fichier ne peut pas contenir / \\ : * ? \" < > |, ni commencer par un point.",
-    )
+    is_wrong.then_some(tr(
+        "The name of a file cannot have / \\ : * ? \" < > |, or start with a dot.",
+    ))
 }
 
 impl Editor {
@@ -96,7 +97,7 @@ impl Editor {
 
     pub(crate) fn open_or_report(&mut self, path: &Path) {
         if let Err(error) = self.open_scene(path) {
-            self.report("scène", error.to_string());
+            self.report("scene", error.to_string());
         }
     }
 
@@ -117,7 +118,7 @@ impl Editor {
 
     fn set_path(&mut self, path: Option<PathBuf>) {
         let name = path.as_deref().map(file_name);
-        self.scene = name.unwrap_or_else(|| UNTITLED.to_owned());
+        self.scene = name.unwrap_or_else(|| tr(UNTITLED).to_owned());
         self.file.path = path;
     }
 

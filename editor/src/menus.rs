@@ -3,7 +3,7 @@
 use crate::Editor;
 use crate::scenes::Next;
 use editor_api::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui};
-use editor_api::ui_kit::{Icon, Typeface};
+use editor_api::ui_kit::{Icon, Language, Typeface, tr, tr_with};
 use editor_api::{Action, ActionContext, Commands, WorldView};
 use engine_api::ecs::catch_panic;
 
@@ -47,6 +47,7 @@ pub enum Choice {
     /// An action of a plugin, by id.
     Action(&'static str),
     DarkTheme(bool),
+    Language(Language),
     Typeface(Typeface),
     TogglePanel(String),
     ResetLayout,
@@ -74,6 +75,7 @@ impl Choice {
             Self::Action(id) => id,
             Self::DarkTheme(true) => "dark_theme",
             Self::DarkTheme(false) => "light_theme",
+            Self::Language(language) => return format!("language.{}", language.code()),
             Self::Typeface(typeface) => return format!("typeface.{}", typeface.name()),
             Self::TogglePanel(panel) => return format!("panel.{panel}"),
             Self::ResetLayout => "reset_layout",
@@ -97,7 +99,7 @@ impl Choice {
     pub fn is_state(&self) -> bool {
         matches!(
             self,
-            Self::DarkTheme(_) | Self::Typeface(_) | Self::TogglePanel(_)
+            Self::DarkTheme(_) | Self::Language(_) | Self::Typeface(_) | Self::TogglePanel(_)
         )
     }
 }
@@ -148,7 +150,7 @@ impl Item {
 /// The keys of a shortcut, as they are called on the keyboard.
 pub fn shortcut_text(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
     let text = ui.ctx().format_shortcut(shortcut);
-    text.replace("Delete", "Suppr")
+    text.replace("Delete", tr("Del"))
 }
 
 impl Editor {
@@ -160,48 +162,48 @@ impl Editor {
             self.view_menu(),
             self.panels_menu(),
             menu(
-                "Extensions",
+                tr("Extensions"),
                 [
-                    Item::new("Extensions chargées", Choice::ShowExtensions).icon(Icon::Plugin),
-                    Item::new("Connexion d'une IA…", Choice::ShowAssistant).icon(Icon::Link),
+                    Item::new(tr("Loaded extensions"), Choice::ShowExtensions).icon(Icon::Plugin),
+                    Item::new(tr("Connect an AI…"), Choice::ShowAssistant).icon(Icon::Link),
                 ],
             ),
             menu(
-                "Aide",
-                [Item::new("Raccourcis", Choice::ShowShortcuts).icon(Icon::Info)],
+                tr("Help"),
+                [Item::new(tr("Shortcuts"), Choice::ShowShortcuts).icon(Icon::Info)],
             ),
         ]
     }
 
     fn file_menu(&self) -> Menu {
         let item = |label: &str, choice, shortcut| Item::new(label, choice).shortcut(shortcut);
-        let save = item("Enregistrer", Choice::SaveScene, SAVE).icon(Icon::Save);
-        let save_as = item("Enregistrer sous…", Choice::SaveSceneAs, SAVE_AS);
+        let save = item(tr("Save"), Choice::SaveScene, SAVE).icon(Icon::Save);
+        let save_as = item(tr("Save as…"), Choice::SaveSceneAs, SAVE_AS);
         let mut menu = menu(
-            "Fichier",
+            tr("File"),
             [
-                item("Nouvelle scène", Choice::NewScene, NEW).icon(Icon::File),
-                item("Ouvrir une scène…", Choice::OpenScene, OPEN).icon(Icon::Folder),
+                item(tr("New scene"), Choice::NewScene, NEW).icon(Icon::File),
+                item(tr("Open a scene…"), Choice::OpenScene, OPEN).icon(Icon::Folder),
                 save.enabled(self.can_save()),
                 save_as.enabled(self.game.is_none()),
             ],
         );
         menu.lines.push(Line::Separator);
         menu.lines
-            .push(Line::Item(Item::new("Quitter", Choice::Quit)));
+            .push(Line::Item(Item::new(tr("Quit"), Choice::Quit)));
         menu
     }
 
     fn edit_menu(&self) -> Menu {
         let item = |name: &str, change: Option<&str>, choice| {
-            let label = change.map(|change| format!("{name} : {change}"));
+            let label = change.map(|change| format!("{name}: {change}"));
             let is_enabled = label.is_some();
             Item::new(label.unwrap_or_else(|| name.to_owned()), choice).enabled(is_enabled)
         };
-        let undo = item("Annuler", self.history.next_undo(), Choice::Undo);
-        let redo = item("Rétablir", self.history.next_redo(), Choice::Redo);
+        let undo = item(tr("Undo"), self.history.next_undo(), Choice::Undo);
+        let redo = item(tr("Redo"), self.history.next_redo(), Choice::Redo);
         menu(
-            "Édition",
+            tr("Edit"),
             [
                 undo.icon(Icon::Undo).shortcut(UNDO),
                 redo.icon(Icon::Redo).shortcut(REDO),
@@ -216,10 +218,10 @@ impl Editor {
             Item {
                 icon: action.icon,
                 shortcut: action.shortcut,
-                ..Item::new(action.label, Choice::Action(action.id)).enabled(is_enabled)
+                ..Item::new(tr(action.label), Choice::Action(action.id)).enabled(is_enabled)
             }
         });
-        menu("Scène", items.collect::<Vec<_>>())
+        menu(tr("Scene"), items.collect::<Vec<_>>())
     }
 
     fn view_menu(&self) -> Menu {
@@ -229,27 +231,36 @@ impl Editor {
             Item::new(label, Choice::DarkTheme(is_dark)).checked(is_checked)
         };
         let typefaces = Typeface::ALL.map(|typeface| {
-            let label = format!("Police {}", typeface.name());
+            let label = tr_with("{name} font", &[("name", &typeface.name())]);
             let is_checked = preferences.typeface == typeface;
             Line::Item(Item::new(label, Choice::Typeface(typeface)).checked(is_checked))
         });
+        let languages = Language::ALL.map(|language| {
+            let item = Item::new(language.name(), Choice::Language(language));
+            Line::Item(item.checked(preferences.language() == language))
+        });
         let mut menu = menu(
-            "Affichage",
-            [theme("Thème sombre", true), theme("Thème clair", false)],
+            tr("View"),
+            [
+                theme(tr("Dark theme"), true),
+                theme(tr("Light theme"), false),
+            ],
         );
         menu.lines.push(Line::Separator);
         menu.lines.extend(typefaces);
+        menu.lines.push(Line::Separator);
+        menu.lines.extend(languages);
         menu
     }
 
     fn panels_menu(&self) -> Menu {
         let panels = self.panels.iter().map(|panel| {
             let choice = Choice::TogglePanel(panel.id.to_owned());
-            Item::new(&*panel.title, choice).checked(self.layout.is_open(panel.id))
+            Item::new(tr(&panel.title), choice).checked(self.layout.is_open(panel.id))
         });
-        let mut menu = menu("Panneaux", panels.collect::<Vec<_>>());
+        let mut menu = menu(tr("Panels"), panels.collect::<Vec<_>>());
         menu.lines.push(Line::Separator);
-        let reset = Item::new("Rétablir la disposition", Choice::ResetLayout);
+        let reset = Item::new(tr("Reset the layout"), Choice::ResetLayout);
         menu.lines.push(Line::Item(reset));
         menu
     }
@@ -269,6 +280,7 @@ impl Editor {
             Choice::StepGame => self.step_game(),
             Choice::Action(id) => self.act(id),
             Choice::DarkTheme(is_dark) => self.preferences.is_dark = is_dark,
+            Choice::Language(language) => self.preferences.language = Some(language),
             Choice::Typeface(typeface) => self.preferences.typeface = typeface,
             Choice::TogglePanel(panel) => match self.layout.is_open(&panel) {
                 true => self.layout.close(&panel),
@@ -366,7 +378,10 @@ impl Editor {
     }
 
     fn report_action(&mut self, action: &Action, error: &str) {
-        let text = format!("« {} » a échoué : {error}", action.label);
+        let text = tr_with(
+            "“{action}” failed: {error}",
+            &[("action", &tr(action.label)), ("error", &error)],
+        );
         self.report("extension", text);
     }
 
