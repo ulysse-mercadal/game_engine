@@ -40,18 +40,24 @@ impl Gpu {
         };
         let adapter = pollster::block_on(instance.request_adapter(&options))
             .map_err(|source| GpuError::NotFound { backends, source })?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
-            label: Some("engine"),
-            required_features: stable_features(&adapter),
-            required_limits: adapter.limits(),
-            ..DeviceDescriptor::default()
-        }))?;
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Self::descriptor(&adapter)))?;
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
         })
+    }
+
+    /// How to open a card so that nodes can use all it can do.
+    pub fn descriptor(adapter: &Adapter) -> DeviceDescriptor<'static> {
+        DeviceDescriptor {
+            label: Some("engine"),
+            required_features: stable_features(adapter),
+            required_limits: adapter.limits(),
+            ..DeviceDescriptor::default()
+        }
     }
 
     /// Copies the pixels of a color texture, row by row from the top. This waits for
