@@ -204,6 +204,19 @@ fn an_ai_does_not_click_on_what_is_out_of_sight() {
 }
 
 #[test]
+fn an_ai_does_not_click_behind_a_dialog() {
+    let mut session = Session::new();
+    let find = |session: &mut Session| {
+        let found = session.get("read_window", json!({ "search": "Lancer" }));
+        found.lines().next().unwrap().to_owned()
+    };
+    assert!(find(&mut session).contains(" at "));
+    session.get("use_menu", json!({ "item": "assistant" }));
+    let behind = find(&mut session);
+    assert!(behind.contains("out of sight"), "{behind}");
+}
+
+#[test]
 fn an_ai_drags_an_object_below_another() {
     let mut session = Session::new();
     let place = |session: &mut Session, name: &str| {
