@@ -1,19 +1,23 @@
 //! Draws the scene for the panels that show it.
 
-mod present;
-
 use crate::panels::Panels;
 use editor_api::egui::TextureId;
 use editor_api::{View, ViewRequest};
 use egui_wgpu::RenderState;
 use engine_api::Extensions;
 use engine_api::ecs::World;
-use present::Presenter;
-use render::{GraphError, Problem, Renderer, ShaderFolder};
-use render_api::wgpu::{FilterMode, Texture, TextureViewDescriptor};
+use render::{GraphError, Presenter, Problem, Renderer, ShaderFolder};
+use render_api::wgpu::{
+    Device, Extent3d, FilterMode, Texture, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureUsages, TextureViewDescriptor,
+};
 use render_api::{Extractors, Pipeline, RenderNodes};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// egui reads the colors of a texture as they are stored, and expects them to be ready
+/// for the screen.
+const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
 /// One renderer for each panel that shows the scene.
 pub struct Views {
@@ -52,7 +56,7 @@ struct Shown {
 impl Views {
     pub fn new(gpu: RenderState, pipeline: Pipeline, shaders: ShaderFolder) -> Self {
         Self {
-            presenter: Presenter::new(&gpu.device),
+            presenter: Presenter::new(&gpu.device, FORMAT),
             gpu,
             pipeline: Arc::new(pipeline),
             shaders,
@@ -166,13 +170,14 @@ impl DrawnView {
         let size = image.texture.size();
         let fits = |shown: &Shown| shown.texture.size() == size;
         if !self.shown.as_ref().is_some_and(fits) {
-            let texture = present::create_target(&gpu.device, size);
+            let texture = create_target(&gpu.device, size);
             let id = self.shown.as_ref().map(|shown| shown.id);
             let id = register(gpu, &texture, id);
             self.shown = Some(Shown { texture, id });
         }
         if let Some(shown) = &self.shown {
-            presenter.copy(&gpu.device, &gpu.queue, &image.view, &shown.texture);
+            let target = shown.texture.create_view(&TextureViewDescriptor::default());
+            presenter.copy(&gpu.device, &gpu.queue, &image.view, &target);
         }
     }
 }
@@ -191,6 +196,21 @@ fn stack(pipelines: &[Arc<Pipeline>]) -> Result<Pipeline, Vec<GraphError>> {
         })?;
     }
     Ok(all)
+}
+
+fn create_target(device: &Device, size: Extent3d) -> Texture {
+    device.create_texture(&TextureDescriptor {
+        label: Some("view"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: FORMAT,
+        usage: TextureUsages::RENDER_ATTACHMENT
+            | TextureUsages::TEXTURE_BINDING
+            | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
 }
 
 /// Keeps the same id if there is one, so that a panel that was already drawn shows the

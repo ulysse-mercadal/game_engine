@@ -6,7 +6,6 @@ use crate::menus::Choice;
 use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
 use crate::preferences::Preferences;
-use crate::project::{Project, ProjectError};
 use crate::scenes::{SceneFile, UNTITLED};
 use crate::views::Views;
 use editor_api::egui::{Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
@@ -21,6 +20,7 @@ use engine::{Engine, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap};
 use plugin_host::Target;
+use project::{Project, ProjectError};
 use std::time::{Duration, Instant};
 
 /// The state of the editor. It draws itself with egui, wherever that is.

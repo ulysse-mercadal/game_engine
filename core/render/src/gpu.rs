@@ -2,7 +2,7 @@ use render_api::wgpu::{
     self, Adapter, AdapterInfo, Backends, Buffer, BufferDescriptor, BufferUsages,
     COPY_BYTES_PER_ROW_ALIGNMENT, CommandEncoderDescriptor, Device, DeviceDescriptor, Features,
     Instance, InstanceDescriptor, MapMode, PollType, PowerPreference, Queue, RequestAdapterOptions,
-    TexelCopyBufferInfo, TexelCopyBufferLayout, Texture,
+    Surface, TexelCopyBufferInfo, TexelCopyBufferLayout, Texture,
 };
 
 /// The graphics card, opened with one of the graphics APIs of the system.
@@ -16,11 +16,8 @@ pub struct Gpu {
 
 #[derive(Debug, thiserror::Error)]
 pub enum GpuError {
-    #[error("no graphics card works with {backends:?}: {source}")]
-    NotFound {
-        backends: Backends,
-        source: wgpu::RequestAdapterError,
-    },
+    #[error("no graphics card can be used: {0}")]
+    NotFound(wgpu::RequestAdapterError),
     #[error("the graphics card cannot be opened: {0}")]
     Open(#[from] wgpu::RequestDeviceError),
     #[error("the pixels cannot be read: {0}")]
@@ -34,12 +31,22 @@ impl Gpu {
             backends,
             ..InstanceDescriptor::new_without_display_handle()
         });
+        Self::open(instance, None)
+    }
+
+    /// Opens the fastest card that can draw in a window.
+    pub fn for_surface(instance: Instance, surface: &Surface) -> Result<Self, GpuError> {
+        Self::open(instance, Some(surface))
+    }
+
+    fn open(instance: Instance, surface: Option<&Surface>) -> Result<Self, GpuError> {
         let options = RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
+            compatible_surface: surface,
             ..RequestAdapterOptions::default()
         };
-        let adapter = pollster::block_on(instance.request_adapter(&options))
-            .map_err(|source| GpuError::NotFound { backends, source })?;
+        let adapter =
+            pollster::block_on(instance.request_adapter(&options)).map_err(GpuError::NotFound)?;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&Self::descriptor(&adapter)))?;
         Ok(Self {

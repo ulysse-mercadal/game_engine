@@ -1,10 +1,17 @@
+//! A game on the disk, for the programs that open one.
+
+mod arguments;
+
+pub use arguments::Arguments;
+
+use engine_api::ecs::Scene;
 use render::ShaderFolder;
 use render_api::Pipeline;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::path::{Path, PathBuf};
 
-/// A game that the editor works on: a folder with its assets, described by a file.
+/// A game: a folder with its assets, described by a file.
 #[derive(Clone, Debug)]
 pub struct Project {
     pub folder: PathBuf,
@@ -42,6 +49,16 @@ pub struct ProjectError {
     message: String,
 }
 
+impl ProjectError {
+    /// What went wrong with this file.
+    pub fn new(path: &Path, error: impl std::fmt::Display) -> Self {
+        Self {
+            path: path.to_owned(),
+            message: error.to_string(),
+        }
+    }
+}
+
 impl Project {
     pub const FILE: &str = "project.json";
 
@@ -60,12 +77,16 @@ impl Project {
 
     pub fn pipeline(&self) -> Result<Pipeline, ProjectError> {
         let path = self.folder.join(&self.settings.pipeline);
-        Pipeline::from_text(&read(&path)?).map_err(|error| failed(&path, error))
+        Pipeline::from_text(&read(&path)?).map_err(|error| ProjectError::new(&path, error))
     }
 
     pub fn shaders(&self) -> ShaderFolder {
         ShaderFolder::new(&self.folder)
     }
+}
+
+pub fn read_scene(path: &Path) -> Result<Scene, ProjectError> {
+    read_json(path)
 }
 
 /// Of a file or a folder, without its extension.
@@ -74,17 +95,10 @@ pub fn file_name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {
-    serde_json::from_str(&read(path)?).map_err(|error| failed(path, error))
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {
+    serde_json::from_str(&read(path)?).map_err(|error| ProjectError::new(path, error))
 }
 
 fn read(path: &Path) -> Result<String, ProjectError> {
-    std::fs::read_to_string(path).map_err(|error| failed(path, error))
-}
-
-pub fn failed(path: &Path, error: impl std::fmt::Display) -> ProjectError {
-    ProjectError {
-        path: path.to_owned(),
-        message: error.to_string(),
-    }
+    std::fs::read_to_string(path).map_err(|error| ProjectError::new(path, error))
 }

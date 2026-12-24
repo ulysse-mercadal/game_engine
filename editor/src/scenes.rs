@@ -3,9 +3,9 @@
 use crate::Editor;
 use crate::dialogs::Dialog;
 use crate::menus::Choice;
-use crate::project::{Project, ProjectError, failed, file_name, read_json};
 use editor_api::egui::{Context, ViewportCommand};
 use engine_api::ecs::Entity;
+use project::{Project, ProjectError, file_name, read_scene};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -97,10 +97,10 @@ impl Editor {
     /// scene stays on error. The plugins that the new one uses must be there.
     pub fn open_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
         let full = self.file.folder.join(path);
-        let scene = read_json(&full)?;
+        let scene = read_scene(&full)?;
         let old: Vec<_> = self.world().entities().collect();
         let loaded = self.world_mut().load_scene(&scene);
-        loaded.map_err(|error| failed(&full, error))?;
+        loaded.map_err(|error| ProjectError::new(&full, error))?;
         self.start_scene(old, Some(path.to_owned()));
         Ok(())
     }
@@ -166,10 +166,10 @@ impl Editor {
     fn write_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
         let full = self.file.folder.join(path);
         let scene = self.world_mut().save_scene();
-        let scene = scene.map_err(|error| failed(&full, error))?;
+        let scene = scene.map_err(|error| ProjectError::new(&full, error))?;
         let text = serde_json::to_string_pretty(&scene);
-        let text = text.map_err(|error| failed(&full, error))?;
-        write_whole(&full, &(text + "\n")).map_err(|error| failed(&full, error))
+        let text = text.map_err(|error| ProjectError::new(&full, error))?;
+        write_whole(&full, &(text + "\n")).map_err(|error| ProjectError::new(&full, error))
     }
 
     /// Stops the game, then asks what to do with the changes if there are some.

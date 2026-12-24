@@ -17,6 +17,7 @@ engine.workspace = true
 engine_api.workspace = true
 glam.workspace = true
 plugin_host.workspace = true
+project.workspace = true
 render.workspace = true
 render_api.workspace = true
 serde.workspace = true
