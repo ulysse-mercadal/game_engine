@@ -4,7 +4,7 @@ use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, Device, ShaderStages,
 };
-use render_api::{ExtractContext, Viewpoint};
+use render_api::{ExtractContext, Lens, Viewpoint};
 use scene_types::{Camera, GlobalTransform};
 
 /// WGSL of `View`, the same as [`ViewUniform`]. [`MESH_SHADER`](crate::MESH_SHADER) already
@@ -22,7 +22,9 @@ pub fn camera_viewpoint(cameras: &Query<(Entity, &Camera, &GlobalTransform)>) ->
     let (camera, place) = Camera::active(cameras)?;
     Some(Viewpoint {
         place: place.affine,
-        field_of_view: camera.field_of_view,
+        lens: Lens::Perspective {
+            field_of_view: camera.field_of_view,
+        },
         near: camera.near,
     })
 }
@@ -87,6 +89,10 @@ pub struct ViewUniform {
     /// From the world to the screen. The depth goes from 1, near, to 0, far away.
     pub projection: [[f32; 4]; 4],
     pub position: [f32; 3],
+    /// 1, or 0 if everything keeps its size.
+    pub is_perspective: f32,
+    /// Where the eye looks.
+    pub forward: [f32; 3],
     pub padding: f32,
     /// From the screen to the world.
     pub inverse: [[f32; 4]; 4],

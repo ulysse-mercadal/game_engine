@@ -7,7 +7,7 @@ use glam::Vec3;
 use light_render_types::MAX_LIGHTS;
 use light_types::{DirectionalLight, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
-use render_api::{Pipeline, Value, Viewpoint};
+use render_api::{Lens, Pipeline, Value, Viewpoint};
 use scene_types::{
     Camera, Filter, Image, Material, MaterialImages, Mesh, MeshInstance, Transform, Transparency,
 };
@@ -535,7 +535,7 @@ fn a_viewpoint_replaces_the_camera_of_the_scene() {
         let behind = Transform::at(Vec3::new(0.0, 0.0, -3.0)).looking_at(Vec3::ZERO);
         studio.renderer.viewpoint = Some(Viewpoint {
             place: behind.affine(),
-            field_of_view: 1.0,
+            lens: Lens::Perspective { field_of_view: 1.0 },
             near: 0.1,
         });
         let [r, _, b] = studio.center();

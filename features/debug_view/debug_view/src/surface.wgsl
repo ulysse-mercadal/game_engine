@@ -38,6 +38,6 @@ fn depth(in: Fragment) -> @location(0) vec4f {
     if !point(in).visible {
         discard;
     }
-    let light = exp2(-distance(in.position, view.position) / HALF);
+    let light = exp2(-distance_to_eye(view, in.position) / HALF);
     return vec4f(to_linear(vec3f(light)), 1.0);
 }

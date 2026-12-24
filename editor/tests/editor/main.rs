@@ -346,6 +346,26 @@ fn each_way_to_draw_has_a_key() {
 }
 
 #[test]
+fn the_scene_is_seen_from_a_side() {
+    let mut window = open();
+    let shown = |window: &Window| {
+        let menu = window.get_by_role_and_label(Role::ComboBox, "Caméra");
+        menu.value().expect("the menu shows the camera")
+    };
+    window
+        .get_by_role_and_label(Role::ComboBox, "Caméra")
+        .click();
+    window.run_steps(3);
+    click(&mut window, "Face");
+    assert_eq!(shown(&window), "Face");
+    // The crates are still in the middle, and can be selected there.
+    click_at(&mut window, pos2(695.0, 397.0));
+    assert!(window.state_mut().selection().main().is_some());
+
+    no_message(&window);
+}
+
+#[test]
 fn the_theme_and_the_font_change_without_a_restart() {
     let mut window = open();
     assert_eq!(window.ctx.theme(), Theme::Dark);

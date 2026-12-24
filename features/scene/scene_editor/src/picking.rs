@@ -128,7 +128,7 @@ fn distance_to_triangle([a, b, c]: [Vec3; 3], ray: Ray, both_sides: bool) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use editor_api::Viewpoint;
+    use editor_api::{Lens, Viewpoint};
     use engine_api::ecs::World;
     use glam::{Affine3A, Quat, Vec2};
 
@@ -202,7 +202,9 @@ mod tests {
                 Quat::IDENTITY,
                 Vec3::X,
             ),
-            field_of_view: std::f32::consts::FRAC_PI_2,
+            lens: Lens::Perspective {
+                field_of_view: std::f32::consts::FRAC_PI_2,
+            },
             near: 0.1,
         };
         let ray = Ray::through(&eye, Vec2::ZERO, 2.0);

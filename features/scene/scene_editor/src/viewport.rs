@@ -1,4 +1,4 @@
-use crate::orbit::Orbit;
+use crate::orbit::{Orbit, Side};
 use crate::overlay::{self, Repair};
 use crate::picking::{bounds_of_all, pick};
 use crate::tools;
@@ -27,6 +27,27 @@ pub struct SceneView {
     /// Labels of the overlays that the user hides.
     hidden: HashSet<String>,
     under: Option<Under>,
+}
+
+/// What the user can choose to see the scene.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Camera {
+    Perspective,
+    /// Without perspective, from anywhere or from a side.
+    Plan(Option<Side>),
+    /// The one of the scene.
+    Game,
+}
+
+impl Camera {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Perspective => "Perspective",
+            Self::Plan(None) => "Orthographique",
+            Self::Plan(Some(side)) => side.label(),
+            Self::Game => "Caméra du jeu",
+        }
+    }
 }
 
 /// What is under the mouse, and from where. It takes time to find.
@@ -183,19 +204,42 @@ impl SceneView {
         let layout = Layout::left_to_right(Align::Center);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
         self.mode_menu(&mut ui, ctx);
-        let cameras = [("Perspective", false), ("Caméra du jeu", true)];
-        let current = cameras[usize::from(self.uses_scene_camera)].0;
-        let button = overlay::menu_button(&mut ui, Icon::Camera, current, "Caméra");
+        self.camera_menu(&mut ui);
+        self.overlay_toggles(&mut ui, ctx);
+        overlay::toggle(&mut ui, Icon::Gizmo, "Repères", &mut self.shows_marks);
+    }
+
+    fn camera_menu(&mut self, ui: &mut Ui) {
+        let current = self.camera();
+        let button = overlay::menu_button(ui, Icon::Camera, current.label(), "Caméra");
         menu(&button, |ui| {
-            for (label, uses_scene_camera) in cameras {
-                let is_current = self.uses_scene_camera == uses_scene_camera;
-                if Entry::new(label).checked(is_current).show(ui).clicked() {
-                    self.uses_scene_camera = uses_scene_camera;
+            let sides = Side::ALL.map(|side| Camera::Plan(Some(side)));
+            let all = [Camera::Perspective, Camera::Plan(None)].into_iter();
+            for camera in all.chain(sides).chain([Camera::Game]) {
+                let entry = Entry::new(camera.label()).checked(camera == current);
+                if entry.show(ui).clicked() {
+                    self.use_camera(camera);
                 }
             }
         });
-        self.overlay_toggles(&mut ui, ctx);
-        overlay::toggle(&mut ui, Icon::Gizmo, "Repères", &mut self.shows_marks);
+    }
+
+    fn camera(&self) -> Camera {
+        match (self.uses_scene_camera, self.orbit.is_orthographic) {
+            (true, _) => Camera::Game,
+            (false, true) => Camera::Plan(self.orbit.side()),
+            (false, false) => Camera::Perspective,
+        }
+    }
+
+    fn use_camera(&mut self, camera: Camera) {
+        self.uses_scene_camera = camera == Camera::Game;
+        match camera {
+            Camera::Game => {}
+            Camera::Perspective => self.orbit.is_orthographic = false,
+            Camera::Plan(None) => self.orbit.is_orthographic = true,
+            Camera::Plan(Some(side)) => self.orbit.look_from(side),
+        }
     }
 
     /// Absent when there is only one way to draw.
