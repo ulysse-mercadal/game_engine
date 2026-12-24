@@ -6,9 +6,9 @@ use std::ops::Range;
 pub struct QueryIter<'q, D: QueryData> {
     cursor: D::Cursor,
     candidates: &'q [Entity],
-    /// Rows that need no lookup, visited first.
-    aligned: Range<usize>,
-    others: Range<usize>,
+    rows: Range<usize>,
+    /// Rows below this one need no lookup.
+    aligned: usize,
 }
 
 impl<'q, D: QueryData> QueryIter<'q, D> {
@@ -32,12 +32,11 @@ impl<'q, D: QueryData> QueryIter<'q, D> {
         aligned: usize,
         rows: Range<usize>,
     ) -> Self {
-        let middle = aligned.clamp(rows.start, rows.end);
         Self {
             cursor,
             candidates,
-            aligned: rows.start..middle,
-            others: middle..rows.end,
+            rows,
+            aligned,
         }
     }
 }
@@ -45,44 +44,46 @@ impl<'q, D: QueryData> QueryIter<'q, D> {
 impl<'q, D: QueryData> Iterator for QueryIter<'q, D> {
     type Item = D::Item<'q>;
 
-    #[inline]
+    // Left to itself, the compiler calls it for each entity, which is much slower.
+    #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
-        for row in self.aligned.by_ref() {
+        for row in self.rows.by_ref() {
             let entity = self.candidates[row];
             // SAFETY: candidates are unique, so each entity is fetched once.
             // The rest is guaranteed by `new`.
-            if let Some(item) = unsafe { D::fetch_aligned(&self.cursor, entity, row) } {
-                return Some(item);
-            }
-        }
-        for row in self.others.by_ref() {
-            let entity = self.candidates[row];
-            // SAFETY: see above.
-            if let Some(item) = unsafe { D::fetch(&self.cursor, entity, row) } {
-                return Some(item);
+            let item = unsafe {
+                if row < self.aligned {
+                    D::fetch_aligned(&self.cursor, entity, row)
+                } else {
+                    D::fetch(&self.cursor, entity, row)
+                }
+            };
+            if item.is_some() {
+                return item;
             }
         }
         None
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        (0, Some(self.aligned.len() + self.others.len()))
+        (0, Some(self.rows.len()))
     }
 
     /// Internal iteration, used by `for_each`. A local cursor lets the compiler
-    /// keep the storage pointers in registers.
+    /// keep the storage pointers in registers, and each kind of row has its own loop.
     #[inline]
     fn fold<B, F: FnMut(B, Self::Item) -> B>(self, init: B, mut fold: F) -> B {
         let cursor = self.cursor;
+        let middle = self.aligned.clamp(self.rows.start, self.rows.end);
         let mut result = init;
-        for row in self.aligned {
+        for row in self.rows.start..middle {
             let entity = self.candidates[row];
             // SAFETY: see `next`.
             if let Some(item) = unsafe { D::fetch_aligned(&cursor, entity, row) } {
                 result = fold(result, item);
             }
         }
-        for row in self.others {
+        for row in middle..self.rows.end {
             let entity = self.candidates[row];
             // SAFETY: see `next`.
             if let Some(item) = unsafe { D::fetch(&cursor, entity, row) } {
