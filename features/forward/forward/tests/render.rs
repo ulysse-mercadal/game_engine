@@ -187,7 +187,7 @@ fn a_point_light_fades_until_its_range() {
         studio.material("white", matte(Vec3::ONE));
         studio.object("cube", "white", Transform::default());
         let light = PointLight {
-            intensity: 2.0,
+            intensity: PointLight::lumens(2.0),
             range: 4.0,
             ..PointLight::default()
         };
@@ -201,6 +201,35 @@ fn a_point_light_fades_until_its_range() {
         let [near, middle, far] = [1.5, 2.5, 3.5].map(&mut brightness);
         assert!(near > middle && middle > far && far > 0);
         assert_eq!(brightness(4.0), 0);
+    });
+}
+
+#[test]
+fn a_large_light_has_a_large_reflection() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        let mirror = Material {
+            roughness: 0.1,
+            metallic: 1.0,
+            ..Material::default()
+        };
+        studio.material("mirror", mirror);
+        studio.object("cube", "mirror", Transform::default());
+        let mut lit_pixels = |radius: f32| {
+            let light = PointLight {
+                radius,
+                ..PointLight::default()
+            };
+            let place = Transform::at(Vec3::Z * 3.0);
+            let lamp = studio.engine.world_mut().spawn((light, place)).unwrap();
+            let image = studio.render();
+            studio.engine.world_mut().despawn(lamp);
+            image.iter().filter(|pixel| pixel[0] > 100).count()
+        };
+        let small = lit_pixels(0.0);
+        let large = lit_pixels(0.5);
+        assert!(small > 0 && large * 2 > small * 3, "{small} {large}");
     });
 }
 
@@ -486,8 +515,9 @@ fn a_lit_scene_looks_like_the_reference() {
         studio.sun(Vec3::new(-0.5, -1.0, -0.7), 3.0);
         let lamp = PointLight {
             color: Vec3::new(1.0, 0.5, 0.2),
-            intensity: 4.0,
+            intensity: PointLight::lumens(4.0),
             range: 6.0,
+            ..PointLight::default()
         };
         let place = Transform::at(Vec3::new(-1.0, 1.2, 1.2));
         studio.engine.world_mut().spawn((lamp, place)).unwrap();

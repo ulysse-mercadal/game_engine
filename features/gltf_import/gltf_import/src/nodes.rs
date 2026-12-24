@@ -106,11 +106,13 @@ fn convert_light(
         Kind::Directional => Some(ImportedLight::Directional(DirectionalLight {
             color,
             illuminance: intensity,
+            ..DirectionalLight::default()
         })),
         Kind::Point => Some(ImportedLight::Point(PointLight {
             color,
-            intensity,
+            intensity: PointLight::lumens(intensity),
             range: light.range().unwrap_or_else(|| visible_range(intensity)),
+            ..PointLight::default()
         })),
         Kind::Spot { .. } => {
             model.warn("spot lights are ignored");
@@ -120,6 +122,6 @@ fn convert_light(
 }
 
 /// Distance from which a light gives less than a hundredth of a lux.
-fn visible_range(intensity: f32) -> f32 {
-    (intensity / 0.01).sqrt()
+fn visible_range(candela: f32) -> f32 {
+    (candela / 0.01).sqrt()
 }

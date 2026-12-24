@@ -4,6 +4,8 @@ struct Light {
     // 0 for a directional light.
     range: f32,
     color: vec3f,
+    // Of the ball that shines.
+    radius: f32,
 }
 
 struct Lights {
@@ -17,17 +19,22 @@ struct Incoming {
     // Towards the light.
     direction: vec3f,
     color: vec3f,
+    // Radius of the light as seen from a distance of 1.
+    size: f32,
 }
 
 fn incoming(light: Light, position: vec3f) -> Incoming {
     if light.range == 0.0 {
-        return Incoming(-light.place, light.color);
+        return Incoming(-light.place, light.color, 0.0);
     }
     let offset = light.place - position;
-    let distance_squared = max(dot(offset, offset), 0.0001);
+    // Nothing is closer than the surface of the light.
+    let closest = max(light.radius * light.radius, 0.0001);
+    let distance_squared = max(dot(offset, offset), closest);
     // Falls smoothly to 0 at the end of the range.
     let ratio = distance_squared / (light.range * light.range);
     let window = saturate(1.0 - ratio * ratio);
     let fading = window * window / distance_squared;
-    return Incoming(offset / sqrt(distance_squared), light.color * fading);
+    let distance = sqrt(distance_squared);
+    return Incoming(offset / max(length(offset), 0.0001), light.color * fading, light.radius / distance);
 }

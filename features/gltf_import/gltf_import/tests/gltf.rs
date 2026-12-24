@@ -204,7 +204,7 @@ fn nodes_keep_their_tree_their_cameras_and_their_lights() {
         panic!("it is a point light");
     };
     assert_eq!(
-        (light.color, light.intensity, light.range),
+        (light.color, light.candela(), light.range),
         (Vec3::X, 4.0, 20.0)
     );
     let sun = find("Node 3").light;

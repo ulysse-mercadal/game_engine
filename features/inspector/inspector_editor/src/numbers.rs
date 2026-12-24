@@ -26,6 +26,12 @@ pub fn edit(
     has_changed.then(|| edit_of(edited))
 }
 
+/// What an option of the type `kind` gets when it is turned on, if its look tells it.
+pub fn start(look: &FieldLook, kind: &str) -> Option<Value> {
+    let start = look.start? / scale(Some(look));
+    to_number(start, &Number::from(0), kind).map(Value::Number)
+}
+
 /// Edits numbers that go together. `is_mixed` tells which ones stand for several values.
 pub fn edit_vector(
     ui: &mut Ui,
