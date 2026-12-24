@@ -525,6 +525,11 @@ impl World {
         }
     }
 
+    /// Whether the moment is one of this world.
+    pub fn knows(&self, moment: Moment) -> bool {
+        moment.world == Some(self.id)
+    }
+
     /// Whether queries stopped seeing the component of some entity since then: it was
     /// removed or disabled, or its entity is gone or [`Inactive`](crate::Inactive).
     pub fn lost_since<T: Component>(&self, moment: Moment) -> bool {
@@ -537,7 +542,7 @@ impl World {
     }
 
     fn tick_of(&self, moment: Moment) -> Tick {
-        match moment.world == Some(self.id) {
+        match self.knows(moment) {
             true => moment.tick,
             false => Tick::ZERO,
         }
