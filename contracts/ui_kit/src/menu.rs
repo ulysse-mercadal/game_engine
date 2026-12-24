@@ -1,0 +1,129 @@
+use crate::paint::{line_text, pill, text_width};
+use crate::{Icon, SMALL, Theme, size};
+use egui::{
+    Align2, FontId, Popup, PopupCloseBehavior, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
+    vec2,
+};
+
+/// Opens a menu below a button when it is clicked.
+pub fn menu(button: &Response, content: impl FnOnce(&mut Ui)) {
+    show(Popup::menu(button), content);
+}
+
+/// Opens a menu where the right button of the mouse is clicked.
+pub fn context_menu(target: &Response, content: impl FnOnce(&mut Ui)) {
+    show(Popup::context_menu(target), content);
+}
+
+fn show(popup: Popup, content: impl FnOnce(&mut Ui)) {
+    let popup = popup.gap(4.0);
+    popup
+        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            content(ui);
+        });
+}
+
+/// A line of a menu.
+pub struct Entry<'a> {
+    label: &'a str,
+    icon: Option<Icon>,
+    is_checked: bool,
+    shortcut: String,
+    is_enabled: bool,
+}
+
+/// Left of the label, for an icon or a check mark.
+const ICON_SPACE: f32 = 33.0;
+const PADDING: f32 = 12.0;
+
+impl<'a> Entry<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            icon: None,
+            is_checked: false,
+            shortcut: String::new(),
+            is_enabled: true,
+        }
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn checked(mut self, is_checked: bool) -> Self {
+        self.is_checked = is_checked;
+        self
+    }
+
+    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
+        self.shortcut = shortcut.into();
+        self
+    }
+
+    /// An entry that cannot be used now is still shown.
+    pub fn enabled(mut self, is_enabled: bool) -> Self {
+        self.is_enabled = is_enabled;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        ui.add_enabled_ui(self.is_enabled, |ui| self.draw(ui)).inner
+    }
+
+    fn draw(&self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let (font, numbers) = (FontId::proportional(12.0), FontId::monospace(11.0));
+        let shortcut = match self.shortcut.is_empty() {
+            true => 0.0,
+            false => 24.0 + text_width(ui, &self.shortcut, numbers.clone()),
+        };
+        let content = ICON_SPACE + text_width(ui, self.label, font.clone()) + shortcut + PADDING;
+        let width = match ui.is_sizing_pass() {
+            true => content.max(140.0),
+            false => ui.available_width().max(content),
+        };
+        let space = vec2(width, size::MENU_ENTRY);
+        let (area, response) = ui.allocate_exact_size(space, Sense::click());
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::Button, self.is_enabled, self.label);
+            info.selected = self.is_checked.then_some(true);
+            info
+        });
+        if self.is_enabled && (response.hovered() || response.has_focus()) {
+            pill(ui, area, theme.hover);
+        }
+        let ink = if self.is_enabled {
+            theme.text
+        } else {
+            theme.disabled
+        };
+        let mark = pos2(area.left() + 17.0, area.center().y);
+        if self.is_checked {
+            Icon::Check.paint(ui, mark, SMALL, theme.green_text);
+        } else if let Some(icon) = self.icon {
+            icon.paint(ui, mark, SMALL, ink);
+        }
+        let label = area.with_min_x(area.left() + ICON_SPACE);
+        line_text(ui, label, self.label, font, ink, Align2::LEFT_CENTER);
+        let right = area.with_max_x(area.right() - PADDING);
+        let color = if self.is_enabled { theme.muted } else { ink };
+        let align = Align2::RIGHT_CENTER;
+        line_text(ui, right, &self.shortcut, numbers, color, align);
+        response
+    }
+
+    /// Between two groups of entries.
+    pub fn separator(ui: &mut Ui) {
+        let width = match ui.is_sizing_pass() {
+            true => 0.0,
+            false => ui.available_width(),
+        };
+        let (area, _) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
+        let line = Rect::from_center_size(area.center(), vec2(area.width() - 20.0, 1.0));
+        ui.painter().rect_filled(line, 0.0, Theme::of(ui).line);
+    }
+}

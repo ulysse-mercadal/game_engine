@@ -1,0 +1,162 @@
+use crate::paint::{focus_ring, line_text, pill, text_width};
+use crate::{Icon, LARGE, SMALL, Theme, fonts, size};
+use egui::{Align2, Color32, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// At most one in a panel.
+    Main,
+    #[default]
+    Normal,
+    /// Without a background.
+    Quiet,
+    /// For what destroys something.
+    Risky,
+}
+
+/// A button with a text.
+pub struct Button<'a> {
+    label: &'a str,
+    icon: Option<Icon>,
+    kind: ButtonKind,
+    fills_width: bool,
+}
+
+const PADDING: f32 = 14.0;
+const ICON_SPACE: f32 = SMALL + 5.0;
+
+impl<'a> Button<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            icon: None,
+            kind: ButtonKind::Normal,
+            fills_width: false,
+        }
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn kind(mut self, kind: ButtonKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// As wide as what it is in.
+    pub fn wide(mut self) -> Self {
+        self.fills_width = true;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let font = match self.kind {
+            ButtonKind::Main => fonts::bold(12.0),
+            _ => fonts::semibold(12.0),
+        };
+        let icon_space = if self.icon.is_some() { ICON_SPACE } else { 0.0 };
+        let content = icon_space + text_width(ui, self.label, font.clone());
+        let width = match self.fills_width {
+            true => ui.available_width(),
+            false => content + 2.0 * PADDING,
+        };
+        let (area, response) = ui.allocate_exact_size(vec2(width, size::FIELD), Sense::click());
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, self.label));
+        let (fill, ink) = self.colors(ui, &response);
+        pill(ui, area, fill);
+        focus_ring(ui, area, &response);
+        let mut inside = Rect::from_center_size(area.center(), vec2(content, area.height()));
+        if let Some(icon) = self.icon {
+            let center = pos2(inside.left() + SMALL / 2.0, inside.center().y);
+            icon.paint(ui, center, SMALL, ink);
+            inside.min.x += ICON_SPACE;
+        }
+        inside.max.x = inside.max.x.max(area.right() - PADDING);
+        line_text(ui, inside, self.label, font, ink, Align2::LEFT_CENTER);
+        response
+    }
+
+    fn colors(&self, ui: &Ui, response: &Response) -> (Color32, Color32) {
+        let theme = Theme::of(ui);
+        if !ui.is_enabled() {
+            let fill = match self.kind {
+                ButtonKind::Quiet => Color32::TRANSPARENT,
+                _ => theme.disabled_fill,
+            };
+            return (fill, theme.disabled);
+        }
+        let [rest, hovered, pressed] = match self.kind {
+            ButtonKind::Main => [theme.green, theme.green_hover, theme.green_pressed],
+            ButtonKind::Normal => [theme.button, theme.hover, theme.thin_line],
+            ButtonKind::Quiet => [Color32::TRANSPARENT, theme.button, theme.thin_line],
+            ButtonKind::Risky => [
+                theme.error_fill,
+                theme.error_fill_hover,
+                theme.error_fill_hover,
+            ],
+        };
+        let fill = if response.is_pointer_button_down_on() {
+            pressed
+        } else if response.hovered() {
+            hovered
+        } else {
+            rest
+        };
+        let ink = match self.kind {
+            ButtonKind::Main => theme.on_green,
+            ButtonKind::Normal => theme.text,
+            ButtonKind::Quiet if response.hovered() => theme.text,
+            ButtonKind::Quiet => theme.secondary,
+            ButtonKind::Risky => theme.on_error_fill,
+        };
+        (fill, ink)
+    }
+}
+
+/// A button with only an icon. Its name is in a tooltip.
+pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
+    let theme = Theme::of(ui);
+    let (area, response) = ui.allocate_exact_size(Vec2::splat(size::ROW), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    let ink = if !enabled {
+        theme.disabled
+    } else if response.is_pointer_button_down_on() {
+        pill(ui, area, theme.thin_line);
+        theme.text
+    } else if response.hovered() {
+        pill(ui, area, theme.button);
+        theme.text
+    } else {
+        theme.secondary
+    };
+    icon.paint(ui, area.center(), SMALL, ink);
+    focus_ring(ui, area, &response);
+    response.on_hover_text(name)
+}
+
+/// The same in the toolbar, where icons are larger. It has no tooltip of its own.
+pub fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_enabled: bool) -> Response {
+    let theme = Theme::of(ui);
+    let sense = if is_enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (area, response) = ui.allocate_exact_size(vec2(30.0, 28.0), sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, name));
+    if is_enabled && response.hovered() {
+        pill(ui, area, theme.button);
+    }
+    let ink = if is_enabled {
+        theme.text
+    } else {
+        theme.disabled
+    };
+    icon.paint(ui, area.center(), LARGE, ink);
+    focus_ring(ui, area, &response);
+    response
+}
