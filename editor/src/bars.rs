@@ -2,6 +2,7 @@
 
 use crate::Editor;
 use crate::menus::{Choice, Line, Menu, shortcut_text};
+use editor_api::ToolbarParts;
 use editor_api::egui::text::{LayoutJob, TextFormat};
 use editor_api::egui::{
     Align, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2,
@@ -56,6 +57,7 @@ impl Editor {
         let theme = Theme::of(ui);
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
+        self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
         let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
         let undo = self.history.next_undo().map(str::to_owned);
         let redo = self.history.next_redo().map(str::to_owned);
@@ -79,6 +81,25 @@ impl Editor {
         choice = choice.or(button.clicked().then_some(switch));
         if let Some(choice) = choice {
             self.choose(ui.ctx(), choice);
+        }
+    }
+}
+
+impl Editor {
+    /// What the plugins add on the left. One that panics is not shown anymore.
+    fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) {
+        let mut row = row(ui, area, Align::Min);
+        let result = self.with_actions(|ctx| {
+            let parts = ctx.extensions.get::<ToolbarParts>();
+            for (index, part) in parts.enumerate() {
+                if index > 0 {
+                    separator(&mut row);
+                }
+                part.call(|part| part.ui(&mut row, ctx));
+            }
+        });
+        if let Err(error) = result {
+            self.report("extension", error);
         }
     }
 }

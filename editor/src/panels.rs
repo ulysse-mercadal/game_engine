@@ -2,11 +2,12 @@ use crate::messages::EditorPanels;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::Icon;
 use editor_api::{
-    Action, ComponentLook, EditorPlugin, EditorRegistrar, Looks, Panel, PanelContext, Place, View,
+    Action, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
+    View,
 };
 use engine::{Engine, PluginError, PluginState};
-use engine_api::Manifest;
-use engine_api::ecs::{catch_panic, drop_safely};
+use engine_api::ecs::{Definition, catch_panic, drop_safely};
+use engine_api::{Extensions, Manifest};
 use plugin_host::Target;
 use std::collections::BTreeSet;
 
@@ -17,6 +18,8 @@ pub struct Panels {
     looks: Looks,
     /// Those that failed, by id.
     stopped_actions: BTreeSet<&'static str>,
+    /// Those of the plugins whose dependencies run.
+    extensions: Extensions,
 }
 
 struct Installed {
@@ -24,7 +27,18 @@ struct Installed {
     panels: Vec<PanelSlot>,
     looks: Vec<ComponentLook>,
     actions: Vec<Action>,
+    definitions: Vec<Definition>,
+    extensions: ExtensionState,
     plugin: Box<dyn EditorPlugin>,
+}
+
+/// What became of the items that a plugin plugs in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExtensionState {
+    Absent,
+    Present,
+    /// One of them panicked. They are gone until something is reloaded.
+    Failed,
 }
 
 pub struct PanelSlot {
@@ -73,13 +87,47 @@ impl Panels {
     }
 
     /// The same, with what every panel can read.
-    pub fn get_with_looks(&mut self, id: &str) -> Option<(&mut PanelSlot, &Looks)> {
+    pub fn get_with_shared(&mut self, id: &str) -> Option<(&mut PanelSlot, &Looks, &Extensions)> {
         let mut panels = self
             .plugins
             .iter_mut()
             .flat_map(|plugin| &mut plugin.panels);
         let panel = panels.find(|panel| panel.id == id)?;
-        Some((panel, &self.looks))
+        Some((panel, &self.looks, &self.extensions))
+    }
+
+    pub fn extensions(&self) -> &Extensions {
+        &self.extensions
+    }
+
+    /// Adds and removes extensions, as the plugins of the engine start and stop. Returns
+    /// why some of them stopped, by plugin.
+    pub fn update_extensions(&mut self, engine: &Engine) -> Vec<(&'static str, String)> {
+        let mut failures = Vec::new();
+        for failure in self.extensions.take_failures() {
+            let mut plugins = self.plugins.iter_mut();
+            let plugin = plugins.find(|it| it.manifest.id == failure.plugin);
+            if let Some(plugin) = plugin.filter(|it| it.extensions == ExtensionState::Present) {
+                plugin.extensions = ExtensionState::Failed;
+                self.extensions.remove_plugin(failure.plugin);
+                failures.push((failure.plugin, failure.message));
+            }
+        }
+        for plugin in &mut self.plugins {
+            let id = plugin.manifest.id;
+            match (plugin.extensions, plugin.missing(engine).is_empty()) {
+                (ExtensionState::Absent, true) => {
+                    let result = plugin.plug_in(&mut self.extensions);
+                    failures.extend(result.err().map(|error| (id, error)));
+                }
+                (ExtensionState::Present, false) => {
+                    self.extensions.remove_plugin(id);
+                    plugin.extensions = ExtensionState::Absent;
+                }
+                _ => {}
+            }
+        }
+        failures
     }
 
     /// What the plugins add to the menus, with whether it can work now.
@@ -123,9 +171,14 @@ impl Panels {
         plugin.map_or_else(Vec::new, |plugin| plugin.missing(engine))
     }
 
-    /// Lets the panels that failed try again, once something was reloaded.
+    /// Lets what failed try again, once something was reloaded.
     pub fn restart(&mut self) {
         self.iter_mut().for_each(PanelSlot::restart);
+        for plugin in &mut self.plugins {
+            if plugin.extensions == ExtensionState::Failed {
+                plugin.extensions = ExtensionState::Absent;
+            }
+        }
     }
 
     fn check(&self, removed: &[&str], added: &[Installed]) -> Result<(), PluginError> {
@@ -141,13 +194,25 @@ impl Panels {
         };
         let kept = self.plugins.iter().filter(|plugin| !is_replaced(plugin));
         let mut owners: Vec<(&str, &'static str)> = Vec::new();
+        let mut definitions: Vec<(Definition, &'static str)> = Vec::new();
         for plugin in kept.chain(added) {
+            let id = plugin.manifest.id;
+            for new in &plugin.definitions {
+                let mut known = definitions.iter();
+                if let Some((_, other)) = known.find(|(it, _)| it.is_other_version_of(new)) {
+                    return Err(PluginError::Mismatch {
+                        definition: new.name,
+                        plugins: [other, id],
+                    });
+                }
+                definitions.push((*new, id));
+            }
             for panel in &plugin.panels {
                 if let Some((_, owner)) = owners.iter().find(|(id, _)| *id == panel.id) {
                     let resource = panel.id;
                     return Err(PluginError::ResourceConflict { resource, owner });
                 }
-                owners.push((panel.id, plugin.manifest.id));
+                owners.push((panel.id, id));
             }
         }
         Ok(())
@@ -165,10 +230,8 @@ impl Installed {
 
     fn new(plugin: Box<dyn EditorPlugin>) -> Result<Self, PluginError> {
         let created = catch_panic(|| {
-            let mut registrar = EditorRegistrar::default();
-            plugin.register(&mut registrar);
-            let (panels, looks, actions) = registrar.into_parts();
-            let panels = panels.into_iter();
+            let registration = EditorRegistration::of(&*plugin);
+            let panels = registration.panels.into_iter();
             let panels = panels.map(|registered| PanelSlot {
                 id: registered.id,
                 title: registered.panel.title().to_owned(),
@@ -179,19 +242,46 @@ impl Installed {
                 panel: registered.panel,
                 failure: None,
             });
-            (plugin.manifest(), panels.collect(), looks, actions)
+            (
+                plugin.manifest(),
+                panels.collect(),
+                registration.looks,
+                registration.actions,
+                registration.definitions,
+            )
         });
-        let (manifest, panels, looks, actions) = created.map_err(|message| PluginError::Panic {
-            plugin: "unknown",
-            message,
-        })?;
+        let (manifest, panels, looks, actions, definitions) =
+            created.map_err(|message| PluginError::Panic {
+                plugin: "unknown",
+                message,
+            })?;
         Ok(Self {
             manifest,
             panels,
             looks,
             actions,
+            definitions,
+            extensions: ExtensionState::Absent,
             plugin,
         })
+    }
+
+    /// Plugs in new items: those of the last time are gone.
+    fn plug_in(&mut self, extensions: &mut Extensions) -> Result<(), String> {
+        let id = self.manifest.id;
+        let result = catch_panic(|| {
+            for provide in EditorRegistration::of(&*self.plugin).extensions {
+                provide(extensions, id);
+            }
+        });
+        self.extensions = match result {
+            Ok(()) => ExtensionState::Present,
+            Err(_) => ExtensionState::Failed,
+        };
+        if result.is_err() {
+            extensions.remove_plugin(id);
+        }
+        result
     }
 
     /// Stops the plugin, whose destructors may panic.
@@ -240,6 +330,7 @@ impl Target for Panels {
 
     fn uninstall(&mut self, id: &str) -> bool {
         let position = self.plugins.iter().position(|it| it.manifest.id == id);
+        self.extensions.remove_plugin(id);
         let removed = position.map(|index| self.plugins.remove(index));
         self.collect();
         removed.map(Installed::remove).is_some()

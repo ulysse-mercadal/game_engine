@@ -1,6 +1,7 @@
 use crate::{Commands, Looks, Messages, Selection, View, WorldView};
 use egui::Ui;
 use engine_api::ecs::{ComponentStats, SystemStats};
+use engine_api::{Extensions, ResourceMap};
 use std::time::Duration;
 use ui_kit::Icon;
 
@@ -34,6 +35,11 @@ pub struct PanelContext<'a> {
     pub stats: &'a Stats,
     pub messages: &'a mut Messages,
     pub looks: &'a Looks,
+    /// What other plugins of the editor plugged into the extension points of this one.
+    pub extensions: &'a Extensions,
+    /// What the user chose since the editor is open, shared by every panel, such as the
+    /// current tool. Each value is a resource that a `_types` crate defines.
+    pub session: &'a mut ResourceMap,
     /// Name of the scene.
     pub scene: &'a str,
 }
