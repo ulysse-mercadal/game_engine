@@ -3,7 +3,7 @@
 use editor_api::{Viewpoint, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
-use glam::{Vec2, Vec3};
+use glam::{BVec3, Vec2, Vec3};
 use scene_types::{GlobalTransform, Material, Mesh, MeshInstance};
 
 #[derive(Clone, Copy, Debug)]
@@ -48,6 +48,9 @@ pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
             direction: to_mesh.transform_vector3(ray.direction),
             ..ray
         };
+        if !crosses_box(local, mesh.bounds()?) {
+            return None;
+        }
         let material = assets.get::<Material>(&object.material);
         let both_sides = material.is_some_and(|material| material.double_sided);
         let distance = distance_to_mesh(mesh, local, both_sides)?;
@@ -63,10 +66,16 @@ pub fn bounds(world: WorldView, entity: Entity) -> Option<(Vec3, f32)> {
     let size = || {
         let instance = world.get::<MeshInstance>(entity)?;
         let assets = world.resource::<Assets>()?;
-        let vertices = assets.get::<Mesh>(&instance.mesh)?.vertices().iter();
-        let points = vertices.map(|it| place.affine.transform_point3(it.position.into()));
-        let corners = points.map(|point| (point, point));
-        corners.reduce(|(low, high), (point, _)| (low.min(point), high.max(point)))
+        let [low, high] = assets.get::<Mesh>(&instance.mesh)?.bounds()?;
+        // Each corner takes each of its numbers from one of the two.
+        let corners = (0..8).map(|index| {
+            let from_high = BVec3::new(index & 1 != 0, index & 2 != 0, index & 4 != 0);
+            place
+                .affine
+                .transform_point3(Vec3::select(from_high, high, low))
+        });
+        let corners = corners.map(|corner| (corner, corner));
+        corners.reduce(|(low, high), (corner, _)| (low.min(corner), high.max(corner)))
     };
     let (center, radius) = match size() {
         Some((low, high)) => (low.midpoint(high), low.distance(high) / 2.0),
@@ -74,6 +83,28 @@ pub fn bounds(world: WorldView, entity: Entity) -> Option<(Vec3, f32)> {
     };
     let is_valid = center.is_finite() && radius.is_finite() && radius > 0.0;
     is_valid.then_some((center, radius))
+}
+
+/// Whether a ray goes through a box, which is much faster to know than for a mesh.
+fn crosses_box(ray: Ray, [low, high]: [Vec3; 2]) -> bool {
+    let (mut enter, mut leave) = (ray.start, f32::INFINITY);
+    for axis in 0..3 {
+        let (origin, direction) = (ray.origin[axis], ray.direction[axis]);
+        if direction == 0.0 {
+            if origin < low[axis] || origin > high[axis] {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = (
+            (low[axis] - origin) / direction,
+            (high[axis] - origin) / direction,
+        );
+        enter = enter.max(a.min(b));
+        leave = leave.min(a.max(b));
+    }
+    // Flat boxes are crossed at a single distance, that rounding can miss.
+    enter <= leave + leave.abs() * 1e-5
 }
 
 fn distance_to_mesh(mesh: &Mesh, ray: Ray, both_sides: bool) -> Option<f32> {

@@ -42,6 +42,7 @@ impl Panel for Hierarchy {
         }
         let mut tree = Tree {
             renamed: &mut self.renamed,
+            is_renaming: false,
             reveals: is_new,
         };
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -51,11 +52,16 @@ impl Panel for Hierarchy {
                 "" => tree.scene(ui, ctx),
                 wanted => tree.found(ui, ctx, wanted),
             });
+        if !tree.is_renaming {
+            // Its row is hidden, the field would open by surprise later.
+            self.renamed = None;
+        }
         let wants_rename = ui.ui_contains_pointer()
             && !ui.ctx().text_edit_focused()
             && ui.input(|input| input.key_pressed(Key::F2));
-        if wants_rename {
-            self.renamed = selected;
+        if let Some(entity) = selected.filter(|_| wants_rename) {
+            open_parents(ui, ctx.world, entity);
+            self.renamed = Some(entity);
         }
     }
 }
@@ -85,6 +91,8 @@ impl Hierarchy {
 /// What the rows share while they are drawn.
 struct Tree<'a> {
     renamed: &'a mut Option<Entity>,
+    /// Whether the row of that entity is there.
+    is_renaming: bool,
     /// Scrolls to the selected row.
     reveals: bool,
 }
@@ -188,6 +196,7 @@ impl Tree<'_> {
             response.row.scroll_to_me(None);
         }
         if *self.renamed == Some(entity) {
+            self.is_renaming = true;
             self.rename(ui, ctx, entity, &name, response.label);
         }
         self.react(ui, ctx, entity, &response);
@@ -203,7 +212,7 @@ impl Tree<'_> {
             ctx.selection.select(entity);
         }
         if row.double_clicked() {
-            *self.renamed = Some(entity);
+            self.start_renaming(entity);
         }
         row.dnd_set_drag_payload(entity);
         let dragged = row.dnd_hover_payload::<Entity>();
@@ -219,11 +228,16 @@ impl Tree<'_> {
         });
         match choice {
             Some(Choice::AddChild) => add_entity(ctx.commands, Some(entity)),
-            Some(Choice::Rename) => *self.renamed = Some(entity),
+            Some(Choice::Rename) => self.start_renaming(entity),
             Some(Choice::MoveToRoot) => move_to_root(ctx.world, ctx.commands, entity),
             Some(Choice::Delete) => ctx.commands.run("Supprimer", Despawn(entity)),
             None => {}
         }
+    }
+
+    fn start_renaming(&mut self, entity: Entity) {
+        *self.renamed = Some(entity);
+        self.is_renaming = true;
     }
 
     fn rename(

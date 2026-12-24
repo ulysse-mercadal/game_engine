@@ -7,6 +7,8 @@ use std::f32::consts::PI;
 pub struct Mesh {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
+    /// The lowest and highest corners of a box around the vertices.
+    bounds: Option<[Vec3; 2]>,
 }
 
 engine_api::asset!(Mesh, "scene.mesh");
@@ -36,7 +38,7 @@ impl Mesh {
         let count = vertices.len();
         match indices.iter().find(|index| **index as usize >= count) {
             Some(&index) => Err(MeshError::UnknownVertex { index, count }),
-            None => Ok(Self { vertices, indices }),
+            None => Ok(Self::build(vertices, indices)),
         }
     }
 
@@ -48,16 +50,21 @@ impl Mesh {
         &self.indices
     }
 
+    /// The lowest and highest corners of a box around it. `None` if it is empty.
+    pub fn bounds(&self) -> Option<[Vec3; 2]> {
+        self.bounds
+    }
+
     /// A box centered on the origin.
     pub fn cuboid(size: Vec3) -> Self {
         const CORNERS: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
         let axes = [Vec3::X, Vec3::Y, Vec3::Z];
-        let mut mesh = Self::empty();
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
         for normal in axes.into_iter().flat_map(|axis| [axis, -axis]) {
             let up = if normal.y == 0.0 { Vec3::Y } else { Vec3::Z };
             let right = up.cross(normal);
-            let first = mesh.vertices.len() as u32;
-            mesh.vertices.extend(CORNERS.map(|[u, v]| {
+            let first = vertices.len() as u32;
+            vertices.extend(CORNERS.map(|[u, v]| {
                 Vertex {
                     position: ((normal + right * (2.0 * u - 1.0) + up * (1.0 - 2.0 * v)) * size
                         / 2.0)
@@ -67,9 +74,9 @@ impl Mesh {
                 }
             }));
             let triangles = [0, 1, 2, 0, 2, 3].map(|corner| first + corner);
-            mesh.indices.extend(triangles);
+            indices.extend(triangles);
         }
-        mesh
+        Self::build(vertices, indices)
     }
 
     /// A sphere centered on the origin. `detail` is the number of slices from pole to
@@ -77,12 +84,12 @@ impl Mesh {
     pub fn sphere(radius: f32, detail: u32) -> Self {
         let rows = detail.max(2);
         let columns = rows * 2;
-        let mut mesh = Self::empty();
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
         for row in 0..=rows {
             for column in 0..=columns {
                 let uv = [column as f32 / columns as f32, row as f32 / rows as f32];
                 let normal = on_sphere(uv);
-                mesh.vertices.push(Vertex {
+                vertices.push(Vertex {
                     position: (normal * radius).to_array(),
                     normal: normal.to_array(),
                     uv,
@@ -94,16 +101,20 @@ impl Mesh {
                 let top = row * (columns + 1) + column;
                 let bottom = top + columns + 1;
                 let triangles = [top, bottom, top + 1, top + 1, bottom, bottom + 1];
-                mesh.indices.extend(triangles);
+                indices.extend(triangles);
             }
         }
-        mesh
+        Self::build(vertices, indices)
     }
 
-    fn empty() -> Self {
+    fn build(vertices: Vec<Vertex>, indices: Vec<u32>) -> Self {
+        let points = vertices.iter().map(|vertex| Vec3::from(vertex.position));
+        let corners = points.map(|point| [point, point]);
+        let bounds = corners.reduce(|[low, high], [point, _]| [low.min(point), high.max(point)]);
         Self {
-            vertices: Vec::new(),
-            indices: Vec::new(),
+            vertices,
+            indices,
+            bounds,
         }
     }
 }

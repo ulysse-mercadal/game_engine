@@ -17,6 +17,14 @@ pub struct SceneView {
     uses_scene_camera: bool,
     /// Lines around the selected entity, and the axes.
     shows_marks: bool,
+    under: Option<Under>,
+}
+
+/// What is under the mouse, and from where. It takes time to find.
+struct Under {
+    pointer: Pos2,
+    eye: Viewpoint,
+    entity: Option<Entity>,
 }
 
 impl Default for SceneView {
@@ -25,6 +33,7 @@ impl Default for SceneView {
             orbit: Orbit::default(),
             uses_scene_camera: false,
             shows_marks: true,
+            under: None,
         }
     }
 }
@@ -133,13 +142,23 @@ impl SceneView {
     }
 
     /// Shows what is selected and what is under the mouse, and lets the user select.
-    fn show_marks(&self, ui: &Ui, response: &Response, eye: &Viewpoint, ctx: &mut PanelContext) {
+    fn show_marks(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        eye: &Viewpoint,
+        ctx: &mut PanelContext,
+    ) {
         let area = response.rect;
         let is_free = ui.input(|input| !input.pointer.any_down());
         let pointer = response
             .hover_pos()
             .filter(|_| is_free || response.clicked());
-        let under = pointer.and_then(|pointer| under(eye, area, pointer, ctx));
+        if response.clicked() {
+            // The scene may have changed while the mouse stayed there.
+            self.under = None;
+        }
+        let under = pointer.and_then(|pointer| self.under(eye, area, pointer, ctx));
         if let Some(entity) = under {
             ctx.selection.hover(entity);
         }
@@ -164,6 +183,30 @@ impl SceneView {
     }
 }
 
+impl SceneView {
+    /// Looks for it only when the mouse or the eye moved.
+    fn under(
+        &mut self,
+        eye: &Viewpoint,
+        area: Rect,
+        pointer: Pos2,
+        ctx: &PanelContext,
+    ) -> Option<Entity> {
+        let known = self.under.as_ref();
+        if let Some(known) = known.filter(|it| it.pointer == pointer && it.eye == *eye) {
+            return known.entity.filter(|entity| ctx.world.is_alive(*entity));
+        }
+        let ray = Ray::through(eye, inside(area, pointer), area.aspect_ratio());
+        let entity = pick(ctx.world, ray);
+        self.under = Some(Under {
+            pointer,
+            eye: *eye,
+            entity,
+        });
+        entity
+    }
+}
+
 /// Shows the image of the scene, with round corners.
 fn draw(ui: &Ui, area: Rect, viewpoint: Option<Viewpoint>, ctx: &mut PanelContext) {
     let pixels = area.size() * ui.pixels_per_point();
@@ -185,11 +228,6 @@ fn show_errors(ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
         Some(Repair::CopyReport) => ui.ctx().copy_text(ctx.view.errors().join("\n")),
         None => {}
     }
-}
-
-fn under(eye: &Viewpoint, area: Rect, pointer: Pos2, ctx: &PanelContext) -> Option<Entity> {
-    let ray = Ray::through(eye, inside(area, pointer), area.aspect_ratio());
-    pick(ctx.world, ray)
 }
 
 /// Where a point is in an area, from (0, 0) to (1, 1).
