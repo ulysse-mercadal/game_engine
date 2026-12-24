@@ -1,3 +1,4 @@
+use super::layout::Layout;
 use crate::access::Access;
 use crate::entity::Entity;
 use crate::tick::{Tick, Ticks};
@@ -26,6 +27,9 @@ pub unsafe trait QueryData {
 
     fn cursor(guard: &mut Self::Guard<'_>, ticks: Ticks) -> Self::Cursor;
 
+    /// How the storages are ordered relative to each other.
+    fn layout(guard: &Self::Guard<'_>) -> Layout;
+
     /// Shortest list of entities that contains every match. Never repeats an entity.
     ///
     /// # Safety
@@ -41,6 +45,17 @@ pub unsafe trait QueryData {
         cursor: &Self::Cursor,
         entity: Entity,
         hint: usize,
+    ) -> Option<Self::Item<'q>>;
+
+    /// Same as [`QueryData::fetch`], without any lookup.
+    ///
+    /// # Safety
+    /// See `fetch`. `row` must also be below the `aligned_rows` of the layout, and
+    /// belong to `entity`.
+    unsafe fn fetch_aligned<'q>(
+        cursor: &Self::Cursor,
+        entity: Entity,
+        row: usize,
     ) -> Option<Self::Item<'q>>;
 }
 
@@ -116,6 +131,10 @@ macro_rules! impl_tuple {
                 ($($name::cursor(&mut guard.$position, ticks),)+)
             }
 
+            fn layout(guard: &Self::Guard<'_>) -> Layout {
+                Layout::NEUTRAL$(.and($name::layout(&guard.$position)))+
+            }
+
             #[inline]
             unsafe fn candidates<'q>(cursor: &Self::Cursor) -> Option<&'q [Entity]> {
                 // SAFETY: guaranteed by the caller.
@@ -127,6 +146,12 @@ macro_rules! impl_tuple {
             unsafe fn fetch<'q>(cursor: &Self::Cursor, entity: Entity, hint: usize) -> Option<Self::Item<'q>> {
                 // SAFETY: guaranteed by the caller.
                 unsafe { Some(($($name::fetch(&cursor.$position, entity, hint)?,)+)) }
+            }
+
+            #[inline]
+            unsafe fn fetch_aligned<'q>(cursor: &Self::Cursor, entity: Entity, row: usize) -> Option<Self::Item<'q>> {
+                // SAFETY: guaranteed by the caller.
+                unsafe { Some(($($name::fetch_aligned(&cursor.$position, entity, row)?,)+)) }
             }
         }
 

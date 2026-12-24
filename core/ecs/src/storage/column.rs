@@ -19,6 +19,19 @@ pub struct Column<T> {
     changed: Vec<Tick>,
     enabled: Vec<bool>,
     disabled_count: usize,
+    group: Option<ColumnGroup>,
+}
+
+/// Group that a column belongs to. Its first `len` rows are the entities that have
+/// every component of the group, all enabled, in the same order in each column.
+#[derive(Clone, Copy)]
+pub struct ColumnGroup {
+    pub id: u64,
+    pub len: usize,
+    /// Number of components in the group.
+    pub size: usize,
+    /// Position of this component in the group.
+    pub position: usize,
 }
 
 impl<T> Default for Column<T> {
@@ -31,6 +44,7 @@ impl<T> Default for Column<T> {
             changed: Vec::new(),
             enabled: Vec::new(),
             disabled_count: 0,
+            group: None,
         }
     }
 }
@@ -57,6 +71,25 @@ impl<T> Column<T> {
     pub fn get_mut(&mut self, entity: Entity) -> Option<(&mut T, &mut Tick)> {
         let row = self.row(entity)?;
         Some((&mut self.values[row], &mut self.changed[row]))
+    }
+
+    /// Entities that have everything in the group of this column.
+    pub fn members(&self) -> Option<(ColumnGroup, &[Entity])> {
+        let group = self.group?;
+        Some((group, &self.entities[..group.len]))
+    }
+
+    fn swap_rows(&mut self, a: usize, b: usize) {
+        if a == b {
+            return;
+        }
+        self.entities.swap(a, b);
+        self.values.swap(a, b);
+        self.added.swap(a, b);
+        self.changed.swap(a, b);
+        self.enabled.swap(a, b);
+        self.index.set(self.entities[a].index(), a);
+        self.index.set(self.entities[b].index(), b);
     }
 
     /// Returns the previous value if the entity already had one.
@@ -277,6 +310,12 @@ pub trait AnyColumn: Any + Send + Sync {
     /// Returns whether the state changed, or `None` without this component.
     fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool>;
     fn len(&mut self) -> usize;
+    fn row_of(&mut self, entity: Entity) -> Option<usize>;
+    fn entity_at(&mut self, row: usize) -> Entity;
+    fn has_enabled(&mut self, entity: Entity) -> bool;
+    /// Exchanges the entity with the one at `row`. It must have this component.
+    fn move_to_row(&mut self, entity: Entity, row: usize);
+    fn set_group(&mut self, group: Option<ColumnGroup>);
     fn memory_bytes(&mut self) -> usize;
     fn save(&mut self) -> Result<Vec<SavedRow>, String>;
     /// Panics if the column is being written.
@@ -305,6 +344,28 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
 
     fn len(&mut self) -> usize {
         self.get_mut().entities.len()
+    }
+
+    fn row_of(&mut self, entity: Entity) -> Option<usize> {
+        self.get_mut().row(entity)
+    }
+
+    fn entity_at(&mut self, row: usize) -> Entity {
+        self.get_mut().entities[row]
+    }
+
+    fn has_enabled(&mut self, entity: Entity) -> bool {
+        self.get_mut().is_enabled(entity) == Some(true)
+    }
+
+    fn move_to_row(&mut self, entity: Entity, row: usize) {
+        let column = self.get_mut();
+        let current = column.row(entity).expect("the entity has this component");
+        column.swap_rows(current, row);
+    }
+
+    fn set_group(&mut self, group: Option<ColumnGroup>) {
+        self.get_mut().group = group;
     }
 
     fn memory_bytes(&mut self) -> usize {

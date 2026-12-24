@@ -1,5 +1,5 @@
 use crate::persist::check_savable;
-use crate::schema::Schema;
+use crate::schema::{Definition, Schema};
 use crate::storage::{AnyColumn, Column, SavedRow};
 use crate::tick::Tick;
 use atomic_refcell::AtomicRefCell;
@@ -70,6 +70,10 @@ impl ComponentDescriptor {
     /// Whether the registered component is exactly `T`, as this code knows it.
     pub fn describes<T: Component>(&self) -> bool {
         self.schema == T::SCHEMA && self.version == T::VERSION && self.id == T::ID
+    }
+
+    pub fn definition(&self) -> Definition {
+        Definition::new("component", self.id, self.schema)
     }
 
     pub fn is_same_definition(&self, other: &Self) -> bool {
