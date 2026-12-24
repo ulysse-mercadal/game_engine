@@ -1,7 +1,8 @@
+use crate::panic::drop_safely;
 use crate::schema::Schema;
 use atomic_refcell::{AtomicRef, AtomicRefCell, AtomicRefMut};
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Data that exists once in a world, outside of any entity.
 ///
@@ -10,7 +11,7 @@ pub trait Resource: Send + Sync + 'static {
     /// Stable name, unique across the engine and its plugins.
     const ID: &'static str;
 
-    fn schema() -> Schema;
+    const SCHEMA: Schema;
 }
 
 struct Entry {
@@ -21,7 +22,7 @@ struct Entry {
 impl Entry {
     fn new<R: Resource>(value: R) -> Self {
         Self {
-            schema: R::schema(),
+            schema: R::SCHEMA,
             value: Box::new(AtomicRefCell::new(value)),
         }
     }
@@ -29,7 +30,7 @@ impl Entry {
     /// `None` if the value is of another type, or of an older version of `R`
     /// left by a plugin that was reloaded since.
     fn cell<R: Resource>(&self) -> Option<&AtomicRefCell<R>> {
-        if self.schema != R::schema() {
+        if self.schema != R::SCHEMA {
             return None;
         }
         self.value.downcast_ref()
@@ -45,20 +46,46 @@ impl Entry {
 #[derive(Default)]
 pub(crate) struct Resources {
     values: HashMap<&'static str, Entry>,
+    /// Resources that belong to a plugin.
+    declared: HashSet<&'static str>,
+    /// Refuses to add or remove the resources that are not declared.
+    pub closed: bool,
 }
 
 impl Resources {
+    pub fn declare(&mut self, id: &'static str) {
+        self.declared.insert(id);
+    }
+
     pub fn insert<R: Resource>(&mut self, value: R) -> Option<R> {
+        self.check_declared(R::ID);
         self.values.insert(R::ID, Entry::new(value))?.into_inner()
     }
 
     pub fn remove<R: Resource>(&mut self) -> Option<R> {
+        self.check_declared(R::ID);
         self.cell::<R>()?;
         self.values.remove(R::ID)?.into_inner()
     }
 
+    pub fn contains(&self, id: &str) -> bool {
+        self.values.contains_key(id)
+    }
+
+    /// Also forgets that it was declared.
     pub fn remove_by_id(&mut self, id: &str) -> bool {
-        self.values.remove(id).is_some()
+        self.declared.remove(id);
+        let removed = self.values.remove(id);
+        let was_there = removed.is_some();
+        drop_safely(removed);
+        was_there
+    }
+
+    fn check_declared(&self, id: &str) {
+        assert!(
+            !self.closed || self.declared.contains(id),
+            "resource `{id}` was not declared by any plugin"
+        );
     }
 
     pub fn get<R: Resource>(&self) -> Option<AtomicRef<'_, R>> {

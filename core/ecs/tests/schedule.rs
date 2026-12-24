@@ -180,7 +180,7 @@ fn every_phase_reads_each_event_once() {
     for _ in 0..12 {
         schedule.run(&mut world, FRAME / 3);
     }
-    schedule.remove(sender);
+    schedule.remove(&[sender]);
     for _ in 0..12 {
         schedule.run(&mut world, FRAME / 3);
     }
@@ -271,21 +271,34 @@ fn main_thread_system_does_not_hold_back_the_others() {
 }
 
 #[test]
-fn replaced_system_keeps_its_rank() {
+fn swapped_system_keeps_its_place() {
     let (mut world, mut schedule, log) = (World::new(), schedule(), Log::default());
-    let first = schedule.add(Phase::Update, logger(&log, "a")).unwrap();
+    let old = schedule.add(Phase::Update, logger(&log, "a")).unwrap();
     schedule.add(Phase::Update, logger(&log, "b")).unwrap();
 
-    let duplicate = schedule.replace(first, logger(&log, "b"));
-    assert_eq!(duplicate, Err(ScheduleError::DuplicateName("b".into())));
-    let new = schedule.replace(first, logger(&log, "a2")).unwrap();
-    assert_eq!(
-        schedule.replace(first, logger(&log, "c")),
-        Err(ScheduleError::UnknownSystem)
-    );
+    schedule
+        .swap(&[old], vec![(Phase::Update, logger(&log, "a"))])
+        .unwrap();
     schedule.run(&mut world, FRAME);
-    assert_eq!(*log.lock().unwrap(), ["a2", "b"]);
-    assert!(schedule.remove(new));
+    assert_eq!(*log.lock().unwrap(), ["a", "b"]);
+}
+
+#[test]
+fn failed_swap_changes_nothing() {
+    let (mut world, mut schedule, log) = (World::new(), schedule(), Log::default());
+    let a = schedule.add(Phase::Update, logger(&log, "a")).unwrap();
+    schedule.add(Phase::Extract, logger(&log, "b")).unwrap();
+
+    let duplicate = schedule.swap(
+        &[a],
+        vec![
+            (Phase::Input, logger(&log, "new")),
+            (Phase::Extract, logger(&log, "b")),
+        ],
+    );
+    assert_eq!(duplicate, Err(ScheduleError::DuplicateName("b".into())));
+    schedule.run(&mut world, FRAME);
+    assert_eq!(*log.lock().unwrap(), ["a", "b"]);
 }
 
 #[test]

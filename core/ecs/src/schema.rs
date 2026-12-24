@@ -1,187 +1,49 @@
-use bevy_reflect::enums::VariantInfo;
-use bevy_reflect::{Type, TypeInfo, Typed};
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use crate::component::Component;
+use crate::event::Event;
+use crate::resource::Resource;
+use std::any::type_name;
 
-/// Fingerprint of a type's definition and layout.
+/// Identifies one compilation of a type's definition.
 ///
-/// Rust gives a type the same `TypeId` after its fields change, so this is what
-/// catches code built against an older version of the type.
-///
-/// It cannot see a hidden change deep inside a field, such as an ignored field
-/// of a nested struct. A plugin loader must therefore rebuild the data of the
-/// plugins it reloads, even when schemas match.
+/// Rust gives a type the same `TypeId` after its fields change. Its layout also
+/// depends on types that no macro can see, such as those of its private fields.
+/// So the schema changes each time the crate that defines the type is compiled:
+/// two libraries that agree on it were built from the very same definition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Schema(u64);
 
+/// Version of a type that some code was built against. Libraries that use the same
+/// type must agree on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Definition {
+    /// What the type is for, such as "component". Two kinds may use the same name.
+    pub kind: &'static str,
+    pub name: &'static str,
+    pub schema: Schema,
+}
+
+impl Definition {
+    pub fn component<T: Component>() -> Self {
+        Self::new("component", T::ID, T::SCHEMA)
+    }
+
+    pub fn resource<R: Resource>() -> Self {
+        Self::new("resource", R::ID, R::SCHEMA)
+    }
+
+    pub fn event<E: Event>() -> Self {
+        Self::new("event", type_name::<E>(), E::SCHEMA)
+    }
+
+    pub const fn new(kind: &'static str, name: &'static str, schema: Schema) -> Self {
+        Self { kind, name, schema }
+    }
+}
+
 impl Schema {
-    /// `definition` is the source of the type and `offsets` those of its fields.
-    /// The derive macros provide both.
-    pub fn of<T>(definition: &str, offsets: &[usize]) -> Self {
-        let mut hasher = DefaultHasher::new();
-        size_of::<T>().hash(&mut hasher);
-        align_of::<T>().hash(&mut hasher);
-        definition.hash(&mut hasher);
-        offsets.hash(&mut hasher);
-        Self(hasher.finish())
-    }
-
-    /// Also covers the types of the fields, through reflection.
-    pub fn of_reflected<T: Typed>(definition: &str, offsets: &[usize]) -> Self {
-        let mut walker = Walker::default();
-        Self::of::<T>(definition, offsets).hash(&mut walker.hasher);
-        walker.visit(T::type_info());
-        Self(walker.hasher.finish())
-    }
-}
-
-#[derive(Default)]
-struct Walker {
-    hasher: DefaultHasher,
-    /// Types being visited, to stop on recursive ones.
-    path: Vec<Type>,
-}
-
-impl Walker {
-    fn visit(&mut self, info: &'static TypeInfo) {
-        info.type_path().hash(&mut self.hasher);
-        if self.path.contains(info.ty()) {
-            return;
-        }
-        self.path.push(*info.ty());
-        self.visit_content(info);
-        self.path.pop();
-    }
-
-    fn visit_content(&mut self, info: &'static TypeInfo) {
-        match info {
-            TypeInfo::Struct(info) => {
-                for field in info.iter() {
-                    self.visit_field(field.name(), field.type_path(), field.type_info());
-                }
-            }
-            TypeInfo::TupleStruct(info) => {
-                for field in info.iter() {
-                    self.visit_field("", field.type_path(), field.type_info());
-                }
-            }
-            TypeInfo::Tuple(info) => {
-                for field in info.iter() {
-                    self.visit_field("", field.type_path(), field.type_info());
-                }
-            }
-            TypeInfo::List(info) => self.visit_optional(info.item_info()),
-            TypeInfo::Array(info) => {
-                info.capacity().hash(&mut self.hasher);
-                self.visit_optional(info.item_info());
-            }
-            TypeInfo::Map(info) => {
-                self.visit_optional(info.key_info());
-                self.visit_optional(info.value_info());
-            }
-            TypeInfo::Set(info) => info.value_ty().path().hash(&mut self.hasher),
-            TypeInfo::Enum(info) => {
-                for variant in info.iter() {
-                    self.visit_variant(variant);
-                }
-            }
-            TypeInfo::Opaque(_) => {}
-        }
-    }
-
-    fn visit_variant(&mut self, variant: &'static VariantInfo) {
-        variant.name().hash(&mut self.hasher);
-        match variant {
-            VariantInfo::Struct(info) => {
-                for field in info.iter() {
-                    self.visit_field(field.name(), field.type_path(), field.type_info());
-                }
-            }
-            VariantInfo::Tuple(info) => {
-                for field in info.iter() {
-                    self.visit_field("", field.type_path(), field.type_info());
-                }
-            }
-            VariantInfo::Unit(_) => {}
-        }
-    }
-
-    fn visit_field(&mut self, name: &str, type_path: &str, info: Option<&'static TypeInfo>) {
-        name.hash(&mut self.hasher);
-        type_path.hash(&mut self.hasher);
-        self.visit_optional(info);
-    }
-
-    fn visit_optional(&mut self, info: Option<&'static TypeInfo>) {
-        if let Some(info) = info {
-            self.visit(info);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy_reflect::Reflect;
-
-    mod before {
-        use super::*;
-
-        #[derive(Reflect)]
-        #[type_path = "test"]
-        pub struct Inner {
-            pub a: u32,
-        }
-
-        #[derive(Reflect)]
-        #[type_path = "test"]
-        pub struct Outer {
-            pub inner: Inner,
-        }
-    }
-
-    mod after {
-        use super::*;
-
-        #[derive(Reflect)]
-        #[type_path = "test"]
-        pub struct Inner {
-            pub b: u32,
-        }
-
-        #[derive(Reflect)]
-        #[type_path = "test"]
-        pub struct Outer {
-            pub inner: Inner,
-        }
-    }
-
-    #[test]
-    fn nested_change_is_detected() {
-        assert_ne!(
-            Schema::of_reflected::<before::Outer>("", &[]),
-            Schema::of_reflected::<after::Outer>("", &[])
-        );
-    }
-
-    #[test]
-    fn schema_is_stable() {
-        assert_eq!(
-            Schema::of_reflected::<before::Outer>("", &[]),
-            Schema::of_reflected::<before::Outer>("", &[])
-        );
-    }
-
-    #[test]
-    fn hidden_parts_of_the_definition_count() {
-        let schema = |definition| Schema::of::<u64>(definition, &[0]);
-        assert_ne!(
-            schema("enum State { A = 1, B = 2 }"),
-            schema("enum State { A = 3, B = 4 }")
-        );
-        assert_ne!(
-            schema("struct C { #[reflect(ignore)] cache: u64 }"),
-            schema("struct C { #[reflect(ignore)] cache: Box<u64> }")
-        );
+    /// `token` must come from [`unique_token!`](crate::unique_token), called in
+    /// the crate that defines the type. The derive macros do it.
+    pub const fn new(token: u64) -> Self {
+        Self(token)
     }
 }

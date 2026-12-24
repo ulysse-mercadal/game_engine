@@ -3,7 +3,7 @@ use crate::component::Component;
 use crate::entity::{Entities, Entity};
 use crate::error::EcsError;
 use crate::event::{Event, Events};
-use crate::panic::catch_panic;
+use crate::panic::{catch_panic, drop_safely};
 use crate::world::World;
 use std::any::{Any, TypeId};
 
@@ -30,7 +30,7 @@ impl DeferredQueue {
             result = result.and(run_operation(operation, world));
         }
         for (_, batch) in &mut self.events {
-            batch.move_to(&mut world.events);
+            result = result.and(catch_panic(|| batch.move_to(&mut world.events)));
         }
         self.reserved.clear();
         result
@@ -47,13 +47,15 @@ impl DeferredQueue {
     }
 
     pub fn clear_events(&mut self) {
-        self.events.clear();
+        for (_, mut batch) in self.events.drain(..) {
+            batch.clear();
+        }
     }
 
     /// Drops every change, including the entities already reserved.
     pub fn discard(&mut self, world: &mut World) {
-        self.operations.clear();
-        self.events.clear();
+        self.operations.drain(..).for_each(drop_safely);
+        self.clear_events();
         for entity in self.reserved.drain(..) {
             world.despawn(entity);
         }
@@ -127,7 +129,8 @@ impl<'a> Deferred<'a> {
             .push(event);
     }
 
-    /// Runs any other change to the world.
+    /// Runs any other change to the world, except adding subscribers and observers
+    /// while the world is closed.
     pub fn run(&mut self, operation: impl FnOnce(&mut World) + Send + Sync + 'static) {
         self.push(move |world| {
             operation(world);
@@ -172,6 +175,7 @@ trait EventBatch: Send + Sync {
     fn as_any_mut(&mut self) -> &mut dyn Any;
     fn is_empty(&self) -> bool;
     fn move_to(&mut self, events: &mut Events);
+    fn clear(&mut self);
 }
 
 impl<E: Event> EventBatch for Vec<E> {
@@ -187,5 +191,9 @@ impl<E: Event> EventBatch for Vec<E> {
         if !self.is_empty() {
             events.append(self);
         }
+    }
+
+    fn clear(&mut self) {
+        self.drain(..).for_each(drop_safely);
     }
 }

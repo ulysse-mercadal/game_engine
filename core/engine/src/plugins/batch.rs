@@ -1,0 +1,386 @@
+use super::dependencies::{find_cycle, split_ready};
+use super::{Footprint, Plugin, PluginState, Plugins};
+use crate::PluginError;
+use engine_api::ecs::{
+    ComponentDescriptor, Phase, Schedule, SystemConfig, SystemId, World, catch_panic, drop_safely,
+};
+use engine_api::{Extensions, LogicPlugin, Manifest, Registration};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Plugins to install together.
+pub(super) struct Batch {
+    ready: Vec<Candidate>,
+    /// Plugins whose dependencies are not there.
+    waiting: Vec<Candidate>,
+    /// Plugins to uninstall at the same time.
+    removed: Vec<&'static str>,
+}
+
+struct Candidate {
+    code: Arc<dyn LogicPlugin>,
+    manifest: Manifest,
+}
+
+impl Batch {
+    pub fn new(
+        plugins: Vec<Arc<dyn LogicPlugin>>,
+        removed: &[&str],
+        installed: &Plugins,
+    ) -> Result<Self, PluginError> {
+        let candidates = plugins.into_iter().map(Candidate::new);
+        let candidates: Vec<_> = candidates.collect::<Result<_, _>>()?;
+        check_ids(&candidates)?;
+
+        let is_replaced =
+            |id| removed.contains(&id) || candidates.iter().any(|new| new.manifest.id == id);
+        let kept = || {
+            let known = installed.known.iter();
+            known.filter(|plugin| !is_replaced(plugin.manifest.id))
+        };
+        let manifests = kept().map(|plugin| &plugin.manifest);
+        find_cycle(manifests.chain(candidates.iter().map(|new| &new.manifest)))?;
+
+        let active = kept().filter(|plugin| plugin.state == PluginState::Active);
+        let active: HashSet<_> = active.map(|plugin| plugin.manifest.id).collect();
+        let (ready, waiting) = split_ready(candidates, active, |new| &new.manifest);
+        let known = installed.known.iter().map(|plugin| plugin.manifest.id);
+        let added: HashSet<_> = (ready.iter().chain(&waiting))
+            .map(|new| new.manifest.id)
+            .collect();
+        Ok(Self {
+            ready,
+            waiting,
+            removed: known
+                .filter(|id| removed.contains(id) && !added.contains(id))
+                .collect(),
+        })
+    }
+
+    /// Checks everything first, so that nothing changes on error. Returns the
+    /// plugins that could not start all the same, which are to be stopped.
+    pub fn apply(
+        self,
+        plugins: &mut Plugins,
+        world: &mut World,
+        schedule: &mut Schedule,
+    ) -> Result<Vec<Failed>, PluginError> {
+        let mut registrations = (self.ready.iter())
+            .map(Candidate::register)
+            .collect::<Result<Vec<_>, _>>()?;
+        let ids: Vec<_> = self.ids().collect();
+        let new: Vec<_> = self.new_ids().zip(&registrations).collect();
+        plugins.check_definitions(&ids, &new)?;
+        plugins.check_resources(&ids, &new, world)?;
+        let components = plugins.components_to_rebuild(&ids, &new)?;
+
+        // Pending changes could need the plugins that are about to go.
+        world.set_closed(true);
+        world.flush();
+        world.set_closed(false);
+        let components = world.prepare_components(&components)?;
+        let removed = plugins.systems_of(&ids);
+        let systems = swap_systems(schedule, &removed, &mut registrations)?;
+
+        world.clear_events();
+        for id in &ids {
+            plugins.take_footprint(id).remove_from_world(id, world);
+        }
+        world.commit_components(components);
+        let mut failures = Vec::new();
+        let started = self.ready.into_iter().zip(registrations).zip(systems);
+        for ((candidate, registration), systems) in started {
+            let id = candidate.manifest.id;
+            let mut footprint = Footprint {
+                systems,
+                ..Footprint::default()
+            };
+            let started = catch_panic(|| footprint.fill(registration, id, world));
+            plugins.set(candidate, PluginState::Active, footprint);
+            if let Err(message) = started.and_then(|result| result) {
+                failures.push((id, message));
+            }
+        }
+        for candidate in self.waiting {
+            let state = PluginState::Waiting(Vec::new());
+            plugins.set(candidate, state, Footprint::default());
+        }
+        for id in self.removed {
+            plugins.forget(id);
+        }
+        Ok(failures)
+    }
+
+    /// Every plugin whose installed version goes away.
+    fn ids(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let waiting = self.waiting.iter().map(|candidate| candidate.manifest.id);
+        let removed = self.removed.iter().copied();
+        self.new_ids().chain(waiting).chain(removed)
+    }
+
+    /// Plugins about to start, in order.
+    fn new_ids(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.ready.iter().map(|candidate| candidate.manifest.id)
+    }
+}
+
+impl Candidate {
+    fn new(code: Arc<dyn LogicPlugin>) -> Result<Self, PluginError> {
+        let manifest = catch_panic(|| code.manifest()).map_err(PluginError::unknown)?;
+        Ok(Self { code, manifest })
+    }
+
+    fn register(&self) -> Result<Registration, PluginError> {
+        catch_panic(|| Registration::of(&*self.code)).map_err(|message| PluginError::Panic {
+            plugin: self.manifest.id,
+            message,
+        })
+    }
+}
+
+/// Id of a plugin, and why it failed.
+type Failed = (&'static str, String);
+
+/// Plugins about to start, with what they declare.
+type New<'a> = [(&'static str, &'a Registration)];
+
+impl Plugins {
+    /// Refuses plugins that would exchange data through different versions of a
+    /// type, which happens when only some of them could be rebuilt.
+    fn check_definitions(&self, replaced: &[&str], new: &New<'_>) -> Result<(), PluginError> {
+        let kept = self.kept(replaced).flat_map(|plugin| {
+            let definitions = plugin.footprint.definitions.iter();
+            definitions.map(|definition| (plugin.manifest.id, definition))
+        });
+        let new = new
+            .iter()
+            .flat_map(|(id, new)| new.definitions.iter().map(|definition| (*id, definition)));
+
+        let mut seen = HashMap::new();
+        for (plugin, definition) in kept.chain(new) {
+            let key = (definition.kind, definition.name);
+            let (other, schema) = *seen.entry(key).or_insert((plugin, definition.schema));
+            if schema != definition.schema {
+                return Err(PluginError::Mismatch {
+                    definition: definition.name,
+                    plugins: [other, plugin],
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Plugins that the batch does not touch.
+    fn kept<'a>(&'a self, replaced: &'a [&str]) -> impl Iterator<Item = &'a Plugin> {
+        let known = self.known.iter();
+        known.filter(|plugin| !replaced.contains(&plugin.manifest.id))
+    }
+
+    /// Refuses a resource that belongs to the engine or to another plugin.
+    fn check_resources(
+        &self,
+        replaced: &[&str],
+        new: &New<'_>,
+        world: &World,
+    ) -> Result<(), PluginError> {
+        let mut owners = HashMap::new();
+        for plugin in self.kept(replaced) {
+            let resources = plugin.footprint.resources.iter();
+            owners.extend(resources.map(|resource| (*resource, plugin.manifest.id)));
+        }
+        let going_away: HashSet<_> = (self.known.iter())
+            .filter(|plugin| replaced.contains(&plugin.manifest.id))
+            .flat_map(|plugin| plugin.footprint.resources.iter().copied())
+            .collect();
+
+        for (plugin, registration) in new {
+            for resource in registration.resources.iter().map(|resource| resource.id) {
+                let owner = owners.insert(resource, plugin);
+                let is_foreign = world.has_resource(resource) && !going_away.contains(resource);
+                if let Some(owner) = owner.or(is_foreign.then_some("engine")) {
+                    return Err(PluginError::ResourceConflict { resource, owner });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Components of the batch, except those that a plugin outside of it already
+    /// uses. Their definitions were compared before.
+    fn components_to_rebuild(
+        &self,
+        replaced: &[&str],
+        new: &New<'_>,
+    ) -> Result<Vec<ComponentDescriptor>, PluginError> {
+        let mut components: Vec<ComponentDescriptor> = Vec::new();
+        for (plugin, registration) in new {
+            for component in &registration.components {
+                let user = self.user_of_type(component, replaced);
+                match user {
+                    Some((_, used)) if used.id == component.id => {}
+                    // The id was renamed, but not everywhere.
+                    Some((user, _)) => {
+                        return Err(PluginError::Mismatch {
+                            definition: component.id,
+                            plugins: [user, plugin],
+                        });
+                    }
+                    None if components.iter().any(|known| known.id == component.id) => {}
+                    None => components.push(*component),
+                }
+            }
+        }
+        Ok(components)
+    }
+
+    fn user_of_type(
+        &self,
+        component: &ComponentDescriptor,
+        replaced: &[&str],
+    ) -> Option<(&'static str, &ComponentDescriptor)> {
+        self.known
+            .iter()
+            .filter(|plugin| !replaced.contains(&plugin.manifest.id))
+            .flat_map(|plugin| {
+                let components = plugin.footprint.components.iter();
+                components.map(|component| (plugin.manifest.id, component))
+            })
+            .find(|(_, used)| used.is_same_type(component))
+    }
+
+    fn systems_of(&self, ids: &[&str]) -> Vec<SystemId> {
+        let plugins = self.known.iter();
+        plugins
+            .filter(|plugin| ids.contains(&plugin.manifest.id))
+            .flat_map(|plugin| plugin.footprint.systems.iter().copied())
+            .collect()
+    }
+
+    fn take_footprint(&mut self, id: &str) -> Footprint {
+        match self.position(id) {
+            Some(index) => std::mem::take(&mut self.known[index].footprint),
+            None => Footprint::default(),
+        }
+    }
+
+    fn set(&mut self, candidate: Candidate, state: PluginState, footprint: Footprint) {
+        let position = self.position(candidate.manifest.id);
+        let plugin = Plugin {
+            code: candidate.code,
+            manifest: candidate.manifest,
+            state,
+            is_refused: false,
+            footprint,
+        };
+        match position {
+            Some(index) => drop_safely(std::mem::replace(&mut self.known[index], plugin)),
+            None => self.known.push(plugin),
+        }
+    }
+
+    fn forget(&mut self, id: &str) {
+        if let Some(index) = self.position(id) {
+            drop_safely(self.known.remove(index));
+        }
+    }
+}
+
+fn check_ids(candidates: &[Candidate]) -> Result<(), PluginError> {
+    let mut seen = HashSet::new();
+    for candidate in candidates {
+        if !seen.insert(candidate.manifest.id) {
+            return Err(PluginError::DuplicateId(candidate.manifest.id));
+        }
+    }
+    Ok(())
+}
+
+/// Returns the ids of the new systems, grouped by plugin.
+fn swap_systems(
+    schedule: &mut Schedule,
+    removed: &[SystemId],
+    registrations: &mut [Registration],
+) -> Result<Vec<Vec<SystemId>>, PluginError> {
+    let counts: Vec<_> = registrations.iter().map(|new| new.systems.len()).collect();
+    let added: Vec<(Phase, SystemConfig)> = registrations
+        .iter_mut()
+        .flat_map(|new| new.systems.drain(..))
+        .collect();
+    let mut ids = schedule.swap(removed, added)?.into_iter();
+    let groups = counts
+        .into_iter()
+        .map(|count| ids.by_ref().take(count).collect());
+    Ok(groups.collect())
+}
+
+impl Footprint {
+    /// Adds what the plugin declared to the world. On error, the footprint still
+    /// tells what has to be removed.
+    fn fill(
+        &mut self,
+        registration: Registration,
+        plugin: &'static str,
+        world: &mut World,
+    ) -> Result<(), String> {
+        self.definitions = registration.definitions;
+        self.components = registration.components;
+        for resource in registration.resources {
+            self.resources.push(resource.id);
+            world.declare_resource(resource.id);
+            (resource.insert)(world);
+        }
+        for declare in registration.events {
+            declare(world);
+        }
+        for subscribe in registration.callbacks {
+            let callback = subscribe(world).map_err(|error| error.to_string())?;
+            self.callbacks.push(callback);
+        }
+        let mut extensions = world
+            .resource_mut::<Extensions>()
+            .ok_or("the extensions are missing")?;
+        for provide in registration.extensions {
+            provide(&mut extensions, plugin);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_api::LogicRegistrar;
+    use engine_api::ecs::Resource;
+
+    #[derive(Resource)]
+    #[resource(id = "test.cache")]
+    struct Cache;
+
+    struct CachePlugin;
+
+    impl LogicPlugin for CachePlugin {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("cache", "1.0.0")
+        }
+
+        fn register(&self, registrar: &mut LogicRegistrar) {
+            registrar.resource(Cache);
+        }
+    }
+
+    #[test]
+    fn plugin_that_only_started_in_part_can_be_removed() {
+        let mut world = World::new();
+        world.insert_resource(Extensions::default());
+        let mut registration = Registration::of(&CachePlugin);
+        let broken = |_: &mut World| panic!("no such event");
+        registration.callbacks.push(Box::new(broken));
+
+        let mut footprint = Footprint::default();
+        let started = catch_panic(|| footprint.fill(registration, "cache", &mut world));
+        assert_eq!(started, Err("no such event".to_owned()));
+        assert!(world.has_resource(Cache::ID));
+        footprint.remove_from_world("cache", &mut world);
+        assert!(!world.has_resource(Cache::ID));
+    }
+}

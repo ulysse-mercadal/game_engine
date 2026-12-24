@@ -6,8 +6,6 @@ pub enum ScheduleError {
     Cycle(Vec<String>),
     #[error("a system named `{0}` already exists in this phase")]
     DuplicateName(String),
-    #[error("this system is not in the schedule")]
-    UnknownSystem,
 }
 
 /// Which systems must wait for which.
@@ -30,7 +28,7 @@ impl Graph {
         for (later, system) in systems.iter().enumerate() {
             for (earlier, other) in systems[..later].iter().enumerate() {
                 let linked = must_precede(other, system);
-                if linked || other.access.conflicts_with(&system.access) {
+                if linked || other.config.access.conflicts_with(&system.config.access) {
                     graph.dependents[earlier].push(later);
                     graph.dependency_counts[later] += 1;
                 }
@@ -52,7 +50,9 @@ pub(super) fn execution_order(systems: &[SystemSlot]) -> Result<Vec<usize>, Sche
                 .all(|other| !must_precede(&systems[*other], &systems[*candidate]))
         });
         let Some(next) = next else {
-            let names = remaining.iter().map(|index| systems[*index].name.clone());
+            let names = remaining
+                .iter()
+                .map(|index| systems[*index].config.name.clone());
             return Err(ScheduleError::Cycle(names.collect()));
         };
         order.push(remaining.remove(next));
@@ -61,5 +61,6 @@ pub(super) fn execution_order(systems: &[SystemSlot]) -> Result<Vec<usize>, Sche
 }
 
 fn must_precede(first: &SystemSlot, second: &SystemSlot) -> bool {
-    first.config.before.contains(&second.name) || second.config.after.contains(&first.name)
+    first.config.before.contains(&second.config.name)
+        || second.config.after.contains(&first.config.name)
 }

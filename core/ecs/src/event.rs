@@ -1,15 +1,16 @@
 use crate::deferred::DeferredQueue;
+use crate::panic::drop_safely;
 use crate::schema::Schema;
 use crate::type_map::TypeMap;
 use crate::world::World;
-use std::any::{Any, TypeId};
+use std::any::{Any, TypeId, type_name};
 use std::ops::Range;
 
 /// Message broadcast to every system that reads this type.
 ///
 /// Implement it with `#[derive(Event)]`.
 pub trait Event: Send + Sync + 'static {
-    fn schema() -> Schema;
+    const SCHEMA: Schema;
 }
 
 /// Handle to a subscriber or an observer, used to remove it.
@@ -31,6 +32,8 @@ type Callback = Box<dyn Fn(&dyn Any, Range<usize>, &World, &mut DeferredQueue) +
 pub(crate) struct Events {
     channels: Vec<Channel>,
     by_type: TypeMap<usize>,
+    /// Refuses the events that were not declared.
+    pub closed: bool,
 }
 
 struct Channel {
@@ -51,6 +54,11 @@ pub(crate) struct Subscriber {
 }
 
 impl Events {
+    /// Gets ready for this version of the event.
+    pub fn declare<E: Event>(&mut self) {
+        self.channel_mut::<E>();
+    }
+
     pub fn emit<E: Event>(&mut self, event: E) {
         self.append(&mut vec![event]);
     }
@@ -69,6 +77,11 @@ impl Events {
 
     pub fn read<E: Event>(&self, cursors: &mut EventCursors) -> &[E] {
         let Some(channel) = self.channel::<E>() else {
+            assert!(
+                !self.closed,
+                "event `{}` was not declared",
+                type_name::<E>()
+            );
             return &[];
         };
         let cursor = cursors.0.entry(TypeId::of::<E>()).or_default();
@@ -152,19 +165,28 @@ impl Events {
     fn channel<E: Event>(&self) -> Option<&Channel> {
         let index = self.by_type.get(&TypeId::of::<E>())?;
         let channel = &self.channels[*index];
-        (channel.schema == E::schema()).then_some(channel)
+        (channel.schema == E::SCHEMA).then_some(channel)
     }
 
     fn channel_mut<E: Event>(&mut self) -> &mut Channel {
+        assert!(
+            !self.closed || self.channel::<E>().is_some(),
+            "event `{}` was not declared",
+            type_name::<E>()
+        );
         let index = *self.by_type.entry(TypeId::of::<E>()).or_insert_with(|| {
-            self.channels.push(Channel::new(E::schema()));
+            self.channels.push(Channel::new(E::SCHEMA));
             self.channels.len() - 1
         });
         let channel = &mut self.channels[index];
-        if channel.schema != E::schema() {
+        if channel.schema != E::SCHEMA {
+            assert!(
+                channel.subscribers.is_empty(),
+                "event `{}` has subscribers built against another version of it",
+                type_name::<E>()
+            );
             channel.clear();
-            channel.subscribers.clear();
-            channel.schema = E::schema();
+            channel.schema = E::SCHEMA;
         }
         channel
     }
@@ -193,7 +215,9 @@ impl Channel {
         self.start = self.end();
         self.recent = self.start;
         self.undispatched = self.start;
-        self.queue = None;
+        if let Some(mut queue) = self.queue.take() {
+            queue.drop_first(queue.len());
+        }
     }
 
     fn len(&self) -> usize {
@@ -238,7 +262,8 @@ impl<E: Event> ErasedQueue for Vec<E> {
     }
 
     fn drop_first(&mut self, count: usize) {
-        self.drain(..count);
+        // One by one: two destructors that panic at once would abort the process.
+        self.drain(..count).for_each(drop_safely);
     }
 }
 
@@ -250,9 +275,7 @@ mod tests {
     struct Hit(u32);
 
     impl Event for Hit {
-        fn schema() -> Schema {
-            Schema::of::<Self>("struct Hit(u32)", &[0])
-        }
+        const SCHEMA: Schema = Schema::new(1);
     }
 
     #[test]

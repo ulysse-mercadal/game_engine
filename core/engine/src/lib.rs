@@ -1,0 +1,101 @@
+//! Runs the world and the plugins, wherever their code comes from: a library
+//! loaded at run time, or the executable itself in an exported game.
+
+mod error;
+mod plugins;
+
+pub use error::PluginError;
+pub use plugins::{PluginState, PluginStatus};
+
+use engine_api::ecs::{CallbackFailure, Schedule, SystemFailure, World};
+use engine_api::{ExtensionFailure, Extensions};
+use plugins::Plugins;
+use std::time::Duration;
+
+/// A world, its systems and the plugins that fill them.
+pub struct Engine {
+    world: World,
+    schedule: Schedule,
+    plugins: Plugins,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new(Schedule::default())
+    }
+}
+
+impl Engine {
+    pub fn new(schedule: Schedule) -> Self {
+        let mut world = World::new();
+        world.insert_resource(Extensions::default());
+        Self {
+            world,
+            schedule,
+            plugins: Plugins::default(),
+        }
+    }
+
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    pub fn schedule(&self) -> &Schedule {
+        &self.schedule
+    }
+
+    /// Runs one frame, then stops the plugins that failed during it. Returns the
+    /// failures that no plugin is responsible for.
+    pub fn update(&mut self, delta: Duration) -> Vec<Failure> {
+        self.world.set_closed(true);
+        self.schedule.run(&mut self.world, delta);
+        self.world.set_closed(false);
+
+        let (mut owned, mut unowned) = (Vec::new(), Vec::new());
+        for failure in self.take_failures() {
+            match self.plugins.responsible_for(&failure) {
+                Some(plugin) => owned.push((plugin, failure.to_string())),
+                None => unowned.push(failure),
+            }
+        }
+        self.plugins
+            .fail(owned, &mut self.world, &mut self.schedule);
+        unowned
+    }
+
+    fn take_failures(&mut self) -> Vec<Failure> {
+        let systems = self.schedule.take_failures().into_iter();
+        let callbacks = self.world.take_failures().into_iter();
+        let extensions = self.world.resource_mut::<Extensions>();
+        let extensions = extensions.map_or_else(Vec::new, |mut all| all.take_failures());
+        systems
+            .map(Failure::System)
+            .chain(callbacks.map(Failure::Callback))
+            .chain(extensions.into_iter().map(Failure::Extension))
+            .collect()
+    }
+}
+
+/// Code that panicked during a frame, or whose changes could not be applied.
+#[derive(Clone, Debug)]
+pub enum Failure {
+    System(SystemFailure),
+    Callback(CallbackFailure),
+    Extension(ExtensionFailure),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::System(failure) => {
+                write!(f, "system `{}` failed: {}", failure.system, failure.message)
+            }
+            Self::Callback(failure) => write!(f, "a callback failed: {}", failure.message),
+            Self::Extension(failure) => write!(f, "an extension failed: {}", failure.message),
+        }
+    }
+}

@@ -14,6 +14,12 @@ pub enum EcsError {
         registered: &'static str,
         given: &'static str,
     },
+    /// Only happens while the world is closed, see
+    /// [`World::set_closed`](crate::World::set_closed).
+    #[error("component `{0}` was not declared by any plugin")]
+    Undeclared(&'static str),
+    #[error("the data of component `{id}` cannot be kept: {message}")]
+    Migration { id: &'static str, message: String },
     /// The same type with other fields or another version, after a plugin reload.
     #[error(
         "component `{id}` changed, its data must be migrated first (from version {registered} to {given})"

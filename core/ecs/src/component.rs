@@ -1,5 +1,7 @@
+use crate::persist::check_savable;
 use crate::schema::Schema;
-use crate::storage::{AnyColumn, Column};
+use crate::storage::{AnyColumn, Column, SavedRow};
+use crate::tick::Tick;
 use atomic_refcell::AtomicRefCell;
 use bevy_reflect::{GetTypeRegistration, Reflect, Typed};
 use std::any::{TypeId, type_name};
@@ -12,6 +14,11 @@ pub type Value = serde_json::Value;
 pub struct MigrationError(pub String);
 
 /// Data attached to an entity. Implement it with `#[derive(Component)]`.
+///
+/// Components are saved through reflection, in scenes and each time a plugin is
+/// reloaded. Fields marked `#[reflect(ignore)]` are not saved and go back to
+/// their default value: use it for caches and handles. Every other field must be
+/// serializable, and maps need keys that can be written as text.
 pub trait Component:
     Reflect + Typed + GetTypeRegistration + Default + Send + Sync + 'static
 {
@@ -19,7 +26,7 @@ pub trait Component:
     const ID: &'static str;
     const VERSION: u32;
 
-    fn schema() -> Schema;
+    const SCHEMA: Schema;
 
     /// Converts data saved by version `from`. Fields that only appeared or
     /// disappeared are already handled, renames and unit changes are not.
@@ -27,6 +34,8 @@ pub trait Component:
         Ok(old)
     }
 }
+
+type LoadColumn = fn(Vec<SavedRow>, u32, Tick) -> Result<Box<dyn AnyColumn>, String>;
 
 /// Everything the world needs to know about a component type.
 #[derive(Clone, Copy)]
@@ -37,6 +46,8 @@ pub struct ComponentDescriptor {
     pub(crate) type_id: TypeId,
     pub(crate) type_name: &'static str,
     pub(crate) new_column: fn() -> Box<dyn AnyColumn>,
+    pub(crate) load_column: LoadColumn,
+    pub(crate) check_savable: fn() -> Result<(), String>,
 }
 
 impl ComponentDescriptor {
@@ -44,19 +55,29 @@ impl ComponentDescriptor {
         Self {
             id: T::ID,
             version: T::VERSION,
-            schema: T::schema(),
+            schema: T::SCHEMA,
             type_id: TypeId::of::<T>(),
             type_name: type_name::<T>(),
             new_column: || Box::new(AtomicRefCell::new(Column::<T>::default())),
+            load_column: |rows, from, tick| {
+                let column = Column::<T>::load(rows, from, tick)?;
+                Ok(Box::new(AtomicRefCell::new(column)))
+            },
+            check_savable: check_savable::<T>,
         }
     }
 
     /// Whether the registered component is exactly `T`, as this code knows it.
-    pub(crate) fn describes<T: Component>(&self) -> bool {
-        self.schema == T::schema() && self.version == T::VERSION && self.id == T::ID
+    pub fn describes<T: Component>(&self) -> bool {
+        self.schema == T::SCHEMA && self.version == T::VERSION && self.id == T::ID
     }
 
-    pub(crate) fn is_same_definition(&self, other: &Self) -> bool {
+    pub fn is_same_definition(&self, other: &Self) -> bool {
         self.schema == other.schema && self.version == other.version
+    }
+
+    /// Whether both describe the same Rust type, maybe under another id.
+    pub fn is_same_type(&self, other: &Self) -> bool {
+        self.type_id == other.type_id
     }
 }

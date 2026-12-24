@@ -1,0 +1,275 @@
+//! Conversion of components to and from untyped values.
+
+use crate::component::{Component, Value};
+use crate::panic::catch_panic;
+use bevy_reflect::enums::VariantInfo;
+use bevy_reflect::serde::{
+    ReflectDeserializerProcessor, ReflectSerializerProcessor, TypedReflectDeserializer,
+    TypedReflectSerializer,
+};
+use bevy_reflect::{
+    PartialReflect, ReflectDeserialize, ReflectSerialize, TypeInfo, TypeRegistration, TypeRegistry,
+};
+use serde::de::{DeserializeSeed, Deserializer};
+use serde::{Deserialize, Serialize, Serializer};
+
+/// Registry limited to `T` and the types of its fields.
+///
+/// It is built when needed rather than shared, so it can never hold a type from
+/// an older version of a plugin.
+pub fn registry_of<T: Component>() -> TypeRegistry {
+    let mut registry = TypeRegistry::empty();
+    registry.register::<T>();
+    registry
+}
+
+pub fn to_value<T: Component>(component: &T, registry: &TypeRegistry) -> Result<Value, String> {
+    let component = component.as_partial_reflect();
+    let serializer = TypedReflectSerializer::with_processor(component, registry, &NonFiniteFloats);
+    serde_json::to_value(serializer).map_err(|error| error.to_string())
+}
+
+/// Rebuilds a component. Unknown fields are dropped, missing ones keep their
+/// default value.
+pub fn from_value<T: Component>(mut value: Value, registry: &TypeRegistry) -> Result<T, String> {
+    drop_unknown_fields(&mut value, T::type_info());
+
+    let registration = registry
+        .get(std::any::TypeId::of::<T>())
+        .ok_or("the registry was made for another type")?;
+    let mut processor = NonFiniteFloats;
+    let seed = TypedReflectDeserializer::with_processor(registration, registry, &mut processor);
+    let saved = seed.deserialize(value).map_err(|error| error.to_string())?;
+
+    catch_panic(|| {
+        let mut component = T::default();
+        let applied = component.try_apply(&*saved);
+        applied
+            .map(|()| component)
+            .map_err(|error| error.to_string())
+    })?
+}
+
+/// Finds the types that cannot be saved, before any data depends on it.
+pub fn check_savable<T: Component>() -> Result<(), String> {
+    let registry = registry_of::<T>();
+    registry.iter().try_for_each(check_type)?;
+    let component = catch_panic(T::default)?;
+    from_value::<T>(to_value(&component, &registry)?, &registry).map(drop)
+}
+
+/// Looks at a single type, the registry also holds those of its fields.
+fn check_type(registration: &TypeRegistration) -> Result<(), String> {
+    let info = registration.type_info();
+    let is_savable = registration.data::<ReflectSerialize>().is_some()
+        && registration.data::<ReflectDeserialize>().is_some();
+    match info {
+        TypeInfo::Opaque(_) if !is_savable => {
+            Err(format!("`{}` cannot be serialized", info.type_path()))
+        }
+        TypeInfo::Map(map) if !map.key_info().is_none_or(is_text) => {
+            let key = map.key_ty().path();
+            Err(format!(
+                "`{key}` cannot be the key of a map, it is not a text"
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether JSON can write the type as the key of an object.
+fn is_text(key: &'static TypeInfo) -> bool {
+    match key {
+        TypeInfo::Opaque(_) => true,
+        TypeInfo::Enum(info) => info
+            .iter()
+            .all(|variant| matches!(variant, VariantInfo::Unit(_))),
+        _ => false,
+    }
+}
+
+fn drop_unknown_fields(value: &mut Value, info: &'static TypeInfo) {
+    match (value, info) {
+        (Value::Object(fields), TypeInfo::Struct(info)) => {
+            fields.retain(|name, value| match info.field(name) {
+                Some(field) => {
+                    drop_unknown_in(value, field.type_info());
+                    true
+                }
+                None => false,
+            });
+        }
+        // A tuple struct with a single field is saved as the field itself.
+        (value, TypeInfo::TupleStruct(info)) if info.field_len() == 1 => {
+            drop_unknown_in(value, info.field_at(0).and_then(|field| field.type_info()));
+        }
+        (Value::Array(items), TypeInfo::TupleStruct(info)) => {
+            for (value, field) in items.iter_mut().zip(info.iter()) {
+                drop_unknown_in(value, field.type_info());
+            }
+        }
+        (Value::Array(items), TypeInfo::List(info)) => {
+            for value in items {
+                drop_unknown_in(value, info.item_info());
+            }
+        }
+        (Value::Array(items), TypeInfo::Array(info)) => {
+            for value in items {
+                drop_unknown_in(value, info.item_info());
+            }
+        }
+        _ => {}
+    }
+}
+
+fn drop_unknown_in(value: &mut Value, info: Option<&'static TypeInfo>) {
+    if let Some(info) = info {
+        drop_unknown_fields(value, info);
+    }
+}
+
+/// Saves floats that JSON cannot represent, infinities and NaN, as text.
+struct NonFiniteFloats;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Float {
+    Finite(f64),
+    Text(String),
+}
+
+impl Float {
+    fn parse(self) -> Option<f64> {
+        match self {
+            Self::Finite(value) => Some(value),
+            Self::Text(text) => text.parse().ok(),
+        }
+    }
+}
+
+impl ReflectSerializerProcessor for NonFiniteFloats {
+    fn try_serialize<S: Serializer>(
+        &self,
+        value: &dyn PartialReflect,
+        _registry: &TypeRegistry,
+        serializer: S,
+    ) -> Result<Result<S::Ok, S>, S::Error> {
+        let single = value.try_downcast_ref::<f32>().copied().map(f64::from);
+        match single.or_else(|| value.try_downcast_ref::<f64>().copied()) {
+            Some(float) if !float.is_finite() => float.to_string().serialize(serializer).map(Ok),
+            _ => Ok(Err(serializer)),
+        }
+    }
+}
+
+impl ReflectDeserializerProcessor for NonFiniteFloats {
+    fn try_deserialize<'de, D: Deserializer<'de>>(
+        &mut self,
+        registration: &TypeRegistration,
+        _registry: &TypeRegistry,
+        deserializer: D,
+    ) -> Result<Result<Box<dyn PartialReflect>, D>, D::Error> {
+        let is_single = registration.type_info().is::<f32>();
+        if !is_single && !registration.type_info().is::<f64>() {
+            return Ok(Err(deserializer));
+        }
+        let float = Float::deserialize(deserializer)?.parse();
+        let float = float.ok_or_else(|| serde::de::Error::custom("expected a number"))?;
+        Ok(Ok(if is_single {
+            Box::new(float as f32)
+        } else {
+            Box::new(float)
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_reflect::Reflect;
+    use bevy_reflect::std_traits::ReflectDefault;
+    use serde_json::json;
+
+    #[derive(Reflect, Default, Clone, Debug, PartialEq)]
+    #[reflect(Default)]
+    struct Color {
+        red: f32,
+        green: f32,
+    }
+
+    #[derive(Reflect, Default, Clone, Debug, PartialEq)]
+    enum Shape {
+        #[default]
+        Point,
+        Cone {
+            angle: f64,
+        },
+    }
+
+    #[derive(ecs::Component, Reflect, Default, Clone, Debug, PartialEq)]
+    #[component(id = "test.light")]
+    struct Light {
+        range: f32,
+        color: Color,
+        shape: Shape,
+        layers: Vec<Color>,
+        #[reflect(ignore)]
+        cache: u32,
+    }
+
+    fn load(value: Value) -> Result<Light, String> {
+        from_value(value, &registry_of::<Light>())
+    }
+
+    #[test]
+    fn component_survives_a_round_trip() {
+        let light = Light {
+            range: f32::INFINITY,
+            color: Color {
+                red: 0.1,
+                green: f32::NEG_INFINITY,
+            },
+            shape: Shape::Cone { angle: 0.3 },
+            layers: vec![Color::default(); 2],
+            cache: 0,
+        };
+        let value = to_value(&light, &registry_of::<Light>()).unwrap();
+        assert_eq!(load(value), Ok(light));
+
+        let broken = Light {
+            range: f32::NAN,
+            ..Light::default()
+        };
+        let value = to_value(&broken, &registry_of::<Light>()).unwrap();
+        assert!(load(value).unwrap().range.is_nan());
+    }
+
+    #[test]
+    fn added_and_removed_fields_are_tolerated_at_any_depth() {
+        let old = json!({
+            "range": 3.0,
+            "intensity": 1.0,
+            "color": { "red": 1.0, "alpha": 0.5 },
+            "layers": [{ "green": 2.0, "alpha": 0.5 }],
+        });
+        let expected = Light {
+            range: 3.0,
+            color: Color {
+                red: 1.0,
+                green: 0.0,
+            },
+            layers: vec![Color {
+                red: 0.0,
+                green: 2.0,
+            }],
+            ..Light::default()
+        };
+        assert_eq!(load(old), Ok(expected));
+    }
+
+    #[test]
+    fn wrong_type_is_an_error() {
+        assert!(load(json!({ "range": "far" })).is_err());
+        assert!(load(json!({ "color": 3 })).is_err());
+    }
+}
