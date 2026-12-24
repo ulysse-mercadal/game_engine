@@ -1,0 +1,65 @@
+use super::slot::SystemSlot;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ScheduleError {
+    #[error("systems wait for each other: {}", .0.join(", "))]
+    Cycle(Vec<String>),
+    #[error("a system named `{0}` already exists in this phase")]
+    DuplicateName(String),
+    #[error("this system is not in the schedule")]
+    UnknownSystem,
+}
+
+/// Which systems must wait for which.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Graph {
+    /// For each system, those that wait for it.
+    pub dependents: Vec<Vec<usize>>,
+    /// For each system, how many it waits for.
+    pub dependency_counts: Vec<usize>,
+}
+
+impl Graph {
+    /// Links the systems whose accesses conflict. `systems` must already be in
+    /// an order that respects the explicit constraints.
+    pub fn new(systems: &[SystemSlot]) -> Self {
+        let mut graph = Self {
+            dependents: vec![Vec::new(); systems.len()],
+            dependency_counts: vec![0; systems.len()],
+        };
+        for (later, system) in systems.iter().enumerate() {
+            for (earlier, other) in systems[..later].iter().enumerate() {
+                let linked = must_precede(other, system);
+                if linked || other.access.conflicts_with(&system.access) {
+                    graph.dependents[earlier].push(later);
+                    graph.dependency_counts[later] += 1;
+                }
+            }
+        }
+        graph
+    }
+}
+
+/// Order that respects `before` and `after`, and otherwise follows the ranks.
+pub(super) fn execution_order(systems: &[SystemSlot]) -> Result<Vec<usize>, ScheduleError> {
+    let mut remaining: Vec<usize> = (0..systems.len()).collect();
+    remaining.sort_by_key(|index| systems[*index].rank);
+    let mut order = Vec::with_capacity(systems.len());
+    while !remaining.is_empty() {
+        let next = remaining.iter().position(|candidate| {
+            remaining
+                .iter()
+                .all(|other| !must_precede(&systems[*other], &systems[*candidate]))
+        });
+        let Some(next) = next else {
+            let names = remaining.iter().map(|index| systems[*index].name.clone());
+            return Err(ScheduleError::Cycle(names.collect()));
+        };
+        order.push(remaining.remove(next));
+    }
+    Ok(order)
+}
+
+fn must_precede(first: &SystemSlot, second: &SystemSlot) -> bool {
+    first.config.before.contains(&second.name) || second.config.after.contains(&first.name)
+}

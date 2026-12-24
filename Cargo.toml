@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core/ecs"]
+members = ["core/ecs", "core/ecs_derive"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,16 @@ publish = false
 
 [workspace.dependencies]
 ecs = { path = "core/ecs" }
+ecs_derive = { path = "core/ecs_derive" }
+
+atomic_refcell = "0.1.14"
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "multi_threaded"] }
+bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"] }
+criterion = { version = "0.8.2", default-features = false }
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -25,3 +35,7 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[profile.release]
+lto = "off"
+codegen-units = 1
