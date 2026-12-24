@@ -5,11 +5,13 @@ mod gpu;
 pub mod graph;
 mod memory;
 mod nodes;
+mod passes;
 mod present;
 mod readback;
 mod renderer;
 mod scene;
 mod shaders;
+mod timer;
 
 pub use error::{GraphError, Problem};
 pub use gpu::{Gpu, GpuError};

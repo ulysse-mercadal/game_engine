@@ -71,6 +71,6 @@ impl RenderNode for DepthNode {
         };
         let view = view.group(context.device, layout);
         pass.set_bind_group(0, &view, &[]);
-        pipelines.draw_all(&mut pass, meshes);
+        pipelines.draw_all(&mut pass, meshes, context.counts);
     }
 }

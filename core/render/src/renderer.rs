@@ -2,15 +2,18 @@ use crate::error::{GraphError, Problem, none_or};
 use crate::graph::{Access, Capabilities, Plan, ResourceDesc, Step, compile};
 use crate::memory::{Image, Memory};
 use crate::nodes::{Formats, LoadedNode, LoadedPass, call, create_nodes};
+use crate::passes::by_node;
 use crate::scene;
+use crate::timer::{Round, Timer};
 use engine_api::ecs::{Definition, World};
 use engine_api::{Extensions, ResourceMap};
 use render_api::wgpu::{
     Adapter, CommandBuffer, CommandEncoderDescriptor, Device, ErrorFilter, Queue,
 };
 use render_api::{
-    ExtractContext, NodeDesc, PassContext, Pipeline, PipelineNode, PortFormat, PrepareContext,
-    RenderInputs, ShaderSource, Value, ValueSource, Viewpoint,
+    DrawCounts, ExtractContext, FrameStats, NodeDesc, PassContext, PassStats, Pipeline,
+    PipelineNode, PortFormat, PrepareContext, RenderInputs, SceneCounts, ShaderSource, Value,
+    ValueSource, Viewpoint,
 };
 use std::collections::BTreeMap;
 
@@ -24,6 +27,7 @@ pub struct Renderer {
     pub viewpoint: Option<Viewpoint>,
     /// What extractors can read about this view.
     pub settings: ResourceMap,
+    adapter: Adapter,
     device: Device,
     queue: Queue,
     capabilities: Capabilities,
@@ -36,6 +40,8 @@ pub struct Renderer {
     /// Number of frames drawn.
     frame: u64,
     image: Option<Image>,
+    stats: FrameStats,
+    timer: Option<Timer>,
 }
 
 struct Loaded {
@@ -52,6 +58,9 @@ struct Loaded {
     failure: Option<Vec<GraphError>>,
 }
 
+/// The commands of a step, and what they draw.
+type Recorded = (CommandBuffer, DrawCounts);
+
 /// The passes to run and the memory they use, for an image of a given size.
 struct Layout {
     size: [u32; 2],
@@ -66,6 +75,7 @@ impl Renderer {
             viewpoint: None,
             settings: ResourceMap::default(),
             capabilities: Capabilities::new(adapter, &device),
+            adapter: adapter.clone(),
             device,
             queue,
             loaded: None,
@@ -73,7 +83,19 @@ impl Renderer {
             inputs: RenderInputs::default(),
             frame: 0,
             image: None,
+            stats: FrameStats::default(),
+            timer: None,
         }
+    }
+
+    /// Measures the time of the passes from now on, if the card can.
+    pub fn measure_time(&mut self) {
+        self.timer = Timer::new(&self.adapter, &self.device, &self.queue);
+    }
+
+    /// What the last frame cost, empty if it could not be drawn.
+    pub fn stats(&self) -> &FrameStats {
+        &self.stats
     }
 
     /// Replaces the pipeline. Everything that can fail is tried now, for an image of
@@ -121,7 +143,7 @@ impl Renderer {
         };
         self.extract(&loaded, world)?;
         // Not submitted: this only checks that every node can draw.
-        self.record(&loaded)?;
+        self.record(&loaded, None)?;
         let needed: Vec<_> = scene_needs(&loaded).map(|(_, need)| need.name).collect();
         self.inputs.retain(|id| needed.contains(&id));
         self.loaded = Some(loaded);
@@ -182,7 +204,7 @@ impl Renderer {
         let layout = self.updated_layout(loaded, loaded.layout.size)?;
         let old = std::mem::replace(&mut loaded.layout, layout);
         let result = self.extract(loaded, world);
-        let result = result.and_then(|()| self.record(loaded));
+        let result = result.and_then(|_| self.record(loaded, None));
         if result.is_err() {
             loaded.layout = old;
         }
@@ -195,6 +217,7 @@ impl Renderer {
     /// If a pass fails, the same error is returned until the size, a switch or the
     /// pipeline changes. Errors about the data of the scene go away with their cause.
     pub fn render(&mut self, world: &World, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
+        self.stats = FrameStats::default();
         if size.contains(&0) {
             return Ok(());
         }
@@ -206,8 +229,8 @@ impl Renderer {
         }
         let result = match &loaded.failure {
             Some(failure) => Err(failure.clone()),
-            None => self.extract(&loaded, world).and_then(|()| {
-                let drawn = self.draw(&loaded);
+            None => self.extract(&loaded, world).and_then(|counts| {
+                let drawn = self.draw(&loaded, counts);
                 loaded.failure = drawn.clone().err();
                 drawn
             }),
@@ -233,10 +256,25 @@ impl Renderer {
         };
     }
 
-    fn draw(&mut self, loaded: &Loaded) -> Result<(), Vec<GraphError>> {
-        let commands = self.record(loaded)?;
-        self.checked(|| self.queue.submit(commands))
+    /// `scene` has what the extractors counted.
+    fn draw(&mut self, loaded: &Loaded, scene: SceneCounts) -> Result<(), Vec<GraphError>> {
+        let nodes = loaded.layout.plan.steps.iter();
+        let nodes = nodes.map(|step| step.id.node.clone()).collect();
+        let round = self.measure(|timer| timer.start(nodes)).flatten();
+        let recorded = self.record(loaded, round.as_ref())?;
+        let (commands, counts): (Vec<_>, Vec<_>) = recorded.into_iter().unzip();
+        let last = round.as_ref();
+        let last = last.and_then(|round| self.measure(|timer| timer.commands(round)));
+        self.checked(|| self.queue.submit(commands.into_iter().chain(last)))
             .map_err(|problem| vec![GraphError::global(problem)])?;
+        if let Some(round) = round {
+            self.measure(|timer| timer.finish(round));
+        }
+        self.stats = FrameStats {
+            passes: self.pass_stats(loaded, &counts),
+            scene,
+            memory: loaded.layout.memory.size(),
+        };
         let Layout { plan, memory, .. } = &loaded.layout;
         let image = memory.image(plan, plan.output, self.frame);
         self.image = image.cloned();
@@ -244,9 +282,32 @@ impl Renderer {
         Ok(())
     }
 
-    /// Updates the data of the scene that the passes read.
-    fn extract(&mut self, loaded: &Loaded, world: &World) -> Result<(), Vec<GraphError>> {
+    /// Uses the timer, if there is one. After a problem there is none, because the scene can
+    /// be drawn without it.
+    fn measure<R>(&mut self, run: impl FnOnce(&mut Timer) -> R) -> Option<R> {
+        let mut timer = self.timer.take()?;
+        let result = self.checked(|| run(&mut timer)).ok()?;
+        self.timer = Some(timer);
+        Some(result)
+    }
+
+    /// `counts` has what each step drew.
+    fn pass_stats(&self, loaded: &Loaded, counts: &[DrawCounts]) -> Vec<PassStats> {
+        let steps = loaded.layout.plan.steps.iter();
+        let nodes = steps.map(|step| step.id.node.as_str());
+        let mut passes = by_node(nodes.zip(counts));
+        for pass in &mut passes {
+            let timer = self.timer.as_ref();
+            pass.time = timer.and_then(|timer| timer.time(&pass.node));
+        }
+        passes
+    }
+
+    /// Updates the data of the scene that the passes read. Returns what the user can know
+    /// about it.
+    fn extract(&mut self, loaded: &Loaded, world: &World) -> Result<SceneCounts, Vec<GraphError>> {
         let mut inputs = std::mem::take(&mut self.inputs);
+        let mut counts = SceneCounts::default();
         let mut context = ExtractContext {
             world,
             device: &self.device,
@@ -255,10 +316,12 @@ impl Renderer {
             viewpoint: self.viewpoint,
             settings: &self.settings,
             inputs: &mut inputs,
+            counts: &mut counts,
         };
         let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));
         self.inputs = inputs;
-        result.map_err(|problem| vec![GraphError::global(problem)])?
+        result.map_err(|problem| vec![GraphError::global(problem)])??;
+        Ok(counts)
     }
 
     fn updated_layout(
@@ -346,10 +409,15 @@ impl Renderer {
     }
 
     /// Records each step on its own, to know which one an error comes from.
-    fn record(&self, loaded: &Loaded) -> Result<Vec<CommandBuffer>, Vec<GraphError>> {
+    fn record(
+        &self,
+        loaded: &Loaded,
+        round: Option<&Round>,
+    ) -> Result<Vec<Recorded>, Vec<GraphError>> {
         let mut commands = Vec::with_capacity(loaded.layout.plan.steps.len());
-        for step in &loaded.layout.plan.steps {
-            match self.checked(|| self.record_step(loaded, step)) {
+        for (index, step) in loaded.layout.plan.steps.iter().enumerate() {
+            let round = round.map(|round| (round, index));
+            match self.checked(|| self.record_step(loaded, step, round)) {
                 Ok(Ok(buffer)) => commands.push(buffer),
                 Err(problem) | Ok(Err(problem)) => {
                     return Err(vec![GraphError::on(&step.id.node, problem)]);
@@ -359,7 +427,13 @@ impl Renderer {
         Ok(commands)
     }
 
-    fn record_step(&self, loaded: &Loaded, step: &Step) -> Result<CommandBuffer, Problem> {
+    /// `round` comes with the place of the step in it.
+    fn record_step(
+        &self,
+        loaded: &Loaded,
+        step: &Step,
+        round: Option<(&Round, usize)>,
+    ) -> Result<Recorded, Problem> {
         let Layout { plan, memory, .. } = &loaded.layout;
         let input = |access| memory.input(plan, access, self.frame);
         let output = |access| memory.output(plan, access, self.frame);
@@ -375,6 +449,10 @@ impl Renderer {
         let label = Some(step.id.node.as_str());
         let descriptor = CommandEncoderDescriptor { label };
         let mut encoder = self.device.create_command_encoder(&descriptor);
+        if let Some((round, index)) = round {
+            round.enter(&mut encoder, index);
+        }
+        let counts = DrawCounts::default();
         let mut context = PassContext {
             device: &self.device,
             queue: &self.queue,
@@ -384,11 +462,15 @@ impl Renderer {
             empty_inputs: &empty_inputs,
             values: &values,
             scene: &self.inputs,
+            counts: &counts,
             iteration: step.id.iteration,
         };
         let pass = &node.passes[step.id.iteration as usize];
         call(|| pass.node.record(&mut context))?;
-        Ok(encoder.finish())
+        if let Some((round, index)) = round {
+            round.leave(&mut encoder, index);
+        }
+        Ok((encoder.finish(), counts))
     }
 
     /// Runs code that uses the GPU. By default, wgpu would panic on a mistake.
