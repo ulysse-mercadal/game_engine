@@ -24,7 +24,9 @@ impl EditorPlugin for LightEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         let color = FieldLook::new("color", "Couleur").kind(FieldKind::Color);
+        let shadows = shadows();
         let layers = FieldLook::new("layers", "Calques éclairés").kind(FieldKind::Layer);
+        let layers = layers.absent("Tous les calques");
         let temperature = FieldLook::new("temperature", "Température")
             .unit("K")
             .decimals(0)
@@ -42,6 +44,7 @@ impl EditorPlugin for LightEditor {
                 )
                 .field(FieldLook::new("range", "Portée").unit("m"))
                 .field(FieldLook::new("radius", "Rayon").unit("m"))
+                .field(shadows.clone())
                 .field(layers.clone())
                 .outline(range),
         );
@@ -50,9 +53,20 @@ impl EditorPlugin for LightEditor {
                 .field(color)
                 .field(temperature)
                 .field(FieldLook::new("illuminance", "Éclairement").unit("lx"))
+                .field(shadows)
+                .field(FieldLook::new("shadow_distance", "Portée des ombres").unit("m"))
                 .field(layers),
         );
     }
+}
+
+fn shadows() -> FieldLook {
+    let quality = FieldLook::new("quality", "Qualité");
+    let quality = quality.variants(&[("Low", "Basse"), ("Medium", "Moyenne"), ("High", "Haute")]);
+    FieldLook::new("shadows", "Ombres")
+        .field(FieldLook::new("is_on", "Projeter"))
+        .field(quality)
+        .field(FieldLook::new("softness", "Adoucir").limits(0.0, 1.0))
 }
 
 const CIRCLE_POINTS: u16 = 96;
