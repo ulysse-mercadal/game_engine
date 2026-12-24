@@ -2433,11 +2433,13 @@ dependencies = [
  "engine",
  "engine_api",
  "glam",
+ "image",
  "import_types",
  "light",
  "light_types",
  "scene",
  "scene_types",
+ "tempfile",
 ]
 
 [[package]]
@@ -2459,6 +2461,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_reflect",
  "engine_api",
+ "image",
  "light_types",
  "scene_types",
  "tempfile",

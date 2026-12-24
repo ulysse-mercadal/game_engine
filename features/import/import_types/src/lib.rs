@@ -1,9 +1,11 @@
 //! Contract between the import plugin and those that read a file format.
 
 mod files;
+mod images;
 mod model;
 
 pub use files::SourceFile;
+pub use images::decode_image;
 pub use model::{ImportedLight, ImportedModel, ImportedNode};
 
 use bevy_reflect::Reflect;
