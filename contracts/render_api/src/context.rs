@@ -1,4 +1,5 @@
-use crate::{RenderError, Value};
+use crate::{RenderError, RenderInputs, Value};
+use engine_api::ecs::Resource;
 use serde::de::DeserializeOwned;
 use wgpu::{
     Buffer, Color, CommandEncoder, Device, LoadOp, Operations, Queue, RenderPassColorAttachment,
@@ -90,6 +91,7 @@ pub struct PassContext<'a> {
     pub empty_inputs: &'a [&'a str],
     /// Every value that the node declared.
     pub values: &'a [(&'a str, &'a Value)],
+    pub scene: &'a RenderInputs,
     /// From 0, for a node that the pipeline repeats.
     pub iteration: u32,
 }
@@ -105,6 +107,12 @@ impl<'a> PassContext<'a> {
 
     pub fn value(&self, name: &str) -> Option<&'a Value> {
         find(self.values, name)
+    }
+
+    /// Data of the scene, if the node declared it. `None` if there is nothing of the
+    /// kind in the scene.
+    pub fn scene<R: Resource>(&self) -> Option<&'a R> {
+        self.scene.get()
     }
 
     /// Whether an input reads a previous frame that was never drawn.

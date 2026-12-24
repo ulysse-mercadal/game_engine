@@ -29,6 +29,11 @@ plugin_host = { path = "core/plugin_host" }
 render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }
 
+forward = { path = "features/forward/forward" }
+light = { path = "features/light/light" }
+light_types = { path = "features/light/light_types" }
+scene = { path = "features/scene/scene" }
+scene_types = { path = "features/scene/scene_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
 
 test_gpus = { path = "tests/test_gpus" }
@@ -36,13 +41,17 @@ fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
 
 atomic_refcell = "0.1.14"
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "multi_threaded"] }
-bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"] }
+bevy_reflect = { version = "0.20.1", default-features = false, features = ["std", "glam"] }
+bytemuck = { version = "1", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false }
+# bevy_reflect decides the version.
+glam = "0.33"
 libloading = "0.9.1"
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+png = "0.18"
 pollster = "0.4"
 thiserror = "2"
 # egui-wgpu decides the version: the editor shares its device with the engine.

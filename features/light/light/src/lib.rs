@@ -1,0 +1,102 @@
+//! Hands the lights of the scene over to the renderer.
+
+use bytemuck::{Zeroable, bytes_of};
+use engine_api::ecs::{Definition, World};
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use glam::Vec3;
+use light_types::{
+    DirectionalLight, LightUniform, LightsUniform, MAX_LIGHTS, PointLight, SceneLights,
+};
+use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
+use render_api::{ExtractContext, Extractor, Extractors, RenderError};
+use scene_types::{Camera, GlobalTransform};
+
+#[derive(Default)]
+struct LightPlugin;
+
+export_plugin!(LightPlugin);
+
+impl LogicPlugin for LightPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("light", env!("CARGO_PKG_VERSION")).depends_on("scene")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        registrar.component::<PointLight>();
+        registrar.component::<DirectionalLight>();
+        registrar.component::<GlobalTransform>();
+        registrar.component::<Camera>();
+        registrar.provide::<Extractors>(Box::new(ExtractLights));
+    }
+}
+
+struct ExtractLights;
+
+impl Extractor for ExtractLights {
+    fn provides(&self) -> Definition {
+        Definition::resource::<SceneLights>()
+    }
+
+    fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
+        let old = ctx.inputs.remove::<SceneLights>();
+        let mut lights = old.unwrap_or_else(|| create(ctx.device));
+        let mut uniform = LightsUniform::zeroed();
+        let mut count = 0;
+        for light in all(ctx.world) {
+            if let Some(slot) = uniform.lights.get_mut(count) {
+                *slot = light;
+            }
+            count += 1;
+        }
+        uniform.count = count.min(MAX_LIGHTS) as u32;
+        lights.left_out = count.saturating_sub(MAX_LIGHTS);
+        ctx.queue
+            .write_buffer(&lights.buffer, 0, bytes_of(&uniform));
+        ctx.inputs.insert(lights);
+        Ok(())
+    }
+}
+
+fn create(device: &Device) -> SceneLights {
+    SceneLights {
+        buffer: device.create_buffer(&BufferDescriptor {
+            label: Some("lights"),
+            size: size_of::<LightsUniform>() as u64,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }),
+        left_out: 0,
+    }
+}
+
+/// The most useful lights first: those that light the whole scene, then those that
+/// light something close to the camera, then the brightest.
+fn all(world: &World) -> Vec<LightUniform> {
+    let suns = world.query::<(&DirectionalLight, &GlobalTransform)>();
+    let suns = suns.iter().map(|(light, place)| LightUniform {
+        place: place.forward().to_array(),
+        range: 0.0,
+        color: (light.color * light.illuminance).to_array(),
+        padding: 0.0,
+    });
+    let points = world.query::<(&PointLight, &GlobalTransform)>();
+    let eye = Camera::active(world).map_or(Vec3::ZERO, |(_, place)| place.position());
+    let mut points: Vec<_> = points
+        .iter()
+        .filter(|(light, _)| light.range > 0.0)
+        .collect();
+    let distance = |light: &PointLight, place: &GlobalTransform| {
+        (place.position().distance(eye) - light.range).max(0.0)
+    };
+    points.sort_by(|(a, place_a), (b, place_b)| {
+        let by_distance = distance(a, place_a).total_cmp(&distance(b, place_b));
+        by_distance.then(b.intensity.total_cmp(&a.intensity))
+    });
+    let points = points.into_iter().map(|(light, place)| LightUniform {
+        place: place.position().to_array(),
+        range: light.range,
+        color: (light.color * light.intensity).to_array(),
+        padding: 0.0,
+    });
+    suns.chain(points).collect()
+}
