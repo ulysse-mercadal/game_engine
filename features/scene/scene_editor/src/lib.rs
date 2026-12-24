@@ -14,7 +14,7 @@ use editor_api::{
     Action, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Place,
     export_editor_plugin,
 };
-use engine_api::{Despawn, Manifest};
+use engine_api::Manifest;
 use hierarchy::Hierarchy;
 use viewport::{GameView, SceneView};
 
@@ -82,12 +82,8 @@ fn actions() -> [Action; 2] {
             label: "Supprimer",
             icon: Some(Icon::Delete),
             shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::Delete)),
-            is_enabled: |ctx| ctx.selection.entity().is_some(),
-            run: |ctx| {
-                if let Some(entity) = ctx.selection.entity() {
-                    ctx.commands.run("Supprimer", Despawn(entity));
-                }
-            },
+            is_enabled: |ctx| ctx.selection.main().is_some(),
+            run: |ctx| edits::delete(ctx.commands, ctx.selection.entities()),
         },
     ]
 }

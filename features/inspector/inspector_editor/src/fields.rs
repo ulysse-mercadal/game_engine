@@ -8,6 +8,7 @@ use editor_api::ui_kit::{Property, Theme, check_box, check_row, choice, section,
 use editor_api::{ComponentLook, FieldKind, FieldLook};
 use engine_api::ecs::Value;
 use serde_json::Map;
+use serde_json::value::Index;
 
 /// Longer lists would be slow to draw at each frame.
 const MAX_ITEMS: usize = 100;
@@ -15,11 +16,21 @@ const MAX_ITEMS: usize = 100;
 const MAX_VECTOR: usize = 4;
 
 /// How a value was changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edit {
-    Done,
-    /// The mouse is held on this widget, so more changes are likely to follow.
-    Dragged(Id),
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Edit {
+    /// The widget on which the mouse is held, when more changes are likely to follow.
+    pub gesture: Option<Id>,
+    /// Where the part that changed is in the value, see [`Value::pointer`].
+    pub path: String,
+}
+
+impl Edit {
+    /// The same, for the value that holds this one under a name or an index.
+    pub fn inside(mut self, name: &str) -> Self {
+        let name = name.replace('~', "~0").replace('/', "~1");
+        self.path = format!("/{name}{}", self.path);
+        self
+    }
 }
 
 /// What is known about a value, apart from the value.
@@ -30,23 +41,27 @@ struct Field<'a> {
     /// The one of a new component.
     default: Option<&'a Value>,
     look: Option<&'a FieldLook>,
+    /// What differs between the values that this one stands for, see [`differences`].
+    mixed: &'a Value,
     indent: f32,
 }
 
 /// Shows the value of a component, whose type may be unknown, and lets the user change
-/// it.
+/// it. `mixed` comes from [`differences`].
 pub fn edit(
     ui: &mut Ui,
     value: &mut Value,
     info: Option<&'static TypeInfo>,
     default: Option<&Value>,
     look: Option<&ComponentLook>,
+    mixed: &Value,
 ) -> Option<Edit> {
     let field = Field {
         label: "Valeur",
         info,
         default,
         look: None,
+        mixed,
         indent: 0.0,
     };
     let looks = look.map_or(&[][..], |look| &look.fields);
@@ -93,7 +108,9 @@ fn edit_line(
     field: Field,
     control: impl FnOnce(&mut Ui, &mut Value) -> Option<Edit>,
 ) -> Option<Edit> {
-    let is_changed = field.default.is_some_and(|default| default != value);
+    let is_changed = field
+        .default
+        .is_some_and(|default| field.is_mixed() || default != value);
     let mut line = Property::new(field.label)
         .changed(is_changed)
         .indent(field.indent);
@@ -104,7 +121,7 @@ fn edit_line(
     match field.default.filter(|_| is_reset) {
         Some(default) => {
             *value = default.clone();
-            Some(Edit::Done)
+            Some(Edit::default())
         }
         None => edit,
     }
@@ -112,24 +129,28 @@ fn edit_line(
 
 fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
     let Field { label, info, .. } = field;
+    let is_mixed = field.is_mixed();
     match value {
         Value::Bool(is_checked) => {
-            let is_clicked = check_row(ui, label, *is_checked);
-            *is_checked ^= is_clicked;
-            is_clicked.then_some(Edit::Done)
+            let shown = (!is_mixed).then_some(*is_checked);
+            let is_clicked = check_row(ui, label, shown);
+            *is_checked = (*is_checked && !is_mixed) != is_clicked;
+            is_clicked.then(Edit::default)
         }
-        Value::Number(number) => numbers::edit(ui, label, number, path(info), field.look),
+        Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),
         Value::String(written) if !is_handle(info) => {
-            *written = text(ui, label, written, |_| None)?;
-            Some(Edit::Done)
+            let shown = (!is_mixed).then_some(&**written);
+            *written = text(ui, label, shown, |_| None)?;
+            Some(Edit::default())
         }
         Value::Array(items) if path(info) == "glam::Quat" => {
-            numbers::edit_rotation(ui, label, items)
+            numbers::edit_rotation(ui, label, items, is_mixed)
         }
-        Value::Array(items) if is_color(field) => numbers::edit_color(ui, label, items),
+        Value::Array(items) if is_color(field) => numbers::edit_color(ui, label, items, is_mixed),
         Value::Array(items) => {
             let kind = path(item_type(info, 0));
-            numbers::edit_vector(ui, label, items, kind, field.look)
+            let is_mixed = |index: usize| !part(field.mixed, index).is_null();
+            numbers::edit_vector(ui, label, items, is_mixed, kind, field.look)
         }
         // The text of an entity means nothing to edit by hand.
         Value::String(text) => note(ui, text),
@@ -153,7 +174,62 @@ fn group(
     section(ui, id, label, indent, content).flatten()
 }
 
+/// Of a value with others, as a value of the same shape: nothing where they are all the
+/// same, `true` where one of them is another value.
+pub fn differences(value: &Value, others: &[Value]) -> Value {
+    difference(value, &others.iter().collect::<Vec<_>>())
+}
+
+fn difference(value: &Value, others: &[&Value]) -> Value {
+    if others.iter().all(|other| *other == value) {
+        return Value::Null;
+    }
+    match value {
+        Value::Object(fields) => {
+            let is_alike = |other: &&Value| {
+                let other = other.as_object();
+                other.is_some_and(|other| other.keys().eq(fields.keys()))
+            };
+            if !others.iter().all(is_alike) {
+                return Value::Bool(true);
+            }
+            let part = |(name, value): (&String, &Value)| {
+                let others: Vec<_> = others.iter().filter_map(|other| other.get(name)).collect();
+                (name.clone(), difference(value, &others))
+            };
+            Value::Object(fields.iter().map(part).collect())
+        }
+        Value::Array(items) => {
+            let is_alike = |other: &&Value| {
+                let other = other.as_array();
+                other.is_some_and(|other| other.len() == items.len())
+            };
+            if !others.iter().all(is_alike) {
+                return Value::Bool(true);
+            }
+            let part = |(index, value)| {
+                let others: Vec<_> = others.iter().filter_map(|other| other.get(index)).collect();
+                difference(value, &others)
+            };
+            Value::Array(items.iter().enumerate().map(part).collect())
+        }
+        _ => Value::Bool(true),
+    }
+}
+
+/// What differs in a part of a value.
+fn part(mixed: &Value, index: impl Index) -> &Value {
+    match mixed {
+        Value::Bool(_) => mixed,
+        _ => mixed.get(index).unwrap_or(&Value::Null),
+    }
+}
+
 impl<'a> Field<'a> {
+    fn is_mixed(self) -> bool {
+        !self.mixed.is_null()
+    }
+
     /// What its content starts from.
     fn inside(self) -> Self {
         Self {
@@ -249,10 +325,11 @@ fn edit_named(
             info: type_of(name),
             default: owner.default.and_then(|default| default.get(name)),
             look,
+            mixed: part(owner.mixed, name),
             indent: owner.indent,
         };
         let edit = ui.push_id(name, |ui| edit_field(ui, value, field));
-        result = result.or(edit.inner);
+        result = result.or(edit.inner.map(|edit| edit.inside(name)));
     }
     result
 }
@@ -279,10 +356,11 @@ fn edit_items(ui: &mut Ui, items: &mut [Value], owner: Field) -> Option<Edit> {
             label: &label,
             info: item_type(owner.info, index),
             default: owner.default.and_then(|default| default.get(index)),
+            mixed: part(owner.mixed, index),
             ..owner
         };
         let edit = ui.push_id(index, |ui| edit_field(ui, item, field));
-        result = result.or(edit.inner);
+        result = result.or(edit.inner.map(|edit| edit.inside(&label)));
     }
     result
 }
@@ -310,10 +388,13 @@ fn edit_option(
     let edit = edit_line(ui, value, field, |ui, value| {
         let is_some = !value.is_null();
         let can_change = is_some || first.is_some();
-        let toggle = ui.add_enabled_ui(can_change, |ui| check_box(ui, field.label, is_some));
+        let toggle = ui.add_enabled_ui(can_change, |ui| {
+            let shown = (field.mixed != &Value::Bool(true)).then_some(is_some);
+            check_box(ui, field.label, shown)
+        });
         if toggle.inner {
             *value = first.filter(|_| !is_some).unwrap_or(Value::Null);
-            return Some(Edit::Done);
+            return Some(Edit::default());
         }
         match (is_some, is_simple) {
             (true, true) => control(ui, value, content),
@@ -372,15 +453,20 @@ fn edit_enum(
     let simple = info.iter().filter(|it| matches!(it, VariantInfo::Unit(_)));
     let names: Vec<_> = simple.map(VariantInfo::name).collect();
     let edit = edit_line(ui, value, field, |ui, value| {
-        let chosen = choice(ui, field.label, &current, &names)?;
+        let shown = (field.mixed != &Value::Bool(true)).then_some(&*current);
+        let chosen = choice(ui, field.label, shown, &names)?;
         *value = Value::String(names[chosen].to_owned());
-        Some(Edit::Done)
+        Some(Edit::default())
     });
     edit.or_else(|| {
         let content = value.as_object_mut()?.get_mut(&current)?;
         let default = field.default.and_then(|default| default.get(&current));
-        let field = field.content(None, default).inside();
-        edit_variant(ui, content, field, info.variant(&current)?)
+        let field = Field {
+            mixed: part(field.mixed, &*current),
+            ..field.content(None, default).inside()
+        };
+        let edit = edit_variant(ui, content, field, info.variant(&current)?)?;
+        Some(edit.inside(&current))
     })
 }
 
@@ -415,10 +501,11 @@ fn edit_variant(
                     label: &label,
                     info: info.field_at(index).and_then(UnnamedField::type_info),
                     default: field.default.and_then(|default| default.get(index)),
+                    mixed: part(field.mixed, index),
                     ..field
                 };
                 let edit = ui.push_id(index, |ui| edit_field(ui, item, item_field));
-                result = result.or(edit.inner);
+                result = result.or(edit.inner.map(|edit| edit.inside(&label)));
             }
             result
         }

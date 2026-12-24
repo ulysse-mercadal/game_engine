@@ -60,6 +60,22 @@ pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
     closest.map(|(entity, _)| entity)
 }
 
+/// Center and radius of a sphere around several objects.
+pub fn bounds_of_all(world: WorldView, entities: &[Entity]) -> Option<(Vec3, f32)> {
+    let spheres = entities.iter().filter_map(|entity| bounds(world, *entity));
+    spheres.reduce(|(center, radius), (other, other_radius)| {
+        let distance = center.distance(other);
+        if distance + other_radius <= radius {
+            return (center, radius);
+        }
+        if distance + radius <= other_radius {
+            return (other, other_radius);
+        }
+        let both = (distance + radius + other_radius) / 2.0;
+        (center.lerp(other, (both - radius) / distance), both)
+    })
+}
+
 /// Center and radius of a sphere around an object.
 pub fn bounds(world: WorldView, entity: Entity) -> Option<(Vec3, f32)> {
     let place = world.get::<GlobalTransform>(entity)?;

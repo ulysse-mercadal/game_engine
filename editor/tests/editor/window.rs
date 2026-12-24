@@ -1,0 +1,216 @@
+//! The window of the editor, and someone with a mouse and a keyboard.
+
+use bevy_reflect::Reflect;
+use editor::{Editor, Project};
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Event, Key, Modifiers, Pos2, Ui, Vec2};
+use editor_api::ui_kit::Icon;
+use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, ViewRequest};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use engine_api::ecs::{Component, Entity, World};
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest};
+use glam::{IVec3, Vec3};
+use scene_types::Name;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+pub fn project() -> Project {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
+    Project::open(folder).expect("the project is valid")
+}
+
+pub fn editor(project: &Project) -> Editor {
+    let logic = [
+        &scene::ENGINE_PLUGIN,
+        &light::ENGINE_PLUGIN,
+        &forward::ENGINE_PLUGIN,
+        &shader_pass::ENGINE_PLUGIN,
+        &import::ENGINE_PLUGIN,
+        &gltf_import::ENGINE_PLUGIN,
+    ];
+    let panels = [
+        &scene_editor::EDITOR_PLUGIN,
+        &light_editor::EDITOR_PLUGIN,
+        &inspector_editor::EDITOR_PLUGIN,
+        &stats_editor::EDITOR_PLUGIN,
+        &import_editor::EDITOR_PLUGIN,
+    ];
+    let mut editor = Editor::new(project);
+    let logic = logic.map(|plugin| (plugin.create)()).into();
+    let panels = panels.map(|plugin| (plugin.create)()).into();
+    editor.install(logic, panels).expect("the plugins start");
+    editor.open_scene(project).expect("the scene is valid");
+    editor
+}
+
+/// Same as when the editor is opened.
+pub const SIZE: Vec2 = Vec2::new(1440.0, 900.0);
+
+pub type Window = Harness<'static, Editor>;
+
+/// A component with fields of many kinds.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.sample")]
+pub struct Sample {
+    pub cell: IVec3,
+    pub color: Paint,
+    pub far: Vec3,
+    pub note: Option<String>,
+}
+
+#[derive(Reflect, Clone, Debug, Default, PartialEq)]
+pub enum Paint {
+    #[default]
+    None,
+    Mix(u8, u8),
+}
+
+pub struct TestPlugin;
+
+impl LogicPlugin for TestPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.logic", "1.0.0")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        registrar.component::<Sample>();
+    }
+}
+
+/// A panel driven by the test.
+#[derive(Clone, Default)]
+pub struct TestPanels(pub Arc<Mutex<TestPanel>>);
+
+#[derive(Default)]
+pub struct TestPanel {
+    pub panics: bool,
+    pub size: [u32; 2],
+    pub errors: Vec<String>,
+}
+
+impl EditorPlugin for TestPanels {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.panels", "1.0.0")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.panel("test.panel", Place::Bottom, self.clone());
+    }
+}
+
+impl Panel for TestPanels {
+    fn title(&self) -> &str {
+        "Test"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Plugin
+    }
+
+    fn ui(&mut self, _: &mut Ui, ctx: &mut PanelContext) {
+        let (panics, size) = {
+            let state = self.0.lock().unwrap();
+            (state.panics, state.size)
+        };
+        assert!(!panics, "it is broken");
+        ctx.view.draw(ViewRequest::new(size, None));
+        self.0.lock().unwrap().errors = ctx.view.errors().to_vec();
+    }
+}
+
+pub fn open_with(plugin: TestPlugin, panels: TestPanels) -> Window {
+    let mut editor = editor(&project());
+    let installed = editor.install(vec![Box::new(plugin)], vec![Box::new(panels)]);
+    installed.expect("the plugins start");
+    window(editor)
+}
+
+pub fn window(editor: Editor) -> Window {
+    let mut window = Harness::builder()
+        .with_size(SIZE)
+        .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
+    // Imported models appear on the second frame.
+    window.run_steps(4);
+    window
+}
+
+pub fn open() -> Window {
+    window(editor(&project()))
+}
+
+pub fn find(world: &World, name: &str) -> Entity {
+    let names = world.query::<(Entity, &Name)>();
+    let found = names.iter().find(|(_, other)| other.0 == name);
+    found.expect("the entity exists").0
+}
+
+pub fn click(window: &mut Window, label: &str) {
+    window.get_by_role_and_label(Role::Button, label).click();
+    window.run_steps(3);
+}
+
+pub fn open_tab(window: &mut Window, title: &str) {
+    window.get_by_role_and_label(Role::Tab, title).click();
+    window.run_steps(3);
+}
+
+pub fn press(window: &mut Window, modifiers: Modifiers, key: Key) {
+    window.key_press_modifiers(modifiers, key);
+    window.run_steps(3);
+}
+
+pub fn undo(window: &mut Window) {
+    press(window, Modifiers::COMMAND, Key::Z);
+}
+
+pub fn redo(window: &mut Window) {
+    press(window, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+}
+
+pub fn click_at(window: &mut Window, position: Pos2) {
+    window.hover_at(position);
+    window.drag_at(position);
+    window.drop_at(position);
+    window.run_steps(3);
+}
+
+pub fn type_text(window: &mut Window, text: &str) {
+    window.event(Event::Text(text.to_owned()));
+    window.run_steps(1);
+}
+
+/// Replaces the text of a field, without leaving it.
+pub fn write(window: &mut Window, field: &str, text: &str) {
+    let field = window.get_by_role_and_label(Role::TextInput, field);
+    let position = field.rect().center();
+    click_at(window, position);
+    press(window, Modifiers::COMMAND, Key::A);
+    type_text(window, text);
+}
+
+/// Drags the last number that starts with this text to the right.
+pub fn drag_number(window: &mut Window, text: &str) {
+    let start = {
+        let numbers = window.get_all_by_role(Role::SpinButton);
+        let is_shown = |value: String| value.starts_with(text);
+        let mut numbers = numbers.filter(|it| it.value().is_some_and(is_shown));
+        let number = numbers.next_back().expect("the number is shown");
+        number.rect().center()
+    };
+    window.hover_at(start);
+    window.drag_at(start);
+    window.run_steps(1);
+    for step in 1..6 {
+        window.hover_at(start + Vec2::new(step as f32 * 10.0, 0.0));
+        window.run_steps(1);
+    }
+    window.drop_at(start + Vec2::new(50.0, 0.0));
+    window.run_steps(2);
+}
+
+pub fn no_message(window: &Window) {
+    let messages = window.state().messages();
+    let messages: Vec<_> = messages.iter().map(|message| &message.text).collect();
+    assert!(messages.is_empty(), "{messages:?}");
+}
