@@ -7,7 +7,8 @@ use ecs::{
 
 type Subscribe = Box<dyn FnOnce(&mut World) -> Result<SubscriptionId, EcsError>>;
 type DeclareEvent = Box<dyn FnOnce(&mut World)>;
-type AddGroup = Box<dyn FnOnce(&mut World) -> Result<GroupId, EcsError>>;
+/// Can be called again if the group was refused.
+pub type AddGroup = fn(&mut World) -> Result<GroupId, EcsError>;
 type Provide = Box<dyn FnOnce(&mut Extensions, &'static str)>;
 
 /// Collects what a plugin brings to the engine. Nothing is applied until the
@@ -49,13 +50,12 @@ impl LogicRegistrar {
     /// [`World::group`]. This also declares them.
     ///
     /// It only makes queries faster. If another plugin already grouped one of them
-    /// differently, its group stays and this one is ignored.
+    /// differently, this group waits until that plugin is gone.
     pub fn group<S: ComponentSet>(&mut self) {
         for descriptor in S::descriptors() {
             self.add_component(descriptor);
         }
-        let group: AddGroup = Box::new(World::group::<S>);
-        self.registration.groups.push(group);
+        self.registration.groups.push(World::group::<S>);
     }
 
     /// The resource lives as long as the plugin, and goes back to this value
