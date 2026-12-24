@@ -5,6 +5,7 @@ mod dialogs;
 mod dock;
 mod editor;
 mod game;
+mod game_input;
 mod history;
 mod libraries;
 mod menus;

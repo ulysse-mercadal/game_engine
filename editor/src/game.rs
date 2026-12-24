@@ -54,6 +54,9 @@ impl Editor {
             return;
         };
         self.history = game.history;
+        for panel in self.panels.iter_mut() {
+            panel.view.stop_playing();
+        }
         for error in self.engine.world_mut().go_back(game.scene) {
             let text = format!("Une valeur n'a pas pu revenir : {error}");
             self.messages.add(Level::Error, "jeu", text);

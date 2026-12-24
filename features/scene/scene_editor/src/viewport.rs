@@ -100,7 +100,7 @@ impl Panel for SceneView {
             Some(eye) if ctx.game == GameState::Stopped => {
                 self.show_marks(ui, &response, &eye, ctx);
             }
-            Some(_) => {}
+            Some(_) => play(&response, ctx),
             None => overlay::no_camera(&mut ui.new_child(UiBuilder::new().max_rect(area))),
         }
         self.controls(ui, area, ctx);
@@ -131,6 +131,8 @@ impl Panel for GameView {
         let area = ui.available_rect_before_wrap();
         let request = ViewRequest::new(pixels(ui, area), None);
         draw(ui, area, request, ctx);
+        let response = ui.allocate_rect(area, Sense::click_and_drag());
+        play(&response, ctx);
         show_errors(ui, area, ctx);
     }
 }
@@ -367,6 +369,12 @@ impl SceneView {
             entity,
         });
         entity
+    }
+}
+
+fn play(response: &Response, ctx: &mut PanelContext) {
+    if ctx.game == GameState::Running {
+        ctx.view.play(response);
     }
 }
 

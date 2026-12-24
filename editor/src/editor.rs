@@ -30,6 +30,8 @@ pub struct Editor {
     pub(crate) history: History,
     /// See [`crate::game`].
     pub(crate) game: Option<Game>,
+    /// The game keeps the cursor for itself, see [`crate::game_input`].
+    pub(crate) is_cursor_captured: bool,
     pub(crate) messages: Messages,
     pub(crate) layout: Layout,
     pub(crate) selection: Selection,
@@ -70,6 +72,7 @@ impl Default for Editor {
             panels,
             history: History::default(),
             game: None,
+            is_cursor_captured: false,
             messages: Messages::default(),
             layout: Layout::default(),
             selection: Selection::default(),
@@ -141,6 +144,8 @@ impl Editor {
             self.choose(ui.ctx(), choice);
         }
         self.keep_changes(ui.ctx());
+        // Before the shortcuts, which would take its keys.
+        self.read_game_input(ui.ctx());
         self.shortcuts(ui);
         let window = ui.max_rect();
         ui.painter()
@@ -150,6 +155,7 @@ impl Editor {
         // After what the user undoes, for systems to run on the result.
         let time = self.time_to_run(ui);
         self.update(time);
+        self.capture_cursor(ui.ctx());
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
         self.toolbar(ui, tools);

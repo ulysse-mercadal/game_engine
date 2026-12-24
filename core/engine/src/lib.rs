@@ -8,8 +8,9 @@ pub use error::PluginError;
 pub use plugins::{PluginState, PluginStatus};
 
 use engine_api::ecs::{CallbackFailure, Schedule, SystemFailure, World};
-use engine_api::{Assets, ExtensionFailure, Extensions};
+use engine_api::{Assets, Cursor, ExtensionFailure, Extensions, Input};
 use plugins::Plugins;
+use std::ops::DerefMut;
 use std::time::Duration;
 
 /// A world, its systems and the plugins that fill them.
@@ -30,6 +31,8 @@ impl Engine {
         let mut world = World::new();
         world.insert_resource(Extensions::default());
         world.insert_resource(Assets::default());
+        world.insert_resource(Input::default());
+        world.insert_resource(Cursor::default());
         Self {
             world,
             schedule,
@@ -55,6 +58,7 @@ impl Engine {
         self.world.set_closed(true);
         self.schedule.run(&mut self.world, delta);
         self.world.set_closed(false);
+        self.input().end_frame();
 
         let (mut owned, mut unowned) = (Vec::new(), Vec::new());
         for failure in self.take_failures() {
@@ -68,10 +72,17 @@ impl Engine {
         unowned
     }
 
+    /// What the player does, to fill before each frame.
+    pub fn input(&self) -> impl DerefMut<Target = Input> + '_ {
+        self.world.resource_mut().expect("it is always there")
+    }
+
     /// Puts time and the resources of the game back to how they are before a game starts.
     /// Entities stay as they are.
     pub fn restart(&mut self) {
         self.schedule.restart();
+        self.world.insert_resource(Input::default());
+        self.world.insert_resource(Cursor::default());
         self.plugins.restart(&mut self.world, &mut self.schedule);
     }
 
