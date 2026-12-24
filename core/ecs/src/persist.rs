@@ -30,7 +30,7 @@ pub fn to_value<T: Component>(component: &T, registry: &TypeRegistry) -> Result<
     let processor = Processor::default();
     let serializer = TypedReflectSerializer::with_processor(component, registry, &processor);
     let mut value = serde_json::to_value(serializer).map_err(|error| error.to_string())?;
-    visit(&mut value, T::type_info(), &mut sort_set);
+    visit(&mut value, T::type_info(), registry, &mut sort_set);
     Ok(value)
 }
 
@@ -77,7 +77,12 @@ fn read_value<T: Component>(
     registry: &TypeRegistry,
     processor: &mut Processor<'_>,
 ) -> Result<T, String> {
-    visit(&mut value, T::type_info(), &mut drop_unknown_fields);
+    visit(
+        &mut value,
+        T::type_info(),
+        registry,
+        &mut drop_unknown_fields,
+    );
 
     let registration = registry
         .get(std::any::TypeId::of::<T>())
@@ -160,8 +165,20 @@ fn sort_set(value: &mut Value, info: &'static TypeInfo) {
 
 type Visitor<'a> = &'a mut dyn FnMut(&mut Value, &'static TypeInfo);
 
-/// Calls `visitor` on a value, then on all those it contains.
-fn visit(value: &mut Value, info: &'static TypeInfo, visitor: Visitor<'_>) {
+/// Calls `visitor` on a value, then on all those it contains. Types that have their
+/// own way of being saved are left alone.
+fn visit(
+    value: &mut Value,
+    info: &'static TypeInfo,
+    registry: &TypeRegistry,
+    visitor: Visitor<'_>,
+) {
+    if registry
+        .get_type_data::<ReflectSerialize>(info.type_id())
+        .is_some()
+    {
+        return;
+    }
     visitor(value, info);
     match (value, info) {
         (Value::Object(fields), TypeInfo::Struct(info)) => {
@@ -169,52 +186,59 @@ fn visit(value: &mut Value, info: &'static TypeInfo, visitor: Visitor<'_>) {
                 visit_inside(
                     value,
                     info.field(name).and_then(NamedField::type_info),
+                    registry,
                     visitor,
                 );
             }
         }
-        (value, TypeInfo::TupleStruct(info)) => visit_tuple(value, info.iter(), visitor),
+        (value, TypeInfo::TupleStruct(info)) => visit_tuple(value, info.iter(), registry, visitor),
         (value, TypeInfo::Tuple(info)) => {
             for (value, field) in items_of(value).iter_mut().zip(info.iter()) {
-                visit_inside(value, field.type_info(), visitor);
+                visit_inside(value, field.type_info(), registry, visitor);
             }
         }
         (value, TypeInfo::List(info)) => {
             for value in items_of(value) {
-                visit_inside(value, info.item_info(), visitor);
+                visit_inside(value, info.item_info(), registry, visitor);
             }
         }
         (value, TypeInfo::Array(info)) => {
             for value in items_of(value) {
-                visit_inside(value, info.item_info(), visitor);
+                visit_inside(value, info.item_info(), registry, visitor);
             }
         }
         (Value::Object(entries), TypeInfo::Map(info)) => {
             for (_, value) in entries {
-                visit_inside(value, info.value_info(), visitor);
+                visit_inside(value, info.value_info(), registry, visitor);
             }
         }
-        (value, TypeInfo::Enum(info)) => visit_enum(value, info, visitor),
+        (value, TypeInfo::Enum(info)) => visit_enum(value, info, registry, visitor),
         _ => {}
     }
 }
 
 /// An option is saved as its content, other enums as `{ "Variant": content }`.
-fn visit_enum(value: &mut Value, info: &'static EnumInfo, visitor: Visitor<'_>) {
+fn visit_enum(
+    value: &mut Value,
+    info: &'static EnumInfo,
+    registry: &TypeRegistry,
+    visitor: Visitor<'_>,
+) {
     if info.type_path_table().module_path() == Some("core::option") {
         if let (false, Some(VariantInfo::Tuple(some))) = (value.is_null(), info.variant("Some")) {
-            visit_tuple(value, some.iter(), visitor);
+            visit_tuple(value, some.iter(), registry, visitor);
         }
         return;
     }
     for (name, value) in value.as_object_mut().into_iter().flatten() {
         match info.variant(name) {
-            Some(VariantInfo::Tuple(info)) => visit_tuple(value, info.iter(), visitor),
+            Some(VariantInfo::Tuple(info)) => visit_tuple(value, info.iter(), registry, visitor),
             Some(VariantInfo::Struct(info)) => {
                 for (name, value) in value.as_object_mut().into_iter().flatten() {
                     visit_inside(
                         value,
                         info.field(name).and_then(NamedField::type_info),
+                        registry,
                         visitor,
                     );
                 }
@@ -228,20 +252,26 @@ fn visit_enum(value: &mut Value, info: &'static EnumInfo, visitor: Visitor<'_>) 
 fn visit_tuple(
     value: &mut Value,
     mut fields: impl ExactSizeIterator<Item = &'static UnnamedField>,
+    registry: &TypeRegistry,
     visitor: Visitor<'_>,
 ) {
     if fields.len() == 1 {
         let info = fields.next().and_then(UnnamedField::type_info);
-        return visit_inside(value, info, visitor);
+        return visit_inside(value, info, registry, visitor);
     }
     for (value, field) in items_of(value).iter_mut().zip(fields) {
-        visit_inside(value, field.type_info(), visitor);
+        visit_inside(value, field.type_info(), registry, visitor);
     }
 }
 
-fn visit_inside(value: &mut Value, info: Option<&'static TypeInfo>, visitor: Visitor<'_>) {
+fn visit_inside(
+    value: &mut Value,
+    info: Option<&'static TypeInfo>,
+    registry: &TypeRegistry,
+    visitor: Visitor<'_>,
+) {
     if let Some(info) = info {
-        visit(value, info, visitor);
+        visit(value, info, registry, visitor);
     }
 }
 
@@ -401,6 +431,33 @@ mod tests {
             ..Light::default()
         };
         assert_eq!(load(old), Ok(expected));
+    }
+
+    #[test]
+    fn types_with_their_own_format_are_left_alone() {
+        #[derive(Reflect, Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+        #[reflect(Serialize, Deserialize)]
+        #[serde(rename_all_fields = "camelCase")]
+        enum Beam {
+            #[default]
+            Wide,
+            Narrow {
+                half_angle: f32,
+            },
+        }
+
+        #[derive(ecs::Component, Reflect, Default, Clone, Debug, PartialEq)]
+        #[component(id = "test.projector")]
+        struct Projector {
+            beam: Beam,
+        }
+
+        let projector = Projector {
+            beam: Beam::Narrow { half_angle: 0.5 },
+        };
+        let registry = registry_of::<Projector>();
+        let value = to_value(&projector, &registry).unwrap();
+        assert_eq!(from_value(value, &registry), Ok(projector));
     }
 
     #[test]
