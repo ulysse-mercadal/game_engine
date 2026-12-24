@@ -55,7 +55,8 @@ impl Pipelines {
     }
 }
 
-/// The view, the lights and the settings of the pass, then the shadows.
+/// The view, the lights and the settings of the pass, then the shadows and the
+/// masks.
 fn frame_layout(device: &Device) -> BindGroupLayout {
     let uniform = BindingType::Buffer {
         ty: BufferBindingType::Uniform,
@@ -67,8 +68,21 @@ fn frame_layout(device: &Device) -> BindGroupLayout {
         view_dimension: TextureViewDimension::D2,
         multisampled: false,
     };
-    let sampler = BindingType::Sampler(SamplerBindingType::Comparison);
-    let kinds = [uniform, uniform, uniform, shadows, sampler];
+    let shadow_sampler = BindingType::Sampler(SamplerBindingType::Comparison);
+    let masks = BindingType::Texture {
+        sample_type: TextureSampleType::Float { filterable: true },
+        view_dimension: TextureViewDimension::D2Array,
+        multisampled: false,
+    };
+    let kinds = [
+        uniform,
+        uniform,
+        uniform,
+        shadows,
+        shadow_sampler,
+        masks,
+        BindingType::Sampler(SamplerBindingType::Filtering),
+    ];
     let entries = kinds.into_iter().zip(0..);
     let entries = entries.map(|(ty, binding)| BindGroupLayoutEntry {
         binding,

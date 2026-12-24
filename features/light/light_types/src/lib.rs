@@ -1,9 +1,11 @@
 //! Lights of a scene.
 
+mod mask;
 mod point;
 mod shadows;
 mod temperature;
 
+pub use mask::LightMask;
 pub use point::PointLight;
 pub use shadows::{ShadowQuality, Shadows};
 pub use temperature::temperature_color;

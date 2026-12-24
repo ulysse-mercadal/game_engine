@@ -6,6 +6,7 @@ use import_types::{
     ImportError, ImportReport, ImportReports, ImportedModel, ImportedNode, Importer, Importers,
     Model, ModelSpawned, SourceFile,
 };
+use light_types::{LightMask, PointLight};
 use scene_types::{GlobalTransform, Mesh, MeshInstance, Name, Transform};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -189,6 +190,50 @@ fn a_new_importer_reads_the_files_again() {
     install(&mut engine);
     assert_eq!(reads.load(Relaxed), 2);
     assert_eq!(find(&engine, "Wheel").len(), 1);
+}
+
+#[test]
+fn the_masks_of_lights_are_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let write = |name: &str, color: [u8; 4]| {
+        let image = image::RgbaImage::from_pixel(3, 2, image::Rgba(color));
+        image.save(folder.path().join(name)).unwrap();
+    };
+    write("glass.png", [255, 0, 0, 255]);
+    std::fs::write(folder.path().join("text.png"), "not an image").unwrap();
+    let (mut engine, _) = engine();
+    let change = |engine: &Engine, change: &dyn Fn(&mut Assets)| {
+        change(&mut engine.world().resource_mut::<Assets>().unwrap());
+    };
+    change(&engine, &|assets| assets.folder = folder.path().to_owned());
+    for path in ["", "glass.png", "glass.png", "text.png"] {
+        let light = PointLight {
+            mask: path.to_owned(),
+            ..PointLight::default()
+        };
+        engine.world_mut().spawn(light).unwrap();
+    }
+    update(&mut engine);
+    let color = |engine: &Engine| {
+        let assets = engine.world().resource::<Assets>().unwrap();
+        let mask = assets.get::<LightMask>("glass.png").unwrap();
+        mask.levels().next().unwrap()[..4].to_vec()
+    };
+    assert_eq!(color(&engine), [255, 0, 0, 255]);
+    let reports = engine
+        .world()
+        .resource::<ImportReports>()
+        .unwrap()
+        .0
+        .clone();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports["glass.png"], ImportReport::Imported(Vec::new()));
+    assert!(matches!(reports["text.png"], ImportReport::Failed(_)));
+
+    write("glass.png", [0, 0, 255, 255]);
+    change(&engine, &Assets::files_changed);
+    update(&mut engine);
+    assert_eq!(color(&engine), [0, 0, 255, 255]);
 }
 
 #[test]

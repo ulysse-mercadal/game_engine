@@ -123,14 +123,10 @@ fn frame_group(gpu: &GpuObjects, context: &PassContext) -> Option<BindGroup> {
             entry(0, &view.buffer),
             entry(1, &lights.buffer),
             entry(2, &gpu.settings),
-            BindGroupEntry {
-                binding: 3,
-                resource: BindingResource::TextureView(shadows),
-            },
-            BindGroupEntry {
-                binding: 4,
-                resource: BindingResource::Sampler(&gpu.shadow_sampler),
-            },
+            texture_entry(3, shadows),
+            sampler_entry(4, &gpu.shadow_sampler),
+            texture_entry(5, &lights.masks.view),
+            sampler_entry(6, &lights.masks.sampler),
         ],
     };
     Some(context.device.create_bind_group(&descriptor))
@@ -140,6 +136,20 @@ fn entry(binding: u32, buffer: &Buffer) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
         resource: buffer.as_entire_binding(),
+    }
+}
+
+fn texture_entry(binding: u32, view: &TextureView) -> BindGroupEntry<'_> {
+    BindGroupEntry {
+        binding,
+        resource: BindingResource::TextureView(view),
+    }
+}
+
+fn sampler_entry(binding: u32, sampler: &Sampler) -> BindGroupEntry<'_> {
+    BindGroupEntry {
+        binding,
+        resource: BindingResource::Sampler(sampler),
     }
 }
 
