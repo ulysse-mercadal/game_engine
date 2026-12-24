@@ -1,0 +1,62 @@
+use atomic_refcell::{AtomicRef, AtomicRefCell, AtomicRefMut};
+use std::any::Any;
+use std::collections::HashMap;
+
+/// Data that exists once in a world, outside of any entity.
+pub trait Resource: Send + Sync + 'static {
+    /// Stable name, unique across the engine and its plugins.
+    const ID: &'static str;
+}
+
+type AnyResource = Box<dyn Any + Send + Sync>;
+
+#[derive(Default)]
+pub(crate) struct Resources {
+    values: HashMap<&'static str, AnyResource>,
+}
+
+impl Resources {
+    pub fn insert<R: Resource>(&mut self, value: R) -> Option<R> {
+        let previous = self
+            .values
+            .insert(R::ID, Box::new(AtomicRefCell::new(value)))?;
+        let previous = previous.downcast::<AtomicRefCell<R>>().ok()?;
+        Some(previous.into_inner())
+    }
+
+    pub fn remove<R: Resource>(&mut self) -> Option<R> {
+        let is_same_type = self.values.get(R::ID)?.is::<AtomicRefCell<R>>();
+        if !is_same_type {
+            return None;
+        }
+        let value = self.values.remove(R::ID)?;
+        let value = value.downcast::<AtomicRefCell<R>>().ok()?;
+        Some(value.into_inner())
+    }
+
+    pub fn remove_by_id(&mut self, id: &str) -> bool {
+        self.values.remove(id).is_some()
+    }
+
+    pub fn get<R: Resource>(&self) -> Option<AtomicRef<'_, R>> {
+        let cell = self.cell::<R>()?;
+        Some(
+            cell.try_borrow()
+                .unwrap_or_else(|_| already_borrowed(R::ID)),
+        )
+    }
+
+    pub fn get_mut<R: Resource>(&self) -> Option<AtomicRefMut<'_, R>> {
+        let cell = self.cell::<R>()?;
+        let guard = cell.try_borrow_mut();
+        Some(guard.unwrap_or_else(|_| already_borrowed(R::ID)))
+    }
+
+    fn cell<R: Resource>(&self) -> Option<&AtomicRefCell<R>> {
+        self.values.get(R::ID)?.downcast_ref()
+    }
+}
+
+fn already_borrowed(id: &str) -> ! {
+    panic!("resource `{id}` is already borrowed")
+}
