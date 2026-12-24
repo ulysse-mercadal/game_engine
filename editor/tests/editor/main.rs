@@ -4,9 +4,9 @@ mod selection;
 mod window;
 
 use editor::Editor;
+use editor_api::Request;
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, Theme, Vec2, pos2};
-use editor_api::Request;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_wgpu::{RendererOptions, WgpuSetupExisting};
