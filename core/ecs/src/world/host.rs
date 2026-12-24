@@ -10,9 +10,7 @@ use crate::event::{Event, SubscriptionId};
 use crate::groups::{ComponentSet, GroupId};
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::catch_panic;
-use crate::query::{Query, QueryData};
 use crate::snapshot::Snapshot;
-use crate::tick::{Tick, Ticks};
 
 /// What only the owner of a world may do: load plugins, run frames, go back in time.
 ///
@@ -66,14 +64,6 @@ pub trait Host {
     /// despawned. Its index is never used again for another one, which costs a few
     /// bytes.
     fn keep_handle(&mut self, entity: Entity);
-
-    fn query_since<D: QueryData>(&self, last_run: Tick) -> Query<'_, D>;
-
-    /// Date of the latest change, to give to [`Host::query_since`] later on.
-    ///
-    /// Takes the world exclusively because an open query dates its writes from
-    /// when it was created.
-    fn tick(&mut self) -> Tick;
 
     /// Lets a closed world accept this resource, until
     /// [`Host::remove_resource_by_id`] is called.
@@ -189,15 +179,6 @@ impl Host for World {
 
     fn keep_handle(&mut self, entity: Entity) {
         self.entities.keep(entity);
-    }
-
-    fn query_since<D: QueryData>(&self, last_run: Tick) -> Query<'_, D> {
-        let this_run = self.next_tick();
-        Query::new(self, Ticks { last_run, this_run })
-    }
-
-    fn tick(&mut self) -> Tick {
-        Tick(*self.tick.get_mut())
     }
 
     fn declare_resource(&mut self, id: &'static str) {

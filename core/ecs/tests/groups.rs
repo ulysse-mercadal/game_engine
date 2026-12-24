@@ -168,7 +168,7 @@ fn parallel_iteration_visits_members_and_others_once() {
 #[test]
 fn change_filters_work_inside_a_group() {
     let (mut world, entities) = grouped_world(6);
-    let start = world.tick();
+    let start = world.moment();
     world.get_mut::<Position>(entities[2]).unwrap().0 = 9.0;
     world.insert(entities[1], Velocity(3.0)).unwrap();
 

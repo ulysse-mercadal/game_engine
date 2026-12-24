@@ -17,11 +17,11 @@ pub mod ecs {
     pub use ::ecs::{
         Access, Added, Bundle, Change, Changed, ChildOf, Component, ComponentDescriptor,
         ComponentSet, ComponentStats, Deferred, Definition, EcsError, Entity, Event, FnSystem,
-        Inactive, Lifecycle, MigrationError, Mut, OnTargetDespawn, Phase, Prefab, PrefabInstance,
-        PrefabNode, Query, QueryData, QueryIter, ReadOnlyQueryData, Relation, RelationRule,
-        Resource, SavedComponent, Scene, SceneNumber, Schema, System, SystemConfig, SystemContext,
-        SystemStats, Time, Value, With, Without, World, catch_panic, drop_safely, unique_token,
-        value_of,
+        Inactive, Lifecycle, MigrationError, Moment, Mut, OnTargetDespawn, Phase, Prefab,
+        PrefabInstance, PrefabNode, Query, QueryData, QueryIter, ReadOnlyQueryData, Relation,
+        RelationRule, Resource, SavedComponent, Scene, SceneNumber, Schema, System, SystemConfig,
+        SystemContext, SystemStats, Time, Value, With, Without, World, catch_panic, drop_safely,
+        unique_token, value_of,
     };
 }
 
