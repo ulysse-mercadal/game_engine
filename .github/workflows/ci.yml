@@ -69,7 +69,7 @@ jobs:
       - name: Install Miri
         run: rustup toolchain install "$TOOLCHAIN" --profile minimal --component miri,rust-src
       - name: Check the unsafe code of the ECS
-        run: MIRIFLAGS="$MIRIFLAGS -Zmiri-tree-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --lib --test query --test world --test migration --test robustness
+        run: MIRIFLAGS="$MIRIFLAGS -Zmiri-tree-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --lib --test query --test world --test migration --test robustness --test groups
       # rayon::in_place_scope itself breaks the experimental aliasing rules when
       # a worker is slow to leave its last job. Races are still detected.
       - name: Check the scheduler for data races
