@@ -67,6 +67,12 @@ set(CARGO_COMMAND
     "CARGO_ENCODED_RUSTDOCFLAGS=${ENGINE_RUSTFLAGS}"
     "${CARGO_EXECUTABLE}")
 
+# Windows has no rpath: a program finds the shared std beside itself.
+if(CMAKE_HOST_WIN32)
+    file(GLOB RUST_SHARED_STD "${RUST_LIBRARY_DIR}/std-*.dll")
+    file(COPY ${RUST_SHARED_STD} DESTINATION "${CARGO_OUTPUT_DIR}")
+endif()
+
 function(cargo_workspace target)
     add_custom_target(${target} ALL
         COMMAND ${CARGO_COMMAND} build ${CARGO_COMMON_ARGS} --target-dir "${CARGO_TARGET_DIR}"
