@@ -196,3 +196,34 @@ fn a_file_that_cannot_be_read_is_reported_and_can_be_tried_again() {
     update(&mut engine);
     assert_eq!(reads.load(Relaxed), 3);
 }
+
+#[test]
+fn children_follow_the_model() {
+    let (mut engine, _) = engine();
+    let root = spawn(&mut engine, "");
+    let set = |engine: &mut Engine, path: &str| {
+        let model = Model { path: path.into() };
+        engine.world_mut().insert(root, model).unwrap();
+        update(engine);
+    };
+    update(&mut engine);
+    let reports = |engine: &Engine| engine.world().resource::<ImportReports>().unwrap().0.len();
+    assert_eq!(reports(&engine), 0);
+    let count = engine.world().entity_count();
+
+    set(&mut engine, "car.fake");
+    let old = find(&engine, "Body");
+    assert_eq!(old.len(), 1);
+    set(&mut engine, "bus.fake");
+    let new = find(&engine, "Body");
+    assert_eq!(new.len(), 1);
+    assert_ne!(old, new);
+    set(&mut engine, "broken.fake");
+    assert_eq!(engine.world().entity_count(), count);
+
+    set(&mut engine, "car.fake");
+    engine.world_mut().remove::<Model>(root);
+    update(&mut engine);
+    assert_eq!(engine.world().entity_count(), count);
+    assert!(engine.world().is_alive(root));
+}
