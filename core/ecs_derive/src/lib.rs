@@ -7,8 +7,9 @@ use attributes::Attributes;
 use proc_macro::TokenStream;
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream as Tokens};
-use quote::quote;
-use syn::{Data, DeriveInput, Ident, LitStr, Member, parse_macro_input};
+use quote::{quote, quote_spanned};
+use syn::spanned::Spanned;
+use syn::{Data, DeriveInput, Ident, LitStr, Member, Type, parse_macro_input};
 
 /// Implements `ecs::Component`.
 ///
@@ -103,30 +104,38 @@ fn expand_relation(
             ));
         }
     };
-    let target = first_field(input)?;
+    let (target, target_type) = first_field(input)?;
+    // Puts the error on the field if it has another type.
+    let read = quote_spanned!(target_type.span()=> let target: #ecs::Entity = relation.#target;);
     let constant = quote! {
         const RELATION: ::core::option::Option<#ecs::RelationRule<Self>> =
             ::core::option::Option::Some(#ecs::RelationRule {
                 on_target_despawn: #ecs::OnTargetDespawn::#rule,
-                target: |relation| relation.#target,
+                target: |relation| {
+                    #read
+                    target
+                },
             });
     };
     let implementation = quote! {
         impl #ecs::Relation for #name {
             fn target(&self) -> #ecs::Entity {
-                self.#target
+                let relation = self;
+                #read
+                target
             }
         }
     };
     Ok((constant, implementation))
 }
 
-fn first_field(input: &DeriveInput) -> syn::Result<Member> {
-    let fields = match &input.data {
-        Data::Struct(data) => data.fields.members().next(),
+fn first_field(input: &DeriveInput) -> syn::Result<(Member, &Type)> {
+    let field = match &input.data {
+        Data::Struct(data) => data.fields.members().zip(&data.fields).next(),
         _ => None,
     };
-    fields.ok_or_else(|| {
+    let field = field.map(|(member, field)| (member, &field.ty));
+    field.ok_or_else(|| {
         syn::Error::new_spanned(&input.ident, "a relation needs a first field, its target")
     })
 }
