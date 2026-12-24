@@ -3,12 +3,16 @@
 mod images;
 mod materials;
 mod meshes;
+mod names;
 mod nodes;
 mod resources;
+mod validate;
 
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use gltf::Gltf;
+use gltf::{Document, Gltf};
 use import_types::{ImportError, ImportedModel, Importer, Importers, SourceFile};
+
+use names::Names;
 
 #[derive(Default)]
 struct GltfPlugin;
@@ -36,14 +40,7 @@ impl Importer for GltfImporter {
     }
 
     fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError> {
-        let content = Gltf::from_slice(&file.read()?);
-        let Gltf { document, blob } = content
-            .map_err(|error| ImportError::new(format!("this is not a valid glTF file: {error}")))?;
-        let is_unknown = |name: &&str| !KNOWN_EXTENSIONS.contains(name);
-        if let Some(name) = document.extensions_required().find(is_unknown) {
-            let message = format!("the file needs `{name}`, which is not supported");
-            return Err(ImportError::new(message));
-        }
+        let (document, blob) = parse(&file.read()?)?;
         let mut model = ImportedModel::new(file.path());
         for name in document.extensions_used().filter(is_unknown) {
             model.warn(format!("`{name}` is ignored"));
@@ -51,11 +48,38 @@ impl Importer for GltfImporter {
         if document.animations().len() + document.skins().len() > 0 {
             model.warn("animations and skins are ignored");
         }
-        let buffers = resources::read_buffers(file, &document, blob)?;
-        images::import(&mut model, file, &document, &buffers)?;
-        materials::import(&mut model, &document);
-        meshes::import(&mut model, &document, &buffers);
-        nodes::import(&mut model, &document);
+        let content = FileContent {
+            buffers: resources::read_buffers(file, &document, blob)?,
+            names: Names::new(&model, &document),
+            document,
+        };
+        images::import(&mut model, file, &content);
+        materials::import(&mut model, &content);
+        meshes::import(&mut model, &content);
+        nodes::import(&mut model, &content)?;
         Ok(model)
     }
+}
+
+/// What the parts of the importer work on.
+struct FileContent {
+    document: Document,
+    buffers: Vec<Vec<u8>>,
+    names: Names,
+}
+
+fn is_unknown(extension: &&str) -> bool {
+    !KNOWN_EXTENSIONS.contains(extension)
+}
+
+/// Returns the document, and the data that a `.glb` file has at its end.
+fn parse(file: &[u8]) -> Result<(Document, Option<Vec<u8>>), ImportError> {
+    let invalid = |error| ImportError::new(format!("this is not a valid glTF file: {error}"));
+    let Gltf { document, blob } = Gltf::from_slice_without_validation(file).map_err(invalid)?;
+    if let Some(name) = document.extensions_required().find(is_unknown) {
+        let message = format!("the file needs `{name}`, which is not supported");
+        return Err(ImportError::new(message));
+    }
+    let document = Document::from_json(document.into_json()).map_err(invalid)?;
+    Ok((document, blob))
 }

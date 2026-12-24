@@ -1,58 +1,71 @@
+use crate::FileContent;
 use crate::resources::read_uri;
+use crate::validate::{check_image, view_range};
+use gltf::Texture;
 use gltf::image::Source;
 use gltf::texture::{MagFilter, WrappingMode};
-use gltf::{Document, Texture};
+use image::{ImageReader, Limits};
 use import_types::{ImportError, ImportedModel, SourceFile};
 use scene_types::{Filter, Image, Wrap};
+use std::collections::HashMap;
+use std::io::Cursor;
 
-/// Each texture becomes an image, because it decides how its image is repeated.
-pub fn import(
-    model: &mut ImportedModel,
-    file: &SourceFile,
-    document: &Document,
-    buffers: &[Vec<u8>],
-) -> Result<(), ImportError> {
-    for texture in document.textures() {
-        match read_image(&texture, file, buffers) {
-            Ok(image) => model.images.push((name(model, &texture), image)),
-            Err(error) => model.warn(format!("image {}: {error}", texture.source().index())),
+/// The largest side that most graphics cards accept.
+const MAX_SIDE: u32 = 16384;
+
+/// Each texture becomes an image, because it decides how its image is repeated. Those
+/// that use the same image share its pixels.
+pub fn import(model: &mut ImportedModel, file: &SourceFile, content: &FileContent) {
+    let mut decoded = HashMap::new();
+    for texture in content.document.textures() {
+        let index = texture.source().index();
+        let image = decoded.entry(index).or_insert_with(|| {
+            let image = decode(&texture.source(), file, content);
+            image
+                .map_err(|error| model.warn(format!("image {index}: {error}")))
+                .ok()
+        });
+        if let Some(image) = image {
+            let name = content.names.images[texture.index()].clone();
+            model.images.push((name, sampled(image.clone(), &texture)));
         }
     }
-    Ok(())
 }
 
-pub fn name(model: &ImportedModel, texture: &Texture) -> String {
-    model.name(&format!("image/{}", texture.index()))
-}
-
-fn read_image(
-    texture: &Texture,
+fn decode(
+    image: &gltf::Image,
     file: &SourceFile,
-    buffers: &[Vec<u8>],
+    content: &FileContent,
 ) -> Result<Image, ImportError> {
+    check_image(&content.document.as_json().images[image.index()])?;
     let read;
-    let encoded = match texture.source().source() {
+    let encoded = match image.source() {
         Source::Uri { uri, .. } => {
             read = read_uri(file, uri)?;
             &read[..]
         }
-        Source::View { view, .. } => {
-            let buffer = &buffers[view.buffer().index()];
-            let content = buffer.get(view.offset()..view.offset() + view.length());
-            content.ok_or_else(|| ImportError::new("its data is out of the buffer"))?
-        }
+        Source::View { view, .. } => &content.buffers[view.buffer().index()][view_range(&view)?],
     };
     let failed = |error: &dyn std::fmt::Display| ImportError::new(error.to_string());
-    let decoded = image::load_from_memory(encoded).map_err(|error| failed(&error))?;
+    let reader = ImageReader::new(Cursor::new(encoded)).with_guessed_format();
+    let mut reader = reader.map_err(|error| failed(&error))?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    reader.limits(limits);
+    let decoded = reader.decode().map_err(|error| failed(&error))?;
     let pixels = decoded.into_rgba8();
-    let size = pixels.dimensions().into();
-    let mut image = Image::new(size, pixels.into_raw()).map_err(|error| failed(&error))?;
+    Image::new(pixels.dimensions().into(), pixels.into_raw()).map_err(|error| failed(&error))
+}
+
+/// Far away images are always smoothed, whatever the file asks for.
+fn sampled(mut image: Image, texture: &Texture) -> Image {
     let sampler = texture.sampler();
     image.wrap = [sampler.wrap_s(), sampler.wrap_t()].map(wrap);
     if sampler.mag_filter() == Some(MagFilter::Nearest) {
         image.filter = Filter::Pixelated;
     }
-    Ok(image)
+    image
 }
 
 fn wrap(mode: WrappingMode) -> Wrap {
