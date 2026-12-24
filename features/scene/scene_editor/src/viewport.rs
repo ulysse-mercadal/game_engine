@@ -3,10 +3,11 @@ use crate::overlay::{self, Repair};
 use crate::picking::{bounds_of_all, pick};
 use crate::tools;
 use editor_api::egui::{
-    Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Ui, UiBuilder, vec2,
+    Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, vec2,
 };
-use editor_api::ui_kit::{Entry, Icon, menu, size};
-use editor_api::{Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
+use editor_api::ui_kit::{Entry, Icon, Theme, menu, size};
+use editor_api::{GameState, Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{Projection, ToolContext, ViewModes, ViewOverlays};
@@ -96,7 +97,10 @@ impl Panel for SceneView {
         draw(ui, area, request, ctx);
         let eye = viewpoint.or_else(|| camera_viewpoint(&ctx.world.query()));
         match eye {
-            Some(eye) => self.show_marks(ui, &response, &eye, ctx),
+            Some(eye) if ctx.game == GameState::Stopped => {
+                self.show_marks(ui, &response, &eye, ctx);
+            }
+            Some(_) => {}
             None => overlay::no_camera(&mut ui.new_child(UiBuilder::new().max_rect(area))),
         }
         self.controls(ui, area, ctx);
@@ -170,7 +174,8 @@ impl SceneView {
         request.pipeline = current.map(|(_, pipeline)| pipeline);
         let overlays = ctx.extensions.get::<ViewOverlays>();
         let overlays = overlays.filter_map(|it| it.call(|it| (it.label, it.pipeline.clone())));
-        let shown = overlays.filter(|(label, _)| !self.hidden.contains(*label));
+        let is_editing = ctx.game == GameState::Stopped;
+        let shown = overlays.filter(|(label, _)| is_editing && !self.hidden.contains(*label));
         request.overlays = shown.map(|(_, pipeline)| pipeline).collect();
         let is_alive = |entity: &Entity| ctx.world.is_alive(*entity);
         request.settings.insert(Highlight {
@@ -205,8 +210,11 @@ impl SceneView {
         let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
         self.mode_menu(&mut ui, ctx);
         self.camera_menu(&mut ui);
-        self.overlay_toggles(&mut ui, ctx);
-        overlay::toggle(&mut ui, Icon::Gizmo, "Repères", &mut self.shows_marks);
+        // The game hides all of them.
+        if ctx.game == GameState::Stopped {
+            self.overlay_toggles(&mut ui, ctx);
+            overlay::toggle(&mut ui, Icon::Gizmo, "Repères", &mut self.shows_marks);
+        }
     }
 
     fn camera_menu(&mut self, ui: &mut Ui) {
@@ -362,13 +370,18 @@ impl SceneView {
     }
 }
 
-/// Shows the image of the scene, with round corners.
+/// Shows the image of the scene, with round corners, and an outline during the game.
 fn draw(ui: &Ui, area: Rect, request: ViewRequest, ctx: &mut PanelContext) {
     let texture = ctx.view.draw(request);
     if let Some(texture) = texture {
         Image::new((texture, area.size()))
             .corner_radius(size::PANEL_RADIUS)
             .paint_at(ui, area);
+    }
+    if ctx.game != GameState::Stopped {
+        let line = Stroke::new(2.0, Theme::of(ui).green_text);
+        let painter = ui.painter();
+        painter.rect_stroke(area, size::PANEL_RADIUS, line, StrokeKind::Inside);
     }
 }
 

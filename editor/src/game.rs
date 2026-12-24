@@ -1,0 +1,97 @@
+//! Runs the game inside the editor, then puts the scene back as it was.
+
+use crate::Editor;
+use crate::history::History;
+use editor_api::egui::Ui;
+use editor_api::{GameState, Level};
+use engine_api::ecs::Snapshot;
+use std::time::Duration;
+
+/// The game slows down past this, instead of jumping ahead after the window was stuck.
+const LONGEST_FRAME: Duration = Duration::from_millis(100);
+
+/// A game that was started from the editor.
+pub struct Game {
+    /// The scene before the game, and what the user had done to it.
+    scene: Snapshot,
+    pub history: History,
+    is_paused: bool,
+    /// Time to add even if the game is paused.
+    step: Duration,
+}
+
+impl Editor {
+    pub(crate) fn game_state(&self) -> GameState {
+        match &self.game {
+            None => GameState::Stopped,
+            Some(game) if game.is_paused => GameState::Paused,
+            Some(_) => GameState::Running,
+        }
+    }
+
+    pub(crate) fn start_game(&mut self) {
+        let scene = match self.engine.world_mut().snapshot() {
+            Ok(scene) => scene,
+            Err(error) => {
+                let text = format!("Le jeu ne peut pas être lancé : {error}");
+                return self.report("jeu", text);
+            }
+        };
+        self.engine.restart();
+        self.history.end_gesture();
+        self.game = Some(Game {
+            scene,
+            history: std::mem::take(&mut self.history),
+            is_paused: false,
+            step: Duration::ZERO,
+        });
+    }
+
+    /// Everything that happened since the start is forgotten. Does nothing if there is no
+    /// game.
+    pub(crate) fn stop_game(&mut self) {
+        let Some(game) = self.game.take() else {
+            return;
+        };
+        self.history = game.history;
+        for error in self.engine.world_mut().go_back(game.scene) {
+            let text = format!("Une valeur n'a pas pu revenir : {error}");
+            self.messages.add(Level::Error, "jeu", text);
+        }
+        self.engine.restart();
+    }
+
+    pub(crate) fn pause_game(&mut self, is_paused: bool) {
+        if let Some(game) = &mut self.game {
+            game.is_paused = is_paused;
+        }
+    }
+
+    /// Runs a single frame of the game, which is then paused.
+    pub(crate) fn step_game(&mut self) {
+        if let Some(game) = &mut self.game {
+            game.is_paused = true;
+            game.step = self.engine.schedule().fixed_step();
+        }
+    }
+
+    /// Time that goes by during this frame.
+    pub(crate) fn time_to_run(&mut self, ui: &Ui) -> Duration {
+        let Some(game) = &mut self.game else {
+            return Duration::ZERO;
+        };
+        if game.is_paused {
+            return std::mem::take(&mut game.step);
+        }
+        ui.request_repaint();
+        let seconds = ui.input(|input| input.unstable_dt);
+        Duration::from_secs_f32(seconds.max(0.0)).min(LONGEST_FRAME)
+    }
+
+    /// Whether the scene is not as it was saved, whatever the game does.
+    pub(crate) fn is_changed(&self) -> bool {
+        let game = self.game.as_ref();
+        game.map_or(&self.history, |game| &game.history)
+            .is_changed()
+    }
+}

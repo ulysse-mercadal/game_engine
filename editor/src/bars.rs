@@ -2,13 +2,18 @@
 
 use crate::Editor;
 use crate::menus::{Choice, Line, Menu, SAVE, shortcut_text};
-use editor_api::ToolbarParts;
 use editor_api::egui::text::{LayoutJob, TextFormat};
 use editor_api::egui::{
-    Align, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2,
-    vec2,
+    Align, Context, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2,
 };
-use editor_api::ui_kit::{Entry, Icon, Theme, line_top, menu, size, tool_button};
+use editor_api::ui_kit::{
+    Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button,
+};
+use editor_api::{GameState, ToolbarParts};
+
+/// Between the buttons of a bar.
+const SPACING: f32 = 2.0;
 
 impl Editor {
     /// The system shows the menus itself on macOS.
@@ -44,7 +49,7 @@ impl Editor {
         };
         add(&format!("{} / ", self.project), theme.muted);
         add(&self.scene, theme.text);
-        if self.history.is_changed() {
+        if self.is_changed() {
             add(" (modifié)", theme.muted);
         }
         let galley = ui.painter().layout_job(title);
@@ -58,6 +63,7 @@ impl Editor {
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
         self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
+        self.game_buttons(ui, area);
         let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
         let undo = self.history.next_undo().map(str::to_owned);
         let redo = self.history.next_redo().map(str::to_owned);
@@ -71,9 +77,9 @@ impl Editor {
             let button = button.on_hover_text(help.as_deref().unwrap_or(name));
             choice = choice.or(button.clicked().then_some(action));
         }
-        let is_changed = self.history.is_changed();
+        let can_save = self.can_save();
         let help = format!("Enregistrer la scène ({})", shortcut_text(ui, &SAVE));
-        let save = tool_button(&mut right, Icon::Save, "Enregistrer la scène", is_changed);
+        let save = tool_button(&mut right, Icon::Save, "Enregistrer la scène", can_save);
         choice = choice.or(save
             .on_hover_text(help)
             .clicked()
@@ -87,7 +93,46 @@ impl Editor {
         let switch = Choice::DarkTheme(!self.preferences.is_dark);
         choice = choice.or(button.clicked().then_some(switch));
         if let Some(choice) = choice {
-            self.choose(ui.ctx(), choice);
+            self.choose_from_toolbar(ui.ctx(), choice);
+        }
+    }
+
+    /// The toolbar is drawn before the text that the user was writing, which has to change
+    /// the scene first.
+    fn choose_from_toolbar(&mut self, ctx: &Context, choice: Choice) {
+        match ctx.text_edit_focused() {
+            true => self.choose_after_text(ctx, choice),
+            false => self.choose(ctx, choice),
+        }
+    }
+
+    /// Starts and stops the game, in the middle of the toolbar.
+    fn game_buttons(&mut self, ui: &mut Ui, area: Rect) {
+        let state = self.game_state();
+        let is_stopped = state == GameState::Stopped;
+        let (icon, name, action) = match is_stopped {
+            true => (Icon::Play, "Lancer", Choice::StartGame),
+            false => (Icon::Stop, "Arrêter", Choice::StopGame),
+        };
+        let start = Button::new(name).icon(icon);
+        let start = start.kind(ButtonKind::Main).large();
+        let width = start.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING);
+        let left = area.center().x - width / 2.0;
+        let mut row = row(ui, area.with_min_x(left), Align::Min);
+        let is_paused = state == GameState::Paused;
+        let (icon, name) = match is_paused {
+            true => (Icon::Play, "Reprendre"),
+            false => (Icon::Pause, "Pause"),
+        };
+        let start = start.show(&mut row).clicked().then_some(action);
+        let pause = tool_button(&mut row, icon, name, !is_stopped).on_hover_text(name);
+        let pause = pause.clicked().then_some(Choice::PauseGame(!is_paused));
+        let name = "Image suivante";
+        let step = tool_button(&mut row, Icon::NextFrame, name, !is_stopped);
+        let step = step.on_hover_text(name).clicked();
+        let choice = start.or(pause).or(step.then_some(Choice::StepGame));
+        if let Some(choice) = choice {
+            self.choose_from_toolbar(ui.ctx(), choice);
         }
     }
 }
@@ -120,7 +165,7 @@ fn row(ui: &mut Ui, area: Rect, side: Align) -> Ui {
         _ => Layout::left_to_right(Align::Center),
     };
     let mut row = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
-    row.spacing_mut().item_spacing.x = 2.0;
+    row.spacing_mut().item_spacing.x = SPACING;
     row
 }
 

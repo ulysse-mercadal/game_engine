@@ -67,6 +67,11 @@ the changes of their prefab, except for the fields that were changed on them.
 When a plugin is reloaded, its components keep their data, except the fields
 marked `#[reflect(ignore)]`. Its resources start again from their initial value.
 
+Systems also run while a scene is edited, for objects to follow what the user does. The
+rules of a game are for `only_in_game()` systems, which wait for the game to start. What
+it counts, such as a score, is a `game_resource`: it starts from its first value again
+with each game.
+
 `tests/plugin_fixtures` has a complete example: a parent plugin with an extension
 point, and a child that fills it.
 
@@ -92,6 +97,8 @@ the window needs the library `xkbcommon-x11` under X11.
 - Choose a plan, from the front, the right or the top, in the list of cameras of the view.
 - Press Ctrl+D to duplicate what is selected, Ctrl+G to put it in a group, and H to hide
   it. The box at the top of the properties turns an object off, for every system.
+- Start the game with the button in the middle of the toolbar. The scene comes back as it
+  was when the game is stopped, and what was changed in between is lost.
 - Drag an object on another one in the hierarchy to make it its child, and press F2 to
   rename it.
 - Drag a number to change it, slower with shift. Double-click it to write a value or an

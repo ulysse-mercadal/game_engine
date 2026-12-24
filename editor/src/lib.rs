@@ -4,6 +4,7 @@ mod bars;
 mod dialogs;
 mod dock;
 mod editor;
+mod game;
 mod history;
 mod libraries;
 mod menus;
