@@ -1,6 +1,7 @@
+use crate::drop::drop_in_view;
 use crate::orbit::{Orbit, Side};
 use crate::overlay::{self, Repair, Turn};
-use crate::picking::{bounds_of_all, pick};
+use crate::picking::{bounds_of_all, hit, pick};
 use crate::scroll::Scroll;
 use crate::tools;
 use editor_api::egui::{
@@ -11,7 +12,7 @@ use editor_api::ui_kit::{Entry, Icon, Theme, menu, size};
 use editor_api::{GameState, Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
 use engine_api::ecs::Entity;
 use glam::Vec2;
-use scene_editor_types::{Projection, ToolContext, ViewModes, ViewOverlays};
+use scene_editor_types::{Projection, ToolContext, ToolSettings, ViewModes, ViewOverlays};
 use scene_render_types::{Highlight, camera_viewpoint};
 use std::collections::HashSet;
 
@@ -377,6 +378,11 @@ impl SceneView {
                 }
             }
         }
+        let steps = ctx.session.get_or_default::<ToolSettings>().steps();
+        let step = steps.map(|steps| steps.distance);
+        let world = ctx.world;
+        let distance = |ray| hit(world, ray).map(|(_, distance)| distance);
+        drop_in_view(ui, response, &projection, ctx, step, distance);
         let is_new =
             |entity: &Entity| ctx.world.is_alive(*entity) && !ctx.selection.contains(*entity);
         if let Some(entity) = ctx.selection.hovered().filter(is_new) {

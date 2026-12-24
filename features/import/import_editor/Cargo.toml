@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+asset_editor_types.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
 import_types.workspace = true
+scene_types.workspace = true

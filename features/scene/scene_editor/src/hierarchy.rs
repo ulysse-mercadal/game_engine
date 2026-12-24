@@ -1,3 +1,4 @@
+use crate::drop::{self, drop_below};
 use crate::edits::{self, Axis, add_entity, move_to};
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{
@@ -148,11 +149,11 @@ impl Tree<'_> {
         if below.clicked() || response.row.clicked() {
             ctx.selection.clear();
         }
-        remember_target(
-            ui,
-            id,
-            response.row.dnd_hover_payload::<Dragged>().is_some(),
-        );
+        let is_target = response.row.dnd_hover_payload::<Dragged>().is_some()
+            || drop::is_target(&response.row, ctx);
+        remember_target(ui, id, is_target);
+        drop_below(&below, ctx, None);
+        drop_below(&response.row, ctx, None);
         let dropped = below.dnd_release_payload::<Dragged>();
         let dropped = dropped.or_else(|| response.row.dnd_release_payload::<Dragged>());
         if let Some(dropped) = dropped {
@@ -256,7 +257,9 @@ impl Tree<'_> {
         }
         row.dnd_set_drag_payload::<Dragged>(concerned.clone());
         let dragged = row.dnd_hover_payload::<Dragged>();
-        let is_target = dragged.is_some_and(|dragged| !dragged.contains(&entity));
+        let is_target =
+            dragged.is_some_and(|dragged| !dragged.contains(&entity)) || drop::is_target(row, ctx);
+        drop_below(row, ctx, Some(entity));
         remember_target(ui, row_id(entity), is_target);
         if let Some(dropped) = row.dnd_release_payload::<Dragged>() {
             move_to(ctx.world, ctx.commands, &dropped, Some(entity));

@@ -1,5 +1,6 @@
 //! Controls for the value of any type.
 
+use crate::file::{FileChoices, file_field};
 use crate::first_value::{first_value, first_variant, is_option};
 use crate::list_change::ListChange;
 use crate::numbers::{self, Angle};
@@ -52,6 +53,7 @@ pub struct Options {
     pub links_scale: Cell<bool>,
     /// Names of the layers that can be chosen.
     pub layers: Vec<String>,
+    pub files: FileChoices,
 }
 
 impl Edit {
@@ -180,6 +182,12 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         }
         Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),
         Value::String(layer) if is_layer(field) => edit_layer(ui, layer, field),
+        Value::String(path) if file_kind(field).is_some() => {
+            let shown = (!is_mixed).then_some(&**path);
+            let kind = file_kind(field).unwrap_or_default();
+            *path = file_field(ui, label, shown, kind, &field.options.files)?;
+            Some(Edit::default())
+        }
         Value::String(written) if !is_handle(info) => {
             let shown = (!is_mixed).then_some(&**written);
             *written = text(ui, label, shown, |_| None)?;
@@ -334,6 +342,14 @@ fn is_handle(info: Option<&TypeInfo>) -> bool {
 
 fn is_color(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Color)
+}
+
+/// Of the file that a field refers to.
+fn file_kind(field: Field) -> Option<&'static str> {
+    match field.look?.kind {
+        FieldKind::File(kind) => Some(kind),
+        _ => None,
+    }
 }
 
 fn is_layer(field: Field) -> bool {

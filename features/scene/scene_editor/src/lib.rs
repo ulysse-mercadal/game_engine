@@ -1,5 +1,6 @@
 //! Panels that show the scene: its entities, and what it looks like.
 
+mod drop;
 mod edits;
 mod hierarchy;
 mod orbit;
@@ -9,11 +10,12 @@ mod scroll;
 mod tools;
 mod viewport;
 
+use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{
-    Action, ActionContext, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook,
-    Place, ToolbarParts, export_editor_plugin,
+    Action, ActionContext, Commands, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind,
+    FieldLook, Place, ToolbarParts, WorldView, export_editor_plugin,
 };
 use edits::Axis;
 use engine_api::Manifest;
@@ -40,12 +42,42 @@ impl EditorPlugin for SceneEditor {
         registrar.extension_point::<ViewOverlays>();
         registrar.extension_point::<ViewTools>();
         registrar.provide::<ToolbarParts>(Box::new(ToolButtons));
+        registrar.provide::<AssetKinds>(Box::new(SceneFiles));
         looks()
             .into_iter()
             .for_each(|look| registrar.component(look));
         actions()
             .into_iter()
             .for_each(|action| registrar.action(action));
+    }
+}
+
+/// The scenes of the project, among its files.
+struct SceneFiles;
+
+impl AssetKind for SceneFiles {
+    fn id(&self) -> &'static str {
+        "scene.file"
+    }
+
+    fn label(&self) -> &'static str {
+        "Scènes"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Scene
+    }
+
+    fn extensions(&self, _: WorldView) -> Vec<String> {
+        vec!["scene".to_owned()]
+    }
+
+    fn can_open(&self) -> bool {
+        true
+    }
+
+    fn open(&self, path: &str, commands: &mut Commands) {
+        commands.open_scene(path);
     }
 }
 
