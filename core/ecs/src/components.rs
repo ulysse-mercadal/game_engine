@@ -1,9 +1,11 @@
 use crate::component::{Component, ComponentDescriptor};
+use crate::entity::Entity;
 use crate::error::EcsError;
 use crate::event::SubscriptionId;
 use crate::groups::Groups;
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::drop_safely;
+use crate::relation::{Links, OnTargetDespawn, dependents};
 use crate::storage::{AnyColumn, Column};
 use crate::tick::Tick;
 use crate::type_map::TypeMap;
@@ -19,6 +21,8 @@ pub(crate) struct Components {
     by_type: TypeMap<usize>,
     by_id: HashMap<&'static str, usize>,
     pub groups: Groups,
+    /// Components that are relations.
+    relations: Vec<usize>,
     /// Refuses the components that are not registered yet.
     pub closed: bool,
 }
@@ -27,6 +31,8 @@ struct Entry {
     descriptor: ComponentDescriptor,
     column: Box<dyn AnyColumn>,
     observers: Vec<Observer>,
+    /// Only used by relations.
+    links: Links,
 }
 
 /// Storages rebuilt for new definitions of their components, ready to be put in
@@ -64,7 +70,11 @@ impl Components {
         Ok(PreparedComponents { columns })
     }
 
-    pub fn commit(&mut self, prepared: PreparedComponents) {
+    /// Returns the components that already existed. The links of relations are to be
+    /// made again.
+    pub fn commit(&mut self, prepared: PreparedComponents) -> Vec<usize> {
+        let replaced = prepared.columns.iter().filter_map(|column| column.index);
+        let replaced = replaced.collect();
         for prepared in prepared.columns {
             let Some(index) = prepared.index else {
                 self.add(prepared.descriptor, prepared.column);
@@ -84,7 +94,10 @@ impl Components {
         let by_id = descriptors().map(|(index, descriptor)| (descriptor.id, index));
         self.by_type = by_type.collect();
         self.by_id = by_id.collect();
+        let relations = descriptors().filter(|(_, descriptor)| descriptor.relation.is_some());
+        self.relations = relations.map(|(index, _)| index).collect();
         self.refill_groups();
+        replaced
     }
 
     /// Entry whose data goes to this definition. It follows the type, which may
@@ -132,7 +145,11 @@ impl Components {
             descriptor,
             column,
             observers: Vec::new(),
+            links: Links::default(),
         });
+        if descriptor.relation.is_some() {
+            self.relations.push(index);
+        }
         self.by_type.insert(descriptor.type_id, index);
         self.by_id.insert(descriptor.id, index);
         index
@@ -208,6 +225,36 @@ impl Components {
         Some(guard.unwrap_or_else(|_| already_borrowed(T::ID)))
     }
 
+    pub fn relations(&self) -> &[usize] {
+        &self.relations
+    }
+
+    pub fn relation(&self, index: usize) -> Option<OnTargetDespawn> {
+        self.entries[index].descriptor.relation
+    }
+
+    pub fn links(&self, index: usize) -> &Links {
+        &self.entries[index].links
+    }
+
+    pub fn links_mut(&mut self, index: usize) -> &mut Links {
+        &mut self.entries[index].links
+    }
+
+    /// Entities that die with this one, each after the one it depends on.
+    pub fn dependents(&self, entity: Entity) -> Vec<Entity> {
+        let owning = |index: &&usize| self.relation(**index) == Some(OnTargetDespawn::Despawn);
+        let owning: Vec<_> = self.relations.iter().filter(owning).collect();
+        let sources = |entity| {
+            let links = owning.iter().map(|index| self.links(**index));
+            links.map(|links| links.sources(entity)).collect::<Vec<_>>()
+        };
+        if sources(entity).iter().all(|sources| sources.is_empty()) {
+            return Vec::new();
+        }
+        dependents(entity, sources)
+    }
+
     pub fn is_observed(&self, index: usize) -> bool {
         !self.entries[index].observers.is_empty()
     }
@@ -237,7 +284,7 @@ impl Components {
             .map(|entry| ComponentStats {
                 id: entry.descriptor.id,
                 count: entry.column.len(),
-                memory_bytes: entry.column.memory_bytes(),
+                memory_bytes: entry.column.memory_bytes() + entry.links.memory_bytes(),
             })
             .collect()
     }

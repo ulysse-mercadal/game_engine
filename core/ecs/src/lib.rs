@@ -3,8 +3,7 @@
 //! Systems declare what they read and write, so accesses are checked once per
 //! query and never while iterating.
 
-// Lets the derive macros name this crate from its own tests.
-#[cfg(test)]
+// Lets the derive macros name this crate from the inside.
 extern crate self as ecs;
 
 mod access;
@@ -20,6 +19,7 @@ mod observer;
 mod panic;
 mod persist;
 mod query;
+mod relation;
 mod resource;
 mod schedule;
 mod schema;
@@ -44,6 +44,7 @@ pub use panic::{catch_panic, drop_safely};
 pub use query::{
     Added, Changed, Mut, Query, QueryData, QueryIter, ReadOnlyQueryData, With, Without,
 };
+pub use relation::{ChildOf, OnTargetDespawn, Relation, RelationRule};
 pub use resource::Resource;
 pub use schedule::{
     FixedStep, Phase, Schedule, ScheduleError, SystemConfig, SystemFailure, SystemId, SystemStats,
