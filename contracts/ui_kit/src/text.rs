@@ -1,5 +1,5 @@
 use crate::paint::{field, ink, input, line_text, line_top};
-use crate::{Icon, SMALL, Theme, size};
+use crate::{Icon, SEVERAL, SMALL, Theme, size};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{
@@ -124,10 +124,10 @@ fn select_all(ui: &Ui, id: Id, text: &str) {
 
 /// A text that is changed once it is complete. Escape gives it up. `problem` tells what
 /// is wrong with a text, which is then refused.
-pub fn text(
+pub fn text<'a>(
     ui: &mut Ui,
     name: &str,
-    value: &str,
+    value: impl Into<Option<&'a str>>,
     problem: impl Fn(&str) -> Option<&'static str>,
 ) -> Option<String> {
     let id = ui.scope_id().with(("text", name));
@@ -135,7 +135,9 @@ pub fn text(
     let (_, area) = ui.allocate_space(space);
     let inside = area.shrink2(vec2(12.0, 0.0));
     let font = FontId::proportional(12.0);
+    let value = value.into();
     if !is_written(ui, id) {
+        let value = value.unwrap_or(SEVERAL);
         let response = ui.interact(area, id, Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| {
@@ -156,7 +158,7 @@ pub fn text(
     let draft = Draft::load(ui, id);
     let is_refused = draft.is_some_and(|draft| problem(&draft.text).is_some());
     input(ui, area, is_refused);
-    let (response, text, written) = write(ui, id, inside, value, font);
+    let (response, text, written) = write(ui, id, inside, value.unwrap_or_default(), font);
     if let Some(problem) = problem(&text) {
         let theme = Theme::of(ui);
         let tooltip = egui::Tooltip::always_open(
@@ -169,7 +171,8 @@ pub fn text(
         return None;
     }
     match written {
-        Written::Done(text) if text != value => Some(text),
+        // Nothing was written over several texts.
+        Written::Done(text) if text != value.unwrap_or_default() => Some(text),
         _ => None,
     }
 }
@@ -258,7 +261,7 @@ mod tests {
             let values = &mut self.values;
             let mut output = self.ctx.run_ui(input, |ui| {
                 for (index, value) in values.iter_mut().enumerate() {
-                    let new = text(ui, &index.to_string(), value, |_| None);
+                    let new = text(ui, &index.to_string(), &**value, |_| None);
                     *value = new.unwrap_or(std::mem::take(value));
                 }
             });

@@ -1,9 +1,39 @@
 use editor_api::Viewpoint;
 use editor_api::egui::{Pos2, Rect, pos2};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Ray {
+    pub origin: Vec3,
+    /// Not always of length 1: distances are counted in lengths of it.
+    pub direction: Vec3,
+    /// Nothing is hit closer than this distance.
+    pub start: f32,
+}
+
+impl Ray {
+    /// Goes through a point of an image, from (0, 0) at its top left to (1, 1).
+    pub fn through(eye: &Viewpoint, point: Vec2, ratio: f32) -> Self {
+        let height = (eye.field_of_view / 2.0).tan();
+        let x = (point.x * 2.0 - 1.0) * height * ratio;
+        let y = (1.0 - point.y * 2.0) * height;
+        // The third number is -1, so distances are depths.
+        let direction = eye
+            .to_eye()
+            .inverse()
+            .transform_vector3(Vec3::new(x, y, -1.0));
+        Self {
+            origin: eye.place.translation.into(),
+            direction,
+            start: eye.near,
+        }
+    }
+}
 
 /// Finds where the points of the world are on the screen.
 pub struct Projection {
+    eye: Viewpoint,
+    area: Rect,
     to_eye: Mat4,
     /// Points for a length of 1 at a distance of 1.
     scale: f32,
@@ -15,11 +45,20 @@ impl Projection {
     /// `area` is where the image is on the screen.
     pub fn new(eye: &Viewpoint, area: Rect) -> Self {
         Self {
+            eye: *eye,
+            area,
             to_eye: eye.to_eye(),
             scale: area.height() / 2.0 / (eye.field_of_view / 2.0).tan(),
             near: eye.near.max(1e-4),
             center: area.center(),
         }
+    }
+
+    /// From the eye, through a point of the screen.
+    pub fn ray(&self, point: Pos2) -> Ray {
+        let inside = (point - self.area.min) / self.area.size();
+        let inside = Vec2::new(inside.x, inside.y);
+        Ray::through(&self.eye, inside, self.area.aspect_ratio())
     }
 
     /// `None` for what is behind the eye.
@@ -48,6 +87,13 @@ impl Projection {
         self.to_eye.transform_vector3(axis)
     }
 
+    /// The length in the world, at the depth of a point, that is one point of the screen.
+    /// `None` behind the eye.
+    pub fn length_at(&self, point: Vec3) -> Option<f32> {
+        let depth = -self.to_eye.transform_point3(point).z;
+        (depth >= self.near).then(|| depth / self.scale)
+    }
+
     fn on_screen(&self, seen: Vec3) -> Pos2 {
         let scale = self.scale / -seen.z;
         pos2(
@@ -60,9 +106,8 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::picking::Ray;
     use editor_api::egui::vec2;
-    use glam::{Affine3A, Quat, Vec2};
+    use glam::{Affine3A, Quat};
 
     fn projection() -> (Viewpoint, Projection) {
         let eye = Viewpoint {
@@ -76,8 +121,8 @@ mod tests {
 
     #[test]
     fn a_point_is_drawn_where_it_can_be_clicked() {
-        let (eye, projection) = projection();
-        let ray = Ray::through(&eye, Vec2::new(0.25, 0.8), 2.0);
+        let (_, projection) = projection();
+        let ray = projection.ray(pos2(50.0, 80.0));
         let point = projection.point(ray.origin + ray.direction * 5.0).unwrap();
         assert!(point.distance(pos2(50.0, 80.0)) < 1e-2, "{point:?}");
     }

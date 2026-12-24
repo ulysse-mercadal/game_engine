@@ -48,6 +48,7 @@ light_render_types = { path = "features/light/light_render_types" }
 light_types = { path = "features/light/light_types" }
 scene = { path = "features/scene/scene" }
 scene_editor = { path = "features/scene/scene_editor" }
+scene_editor_types = { path = "features/scene/scene_editor_types" }
 scene_render_types = { path = "features/scene/scene_render_types" }
 scene_types = { path = "features/scene/scene_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }

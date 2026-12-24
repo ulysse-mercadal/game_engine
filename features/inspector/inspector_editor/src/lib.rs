@@ -1,21 +1,24 @@
-//! Shows the components of the selected entity. The fields come from their types, so
+//! Shows the components of the selected entities. The fields come from their types, so
 //! that every component can be edited, even without a panel of its own.
 
 mod fields;
 mod numbers;
 
 use bevy_reflect::TypeInfo;
-use editor_api::egui::{Align, Id, Layout, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use editor_api::egui::{Align, Id, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{
-    Button, Entry, Icon, SMALL, Theme, empty_state, error_details, header, icon_button, menu, size,
-    text,
+    Button, Entry, Icon, SMALL, Theme, empty_state, error_details, header, icon_button, menu,
+    semibold, size, text,
 };
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, export_editor_plugin,
+    ComponentLook, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, WorldView,
+    export_editor_plugin,
 };
-use engine_api::ecs::{ComponentDescriptor, Entity};
-use engine_api::{Despawn, EnableComponent, Manifest, RemoveComponent, SetComponent};
-use fields::Edit;
+use engine_api::ecs::{ComponentDescriptor, Entity, Value};
+use engine_api::{
+    Batch, Command, DespawnAll, EnableComponent, Manifest, RemoveComponent, SetComponent,
+};
+use fields::{Edit, differences};
 use scene_types::Name;
 
 #[derive(Default)]
@@ -33,6 +36,9 @@ impl EditorPlugin for InspectorEditor {
     }
 }
 
+/// Comparing more objects than this at each frame would be slow.
+const MAX_ENTITIES: usize = 500;
+
 struct Inspector;
 
 impl Panel for Inspector {
@@ -45,26 +51,35 @@ impl Panel for Inspector {
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let Some(entity) = ctx.selection.entity() else {
+        let entities = ctx.selection.entities().to_vec();
+        let Some(main) = ctx.selection.main() else {
             let help = "Cliquez sur un objet dans la vue 3D ou la hiérarchie pour modifier \
                         ses propriétés.";
             empty_state(ui, Icon::Select, "Rien n'est sélectionné", help);
             return;
         };
+        if entities.len() > MAX_ENTITIES {
+            let title = format!("{} objets sélectionnés", entities.len());
+            let help = "C'est trop pour modifier leurs propriétés ensemble.";
+            empty_state(ui, Icon::Group, &title, help);
+            return;
+        }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // Each entity has its own controls: a text being written for one must not
             // go to another.
-            ui.push_id(entity, |ui| entity_ui(ui, ctx, entity));
+            ui.push_id(main, |ui| entities_ui(ui, ctx, &entities));
         });
     }
 }
 
-fn entity_ui(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
-    title(ui, ctx, entity);
+/// Shows the values of the last entity, the main one. What the user changes is changed
+/// for all of them.
+fn entities_ui(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
+    title(ui, ctx, entities);
     ui.add_space(6.0);
-    let ids = ctx.world.components_of(entity);
+    let shared = shared_components(ctx.world, entities);
     let looks = ctx.looks;
-    let components = ids.iter().filter_map(|id| ctx.world.component(id));
+    let components = shared.iter().filter_map(|id| ctx.world.component(id));
     let components = components.map(|component| (component, looks.get(component.id)));
     let mut components: Vec<_> = components.filter(is_visible).collect();
     components.sort_by_key(|(component, look)| {
@@ -73,43 +88,67 @@ fn entity_ui(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
     });
     for (component, look) in components {
         ui.push_id(component.id, |ui| {
-            component_ui(ui, ctx, entity, component, look);
+            component_ui(ui, ctx, entities, component, look);
         });
         ui.add_space(6.0);
     }
-    add_menu(ui, ctx, entity, &ids);
+    add_menu(ui, ctx, entities, &shared);
     ui.add_space(12.0);
+}
+
+/// The components that every entity has.
+fn shared_components(world: WorldView, entities: &[Entity]) -> Vec<&'static str> {
+    let mut entities = entities.iter().map(|entity| world.components_of(*entity));
+    let mut shared = entities.next_back().unwrap_or_default();
+    for present in entities {
+        shared.retain(|component| present.contains(component));
+    }
+    shared
 }
 
 fn is_visible((_, look): &(&ComponentDescriptor, Option<&ComponentLook>)) -> bool {
     look.is_none_or(|look| !look.is_hidden)
 }
 
-/// The icon and the name of the entity, and what can be done with it.
-fn title(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
+/// The icon and the name of what is selected, and what can be done with it.
+fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let space = vec2(ui.available_width(), size::SEARCH);
     let (area, _) = ui.allocate_exact_size(space, Sense::hover());
-    let icon = ctx.looks.icon(ctx.world, entity);
+    let icon = match entities {
+        [entity] => ctx.looks.icon(ctx.world, *entity),
+        _ => Icon::Group,
+    };
     let center = area.left_center() + vec2(24.0, 0.0);
     icon.paint(ui, center, SMALL, Theme::of(ui).secondary);
-    let name = ctx.world.get::<Name>(entity).map(|name| name.0.clone());
-    let name = name.unwrap_or_default();
     let field = area
         .with_min_x(area.left() + 52.0)
         .with_max_x(area.right() - 34.0);
-    let problem = |name: &str| name.trim().is_empty().then_some("Donnez un nom à l'objet.");
-    if let Some(name) = text(&mut part(ui, field), "Nom", &name, problem) {
-        let command = SetComponent::new(entity, &Name(name));
-        ctx.commands.run("Renommer", command);
+    match entities {
+        [entity] => name_field(&mut part(ui, field), ctx, *entity),
+        _ => {
+            let count = format!("{} objets", entities.len());
+            part(ui, field).label(RichText::new(count).font(semibold(12.0)));
+        }
     }
     let button = area.with_min_x(area.right() - 28.0);
     let button = icon_button(&mut part(ui, button), Icon::Options, "Options de l'objet");
     menu(&button, |ui| {
         let delete = Entry::new("Supprimer").icon(Icon::Delete);
         if delete.show(ui).clicked() {
-            ctx.commands.run("Supprimer", Despawn(entity));
+            let delete = DespawnAll(entities.to_vec());
+            ctx.commands.run("Supprimer", delete);
         }
     });
+}
+
+fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
+    let name = ctx.world.get::<Name>(entity).map(|name| name.0.clone());
+    let name = name.unwrap_or_default();
+    let problem = |name: &str| name.trim().is_empty().then_some("Donnez un nom à l'objet.");
+    if let Some(name) = text(ui, "Nom", &*name, problem) {
+        let command = SetComponent::new(entity, &Name(name));
+        ctx.commands.run("Renommer", command);
+    }
 }
 
 fn part(ui: &mut Ui, area: Rect) -> Ui {
@@ -117,14 +156,28 @@ fn part(ui: &mut Ui, area: Rect) -> Ui {
     ui.new_child(UiBuilder::new().max_rect(area).layout(layout))
 }
 
+/// Makes the same change to several entities. The user sees it as one.
+fn run_all<C: Command + 'static>(
+    ctx: &mut PanelContext,
+    label: impl Into<String>,
+    changes: impl Iterator<Item = C>,
+) {
+    ctx.commands.run(label, batch(changes));
+}
+
+fn batch<C: Command + 'static>(changes: impl Iterator<Item = C>) -> Batch {
+    Batch(changes.map(|it| Box::new(it) as Box<dyn Command>).collect())
+}
+
 fn component_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
-    entity: Entity,
+    entities: &[Entity],
     component: &ComponentDescriptor,
     look: Option<&ComponentLook>,
 ) {
-    let is_enabled = ctx.world.is_enabled(entity, component.id) == Some(true);
+    let is_enabled = |entity: &Entity| ctx.world.is_enabled(*entity, component.id) == Some(true);
+    let is_enabled = entities.iter().any(is_enabled);
     let can_change = !is_enabled || look.is_none_or(|look| !look.is_always_on);
     let icon = look.map_or(Icon::Plugin, |look| look.icon);
     // The same for every entity, so that what is closed stays so.
@@ -138,26 +191,28 @@ fn component_ui(
     );
     if title.is_toggled {
         let action = if is_enabled { "Désactiver" } else { "Activer" };
-        let command = EnableComponent {
-            entity,
+        let changes = entities.iter().map(|entity| EnableComponent {
+            entity: *entity,
             component: component.id.to_owned(),
             enabled: !is_enabled,
-        };
-        ctx.commands.run(label(action, component), command);
+        });
+        run_all(ctx, label(action, component), changes);
     }
     menu(&title.options, |ui| {
-        component_menu(ui, ctx, entity, component);
+        component_menu(ui, ctx, entities, component);
     });
     if title.is_open {
         ui.add_space(2.0);
-        ui.add_enabled_ui(is_enabled, |ui| value_ui(ui, ctx, entity, component, look));
+        ui.add_enabled_ui(is_enabled, |ui| {
+            value_ui(ui, ctx, entities, component, look)
+        });
     }
 }
 
 fn component_menu(
     ui: &mut Ui,
     ctx: &mut PanelContext,
-    entity: Entity,
+    entities: &[Entity],
     component: &ComponentDescriptor,
 ) {
     let default = (component.default_value)().ok();
@@ -165,52 +220,84 @@ fn component_menu(
     // A link has none: it needs another entity.
     let reset = reset.enabled(default.is_some() && !component.is_relation());
     if reset.show(ui).clicked() {
-        let command = SetComponent {
-            entity,
-            component: component.id.to_owned(),
-            value: default.unwrap_or_default(),
-        };
-        ctx.commands.run(label("Rétablir", component), command);
+        let value = default.unwrap_or_default();
+        set_all(ctx, entities, component, "Rétablir", &value);
     }
     let remove = Entry::new("Retirer").icon(Icon::Delete);
     if remove.show(ui).clicked() {
-        let command = RemoveComponent {
-            entity,
+        let changes = entities.iter().map(|entity| RemoveComponent {
+            entity: *entity,
             component: component.id.to_owned(),
-        };
-        ctx.commands.run(label("Retirer", component), command);
+        });
+        run_all(ctx, label("Retirer", component), changes);
     }
+}
+
+fn set_all(
+    ctx: &mut PanelContext,
+    entities: &[Entity],
+    component: &ComponentDescriptor,
+    action: &str,
+    value: &Value,
+) {
+    let changes = entities.iter().map(|entity| SetComponent {
+        entity: *entity,
+        component: component.id.to_owned(),
+        value: value.clone(),
+    });
+    run_all(ctx, label(action, component), changes);
 }
 
 fn value_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
-    entity: Entity,
+    entities: &[Entity],
     component: &ComponentDescriptor,
     look: Option<&ComponentLook>,
 ) {
-    let mut value = match ctx.world.value(entity, component.id) {
-        Some(Ok(value)) => value,
-        Some(Err(error)) => return error_details(ui, &error, f32::INFINITY),
-        None => return,
+    let values = entities
+        .iter()
+        .filter_map(|it| ctx.world.value(*it, component.id));
+    let mut values: Vec<_> = match values.collect() {
+        Ok(values) => values,
+        Err(error) => return error_details(ui, &error, f32::INFINITY),
     };
+    let Some((main, others)) = values.split_last_mut() else {
+        return;
+    };
+    let mixed = differences(main, others);
     let default = (component.default_value)().ok();
     let info = Some((component.type_info)());
-    let edit = fields::edit(ui, &mut value, info, default.as_ref(), look);
-    let command = SetComponent {
-        entity,
+    let Some(edit) = fields::edit(ui, main, info, default.as_ref(), look, &mixed) else {
+        return;
+    };
+    copy_change(main, others, &edit);
+    let changes = entities.iter().zip(values);
+    let changes = batch(changes.map(|(entity, value)| SetComponent {
+        entity: *entity,
         component: component.id.to_owned(),
         value,
-    };
+    }));
     let label = label("Modifier", component);
-    match edit {
-        None => {}
-        Some(Edit::Done) => ctx.commands.run(label, command),
-        Some(Edit::Dragged(widget)) => ctx.commands.drag(widget, label, command),
+    match edit.gesture {
+        None => ctx.commands.run(label, changes),
+        Some(gesture) => ctx.commands.drag(gesture, label, changes),
     }
 }
 
-fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity, present: &[&str]) {
+/// Gives to the others the part of a value that changed, and leaves the rest. Those that
+/// do not have this part stay as they are.
+fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
+    let Some(new) = changed.pointer(&edit.path) else {
+        return;
+    };
+    let parts = others
+        .iter_mut()
+        .filter_map(|it| it.pointer_mut(&edit.path));
+    parts.for_each(|part| part.clone_from(new));
+}
+
+fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &[&str]) {
     let button = Button::new("Ajouter un composant").icon(Icon::Add);
     ui.add_space(4.0);
     let (_, area) = ui.allocate_space(vec2(ui.available_width(), size::FIELD));
@@ -229,22 +316,20 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity, present: &[&str
             for (component, look) in missing {
                 let icon = look.map_or(Icon::Plugin, |look| look.icon);
                 if Entry::new(name(component)).icon(icon).show(ui).clicked() {
-                    add(ctx, entity, component);
+                    add(ctx, entities, component);
                 }
             }
         });
     });
 }
 
-fn add(ctx: &mut PanelContext, entity: Entity, component: &ComponentDescriptor) {
+/// Those that already have the component keep its value.
+fn add(ctx: &mut PanelContext, entities: &[Entity], component: &ComponentDescriptor) {
+    let is_missing = |entity: &Entity| !ctx.world.components_of(*entity).contains(&component.id);
+    let entities: Vec<_> = entities.iter().copied().filter(is_missing).collect();
     // Without a default value, applying the command tells what is wrong.
     let value = (component.default_value)().unwrap_or_default();
-    let command = SetComponent {
-        entity,
-        component: component.id.to_owned(),
-        value,
-    };
-    ctx.commands.run(label("Ajouter", component), command);
+    set_all(ctx, &entities, component, "Ajouter", &value);
 }
 
 /// Name of the Rust type.
