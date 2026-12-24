@@ -78,10 +78,21 @@ fn a_misspelled_field_of_a_value_is_refused() {
 }
 
 #[test]
-fn two_nodes_with_the_same_name_are_refused() {
-    let text = TEXT.replace("\"scene\": {", "\"bloom\": {");
-    let error = Pipeline::from_text(&text).unwrap_err().to_string();
-    assert!(error.contains("`bloom` is there twice"), "{error}");
+fn the_same_name_cannot_be_used_twice() {
+    let shader = "\"shader\": \"bloom.wgsl\"";
+    for (name, text) in [
+        ("bloom", TEXT.replace("\"scene\": {", "\"bloom\": {")),
+        (
+            "shader",
+            TEXT.replace(shader, &format!("{shader}, {shader}")),
+        ),
+    ] {
+        let error = Pipeline::from_text(&text).unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("`{name}` is there twice")),
+            "{error}"
+        );
+    }
 }
 
 #[test]
