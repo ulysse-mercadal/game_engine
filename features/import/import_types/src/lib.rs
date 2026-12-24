@@ -71,5 +71,12 @@ pub struct ModelSpawned {
 #[resource(id = "import.reports")]
 pub struct ImportReports(pub BTreeMap<String, ImportReport>);
 
-/// Warnings if the file was imported. To try again after an error, remove it.
-pub type ImportReport = Result<Vec<String>, ImportError>;
+/// To read a file again, for instance after an error, remove its report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImportReport {
+    /// It is read in the background.
+    Reading,
+    /// With what was left out.
+    Imported(Vec<String>),
+    Failed(ImportError),
+}

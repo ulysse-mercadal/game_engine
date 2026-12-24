@@ -22,11 +22,14 @@ use editor_api::{
 use egui_wgpu::RenderState;
 use engine::{Engine, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap};
+use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks};
 use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
 use std::time::{Duration, Instant};
+
+/// How often to look at what is done in the background.
+const TASKS_PERIOD: Duration = Duration::from_millis(30);
 
 /// The state of the editor. It draws itself with egui, wherever that is.
 pub struct Editor {
@@ -189,6 +192,7 @@ impl Editor {
         // After what the user undoes, for systems to run on the result.
         let time = self.time_to_run(ui);
         self.update(time);
+        self.follow_tasks(ui);
         self.capture_cursor(ui.ctx());
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
@@ -268,6 +272,14 @@ impl Editor {
         self.stats.components = self.engine.world_mut().component_stats();
         let world = self.engine.world();
         self.selection.keep(|entity| world.is_alive(entity));
+    }
+
+    /// What is done in the background shows without waiting for the mouse.
+    fn follow_tasks(&self, ui: &Ui) {
+        let tasks = self.engine.world().resource::<Tasks>();
+        if tasks.is_some_and(|tasks| !tasks.is_idle()) {
+            ui.request_repaint_after(TASKS_PERIOD);
+        }
     }
 
     fn update_extensions(&mut self) {
