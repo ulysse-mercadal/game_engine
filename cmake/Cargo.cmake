@@ -38,16 +38,6 @@ if(ENGINE_LOCKED)
     list(APPEND CARGO_COMMON_ARGS --locked)
 endif()
 
-# Flags from the environment win over every Cargo configuration file, so a
-# linker set in the user's own config cannot drop the ones plugins rely on.
-# Keep them identical to .cargo/config.toml, which serves IDEs and bare cargo.
-set(ENGINE_RUSTFLAGS "-C prefer-dynamic -C rpath")
-set(CARGO_COMMAND
-    "${CMAKE_COMMAND}" -E env
-    "RUSTFLAGS=${ENGINE_RUSTFLAGS}"
-    "RUSTDOCFLAGS=${ENGINE_RUSTFLAGS}"
-    "${CARGO_EXECUTABLE}")
-
 # Directory of the shared std. Asking rustc also installs the pinned toolchain.
 get_filename_component(CARGO_BIN_DIR "${CARGO_EXECUTABLE}" DIRECTORY)
 find_program(RUSTC_EXECUTABLE rustc HINTS "${CARGO_BIN_DIR}" REQUIRED)
@@ -57,6 +47,25 @@ execute_process(
     OUTPUT_VARIABLE RUST_LIBRARY_DIR
     OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
+
+# Flags from the environment win over every Cargo configuration file, so a
+# linker set in the user's own config cannot drop the ones plugins rely on.
+# The first ones are the same as in .cargo/config.toml, which serves IDEs and bare
+# cargo.
+set(ENGINE_RUSTFLAGS -C prefer-dynamic -C rpath)
+if(NOT CMAKE_HOST_WIN32)
+    # The relative path that rustc writes is wrong once cargo has moved programs
+    # out of `deps`, unless `cargo run` starts them.
+    list(APPEND ENGINE_RUSTFLAGS -C "link-arg=-Wl,-rpath,${RUST_LIBRARY_DIR}")
+endif()
+# This separator lets paths contain spaces.
+string(ASCII 31 SEPARATOR)
+list(JOIN ENGINE_RUSTFLAGS "${SEPARATOR}" ENGINE_RUSTFLAGS)
+set(CARGO_COMMAND
+    "${CMAKE_COMMAND}" -E env
+    "CARGO_ENCODED_RUSTFLAGS=${ENGINE_RUSTFLAGS}"
+    "CARGO_ENCODED_RUSTDOCFLAGS=${ENGINE_RUSTFLAGS}"
+    "${CARGO_EXECUTABLE}")
 
 function(cargo_workspace target)
     add_custom_target(${target} ALL
