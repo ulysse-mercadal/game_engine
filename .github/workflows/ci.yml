@@ -35,6 +35,11 @@ jobs:
             macOS) command -v ninja || brew install ninja ;;
             Windows) command -v ninja || choco install ninja -y ;;
           esac
+      # The runners have no graphics card. macOS and Windows come with a driver that
+      # works without one.
+      - name: Install a software graphics driver
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y mesa-vulkan-drivers libegl1 libgl1-mesa-dri
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - uses: actions/cache@v5
@@ -53,6 +58,8 @@ jobs:
         if: runner.os == 'Linux' && matrix.preset == 'dev'
         run: cmake --build --preset lint
       - name: Test
+        env:
+          ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
         run: ctest --preset ${{ matrix.preset }}
 
   miri:
