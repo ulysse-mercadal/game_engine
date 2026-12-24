@@ -7,3 +7,20 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+atomic_refcell.workspace = true
+bevy_reflect.workspace = true
+ecs_derive.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+bevy_ecs.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "ecs"
+harness = false

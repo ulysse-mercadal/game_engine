@@ -1,0 +1,26 @@
+use crate::entity::Entity;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum EcsError {
+    #[error("entity {0:?} does not exist")]
+    DeadEntity(Entity),
+    #[error("entity {0:?} cannot be restored, its index is in use")]
+    IndexInUse(Entity),
+    #[error("entity {0:?} cannot be restored, it is out of range")]
+    InvalidEntity(Entity),
+    #[error("component `{id}` is already registered by another type ({registered}), got {given}")]
+    ComponentConflict {
+        id: &'static str,
+        registered: &'static str,
+        given: &'static str,
+    },
+    /// The same type with other fields or another version, after a plugin reload.
+    #[error(
+        "component `{id}` changed, its data must be migrated first (from version {registered} to {given})"
+    )]
+    ComponentOutdated {
+        id: &'static str,
+        registered: u32,
+        given: u32,
+    },
+}

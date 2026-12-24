@@ -1,0 +1,259 @@
+use super::sparse_index::SparseIndex;
+use crate::entity::Entity;
+use crate::tick::Tick;
+use atomic_refcell::AtomicRefCell;
+use std::any::Any;
+use std::ptr::NonNull;
+
+/// All the components of one type, stored contiguously.
+///
+/// The vectors are parallel: row `n` of each one belongs to `entities[n]`.
+pub struct Column<T> {
+    index: SparseIndex,
+    entities: Vec<Entity>,
+    values: Vec<T>,
+    added: Vec<Tick>,
+    changed: Vec<Tick>,
+    enabled: Vec<bool>,
+    disabled_count: usize,
+}
+
+impl<T> Default for Column<T> {
+    fn default() -> Self {
+        Self {
+            index: SparseIndex::default(),
+            entities: Vec::new(),
+            values: Vec::new(),
+            added: Vec::new(),
+            changed: Vec::new(),
+            enabled: Vec::new(),
+            disabled_count: 0,
+        }
+    }
+}
+
+impl<T> Column<T> {
+    #[inline]
+    pub fn row(&self, entity: Entity) -> Option<usize> {
+        let row = self.index.get(entity.index())?;
+        (self.entities[row] == entity).then_some(row)
+    }
+
+    pub fn get(&self, entity: Entity) -> Option<&T> {
+        self.row(entity).map(|row| &self.values[row])
+    }
+
+    pub fn get_mut(&mut self, entity: Entity) -> Option<(&mut T, &mut Tick)> {
+        let row = self.row(entity)?;
+        Some((&mut self.values[row], &mut self.changed[row]))
+    }
+
+    /// Returns the previous value if the entity already had one.
+    pub fn insert(&mut self, entity: Entity, value: T, tick: Tick) -> Option<T> {
+        if let Some(row) = self.row(entity) {
+            self.changed[row] = tick;
+            return Some(std::mem::replace(&mut self.values[row], value));
+        }
+        self.index.set(entity.index(), self.entities.len());
+        self.entities.push(entity);
+        self.values.push(value);
+        self.added.push(tick);
+        self.changed.push(tick);
+        self.enabled.push(true);
+        None
+    }
+
+    pub fn remove(&mut self, entity: Entity) -> Option<T> {
+        let row = self.row(entity)?;
+        self.index.clear(entity.index());
+        self.entities.swap_remove(row);
+        self.added.swap_remove(row);
+        self.changed.swap_remove(row);
+        if !self.enabled.swap_remove(row) {
+            self.disabled_count -= 1;
+        }
+        if let Some(moved) = self.entities.get(row) {
+            self.index.set(moved.index(), row);
+        }
+        Some(self.values.swap_remove(row))
+    }
+
+    pub fn is_enabled(&self, entity: Entity) -> Option<bool> {
+        self.row(entity).map(|row| self.enabled[row])
+    }
+
+    pub fn as_ptr(&mut self) -> ColumnPtr<T> {
+        ColumnPtr {
+            index: NonNull::from(&self.index),
+            entities: NonNull::from(self.entities.as_slice()),
+            values: self.values.as_mut_ptr(),
+            added: self.added.as_ptr(),
+            changed: self.changed.as_mut_ptr(),
+            enabled: self.enabled.as_ptr(),
+            has_disabled: self.disabled_count > 0,
+        }
+    }
+
+    /// Same as [`Column::as_ptr`], for a pointer that is only read through.
+    pub fn as_read_ptr(&self) -> ColumnPtr<T> {
+        ColumnPtr {
+            index: NonNull::from(&self.index),
+            entities: NonNull::from(self.entities.as_slice()),
+            values: self.values.as_ptr().cast_mut(),
+            added: self.added.as_ptr(),
+            changed: self.changed.as_ptr().cast_mut(),
+            enabled: self.enabled.as_ptr(),
+            has_disabled: self.disabled_count > 0,
+        }
+    }
+}
+
+/// Raw view of a borrowed [`Column`], cheap to copy into iterators and threads.
+///
+/// It is valid as long as the borrow it was made from is held.
+pub struct ColumnPtr<T> {
+    index: NonNull<SparseIndex>,
+    entities: NonNull<[Entity]>,
+    values: *mut T,
+    added: *const Tick,
+    changed: *mut Tick,
+    enabled: *const bool,
+    has_disabled: bool,
+}
+
+impl<T> Clone for ColumnPtr<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for ColumnPtr<T> {}
+
+// SAFETY: the pointers target a borrowed column of `T`. Sending the view to
+// another thread is like sending `&mut Column<T>` or `&Column<T>`.
+unsafe impl<T: Send + Sync> Send for ColumnPtr<T> {}
+// SAFETY: see `Send`, the view itself has no interior mutability.
+unsafe impl<T: Send + Sync> Sync for ColumnPtr<T> {}
+
+impl<T> ColumnPtr<T> {
+    /// # Safety
+    /// The borrow behind this view must be held for `'a`.
+    #[inline]
+    pub unsafe fn entities<'a>(&self) -> &'a [Entity] {
+        // SAFETY: guaranteed by the caller.
+        unsafe { self.entities.as_ref() }
+    }
+
+    /// Row of an entity whose component is enabled. `hint` is tried first,
+    /// which skips the index when columns are in the same order.
+    ///
+    /// # Safety
+    /// The borrow behind this view must be held.
+    #[inline]
+    pub unsafe fn enabled_row(&self, entity: Entity, hint: usize) -> Option<usize> {
+        // SAFETY: guaranteed by the caller, and rows come from the column so
+        // they are in bounds of its parallel vectors.
+        unsafe {
+            let entities = self.entities.as_ref();
+            let row = match entities.get(hint) {
+                Some(candidate) if *candidate == entity => hint,
+                _ => {
+                    let row = self.index.as_ref().get(entity.index())?;
+                    if entities[row] != entity {
+                        return None;
+                    }
+                    row
+                }
+            };
+            (!self.has_disabled || *self.enabled.add(row)).then_some(row)
+        }
+    }
+
+    /// # Safety
+    /// `row` must come from this view, and nothing may write this row during `'a`.
+    #[inline]
+    pub unsafe fn value<'a>(&self, row: usize) -> &'a T {
+        // SAFETY: guaranteed by the caller.
+        unsafe { &*self.values.add(row) }
+    }
+
+    /// # Safety
+    /// `row` must come from this view, made from an exclusive borrow, and
+    /// nothing else may access this row during `'a`.
+    #[inline]
+    pub unsafe fn value_mut<'a>(&self, row: usize) -> (&'a mut T, &'a mut Tick) {
+        // SAFETY: guaranteed by the caller.
+        unsafe { (&mut *self.values.add(row), &mut *self.changed.add(row)) }
+    }
+
+    /// # Safety
+    /// `row` must come from this view, and nothing may write this row meanwhile.
+    #[inline]
+    pub unsafe fn added(&self, row: usize) -> Tick {
+        // SAFETY: guaranteed by the caller.
+        unsafe { *self.added.add(row) }
+    }
+
+    /// # Safety
+    /// `row` must come from this view, and nothing may write this row meanwhile.
+    #[inline]
+    pub unsafe fn changed(&self, row: usize) -> Tick {
+        // SAFETY: guaranteed by the caller.
+        unsafe { *self.changed.add(row) }
+    }
+}
+
+/// Column whose component type is only known at run time.
+pub trait AnyColumn: Any + Send + Sync {
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+    fn remove(&mut self, entity: Entity) -> bool;
+    /// Returns whether the state changed, or `None` without this component.
+    fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool>;
+    fn len(&mut self) -> usize;
+    fn memory_bytes(&mut self) -> usize;
+}
+
+impl<T: Send + Sync + 'static> AnyColumn for AtomicRefCell<Column<T>> {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+
+    fn remove(&mut self, entity: Entity) -> bool {
+        self.get_mut().remove(entity).is_some()
+    }
+
+    fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool> {
+        let column = self.get_mut();
+        let row = column.row(entity)?;
+        if column.enabled[row] == enabled {
+            return Some(false);
+        }
+        column.enabled[row] = enabled;
+        if enabled {
+            column.disabled_count -= 1;
+            column.added[row] = tick;
+            column.changed[row] = tick;
+        } else {
+            column.disabled_count += 1;
+        }
+        Some(true)
+    }
+
+    fn len(&mut self) -> usize {
+        self.get_mut().entities.len()
+    }
+
+    fn memory_bytes(&mut self) -> usize {
+        let column = self.get_mut();
+        column.index.memory_bytes()
+            + column.entities.capacity() * size_of::<Entity>()
+            + column.values.capacity() * size_of::<T>()
+            + (column.added.capacity() + column.changed.capacity()) * size_of::<Tick>()
+            + column.enabled.capacity()
+    }
+}
