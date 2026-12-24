@@ -106,6 +106,71 @@ impl Command for Spawn {
     }
 }
 
+/// Creates an entity, then makes the changes that need it, such as giving it children.
+/// Only the new entity is shown.
+pub struct SpawnThen {
+    pub spawn: Spawn,
+    pub then: Box<dyn FnOnce(Entity) -> Batch + Send>,
+}
+
+impl Command for SpawnThen {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let Self { spawn, then } = *self;
+        let despawn = Box::new(spawn).apply(world)?;
+        let entity = despawn.targets();
+        let changes = catch_panic(|| then(entity[0])).map_err(CommandError);
+        let done = changes.and_then(|changes| {
+            let others = changes.targets();
+            Ok((others, Box::new(changes).apply(world)?))
+        });
+        match done {
+            Ok((others, inverse)) => Ok(Box::new(Shown {
+                targets: entity,
+                others,
+                command: Box::new(Batch(vec![inverse, despawn])),
+            })),
+            Err(error) => {
+                drop_safely(despawn.apply(world)?);
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Chooses which entities to show, now and once the command is taken back.
+struct Shown {
+    command: Box<dyn Command>,
+    targets: Vec<Entity>,
+    others: Vec<Entity>,
+}
+
+impl Command for Shown {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        Ok(Box::new(Self {
+            command: self.command.apply(world)?,
+            targets: self.others,
+            others: self.targets,
+        }))
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.targets.clone()
+    }
+}
+
+/// Copies entities with what depends on them, see [`World::copy`].
+pub struct Duplicate(pub Vec<Entity>);
+
+impl Command for Duplicate {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        Ok(Box::new(DespawnAll(world.copy(&self.0)?)))
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.0.clone()
+    }
+}
+
 /// Removes an entity, and those that depend on it such as its children.
 pub struct Despawn(pub Entity);
 

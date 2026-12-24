@@ -17,8 +17,8 @@ mod resource_map;
 
 pub use assets::{Asset, Assets};
 pub use command::{
-    Batch, Command, CommandError, Despawn, DespawnAll, EnableComponent, RemoveComponent,
-    SetComponent, Spawn, apply_safely,
+    Batch, Command, CommandError, Despawn, DespawnAll, Duplicate, EnableComponent, RemoveComponent,
+    SetComponent, Spawn, SpawnThen, apply_safely,
 };
 pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};
