@@ -1,13 +1,16 @@
 //! Shows what happened to the files that were imported.
 
+use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::egui::{Align2, FontId, ScrollArea, Sense, Ui, vec2};
 use editor_api::ui_kit::{Icon, SMALL, Theme, empty_state, line_text};
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Level, Panel, PanelContext, Place,
-    export_editor_plugin,
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Level, Panel, PanelContext,
+    Place, WorldView, export_editor_plugin,
 };
-use engine_api::Manifest;
-use import_types::{ImportReport, ImportReports};
+use engine_api::{Extensions, Manifest, Spawn};
+use import_types::{ImportReport, ImportReports, Importer, Importers, Model};
+use scene_types::Name;
+use std::path::Path;
 
 #[derive(Default)]
 struct ImportEditor;
@@ -21,10 +24,69 @@ impl EditorPlugin for ImportEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.panel("import.reports", Place::Bottom, ReportsPanel);
-        let path = FieldLook::new("path", "Fichier");
+        let path = FieldLook::new("path", "Fichier").kind(FieldKind::File(ModelFiles::ID));
+        registrar.provide::<AssetKinds>(Box::new(ModelFiles));
         registrar.component(ComponentLook::new("import.model", Icon::Mesh).field(path));
         registrar.component(ComponentLook::hidden("import.spawned"));
     }
+}
+
+/// The models of the project, among its files.
+struct ModelFiles;
+
+impl ModelFiles {
+    const ID: &str = "import.model";
+}
+
+impl AssetKind for ModelFiles {
+    fn id(&self) -> &'static str {
+        Self::ID
+    }
+
+    fn label(&self) -> &'static str {
+        "Modèles"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Mesh
+    }
+
+    /// Those that the plugins of the engine can read.
+    fn extensions(&self, world: WorldView) -> Vec<String> {
+        let Some(extensions) = world.resource::<Extensions>() else {
+            return Vec::new();
+        };
+        let known = extensions.get::<Importers>();
+        let known = known.filter_map(|importer| importer.call(|it| to_texts(it.extensions())));
+        known.flatten().collect()
+    }
+
+    fn spawn(&self, path: &str) -> Option<Spawn> {
+        let name = Path::new(path).file_stem()?.to_string_lossy();
+        let model = Model {
+            path: path.to_owned(),
+        };
+        let name = Name(name.into_owned());
+        Some(Spawn::default().with(&name).with(&model))
+    }
+
+    fn related(&self, world: WorldView, file: &Path) -> Result<Vec<String>, String> {
+        let extension = file.extension().unwrap_or_default();
+        let extension = extension.to_string_lossy().to_lowercase();
+        let reads = |it: &dyn Importer| it.extensions().contains(&extension.as_str());
+        let Some(extensions) = world.resource::<Extensions>() else {
+            return Ok(Vec::new());
+        };
+        let mut known = extensions.get::<Importers>();
+        let importer = known.find(|importer| importer.call(reads) == Some(true));
+        let related = importer.and_then(|importer| importer.call(|it| it.related(file)));
+        let related = related.unwrap_or_else(|| Ok(Vec::new()));
+        related.map_err(|error| error.to_string())
+    }
+}
+
+fn to_texts(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
 }
 
 struct ReportsPanel;
