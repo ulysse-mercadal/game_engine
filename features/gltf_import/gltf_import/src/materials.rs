@@ -1,26 +1,35 @@
-use crate::images;
+use crate::FileContent;
 use glam::Vec3;
-use gltf::Document;
 use gltf::material::AlphaMode;
 use import_types::ImportedModel;
-use scene_types::{Material, MaterialImages};
+use scene_types::{Material, MaterialImages, Transparency};
 
-pub fn import(model: &mut ImportedModel, document: &Document) {
-    for material in document.materials() {
-        let name = name(model, &material);
-        let material = convert(model, &material);
-        model.materials.push((name, material));
+pub fn import(model: &mut ImportedModel, content: &FileContent) {
+    for material in content.document.materials() {
+        let converted = convert(model, content, &material);
+        let name = name(content, &material).to_owned();
+        model.materials.push((name, converted));
+    }
+    let mut primitives = content.document.meshes().flat_map(|mesh| mesh.primitives());
+    let missing = primitives.find(|primitive| primitive.material().index().is_none());
+    if let Some(primitive) = missing {
+        let converted = convert(model, content, &primitive.material());
+        let name = content.names.default_material.clone();
+        model.materials.push((name, converted));
     }
 }
 
-pub fn name(model: &ImportedModel, material: &gltf::Material) -> String {
-    match material.index() {
-        Some(index) => model.name(&format!("material/{index}")),
-        None => String::new(),
-    }
+pub fn name<'a>(content: &'a FileContent, material: &gltf::Material) -> &'a str {
+    let names = &content.names;
+    let index = material.index();
+    index.map_or(&names.default_material, |index| &names.materials[index])
 }
 
-fn convert(model: &mut ImportedModel, material: &gltf::Material) -> Material {
+fn convert(
+    model: &mut ImportedModel,
+    content: &FileContent,
+    material: &gltf::Material,
+) -> Material {
     let shine = material.pbr_metallic_roughness();
     let [r, g, b, opacity] = shine.base_color_factor();
     let strength = material.emissive_strength().unwrap_or(1.0);
@@ -36,22 +45,28 @@ fn convert(model: &mut ImportedModel, material: &gltf::Material) -> Material {
         relief: material
             .normal_texture()
             .map_or(1.0, |normal| normal.scale()),
-        cutoff: match material.alpha_mode() {
-            AlphaMode::Mask => Some(material.alpha_cutoff().unwrap_or(0.5)),
-            AlphaMode::Opaque | AlphaMode::Blend => None,
+        occlusion: material.occlusion_texture().map_or(1.0, |it| it.strength()),
+        transparency: match material.alpha_mode() {
+            AlphaMode::Opaque => Transparency::None,
+            AlphaMode::Mask => Transparency::Holes(material.alpha_cutoff().unwrap_or(0.5)),
+            AlphaMode::Blend => Transparency::Blended,
         },
         double_sided: material.double_sided(),
-        images: find_images(model, material),
+        images: find_images(model, content, material),
     }
 }
 
-fn find_images(model: &mut ImportedModel, material: &gltf::Material) -> MaterialImages {
+fn find_images(
+    model: &mut ImportedModel,
+    content: &FileContent,
+    material: &gltf::Material,
+) -> MaterialImages {
     let shine = material.pbr_metallic_roughness();
     let mut name = |texture: gltf::Texture, coordinates: u32| {
         if coordinates > 0 {
             model.warn("images only follow the first texture coordinates");
         }
-        images::name(model, &texture)
+        content.names.images[texture.index()].clone()
     };
     let color = shine.base_color_texture();
     let roughness_metallic = shine.metallic_roughness_texture();

@@ -6,7 +6,7 @@ use engine::Engine;
 use engine_api::Extensions;
 use glam::Vec3;
 use import_types::{ImportError, ImportedLight, ImportedModel, Importers, SourceFile};
-use scene_types::{Material, Mesh, Wrap};
+use scene_types::{Material, Mesh, Transparency, Wrap};
 use serde_json::{Value, json};
 
 /// Imports a file written in a folder that also has the image `red paint.png`.
@@ -123,7 +123,7 @@ fn what_cannot_be_drawn_is_left_out_with_a_warning() {
 fn materials_keep_their_values_and_images() {
     let mut file = file(4, &[0, 1, 2]);
     file["extensionsUsed"] = json!(["KHR_materials_emissive_strength"]);
-    file["images"] = json!([{ "uri": "red%20paint.png" }, { "uri": "missing.png" }]);
+    file["images"] = json!([{ "uri": "red%20paint.png", "name": "Red" }, { "uri": "missing.png" }]);
     file["samplers"] = json!([{ "wrapS": 33071 }]);
     file["textures"] = json!([{ "source": 0, "sampler": 0 }, { "source": 1 }]);
     file["materials"] = json!([{
@@ -133,6 +133,7 @@ fn materials_keep_their_values_and_images() {
             "baseColorTexture": { "index": 0 }
         },
         "normalTexture": { "index": 1, "scale": 2 },
+        "occlusionTexture": { "index": 0, "strength": 0.25 },
         "emissiveFactor": [1, 0.5, 0],
         "extensions": { "KHR_materials_emissive_strength": { "emissiveStrength": 4 } },
         "alphaMode": "MASK",
@@ -149,11 +150,13 @@ fn materials_keep_their_values_and_images() {
         emission: Vec3::new(4.0, 2.0, 0.0),
         opacity: 0.75,
         relief: 2.0,
-        cutoff: Some(0.5),
+        occlusion: 0.25,
+        transparency: Transparency::Holes(0.5),
         double_sided: true,
         images: scene_types::MaterialImages {
-            color: Some(model.name("image/0")),
-            normal: Some(model.name("image/1")),
+            color: Some(model.name("image/Red")),
+            occlusion: Some(model.name("image/Red")),
+            normal: Some(model.name("image#1")),
             ..Default::default()
         },
     };
@@ -161,7 +164,7 @@ fn materials_keep_their_values_and_images() {
     let [(name, image)] = &model.images[..] else {
         panic!("only one image exists");
     };
-    assert_eq!(*name, model.name("image/0"));
+    assert_eq!(*name, model.name("image/Red"));
     assert_eq!(image.pixels(), [255, 0, 0, 255]);
     assert_eq!(image.wrap, [Wrap::Clamp, Wrap::Repeat]);
     assert!(model.warnings[0].contains("missing.png"));
@@ -244,5 +247,112 @@ fn a_file_that_cannot_work_is_refused() {
     let mut content = file(4, &[0, 1, 2]);
     content["extensionsUsed"] = json!(["OTHER_extension"]);
     content["extensionsRequired"] = json!(["OTHER_extension"]);
-    assert!(import_json(&content).is_err());
+    let error = import_json(&content).unwrap_err().to_string();
+    assert!(error.contains("`OTHER_extension`"), "{error}");
+}
+
+/// Changes one value of a file, or adds it.
+fn change(content: &mut Value, pointer: &str, value: Value) {
+    let (parent, key) = pointer.rsplit_once('/').unwrap();
+    match content.pointer_mut(parent).unwrap() {
+        Value::Array(items) => items[key.parse::<usize>().unwrap()] = value,
+        parent => parent[key] = value,
+    }
+}
+
+#[test]
+fn a_malformed_mesh_is_left_out() {
+    let sparse = json!({
+        "count": 1,
+        "indices": { "bufferView": 1, "componentType": 5121 },
+        "values": { "bufferView": 0 }
+    });
+    let huge_sparse = json!({
+        "count": 100_000_000_000_u64, "componentType": 5126, "type": "VEC3",
+        "min": [0, 0, 0], "max": [1, 1, 0], "sparse": sparse
+    });
+    for (pointer, value) in [
+        ("/accessors/0/count", json!(0)),
+        ("/accessors/0/count", json!(5)),
+        ("/accessors/0", huge_sparse),
+        ("/accessors/1/componentType", json!(5126)),
+        ("/accessors/1/byteOffset", json!(u64::MAX)),
+        ("/bufferViews/0/byteOffset", json!(u64::MAX)),
+        ("/bufferViews/0/byteLength", json!(1000)),
+    ] {
+        let mut content = file(4, &[0, 1, 2]);
+        change(&mut content, pointer, value.clone());
+        let model = import_json(&content).unwrap();
+        assert!(model.meshes.is_empty(), "{pointer} = {value}");
+        assert_eq!(model.warnings.len(), 1, "{pointer} = {value}");
+    }
+    for name in ["NORMAL", "TEXCOORD_0"] {
+        let mut content = file(4, &[0, 1, 2]);
+        let attributes = "/meshes/0/primitives/0/attributes";
+        change(&mut content, &format!("{attributes}/{name}"), json!(1));
+        assert!(import_json(&content).unwrap().meshes.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_malformed_image_is_left_out() {
+    for image in [
+        json!({}),
+        json!({ "bufferView": 0 }),
+        json!({ "bufferView": 0, "mimeType": "image/png" }),
+    ] {
+        let mut content = file(4, &[0, 1, 2]);
+        content["images"] = json!([image]);
+        content["textures"] = json!([{ "source": 0 }]);
+        let model = import_json(&content).unwrap();
+        assert!(model.images.is_empty());
+        assert_eq!(model.warnings.len(), 1);
+    }
+}
+
+#[test]
+fn nodes_that_are_not_a_tree_are_refused() {
+    for nodes in [
+        json!([{ "children": [0] }]),
+        json!([{ "children": [1, 2] }, { "children": [3] }, { "children": [3] }, {}]),
+    ] {
+        let mut content = file(4, &[0, 1, 2]);
+        content["nodes"] = nodes;
+        let error = import_json(&content).unwrap_err().to_string();
+        assert!(error.contains("several parents"), "{error}");
+    }
+}
+
+#[test]
+fn a_flattened_node_keeps_a_valid_place() {
+    let flat = json!([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1]);
+    for node in [
+        json!({ "matrix": flat }),
+        json!({ "rotation": [0, 0, 0, 0] }),
+    ] {
+        let mut content = file(4, &[0, 1, 2]);
+        content["nodes"] = json!([node]);
+        let model = import_json(&content).unwrap();
+        assert!(model.nodes[0].transform.affine().is_finite());
+        assert_eq!(model.warnings.len(), 1);
+    }
+}
+
+#[test]
+fn names_come_from_the_file_unless_they_are_shared() {
+    let mut content = file(4, &[0, 1, 2]);
+    content["materials"] = json!([{ "name": "Wood" }, { "name": "Paint" }, { "name": "Paint" }]);
+    let model = import_json(&content).unwrap();
+    let names = model.materials.iter().map(|(name, _)| name.as_str());
+    let expected = [
+        "test.gltf#material/Wood",
+        "test.gltf#material#1",
+        "test.gltf#material#2",
+        "test.gltf#default material",
+    ];
+    assert!(names.eq(expected));
+    // The default material of the format is a rough metal.
+    let (name, material) = &model.materials[3];
+    assert_eq!((material.roughness, material.metallic), (1.0, 1.0));
+    assert_eq!(model.nodes[0].meshes[0].material, *name);
 }

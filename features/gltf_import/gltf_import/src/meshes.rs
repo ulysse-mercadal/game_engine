@@ -1,27 +1,44 @@
+use crate::FileContent;
+use crate::validate::check_primitive;
 use glam::Vec3;
 use gltf::mesh::Mode;
-use gltf::{Document, Primitive};
+use gltf::{Primitive, Semantic};
 use import_types::{ImportError, ImportedModel};
 use scene_types::{Mesh, Vertex};
 
 /// Each primitive becomes a mesh, because it has its own material.
-pub fn import(model: &mut ImportedModel, document: &Document, buffers: &[Vec<u8>]) {
-    for mesh in document.meshes() {
+pub fn import(model: &mut ImportedModel, content: &FileContent) {
+    for mesh in content.document.meshes() {
         for primitive in mesh.primitives() {
-            let name = name(model, &mesh, &primitive);
-            match convert(&primitive, buffers) {
-                Ok(mesh) => model.meshes.push((name, mesh)),
+            warn_about_ignored(model, &primitive);
+            match convert(&primitive, &content.buffers) {
+                Ok(converted) => {
+                    let name = name(content, &mesh, &primitive);
+                    model.meshes.push((name, converted));
+                }
                 Err(error) => model.warn(format!("mesh {}: {error}", mesh.index())),
             }
         }
     }
 }
 
-pub fn name(model: &ImportedModel, mesh: &gltf::Mesh, primitive: &Primitive) -> String {
-    model.name(&format!("mesh/{}/{}", mesh.index(), primitive.index()))
+pub fn name(content: &FileContent, mesh: &gltf::Mesh, primitive: &Primitive) -> String {
+    let name = &content.names.meshes[mesh.index()];
+    format!("{name}/{}", primitive.index())
+}
+
+/// Tangents are not in the list: the shader finds them by itself.
+fn warn_about_ignored(model: &mut ImportedModel, primitive: &Primitive) {
+    if primitive.get(&Semantic::Colors(0)).is_some() {
+        model.warn("colors of vertices are ignored");
+    }
+    if primitive.morph_targets().len() > 0 {
+        model.warn("morph targets are ignored");
+    }
 }
 
 fn convert(primitive: &Primitive, buffers: &[Vec<u8>]) -> Result<Mesh, ImportError> {
+    check_primitive(primitive)?;
     let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
     let positions = reader.read_positions();
     let positions = positions.ok_or_else(|| ImportError::new("it has no position"))?;
