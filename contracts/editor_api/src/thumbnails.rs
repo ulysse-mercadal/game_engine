@@ -15,7 +15,7 @@ pub trait Thumbnail: Send + Sync {
 
 /// What a [`Thumbnail`] gives.
 pub enum Drawing {
-    /// Of any size.
+    /// Of any size, but a large one takes a lot of memory for nothing.
     Picture(ColorImage),
     /// Fills an empty world, which is then drawn like a game. No system runs, so objects need
     /// their final place, and there must be a camera.
@@ -77,8 +77,14 @@ impl Thumbnails {
         self.known.insert(path.to_owned(), known);
     }
 
-    /// Every file is checked again. The old pictures stay meanwhile.
-    pub fn outdate(&mut self) {
+    /// Draws a file again. The old picture stays meanwhile.
+    pub fn outdate(&mut self, path: &str) {
+        if let Some(known) = self.known.get_mut(path) {
+            known.is_current = false;
+        }
+    }
+
+    pub fn outdate_all(&mut self) {
         for known in self.known.values_mut() {
             known.is_current = false;
         }

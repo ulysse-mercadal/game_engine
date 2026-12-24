@@ -1,19 +1,23 @@
 //! Draws the pictures of files, a few at a time, and keeps them on the disk.
 
+mod background;
 mod disk;
 
-use crate::Editor;
-use crate::views::Views;
 pub use disk::Folder;
-use disk::Kept;
+
+use crate::Editor;
+use crate::editor::TASKS_PERIOD;
+use crate::views::Views;
+use background::{Fill, Found, Origin, find, finish};
+use disk::{Look, stamp};
+use editor_api::Thumbnail;
 use editor_api::egui::{ColorImage, Context, TextureHandle, TextureOptions};
-use editor_api::{Drawing, Thumbnail};
 use engine_api::ecs::World;
 use engine_api::{Assets, Extensions, Task, Tasks};
-use image::RgbaImage;
-use image::imageops::{self, FilterType};
 use render::Readback;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// In pixels, twice the size on a common screen.
 const SIDE: u32 = 180;
@@ -21,6 +25,8 @@ const SIDE: u32 = 180;
 const MOST_AT_ONCE: usize = 4;
 /// Pictures in memory. The ones that were not shown for the longest time go first.
 const MOST_KEPT: usize = 512;
+/// How often to look whether another program changed a file.
+const CHECK_PERIOD: Duration = Duration::from_secs(2);
 
 /// Turns the files that panels show into textures.
 #[derive(Default)]
@@ -30,10 +36,12 @@ pub struct Artist {
     folder: Option<Folder>,
     /// Removes the old pictures.
     _cleaning: Option<Task<()>>,
+    look: Option<Arc<Look>>,
+    versions: Versions,
     works: HashMap<String, Work>,
     pictures: HashMap<String, Picture>,
-    /// Versions of the files and of the plugins that everything was drawn with.
-    versions: Versions,
+    check: Option<Task<Vec<String>>>,
+    last_check: Option<Instant>,
     frame: u64,
 }
 
@@ -43,30 +51,23 @@ type Versions = [Option<u64>; 3];
 struct Picture {
     /// Frees the texture at the end. `None` if it cannot be drawn.
     _texture: Option<TextureHandle>,
+    origin: Origin,
     last_shown: u64,
 }
 
 /// What is being drawn.
 enum Work {
-    InBackground(Task<Result<Found, String>>),
+    InBackground(Task<(Origin, Result<Found, String>)>),
     /// Waits for its turn on the card.
-    Scene(Fill, Option<Kept>),
-    Drawing(Readback, Option<Kept>),
+    Scene(Fill, Origin),
+    Drawing(Readback, Origin),
 }
-
-type Fill = Box<dyn FnOnce(&mut World) + Send>;
 
 /// What a piece of work becomes at the next frame.
 enum Step {
     Goes(Work),
-    /// `None` if it cannot be drawn.
-    Ends(Option<ColorImage>),
-}
-
-enum Found {
-    Picture(ColorImage),
-    /// With where to keep the picture.
-    Scene(Fill, Option<Kept>),
+    /// Without an image, it cannot be drawn.
+    Ends(Origin, Option<ColorImage>),
 }
 
 impl Editor {
@@ -85,35 +86,42 @@ impl Editor {
         artist.frame += 1;
         let versions = versions(world, self.panels.extensions());
         if artist.versions != versions {
-            artist.versions = versions;
-            artist.works.clear();
-            self.thumbnails.outdate();
-        }
-        for (path, thumbnail) in self.thumbnails.take_wanted() {
-            artist.start(path, thumbnail);
-        }
-        for (path, image) in artist.go_on(world, self.views.as_mut()) {
-            let load = |image| ctx.load_texture(&path, image, TextureOptions::LINEAR);
-            let texture = image.map(load);
-            self.thumbnails
-                .set(&path, texture.as_ref().map(TextureHandle::id));
-            let last_shown = artist.frame;
-            let picture = Picture {
-                _texture: texture,
-                last_shown,
-            };
-            artist.pictures.insert(path, picture);
+            artist.start_again(versions, self.views.as_ref());
+            self.thumbnails.outdate_all();
         }
         for path in self.thumbnails.take_shown() {
             if let Some(picture) = artist.pictures.get_mut(&path) {
                 picture.last_shown = artist.frame;
             }
         }
+        for path in artist.find_changed() {
+            self.thumbnails.outdate(&path);
+        }
+        for (path, thumbnail) in self.thumbnails.take_wanted() {
+            artist.start(path, thumbnail);
+        }
+        let finished = artist.go_on(world, self.views.as_mut());
+        if !finished.is_empty() {
+            // The panels are already drawn, and may want others.
+            ctx.request_repaint();
+        }
+        for (path, origin, image) in finished {
+            let load = |image| ctx.load_texture(&path, image, TextureOptions::LINEAR);
+            let texture = image.map(load);
+            let shown = texture.as_ref().map(TextureHandle::id);
+            self.thumbnails.set(&path, shown);
+            let picture = Picture {
+                _texture: texture,
+                origin,
+                last_shown: artist.frame,
+            };
+            artist.pictures.insert(path, picture);
+        }
         for path in artist.forget_oldest() {
             self.thumbnails.forget(&path);
         }
-        if !artist.works.is_empty() {
-            ctx.request_repaint_after(crate::editor::TASKS_PERIOD);
+        if !artist.is_idle() {
+            ctx.request_repaint_after(TASKS_PERIOD);
         }
     }
 }
@@ -129,57 +137,96 @@ fn versions(world: &World, editor: &Extensions) -> Versions {
 }
 
 impl Artist {
+    fn is_idle(&self) -> bool {
+        self.works.is_empty() && self.check.is_none()
+    }
+
+    /// Everything may look different.
+    fn start_again(&mut self, versions: Versions, views: Option<&Views>) {
+        self.versions = versions;
+        self.works.clear();
+        let pipeline = views.and_then(|views| views.pipeline_text().ok());
+        let look = self.folder.clone().zip(pipeline);
+        let look = look.map(|(folder, pipeline)| Look::new(folder, pipeline));
+        self.look = look.map(Arc::new);
+    }
+
+    /// The files that are shown and that another program changed.
+    fn find_changed(&mut self) -> Vec<String> {
+        if let Some(changed) = self.check.as_ref().and_then(Task::take) {
+            self.check = None;
+            return changed.unwrap_or_default();
+        }
+        let is_recent = |last: Instant| last.elapsed() < CHECK_PERIOD;
+        if self.check.is_none() && !self.last_check.is_some_and(is_recent) {
+            self.last_check = Some(Instant::now());
+            let shown = self.pictures.iter();
+            let shown = shown.filter(|(_, picture)| picture.last_shown == self.frame);
+            let shown = shown.map(|(path, Picture { origin, .. })| {
+                (path.clone(), origin.files.clone(), origin.stamp.clone())
+            });
+            let shown: Vec<_> = shown.collect();
+            self.check = Some(self.tasks.start(move || {
+                let changed = shown
+                    .into_iter()
+                    .filter(|(_, files, old)| stamp(files) != *old);
+                changed.map(|(path, ..)| path).collect()
+            }));
+        }
+        Vec::new()
+    }
+
     /// The others are asked for again at the next frame, if they are still shown.
     fn start(&mut self, path: String, thumbnail: Box<dyn Thumbnail>) {
         if self.works.len() >= MOST_AT_ONCE || self.works.contains_key(&path) {
             return;
         }
-        let folder = self.folder.clone();
-        let task = self.tasks.start(move || find(&*thumbnail, folder.as_ref()));
+        let look = self.look.clone();
+        let task = self.tasks.start(move || find(&*thumbnail, look.as_deref()));
         self.works.insert(path, Work::InBackground(task));
     }
 
-    /// Returns what is finished, without an image for what cannot be drawn.
+    /// Returns what is finished.
     fn go_on(
         &mut self,
         world: &World,
         mut views: Option<&mut Views>,
-    ) -> Vec<(String, Option<ColorImage>)> {
+    ) -> Vec<(String, Origin, Option<ColorImage>)> {
         let mut finished = Vec::new();
+        // For the window to stay fluid.
+        let mut has_drawn = false;
         for (path, work) in std::mem::take(&mut self.works) {
             let step = match work {
                 Work::InBackground(task) => look_at(task),
-                // A single scene for each frame, for the window to stay fluid.
-                Work::Scene(fill, kept) => match views.take() {
-                    Some(views) => match views.draw_apart(world, fill, SIDE) {
-                        Ok(readback) => Step::Goes(Work::Drawing(readback, kept)),
-                        Err(_) => Step::Ends(None),
-                    },
-                    None => Step::Goes(Work::Scene(fill, kept)),
-                },
-                Work::Drawing(readback, kept) => match readback.take() {
-                    Some(Ok(pixels)) => Step::Goes(self.keep(pixels, kept)),
-                    Some(Err(_)) => Step::Ends(None),
-                    None => Step::Goes(Work::Drawing(readback, kept)),
-                },
+                Work::Scene(fill, origin) if has_drawn => Step::Goes(Work::Scene(fill, origin)),
+                Work::Scene(fill, origin) => {
+                    has_drawn = true;
+                    draw_scene(world, views.as_deref_mut(), fill, origin)
+                }
+                Work::Drawing(readback, origin) => self.look_at_card(readback, origin),
             };
             match step {
                 Step::Goes(work) => _ = self.works.insert(path, work),
-                Step::Ends(image) => finished.push((path, image)),
+                Step::Ends(origin, image) => finished.push((path, origin, image)),
             }
+        }
+        if self.works.is_empty()
+            && let Some(views) = views
+        {
+            views.free_apart();
         }
         finished
     }
 
-    fn keep(&self, pixels: Vec<u8>, kept: Option<Kept>) -> Work {
-        Work::InBackground(self.tasks.start(move || {
-            let image = RgbaImage::from_raw(SIDE, SIDE, pixels);
-            let image = image.ok_or("the card sent too few pixels")?;
-            if let Some(kept) = kept {
-                kept.write(&image);
-            }
-            Ok(Found::Picture(to_egui(&image)))
-        }))
+    fn look_at_card(&self, readback: Readback, origin: Origin) -> Step {
+        match readback.take() {
+            Some(Ok(pixels)) => Step::Goes(Work::InBackground(self.tasks.start(move || {
+                let found = finish(pixels, origin.kept.as_ref());
+                (origin, found)
+            }))),
+            Some(Err(_)) => Step::Ends(origin, None),
+            None => Step::Goes(Work::Drawing(readback, origin)),
+        }
     }
 
     fn forget_oldest(&mut self) -> Vec<String> {
@@ -198,106 +245,21 @@ impl Artist {
     }
 }
 
-fn look_at(task: Task<Result<Found, String>>) -> Step {
+fn look_at(task: Task<(Origin, Result<Found, String>)>) -> Step {
     match task.take() {
-        Some(Ok(Ok(Found::Picture(image)))) => Step::Ends(Some(image)),
-        Some(Ok(Ok(Found::Scene(fill, kept)))) => Step::Goes(Work::Scene(fill, kept)),
-        Some(Ok(Err(_)) | Err(_)) => Step::Ends(None),
+        Some(Ok((origin, Ok(Found::Picture(image))))) => Step::Ends(origin, Some(image)),
+        Some(Ok((origin, Ok(Found::Scene(fill))))) => Step::Goes(Work::Scene(fill, origin)),
+        Some(Ok((origin, Err(_)))) => Step::Ends(origin, None),
+        Some(Err(_)) => Step::Ends(Origin::default(), None),
         None => Step::Goes(Work::InBackground(task)),
     }
 }
 
-/// Reads a picture from the disk, or draws it.
-fn find(thumbnail: &dyn Thumbnail, folder: Option<&Folder>) -> Result<Found, String> {
-    let kept = folder.and_then(|folder| folder.place(&thumbnail.files(), SIDE));
-    if let Some(image) = kept.as_ref().and_then(|kept| kept.read(SIDE)) {
-        return Ok(Found::Picture(to_egui(&image)));
-    }
-    match thumbnail.draw()? {
-        Drawing::Scene(fill) => Ok(Found::Scene(fill, kept)),
-        Drawing::Picture(image) => {
-            let image = fit(&image).ok_or("the picture is empty")?;
-            if let Some(kept) = kept {
-                kept.write(&image);
-            }
-            Ok(Found::Picture(to_egui(&image)))
-        }
-    }
-}
-
-fn to_egui(image: &RgbaImage) -> ColorImage {
-    let size = [image.width(), image.height()].map(|side| side as usize);
-    ColorImage::from_rgba_unmultiplied(size, image)
-}
-
-/// Puts the whole picture in the middle of a square.
-fn fit(image: &ColorImage) -> Option<RgbaImage> {
-    let size = image.resolution().map(|side| side as u32);
-    let pixels = image.pixels().iter();
-    let pixels = pixels.flat_map(|pixel| pixel.to_srgba_unmultiplied());
-    let image = RgbaImage::from_raw(size[0], size[1], pixels.collect())?;
-    let largest = size[0].max(size[1]);
-    if size.contains(&0) {
-        return None;
-    }
-    let scaled = |side: u32| (side * SIDE / largest).max(1);
-    let [width, height] = size.map(scaled);
-    // Small pictures are often made of pixels that must stay sharp.
-    let image = match largest < SIDE {
-        true => imageops::resize(&image, width, height, FilterType::Nearest),
-        false => imageops::thumbnail(&image, width, height),
-    };
-    let mut square = RgbaImage::new(SIDE, SIDE);
-    let [left, top] = [width, height].map(|side| i64::from((SIDE - side) / 2));
-    imageops::replace(&mut square, &image, left, top);
-    Some(square)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use editor_api::egui::Color32;
-
-    #[test]
-    fn a_picture_keeps_its_proportions() {
-        for size in [[400, 200], [2, 1]] {
-            let image = ColorImage::filled(size, Color32::RED);
-            let square = fit(&image).unwrap();
-            assert_eq!(square.dimensions(), (SIDE, SIDE));
-            assert_eq!(square.get_pixel(SIDE / 2, SIDE / 2).0, [255, 0, 0, 255]);
-            assert_eq!(square.get_pixel(SIDE / 2, SIDE / 4 - 2).0[3], 0);
-        }
-        assert!(fit(&ColorImage::filled([0, 4], Color32::RED)).is_none());
-    }
-
-    #[test]
-    fn a_picture_is_drawn_once_for_the_same_files() {
-        struct Fake(std::path::PathBuf, std::sync::atomic::AtomicU32);
-        impl Thumbnail for Fake {
-            fn files(&self) -> Vec<std::path::PathBuf> {
-                vec![self.0.clone()]
-            }
-            fn draw(&self) -> Result<Drawing, String> {
-                self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                Ok(Drawing::Picture(ColorImage::filled([4, 4], Color32::RED)))
-            }
-        }
-        let place = tempfile::tempdir().unwrap();
-        let file = place.path().join("a.png");
-        std::fs::write(&file, "a").unwrap();
-        let folder = Folder {
-            path: place.path().join("kept"),
-            pipeline: file.clone(),
-        };
-        let mut fake = Fake(file.clone(), Default::default());
-        for _ in 0..2 {
-            assert!(find(&fake, Some(&folder)).is_ok());
-        }
-        assert_eq!(*fake.1.get_mut(), 1);
-        std::fs::write(&file, "ab").unwrap();
-        assert!(find(&fake, Some(&folder)).is_ok());
-        assert_eq!(*fake.1.get_mut(), 2);
-        folder.remove_old();
-        assert_eq!(std::fs::read_dir(&folder.path).unwrap().count(), 2);
+/// Without a card to draw with, there is no picture.
+fn draw_scene(world: &World, views: Option<&mut Views>, fill: Fill, origin: Origin) -> Step {
+    let drawn = views.and_then(|views| views.draw_apart(world, fill, SIDE).ok());
+    match drawn {
+        Some(readback) => Step::Goes(Work::Drawing(readback, origin)),
+        None => Step::Ends(origin, None),
     }
 }
