@@ -1,6 +1,7 @@
 use crate::error::EcsError;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -9,7 +10,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 ///
 /// Indices are reused after a despawn, generations are not, so a stale handle
 /// never reaches the entity that took its place.
-#[derive(Clone, Copy, Eq, PartialOrd, Ord, Serialize, Deserialize, Reflect)]
+#[derive(Clone, Copy, Eq, PartialOrd, Ord, Reflect)]
 #[repr(C, align(8))]
 #[reflect(opaque, Serialize, Deserialize, PartialEq, Hash, Debug)]
 pub struct Entity {
@@ -63,6 +64,23 @@ impl Hash for Entity {
 impl fmt::Debug for Entity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}v{}", self.index, self.generation)
+    }
+}
+
+/// Saved as a text such as `4v1`, since a part of a handle means nothing.
+impl Serialize for Entity {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&format_args!("{self:?}"))
+    }
+}
+
+impl<'de> Deserialize<'de> for Entity {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let parts = text.split_once('v').and_then(|(index, generation)| {
+            Some(Self::new(index.parse().ok()?, generation.parse().ok()?))
+        });
+        parts.ok_or_else(|| D::Error::custom(format!("`{text}` is not an entity")))
     }
 }
 
@@ -232,6 +250,15 @@ fn checked_index(index: i64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handle_is_saved_as_text() {
+        let entity = Entity::new(4, 1);
+        let saved = serde_json::to_string(&entity).unwrap();
+        assert_eq!(saved, "\"4v1\"");
+        assert_eq!(serde_json::from_str::<Entity>(&saved).unwrap(), entity);
+        assert!(serde_json::from_str::<Entity>("\"4\"").is_err());
+    }
 
     #[test]
     fn stale_handle_is_dead_after_reuse() {
