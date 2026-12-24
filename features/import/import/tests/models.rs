@@ -1,0 +1,177 @@
+use engine::Engine;
+use engine_api::ecs::{ChildOf, Entity};
+use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
+use glam::Vec3;
+use import_types::{
+    ImportError, ImportReports, ImportedModel, ImportedNode, Importer, Importers, Model, SourceFile,
+};
+use scene_types::{GlobalTransform, Mesh, MeshInstance, Name, Transform};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::time::Duration;
+
+/// Reads files that do not exist: a parent with two meshes, and a child.
+#[derive(Default)]
+struct FakePlugin {
+    reads: Arc<AtomicU32>,
+}
+
+impl LogicPlugin for FakePlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.fake", "1.0.0").depends_on("import")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        let reads = self.reads.clone();
+        registrar.provide::<Importers>(Box::new(FakeImporter { reads }));
+    }
+}
+
+struct FakeImporter {
+    reads: Arc<AtomicU32>,
+}
+
+impl Importer for FakeImporter {
+    fn extensions(&self) -> &[&str] {
+        &["fake"]
+    }
+
+    fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError> {
+        self.reads.fetch_add(1, Relaxed);
+        if file.path() == "broken.fake" {
+            return Err(ImportError::new("it is broken"));
+        }
+        let mut model = ImportedModel::new(file.path());
+        let mesh = MeshInstance {
+            mesh: model.name("cube"),
+            material: String::new(),
+        };
+        model.meshes = vec![(mesh.mesh.clone(), Mesh::cuboid(Vec3::ONE))];
+        model.nodes = vec![
+            ImportedNode {
+                name: "Body".into(),
+                transform: Transform::at(Vec3::X),
+                meshes: vec![mesh.clone(), mesh.clone()],
+                ..ImportedNode::default()
+            },
+            ImportedNode {
+                name: "Wheel".into(),
+                parent: Some(0),
+                transform: Transform::at(Vec3::Y),
+                meshes: vec![mesh],
+                ..ImportedNode::default()
+            },
+        ];
+        model.warn("no color");
+        Ok(model)
+    }
+}
+
+fn engine() -> (Engine, Arc<AtomicU32>) {
+    let mut engine = Engine::default();
+    let fake = FakePlugin::default();
+    let reads = fake.reads.clone();
+    let plugins = vec![
+        (scene::ENGINE_PLUGIN.create)(),
+        (light::ENGINE_PLUGIN.create)(),
+        (import::ENGINE_PLUGIN.create)(),
+        Box::new(fake),
+    ];
+    engine.install(plugins).expect("the plugins start");
+    (engine, reads)
+}
+
+fn update(engine: &mut Engine) {
+    let failures = engine.update(Duration::ZERO);
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+fn spawn(engine: &mut Engine, path: &str) -> Entity {
+    let model = Model { path: path.into() };
+    engine.world_mut().spawn(model).unwrap()
+}
+
+fn find(engine: &Engine, name: &str) -> Vec<Entity> {
+    let names = engine.world().query::<(Entity, &Name)>();
+    let found = names.iter().filter(|(_, it)| it.0 == name);
+    found.map(|(entity, _)| entity).collect()
+}
+
+#[test]
+fn a_model_gets_its_nodes_as_children() {
+    let (mut engine, _) = engine();
+    let root = spawn(&mut engine, "car.fake");
+    update(&mut engine);
+    let world = engine.world();
+    let [body] = find(&engine, "Body")[..] else {
+        panic!("there is one body");
+    };
+    let [wheel] = find(&engine, "Wheel")[..] else {
+        panic!("there is one wheel");
+    };
+    assert_eq!(world.get::<ChildOf>(body).unwrap().0, root);
+    assert_eq!(world.get::<ChildOf>(wheel).unwrap().0, body);
+    let place = world.get::<GlobalTransform>(wheel).unwrap();
+    assert_eq!(place.position(), Vec3::new(1.0, 1.0, 0.0));
+    // The body has two meshes, each in its own part.
+    assert!(!world.has::<MeshInstance>(body));
+    assert_eq!(world.sources::<ChildOf>(body).len(), 3);
+    let mesh = world.get::<MeshInstance>(wheel).unwrap().mesh.clone();
+    assert_eq!(mesh, "car.fake#cube");
+    let assets = world.resource::<Assets>().unwrap();
+    assert!(assets.get::<Mesh>(&mesh).is_some());
+}
+
+#[test]
+fn a_file_is_read_once_and_children_are_created_once() {
+    let (mut engine, reads) = engine();
+    spawn(&mut engine, "car.fake");
+    spawn(&mut engine, "car.fake");
+    update(&mut engine);
+    spawn(&mut engine, "car.fake");
+    update(&mut engine);
+    update(&mut engine);
+    assert_eq!(reads.load(Relaxed), 1);
+    assert_eq!(find(&engine, "Wheel").len(), 3);
+}
+
+#[test]
+fn a_reload_reads_assets_again_and_keeps_children() {
+    let (mut engine, reads) = engine();
+    spawn(&mut engine, "car.fake");
+    update(&mut engine);
+    // As if the types of the assets had been built again.
+    engine.world_mut().insert_resource(Assets::default());
+    let plugin = (import::ENGINE_PLUGIN.create)();
+    let replaced = engine.replace(&["import"], vec![plugin]);
+    replaced.expect("it starts again");
+    update(&mut engine);
+    assert_eq!(reads.load(Relaxed), 2);
+    assert_eq!(find(&engine, "Wheel").len(), 1);
+    let assets = engine.world().resource::<Assets>().unwrap();
+    assert!(assets.get::<Mesh>("car.fake#cube").is_some());
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_reported_and_can_be_tried_again() {
+    let (mut engine, reads) = engine();
+    for path in ["car.fake", "broken.fake", "text.txt"] {
+        spawn(&mut engine, path);
+    }
+    update(&mut engine);
+    update(&mut engine);
+    assert_eq!(reads.load(Relaxed), 2);
+    let reports = engine.world().resource_mut::<ImportReports>();
+    let mut reports = reports.unwrap();
+    assert_eq!(reports.0["car.fake"], Ok(vec!["no color".into()]));
+    assert_eq!(
+        reports.0["broken.fake"],
+        Err(ImportError::new("it is broken"))
+    );
+    let error = reports.0["text.txt"].clone().unwrap_err().to_string();
+    assert!(error.contains(".txt"), "{error}");
+    reports.0.remove("broken.fake");
+    drop(reports);
+    update(&mut engine);
+    assert_eq!(reads.load(Relaxed), 3);
+}
