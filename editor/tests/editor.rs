@@ -579,3 +579,58 @@ fn an_object_is_renamed_in_the_hierarchy() {
     assert_eq!(name, "Moon");
     no_message(&window);
 }
+
+#[test]
+fn escape_gives_up_a_new_name_in_the_hierarchy() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    press(&mut window, Modifiers::NONE, Key::F2);
+    window.event(Event::Text("Moon".to_owned()));
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    click(&mut window, "Crates");
+    find(window.state().world(), "Lamp");
+}
+
+#[test]
+fn escape_takes_back_a_drag() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    let lamp = find(window.state().world(), "Lamp");
+    let read = |window: &Window| *window.state().world().get::<PointLight>(lamp).unwrap();
+    let before = read(&window);
+    let start = window.get_by_label("Portée").rect().center();
+    window.hover_at(start);
+    window.drag_at(start);
+    window.run_steps(1);
+    window.hover_at(start + Vec2::new(40.0, 0.0));
+    window.run_steps(2);
+    assert_ne!(read(&window), before);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert_eq!(read(&window), before);
+}
+
+#[test]
+fn the_view_takes_its_place_back_once_it_is_opened_again() {
+    let mut window = open();
+    let left = |window: &Window, title| {
+        let tab = window.get_by_role_and_label(Role::Tab, title);
+        tab.rect().left()
+    };
+    let before = left(&window, "Scène");
+    choose(&mut window, "Panneaux", "Jeu");
+    click(&mut window, "Panneaux");
+    let entry = window
+        .get_all_by_role_and_label(Role::Button, "Scène")
+        .next_back();
+    entry.expect("the panel is in the menu").click();
+    window.run_steps(3);
+    assert!(window.query_by_role_and_label(Role::Tab, "Scène").is_none());
+    click(&mut window, "Panneaux");
+    let entry = window
+        .get_all_by_role_and_label(Role::Button, "Scène")
+        .next_back();
+    entry.expect("the panel is in the menu").click();
+    window.run_steps(3);
+    assert_eq!(left(&window, "Scène"), before);
+    assert!(left(&window, "Scène") < left(&window, "Propriétés"));
+}

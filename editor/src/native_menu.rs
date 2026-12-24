@@ -3,9 +3,9 @@
 use crate::Editor;
 use crate::menus::{Item, Line, Menu as Content};
 use editor_api::Level;
-use editor_api::egui::{Context, Key, KeyboardShortcut};
+use editor_api::egui::{Context, KeyboardShortcut};
 use muda::accelerator::Accelerator;
-use muda::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, PredefinedMenuItem, Submenu};
+use muda::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -35,7 +35,9 @@ impl NativeMenu {
 
     /// Does what the user chose since the last frame, and shows what changed.
     pub fn update(&mut self, editor: &mut Editor, ctx: &Context) {
+        let mut has_events = false;
         for event in self.chosen.try_iter() {
+            has_events = true;
             let items = self.content.iter().flat_map(|menu| &menu.lines);
             let items = items.cloned().filter_map(Line::item);
             let mut items = items.enumerate();
@@ -43,6 +45,10 @@ impl NativeMenu {
             if let Some((_, item)) = chosen {
                 editor.choose_from_system(ctx, item);
             }
+        }
+        if has_events {
+            // The system checks and unchecks items by itself.
+            self.content.clear();
         }
         let content = editor.menus();
         if self.bar.is_some() && content == self.content {
@@ -100,22 +106,33 @@ fn native(line: &Line, next: &mut usize) -> Box<dyn IsMenuItem> {
         ..
     } = item;
     let shortcut = item.shortcut.as_ref().and_then(accelerator);
-    let item = CheckMenuItem::with_id(id, label, *is_enabled, *is_checked, shortcut);
-    Box::new(item)
+    match item.choice.is_state() {
+        true => Box::new(CheckMenuItem::with_id(
+            id,
+            label,
+            *is_enabled,
+            *is_checked,
+            shortcut,
+        )),
+        false => Box::new(MenuItem::with_id(id, label, *is_enabled, shortcut)),
+    }
 }
 
+/// A key alone is left to the window, or the user could not write with it.
 fn accelerator(shortcut: &KeyboardShortcut) -> Option<Accelerator> {
     let modifiers = shortcut.modifiers;
-    let key = match shortcut.logical_key {
-        Key::Delete => "Backspace",
-        key => key.name(),
-    };
+    if modifiers.is_none() {
+        return None;
+    }
     let parts = [
         (modifiers.command, "Cmd+"),
         (modifiers.shift, "Shift+"),
         (modifiers.alt, "Alt+"),
     ];
     let used = parts.into_iter().filter(|(is_used, _)| *is_used);
-    let text: String = used.map(|(_, name)| name).chain([key]).collect();
+    let text: String = used
+        .map(|(_, name)| name)
+        .chain([shortcut.logical_key.name()])
+        .collect();
     text.parse().ok()
 }

@@ -69,7 +69,7 @@ impl Window {
         }
         if let Some(storage) = context.storage {
             let layout = eframe::get_value::<Layout>(storage, LAYOUT);
-            editor.layout = layout.unwrap_or_default();
+            editor.layout = layout.unwrap_or_default().repaired();
             let preferences = eframe::get_value::<Preferences>(storage, PREFERENCES);
             editor.preferences = preferences.unwrap_or_default();
         }
