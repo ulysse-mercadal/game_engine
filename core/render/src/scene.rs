@@ -46,13 +46,19 @@ fn extract_one(
 
 type Found<'a> = (Extension<'a, dyn Extractor>, Definition);
 
-/// If several plugins provide the same data, the first one by name is used.
 fn find<'a>(name: &'static str, extensions: &'a Extensions) -> Result<Found<'a>, Problem> {
     let extractors = extensions.get::<Extractors>();
-    let mut described = extractors.filter_map(|item| {
+    let described = extractors.filter_map(|item| {
         let provided = item.call(Extractor::provides)?;
         Some((item, provided))
     });
-    let found = described.find(|(_, provided)| provided.name == name);
-    found.ok_or(Problem::MissingSceneData(name))
+    let mut found: Vec<_> = described.filter(|(_, it)| it.name == name).collect();
+    if found.len() > 1 {
+        let plugins = found.iter().map(|(item, _)| item.plugin().to_owned());
+        return Err(Problem::AmbiguousSceneData {
+            data: name,
+            plugins: plugins.collect(),
+        });
+    }
+    found.pop().ok_or(Problem::MissingSceneData(name))
 }

@@ -206,6 +206,34 @@ fn an_extractor_that_fails_is_reported() {
 }
 
 #[test]
+fn drawing_starts_again_once_the_world_is_fixed() {
+    let mut studio = studio(Some(Definition::resource::<Brightness>()));
+    studio.load(fill()).unwrap();
+    studio.world.remove_resource::<Sun>();
+    studio.render().unwrap_err();
+    studio.world.insert_resource(Sun(1.0));
+    assert_eq!(studio.render().unwrap(), 255);
+}
+
+#[test]
+fn two_plugins_cannot_provide_the_same_data() {
+    let mut studio = studio(Some(Definition::resource::<Brightness>()));
+    let copy = ExtractBrightness {
+        provided: Definition::resource::<Brightness>(),
+        calls: studio.calls.clone(),
+    };
+    let extensions = studio.world.resource_mut::<Extensions>();
+    let mut extensions = extensions.expect("they were added");
+    extensions.provide::<Extractors>("moon", Box::new(copy));
+    drop(extensions);
+    let expected = Problem::AmbiguousSceneData {
+        data: "test.brightness",
+        plugins: vec!["moon".into(), "sun".into()],
+    };
+    assert_eq!(studio.load(fill()).unwrap_err(), expected);
+}
+
+#[test]
 fn a_shader_folder_only_gives_its_own_files() {
     let folder = ShaderFolder::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
     assert!(folder.read("graph/mod.rs").is_ok());

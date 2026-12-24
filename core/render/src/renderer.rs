@@ -185,8 +185,8 @@ impl Renderer {
     /// Draws `world` in an image of `size` pixels. Does nothing without a pipeline, or
     /// if the size is empty, as for a minimized window.
     ///
-    /// After an error, the same one is returned until the size, a switch or the
-    /// pipeline changes.
+    /// If a pass fails, the same error is returned until the size, a switch or the
+    /// pipeline changes. Errors about the data of the scene go away with their cause.
     pub fn render(&mut self, world: &World, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
         if size.contains(&0) {
             return Ok(());
@@ -194,8 +194,17 @@ impl Renderer {
         let Some(mut loaded) = self.loaded.take() else {
             return Ok(());
         };
-        let result = self.draw(&mut loaded, world, size);
-        loaded.failure = result.clone().err();
+        if loaded.outdated || loaded.size != size {
+            self.change_layout(&mut loaded, size);
+        }
+        let result = match &loaded.failure {
+            Some(failure) => Err(failure.clone()),
+            None => self.extract(&loaded, world).and_then(|()| {
+                let drawn = self.draw(&loaded);
+                loaded.failure = drawn.clone().err();
+                drawn
+            }),
+        };
         self.loaded = Some(loaded);
         result
     }
@@ -205,20 +214,19 @@ impl Renderer {
         self.image.as_ref()
     }
 
-    fn draw(
-        &mut self,
-        loaded: &mut Loaded,
-        world: &World,
-        size: [u32; 2],
-    ) -> Result<(), Vec<GraphError>> {
-        if loaded.outdated || loaded.size != size {
-            loaded.outdated = false;
-            loaded.size = size;
-            loaded.layout = self.updated_layout(loaded, size)?;
-        } else if let Some(failure) = &loaded.failure {
-            return Err(failure.clone());
-        }
-        self.extract(loaded, world)?;
+    fn change_layout(&self, loaded: &mut Loaded, size: [u32; 2]) {
+        loaded.outdated = false;
+        loaded.size = size;
+        loaded.failure = match self.updated_layout(loaded, size) {
+            Ok(layout) => {
+                loaded.layout = layout;
+                None
+            }
+            Err(errors) => Some(errors),
+        };
+    }
+
+    fn draw(&mut self, loaded: &Loaded) -> Result<(), Vec<GraphError>> {
         let commands = self.record(loaded)?;
         self.checked(|| self.queue.submit(commands))
             .map_err(|problem| vec![GraphError::global(problem)])?;
