@@ -312,6 +312,28 @@ fn choose(window: &mut Window, menu: &str, item: &str) {
 }
 
 #[test]
+fn each_way_to_draw_has_a_key() {
+    let mut window = open();
+    let shown = |window: &Window| {
+        let menu = window.get_by_role_and_label(Role::ComboBox, "Mode de rendu");
+        menu.value().expect("the menu shows the mode")
+    };
+    assert_eq!(shown(&window), "Éclairé");
+    window.hover_at(pos2(695.0, 397.0));
+    for (key, label) in [
+        (Key::Num2, "Non éclairé"),
+        (Key::Num3, "Fil de fer"),
+        (Key::Num4, "Normales"),
+        (Key::Num5, "Profondeur"),
+        (Key::Num1, "Éclairé"),
+    ] {
+        press(&mut window, Modifiers::NONE, key);
+        assert_eq!(shown(&window), label);
+    }
+    no_message(&window);
+}
+
+#[test]
 fn the_theme_and_the_font_change_without_a_restart() {
     let mut window = open();
     assert_eq!(window.ctx.theme(), Theme::Dark);

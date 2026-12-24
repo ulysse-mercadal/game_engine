@@ -1,0 +1,86 @@
+use engine_api::Assets;
+use engine_api::ecs::{Definition, Resource};
+use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
+use render_api::wgpu::{Buffer, BufferUsages, Device};
+use render_api::{ExtractContext, Extractor, RenderError};
+use scene_types::{Mesh, MeshInstance};
+use std::collections::{BTreeSet, HashMap};
+
+/// The sides of the triangles of each mesh, by revision of the asset.
+///
+/// OpenGL cannot draw the sides of triangles on its own, so they are sent as lines.
+#[derive(Resource, Default)]
+#[resource(id = "debug_view.edges")]
+pub struct SceneEdges(pub HashMap<u64, Edges>);
+
+pub struct Edges {
+    /// Holds `u32`, two for each line. They are places in the vertices of the mesh.
+    pub indices: Buffer,
+    pub index_count: u32,
+}
+
+pub struct ExtractEdges;
+
+impl Extractor for ExtractEdges {
+    fn provides(&self) -> Definition {
+        Definition::resource::<SceneEdges>()
+    }
+
+    fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
+        let assets = ctx.world.resource::<Assets>();
+        let assets = assets.ok_or_else(|| RenderError::new("the world has no assets"))?;
+        let mut old = ctx.inputs.remove::<SceneEdges>().unwrap_or_default().0;
+        let mut used = HashMap::new();
+        for object in ctx.world.query::<&MeshInstance>().iter() {
+            let Some((mesh, revision)) = assets.get_with_revision::<Mesh>(&object.mesh) else {
+                continue;
+            };
+            if used.contains_key(&revision) {
+                continue;
+            }
+            let edges = old.remove(&revision).or_else(|| upload(ctx.device, mesh));
+            used.extend(edges.map(|edges| (revision, edges)));
+        }
+        ctx.inputs.insert(SceneEdges(used));
+        Ok(())
+    }
+}
+
+/// `None` if there is nothing to draw, or too much for the card.
+fn upload(device: &Device, mesh: &Mesh) -> Option<Edges> {
+    let edges = edges(mesh.indices());
+    let contents = bytemuck::cast_slice(&edges);
+    let largest = device.limits().max_buffer_size;
+    if edges.is_empty() || size_of_val(contents) as u64 > largest {
+        return None;
+    }
+    Some(Edges {
+        indices: device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("edges"),
+            contents,
+            usage: BufferUsages::INDEX,
+        }),
+        index_count: edges.len() as u32 * 2,
+    })
+}
+
+/// Each side once, even if two triangles share it.
+fn edges(triangles: &[u32]) -> Vec<[u32; 2]> {
+    let sides = triangles
+        .chunks_exact(3)
+        .flat_map(|corners| [(0, 1), (1, 2), (2, 0)].map(|(a, b)| [corners[a], corners[b]]));
+    let sorted = sides.map(|[a, b]| [a.min(b), a.max(b)]);
+    sorted.collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_side_is_drawn_once() {
+        let square = [0, 1, 2, 0, 2, 3];
+        let expected = [[0, 1], [0, 2], [0, 3], [1, 2], [2, 3]];
+        assert_eq!(edges(&square), expected);
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "nodes": {
+    "scene": { "kind": "debug.surface", "settings": { "show": "unlit" } }
+  },
+  "output": "scene.color"
+}
