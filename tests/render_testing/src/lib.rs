@@ -1,4 +1,8 @@
-//! Graphics cards for tests.
+//! Graphics cards and reference images for tests.
+
+mod images;
+
+pub use images::compare;
 
 use render::Gpu;
 use render_api::wgpu::Backends;

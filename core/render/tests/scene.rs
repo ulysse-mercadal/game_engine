@@ -122,7 +122,7 @@ fn studio(provided: Option<Definition>) -> Studio {
     let mut world = World::default();
     world.insert_resource(extensions);
     world.insert_resource(Sun(1.0));
-    let gpu = test_gpus::any();
+    let gpu = render_testing::any();
     Studio {
         renderer: Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone()),
         gpu,
