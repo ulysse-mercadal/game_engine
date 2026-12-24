@@ -1,5 +1,5 @@
 use crate::bundle::Bundle;
-use crate::component::{Component, ComponentDescriptor};
+use crate::component::{Component, ComponentDescriptor, Value};
 use crate::components::{Components, PreparedComponents};
 use crate::deferred::{Deferred, DeferredQueue};
 use crate::entity::{Entities, Entity};
@@ -203,6 +203,12 @@ impl World {
         true
     }
 
+    /// Reads a component whose type is unknown, by its id. `None` if the entity
+    /// does not have it.
+    pub fn value(&self, entity: Entity, component: &str) -> Option<Result<Value, String>> {
+        self.components.column(component)?.value(entity)
+    }
+
     pub fn is_enabled<T: Component>(&self, entity: Entity) -> Option<bool> {
         self.components.borrow::<T>()?.is_enabled(entity)
     }
@@ -252,6 +258,10 @@ impl World {
 
     pub fn remove_resource<R: Resource>(&mut self) -> Option<R> {
         self.resources.remove()
+    }
+
+    pub fn has_resource(&self, id: &str) -> bool {
+        self.resources.contains(id)
     }
 
     /// For a plugin loader, which must remove the resources of a plugin before it

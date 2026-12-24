@@ -142,6 +142,11 @@ impl Components {
         self.entries.iter().map(|entry| &entry.descriptor)
     }
 
+    pub fn column(&self, id: &str) -> Option<&dyn AnyColumn> {
+        let index = self.by_id.get(id)?;
+        Some(&*self.entries[*index].column)
+    }
+
     pub fn column_mut(&mut self, index: usize) -> &mut dyn AnyColumn {
         &mut *self.entries[index].column
     }
