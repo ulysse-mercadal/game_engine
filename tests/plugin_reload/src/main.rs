@@ -10,14 +10,30 @@ mod build;
 
 use build::Build;
 use engine::{Engine, PluginError, PluginState};
+use engine_api::Extensions;
 use engine_api::ecs::{Entity, Value};
 use plugin_host::{HostError, PluginHost, Reload};
+use render_api::{Extractors, Pipeline, PipelineError, RenderNodes};
 use std::time::{Duration, Instant};
 
 const FRAME: Duration = Duration::from_millis(16);
 const CIRCLE: &str = "fixture_circle";
 const SHAPES: &str = "fixture_shapes";
 const RENAMED: &str = "fixture_renamed";
+/// The id of each one is the name of its crate.
+const ENGINE_PLUGINS: &[&str] = &[
+    "scene",
+    "light",
+    "forward",
+    "shader_pass",
+    "import",
+    "gltf_import",
+];
+
+/// Only there to link `render_api`, which the plugins look for among the libraries of the
+/// program.
+#[used]
+static USES_RENDER_API: fn(&str) -> Result<Pipeline, PipelineError> = Pipeline::from_text;
 
 fn main() {
     let build = Build::from_arguments();
@@ -36,6 +52,7 @@ fn main() {
     test.recovers_from_a_broken_plugin(shape);
     test.refuses_two_libraries_with_the_same_id();
     test.forgets_unloaded_plugins();
+    test.loads_the_plugins_of_the_engine();
     println!("plugin reload works");
 }
 
@@ -158,6 +175,20 @@ impl Test {
         self.build.deliver(&[CIRCLE, RENAMED]);
         self.assert_reloads(&[]);
         assert_eq!(self.engine.plugins().count(), 1);
+    }
+
+    /// They use more libraries than the ones made for this test.
+    fn loads_the_plugins_of_the_engine(&mut self) {
+        for name in ENGINE_PLUGINS {
+            self.build.deliver(&[name]);
+            self.load(name).expect("the plugin loads");
+        }
+        self.assert_active(ENGINE_PLUGINS);
+        let extensions = self.engine.world().resource::<Extensions>();
+        let extensions = extensions.expect("the engine has extensions");
+        // The camera, the meshes and the lights.
+        assert_eq!(extensions.get::<Extractors>().count(), 3);
+        assert_eq!(extensions.get::<RenderNodes>().count(), 2);
     }
 
     fn load(&mut self, name: &str) -> Result<(), HostError> {
