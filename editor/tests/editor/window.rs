@@ -9,7 +9,7 @@ use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, View
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{Component, Entity, World};
-use engine_api::{LogicPlugin, LogicRegistrar, Manifest};
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::{IVec3, Vec3};
 use light_types::PointLight;
 use scene_types::Name;
@@ -149,9 +149,15 @@ pub fn window(editor: Editor) -> Window {
     let mut window = Harness::builder()
         .with_size(SIZE)
         .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
-    // Imported models appear on the second frame.
-    window.run_steps(4);
+    show_models(&mut window);
     window
+}
+
+/// Runs the first frames, with the models that are read in the background.
+pub fn show_models(window: &mut Window) {
+    window.run_steps(1);
+    window.state().world().resource::<Tasks>().unwrap().wait();
+    window.run_steps(4);
 }
 
 pub fn open() -> Window {

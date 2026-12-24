@@ -3,18 +3,20 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
 use import_types::{
-    ImportError, ImportReports, ImportedModel, ImportedNode, Importer, Importers, Model,
-    ModelSpawned, SourceFile,
+    ImportError, ImportReport, ImportReports, ImportedModel, ImportedNode, Importer, Importers,
+    Model, ModelSpawned, SourceFile,
 };
 use scene_types::{GlobalTransform, Mesh, MeshInstance, Name, Transform};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Reads files that do not exist: a parent with two meshes, and a child.
 #[derive(Default)]
 struct FakePlugin {
     reads: Arc<AtomicU32>,
+    /// Held while files must not be read to the end.
+    door: Arc<Mutex<()>>,
 }
 
 impl LogicPlugin for FakePlugin {
@@ -23,13 +25,14 @@ impl LogicPlugin for FakePlugin {
     }
 
     fn register(&self, registrar: &mut LogicRegistrar) {
-        let reads = self.reads.clone();
-        registrar.provide::<Importers>(Box::new(FakeImporter { reads }));
+        let (reads, door) = (self.reads.clone(), self.door.clone());
+        registrar.provide::<Importers>(Box::new(FakeImporter { reads, door }));
     }
 }
 
 struct FakeImporter {
     reads: Arc<AtomicU32>,
+    door: Arc<Mutex<()>>,
 }
 
 impl Importer for FakeImporter {
@@ -39,6 +42,7 @@ impl Importer for FakeImporter {
 
     fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError> {
         self.reads.fetch_add(1, Relaxed);
+        drop(self.door.lock().unwrap());
         if file.path() == "broken.fake" {
             return Err(ImportError::new("it is broken"));
         }
@@ -69,9 +73,13 @@ impl Importer for FakeImporter {
 }
 
 fn engine() -> (Engine, Arc<AtomicU32>) {
-    let mut engine = Engine::default();
     let fake = FakePlugin::default();
     let reads = fake.reads.clone();
+    (engine_with(fake), reads)
+}
+
+fn engine_with(fake: FakePlugin) -> Engine {
+    let mut engine = Engine::default();
     let plugins = vec![
         (scene::ENGINE_PLUGIN.create)(),
         (light::ENGINE_PLUGIN.create)(),
@@ -79,11 +87,11 @@ fn engine() -> (Engine, Arc<AtomicU32>) {
         Box::new(fake),
     ];
     engine.install(plugins).expect("the plugins start");
-    (engine, reads)
+    engine
 }
 
 fn update(engine: &mut Engine) {
-    let failures = engine.update(Duration::ZERO);
+    let failures = engine.settle();
     assert!(failures.is_empty(), "{failures:?}");
 }
 
@@ -162,7 +170,10 @@ fn a_new_importer_reads_the_files_again() {
     assert!(find(&engine, "Wheel").is_empty());
     let install = |engine: &mut Engine| {
         let reads = reads.clone();
-        let installed = engine.install(vec![Box::new(FakePlugin { reads })]);
+        let installed = engine.install(vec![Box::new(FakePlugin {
+            reads,
+            ..FakePlugin::default()
+        })]);
         installed.expect("it starts");
         update(engine);
     };
@@ -185,12 +196,18 @@ fn a_file_that_cannot_be_read_is_reported_and_can_be_tried_again() {
     assert_eq!(reads.load(Relaxed), 2);
     let reports = engine.world().resource_mut::<ImportReports>();
     let mut reports = reports.unwrap();
-    assert_eq!(reports.0["car.fake"], Ok(vec!["no color".into()]));
+    assert_eq!(
+        reports.0["car.fake"],
+        ImportReport::Imported(vec!["no color".into()])
+    );
     assert_eq!(
         reports.0["broken.fake"],
-        Err(ImportError::new("it is broken"))
+        ImportReport::Failed(ImportError::new("it is broken"))
     );
-    let error = reports.0["text.txt"].clone().unwrap_err().to_string();
+    let ImportReport::Failed(error) = &reports.0["text.txt"] else {
+        panic!("nothing reads it");
+    };
+    let error = error.to_string();
     assert!(error.contains(".txt"), "{error}");
     reports.0.remove("broken.fake");
     drop(reports);
@@ -272,5 +289,32 @@ fn a_model_is_read_again_when_files_change() {
     update(&mut engine);
     assert_eq!(reads.load(Relaxed), 4);
     // What the user made of its children stays.
+    assert_eq!(find(&engine, "Body").len(), 1);
+}
+
+#[test]
+fn frames_go_on_while_a_file_is_read() {
+    let fake = FakePlugin::default();
+    let (reads, door) = (fake.reads.clone(), fake.door.clone());
+    let mut engine = engine_with(fake);
+    spawn(&mut engine, "car.fake");
+    let closed = door.lock().unwrap();
+    let report = |engine: &Engine| {
+        let reports = engine.world().resource::<ImportReports>().unwrap();
+        reports.0["car.fake"].clone()
+    };
+    for _ in 0..3 {
+        assert!(engine.update(Duration::ZERO).is_empty());
+        assert_eq!(report(&engine), ImportReport::Reading);
+        assert!(find(&engine, "Body").is_empty());
+    }
+    // What is being read is already old.
+    let assets = engine.world().resource_mut::<Assets>();
+    assets.unwrap().files_changed();
+    assert!(engine.update(Duration::ZERO).is_empty());
+    drop(closed);
+    update(&mut engine);
+    assert!(reads.load(Relaxed) >= 1);
+    assert!(matches!(report(&engine), ImportReport::Imported(_)));
     assert_eq!(find(&engine, "Body").len(), 1);
 }

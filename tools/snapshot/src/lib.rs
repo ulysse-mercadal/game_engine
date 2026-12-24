@@ -4,14 +4,13 @@ use engine::Engine;
 use engine_api::Assets;
 use engine_api::ecs::World;
 use glam::Vec3;
-use import_types::{ImportReports, Model};
+use import_types::{ImportReport, ImportReports, Model};
 use light_types::DirectionalLight;
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, GlobalTransform, Mesh, MeshInstance, Transform};
 use std::error::Error;
 use std::path::Path;
-use std::time::Duration;
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
 
@@ -68,11 +67,15 @@ fn import(engine: &mut Engine, path: &Path) -> Result<Vec<String>, Box<dyn Error
     update(engine)?;
     let reports = engine.world().resource::<ImportReports>();
     let report = reports.and_then(|reports| reports.0.get(&name).cloned());
-    Ok(report.ok_or("the file was not read")??)
+    match report.ok_or("the file was not read")? {
+        ImportReport::Imported(warnings) => Ok(warnings),
+        ImportReport::Failed(error) => Err(error.into()),
+        ImportReport::Reading => Err("the file is still being read".into()),
+    }
 }
 
 fn update(engine: &mut Engine) -> Result<(), String> {
-    let failures = engine.update(Duration::ZERO);
+    let failures = engine.settle();
     let messages: Vec<_> = failures.iter().map(|it| format!("{it:?}")).collect();
     match messages.is_empty() {
         true => Ok(()),

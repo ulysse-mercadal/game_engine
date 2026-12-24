@@ -39,6 +39,13 @@ impl Game {
             return Err(problems.join("\n").into());
         }
         game.load_scene()?;
+        // The game starts with everything that it needs.
+        let failures = game.engine.settle();
+        let failures: Vec<_> = failures.iter().map(ToString::to_string).collect();
+        if !failures.is_empty() {
+            return Err(failures.join("\n").into());
+        }
+        game.engine.restart();
         Ok(game)
     }
 

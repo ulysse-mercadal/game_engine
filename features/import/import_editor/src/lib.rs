@@ -119,13 +119,18 @@ impl Panel for ReportsPanel {
 
 fn report_ui(ui: &mut Ui, path: &str, report: &ImportReport) {
     match report {
-        Ok(warnings) => {
+        ImportReport::Reading => row(
+            ui,
+            Level::Information,
+            &format!("{path} : lecture en cours…"),
+        ),
+        ImportReport::Imported(warnings) => {
             row(ui, Level::Information, path);
             for warning in warnings {
                 row(ui, Level::Warning, warning);
             }
         }
-        Err(error) => row(ui, Level::Error, &format!("{path} : {error}")),
+        ImportReport::Failed(error) => row(ui, Level::Error, &format!("{path} : {error}")),
     }
 }
 

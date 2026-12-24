@@ -341,7 +341,7 @@ fn open_with_gpu(gpu: &Gpu) -> Window {
         .with_size(SIZE)
         .renderer(renderer)
         .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
-    window.run_steps(4);
+    show_models(&mut window);
     window
 }
 
