@@ -15,4 +15,3 @@ workspace = true
 
 [dependencies]
 ecs.workspace = true
-thiserror.workspace = true

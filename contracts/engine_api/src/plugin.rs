@@ -9,7 +9,9 @@ pub trait LogicPlugin: Send + Sync {
     fn register(&self, registrar: &mut LogicRegistrar);
 }
 
+/// Build it with [`Manifest::new`], so that new fields do not break plugins.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Manifest {
     pub id: &'static str,
     pub version: &'static str,

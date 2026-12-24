@@ -6,9 +6,8 @@ use std::collections::HashSet;
 pub fn find_cycle<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Result<(), PluginError> {
     let mut remaining: Vec<&Manifest> = manifests.collect();
     loop {
-        let ids: HashSet<_> = remaining.iter().map(|manifest| manifest.id).collect();
         let count = remaining.len();
-        remaining.retain(|manifest| manifest.dependencies.iter().any(|id| ids.contains(id)));
+        remove_ends(&mut remaining);
         if remaining.is_empty() {
             return Ok(());
         }
@@ -17,6 +16,18 @@ pub fn find_cycle<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Result<(
             return Err(PluginError::Cycle(ids.collect()));
         }
     }
+}
+
+/// Removes the plugins that cannot be part of a cycle: those that depend on none
+/// of the others, or that none of the others depends on.
+fn remove_ends(manifests: &mut Vec<&Manifest>) {
+    let ids: HashSet<_> = manifests.iter().map(|manifest| manifest.id).collect();
+    manifests.retain(|manifest| manifest.dependencies.iter().any(|id| ids.contains(id)));
+    let needed: HashSet<_> = manifests
+        .iter()
+        .flat_map(|manifest| manifest.dependencies.iter().copied())
+        .collect();
+    manifests.retain(|manifest| needed.contains(manifest.id));
 }
 
 /// Separates the plugins that can start, sorted so that dependencies come

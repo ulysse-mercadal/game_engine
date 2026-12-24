@@ -1,8 +1,9 @@
 use crate::plugin::LogicPlugin;
 
-/// Identifies the compiler, the options and the contracts this code was built
-/// with. Rust has no stable ABI, so a plugin only works with the exact same one.
-pub const BUILD_ID: u64 = parse(env!("ENGINE_BUILD_ID"));
+/// Changes each time this crate is compiled, which happens whenever the
+/// compiler, its options, the contracts or their dependencies change. Rust has no
+/// stable ABI, so a plugin only works with the exact same build.
+pub const BUILD_ID: u64 = ecs::unique_token!();
 
 /// What a plugin library exports.
 ///
@@ -34,16 +35,4 @@ macro_rules! export_plugin {
             create: || ::std::boxed::Box::new(<$plugin as ::core::default::Default>::default()),
         };
     };
-}
-
-/// Runs at compile time, so that plugins embed the value they were built with.
-const fn parse(digits: &str) -> u64 {
-    let digits = digits.as_bytes();
-    let mut value = 0;
-    let mut i = 0;
-    while i < digits.len() {
-        value = value * 10 + (digits[i] - b'0') as u64;
-        i += 1;
-    }
-    value
 }

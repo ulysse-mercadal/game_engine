@@ -1,15 +1,47 @@
-use ecs::Resource;
+use ecs::{Resource, Schema, catch_panic, drop_safely};
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 /// Interface that a plugin opens to others, such as "a file format to import".
 ///
-/// It is declared in the `_types` crate of the parent plugin. Plugins that fill
-/// it depend on that crate, and the parent never knows about them.
+/// Declare it with [`extension_point!`](crate::extension_point) in the `_types`
+/// crate of the parent plugin. Plugins that fill it depend on that crate, and the
+/// parent never knows about them.
 pub trait ExtensionPoint: 'static {
     const ID: &'static str;
+    /// Calling an item through another version of its trait would crash, so this
+    /// must change each time the crate is compiled. The macro takes care of it.
+    const SCHEMA: Schema;
     /// Usually a trait object, such as `dyn Importer`.
     type Item: ?Sized + Send + Sync + 'static;
+}
+
+/// Declares an [`ExtensionPoint`].
+///
+/// ```
+/// pub trait Importer: Send + Sync {
+///     fn extension(&self) -> &str;
+/// }
+///
+/// engine_api::extension_point! {
+///     /// File formats that can be imported.
+///     pub Importers("import.formats"): dyn Importer
+/// }
+/// ```
+#[macro_export]
+macro_rules! extension_point {
+    ($(#[$attribute:meta])* $visibility:vis $name:ident($id:literal): $item:ty) => {
+        $(#[$attribute])*
+        $visibility struct $name;
+
+        impl $crate::ExtensionPoint for $name {
+            const ID: &'static str = $id;
+            const SCHEMA: $crate::ecs::Schema =
+                $crate::ecs::Schema::new($crate::ecs::unique_token!());
+            type Item = $item;
+        }
+    };
 }
 
 /// Everything plugged into extension points. The parent plugin reads it as a
@@ -18,34 +50,104 @@ pub trait ExtensionPoint: 'static {
 #[resource(id = "engine.extensions")]
 pub struct Extensions {
     points: HashMap<&'static str, Vec<Provided>>,
+    failures: Mutex<Vec<ExtensionFailure>>,
 }
 
 struct Provided {
     plugin: &'static str,
+    schema: Schema,
     /// A `Box<P::Item>`, boxed again because the item may be unsized.
     item: Box<dyn Any + Send + Sync>,
 }
 
+/// An item that panicked while the parent plugin was using it.
+#[derive(Clone, Debug)]
+pub struct ExtensionFailure {
+    /// The plugin that brought the item.
+    pub plugin: &'static str,
+    pub message: String,
+}
+
+/// An item plugged into an extension point by a plugin.
+pub struct Extension<'a, T: ?Sized> {
+    item: &'a T,
+    plugin: &'static str,
+    failures: &'a Mutex<Vec<ExtensionFailure>>,
+}
+
+impl<'a, T: ?Sized> Extension<'a, T> {
+    /// Id of the plugin that brought it.
+    pub fn plugin(&self) -> &'static str {
+        self.plugin
+    }
+
+    /// Uses the item. Returns `None` if it panics, in which case the plugin that
+    /// brought it is stopped at the end of the frame, and not the caller.
+    pub fn call<R>(&self, run: impl FnOnce(&'a T) -> R) -> Option<R> {
+        let item = self.item;
+        let result = catch_panic(|| run(item));
+        let failure = |message| ExtensionFailure {
+            plugin: self.plugin,
+            message,
+        };
+        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        result
+            .map_err(|message| failures.push(failure(message)))
+            .ok()
+    }
+}
+
 impl Extensions {
-    /// Items plugged into `P`, in the order plugins were activated.
-    pub fn get<P: ExtensionPoint>(&self) -> impl Iterator<Item = &P::Item> + '_ {
+    /// Items plugged into `P`, sorted by the id of their plugin.
+    ///
+    /// Panics if one was built against another version of `P`. The engine never
+    /// lets this happen if the caller declared the point with
+    /// [`LogicRegistrar::extension_point`](crate::LogicRegistrar::extension_point).
+    pub fn get<P: ExtensionPoint>(&self) -> impl Iterator<Item = Extension<'_, P::Item>> + '_ {
         let provided = self.points.get(P::ID).map_or(&[][..], Vec::as_slice);
-        provided
-            .iter()
-            .filter_map(|provided| provided.item.downcast_ref::<Box<P::Item>>())
-            .map(|item| &**item)
+        provided.iter().map(|provided| Extension {
+            item: provided.item::<P>(),
+            plugin: provided.plugin,
+            failures: &self.failures,
+        })
     }
 
     pub fn provide<P: ExtensionPoint>(&mut self, plugin: &'static str, item: Box<P::Item>) {
-        let item = Box::new(item);
+        let provided = Provided {
+            plugin,
+            schema: P::SCHEMA,
+            item: Box::new(item),
+        };
         let point = self.points.entry(P::ID).or_default();
-        point.push(Provided { plugin, item });
+        let position = point.partition_point(|other| other.plugin <= plugin);
+        point.insert(position, provided);
     }
 
     /// Unplugs everything a plugin brought.
     pub fn remove_plugin(&mut self, plugin: &str) {
-        for provided in self.points.values_mut() {
-            provided.retain(|provided| provided.plugin != plugin);
+        for point in self.points.values_mut() {
+            let removed = point.extract_if(.., |provided| provided.plugin == plugin);
+            removed.for_each(drop_safely);
+        }
+    }
+
+    /// Failures since the last call.
+    pub fn take_failures(&mut self) -> Vec<ExtensionFailure> {
+        let failures = self.failures.get_mut();
+        std::mem::take(failures.unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+impl Provided {
+    fn item<P: ExtensionPoint>(&self) -> &P::Item {
+        let item = self.item.downcast_ref::<Box<P::Item>>();
+        match item {
+            Some(item) if self.schema == P::SCHEMA => item,
+            _ => panic!(
+                "plugin `{}` was built against another version of `{}`",
+                self.plugin,
+                P::ID
+            ),
         }
     }
 }
