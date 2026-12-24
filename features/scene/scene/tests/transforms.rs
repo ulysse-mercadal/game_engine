@@ -71,6 +71,34 @@ fn a_parent_without_a_place_does_not_move_its_children() {
 }
 
 #[test]
+fn entities_older_than_the_plugin_get_a_place() {
+    let mut engine = Engine::default();
+    let object = engine.world_mut().spawn(Transform::at(Vec3::X)).unwrap();
+    let plugin = (scene::ENGINE_PLUGIN.create)();
+    engine.install(vec![plugin]).expect("the plugin starts");
+    update(&mut engine);
+    assert_at(&engine, object, [1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn an_entity_without_a_transform_is_nowhere() {
+    let mut engine = engine();
+    let world = engine.world_mut();
+    let root = world.spawn(Transform::at(Vec3::X)).unwrap();
+    let place = (Transform::at(Vec3::Y), ChildOf(root));
+    let middle = world.spawn(place).unwrap();
+    let place = (Transform::at(Vec3::Z), ChildOf(middle));
+    let leaf = world.spawn(place).unwrap();
+    update(&mut engine);
+    assert_at(&engine, leaf, [1.0, 1.0, 1.0]);
+
+    engine.world_mut().remove::<Transform>(middle).unwrap();
+    update(&mut engine);
+    assert!(!engine.world().has::<GlobalTransform>(middle));
+    assert_at(&engine, leaf, [0.0, 0.0, 1.0]);
+}
+
+#[test]
 fn an_object_looks_where_it_is_told() {
     let from = Vec3::new(1.0, 2.0, 3.0);
     for target in [Vec3::ZERO, from + Vec3::Y, from - Vec3::Y, from + Vec3::Z] {
