@@ -21,6 +21,9 @@ const SIDES: [(Vec3, Vec3); 6] = [
 const SIDE_TANGENT: f32 = 1.05;
 /// Nothing closer to a point light has a shadow.
 const CLOSEST: f32 = 0.02;
+/// Around what the eye sees, for the maps of the sun. Their edge is not used, see
+/// `INSIDE` in `shadows.wgsl`.
+const MARGIN: f32 = 1.06;
 /// How far towards the sun objects still have a shadow.
 const TOWARDS_SUN: f32 = 1000.0;
 /// The maps of a sun move by a fraction of their size, or their edges would shimmer when
@@ -71,11 +74,8 @@ impl ShadowPlan {
         let Some(eye) = eye.filter(|_| distance > 0.0 && distance.is_finite()) else {
             return MapRange::default();
         };
-        let ends = splits(eye.viewpoint.near.max(distance * 1e-3), distance);
-        let mut start = 0.0;
-        let maps = ends.map(|end| {
-            let sphere = around(eye, start, end);
-            start = end;
+        let maps = spheres(eye, distance).map(|(center, radius)| {
+            let sphere = (center, radius * MARGIN);
             Planned {
                 size: cells(light.shadows.quality, SIDE / 2),
                 softness: light.shadows.softness,
@@ -163,26 +163,39 @@ fn splits(near: f32, far: f32) -> [f32; CASCADES] {
     })
 }
 
-/// A sphere around what the eye sees between two distances. Its size stays the same when
-/// the eye turns.
-fn around(eye: Eye, start: f32, end: f32) -> (Vec3, f32) {
+/// Center and radius of what each map covers.
+fn spheres(eye: Eye, distance: f32) -> [(Vec3, f32); CASCADES] {
     let Eye { viewpoint, ratio } = eye;
     let position: Vec3 = viewpoint.place.translation.into();
+    let ahead = |distance: f32| position + viewpoint.forward() * distance;
     let diagonal = (1.0 + ratio * ratio).sqrt();
-    let (distance, radius) = match viewpoint.lens {
+    match viewpoint.lens {
         Lens::Perspective { field_of_view } => {
             let corner = (field_of_view / 2.0).tan() * diagonal;
-            let middle = (start + end) / 2.0 * (1.0 + corner * corner);
-            let middle = middle.min(end);
-            (middle, (end - middle).hypot(end * corner))
+            let mut start = 0.0;
+            splits(viewpoint.near.max(distance * 1e-3), distance).map(|end| {
+                let (middle, radius) = around(start, end, corner);
+                start = end;
+                (ahead(middle), radius)
+            })
         }
-        // All of what it sees, at once.
+        // Everything has the same size on the image, so what matters is in the middle of
+        // what the eye sees. Each map goes twice as far around it.
         Lens::Orthographic { height, far } => {
-            let half = (far - viewpoint.near) / 2.0;
-            (viewpoint.near + half, half.hypot(height / 2.0 * diagonal))
+            let middle = ahead((viewpoint.near + far) / 2.0);
+            let smallest = height / 2.0 * diagonal;
+            std::array::from_fn(|index| (middle, smallest * (1 << index) as f32))
         }
-    };
-    (position + viewpoint.forward() * distance, radius)
+    }
+}
+
+/// A sphere around what the eye sees between two distances, as its own distance and its
+/// radius. `corner` is how far a corner of the image is from its center, at a distance of
+/// 1. The sphere stays the same when the eye turns.
+fn around(start: f32, end: f32, corner: f32) -> (f32, f32) {
+    let middle = (start + end) / 2.0 * (1.0 + corner * corner);
+    let middle = middle.min(end);
+    (middle, (end - middle).hypot(end * corner))
 }
 
 /// Looks at a sphere in the direction of the light.
@@ -197,7 +210,7 @@ fn from_sun((center, radius): (Vec3, f32), direction: Vec3) -> Viewpoint {
     let place = (place / step).round() * step;
     let center = turned.transform_point3(place);
     Viewpoint {
-        place: looking(center - direction * TOWARDS_SUN, direction, up),
+        place: looking(center - direction * (TOWARDS_SUN + radius), direction, up),
         lens: Lens::Orthographic {
             height: 2.0 * radius,
             far: TOWARDS_SUN + 2.0 * radius,
@@ -233,27 +246,47 @@ mod tests {
         place.xyz() / place.w
     }
 
+    /// The smallest map of the sun that has a point.
+    fn map_around(eye: Eye, distance: f32, point: Vec3) -> Option<ShadowMap> {
+        let mut plan = ShadowPlan::default();
+        let light = DirectionalLight {
+            shadow_distance: distance,
+            ..DirectionalLight::default()
+        };
+        let direction = Vec3::new(-1.0, -2.0, -0.5).normalize();
+        plan.sun(&light, direction, 1, Some(eye));
+        plan.finish().0.into_iter().find(|map| {
+            let place = place(map, point);
+            let is_deep = place.z > 0.0 && place.z < 1.0;
+            is_deep && place.xy().abs().max_element() < 0.95
+        })
+    }
+
     #[test]
     fn the_maps_of_the_sun_cover_what_the_eye_sees() {
-        let mut plan = ShadowPlan::default();
-        let light = DirectionalLight::default();
         let from = Vec3::new(3.0, 4.0, 5.0);
-        let down = Vec3::new(-1.0, -2.0, -0.5).normalize();
-        assert_eq!(plan.sun(&light, down, 1, Some(eye(from))).count, 4);
-        let (maps, _) = plan.finish();
-        for distance in [0.2, 2.0, 12.0, 40.0, 99.0] {
+        for (distance, far) in [(0.2, 100.0), (12.0, 100.0), (99.0, 100.0), (4900.0, 5000.0)] {
             let height = distance * 0.5_f32.tan();
-            for corner in [[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [0.0, 0.0]] {
-                let [x, y] = corner;
+            for [x, y] in [[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [0.0, 0.0]] {
                 let point = from + Vec3::new(x * height * 1.5, y * height, -distance);
-                let is_inside = |map: &ShadowMap| {
-                    let place = place(map, point);
-                    let is_deep = place.z > 0.0 && place.z < 1.0;
-                    is_deep && place.xy().abs().max_element() <= 1.03
-                };
-                assert!(maps.iter().any(is_inside), "{point} at {distance}");
+                let map = map_around(eye(from), far, point);
+                assert!(map.is_some(), "{point} at {distance}");
             }
         }
+    }
+
+    #[test]
+    fn a_plan_has_precise_shadows() {
+        let mut plan = eye(Vec3::ZERO);
+        plan.viewpoint.near = -1000.0;
+        plan.viewpoint.lens = Lens::Orthographic {
+            height: 10.0,
+            far: 1000.0,
+        };
+        let map = map_around(plan, 100.0, Vec3::new(7.0, 5.0, 0.0)).unwrap();
+        // Of what the map covers.
+        let width = 2.0 / map.projection.transpose().x_axis.xyz().length();
+        assert!(width < 25.0, "{width}");
     }
 
     #[test]

@@ -4,7 +4,7 @@ use light_render_types::{MAX_SHADOW_MAPS, SHADOWS_RATIO, SceneLights, ShadowMap}
 use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingResource, BindingType, Buffer, BufferBinding, BufferBindingType,
-    BufferDescriptor, BufferSize, BufferUsages, DepthBiasState, DepthStencilState, Device,
+    BufferDescriptor, BufferSize, BufferUsages, DepthBiasState, DepthStencilState, Device, Limits,
     PipelineLayoutDescriptor, RenderPass, RenderPassDescriptor, ShaderModuleDescriptor,
     ShaderSource, ShaderStages, TextureFormat,
 };
@@ -64,6 +64,10 @@ impl RenderNode for ShadowMaps {
                 Definition::resource::<SceneMeshes>(),
                 Definition::resource::<SceneLights>(),
             ],
+            limits: Some(Limits {
+                max_texture_dimension_2d: self.size.saturating_mul(SHADOWS_RATIO),
+                ..Limits::downlevel_webgl2_defaults()
+            }),
             ..NodeDesc::default()
         }
     }

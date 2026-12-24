@@ -105,8 +105,11 @@ fn all(world: &World, eye: Option<Eye>) -> Found {
     let layers = Layers::new(&world.query(), children);
     let mut found = Found::default();
     let suns = world.query::<(Entity, &DirectionalLight, &GlobalTransform)>();
-    for (_, light, place) in suns.iter().filter(|(it, ..)| !hidden.contains(it)) {
+    for (entity, light, place) in suns.iter() {
         let layers = layers.mask(&light.layers);
+        if hidden.contains(&entity) || lights_nothing(light.received(), layers) {
+            continue;
+        }
         found.add(|shadows| {
             let maps = shadows.sun(light, place.forward(), layers, eye);
             uniform(place.forward(), 0.0, light.received(), 0.0, layers, maps)
@@ -115,7 +118,11 @@ fn all(world: &World, eye: Option<Eye>) -> Found {
     let points = world.query::<(Entity, &PointLight, &GlobalTransform)>();
     let mut points: Vec<_> = points
         .iter()
-        .filter(|(it, light, _)| light.range > 0.0 && !hidden.contains(it))
+        .filter(|(it, light, _)| {
+            let layers = layers.mask(&light.layers);
+            let is_off = light.range <= 0.0 || lights_nothing(light.received(), layers);
+            !is_off && !hidden.contains(it)
+        })
         .collect();
     let eye = eye.map_or(Vec3::ZERO, |eye| eye.viewpoint.place.translation.into());
     let distance = |light: &PointLight, place: &GlobalTransform| {
@@ -141,6 +148,11 @@ fn all(world: &World, eye: Option<Eye>) -> Found {
         });
     }
     found
+}
+
+/// Such a light must not take the place of another.
+fn lights_nothing(received: Vec3, layers: u32) -> bool {
+    layers == 0 || received.max_element() <= 0.0
 }
 
 fn uniform(
