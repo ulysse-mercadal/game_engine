@@ -36,6 +36,8 @@ pub struct Editor {
     pub(crate) dialog: Option<Dialog>,
     /// See [`Editor::choose_after_text`].
     pub(crate) waiting: Option<Choice>,
+    /// The system shows the menus itself, as on macOS.
+    pub(crate) has_system_menu: bool,
     /// Names of what is open.
     pub(crate) project: String,
     pub(crate) scene: String,
@@ -73,6 +75,7 @@ impl Default for Editor {
             preferences: Preferences::default(),
             dialog: None,
             waiting: None,
+            has_system_menu: false,
             project: String::new(),
             scene: UNTITLED.to_owned(),
             file: SceneFile::default(),
