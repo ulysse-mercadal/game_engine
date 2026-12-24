@@ -94,7 +94,7 @@ a texture or a buffer. Nothing is hard-coded, plugins bring the kinds of nodes.
 - `fallbacks` lists other kinds to use when the graphics card cannot run the node.
 
 A pipeline that contains an error is refused as a whole, and the previous one stays
-on screen. The `shader_pass` plugin turns a WGSL file into a node whose ports are read
+on screen. So is a parameter that would break it. The `shader_pass` plugin turns a WGSL file into a node whose ports are read
 from the shader. wgpu runs it on Vulkan, Metal, DirectX 12 and OpenGL.
 
 Tests draw real images without a window. On a Linux machine without a graphics card,
