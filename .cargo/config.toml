@@ -1,0 +1,4 @@
+# Plugins and host share one copy of std and engine_api, so trait objects and
+# panics can cross a library boundary. Setting RUSTFLAGS overrides this file.
+[build]
+rustflags = ["-C", "prefer-dynamic", "-C", "rpath"]
