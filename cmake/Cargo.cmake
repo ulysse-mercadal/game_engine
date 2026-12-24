@@ -20,13 +20,20 @@ endif()
 
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(CARGO_PROFILE dev)
+    set(CARGO_PROFILE_DIR debug)
 elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(CARGO_PROFILE release)
+    set(CARGO_PROFILE_DIR release)
 else()
     message(FATAL_ERROR "Unsupported CMAKE_BUILD_TYPE '${CMAKE_BUILD_TYPE}', use Debug or Release")
 endif()
 
-set(CARGO_COMMON_ARGS --workspace --profile ${CARGO_PROFILE} --target-dir "${CMAKE_BINARY_DIR}/cargo")
+set(CARGO_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo")
+set(CARGO_OUTPUT_DIR "${CARGO_TARGET_DIR}/${CARGO_PROFILE_DIR}")
+# Test dependencies change the features of shared crates. In the same directory,
+# running the tests would replace the libraries that built programs load.
+set(CARGO_TEST_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo-test")
+set(CARGO_COMMON_ARGS --workspace --profile ${CARGO_PROFILE})
 if(ENGINE_LOCKED)
     list(APPEND CARGO_COMMON_ARGS --locked)
 endif()
@@ -41,9 +48,19 @@ set(CARGO_COMMAND
     "RUSTDOCFLAGS=${ENGINE_RUSTFLAGS}"
     "${CARGO_EXECUTABLE}")
 
+# Directory of the shared std. Asking rustc also installs the pinned toolchain.
+get_filename_component(CARGO_BIN_DIR "${CARGO_EXECUTABLE}" DIRECTORY)
+find_program(RUSTC_EXECUTABLE rustc HINTS "${CARGO_BIN_DIR}" REQUIRED)
+execute_process(
+    COMMAND "${RUSTC_EXECUTABLE}" --print target-libdir
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    OUTPUT_VARIABLE RUST_LIBRARY_DIR
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+
 function(cargo_workspace target)
     add_custom_target(${target} ALL
-        COMMAND ${CARGO_COMMAND} build ${CARGO_COMMON_ARGS}
+        COMMAND ${CARGO_COMMAND} build ${CARGO_COMMON_ARGS} --target-dir "${CARGO_TARGET_DIR}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Building the Cargo workspace (${CARGO_PROFILE})"
         USES_TERMINAL
@@ -52,14 +69,26 @@ endfunction()
 
 function(cargo_workspace_tests name)
     add_test(NAME ${name}
-        COMMAND ${CARGO_COMMAND} test ${CARGO_COMMON_ARGS}
+        COMMAND ${CARGO_COMMAND} test ${CARGO_COMMON_ARGS} --target-dir "${CARGO_TEST_TARGET_DIR}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+endfunction()
+
+# Runs a program of the workspace, already built, as a test.
+function(cargo_workspace_program_test name program)
+    add_test(NAME ${name}
+        COMMAND "${CARGO_OUTPUT_DIR}/${program}${CMAKE_HOST_EXECUTABLE_SUFFIX}" ${ARGN}
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # Windows has no rpath, it finds the shared std and engine_api in the PATH.
+    set_tests_properties(${name} PROPERTIES
+        RUN_SERIAL TRUE
+        ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:${CARGO_OUTPUT_DIR};PATH=path_list_prepend:${RUST_LIBRARY_DIR}")
 endfunction()
 
 function(cargo_workspace_lint target)
     add_custom_target(${target}
         COMMAND ${CARGO_COMMAND} fmt --all --check
-        COMMAND ${CARGO_COMMAND} clippy ${CARGO_COMMON_ARGS} --all-targets -- -D warnings
+        COMMAND ${CARGO_COMMAND} clippy ${CARGO_COMMON_ARGS} --all-targets --target-dir "${CARGO_TEST_TARGET_DIR}" -- -D warnings
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Checking format and lints"
         USES_TERMINAL

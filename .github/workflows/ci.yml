@@ -42,6 +42,7 @@ jobs:
           path: |
             ~/.cargo/registry
             build/${{ matrix.preset }}/cargo
+            build/${{ matrix.preset }}/cargo-test
           key: ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
           restore-keys: ${{ matrix.os }}-${{ matrix.preset }}-
       - name: Configure

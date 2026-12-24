@@ -8,4 +8,6 @@ include(Cargo)
 
 cargo_workspace(engine)
 cargo_workspace_tests(engine.workspace)
+cargo_workspace_program_test(engine.plugin_reload plugin_reload
+    "${CARGO_OUTPUT_DIR}" "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target engine)
 cargo_workspace_lint(lint)

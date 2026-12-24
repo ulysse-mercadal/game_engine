@@ -1,0 +1,15 @@
+[package]
+name = "plugin_reload"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine.workspace = true
+engine_api.workspace = true
+libloading.workspace = true
+plugin_host.workspace = true
