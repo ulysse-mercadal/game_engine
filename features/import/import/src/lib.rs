@@ -1,23 +1,26 @@
 //! Fills entities with the content of files. Other plugins read the formats.
 
+mod digest;
+mod follow;
 mod masks;
-mod spawn;
+mod objects;
 
 use engine_api::ecs::{
-    Access, ChildOf, Deferred, Entity, FnSystem, Phase, Resource, SystemContext, Without, World,
+    Access, ChildOf, Deferred, Entity, FnSystem, Phase, Resource, SystemContext, Without,
 };
 use engine_api::{
     Asset, Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, SharedExtension, Task, Tasks,
     export_plugin,
 };
+use follow::follow_file;
 use import_types::{
-    ImportError, ImportReport, ImportReports, ImportedModel, ImportedNode, Importer, Importers,
-    Model, ModelSpawned, SourceFile,
+    ImportError, ImportReport, ImportReports, ImportedModel, Importer, Importers, Model, ModelPart,
+    ModelSpawned, SourceFile,
 };
 use light_types::{DirectionalLight, PointLight};
 use masks::ReadingMasks;
+use objects::Content;
 use scene_types::{Camera, MeshInstance, Name, Transform};
-use spawn::spawn_nodes;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -41,6 +44,7 @@ impl LogicPlugin for ImportPlugin {
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<Model>();
         registrar.component::<ModelSpawned>();
+        registrar.component::<ModelPart>();
         registrar.component::<ChildOf>();
         registrar.component::<Name>();
         registrar.component::<Transform>();
@@ -70,15 +74,13 @@ impl LogicPlugin for ImportPlugin {
 #[derive(Resource, Default)]
 #[resource(id = "import.nodes")]
 struct ModelNodes {
-    by_path: BTreeMap<String, Arc<[ImportedNode]>>,
-    reading: BTreeMap<String, Task<Content>>,
+    by_path: BTreeMap<String, Arc<Content>>,
+    reading: BTreeMap<String, Task<Result<ImportedModel, ImportError>>>,
     /// See [`Extensions::revision`].
     importers: u64,
     /// See [`Assets::files_revision`].
     files: u64,
 }
-
-type Content = Result<ImportedModel, ImportError>;
 
 fn import_models(ctx: &mut SystemContext<'_>) {
     forget_old_files(ctx);
@@ -157,7 +159,10 @@ fn find_importer(
     Ok(importer.ok_or_else(error)?.share())
 }
 
-fn read(importer: &SharedExtension<dyn Importer>, file: &SourceFile) -> Content {
+fn read(
+    importer: &SharedExtension<dyn Importer>,
+    file: &SourceFile,
+) -> Result<ImportedModel, ImportError> {
     let result = importer.call(|importer| importer.import(file));
     result.unwrap_or_else(|| Err(ImportError::new("the plugin that reads it panicked")))
 }
@@ -186,7 +191,7 @@ fn take_contents(ctx: &SystemContext<'_>) {
         let content = content.unwrap_or_else(|panic| Err(ImportError::new(panic)));
         let report = match content {
             Ok(model) => {
-                by_path.insert(path.clone(), model.nodes.into());
+                by_path.insert(path.clone(), Arc::new(Content::new(&model.nodes)));
                 add_all(&mut assets, model.images);
                 add_all(&mut assets, model.materials);
                 add_all(&mut assets, model.meshes);
@@ -225,38 +230,25 @@ fn remove_children(deferred: &mut Deferred<'_>, entity: Entity, spawned: &ModelS
     deferred.remove::<ModelSpawned>(entity);
 }
 
-/// Creates the children of the models that do not have those of their file.
+/// Gives the models the children that their file has now.
 fn fill_models(ctx: &mut SystemContext<'_>) {
     let Some(nodes) = ctx.resource::<ModelNodes>() else {
         return;
     };
     let models = ctx.query::<Models>();
     for (entity, model, spawned) in models.iter() {
-        if spawned.is_some_and(|spawned| spawned.path == model.path) {
-            continue;
-        }
+        let spawned = spawned.map(|spawned| (spawned, spawned.path == model.path));
         let mut deferred = ctx.deferred();
-        if let Some(spawned) = spawned {
+        if let Some((spawned, false)) = spawned {
             remove_children(&mut deferred, entity, spawned);
         }
-        if let Some(nodes) = nodes.by_path.get(&model.path).cloned() {
-            let path = model.path.clone();
-            deferred.run(move |world| fill(world, entity, path, &nodes));
+        let Some(content) = nodes.by_path.get(&model.path) else {
+            continue;
+        };
+        if spawned.is_some_and(|(it, is_same)| is_same && it.digest == content.digest) {
+            continue;
         }
+        let (path, content) = (model.path.clone(), content.clone());
+        deferred.run(move |world| follow_file(world, entity, path, &content));
     }
-}
-
-fn fill(world: &mut World, entity: Entity, path: String, nodes: &[ImportedNode]) {
-    // Queries do not see it when it is disabled, but the children are there.
-    if world.is_enabled::<ModelSpawned>(entity) == Some(false) {
-        world.set_enabled::<ModelSpawned>(entity, true);
-        return;
-    }
-    let has_place = world.has::<Transform>(entity);
-    let mut deferred = world.deferred();
-    if !has_place {
-        deferred.insert(entity, Transform::default());
-    }
-    let children = spawn_nodes(&mut deferred, entity, nodes);
-    deferred.insert(entity, ModelSpawned { path, children });
 }

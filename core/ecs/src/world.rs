@@ -340,7 +340,7 @@ impl World {
     }
 
     /// Those that are not transient, see [`Component::TRANSIENT`].
-    pub(crate) fn lasting_ids(&self, entity: Entity) -> Vec<&'static str> {
+    pub fn lasting_ids(&self, entity: Entity) -> Vec<&'static str> {
         let components = self.masks.components(entity).into_iter();
         let components = components.map(|component| self.components.descriptor(component));
         let lasting = components.filter(|component| !component.is_transient);
