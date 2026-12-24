@@ -1,0 +1,83 @@
+use ecs::{Resource, Schema, drop_safely};
+use std::any::Any;
+use std::collections::HashMap;
+
+/// Data that many entities share, such as a mesh. Declare it with
+/// [`asset!`](crate::asset).
+pub trait Asset: Send + Sync + 'static {
+    /// Stable name of the type, prefixed by the plugin.
+    const KIND: &'static str;
+    /// Changes each time the crate of the type is compiled, see [`Schema`].
+    const SCHEMA: Schema;
+}
+
+/// Declares an [`Asset`].
+///
+/// ```
+/// pub struct Sound(pub Vec<f32>);
+///
+/// engine_api::asset!(Sound, "audio.sound");
+/// ```
+#[macro_export]
+macro_rules! asset {
+    ($name:ident, $kind:literal) => {
+        impl $crate::Asset for $name {
+            const KIND: &'static str = $kind;
+            const SCHEMA: $crate::ecs::Schema =
+                $crate::ecs::Schema::new($crate::ecs::unique_token!());
+        }
+    };
+}
+
+/// Every asset in memory, by type and by name.
+///
+/// It belongs to the engine, so assets survive when the plugin that uses them is
+/// reloaded. Components only hold the name of an asset, which is what scenes save.
+#[derive(Resource, Default)]
+#[resource(id = "engine.assets")]
+pub struct Assets {
+    entries: HashMap<&'static str, HashMap<String, Entry>>,
+    revisions: u64,
+}
+
+struct Entry {
+    schema: Schema,
+    revision: u64,
+    value: Box<dyn Any + Send + Sync>,
+}
+
+impl Assets {
+    /// Adds an asset, or replaces the one with the same type and name.
+    pub fn insert<A: Asset>(&mut self, name: impl Into<String>, asset: A) {
+        self.revisions += 1;
+        let entry = Entry {
+            schema: A::SCHEMA,
+            revision: self.revisions,
+            value: Box::new(asset),
+        };
+        let assets = self.entries.entry(A::KIND).or_default();
+        drop_safely(assets.insert(name.into(), entry));
+    }
+
+    /// `None` if it does not exist, or if its type was compiled again since.
+    pub fn get<A: Asset>(&self, name: &str) -> Option<&A> {
+        self.get_with_revision(name).map(|(asset, _)| asset)
+    }
+
+    /// Also gives a number that changes each time the asset is replaced. No other
+    /// asset ever has the same.
+    pub fn get_with_revision<A: Asset>(&self, name: &str) -> Option<(&A, u64)> {
+        let entry = self.entries.get(A::KIND)?.get(name)?;
+        let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;
+        Some((current.value.downcast_ref()?, current.revision))
+    }
+
+    /// Returns whether it was there.
+    pub fn remove<A: Asset>(&mut self, name: &str) -> bool {
+        let assets = self.entries.get_mut(A::KIND);
+        let removed = assets.and_then(|assets| assets.remove(name));
+        let was_there = removed.is_some();
+        drop_safely(removed);
+        was_there
+    }
+}
