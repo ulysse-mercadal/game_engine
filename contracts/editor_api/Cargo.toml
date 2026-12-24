@@ -1,0 +1,21 @@
+[package]
+name = "editor_api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# Same as `engine_api`: shared by the editor and the panels, along with egui.
+crate-type = ["dylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+engine_api.workspace = true
+render_api.workspace = true
+
+[dev-dependencies]
+bevy_reflect.workspace = true

@@ -1,0 +1,46 @@
+use egui::TextureId;
+use render_api::Viewpoint;
+
+/// Image of the scene, drawn for a panel. Each panel has its own.
+#[derive(Default)]
+pub struct View {
+    request: Option<ViewRequest>,
+    texture: Option<TextureId>,
+    errors: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewRequest {
+    /// In pixels of the screen, not in points of egui.
+    pub size: [u32; 2],
+    /// `None` for the camera of the scene.
+    pub viewpoint: Option<Viewpoint>,
+}
+
+impl View {
+    /// Asks for an image, to call at each frame. The texture gets its content after the
+    /// panel is drawn and before the window shows it, so there is no delay. `None` until
+    /// there is a first image.
+    pub fn draw(&mut self, request: ViewRequest) -> Option<TextureId> {
+        self.request = Some(request);
+        self.texture
+    }
+
+    /// Why the last image could not be drawn. The one before stays in the texture.
+    pub fn errors(&self) -> &[String] {
+        &self.errors
+    }
+}
+
+/// For the editor.
+impl View {
+    /// `None` if the panel did not draw the scene since the last call.
+    pub fn take_request(&mut self) -> Option<ViewRequest> {
+        self.request.take()
+    }
+
+    pub fn finish(&mut self, texture: Option<TextureId>, errors: Vec<String>) {
+        self.texture = texture;
+        self.errors = errors;
+    }
+}
