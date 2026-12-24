@@ -4,8 +4,8 @@ use crate::panels::Panels;
 use editor_api::egui::TextureId;
 use editor_api::{View, ViewRequest};
 use egui_wgpu::RenderState;
-use engine_api::Extensions;
 use engine_api::ecs::World;
+use engine_api::{Assets, Extensions};
 use render::{GraphError, Presenter, Problem, Renderer, ShaderFolder};
 use render_api::wgpu::{
     Device, Extent3d, FilterMode, Texture, TextureDescriptor, TextureDimension, TextureFormat,
@@ -44,6 +44,8 @@ struct Loaded {
     pipelines: Vec<Arc<Pipeline>>,
     /// Versions of the plugins that draw.
     plugins: Option<[u64; 2]>,
+    /// Of the shaders, see [`Assets::files_revision`].
+    files: Option<u64>,
     size: [u32; 2],
 }
 
@@ -130,7 +132,7 @@ impl DrawnView {
     }
 
     /// Loads the pipelines when they change, and each time a plugin that draws is
-    /// reloaded. If they were refused, another size may be fine.
+    /// reloaded or files change. If they were refused, another size may be fine.
     fn load(
         &mut self,
         pipelines: Vec<Arc<Pipeline>>,
@@ -144,14 +146,18 @@ impl DrawnView {
                 extensions.revision::<Extractors>(),
             ]
         });
+        let assets = world.resource::<Assets>();
+        let files = assets.map(|assets| assets.files_revision());
         let new = Loaded {
             pipelines,
             plugins,
+            files,
             size,
         };
         let is_done = |old: &Loaded| {
             let is_same_size = old.size == size || self.refused.is_empty();
-            is_same_size && old.plugins == new.plugins && old.pipelines == new.pipelines
+            let is_same_code = (old.plugins, old.files) == (new.plugins, new.files);
+            is_same_size && is_same_code && old.pipelines == new.pipelines
         };
         if self.loaded.as_ref().is_some_and(is_done) {
             return;
