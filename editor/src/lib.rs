@@ -1,21 +1,26 @@
 //! The editor, without its window: a world, and the panels that show it.
 
+mod bars;
+mod dialogs;
+mod dock;
 mod editor;
 mod history;
-mod layout;
 mod libraries;
-mod menu;
+mod menus;
 mod messages;
+#[cfg(target_os = "macos")]
+mod native_menu;
 mod panels;
+mod preferences;
 mod project;
 mod views;
 mod window;
 
+pub use dock::Layout;
 pub use editor::Editor;
 pub use history::History;
-pub use layout::Layout;
 pub use libraries::Libraries;
-pub use messages::{Message, Messages};
 pub use panels::Panels;
+pub use preferences::Preferences;
 pub use project::{Project, ProjectError, Settings};
 pub use window::run;

@@ -42,6 +42,17 @@ impl Project {
         Ok(Self { folder, settings })
     }
 
+    /// Name of the folder.
+    pub fn name(&self) -> String {
+        let folder = self.folder.canonicalize();
+        let folder = folder.unwrap_or_else(|_| self.folder.clone());
+        name(&folder)
+    }
+
+    pub fn scene_name(&self) -> String {
+        name(&self.settings.scene)
+    }
+
     pub fn pipeline(&self) -> Result<Pipeline, ProjectError> {
         let path = self.folder.join(&self.settings.pipeline);
         Pipeline::from_text(&read(&path)?).map_err(|error| failed(&path, error))
@@ -59,6 +70,12 @@ impl Project {
     pub fn shaders(&self) -> ShaderFolder {
         ShaderFolder::new(&self.folder)
     }
+}
+
+/// Of a file or a folder, without its extension.
+fn name(path: &Path) -> String {
+    let name = path.file_stem().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {

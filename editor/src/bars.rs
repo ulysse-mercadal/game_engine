@@ -1,0 +1,156 @@
+//! The menu bar and the toolbar.
+
+use crate::Editor;
+use crate::menus::{Choice, Line, Menu, shortcut_text};
+use editor_api::egui::text::{LayoutJob, TextFormat};
+use editor_api::egui::{
+    Align, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2,
+    vec2,
+};
+use editor_api::ui_kit::{Entry, Icon, Theme, line_top, menu, size, tool_button};
+
+impl Editor {
+    /// The system shows the menus itself on macOS.
+    pub(crate) fn menu_bar(&mut self, ui: &mut Ui, area: Rect) {
+        self.draw_title(ui, area);
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let mut bar = row(ui, area.with_min_x(area.left() + 8.0), Align::Min);
+        let buttons: Vec<_> = self
+            .menus()
+            .into_iter()
+            .map(|menu| (menu_button(&mut bar, menu.title), menu))
+            .collect();
+        follow_mouse(&buttons);
+        for (button, menu) in buttons {
+            if let Some(choice) = show_menu(&button, menu) {
+                self.choose(ui.ctx(), choice);
+            }
+        }
+    }
+
+    /// Name of the project and of the scene, in the middle of the bar.
+    fn draw_title(&self, ui: &Ui, area: Rect) {
+        let theme = Theme::of(ui);
+        let mut title = LayoutJob::default();
+        let mut add = |text: &str, color| {
+            title.append(
+                text,
+                0.0,
+                TextFormat::simple(FontId::proportional(12.0), color),
+            );
+        };
+        add(&format!("{} / ", self.project), theme.muted);
+        add(&self.scene, theme.text);
+        if self.history.next_undo().is_some() {
+            add(" (modifié)", theme.muted);
+        }
+        let galley = ui.painter().layout_job(title);
+        let left = area.center().x - galley.size().x / 2.0;
+        let place = pos2(left, line_top(ui, &galley, area.center().y));
+        ui.painter().galley(place, galley, theme.text);
+    }
+
+    pub(crate) fn toolbar(&mut self, ui: &mut Ui, area: Rect) {
+        let theme = Theme::of(ui);
+        ui.painter()
+            .rect_filled(area, area.height() / 2.0, theme.panel);
+        let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
+        let undo = self.history.next_undo().map(str::to_owned);
+        let redo = self.history.next_redo().map(str::to_owned);
+        let mut choice = None;
+        for (change, icon, name, action) in [
+            (redo, Icon::Redo, "Rétablir", Choice::Redo),
+            (undo, Icon::Undo, "Annuler", Choice::Undo),
+        ] {
+            let help = change.as_ref().map(|change| format!("{name} : {change}"));
+            let button = tool_button(&mut right, icon, name, change.is_some());
+            let button = button.on_hover_text(help.as_deref().unwrap_or(name));
+            choice = choice.or(button.clicked().then_some(action));
+        }
+        separator(&mut right);
+        let (icon, name) = match self.preferences.is_dark {
+            true => (Icon::Sun, "Passer au thème clair"),
+            false => (Icon::Moon, "Passer au thème sombre"),
+        };
+        let button = tool_button(&mut right, icon, name, true).on_hover_text(name);
+        let switch = Choice::DarkTheme(!self.preferences.is_dark);
+        choice = choice.or(button.clicked().then_some(switch));
+        if let Some(choice) = choice {
+            self.choose(ui.ctx(), choice);
+        }
+    }
+}
+
+/// Part of the window where controls follow each other, from one of its sides.
+fn row(ui: &mut Ui, area: Rect, side: Align) -> Ui {
+    let layout = match side {
+        Align::Max => Layout::right_to_left(Align::Center),
+        _ => Layout::left_to_right(Align::Center),
+    };
+    let mut row = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
+    row.spacing_mut().item_spacing.x = 2.0;
+    row
+}
+
+fn separator(ui: &mut Ui) {
+    let (area, _) = ui.allocate_exact_size(vec2(17.0, 18.0), Sense::hover());
+    let line = Rect::from_center_size(area.center(), vec2(1.0, 18.0));
+    ui.painter().rect_filled(line, 0.0, Theme::of(ui).line);
+}
+
+fn menu_button(ui: &mut Ui, title: &str) -> Response {
+    let theme = Theme::of(ui);
+    let font = FontId::proportional(12.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(title.to_owned(), font, theme.text);
+    let space = vec2(galley.size().x + 18.0, size::ROW);
+    let (area, button) = ui.allocate_exact_size(space, Sense::click());
+    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
+    if button.hovered() || Popup::is_id_open(ui.ctx(), Popup::default_response_id(&button)) {
+        let radius = area.height() / 2.0;
+        ui.painter().rect_filled(area, radius, theme.button);
+    }
+    let left = area.center().x - galley.size().x / 2.0;
+    let place = pos2(left, line_top(ui, &galley, area.center().y));
+    ui.painter().galley(place, galley, theme.text);
+    button
+}
+
+/// Once a menu is open, the mouse only has to go over another one.
+fn follow_mouse(buttons: &[(Response, Menu)]) {
+    let id = |button: &Response| Popup::default_response_id(button);
+    let is_open = |button: &Response| Popup::is_id_open(&button.ctx, id(button));
+    let hovered = buttons.iter().find(|(button, _)| button.hovered());
+    let is_any_open = buttons.iter().any(|(button, _)| is_open(button));
+    if let Some((button, _)) = hovered.filter(|(button, _)| is_any_open && !is_open(button)) {
+        Popup::open_id(&button.ctx, id(button));
+    }
+}
+
+fn show_menu(button: &Response, content: Menu) -> Option<Choice> {
+    let mut choice = None;
+    menu(button, |ui| {
+        for line in content.lines {
+            let Line::Item(item) = line else {
+                Entry::separator(ui);
+                continue;
+            };
+            let mut entry = Entry::new(&item.label)
+                .checked(item.is_checked)
+                .enabled(item.is_enabled);
+            if let Some(icon) = item.icon {
+                entry = entry.icon(icon);
+            }
+            if let Some(shortcut) = &item.shortcut {
+                entry = entry.shortcut(shortcut_text(ui, shortcut));
+            }
+            if entry.show(ui).clicked() {
+                choice = Some(item.choice);
+            }
+        }
+    });
+    choice
+}

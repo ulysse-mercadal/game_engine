@@ -1,4 +1,4 @@
-use crate::Panel;
+use crate::{Action, ComponentLook, Panel};
 use engine_api::Manifest;
 
 /// The visible half of a feature.
@@ -6,7 +6,7 @@ pub trait EditorPlugin: Send + Sync {
     /// Its dependencies are logic plugins. The panels are only shown while they run.
     fn manifest(&self) -> Manifest;
 
-    /// Declares the panels. It may be called several times, and must not have any
+    /// Declares the panels, and how to show components. It may be called several times, and must not have any
     /// other effect.
     fn register(&self, registrar: &mut EditorRegistrar);
 }
@@ -15,6 +15,8 @@ pub trait EditorPlugin: Send + Sync {
 #[derive(Default)]
 pub struct EditorRegistrar {
     panels: Vec<RegisteredPanel>,
+    looks: Vec<ComponentLook>,
+    actions: Vec<Action>,
 }
 
 pub struct RegisteredPanel {
@@ -43,8 +45,18 @@ impl EditorRegistrar {
         });
     }
 
+    /// Tells how to show a component. The first look that an entity has gives its icon.
+    pub fn component(&mut self, look: ComponentLook) {
+        self.looks.push(look);
+    }
+
+    /// Adds a line to the menu "Scène".
+    pub fn action(&mut self, action: Action) {
+        self.actions.push(action);
+    }
+
     /// Everything that was declared, for the editor.
-    pub fn into_panels(self) -> Vec<RegisteredPanel> {
-        self.panels
+    pub fn into_parts(self) -> (Vec<RegisteredPanel>, Vec<ComponentLook>, Vec<Action>) {
+        (self.panels, self.looks, self.actions)
     }
 }

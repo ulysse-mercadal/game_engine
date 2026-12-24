@@ -1,7 +1,11 @@
 //! Shows what happened to the files that were imported.
 
-use editor_api::egui::{ScrollArea, Ui};
-use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, export_editor_plugin};
+use editor_api::egui::{Align2, FontId, ScrollArea, Sense, Ui, vec2};
+use editor_api::ui_kit::{Icon, SMALL, Theme, empty_state, line_text};
+use editor_api::{
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Level, Panel, PanelContext, Place,
+    export_editor_plugin,
+};
 use engine_api::Manifest;
 use import_types::{ImportReport, ImportReports};
 
@@ -17,6 +21,9 @@ impl EditorPlugin for ImportEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.panel("import.reports", Place::Bottom, ReportsPanel);
+        let path = FieldLook::new("path", "Fichier");
+        registrar.component(ComponentLook::new("import.model", Icon::Mesh).field(path));
+        registrar.component(ComponentLook::hidden("import.spawned"));
     }
 }
 
@@ -24,12 +31,22 @@ struct ReportsPanel;
 
 impl Panel for ReportsPanel {
     fn title(&self) -> &str {
-        "Imported files"
+        "Fichiers importés"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::File
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let reports = ctx.world.resource::<ImportReports>();
-        let reports = reports.iter().flat_map(|reports| &reports.0);
+        let reports: Vec<_> = reports.iter().flat_map(|reports| &reports.0).collect();
+        if reports.is_empty() {
+            let help = "Les fichiers que la scène utilise apparaîtront ici.";
+            empty_state(ui, Icon::File, "Aucun fichier importé", help);
+            return;
+        }
+        ui.spacing_mut().item_spacing.y = 0.0;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             for (path, report) in reports {
                 report_ui(ui, path, report);
@@ -41,16 +58,31 @@ impl Panel for ReportsPanel {
 fn report_ui(ui: &mut Ui, path: &str, report: &ImportReport) {
     match report {
         Ok(warnings) => {
-            ui.label(path);
+            row(ui, Level::Information, path);
             for warning in warnings {
-                ui.indent(path, |ui| {
-                    ui.colored_label(ui.visuals().warn_fg_color, warning)
-                });
+                row(ui, Level::Warning, warning);
             }
         }
-        Err(error) => {
-            let text = format!("{path}: {error}");
-            ui.colored_label(ui.visuals().error_fg_color, text);
-        }
+        Err(error) => row(ui, Level::Error, &format!("{path} : {error}")),
+    }
+}
+
+fn row(ui: &mut Ui, level: Level, text: &str) {
+    let theme = Theme::of(ui);
+    let (icon, color) = match level {
+        Level::Information => (Icon::File, theme.secondary),
+        Level::Warning => (Icon::Warning, theme.warning),
+        Level::Error => (Icon::Error, theme.error),
+    };
+    let space = vec2(ui.available_width(), 25.0);
+    let (area, response) = ui.allocate_exact_size(space, Sense::hover());
+    icon.paint(ui, area.left_center() + vec2(14.0, 0.0), SMALL, color);
+    let inside = area.with_min_x(area.left() + 29.0);
+    let font = FontId::proportional(12.0);
+    let shown = line_text(ui, inside, text, font, theme.text, Align2::LEFT_CENTER);
+    let line = area.with_min_y(area.bottom() - 1.0);
+    ui.painter().rect_filled(line, 0.0, theme.thin_line);
+    if shown.is_cut {
+        response.on_hover_text(text);
     }
 }

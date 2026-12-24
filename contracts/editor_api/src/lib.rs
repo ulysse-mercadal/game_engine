@@ -2,23 +2,30 @@
 //!
 //! A panel sees the world but cannot change it. It sends [`Command`]s instead, which is
 //! why everything can be undone. It draws with the egui exported here, never with its
-//! own.
+//! own, and with the controls of [`ui_kit`], so that every panel looks the same.
 //!
 //! [`Command`]: engine_api::Command
 
+mod action;
 mod commands;
 mod entry;
+mod look;
+mod message;
 mod panel;
 mod plugin;
 mod view;
 mod world;
 
+pub use action::{Action, ActionContext};
 pub use commands::{Commands, Request};
 pub use egui;
 pub use engine_api;
 pub use entry::{BUILD_ID, symbol};
+pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
+pub use message::{Level, Message, Messages};
 pub use panel::{Panel, PanelContext, Selection, Stats};
 pub use plugin::{EditorPlugin, EditorRegistrar, Place, RegisteredPanel};
 pub use render_api::Viewpoint;
+pub use ui_kit;
 pub use view::{View, ViewRequest};
 pub use world::WorldView;

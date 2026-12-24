@@ -1,51 +1,45 @@
 use crate::fields::Edit;
-use editor_api::egui::emath::Numeric;
-use editor_api::egui::{DragValue, Response, Ui};
+use editor_api::egui::Ui;
+use editor_api::ui_kit::{Edited, Number as Control, color, number, vector};
+use editor_api::{FieldKind, FieldLook};
 use engine_api::ecs::Value;
 use glam::{EulerRot, Quat};
 use serde_json::Number;
 
 /// Edits a number of the Rust type `kind`. Whole numbers stay in the range of the type.
-pub fn edit(ui: &mut Ui, number: &mut Number, kind: &str) -> Option<Edit> {
-    macro_rules! whole {
-        ($type:ty) => {{
-            let current = number.as_i128()?;
-            let mut value = <$type>::try_from(current).ok()?;
-            let edit = drag(ui, &mut value, 0.2);
-            *number = value.into();
-            edit
-        }};
-    }
-    match kind {
-        "f32" => {
-            let mut value = number.as_f64()? as f32;
-            let edit = drag_float(ui, &mut value)?;
-            *number = Number::from_f64(value.into())?;
-            Some(edit)
-        }
-        "u8" => whole!(u8),
-        "u16" => whole!(u16),
-        "u32" => whole!(u32),
-        "u64" => whole!(u64),
-        "usize" => whole!(usize),
-        "i8" => whole!(i8),
-        "i16" => whole!(i16),
-        "i32" => whole!(i32),
-        "i64" => whole!(i64),
-        "isize" => whole!(isize),
-        // The type is unknown.
-        _ if !number.is_f64() => whole!(i64),
-        _ => {
-            let mut value = number.as_f64()?;
-            let edit = drag_float(ui, &mut value)?;
-            *number = Number::from_f64(value)?;
-            Some(edit)
-        }
-    }
+pub fn edit(
+    ui: &mut Ui,
+    name: &str,
+    value: &mut Number,
+    kind: &str,
+    look: Option<&FieldLook>,
+) -> Option<Edit> {
+    let scale = scale(look);
+    let shown = value.as_f64()? * scale;
+    let edited = number(ui, name, shown, &control(value, kind, look))?;
+    *value = to_number(edited.value / scale, value, kind)?;
+    Some(edit_of(edited))
+}
+
+/// Edits numbers that go together.
+pub fn edit_vector(
+    ui: &mut Ui,
+    name: &str,
+    items: &mut [Value],
+    kind: &str,
+    look: Option<&FieldLook>,
+) -> Option<Edit> {
+    let scale = scale(look);
+    let first = items.first()?.as_number()?.clone();
+    let values = items.iter().map(|item| item.as_f64().unwrap_or_default());
+    let values: Vec<_> = values.map(|value| value * scale).collect();
+    let (index, edited) = vector(ui, name, &values, &control(&first, kind, look))?;
+    items[index] = to_number(edited.value / scale, &first, kind)?.into();
+    Some(edit_of(edited))
 }
 
 /// Edits a quaternion as angles in degrees.
-pub fn edit_rotation(ui: &mut Ui, items: &mut [Value]) -> Option<Edit> {
+pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value]) -> Option<Edit> {
     let parts: Vec<_> = items.iter().filter_map(Value::as_f64).collect();
     let [x, y, z, w] = parts[..] else {
         return None;
@@ -59,20 +53,119 @@ pub fn edit_rotation(ui: &mut Ui, items: &mut [Value]) -> Option<Edit> {
     let mut angles = chosen
         .filter(is_current)
         .unwrap_or_else(|| to_angles(rotation));
-    let edit = ui.horizontal_wrapped(|ui| {
-        let edits = angles.each_mut().map(|angle| {
-            let widget = DragValue::new(angle).speed(0.5).suffix("°");
-            edit_of(&ui.add(widget.update_while_editing(false)))
-        });
-        edits.into_iter().flatten().next()
-    });
-    let edit = edit.inner?;
+    let control = Control {
+        unit: "°",
+        decimals: 1,
+        speed: 0.5,
+        ..Control::default()
+    };
+    let (index, edited) = vector(ui, name, &angles.map(f64::from), &control)?;
+    angles[index] = edited.value as f32;
     ui.data_mut(|data| data.insert_temp(id, angles));
     let changed = from_angles(angles)
         .to_array()
         .map(|part| f64::from(part).into());
     items.clone_from_slice(&changed);
-    Some(edit)
+    Some(edit_of(edited))
+}
+
+/// Edits a linear color as the screen shows it. What is brighter than the screen can
+/// show stays as it is until another color is chosen.
+pub fn edit_color(ui: &mut Ui, name: &str, items: &mut [Value]) -> Option<Edit> {
+    let parts: Vec<_> = items.iter().filter_map(Value::as_f64).collect();
+    let linear: [f64; 3] = parts.try_into().ok()?;
+    let edited = color(ui, name, linear.map(to_screen))?;
+    let changed = edited
+        .value
+        .map(|part| f64::from(from_screen(part) as f32).into());
+    items.clone_from_slice(&changed);
+    Some(edit_of(edited))
+}
+
+/// The sRGB curve.
+fn to_screen(linear: f64) -> u8 {
+    let linear = linear.clamp(0.0, 1.0);
+    let curved = match linear <= 0.003_130_8 {
+        true => linear * 12.92,
+        false => 1.055 * linear.powf(1.0 / 2.4) - 0.055,
+    };
+    (curved * 255.0).round() as u8
+}
+
+fn from_screen(shown: u8) -> f64 {
+    let shown = f64::from(shown) / 255.0;
+    match shown <= 0.040_45 {
+        true => shown / 12.92,
+        false => ((shown + 0.055) / 1.055).powf(2.4),
+    }
+}
+
+/// From what is saved to what the user sees.
+fn scale(look: Option<&FieldLook>) -> f64 {
+    match look.map(|look| look.kind) {
+        Some(FieldKind::Angle) => 180.0 / std::f64::consts::PI,
+        _ => 1.0,
+    }
+}
+
+fn control(value: &Number, kind: &str, look: Option<&FieldLook>) -> Control {
+    let size = value.as_f64().unwrap_or_default().abs() * scale(look);
+    let mut control = match limits(kind, value) {
+        Some([low, high]) => Control {
+            decimals: 0,
+            speed: 0.2,
+            range: low..=high,
+            ..Control::default()
+        },
+        // Large numbers change faster.
+        None => Control {
+            speed: size.max(1.0) * 0.01,
+            ..Control::default()
+        },
+    };
+    if let Some(look) = look {
+        control.unit = look.unit;
+        control.decimals = look.decimals.unwrap_or(control.decimals);
+        if let Some([low, high]) = look.limits {
+            control.range = low..=high;
+            control.has_gauge = true;
+            control.speed = (high - low) / 400.0;
+        }
+    }
+    control
+}
+
+/// Of a type of whole numbers. If the type is unknown, the value tells what it is.
+fn limits(kind: &str, value: &Number) -> Option<[f64; 2]> {
+    macro_rules! limits {
+        ($type:ty) => {
+            Some([<$type>::MIN as f64, <$type>::MAX as f64])
+        };
+    }
+    match kind {
+        "u8" => limits!(u8),
+        "u16" => limits!(u16),
+        "u32" => limits!(u32),
+        "u64" | "usize" => limits!(u64),
+        "i8" => limits!(i8),
+        "i16" => limits!(i16),
+        "i32" => limits!(i32),
+        "i64" | "isize" => limits!(i64),
+        "f32" | "f64" => None,
+        _ if !value.is_f64() => limits!(i64),
+        _ => None,
+    }
+}
+
+/// `None` for what cannot be saved as a number.
+fn to_number(edited: f64, old: &Number, kind: &str) -> Option<Number> {
+    match limits(kind, old) {
+        // These conversions stop at the limits of the type.
+        Some([0.0, _]) => Some((edited.round() as u64).into()),
+        Some(_) => Some((edited.round() as i64).into()),
+        None if kind == "f32" => Number::from_f64(f64::from(edited as f32)),
+        None => Number::from_f64(edited),
+    }
 }
 
 /// Around X, Y and Z, in degrees.
@@ -87,21 +180,29 @@ fn from_angles(angles: [f32; 3]) -> Quat {
     Quat::from_euler(EulerRot::YXZ, y, x, z)
 }
 
-/// Large numbers change faster.
-fn drag_float<N: Numeric>(ui: &mut Ui, value: &mut N) -> Option<Edit> {
-    let speed = value.to_f64().abs().max(1.0) * 0.01;
-    drag(ui, value, speed)
+fn edit_of<T>(edited: Edited<T>) -> Edit {
+    edited.gesture.map_or(Edit::Done, Edit::Dragged)
 }
 
-fn drag<N: Numeric>(ui: &mut Ui, value: &mut N, speed: f64) -> Option<Edit> {
-    let widget = DragValue::new(value).speed(speed);
-    edit_of(&ui.add(widget.update_while_editing(false)))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn edit_of(response: &Response) -> Option<Edit> {
-    let edit = match response.dragged() {
-        true => Edit::Dragged(response.id),
-        false => Edit::Done,
-    };
-    response.changed().then_some(edit)
+    #[test]
+    fn a_color_keeps_its_code() {
+        for part in 0..=255 {
+            assert_eq!(to_screen(from_screen(part)), part);
+        }
+        assert_eq!(to_screen(4.0), 255);
+    }
+
+    #[test]
+    fn whole_numbers_stay_in_their_type() {
+        let old = Number::from(3);
+        let written = |value, kind| to_number(value, &old, kind).unwrap().to_string();
+        assert_eq!(written(12.6, "u8"), "13");
+        assert_eq!(written(-4.0, "i32"), "-4");
+        assert_eq!(written(f64::MAX, "u64"), u64::MAX.to_string());
+        assert!(to_number(f64::INFINITY, &old, "f32").is_none());
+    }
 }

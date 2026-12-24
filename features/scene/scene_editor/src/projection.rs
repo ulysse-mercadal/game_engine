@@ -1,0 +1,96 @@
+use editor_api::Viewpoint;
+use editor_api::egui::{Pos2, Rect, pos2};
+use glam::{Mat4, Vec3};
+
+/// Finds where the points of the world are on the screen.
+pub struct Projection {
+    to_eye: Mat4,
+    /// Points for a length of 1 at a distance of 1.
+    scale: f32,
+    near: f32,
+    center: Pos2,
+}
+
+impl Projection {
+    /// `area` is where the image is on the screen.
+    pub fn new(eye: &Viewpoint, area: Rect) -> Self {
+        Self {
+            to_eye: eye.to_eye(),
+            scale: area.height() / 2.0 / (eye.field_of_view / 2.0).tan(),
+            near: eye.near.max(1e-4),
+            center: area.center(),
+        }
+    }
+
+    /// `None` for what is behind the eye.
+    pub fn point(&self, point: Vec3) -> Option<Pos2> {
+        let seen = self.to_eye.transform_point3(point);
+        (-seen.z >= self.near).then(|| self.on_screen(seen))
+    }
+
+    /// The part of a line that is in front of the eye.
+    pub fn line(&self, ends: [Vec3; 2]) -> Option<[Pos2; 2]> {
+        let [a, b] = ends.map(|end| self.to_eye.transform_point3(end));
+        let is_seen = |point: Vec3| -point.z >= self.near;
+        let cut = || a.lerp(b, (-self.near - a.z) / (b.z - a.z));
+        let ends = match (is_seen(a), is_seen(b)) {
+            (true, true) => [a, b],
+            (true, false) => [a, cut()],
+            (false, true) => [cut(), b],
+            (false, false) => return None,
+        };
+        Some(ends.map(|end| self.on_screen(end)))
+    }
+
+    /// The direction of an axis of the world, seen from the eye: right, up and towards
+    /// the user.
+    pub fn direction(&self, axis: Vec3) -> Vec3 {
+        self.to_eye.transform_vector3(axis)
+    }
+
+    fn on_screen(&self, seen: Vec3) -> Pos2 {
+        let scale = self.scale / -seen.z;
+        pos2(
+            self.center.x + seen.x * scale,
+            self.center.y - seen.y * scale,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::picking::Ray;
+    use editor_api::egui::vec2;
+    use glam::{Affine3A, Quat, Vec2};
+
+    fn projection() -> (Viewpoint, Projection) {
+        let eye = Viewpoint {
+            place: Affine3A::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::X),
+            field_of_view: 0.8,
+            near: 0.1,
+        };
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 100.0));
+        (eye, Projection::new(&eye, area))
+    }
+
+    #[test]
+    fn a_point_is_drawn_where_it_can_be_clicked() {
+        let (eye, projection) = projection();
+        let ray = Ray::through(&eye, Vec2::new(0.25, 0.8), 2.0);
+        let point = projection.point(ray.origin + ray.direction * 5.0).unwrap();
+        assert!(point.distance(pos2(50.0, 80.0)) < 1e-2, "{point:?}");
+    }
+
+    #[test]
+    fn a_line_stops_in_front_of_the_eye() {
+        let (eye, projection) = projection();
+        let ahead = eye.place.transform_point3(Vec3::NEG_Z * 2.0);
+        let behind = eye.place.transform_point3(Vec3::new(1.0, 0.0, 3.0));
+        assert_eq!(projection.point(behind), None);
+        assert_eq!(projection.line([behind, behind]), None);
+        let [start, end] = projection.line([ahead, behind]).unwrap();
+        assert!(start.distance(pos2(100.0, 50.0)) < 1e-2);
+        assert!(end.x.is_finite() && end.x > 100.0);
+    }
+}

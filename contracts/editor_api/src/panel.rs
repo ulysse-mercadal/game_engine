@@ -1,7 +1,8 @@
-use crate::{Commands, View, WorldView};
+use crate::{Commands, Looks, Messages, View, WorldView};
 use egui::Ui;
 use engine_api::ecs::{ComponentStats, Entity, SystemStats};
 use std::time::Duration;
+use ui_kit::Icon;
 
 /// A part of the window, that the user can move and close.
 ///
@@ -10,6 +11,14 @@ use std::time::Duration;
 /// another one with the same name.
 pub trait Panel: Send {
     fn title(&self) -> &str;
+
+    /// In front of the title.
+    fn icon(&self) -> Icon;
+
+    /// Without a margin, for a panel that is a picture.
+    fn is_full(&self) -> bool {
+        false
+    }
 
     /// Called at each frame where the panel is visible.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext);
@@ -23,6 +32,10 @@ pub struct PanelContext<'a> {
     /// Image of the scene, for panels that show one.
     pub view: &'a mut View,
     pub stats: &'a Stats,
+    pub messages: &'a mut Messages,
+    pub looks: &'a Looks,
+    /// Name of the scene.
+    pub scene: &'a str,
 }
 
 /// What the user is working on, shared by every panel.
@@ -31,6 +44,9 @@ pub struct Selection {
     entity: Option<Entity>,
     /// What a panel selected during this frame.
     next: Option<Option<Entity>>,
+    hovered: Option<Entity>,
+    /// What is under the mouse during this frame.
+    next_hovered: Option<Entity>,
 }
 
 /// A change is only visible at the next frame, so that every panel of a frame shows the
@@ -52,6 +68,16 @@ impl Selection {
     pub fn contains(&self, entity: Entity) -> bool {
         self.entity == Some(entity)
     }
+
+    /// Tells the other panels what is under the mouse, to call at each frame.
+    pub fn hover(&mut self, entity: Entity) {
+        self.next_hovered = Some(entity);
+    }
+
+    /// What was under the mouse in the last frame. It may have been removed since.
+    pub fn hovered(&self) -> Option<Entity> {
+        self.hovered
+    }
 }
 
 /// For the editor.
@@ -61,11 +87,14 @@ impl Selection {
         self.entity = Some(entity);
     }
 
-    /// Makes the last change visible. Returns `false` if there was none.
+    /// Makes the last changes visible. Returns `false` if there was none.
     pub fn update(&mut self) -> bool {
         let next = self.next.take();
         self.entity = next.unwrap_or(self.entity);
-        next.is_some()
+        let hovered = self.next_hovered.take();
+        let is_hover_new = hovered != self.hovered;
+        self.hovered = hovered;
+        next.is_some() || is_hover_new
     }
 }
 

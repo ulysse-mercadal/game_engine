@@ -1,11 +1,18 @@
+use crate::dialogs::Dialog;
+use crate::dock::{Contents, Layout, Tab};
 use crate::history::History;
-use crate::layout::Layout;
-use crate::messages::Messages;
-use crate::panels::Panels;
+use crate::messages::EditorPanels;
+use crate::panels::{PanelSlot, Panels};
+use crate::preferences::Preferences;
 use crate::project::{Project, ProjectError};
 use crate::views::Views;
-use editor_api::egui::{CentralPanel, Frame, Ui};
-use editor_api::{Commands, EditorPlugin, PanelContext, Request, Selection, Stats, WorldView};
+use editor_api::egui::{Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use editor_api::ui_kit::{
+    Button, ButtonKind, Icon, Theme, empty_state, error_details, semibold, size,
+};
+use editor_api::{
+    Commands, EditorPlugin, Level, Messages, PanelContext, Request, Selection, Stats, WorldView,
+};
 use egui_wgpu::RenderState;
 use engine::{Engine, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
@@ -17,14 +24,18 @@ use std::time::{Duration, Instant};
 const START_SCENE: &str = "start";
 
 /// The state of the editor. It draws itself with egui, wherever that is.
-#[derive(Default)]
 pub struct Editor {
     pub(crate) engine: Engine,
     pub(crate) panels: Panels,
     pub(crate) history: History,
     pub(crate) messages: Messages,
     pub(crate) layout: Layout,
-    selection: Selection,
+    pub(crate) selection: Selection,
+    pub(crate) preferences: Preferences,
+    pub(crate) dialog: Option<Dialog>,
+    /// Names of what is open.
+    pub(crate) project: String,
+    pub(crate) scene: String,
     stats: Stats,
     /// Plugins that did not run the last time we looked, and why.
     stopped: Vec<String>,
@@ -32,9 +43,43 @@ pub struct Editor {
     views: Option<Views>,
 }
 
+/// What the user asked about a panel that stopped.
+enum Repair {
+    Restart,
+    ShowMessages,
+    Close,
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        let mut panels = Panels::default();
+        let own = panels.replace(&[], vec![Box::new(EditorPanels)]);
+        own.expect("no other plugin is there yet");
+        Self {
+            engine: Engine::default(),
+            panels,
+            history: History::default(),
+            messages: Messages::default(),
+            layout: Layout::default(),
+            selection: Selection::default(),
+            preferences: Preferences::default(),
+            dialog: None,
+            project: String::new(),
+            scene: String::new(),
+            stats: Stats::default(),
+            stopped: Vec::new(),
+            views: None,
+        }
+    }
+}
+
 impl Editor {
     pub fn new(project: &Project) -> Self {
-        let editor = Self::default();
+        let editor = Self {
+            project: project.name(),
+            scene: project.scene_name(),
+            ..Self::default()
+        };
         if let Some(mut assets) = editor.world().resource_mut::<Assets>() {
             assets.folder = project.folder.clone();
         }
@@ -89,14 +134,22 @@ impl Editor {
     /// Runs the systems without letting time go by, draws the window, then makes the
     /// changes that the panels asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
+        self.apply_preferences(ui);
         self.layout.add_missing(&self.panels);
         self.shortcuts(ui);
-        self.menu(ui);
+        let window = ui.max_rect();
+        ui.painter()
+            .rect_filled(window, 0.0, Theme::of(ui).background);
+        let menus = window.with_max_y(window.top() + size::MENU_BAR);
+        self.menu_bar(ui, menus);
         // After what the user undoes, for systems to run on the result.
         self.update();
-        self.message_bar(ui);
-        let requests = self.show_panels(ui);
+        let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
+        let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
+        self.toolbar(ui, tools);
+        let requests = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
         self.draw_views();
+        self.show_dialog(ui);
         let has_requests = !requests.is_empty();
         for request in requests {
             self.run(request);
@@ -107,6 +160,13 @@ impl Editor {
         }
         if !ui.input(|input| input.pointer.any_down()) {
             self.history.end_gesture();
+        }
+    }
+
+    fn apply_preferences(&mut self, ui: &mut Ui) {
+        if self.preferences.apply(ui.ctx()) {
+            // The style of this frame was chosen before.
+            ui.set_style(ui.ctx().global_style());
         }
     }
 
@@ -132,8 +192,12 @@ impl Editor {
                 self.selection.show(entity);
             }
             Ok(_) => {}
-            Err(error) => self.messages.add(error.to_string()),
+            Err(error) => self.report("scène", error.to_string()),
         }
+    }
+
+    pub(crate) fn report(&mut self, source: &str, error: String) {
+        self.messages.add(Level::Error, source, error);
     }
 
     fn update(&mut self) {
@@ -141,7 +205,7 @@ impl Editor {
         let failures = self.engine.update(Duration::ZERO);
         self.stats.update = start.elapsed();
         for failure in failures {
-            self.messages.add(failure.to_string());
+            self.report("extension", failure.to_string());
         }
         self.report_stopped_plugins();
         self.stats.systems = self.engine.schedule().stats();
@@ -158,15 +222,20 @@ impl Editor {
         let problems: Vec<_> = self.engine.plugins().filter_map(problem).collect();
         for problem in &problems {
             if !self.stopped.contains(problem) {
-                self.messages.add(problem);
+                self.messages.add(Level::Error, "extension", problem);
             }
         }
         self.stopped = problems;
     }
 
     /// Returns what the panels asked for.
-    fn show_panels(&mut self, ui: &mut Ui) -> Vec<Request> {
+    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> Vec<Request> {
         let start = Instant::now();
+        let tabs: Vec<_> = self.panels.iter().map(|it| (it.id, self.tab(it))).collect();
+        let tab = |id: &str| {
+            let known = tabs.iter().find(|(panel, _)| *panel == id);
+            known.map(|(_, tab)| tab.clone())
+        };
         let Self {
             engine,
             panels,
@@ -174,55 +243,137 @@ impl Editor {
             layout,
             selection,
             stats,
+            scene,
             ..
         } = self;
         let mut commands = Commands::default();
-        let titles: Vec<_> = panels.iter().map(|it| (it.id, it.title.clone())).collect();
-        let title = |id: &str| {
-            let known = titles.iter().find(|(panel, _)| *panel == id);
-            known.map_or(id, |(_, title)| title).to_owned()
-        };
+        let mut repairs = Vec::new();
         let mut draw = |id: &str, ui: &mut Ui| {
             let missing = panels.missing(id, engine);
-            let Some(panel) = panels.get_mut(id) else {
-                ui.label(format!("No plugin has the panel `{id}`."));
-                return;
+            let Some((panel, looks)) = panels.get_with_looks(id) else {
+                let help = format!("Aucune extension n'a le panneau « {id} ».");
+                return panel_problem(ui, "Panneau absent", &help);
             };
             if !missing.is_empty() {
-                ui.label(format!("This panel needs plugins: {}", missing.join(", ")));
+                let help = format!("Il a besoin de : {}.", missing.join(", "));
+                return panel_problem(ui, "Extension arrêtée", &help);
+            }
+            if let Some(failure) = panel.failure() {
+                let repair = failed_ui(ui, &panel.title, failure);
+                repairs.extend(repair.map(|repair| (panel.id, repair)));
                 return;
             }
             let mut view = std::mem::take(&mut panel.view);
-            let failure = panel.ui(
-                ui,
-                &mut PanelContext {
-                    world: WorldView::new(engine.world()),
-                    commands: &mut commands,
-                    selection,
-                    view: &mut view,
-                    stats,
-                },
+            let mut context = PanelContext {
+                world: WorldView::new(engine.world()),
+                commands: &mut commands,
+                selection,
+                view: &mut view,
+                stats,
+                messages,
+                looks,
+                scene,
+            };
+            let margin = if panel.is_full { 0.0 } else { size::GAP };
+            let area = ui.max_rect();
+            let area = Rect::from_min_max(
+                area.min + vec2(margin, margin / 3.0),
+                area.max - vec2(margin, margin),
             );
+            let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
+            inside.set_clip_rect(area.intersect(ui.clip_rect()));
+            let failure = panel.ui(&mut inside, &mut context);
             panel.view = view;
             if let Some(failure) = failure {
-                messages.add(failure);
+                let text = format!("{} s'est arrêté : {failure}", panel.title);
+                messages.add(Level::Error, "extension", text);
             }
         };
-        let frame = Frame::new().fill(ui.visuals().panel_fill);
-        CentralPanel::default()
-            .frame(frame)
-            .show(ui, |ui| layout.ui(ui, &title, &mut draw));
+        let mut contents = Contents {
+            tab: &tab,
+            draw: &mut draw,
+        };
+        layout.ui(ui, area, &mut contents);
+        for (panel, repair) in repairs {
+            self.repair(panel, repair);
+        }
         self.stats.panels = start.elapsed();
         commands.take()
+    }
+
+    fn tab(&self, panel: &PanelSlot) -> Tab {
+        let count = |level| match panel.id {
+            EditorPanels::MESSAGES => self.messages.count(level),
+            _ => 0,
+        };
+        Tab {
+            title: panel.title.clone(),
+            icon: panel.icon,
+            errors: count(Level::Error),
+            warnings: count(Level::Warning),
+            has_failed: panel.failure().is_some(),
+        }
+    }
+
+    fn repair(&mut self, panel: &str, repair: Repair) {
+        match repair {
+            Repair::Restart => {
+                if let Some(panel) = self.panels.get_mut(panel) {
+                    panel.restart();
+                }
+            }
+            Repair::ShowMessages => self.layout.show(EditorPanels::MESSAGES, &self.panels),
+            Repair::Close => self.layout.close(panel),
+        }
     }
 
     fn draw_views(&mut self) {
         let start = Instant::now();
         if let Some(views) = &mut self.views {
-            views.draw(self.engine.world(), &mut self.panels);
+            for error in views.draw(self.engine.world(), &mut self.panels) {
+                self.messages.add(Level::Error, "rendu", error);
+            }
         }
         self.stats.render = start.elapsed();
     }
+}
+
+fn panel_problem(ui: &mut Ui, title: &str, help: &str) {
+    empty_state(ui, Icon::Plugin, title, help);
+}
+
+/// In place of a panel that stopped.
+fn failed_ui(ui: &mut Ui, title: &str, failure: &str) -> Option<Repair> {
+    let theme = Theme::of(ui);
+    let margin = Margin::symmetric(14, 4);
+    let content = |ui: &mut Ui| {
+        ui.horizontal(|ui| {
+            let (area, _) = ui.allocate_exact_size(vec2(20.0, 22.0), Sense::hover());
+            Icon::Plugin.paint(ui, area.center(), 18.0, theme.error);
+            let text = RichText::new(format!("{title} s'est arrêté"));
+            ui.label(text.font(semibold(13.0)));
+        });
+        let help = "Ce panneau est isolé : le reste de l'éditeur fonctionne et vos réglages \
+                    sont conservés.";
+        ui.label(RichText::new(help).color(theme.secondary));
+        error_details(ui, failure, f32::INFINITY);
+        ui.horizontal_wrapped(|ui| {
+            let restart = Button::new("Relancer").icon(Icon::Restart);
+            let restart = restart.kind(ButtonKind::Main).show(ui).clicked();
+            let show = Button::new("Voir l'erreur").show(ui).clicked();
+            let close = Button::new("Désactiver").kind(ButtonKind::Quiet).show(ui);
+            let restart = restart.then_some(Repair::Restart);
+            let show = show.then_some(Repair::ShowMessages);
+            let close = close.clicked().then_some(Repair::Close);
+            restart.or(show).or(close)
+        })
+        .inner
+    };
+    ScrollArea::vertical()
+        .show(ui, |ui| {
+            Frame::new().inner_margin(margin).show(ui, content).inner
+        })
+        .inner
 }
 
 /// Why a plugin does not run.
@@ -230,9 +381,7 @@ fn problem(plugin: PluginStatus) -> Option<String> {
     let id = plugin.manifest.id;
     match plugin.state {
         PluginState::Active => None,
-        PluginState::Waiting(missing) => {
-            Some(format!("plugin `{id}` waits for {}", missing.join(", ")))
-        }
-        PluginState::Failed(reason) => Some(format!("plugin `{id}` stopped: {reason}")),
+        PluginState::Waiting(missing) => Some(format!("{id} attend {}", missing.join(", "))),
+        PluginState::Failed(reason) => Some(format!("{id} s'est arrêté : {reason}")),
     }
 }
