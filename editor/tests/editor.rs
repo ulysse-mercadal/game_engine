@@ -36,6 +36,7 @@ fn editor(project: &Project) -> Editor {
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
+        &light_editor::EDITOR_PLUGIN,
         &inspector_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
         &import_editor::EDITOR_PLUGIN,
