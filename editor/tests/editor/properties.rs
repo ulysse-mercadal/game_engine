@@ -4,6 +4,7 @@ use editor_api::egui::{Key, Modifiers, Vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::Entity;
 use glam::Vec3;
+use light_types::PointLight;
 use scene_types::Transform;
 
 /// A window with one selected object for each of these lists.
@@ -133,5 +134,17 @@ fn a_linked_scale_keeps_its_proportions() {
     click(&mut window, "Garder les proportions");
     write_number(&mut window, "Échelle Y", "1");
     assert_eq!(scales(&window)[0], Vec3::new(3.0, 1.0, 12.0));
+    no_message(&window);
+}
+
+#[test]
+fn a_temperature_starts_at_the_light_of_the_day() {
+    let mut window = open();
+    let lamp = find(window.state().world(), "Lamp");
+    click(&mut window, "Lamp");
+    click_box(&mut window, "Température");
+    let world = window.state().world();
+    let light = world.get::<PointLight>(lamp).unwrap();
+    assert_eq!(light.temperature, Some(6500.0));
     no_message(&window);
 }

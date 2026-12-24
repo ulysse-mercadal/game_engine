@@ -35,6 +35,8 @@ pub struct FieldLook {
     pub kind: FieldKind,
     /// The smallest and the largest value.
     pub limits: Option<[f64; 2]>,
+    /// The number that an option gets when it is turned on.
+    pub start: Option<f64>,
 }
 
 /// What the numbers of a field mean.
@@ -97,6 +99,7 @@ impl FieldLook {
             decimals: None,
             kind: FieldKind::Plain,
             limits: None,
+            start: None,
         }
     }
 
@@ -113,6 +116,12 @@ impl FieldLook {
     /// As the user sees them: in degrees for an angle.
     pub fn limits(mut self, lowest: f64, highest: f64) -> Self {
         self.limits = Some([lowest, highest]);
+        self
+    }
+
+    /// See [`start`](Self::start). As the user sees it, like the limits.
+    pub fn starts_at(mut self, start: f64) -> Self {
+        self.start = Some(start);
         self
     }
 

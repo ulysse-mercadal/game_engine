@@ -82,8 +82,8 @@ fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
     let suns = suns.map(|(_, light, place)| LightUniform {
         place: place.forward().to_array(),
         range: 0.0,
-        color: (light.color * light.illuminance).to_array(),
-        padding: 0.0,
+        color: light.received().to_array(),
+        radius: 0.0,
     });
     let points = world.query::<(Entity, &PointLight, &GlobalTransform)>();
     let mut points: Vec<_> = points
@@ -100,8 +100,8 @@ fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
     let points = points.into_iter().map(|(_, light, place)| LightUniform {
         place: place.position().to_array(),
         range: light.range,
-        color: (light.color * light.intensity).to_array(),
-        padding: 0.0,
+        color: light.received().to_array(),
+        radius: light.radius.max(0.0),
     });
     suns.chain(points).collect()
 }

@@ -36,7 +36,8 @@ pub struct LightUniform {
     pub place: [f32; 3],
     /// 0 for a directional light.
     pub range: f32,
-    /// Multiplied by the intensity.
+    /// What a surface that faces the light receives, at 1 meter from a point.
     pub color: [f32; 3],
-    pub padding: f32,
+    /// Of the ball that shines. 0 for a point or a directional light.
+    pub radius: f32,
 }

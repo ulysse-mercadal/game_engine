@@ -501,7 +501,8 @@ fn edit_option(
         Some(VariantInfo::Tuple(some)) => some.field_at(0).and_then(UnnamedField::type_info),
         _ => None,
     };
-    let first = info.and_then(first_value);
+    let start = field.look.and_then(|look| numbers::start(look, path(info)));
+    let first = start.or_else(|| info.and_then(first_value));
     let default = field.default.filter(|default| !default.is_null());
     let content = field.content(info, default);
     let is_simple = !is_group(value, info);
