@@ -18,7 +18,7 @@ use crate::query::{Mut, Query, QueryData};
 use crate::relation::{OnTargetDespawn, Relation};
 use crate::resource::{Resource, Resources};
 use crate::storage::{AnyColumn, ComponentMasks};
-use crate::tick::Tick;
+use crate::tick::{Moment, Tick, Ticks, WorldId};
 use atomic_refcell::{AtomicRef, AtomicRefMut};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,6 +47,7 @@ pub struct ComponentStats {
 /// Entities, their components, resources and events.
 #[derive(Default)]
 pub struct World {
+    id: WorldId,
     pub(crate) entities: Entities,
     pub(crate) components: Components,
     pub(crate) events: Events,
@@ -113,7 +114,8 @@ impl World {
         }
         for component in components {
             self.detach(component, entity);
-            self.components.column_mut(component).remove(entity);
+            let tick = self.advance_tick();
+            self.components.column_mut(component).remove(entity, tick);
         }
         self.inactive.remove(&entity);
         self.entities.despawn(entity);
@@ -134,7 +136,8 @@ impl World {
     fn remove_untyped(&mut self, component: usize, entity: Entity) {
         self.notify(component, entity, Lifecycle::Removed);
         self.detach(component, entity);
-        self.components.column_mut(component).remove(entity);
+        let tick = self.advance_tick();
+        self.components.column_mut(component).remove(entity, tick);
         if self.decides_activity(component) {
             self.update_activity(entity);
         }
@@ -200,7 +203,11 @@ impl World {
         self.components.typed_mut::<T>(component).row(entity)?;
         self.notify(component, entity, Lifecycle::Removed);
         self.detach(component, entity);
-        let removed = self.components.typed_mut::<T>(component).remove(entity);
+        let tick = self.advance_tick();
+        let removed = self
+            .components
+            .typed_mut::<T>(component)
+            .remove(entity, tick);
         if self.decides_activity(component) {
             self.update_activity(entity);
         }
@@ -494,10 +501,46 @@ impl World {
 
 /// Queries.
 impl World {
-    /// Every component counts as changed. Use [`Host::query_since`] to only
+    /// Every component counts as changed. Use [`World::query_since`] to only
     /// get recent changes.
     pub fn query<D: QueryData>(&self) -> Query<'_, D> {
-        self.query_since(Tick::ZERO)
+        self.query_since(Moment::default())
+    }
+
+    /// The moment is one of this world, or everything counts as changed.
+    pub fn query_since<D: QueryData>(&self, moment: Moment) -> Query<'_, D> {
+        let ticks = Ticks {
+            last_run: self.tick_of(moment),
+            this_run: self.next_tick(),
+        };
+        Query::new(self, ticks)
+    }
+
+    /// Now, to give to [`World::query_since`] later on. A query that is open to write dates
+    /// its changes from when it was created.
+    pub fn moment(&self) -> Moment {
+        Moment {
+            world: Some(self.id),
+            tick: self.next_tick(),
+        }
+    }
+
+    /// Whether queries stopped seeing the component of some entity since then: it was
+    /// removed or disabled, or its entity is gone or [`Inactive`](crate::Inactive).
+    pub fn lost_since<T: Component>(&self, moment: Moment) -> bool {
+        self.lost_after::<T>(self.tick_of(moment))
+    }
+
+    pub(crate) fn lost_after<T: Component>(&self, tick: Tick) -> bool {
+        let column = self.components.borrow::<T>();
+        column.is_some_and(|column| column.last_loss() > tick)
+    }
+
+    fn tick_of(&self, moment: Moment) -> Tick {
+        match moment.world == Some(self.id) {
+            true => moment.tick,
+            false => Tick::ZERO,
+        }
     }
 
     pub(crate) fn next_tick(&self) -> Tick {
@@ -506,7 +549,7 @@ impl World {
 
     pub(crate) fn advance_tick(&mut self) -> Tick {
         *self.tick.get_mut() += 1;
-        self.tick()
+        Tick(*self.tick.get_mut())
     }
 }
 
