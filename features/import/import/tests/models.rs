@@ -1,4 +1,4 @@
-use engine::Engine;
+use engine::{Engine, PluginState};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
@@ -41,10 +41,13 @@ impl Importer for FakeImporter {
     }
 
     fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError> {
-        self.reads.fetch_add(1, Relaxed);
+        let read = self.reads.fetch_add(1, Relaxed);
         drop(self.door.lock().unwrap());
         if file.path() == "broken.fake" {
             return Err(ImportError::new("it is broken"));
+        }
+        if file.path() == "panic.fake" {
+            panic!("it broke");
         }
         let mut model = ImportedModel::new(file.path());
         let mesh = MeshInstance {
@@ -68,6 +71,9 @@ impl Importer for FakeImporter {
             },
         ];
         model.warn("no color");
+        if read > 0 {
+            model.warn(format!("read again {read}"));
+        }
         Ok(model)
     }
 }
@@ -308,13 +314,41 @@ fn frames_go_on_while_a_file_is_read() {
         assert_eq!(report(&engine), ImportReport::Reading);
         assert!(find(&engine, "Body").is_empty());
     }
+    while reads.load(Relaxed) == 0 {
+        std::thread::yield_now();
+    }
     // What is being read is already old.
     let assets = engine.world().resource_mut::<Assets>();
     assets.unwrap().files_changed();
     assert!(engine.update(Duration::ZERO).is_empty());
     drop(closed);
     update(&mut engine);
-    assert!(reads.load(Relaxed) >= 1);
-    assert!(matches!(report(&engine), ImportReport::Imported(_)));
+    assert_eq!(reads.load(Relaxed), 2);
+    let ImportReport::Imported(warnings) = report(&engine) else {
+        panic!("it is read");
+    };
+    assert!(warnings.contains(&"read again 1".to_owned()));
+    assert_eq!(find(&engine, "Body").len(), 1);
+}
+
+#[test]
+fn a_plugin_that_was_replaced_cannot_stop_the_new_one() {
+    let fake = FakePlugin::default();
+    let (reads, door) = (fake.reads.clone(), fake.door.clone());
+    let mut engine = engine_with(fake);
+    let root = spawn(&mut engine, "panic.fake");
+    let closed = door.lock().unwrap();
+    assert!(engine.update(Duration::ZERO).is_empty());
+    while reads.load(Relaxed) == 0 {
+        std::thread::yield_now();
+    }
+    engine.world_mut().despawn(root);
+    spawn(&mut engine, "car.fake");
+    let replaced = engine.replace(&["test.fake"], vec![Box::new(FakePlugin::default())]);
+    replaced.expect("it starts");
+    drop(closed);
+    update(&mut engine);
+    let mut plugins = engine.plugins();
+    assert!(plugins.all(|plugin| matches!(plugin.state, PluginState::Active)));
     assert_eq!(find(&engine, "Body").len(), 1);
 }
