@@ -13,7 +13,7 @@ use scene_types::{
     Camera, DRAWN_OBJECTS, Filter, Hidden, Image, Layer, Material, MaterialImages, Mesh,
     MeshInstance, Transform, Transparency,
 };
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -287,6 +287,13 @@ fn a_mask_colors_the_light() {
         let world = studio.engine.world_mut();
         world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_z(PI);
         assert_eq!(sides(studio), [blue_only, red_only]);
+
+        // With the middle of the image on the right.
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_y(-FRAC_PI_2);
+        assert_eq!(sides(studio), [red_only, red_only]);
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_z(PI);
 
         studio.assets(|assets| assets.insert("glass.png", two_colors(BLACK, green)));
         assert_eq!(sides(studio), [green_only, none]);

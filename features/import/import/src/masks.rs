@@ -3,7 +3,7 @@
 use engine_api::ecs::{Access, FnSystem, Resource, SystemConfig, SystemContext};
 use engine_api::{Assets, Task, Tasks};
 use image::imageops::{FilterType, resize};
-use image::{ImageBuffer, Rgba, RgbaImage};
+use image::{ImageBuffer, Rgba};
 use import_types::{ImportError, ImportReport, ImportReports, SourceFile, decode_image};
 use light_types::{LightMask, PointLight};
 use scene_types::Image;
@@ -55,6 +55,10 @@ fn import_masks(ctx: &mut SystemContext<'_>) {
         reports.0.insert(path.clone(), ImportReport::Reading);
     }
     reading.0.retain(|path, task| {
+        // Files changed since.
+        if reports.0.get(path) != Some(&ImportReport::Reading) {
+            return false;
+        }
         let Some(content) = task.take() else {
             return true;
         };
@@ -82,7 +86,7 @@ fn read(file: &SourceFile) -> Content {
 /// Averages are made with the light that goes through, not with the values of a screen.
 fn mask(image: &Image) -> Option<LightMask> {
     let [width, height] = image.size();
-    let image = RgbaImage::from_raw(width, height, image.pixels().to_vec())?;
+    let image = ImageBuffer::from_raw(width, height, image.pixels())?;
     let mut level = to_light(&image);
     let levels = (0..LightMask::LEVELS).map(|index| {
         let [width, height] = LightMask::level_size(index);
@@ -93,7 +97,7 @@ fn mask(image: &Image) -> Option<LightMask> {
 }
 
 /// Nothing stops the light where the image is transparent.
-fn to_light(image: &RgbaImage) -> LightImage {
+fn to_light(image: &ImageBuffer<Rgba<u8>, &[u8]>) -> LightImage {
     let values: [f32; 256] = std::array::from_fn(|value| linear(value as f32 / 255.0));
     ImageBuffer::from_fn(image.width(), image.height(), |x, y| {
         let [colors @ .., alpha] = image.get_pixel(x, y).0;

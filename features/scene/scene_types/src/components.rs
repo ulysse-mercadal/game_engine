@@ -101,9 +101,11 @@ impl GlobalTransform {
         forward.normalize_or(Vec3::NEG_Z)
     }
 
-    /// Without the scale. There is none for an entity that is flat.
+    /// Without the scale, which parents that are turned can bend. It keeps
+    /// [`forward`](Self::forward). There is none for an entity that is flat.
     pub fn rotation(&self) -> Quat {
-        let (_, rotation, _) = self.affine.to_scale_rotation_translation();
+        let up = self.affine.transform_vector3(Vec3::Y);
+        let rotation = look_to_quat(self.forward(), up.normalize_or(Vec3::Y)).inverse();
         Some(rotation)
             .filter(|it| it.is_finite())
             .unwrap_or_default()

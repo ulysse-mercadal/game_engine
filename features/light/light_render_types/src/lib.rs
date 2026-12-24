@@ -30,7 +30,7 @@ pub struct SceneLights {
 pub struct MaskTexture {
     pub view: TextureView,
     pub sampler: Sampler,
-    /// Of the masks, in their order.
+    /// Of the mask in each layer, or 0 for a free one.
     pub revisions: Vec<u64>,
 }
 

@@ -234,6 +234,12 @@ fn the_masks_of_lights_are_read() {
     change(&engine, &Assets::files_changed);
     update(&mut engine);
     assert_eq!(color(&engine), [0, 0, 255, 255]);
+
+    std::fs::remove_file(folder.path().join("glass.png")).unwrap();
+    change(&engine, &Assets::files_changed);
+    update(&mut engine);
+    let assets = engine.world().resource::<Assets>().unwrap();
+    assert!(assets.get::<LightMask>("glass.png").is_none());
 }
 
 #[test]
