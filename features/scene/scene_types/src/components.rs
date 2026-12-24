@@ -83,7 +83,7 @@ impl Transform {
 /// and the parents. Entities get it when they get a transform, and lose it when the
 /// transform is removed or disabled: from then on they do not move their children.
 #[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
-#[component(id = "scene.global_transform", always_active)]
+#[component(id = "scene.global_transform", always_active, transient)]
 pub struct GlobalTransform {
     /// Not saved, since it can be computed again.
     #[reflect(ignore)]

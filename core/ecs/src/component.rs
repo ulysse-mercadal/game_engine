@@ -40,6 +40,10 @@ pub trait Component:
     /// what describes the entity rather than what it does.
     const ALWAYS_ACTIVE: bool = false;
 
+    /// Whether it is left out of scenes, prefabs and copies. For what systems can make
+    /// again.
+    const TRANSIENT: bool = false;
+
     /// Converts data saved by version `from`. Fields that only appeared or
     /// disappeared are already handled, renames and unit changes are not.
     fn migrate(_from: u32, old: Value) -> Result<Value, MigrationError> {
@@ -69,6 +73,7 @@ pub struct ComponentDescriptor {
     pub default_value: fn() -> Result<Value, String>,
     pub(crate) relation: Option<OnTargetDespawn>,
     pub(crate) is_always_active: bool,
+    pub(crate) is_transient: bool,
     pub(crate) type_id: TypeId,
     pub(crate) type_name: &'static str,
     pub(crate) new_column: fn() -> Box<dyn AnyColumn>,
@@ -88,6 +93,7 @@ impl ComponentDescriptor {
             default_value: || value_of(&catch_panic(T::default)?),
             relation: T::RELATION.map(|rule| rule.on_target_despawn),
             is_always_active: T::ALWAYS_ACTIVE,
+            is_transient: T::TRANSIENT,
             type_id: TypeId::of::<T>(),
             type_name: type_name::<T>(),
             new_column: || Box::new(AtomicRefCell::new(Column::<T>::default())),

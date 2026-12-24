@@ -353,7 +353,7 @@ impl World {
 
     /// Ids of the components that a prefab saves as they are.
     fn saved_ids(&self, entity: Entity) -> Vec<&'static str> {
-        let ids = self.component_ids(entity).into_iter();
+        let ids = self.lasting_ids(entity).into_iter();
         ids.filter(|id| ![ChildOf::ID, PrefabInstance::ID].contains(id))
             .collect()
     }

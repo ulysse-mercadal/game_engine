@@ -30,7 +30,10 @@ pub fn to_value<T: Component>(component: &T, registry: &TypeRegistry) -> Result<
     let component = component.as_partial_reflect();
     let processor = Processor::default();
     let serializer = TypedReflectSerializer::with_processor(component, registry, &processor);
-    let mut value = serde_json::to_value(serializer).map_err(|error| error.to_string())?;
+    // Through a text, where a `f32` is as short as it can be: 0.4 stays 0.4. Turned into a
+    // `f64`, it would be 0.4000000059604645.
+    let text = serde_json::to_string(&serializer).map_err(|error| error.to_string())?;
+    let mut value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     visit(&mut value, T::type_info(), registry, &mut sort_set);
     Ok(value)
 }
