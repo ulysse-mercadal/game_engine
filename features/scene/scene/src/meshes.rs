@@ -1,12 +1,12 @@
 use crate::uploads::Uploader;
 use bytemuck::cast_slice;
 use engine_api::Assets;
-use engine_api::ecs::{Definition, Entity};
+use engine_api::ecs::{ChildOf, Definition, Entity};
 use glam::Affine3A;
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
 use scene_render_types::{Batch, InstanceData, SceneMeshes};
-use scene_types::{GlobalTransform, MeshInstance};
+use scene_types::{GlobalTransform, Hidden, MeshInstance};
 use std::collections::HashMap;
 
 pub struct ExtractMeshes;
@@ -22,7 +22,8 @@ impl Extractor for ExtractMeshes {
         let query = ctx
             .world
             .query::<(Entity, &MeshInstance, &GlobalTransform)>();
-        let groups = group(query.iter());
+        let hidden = Hidden::spread(&ctx.world.query(), |it| ctx.world.sources::<ChildOf>(it));
+        let groups = group(query.iter().filter(|(it, ..)| !hidden.contains(it)));
 
         let old = ctx.inputs.remove::<SceneMeshes>();
         let old = old.map(|old| (old.instances, old.uploads));

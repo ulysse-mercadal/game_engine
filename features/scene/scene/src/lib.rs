@@ -7,10 +7,10 @@ mod mipmaps;
 mod transforms;
 mod uploads;
 
-use engine_api::ecs::{ChildOf, Phase};
+use engine_api::ecs::{ChildOf, Inactive, Phase};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use render_api::Extractors;
-use scene_types::{Camera, GlobalTransform, MeshInstance, Transform};
+use scene_types::{Camera, GlobalTransform, Hidden, MeshInstance, Transform};
 
 #[derive(Default)]
 struct ScenePlugin;
@@ -25,6 +25,8 @@ impl LogicPlugin for ScenePlugin {
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<GlobalTransform>();
         registrar.component::<ChildOf>();
+        registrar.component::<Inactive>();
+        registrar.component::<Hidden>();
         registrar.component::<Camera>();
         registrar.component::<MeshInstance>();
         registrar.component::<Transform>();
