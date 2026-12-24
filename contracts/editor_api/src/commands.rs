@@ -1,11 +1,13 @@
 use egui::Id;
 use engine_api::Command;
+use std::path::PathBuf;
 
 /// Changes that a panel asks for. They are made once every panel is drawn, and can be
 /// undone.
 #[derive(Default)]
 pub struct Commands {
     requests: Vec<Request>,
+    scene: Option<PathBuf>,
 }
 
 pub struct Request {
@@ -26,6 +28,17 @@ impl Commands {
     /// undone together.
     pub fn drag(&mut self, gesture: Id, label: impl Into<String>, command: impl Command + 'static) {
         self.push(label.into(), Some(gesture), Box::new(command));
+    }
+
+    /// Opens another scene, once the user decided what to do with the changes of this one.
+    /// `path` starts from the folder of the project.
+    pub fn open_scene(&mut self, path: impl Into<PathBuf>) {
+        self.scene = Some(path.into());
+    }
+
+    /// The scene to open, for the editor.
+    pub fn take_scene(&mut self) -> Option<PathBuf> {
+        self.scene.take()
     }
 
     /// Takes everything that was asked for, for the editor.

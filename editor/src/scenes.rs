@@ -72,10 +72,13 @@ impl SceneFile {
 }
 
 /// What to do once the changes are saved or given up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Next {
     New,
+    /// Asks which scene to open.
     Open,
+    /// Opens this one.
+    OpenFile(PathBuf),
     Quit,
 }
 
@@ -103,6 +106,12 @@ impl Editor {
         loaded.map_err(|error| ProjectError::new(&full, error))?;
         self.start_scene(old, Some(path.to_owned()));
         Ok(())
+    }
+
+    pub(crate) fn open_or_report(&mut self, path: &Path) {
+        if let Err(error) = self.open_scene(path) {
+            self.report("scène", error.to_string());
+        }
     }
 
     fn new_scene(&mut self) {
@@ -186,6 +195,7 @@ impl Editor {
         match next {
             Next::New => self.new_scene(),
             Next::Open => self.dialog = Some(Dialog::Open(self.file.all())),
+            Next::OpenFile(path) => self.open_or_report(&path),
             Next::Quit => {
                 self.history.mark_saved();
                 ctx.send_viewport_cmd(ViewportCommand::Close);

@@ -58,6 +58,9 @@ pub enum FieldKind {
     Scale,
     /// The name of a layer of the scene.
     Layer,
+    /// The path of a file, from the folder of the assets. Its kind has this id, see the
+    /// panel of the assets.
+    File(&'static str),
 }
 
 impl ComponentLook {
