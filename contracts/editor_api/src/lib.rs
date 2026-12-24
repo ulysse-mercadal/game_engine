@@ -16,6 +16,7 @@ mod panel;
 mod plugin;
 mod selection;
 mod shortcut;
+mod stats;
 mod thumbnails;
 mod toolbar;
 mod view;
@@ -29,13 +30,14 @@ pub use entry::{BUILD_ID, symbol};
 pub use files::{DraggedFile, FilePicker, FileQuestion};
 pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
-pub use panel::{GameState, Panel, PanelContext, Stats};
+pub use panel::{GameState, Panel, PanelContext};
 pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };
-pub use render_api::{Lens, Viewpoint};
+pub use render_api::{FrameStats, Lens, PassTime, Viewpoint};
 pub use selection::Selection;
 pub use shortcut::is_shortcut_pressed;
+pub use stats::{CountLabel, CountLabels, Stats, ViewStats};
 pub use thumbnails::{Drawing, Thumbnail, Thumbnails};
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;

@@ -1,8 +1,6 @@
-use crate::{Commands, FilePicker, Looks, Messages, Selection, Thumbnails, View, WorldView};
+use crate::{Commands, FilePicker, Looks, Messages, Selection, Stats, Thumbnails, View, WorldView};
 use egui::Ui;
-use engine_api::ecs::{ComponentStats, SystemStats};
 use engine_api::{Extensions, ResourceMap};
-use std::time::Duration;
 use ui_kit::Icon;
 
 /// A part of the window, that the user can move and close.
@@ -62,17 +60,4 @@ pub enum GameState {
     Stopped,
     Running,
     Paused,
-}
-
-/// What the last frame cost.
-#[derive(Clone, Debug, Default)]
-pub struct Stats {
-    /// Time that the last frame took to run the systems.
-    pub update: Duration,
-    /// To draw the panels.
-    pub panels: Duration,
-    /// To prepare the images of the scene, without what the graphics card does.
-    pub render: Duration,
-    pub systems: Vec<SystemStats>,
-    pub components: Vec<ComponentStats>,
 }

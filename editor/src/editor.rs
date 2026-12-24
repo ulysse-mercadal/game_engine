@@ -440,8 +440,10 @@ impl Editor {
             for error in views.draw(self.engine.world(), &mut self.panels) {
                 self.messages.add(Level::Error, "rendu", error);
             }
+            self.stats.views = views.take_stats();
+            self.stats.render = start.elapsed();
+            self.stats.card_memory = views.card_memory();
         }
-        self.stats.render = start.elapsed();
     }
 }
 

@@ -2,7 +2,7 @@
 
 use crate::panels::Panels;
 use editor_api::egui::TextureId;
-use editor_api::{View, ViewRequest};
+use editor_api::{View, ViewRequest, ViewStats};
 use egui_wgpu::RenderState;
 use engine_api::ecs::{World, catch_panic};
 use engine_api::{Assets, Extensions};
@@ -14,10 +14,13 @@ use render_api::wgpu::{
 use render_api::{Extractors, Pipeline, PipelineError, RenderNodes};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// egui reads the colors of a texture as they are stored, and expects them to be ready
 /// for the screen.
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+
+const MEMORY_PERIOD: Duration = Duration::from_secs(1);
 
 /// One renderer for each panel that shows the scene.
 pub struct Views {
@@ -29,6 +32,16 @@ pub struct Views {
     drawn: HashMap<&'static str, DrawnView>,
     /// Draws what is not in the scene, such as the pictures of models.
     apart: Option<DrawnView>,
+    stats: Vec<ViewStats>,
+    memory: MemoryCheck,
+}
+
+/// The driver lists everything to tell how much memory is used, which is too slow for each
+/// frame.
+#[derive(Default)]
+struct MemoryCheck {
+    done: Option<Instant>,
+    used: Option<u64>,
 }
 
 struct DrawnView {
@@ -66,6 +79,8 @@ impl Views {
             shaders,
             drawn: HashMap::new(),
             apart: None,
+            stats: Vec::new(),
+            memory: MemoryCheck::default(),
         }
     }
 
@@ -73,11 +88,16 @@ impl Views {
     /// Returns the errors that were not there the last time.
     pub fn draw(&mut self, world: &World, panels: &mut Panels) -> Vec<String> {
         self.forget_missing(panels);
+        self.stats.clear();
         let mut new = Vec::new();
         for panel in panels.iter_mut() {
-            if let Some(request) = panel.view.take_request() {
+            let request = panel.view.take_request();
+            // As for a panel that is too small to show anything.
+            let request = request.filter(|request| !request.size.contains(&0));
+            if let Some(request) = request {
                 let old = panel.view.errors().to_vec();
                 self.draw_one(panel.id, request, world, &mut panel.view);
+                self.add_stats(panel.id, &panel.title);
                 let errors = panel.view.errors().iter();
                 new.extend(errors.filter(|error| !old.contains(error)).cloned());
             }
@@ -85,14 +105,40 @@ impl Views {
         new
     }
 
-    fn draw_one(&mut self, id: &'static str, request: ViewRequest, world: &World, view: &mut View) {
-        if request.size.contains(&0) {
-            return;
+    fn add_stats(&mut self, panel: &str, title: &str) {
+        let drawn = self.drawn.get(panel);
+        let frame = drawn.map(|drawn| drawn.renderer.stats().clone());
+        // Nothing was drawn if there is no pass.
+        let frame = frame.filter(|frame| !frame.passes.is_empty());
+        self.stats.extend(frame.map(|frame| ViewStats {
+            title: title.to_owned(),
+            frame,
+        }));
+    }
+
+    /// What the last call to [`draw`](Self::draw) cost, for each panel that it drew.
+    pub fn take_stats(&mut self) -> Vec<ViewStats> {
+        std::mem::take(&mut self.stats)
+    }
+
+    /// Memory of the card that is used, in bytes, checked from time to time.
+    pub fn card_memory(&mut self) -> Option<u64> {
+        let is_recent = |done: Instant| done.elapsed() < MEMORY_PERIOD;
+        if !self.memory.done.is_some_and(is_recent) {
+            let report = self.gpu.device.generate_allocator_report();
+            self.memory = MemoryCheck {
+                done: Some(Instant::now()),
+                used: report.map(|report| report.total_allocated_bytes),
+            };
         }
+        self.memory.used
+    }
+
+    fn draw_one(&mut self, id: &'static str, request: ViewRequest, world: &World, view: &mut View) {
         let drawn = self
             .drawn
             .entry(id)
-            .or_insert_with(|| DrawnView::of(&self.gpu));
+            .or_insert_with(|| DrawnView::measured(&self.gpu));
         if view.take_restart() {
             drawn.loaded = None;
         }
@@ -183,6 +229,13 @@ impl DrawnView {
             refused: Vec::new(),
             shown: None,
         }
+    }
+
+    /// With the time of its passes.
+    fn measured(gpu: &RenderState) -> Self {
+        let mut drawn = Self::of(gpu);
+        drawn.renderer.measure_time();
+        drawn
     }
 
     /// Loads the pipelines when they change, and each time a plugin that draws is
