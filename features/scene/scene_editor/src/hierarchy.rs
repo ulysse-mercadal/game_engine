@@ -1,5 +1,5 @@
 use editor_api::egui::collapsing_header::CollapsingState;
-use editor_api::egui::{Key, Response, ScrollArea, Sense, Ui};
+use editor_api::egui::{Button, Key, Response, ScrollArea, Sense, Ui};
 use editor_api::{Panel, PanelContext, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Batch, Command, Despawn, RemoveComponent, SetComponent, Spawn};
@@ -83,6 +83,11 @@ fn menu(row: &Response, ctx: &mut PanelContext, entity: Entity) {
     row.context_menu(|ui| {
         if ui.button("Add child").clicked() {
             add_entity(ctx, Some(entity));
+        }
+        let has_parent = ctx.world.get::<ChildOf>(entity).is_some();
+        let to_root = ui.add_enabled(has_parent, Button::new("Move to the root"));
+        if to_root.clicked() {
+            move_to_root(ctx, entity);
         }
         if ui.button("Delete").clicked() {
             ctx.commands.run("Delete", Despawn(entity));
