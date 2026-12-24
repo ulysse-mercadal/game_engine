@@ -9,6 +9,7 @@
   ],
   "editor_plugins": [
     "scene_editor",
+    "light_editor",
     "inspector_editor",
     "stats_editor",
     "import_editor"

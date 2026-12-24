@@ -1,0 +1,84 @@
+//! How the editor shows lights.
+
+use editor_api::ui_kit::Icon;
+use editor_api::{
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, WorldView,
+    export_editor_plugin,
+};
+use engine_api::Manifest;
+use engine_api::ecs::Entity;
+use glam::Vec3;
+use light_types::PointLight;
+use scene_types::GlobalTransform;
+use std::f32::consts::TAU;
+
+#[derive(Default)]
+struct LightEditor;
+
+export_editor_plugin!(LightEditor);
+
+impl EditorPlugin for LightEditor {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("light_editor", env!("CARGO_PKG_VERSION")).depends_on("light")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        let color = FieldLook::new("color", "Couleur").kind(FieldKind::Color);
+        registrar.component(
+            ComponentLook::new("light.point", Icon::PointLight)
+                .field(color.clone())
+                .field(FieldLook::new("intensity", "Intensité").unit("cd"))
+                .field(FieldLook::new("range", "Portée").unit("m"))
+                .outline(range),
+        );
+        registrar.component(
+            ComponentLook::new("light.directional", Icon::Sun)
+                .field(color)
+                .field(FieldLook::new("illuminance", "Éclairement").unit("lx")),
+        );
+    }
+}
+
+const CIRCLE_POINTS: u16 = 96;
+
+/// Three circles where the light stops.
+fn range(world: WorldView, entity: Entity) -> Vec<Vec<[f32; 3]>> {
+    let light = world.get::<PointLight>(entity);
+    let place = world.get::<GlobalTransform>(entity);
+    let (Some(light), Some(place)) = (light, place) else {
+        return Vec::new();
+    };
+    let axes = [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X)];
+    let circles = axes.map(|(right, up)| {
+        let points = (0..=CIRCLE_POINTS).map(|point| {
+            let angle = f32::from(point) / f32::from(CIRCLE_POINTS) * TAU;
+            let direction = right * angle.cos() + up * angle.sin();
+            (place.position() + direction * light.range).to_array()
+        });
+        points.collect()
+    });
+    circles.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_api::ecs::World;
+    use glam::Affine3A;
+
+    #[test]
+    fn the_circles_are_where_the_light_stops() {
+        let mut world = World::new();
+        let light = PointLight {
+            range: 3.0,
+            ..PointLight::default()
+        };
+        let affine = Affine3A::from_translation(Vec3::X);
+        let entity = world.spawn((light, GlobalTransform { affine })).unwrap();
+        let circles = range(WorldView::new(&world), entity);
+        assert_eq!(circles.len(), 3);
+        for point in circles.into_iter().flatten() {
+            assert!((Vec3::from(point).distance(Vec3::X) - 3.0).abs() < 1e-4);
+        }
+    }
+}

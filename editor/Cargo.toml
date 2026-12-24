@@ -37,6 +37,7 @@ import_editor.workspace = true
 import_types.workspace = true
 inspector_editor.workspace = true
 light.workspace = true
+light_editor.workspace = true
 light_types.workspace = true
 render_testing.workspace = true
 scene.workspace = true

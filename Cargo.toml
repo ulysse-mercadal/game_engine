@@ -43,6 +43,7 @@ import_editor = { path = "features/import/import_editor" }
 import_types = { path = "features/import/import_types" }
 inspector_editor = { path = "features/inspector/inspector_editor" }
 light = { path = "features/light/light" }
+light_editor = { path = "features/light/light_editor" }
 light_types = { path = "features/light/light_types" }
 scene = { path = "features/scene/scene" }
 scene_editor = { path = "features/scene/scene_editor" }
