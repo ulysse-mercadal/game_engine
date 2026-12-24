@@ -233,7 +233,7 @@ fn edit_option(ui: &mut Ui, value: &mut Value, info: &'static EnumInfo) -> Optio
             return Some(Edit::Done);
         }
         match is_some {
-            true => edit(ui, value, content),
+            true => ui.vertical(|ui| edit(ui, value, content)).inner,
             false => {
                 ui.label("nothing");
                 None

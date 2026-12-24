@@ -341,6 +341,8 @@ fn an_import_is_undone_after_a_deleted_entity() {
         window.run_steps(3);
     };
     run(&mut window, Box::new(Despawn(lamp)));
+    // Something that the user did not do, so that is not undone.
+    let other = window.state_mut().world_mut().spawn(()).unwrap();
     let model = Model {
         path: "models/crates.gltf".to_owned(),
     };
@@ -348,8 +350,9 @@ fn an_import_is_undone_after_a_deleted_entity() {
     assert!(window.state().world().entity_count() > count);
     undo(&mut window);
     undo(&mut window);
-    assert_eq!(window.state().world().entity_count(), count);
+    assert_eq!(window.state().world().entity_count(), count + 1);
     assert!(window.state().world().is_alive(lamp));
+    assert!(window.state().world().is_alive(other));
     no_message(&window);
 }
 
