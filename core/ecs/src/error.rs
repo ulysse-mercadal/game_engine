@@ -33,8 +33,10 @@ pub enum EcsError {
     UnknownComponent(String),
     #[error("prefab `{0}` does not exist")]
     UnknownPrefab(String),
-    #[error("a prefab needs a node 0, its root")]
-    PrefabWithoutRoot,
+    #[error("the nodes of a prefab must form a single tree, from node 0")]
+    PrefabNotATree,
+    #[error("prefab `{0}` cannot be made from a part of one of its instances")]
+    PrefabInsideItself(String),
     #[error("the value of component `{id}` is not valid: {message}")]
     InvalidValue { id: String, message: String },
     #[error("the data of component `{id}` cannot be kept: {message}")]

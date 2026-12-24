@@ -8,6 +8,7 @@ use crate::event::{Event, Events, SubscriptionId};
 use crate::groups::{ComponentSet, GroupId};
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::catch_panic;
+use crate::persist::Converted;
 use crate::prefab::Prefab;
 use crate::query::{Mut, Query, QueryData};
 use crate::relation::{OnTargetDespawn, Relation};
@@ -88,8 +89,17 @@ impl World {
     ///
     /// A relation is removed if its migration gave it a target it cannot have.
     pub fn commit_components(&mut self, prepared: PreparedComponents) {
-        for component in self.components.commit(prepared) {
-            self.restore_links(component);
+        let replaced = self.components.commit(prepared);
+        for (component, _) in &replaced {
+            self.restore_links(*component);
+        }
+        let renamed = replaced
+            .into_iter()
+            .map(|(component, old)| (old, self.components.id_of(component)))
+            .filter(|(old, new)| old != new);
+        let renamed = renamed.collect();
+        for prefab in self.prefabs.values_mut() {
+            prefab.rename_components(&renamed);
         }
     }
 
@@ -341,7 +351,7 @@ impl World {
         value: Value,
         from: u32,
         entities: &dyn Fn(Entity) -> Entity,
-    ) -> Result<Value, EcsError> {
+    ) -> Result<Converted, EcsError> {
         (self.descriptor(id)?.convert)(value, from, entities)
             .map_err(|message| invalid_value(id, message))
     }

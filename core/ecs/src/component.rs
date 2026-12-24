@@ -1,6 +1,6 @@
 use crate::entity::Entity;
 use crate::error::EcsError;
-use crate::persist::{check_savable, convert, from_value, registry_of};
+use crate::persist::{Converted, check_savable, convert, from_value, registry_of};
 use crate::relation::{OnTargetDespawn, RelationRule};
 use crate::schema::{Definition, Schema};
 use crate::storage::{AnyColumn, Column, SavedRow};
@@ -45,7 +45,7 @@ pub trait Component:
 type LoadColumn = fn(Vec<SavedRow>, u32, Tick) -> Result<Box<dyn AnyColumn>, String>;
 
 type InsertValue = fn(&mut World, Entity, Value) -> Result<(), EcsError>;
-type Convert = fn(Value, u32, &dyn Fn(Entity) -> Entity) -> Result<Value, String>;
+type Convert = fn(Value, u32, &dyn Fn(Entity) -> Entity) -> Result<Converted, String>;
 
 /// Everything the world needs to know about a component type.
 #[derive(Clone, Copy)]
