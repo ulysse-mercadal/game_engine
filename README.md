@@ -31,10 +31,12 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 | --- | --- |
 | `contracts/engine_api` | What logic plugins are written against |
 | `contracts/render_api` | What plugins that draw are written against |
+| `contracts/editor_api` | What the panels of the editor are written against |
 | `core/ecs` | Entity component system |
 | `core/engine` | World, schedule and plugin lifecycle |
 | `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
 | `core/render` | Checks and runs render pipelines |
+| `editor` | The editor, and its window |
 | `features` | Plugins of the engine, one folder per feature |
 | `tests` | Tests that need several built plugins, and tools for tests |
 | `tools` | Programs for developers |
@@ -65,6 +67,39 @@ marked `#[reflect(ignore)]`. Its resources start again from their initial value.
 
 `tests/plugin_fixtures` has a complete example: a parent plugin with an extension
 point, and a child that fills it.
+
+## Editor
+
+```sh
+build/dev/cargo/debug/editor
+```
+
+It opens the project in `assets`, or another folder given as an argument. A project is a
+folder with a file `project.json`, which lists its plugins, its pipeline and its start
+scene. `--backend vulkan`, `metal`, `dx12` or `gl` chooses the graphics API. On Linux,
+the window needs the library `xkbcommon-x11` under X11.
+
+- In the view, hold the middle or right button to turn, with shift to slide, and scroll to
+  get closer. Click an object to select it, and press F to go to it.
+- Drag an entity on another one in the scene panel to make it its child.
+- Drag tabs to arrange the panels. The layout is kept for the next time.
+- Plugins that are built again are reloaded while the editor runs.
+
+Scenes cannot be saved yet.
+
+### Panels
+
+The visible half of a feature is another `cdylib` crate, named `<feature>_editor`. It
+implements `EditorPlugin`, ends with `export_editor_plugin!(MyEditor)` and depends on
+`editor_api` and on `_types` crates, never on the logic. The editor loads those that
+`project.json` lists.
+
+A panel gets the world for reading only. To change it, it sends commands: those of
+`engine_api`, which work for every component, or its own. A command returns the one that
+takes it back, so everything can be undone. A panel that panics is stopped, and the rest
+of the editor goes on.
+
+Components need no panel. The inspector builds theirs from their type.
 
 ## Render pipelines
 

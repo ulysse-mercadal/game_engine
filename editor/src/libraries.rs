@@ -1,0 +1,56 @@
+use crate::panels::Panels;
+use crate::{Editor, Project};
+use engine::Engine;
+use plugin_host::{HostError, PluginHost, Reload};
+use std::io;
+use std::path::Path;
+
+/// Loads the plugins of a project from the libraries that the build makes, and loads
+/// them again when they change.
+pub struct Libraries {
+    logic: PluginHost<Engine>,
+    panels: PluginHost<Panels>,
+}
+
+impl Libraries {
+    /// `directory` is where the build puts the libraries. Problems go in the messages of
+    /// the editor, which works without the plugins that have one.
+    pub fn load(directory: &Path, project: &Project, editor: &mut Editor) -> io::Result<Self> {
+        let mut logic = PluginHost::new(directory)?;
+        let mut panels = PluginHost::new(directory)?;
+        for name in &project.settings.plugins {
+            let loaded = logic.load(&mut editor.engine, name);
+            report(editor, loaded);
+        }
+        for name in &project.settings.editor_plugins {
+            let loaded = panels.load(&mut editor.panels, name);
+            report(editor, loaded);
+        }
+        editor.report_stopped_plugins();
+        Ok(Self { logic, panels })
+    }
+
+    /// Call it between two frames.
+    pub fn reload_changed(&mut self, editor: &mut Editor) {
+        let logic = self.logic.reload_changed(&mut editor.engine);
+        let panels = self.panels.reload_changed(&mut editor.panels);
+        if !logic.reloaded.is_empty() {
+            editor.panels.restart();
+        }
+        for Reload { reloaded, errors } in [logic, panels] {
+            for name in reloaded {
+                editor.messages.add(format!("`{name}` was reloaded"));
+            }
+            for error in errors {
+                report(editor, Err(error));
+            }
+        }
+        editor.report_stopped_plugins();
+    }
+}
+
+fn report(editor: &mut Editor, result: Result<(), HostError>) {
+    if let Err(error) = result {
+        editor.messages.add(error.to_string());
+    }
+}

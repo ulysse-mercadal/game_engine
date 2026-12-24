@@ -7,8 +7,9 @@ const SIZE: [u32; 2] = [320, 240];
 #[test]
 fn a_gltf_file_is_drawn_like_the_reference() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let model = tests.join("../../../assets/models/crates.gltf");
     for gpu in render_testing::all() {
-        let snapshot = snapshot::draw(gpu, &tests.join("models/crates.gltf"), SIZE);
+        let snapshot = snapshot::draw(gpu, &model, SIZE);
         let snapshot = snapshot.unwrap();
         assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
         let reference = tests.join("images/crates.png");
