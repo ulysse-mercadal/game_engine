@@ -2,10 +2,10 @@
 
 use crate::Editor;
 use crate::history::History;
+use ecs::{Host, Snapshot};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::tr_with;
 use editor_api::{GameState, Level};
-use engine_api::ecs::Snapshot;
 use std::time::Duration;
 
 /// A game that was started from the editor.

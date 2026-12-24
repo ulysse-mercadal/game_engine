@@ -2,7 +2,7 @@
 
 use bevy_reflect::Reflect;
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use ecs::{Component, World};
+use ecs::{Component, Host, World};
 use std::hint::black_box;
 
 const ENTITIES: usize = 100_000;

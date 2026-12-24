@@ -3,8 +3,8 @@ mod common;
 use bevy_reflect::Reflect;
 use common::{Name, Position};
 use ecs::{
-    Added, Component, ComponentDescriptor, EcsError, Entity, Lifecycle, MigrationError, Value,
-    World,
+    Added, Component, ComponentDescriptor, EcsError, Entity, Host, Lifecycle, MigrationError,
+    Value, World,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

@@ -8,7 +8,7 @@ pub use graph::ScheduleError;
 pub use slot::{SystemConfig, SystemFailure, SystemId, SystemStats};
 pub use time::{FixedStep, Time};
 
-use crate::world::World;
+use crate::world::{Host, World};
 use phase::PhaseSystems;
 use std::time::Duration;
 

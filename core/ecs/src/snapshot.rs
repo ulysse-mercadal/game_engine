@@ -3,7 +3,7 @@
 use crate::entity::Entity;
 use crate::error::EcsError;
 use crate::prefab::{Prefab, SavedComponent};
-use crate::world::World;
+use crate::world::{Host, World};
 use std::collections::BTreeMap;
 
 /// Callbacks can add entities each time others are removed. Past this many rounds, they are
@@ -24,36 +24,51 @@ struct Part {
     saved: SavedComponent,
 }
 
-impl World {
-    /// Copies every entity and prefab, to come back to them with [`World::go_back`].
-    ///
-    /// Resources are not copied. Fields that are not saved get their default value.
-    pub fn snapshot(&mut self) -> Result<Snapshot, EcsError> {
-        let entities: Vec<_> = self.entities().collect();
+impl Snapshot {
+    pub(crate) fn take(world: &mut World) -> Result<Self, EcsError> {
+        let entities: Vec<_> = world.entities().collect();
         let mut parts = Vec::new();
         for entity in &entities {
-            for id in self.component_ids(*entity) {
-                if self.descriptor(id)?.relation.is_none() {
-                    parts.extend(self.save_part(*entity, id)?);
+            for id in world.component_ids(*entity) {
+                if world.descriptor(id)?.relation.is_none() {
+                    parts.extend(world.save_part(*entity, id)?);
                 }
             }
         }
         for target in &entities {
             // In this order, children keep the one they have.
-            for (source, id) in self.relations_to(*target) {
-                parts.extend(self.save_part(source, id)?);
+            for (source, id) in world.relations_to(*target) {
+                parts.extend(world.save_part(source, id)?);
             }
         }
         for entity in &entities {
-            self.keep_handle(*entity);
+            world.keep_handle(*entity);
         }
-        Ok(Snapshot {
+        Ok(Self {
             entities,
             parts,
-            prefabs: self.prefabs.clone(),
+            prefabs: world.prefabs.clone(),
         })
     }
 
+    /// Returns what could not be brought back.
+    pub(crate) fn put_back(self, world: &mut World) -> Vec<EcsError> {
+        world.despawn_all();
+        world.prefabs = self.prefabs;
+        let mut errors = Vec::new();
+        for entity in self.entities {
+            errors.extend(world.restore(entity).err());
+        }
+        for part in self.parts {
+            let result = world.restore_component(part.entity, &part.component, part.saved);
+            errors.extend(result.err());
+        }
+        world.forget_changes();
+        errors
+    }
+}
+
+impl World {
     fn save_part(&self, entity: Entity, id: &str) -> Result<Option<Part>, EcsError> {
         let saved = self.save_component(entity, id).transpose()?;
         Ok(saved.map(|saved| Part {
@@ -61,27 +76,6 @@ impl World {
             component: id.to_owned(),
             saved,
         }))
-    }
-
-    /// Replaces every entity with those of the snapshot, under the handles they had. Their
-    /// components count as added, but what callbacks want to do about it is dropped: the
-    /// snapshot already has the result.
-    ///
-    /// A component that changed since, and cannot take its old value, is left out. Returns
-    /// why.
-    pub fn go_back(&mut self, snapshot: Snapshot) -> Vec<EcsError> {
-        self.despawn_all();
-        self.prefabs = snapshot.prefabs;
-        let mut errors = Vec::new();
-        for entity in snapshot.entities {
-            errors.extend(self.restore(entity).err());
-        }
-        for part in snapshot.parts {
-            let result = self.restore_component(part.entity, &part.component, part.saved);
-            errors.extend(result.err());
-        }
-        self.forget_changes();
-        errors
     }
 
     /// Leaves nothing behind, not even what callbacks do when an entity is removed.

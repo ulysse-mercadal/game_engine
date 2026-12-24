@@ -2,7 +2,7 @@ use crate::extension::{ExtensionPoint, Extensions};
 use crate::plugin::LogicPlugin;
 use ecs::{
     Component, ComponentDescriptor, ComponentSet, Deferred, Definition, EcsError, Entity, Event,
-    GroupId, Lifecycle, Phase, Resource, SubscriptionId, SystemConfig, World,
+    GroupId, Host, Lifecycle, Phase, Resource, SubscriptionId, SystemConfig, World,
 };
 
 type Subscribe = Box<dyn FnOnce(&mut World) -> Result<SubscriptionId, EcsError>>;

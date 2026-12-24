@@ -10,6 +10,7 @@ use crate::preferences::Preferences;
 use crate::scenes::{Next, SceneFile, UNTITLED};
 use crate::thumbnails::Artist;
 use crate::views::Views;
+use ecs::Host;
 use editor_api::egui::{
     Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
 };

@@ -1350,6 +1350,7 @@ dependencies = [
  "chrono",
  "debug_view",
  "debug_view_editor",
+ "ecs",
  "editor_api",
  "eframe",
  "egui-wgpu",
@@ -1584,6 +1585,7 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "bevy_reflect",
+ "ecs",
  "engine_api",
  "thiserror 2.0.24",
 ]

@@ -7,7 +7,7 @@ mod plugins;
 pub use error::PluginError;
 pub use plugins::{PluginState, PluginStatus};
 
-use engine_api::ecs::{CallbackFailure, Schedule, SystemFailure, World};
+use ecs::{CallbackFailure, Host, Schedule, SystemFailure, World};
 use engine_api::{Assets, Cursor, ExtensionFailure, Extensions, Input, Tasks};
 use plugins::Plugins;
 use std::ops::DerefMut;

@@ -3,8 +3,8 @@ mod common;
 use bevy_reflect::Reflect;
 use common::{Name, Position, Velocity};
 use ecs::{
-    Change, ChildOf, Component, ComponentDescriptor, EcsError, Entity, MigrationError, Prefab,
-    PrefabInstance, Relation, Value, World,
+    Change, ChildOf, Component, ComponentDescriptor, EcsError, Entity, Host, MigrationError,
+    Prefab, PrefabInstance, Relation, Value, World,
 };
 
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq)]

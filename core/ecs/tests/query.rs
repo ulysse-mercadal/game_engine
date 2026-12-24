@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Name, Position, Velocity};
-use ecs::{Access, Added, Changed, Entity, With, Without, World};
+use ecs::{Access, Added, Changed, Entity, Host, With, Without, World};
 
 fn moving_world(count: u16) -> (World, Vec<Entity>) {
     let mut world = World::new();
