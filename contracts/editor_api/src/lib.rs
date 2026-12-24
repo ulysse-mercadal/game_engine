@@ -30,7 +30,7 @@ pub use panel::{Panel, PanelContext, Stats};
 pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };
-pub use render_api::Viewpoint;
+pub use render_api::{Lens, Viewpoint};
 pub use selection::Selection;
 pub use shortcut::is_shortcut_pressed;
 pub use toolbar::{ToolbarPart, ToolbarParts};
