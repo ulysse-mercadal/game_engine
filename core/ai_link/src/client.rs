@@ -1,4 +1,5 @@
 use crate::host::{ANSWER_TIME, has_ended, lock, to_hex};
+use crate::listened::Listened;
 use crate::wire::{Greeting, Hello, Proof, is_proof, receive, send};
 use crate::{Place, Reply};
 use serde_json::Value;
@@ -32,7 +33,7 @@ struct State {
 }
 
 struct Connection {
-    reader: BufReader<TcpStream>,
+    reader: BufReader<Listened>,
     place: Place,
 }
 
@@ -62,7 +63,8 @@ impl Client {
         };
         // The editor was closed, or opened again, since the last call.
         let is_old = |connection: &Connection| {
-            connection.place != place || has_ended(connection.reader.get_ref()).unwrap_or(true)
+            connection.place != place
+                || has_ended(&connection.reader.get_ref().stream).unwrap_or(true)
         };
         self.connection.take_if(|connection| is_old(connection));
         let connection = match self.connection.take() {
@@ -72,7 +74,7 @@ impl Client {
         let Ok(mut connection) = connection else {
             return Reply::error(NOT_OPEN);
         };
-        let stream = connection.reader.get_ref().try_clone().ok();
+        let stream = connection.reader.get_ref().stream.try_clone().ok();
         if !self.current.follow(stream) {
             return Reply::error("The call was given up.");
         }
@@ -121,8 +123,7 @@ impl Connection {
     fn open(place: Place, name: &str) -> io::Result<Self> {
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, place.port))?;
         stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(GREETING_TIME))?;
-        let mut reader = BufReader::new(stream.try_clone()?);
+        let mut reader = BufReader::new(Listened::new(stream.try_clone()?, GREETING_TIME));
         let mut challenge = [0; 32];
         getrandom::fill(&mut challenge).map_err(io::Error::other)?;
         let challenge = to_hex(&challenge);
@@ -143,12 +144,12 @@ impl Connection {
         };
         send(&mut stream, &hello)?;
         // The editor answers in time, unless its program is stopped.
-        stream.set_read_timeout(Some(ANSWER_TIME + GREETING_TIME))?;
+        reader.get_mut().trust(Some(ANSWER_TIME + GREETING_TIME))?;
         Ok(Self { reader, place })
     }
 
     fn call(&mut self, call: &Value) -> io::Result<Reply> {
-        send(self.reader.get_mut(), call)?;
+        send(&mut self.reader.get_mut().stream, call)?;
         receive(&mut self.reader)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
     }
 }

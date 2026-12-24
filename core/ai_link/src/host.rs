@@ -1,6 +1,7 @@
+use crate::listened::Listened;
 use crate::wire::{Greeting, Hello, Proof, prove, receive, send};
 use crate::{Call, Place, Reply};
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,11 +12,12 @@ use std::time::{Duration, Instant};
 
 /// Whoever connects has this long to show the token.
 const HELLO_TIME: Duration = Duration::from_secs(5);
-const LONGEST_HELLO: usize = 4096;
 /// How many can be connected without having shown it. The others are sent away.
 const MOST_UNKNOWN: usize = 8;
 /// How long the editor has to answer. It draws nothing while its window is hidden.
 pub(crate) const ANSWER_TIME: Duration = Duration::from_secs(60);
+/// How long another editor has to accept a connection. The window waits meanwhile.
+const OPEN_TIME: Duration = Duration::from_millis(50);
 /// How often to look whether whoever asked is still there.
 const WATCH_PERIOD: Duration = Duration::from_millis(200);
 
@@ -93,10 +95,11 @@ impl Host {
         Ok(host)
     }
 
-    /// Lets AIs find this editor again once another one, that was opened later, is closed. To
-    /// call from time to time.
+    /// Lets AIs find this editor again once another one, that was opened later, is closed or
+    /// has crashed. To call from time to time.
     pub fn keep_place(&self) {
-        if !Place::is_written(&self.folder) {
+        let is_kept = |place: Place| place == self.place || is_open(place.port);
+        if !Place::read(&self.folder).is_ok_and(is_kept) {
             // It is tried again later.
             _ = self.place.write(&self.folder);
         }
@@ -179,13 +182,7 @@ impl Shared {
     /// Shows that this is the editor, then gives the name of whoever has the token, and what
     /// reads the calls that follow.
     fn greet(&self, stream: &mut TcpStream) -> io::Result<Option<(String, BufReader<Listened>)>> {
-        let mut reader = BufReader::new(Listened {
-            stream: stream.try_clone()?,
-            limits: Some(Limits {
-                deadline: Instant::now() + HELLO_TIME,
-                length: LONGEST_HELLO,
-            }),
-        });
+        let mut reader = BufReader::new(Listened::new(stream.try_clone()?, HELLO_TIME));
         let Some(greeting) = receive::<Greeting>(&mut reader)? else {
             return Ok(None);
         };
@@ -193,8 +190,7 @@ impl Shared {
         send(stream, &Proof { proof })?;
         let hello = receive::<Hello>(&mut reader)?;
         let hello = hello.filter(|hello| hello.token == self.token);
-        reader.get_mut().limits = None;
-        stream.set_read_timeout(None)?;
+        reader.get_mut().trust(None)?;
         Ok(hello.map(|hello| (hello.name, reader)))
     }
 
@@ -230,6 +226,11 @@ impl Shared {
     }
 }
 
+fn is_open(port: u16) -> bool {
+    let address = (Ipv4Addr::LOCALHOST, port).into();
+    TcpStream::connect_timeout(&address, OPEN_TIME).is_ok()
+}
+
 const NO_ANSWER: &str = "The editor did not answer. Its window may be hidden.";
 
 /// Whether the other side left. It must have nothing to say.
@@ -239,36 +240,6 @@ pub(crate) fn has_ended(stream: &TcpStream) -> io::Result<bool> {
     stream.set_nonblocking(false)?;
     let is_silent = |error: io::Error| error.kind() == io::ErrorKind::WouldBlock;
     Ok(!peeked.is_err_and(is_silent))
-}
-
-/// What someone writes, which can be limited until it is known.
-struct Listened {
-    stream: TcpStream,
-    limits: Option<Limits>,
-}
-
-struct Limits {
-    /// However slowly the other side writes.
-    deadline: Instant,
-    /// In bytes.
-    length: usize,
-}
-
-impl Read for Listened {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let Some(limits) = &mut self.limits else {
-            return self.stream.read(buffer);
-        };
-        let left = limits.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() || limits.length == 0 {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        self.stream.set_read_timeout(Some(left))?;
-        let length = buffer.len().min(limits.length);
-        let count = self.stream.read(&mut buffer[..length])?;
-        limits.length -= count;
-        Ok(count)
-    }
 }
 
 /// Unlike [`thread::spawn`], does not panic if the system has no room for it.
