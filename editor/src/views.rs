@@ -4,9 +4,9 @@ use crate::panels::Panels;
 use editor_api::egui::TextureId;
 use editor_api::{View, ViewRequest};
 use egui_wgpu::RenderState;
-use engine_api::ecs::World;
+use engine_api::ecs::{World, catch_panic};
 use engine_api::{Assets, Extensions};
-use render::{GraphError, Presenter, Problem, Renderer, ShaderFolder};
+use render::{GraphError, Presenter, Problem, Readback, Renderer, ShaderFolder};
 use render_api::wgpu::{
     Device, Extent3d, FilterMode, Texture, TextureDescriptor, TextureDimension, TextureFormat,
     TextureUsages, TextureViewDescriptor,
@@ -27,6 +27,8 @@ pub struct Views {
     shaders: ShaderFolder,
     presenter: Presenter,
     drawn: HashMap<&'static str, DrawnView>,
+    /// Draws what is not in the scene, such as the pictures of models.
+    apart: Option<DrawnView>,
 }
 
 struct DrawnView {
@@ -63,6 +65,7 @@ impl Views {
             pipeline: Arc::new(pipeline),
             shaders,
             drawn: HashMap::new(),
+            apart: None,
         }
     }
 
@@ -86,15 +89,10 @@ impl Views {
         if request.size.contains(&0) {
             return;
         }
-        let drawn = self.drawn.entry(id).or_insert_with(|| {
-            let RenderState {
-                adapter,
-                device,
-                queue,
-                ..
-            } = &self.gpu;
-            DrawnView::new(Renderer::new(adapter, device.clone(), queue.clone()))
-        });
+        let drawn = self
+            .drawn
+            .entry(id)
+            .or_insert_with(|| DrawnView::of(&self.gpu));
         if view.take_restart() {
             drawn.loaded = None;
         }
@@ -103,13 +101,44 @@ impl Views {
         drawn.renderer.settings = request.settings;
         let pipeline = request.pipeline.unwrap_or_else(|| self.pipeline.clone());
         let pipelines = std::iter::once(pipeline).chain(request.overlays);
-        drawn.load(pipelines.collect(), world, &self.shaders, size);
+        let files = files_of(world);
+        drawn.load(pipelines.collect(), world, files, &self.shaders, size);
         let result = drawn.renderer.render(world, size);
         let errors = drawn.refused.iter().cloned();
         let errors = errors.chain(result.err().unwrap_or_default());
         let errors = errors.map(|error| error.to_string()).collect();
         drawn.show(&self.gpu, &self.presenter);
         view.finish(drawn.shown.as_ref().map(|shown| shown.id), errors);
+    }
+
+    /// Draws a world that has nothing but what `fill` puts there, in a square of `side`
+    /// pixels. `world` is the one of the engine, for its plugins that draw.
+    pub fn draw_apart(
+        &mut self,
+        world: &World,
+        fill: impl FnOnce(&mut World),
+        side: u32,
+    ) -> Result<Readback, String> {
+        let mut apart = World::new();
+        let extensions = world.resource::<Extensions>();
+        apart.insert_resource(extensions.map(|it| it.clone()).unwrap_or_default());
+        apart.insert_resource(Assets::default());
+        catch_panic(|| fill(&mut apart))?;
+        let RenderState { device, queue, .. } = &self.gpu;
+        let drawn = self.apart.get_or_insert_with(|| DrawnView::of(&self.gpu));
+        let size = [side; 2];
+        let pipelines = vec![self.pipeline.clone()];
+        drawn.load(pipelines, &apart, files_of(world), &self.shaders, size);
+        if !drawn.refused.is_empty() {
+            return Err(join(&drawn.refused));
+        }
+        let rendered = drawn.renderer.render(&apart, size);
+        rendered.map_err(|errors| join(&errors))?;
+        let image = drawn.renderer.image().ok_or("there is no image")?;
+        let target = create_target(device, image.texture.size());
+        let view = target.create_view(&TextureViewDescriptor::default());
+        self.presenter.copy(device, queue, &image.view, &view);
+        Readback::start(device, queue, &target).map_err(|error| error.to_string())
     }
 
     fn forget_missing(&mut self, panels: &Panels) {
@@ -122,9 +151,10 @@ impl Views {
 }
 
 impl DrawnView {
-    fn new(renderer: Renderer) -> Self {
+    fn of(gpu: &RenderState) -> Self {
+        let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
         Self {
-            renderer,
+            renderer: Renderer::new(&gpu.adapter, device, queue),
             loaded: None,
             refused: Vec::new(),
             shown: None,
@@ -137,6 +167,7 @@ impl DrawnView {
         &mut self,
         pipelines: Vec<Arc<Pipeline>>,
         world: &World,
+        files: Option<u64>,
         shaders: &ShaderFolder,
         size: [u32; 2],
     ) {
@@ -146,8 +177,6 @@ impl DrawnView {
                 extensions.revision::<Extractors>(),
             ]
         });
-        let assets = world.resource::<Assets>();
-        let files = assets.map(|assets| assets.files_revision());
         let new = Loaded {
             pipelines,
             plugins,
@@ -186,6 +215,17 @@ impl DrawnView {
             presenter.copy(&gpu.device, &gpu.queue, &image.view, &target);
         }
     }
+}
+
+/// See [`Assets::files_revision`].
+fn files_of(world: &World) -> Option<u64> {
+    let assets = world.resource::<Assets>();
+    assets.map(|assets| assets.files_revision())
+}
+
+fn join(errors: &[GraphError]) -> String {
+    let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+    errors.join("\n")
 }
 
 /// A single pipeline that draws the others over the first one.

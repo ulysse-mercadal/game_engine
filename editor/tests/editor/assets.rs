@@ -29,7 +29,7 @@ fn wait_for(window: &mut Window, name: &str) {
     }
 }
 
-fn open_models(window: &mut Window) {
+pub fn open_models(window: &mut Window) {
     wait_for(window, "models");
     click(window, "models");
 }

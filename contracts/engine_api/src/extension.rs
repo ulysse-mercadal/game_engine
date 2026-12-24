@@ -49,8 +49,8 @@ macro_rules! extension_point {
 }
 
 /// Everything plugged into extension points. The parent plugin reads it as a
-/// resource.
-#[derive(Resource, Default)]
+/// resource. Copies share the same items.
+#[derive(Resource, Clone, Default)]
 #[resource(id = "engine.extensions")]
 pub struct Extensions {
     points: HashMap<&'static str, Vec<Provided>>,
@@ -61,6 +61,7 @@ pub struct Extensions {
 /// plugin still does on another thread is not blamed on the new one.
 type Failures = Arc<Mutex<Vec<String>>>;
 
+#[derive(Clone)]
 struct Provided {
     plugin: &'static str,
     schema: Schema,
@@ -146,6 +147,11 @@ impl Extensions {
     /// what they got from the items.
     pub fn revision<P: ExtensionPoint>(&self) -> u64 {
         self.revisions.get(P::ID).copied().unwrap_or(0)
+    }
+
+    /// Changes each time anything is plugged in or removed.
+    pub fn changes(&self) -> u64 {
+        self.revisions.values().sum()
     }
 
     pub fn provide<P: ExtensionPoint>(&mut self, plugin: &'static str, item: Box<P::Item>) {

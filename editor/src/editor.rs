@@ -8,6 +8,7 @@ use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
 use crate::preferences::Preferences;
 use crate::scenes::{Next, SceneFile, UNTITLED};
+use crate::thumbnails::Artist;
 use crate::views::Views;
 use editor_api::egui::{
     Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
@@ -17,7 +18,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{
     Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Request, Selection, Stats,
-    WorldView,
+    Thumbnails, WorldView,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
@@ -29,7 +30,7 @@ use project::{Project, ProjectError};
 use std::time::{Duration, Instant};
 
 /// How often to look at what is done in the background.
-const TASKS_PERIOD: Duration = Duration::from_millis(30);
+pub(crate) const TASKS_PERIOD: Duration = Duration::from_millis(30);
 
 /// The state of the editor. It draws itself with egui, wherever that is.
 pub struct Editor {
@@ -66,7 +67,10 @@ pub struct Editor {
     /// Plugins that did not run the last time we looked, and why.
     stopped: Vec<String>,
     /// `None` if there is no graphics card to draw with.
-    views: Option<Views>,
+    pub(crate) views: Option<Views>,
+    pub(crate) thumbnails: Thumbnails,
+    /// See [`crate::thumbnails`].
+    pub(crate) artist: Artist,
 }
 
 /// What the user asked about a panel that stopped.
@@ -106,6 +110,8 @@ impl Default for Editor {
             stats: Stats::default(),
             stopped: Vec::new(),
             views: None,
+            thumbnails: Thumbnails::default(),
+            artist: Artist::default(),
         }
     }
 }
@@ -200,6 +206,7 @@ impl Editor {
         self.receive_files(ui.ctx());
         let mut commands = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
         self.draw_views();
+        self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
         let requests = commands.take();
         let has_requests = !requests.is_empty();
@@ -321,6 +328,7 @@ impl Editor {
             selection,
             session,
             files,
+            thumbnails,
             stats,
             scene,
             ..
@@ -354,6 +362,7 @@ impl Editor {
                 extensions,
                 session,
                 files,
+                thumbnails,
                 scene,
                 game,
             };

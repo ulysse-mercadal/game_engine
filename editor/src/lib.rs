@@ -18,6 +18,7 @@ mod panels;
 mod preferences;
 mod project_files;
 mod scenes;
+mod thumbnails;
 mod views;
 mod window;
 
