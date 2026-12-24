@@ -22,9 +22,11 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
             continue;
         }
         let light = incoming(lights.all[i], in.position);
-        let mask = through_mask(lights.all[i], in.position, width);
-        let received = light.color * mask * reflected(point, light, eye);
-        // Shadows are slow to read.
+        var received = light.color * reflected(point, light, eye);
+        // Masks and shadows are slow to read.
+        if any(received > vec3f(0.0)) {
+            received *= through_mask(lights.all[i], in.position, width);
+        }
         if any(received > vec3f(0.0)) {
             color += received * lit_part(lights.all[i], in.position, side);
         }

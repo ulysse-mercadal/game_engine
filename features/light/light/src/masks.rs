@@ -9,67 +9,94 @@ use render_api::wgpu::{
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
     TextureViewDimension,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The masks of a frame. Lights can share the same one.
 pub struct Masks<'a> {
     assets: Option<&'a Assets>,
-    /// With their revision. They are sorted, so that lights in another order need the same
-    /// texture.
-    used: Vec<(u64, &'a LightMask)>,
+    /// By revision.
+    used: BTreeMap<u64, &'a LightMask>,
+    /// Revision of the mask in each layer of the texture, or 0 for a free one.
+    layers: Vec<u64>,
 }
 
 impl<'a> Masks<'a> {
-    pub fn new<'n>(assets: Option<&'a Assets>, names: impl Iterator<Item = &'n String>) -> Self {
-        let mut masks = Self {
+    /// `old` is the layers of the frame before.
+    pub fn new<'n>(
+        assets: Option<&'a Assets>,
+        names: impl Iterator<Item = &'n String>,
+        old: &[u64],
+    ) -> Self {
+        let used: BTreeMap<_, _> = names.filter_map(|name| find(assets, name)).collect();
+        Self {
             assets,
-            used: Vec::new(),
-        };
-        masks.used = names.filter_map(|name| masks.find(name)).collect();
-        masks.used.sort_by_key(|(revision, _)| *revision);
-        masks.used.dedup_by_key(|(revision, _)| *revision);
-        masks
+            layers: choose_layers(old, &used.keys().copied().collect()),
+            used,
+        }
     }
 
-    fn find(&self, name: &str) -> Option<(u64, &'a LightMask)> {
-        let (mask, revision) = self.assets?.get_with_revision(name)?;
-        Some((revision, mask))
-    }
-
-    /// Place of a mask in the texture, from 1. 0 for a light without a mask, or whose file is
-    /// not read yet.
+    /// Layer of a mask, from 1. 0 for a light without a mask, or whose file is not read yet.
     pub fn place(&self, name: &str) -> u32 {
-        let Some((revision, _)) = self.find(name) else {
-            return 0;
-        };
-        let place = self.used.binary_search_by_key(&revision, |(it, _)| *it);
-        place.map_or(0, |index| index as u32 + 1)
+        let layer = find(self.assets, name).and_then(|(revision, _)| {
+            let mut layers = self.layers.iter();
+            layers.position(|layer| *layer == revision)
+        });
+        layer.map_or(0, |layer| layer as u32 + 1)
     }
 
-    /// Keeps the texture of the frame before if it has the same masks.
-    pub fn texture(&self, device: &Device, queue: &Queue, old: Option<MaskTexture>) -> MaskTexture {
-        let revisions: Vec<_> = self.used.iter().map(|(revision, _)| *revision).collect();
-        if let Some(old) = old.filter(|old| old.revisions == revisions) {
-            return old;
+    /// Only sends the masks that the texture of the frame before does not have.
+    pub fn texture(self, device: &Device, queue: &Queue, old: Option<MaskTexture>) -> MaskTexture {
+        let same_size = old.filter(|old| old.revisions.len() == self.layers.len());
+        let mut texture = same_size.unwrap_or_else(|| create(device, self.layers.len()));
+        for (layer, revision) in self.layers.iter().enumerate() {
+            if texture.revisions[layer] != *revision
+                && let Some(mask) = self.used.get(revision)
+            {
+                write_mask(queue, texture.view.texture(), mask, layer as u32);
+            }
         }
-        let texture = create_texture(device, revisions.len() as u32);
-        for ((_, mask), layer) in self.used.iter().zip(0..) {
-            write_mask(queue, &texture, mask, layer);
-        }
-        MaskTexture {
-            view: texture.create_view(&TextureViewDescriptor {
-                dimension: Some(TextureViewDimension::D2Array),
-                ..TextureViewDescriptor::default()
-            }),
-            sampler: device.create_sampler(&SamplerDescriptor {
-                label: Some("light masks"),
-                address_mode_u: AddressMode::Repeat,
-                mag_filter: FilterMode::Linear,
-                min_filter: FilterMode::Linear,
-                mipmap_filter: MipmapFilterMode::Linear,
-                ..SamplerDescriptor::default()
-            }),
-            revisions,
-        }
+        texture.revisions = self.layers;
+        texture
+    }
+}
+
+fn find<'a>(assets: Option<&'a Assets>, name: &str) -> Option<(u64, &'a LightMask)> {
+    let (mask, revision) = assets?.get_with_revision(name)?;
+    Some((revision, mask))
+}
+
+/// Masks stay where they are, even when no light uses them for a while, until another one
+/// needs the place.
+fn choose_layers(old: &[u64], used: &BTreeSet<u64>) -> Vec<u64> {
+    if used.len() > old.len() {
+        let mut layers: Vec<_> = used.iter().copied().collect();
+        layers.resize(used.len().next_power_of_two(), 0);
+        return layers;
+    }
+    let mut layers = old.to_vec();
+    for revision in used.iter().filter(|it| !old.contains(it)) {
+        let free = layers.iter_mut().find(|layer| !used.contains(layer));
+        *free.expect("there are enough layers") = *revision;
+    }
+    layers
+}
+
+fn create(device: &Device, layers: usize) -> MaskTexture {
+    let texture = create_texture(device, layers as u32);
+    MaskTexture {
+        view: texture.create_view(&TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::D2Array),
+            ..TextureViewDescriptor::default()
+        }),
+        sampler: device.create_sampler(&SamplerDescriptor {
+            label: Some("light masks"),
+            address_mode_u: AddressMode::Repeat,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: MipmapFilterMode::Linear,
+            ..SamplerDescriptor::default()
+        }),
+        revisions: vec![0; layers],
     }
 }
 
@@ -119,5 +146,25 @@ fn write_mask(queue: &Queue, texture: &Texture, mask: &LightMask, layer: u32) {
             depth_or_array_layers: 1,
         };
         queue.write_texture(target, pixels, layout, size);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layers(old: &[u64], used: &[u64]) -> Vec<u64> {
+        choose_layers(old, &used.iter().copied().collect())
+    }
+
+    #[test]
+    fn a_mask_stays_until_its_layer_is_needed() {
+        assert!(layers(&[], &[]).is_empty());
+        assert_eq!(layers(&[], &[5]), [5]);
+        assert_eq!(layers(&[5], &[]), [5]);
+        assert_eq!(layers(&[5], &[7]), [7]);
+        assert_eq!(layers(&[5], &[5, 7, 9]), [5, 7, 9, 0]);
+        assert_eq!(layers(&[5, 7, 9, 0], &[9]), [5, 7, 9, 0]);
+        assert_eq!(layers(&[5, 7, 9, 0], &[7, 11, 12]), [11, 7, 12, 0]);
     }
 }

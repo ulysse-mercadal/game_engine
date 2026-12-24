@@ -58,7 +58,8 @@ impl Extractor for ExtractLights {
         });
         let mut uniform = LightsUniform::zeroed();
         let assets = ctx.world.resource::<Assets>();
-        let (found, masks) = all(ctx.world, assets.as_deref(), eye);
+        let old_layers = old_masks.as_ref().map_or(&[][..], |old| &old.revisions);
+        let (found, masks) = all(ctx.world, assets.as_deref(), eye, old_layers);
         uniform.count = found.uniforms.len() as u32;
         uniform.lights[..found.uniforms.len()].copy_from_slice(&found.uniforms);
         let (shadows, maps) = found.shadows.finish();
@@ -104,7 +105,13 @@ impl Found {
 }
 
 /// The most useful lights first: those that light the whole scene, then the points.
-fn all<'a>(world: &World, assets: Option<&'a Assets>, eye: Option<Eye>) -> (Found, Masks<'a>) {
+/// `old_masks` is the layers of the masks in the frame before.
+fn all<'a>(
+    world: &World,
+    assets: Option<&'a Assets>,
+    eye: Option<Eye>,
+    old_masks: &[u64],
+) -> (Found, Masks<'a>) {
     let children = |it| world.sources::<ChildOf>(it);
     let hidden = Hidden::spread(&world.query(), children);
     let layers = Layers::new(&world.query(), children);
@@ -127,7 +134,8 @@ fn all<'a>(world: &World, assets: Option<&'a Assets>, eye: Option<Eye>) -> (Foun
     let eye = eye.map_or(Vec3::ZERO, |eye| eye.viewpoint.place.translation.into());
     points.sort_by(|(a, place_a, _), (b, place_b, _)| closest_to(eye, (a, place_a), (b, place_b)));
     let room = MAX_LIGHTS - found.uniforms.len();
-    let masks = Masks::new(assets, points.iter().take(room).map(|(it, ..)| &it.mask));
+    let names = points.iter().take(room).map(|(it, ..)| &it.mask);
+    let masks = Masks::new(assets, names, old_masks);
     for (light, place, layers) in points {
         found.add(|shadows| point(light, place, layers, masks.place(&light.mask), shadows));
     }
