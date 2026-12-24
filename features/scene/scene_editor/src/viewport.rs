@@ -1,6 +1,7 @@
 use crate::orbit::{Orbit, Side};
-use crate::overlay::{self, Repair};
+use crate::overlay::{self, Repair, Turn};
 use crate::picking::{bounds_of_all, pick};
+use crate::scroll::Scroll;
 use crate::tools;
 use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
@@ -20,6 +21,7 @@ const PROJECT_MODE: &str = "Éclairé";
 /// The scene as it is drawn, seen from a free camera or from the one of the game.
 pub struct SceneView {
     orbit: Orbit,
+    scroll: Scroll,
     uses_scene_camera: bool,
     /// Label of the way to draw. `None` for the one of the project.
     mode: Option<String>,
@@ -62,6 +64,7 @@ impl Default for SceneView {
     fn default() -> Self {
         Self {
             orbit: Orbit::default(),
+            scroll: Scroll::default(),
             uses_scene_camera: false,
             mode: None,
             hidden: HashSet::new(),
@@ -89,7 +92,9 @@ impl Panel for SceneView {
         let response = ui.allocate_response(space, Sense::click_and_drag());
         // The mouse is for the game while it has the focus.
         let is_played = ctx.game == GameState::Running && response.has_focus();
-        if !self.uses_scene_camera && !is_played {
+        if self.uses_scene_camera && ctx.game == GameState::Stopped {
+            self.leave_scene_camera(ui, &response, ctx);
+        } else if !self.uses_scene_camera && !is_played {
             self.navigate(ui, &response, ctx);
         }
         let area = response.rect;
@@ -140,11 +145,26 @@ impl Panel for GameView {
 }
 
 impl SceneView {
+    /// Moving the view must not move the camera of the game, so it goes on with the free
+    /// one, from the same place.
+    fn leave_scene_camera(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
+        let Some(eye) = camera_viewpoint(&ctx.world.query()) else {
+            return;
+        };
+        let free = self.orbit;
+        self.orbit.start_from(&eye);
+        let start = self.orbit;
+        self.navigate(ui, response, ctx);
+        self.uses_scene_camera = self.orbit == start;
+        if self.uses_scene_camera {
+            self.orbit = free;
+        }
+    }
+
     fn navigate(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
         let is_held = |button| response.dragged_by(button);
         let (shift, alt) = ui.input(|input| (input.modifiers.shift, input.modifiers.alt));
-        let moved = response.drag_delta() / response.rect.height().max(1.0);
-        let moved = Vec2::new(moved.x, moved.y);
+        let moved = in_view(response.drag_delta(), response.rect);
         let is_moving = is_held(PointerButton::Middle)
             || is_held(PointerButton::Secondary)
             || (alt && is_held(PointerButton::Primary));
@@ -154,8 +174,13 @@ impl SceneView {
             self.orbit.turn(moved);
         }
         if response.contains_pointer() {
-            let scrolled = ui.input(|input| input.smooth_scroll_delta.y);
-            self.orbit.zoom(scrolled * 0.005);
+            let scrolled = ui.input(|input| self.scroll.read(input));
+            let fingers = in_view(scrolled.fingers, response.rect);
+            match shift {
+                true => self.orbit.slide(fingers),
+                false => self.orbit.turn(fingers),
+            }
+            self.orbit.zoom(scrolled.closer);
             let wants_focus = is_shortcut_pressed(ui, Key::F);
             let around = || bounds_of_all(ctx.world, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
@@ -341,7 +366,16 @@ impl SceneView {
             for entity in ctx.selection.entities().to_vec() {
                 overlay::outlines(ui, ctx, &projection, entity);
             }
-            overlay::orientation(ui, area, &projection);
+            if let Some(turn) = overlay::orientation(ui, area, &projection) {
+                if self.uses_scene_camera {
+                    self.orbit.start_from(eye);
+                    self.uses_scene_camera = false;
+                }
+                match turn {
+                    Turn::By(moved) => self.orbit.turn(in_view(moved, area)),
+                    Turn::To(side) => self.orbit.look_from(side),
+                }
+            }
         }
         let is_new =
             |entity: &Entity| ctx.world.is_alive(*entity) && !ctx.selection.contains(*entity);
@@ -404,6 +438,11 @@ fn show_errors(ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
         Some(Repair::CopyReport) => ui.ctx().copy_text(ctx.view.errors().join("\n")),
         None => {}
     }
+}
+
+/// A distance on the screen, as a fraction of the height of the view.
+fn in_view(moved: editor_api::egui::Vec2, area: Rect) -> Vec2 {
+    Vec2::new(moved.x, moved.y) / area.height().max(1.0)
 }
 
 /// Size of an area of the screen.

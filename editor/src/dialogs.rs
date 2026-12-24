@@ -124,9 +124,9 @@ impl Editor {
             ("Sélectionner, déplacer, tourner, redimensionner", "Q W E R"),
             ("Changer de mode de rendu, dans la vue 3D", "1 à 5"),
             ("Aller à l'objet, dans la vue 3D", "F"),
-            ("Tourner autour", "clic du milieu ou droit"),
-            ("Glisser la vue", "Maj + clic du milieu ou droit"),
-            ("Approcher", "molette"),
+            ("Tourner autour", "clic droit ou du milieu, ou deux doigts"),
+            ("Glisser la vue", "la même chose avec Maj"),
+            ("Approcher", "molette, pincer, ou Ctrl + deux doigts"),
             ("Régler un nombre plus finement", "Maj en glissant"),
         ];
         let mouse = mouse.map(|(name, value)| (name.to_owned(), value.to_owned()));
