@@ -61,9 +61,7 @@ fn a_change_goes_to_every_selected_object_and_leaves_the_rest() {
     click_with(&mut window, Modifiers::COMMAND, "B");
     // The intensity is the same: it moves for both.
     drag_number(&mut window, "120");
-    let read = |window: &Window| {
-        lamps.map(|lamp| *window.state().world().get::<PointLight>(lamp).unwrap())
-    };
+    let read = |window: &Window| lamps.map(|lamp| light_of(window, lamp));
     let [first, second] = read(&window);
     assert!(first.intensity > 120.0);
     assert_eq!(first.intensity, second.intensity);

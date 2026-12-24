@@ -12,7 +12,7 @@ use glam::Vec3;
 
 /// Light that comes from very far, such as the sun. It goes where the entity looks,
 /// from everywhere at once.
-#[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "light.directional")]
 pub struct DirectionalLight {
     /// Linear.
@@ -21,6 +21,8 @@ pub struct DirectionalLight {
     pub temperature: Option<f32>,
     /// In lux.
     pub illuminance: f32,
+    /// Those that it lights, all of them if there is none. Names of `scene.layer`.
+    pub layers: Vec<String>,
 }
 
 impl Default for DirectionalLight {
@@ -29,6 +31,7 @@ impl Default for DirectionalLight {
             color: Vec3::ONE,
             temperature: None,
             illuminance: 3.0,
+            layers: Vec::new(),
         }
     }
 }

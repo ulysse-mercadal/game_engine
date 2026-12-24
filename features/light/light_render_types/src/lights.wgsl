@@ -6,6 +6,8 @@ struct Light {
     color: vec3f,
     // Of the ball that shines.
     radius: f32,
+    // Bits of the layers that it lights.
+    layers: u32,
 }
 
 struct Lights {

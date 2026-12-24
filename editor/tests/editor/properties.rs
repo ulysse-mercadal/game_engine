@@ -5,7 +5,7 @@ use egui_kittest::kittest::Queryable;
 use engine_api::ecs::Entity;
 use glam::Vec3;
 use light_types::PointLight;
-use scene_types::Transform;
+use scene_types::{Layer, Transform};
 
 /// A window with one selected object for each of these lists.
 fn open_with_lists<const N: usize>(all: [&[f32]; N]) -> (Window, [Entity; N]) {
@@ -146,5 +146,48 @@ fn a_temperature_starts_at_the_light_of_the_day() {
     let world = window.state().world();
     let light = world.get::<PointLight>(lamp).unwrap();
     assert_eq!(light.temperature, Some(6500.0));
+    no_message(&window);
+}
+
+#[test]
+fn an_object_goes_to_a_new_layer_and_back() {
+    let mut window = open();
+    let crates = find(window.state().world(), "Crates");
+    let layer = |window: &Window| {
+        let world = window.state().world();
+        world.get::<Layer>(crates).map(|layer| layer.0.clone())
+    };
+    let choose = |window: &mut Window, name: &str| {
+        let list = window.get_by_role_and_label(Role::ComboBox, "Calque");
+        list.click();
+        window.run_steps(3);
+        click(window, name);
+    };
+    click(&mut window, "Crates");
+    choose(&mut window, "Nouveau calque…");
+    type_text(&mut window, "Décor");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    assert_eq!(layer(&window).as_deref(), Some("Décor"));
+    choose(&mut window, "Défaut");
+    assert_eq!(layer(&window).as_deref(), Some(""));
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(layer(&window), None);
+    no_message(&window);
+}
+
+#[test]
+fn a_light_is_limited_to_a_layer() {
+    let mut window = open();
+    let world = window.state_mut().world_mut();
+    world.spawn(Layer("Décor".to_owned())).unwrap();
+    let lamp = find(world, "Lamp");
+    click(&mut window, "Lamp");
+    click(&mut window, "Ajouter à Calques éclairés");
+    window.get_by_role_and_label(Role::ComboBox, "0").click();
+    window.run_steps(3);
+    click(&mut window, "Décor");
+    let world = window.state().world();
+    assert_eq!(world.get::<PointLight>(lamp).unwrap().layers, ["Décor"]);
     no_message(&window);
 }

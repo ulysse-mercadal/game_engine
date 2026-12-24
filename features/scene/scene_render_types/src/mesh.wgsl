@@ -8,6 +8,8 @@ struct Vertex {
     @location(3) row_x: vec4f,
     @location(4) row_y: vec4f,
     @location(5) row_z: vec4f,
+    // Bit of the layer of the object.
+    @location(6) layer: u32,
 }
 
 struct Fragment {
@@ -15,6 +17,7 @@ struct Fragment {
     @location(0) position: vec3f,
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
+    @location(3) @interpolate(flat, either) layer: u32,
 }
 
 @vertex
@@ -30,7 +33,8 @@ fn vertex(in: Vertex) -> Fragment {
         dot(cross(in.row_z.xyz, in.row_x.xyz), in.normal),
         dot(cross(in.row_x.xyz, in.row_y.xyz), in.normal),
     );
-    return Fragment(view.projection * vec4f(position, 1.0), position, normal, in.uv);
+    let clip = view.projection * vec4f(position, 1.0);
+    return Fragment(clip, position, normal, in.uv, in.layer);
 }
 
 // A mesh can have vertices without a normal: nothing lights them.

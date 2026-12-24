@@ -49,9 +49,11 @@ pub struct GpuMesh {
     pub revision: u64,
 }
 
-/// Place of an object, as the three first rows of its matrix.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct InstanceData {
+    /// Place of the object, as the three first rows of its matrix.
     pub rows: [[f32; 4]; 3],
+    /// Bit of its layer.
+    pub layer: u32,
 }

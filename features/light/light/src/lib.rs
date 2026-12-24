@@ -9,7 +9,7 @@ use light_types::{DirectionalLight, PointLight};
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
 use scene_render_types::viewpoint;
-use scene_types::{Camera, GlobalTransform, Hidden};
+use scene_types::{Camera, GlobalTransform, Hidden, Layer, Layers};
 
 #[derive(Default)]
 struct LightPlugin;
@@ -27,6 +27,7 @@ impl LogicPlugin for LightPlugin {
         registrar.component::<GlobalTransform>();
         registrar.component::<Camera>();
         registrar.component::<Hidden>();
+        registrar.component::<Layer>();
         registrar.component::<ChildOf>();
         registrar.provide::<Extractors>(Box::new(ExtractLights));
     }
@@ -76,7 +77,9 @@ fn create(device: &Device) -> SceneLights {
 /// The most useful lights first: those that light the whole scene, then those that
 /// light something close to the eye, then the brightest.
 fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
-    let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
+    let children = |it| world.sources::<ChildOf>(it);
+    let hidden = Hidden::spread(&world.query(), children);
+    let layers = Layers::new(&world.query(), children);
     let suns = world.query::<(Entity, &DirectionalLight, &GlobalTransform)>();
     let suns = suns.iter().filter(|(it, ..)| !hidden.contains(it));
     let suns = suns.map(|(_, light, place)| LightUniform {
@@ -84,6 +87,8 @@ fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
         range: 0.0,
         color: light.received().to_array(),
         radius: 0.0,
+        layers: layers.mask(&light.layers),
+        padding: [0; 3],
     });
     let points = world.query::<(Entity, &PointLight, &GlobalTransform)>();
     let mut points: Vec<_> = points
@@ -102,6 +107,8 @@ fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
         range: light.range,
         color: light.received().to_array(),
         radius: light.radius.max(0.0),
+        layers: layers.mask(&light.layers),
+        padding: [0; 3],
     });
     suns.chain(points).collect()
 }

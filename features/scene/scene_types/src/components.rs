@@ -112,7 +112,7 @@ pub struct MeshInstance {
 }
 
 /// Point of view of the image.
-#[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "scene.camera")]
 pub struct Camera {
     /// Vertical angle, in radians.
@@ -122,6 +122,8 @@ pub struct Camera {
     /// The camera with the highest priority is used, or the last created one if
     /// several have the same.
     pub priority: i32,
+    /// The [`Layer`](crate::Layer)s that it sees, all of them if there is none.
+    pub layers: Vec<String>,
 }
 
 impl Camera {
@@ -132,7 +134,7 @@ impl Camera {
     ) -> Option<(Self, GlobalTransform)> {
         let cameras = cameras.iter();
         let active = cameras.max_by_key(|(entity, camera, _)| (camera.priority, *entity));
-        active.map(|(_, camera, place)| (*camera, *place))
+        active.map(|(_, camera, place)| (camera.clone(), *place))
     }
 }
 
@@ -142,6 +144,7 @@ impl Default for Camera {
             field_of_view: 60_f32.to_radians(),
             near: 0.1,
             priority: 0,
+            layers: Vec::new(),
         }
     }
 }

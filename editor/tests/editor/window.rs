@@ -11,6 +11,7 @@ use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{Component, Entity, World};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest};
 use glam::{IVec3, Vec3};
+use light_types::PointLight;
 use scene_types::Name;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -159,6 +160,11 @@ pub fn find(world: &World, name: &str) -> Entity {
     let names = world.query::<(Entity, &Name)>();
     let found = names.iter().find(|(_, other)| other.0 == name);
     found.expect("the entity exists").0
+}
+
+pub fn light_of(window: &Window, lamp: Entity) -> PointLight {
+    let light = window.state().world().get::<PointLight>(lamp);
+    light.expect("it is a lamp").clone()
 }
 
 pub fn click(window: &mut Window, label: &str) {

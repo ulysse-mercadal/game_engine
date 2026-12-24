@@ -5,7 +5,7 @@ use glam::Vec3;
 use std::f32::consts::PI;
 
 /// Light that comes from a small ball, in every direction.
-#[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "light.point", version = 2, migrate = migrate)]
 pub struct PointLight {
     /// Linear.
@@ -18,6 +18,8 @@ pub struct PointLight {
     pub range: f32,
     /// Of the ball. A larger one has larger reflections.
     pub radius: f32,
+    /// Those that it lights, all of them if there is none. Names of `scene.layer`.
+    pub layers: Vec<String>,
 }
 
 impl Default for PointLight {
@@ -28,6 +30,7 @@ impl Default for PointLight {
             intensity: 120.0,
             range: 20.0,
             radius: 0.0,
+            layers: Vec::new(),
         }
     }
 }
