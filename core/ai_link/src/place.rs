@@ -33,11 +33,6 @@ impl Place {
         Ok(serde_json::from_reader(file)?)
     }
 
-    /// Whether an editor wrote its own.
-    pub(crate) fn is_written(folder: &Path) -> bool {
-        folder.join(FILE).exists()
-    }
-
     /// Replaces the one of another editor.
     pub(crate) fn write(&self, folder: &Path) -> io::Result<()> {
         private_folder(folder)?;

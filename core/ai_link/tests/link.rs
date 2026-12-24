@@ -234,7 +234,13 @@ fn an_editor_is_found_again_when_the_last_one_is_closed() {
     let second = Host::open(folder.path(), || ()).unwrap();
     first.keep_place();
     assert_ne!(Place::read(folder.path()).unwrap(), place);
+    let left = Place::read(folder.path()).unwrap();
     drop(second);
+    first.keep_place();
+    assert_eq!(Place::read(folder.path()).unwrap(), place);
+    // As if it had crashed.
+    let left = serde_json::to_string(&left).unwrap();
+    std::fs::write(folder.path().join("editor.json"), left).unwrap();
     first.keep_place();
     assert_eq!(Place::read(folder.path()).unwrap(), place);
 }
