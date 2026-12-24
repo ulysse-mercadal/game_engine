@@ -1,6 +1,7 @@
 //! What happens when the nodes of a plugin misbehave.
 
 use engine_api::Extensions;
+use engine_api::ecs::World;
 use render::{Gpu, Problem, Renderer};
 use render_api::wgpu::{
     Color, Features, RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource as Wgsl,
@@ -131,7 +132,7 @@ fn new_renderer(gpu: &Gpu) -> Renderer {
     Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone())
 }
 
-fn extensions(fault: Fault, after: u32) -> (Extensions, Arc<AtomicU32>) {
+fn new_world(fault: Fault, after: u32) -> (World, Arc<AtomicU32>) {
     let mut extensions = Extensions::default();
     let recorded = Arc::new(AtomicU32::new(0));
     let kind = |id, fault| Kind {
@@ -142,7 +143,9 @@ fn extensions(fault: Fault, after: u32) -> (Extensions, Arc<AtomicU32>) {
     };
     extensions.provide::<RenderNodes>("good", Box::new(kind("good", Fault::None)));
     extensions.provide::<RenderNodes>("faulty", Box::new(kind("faulty", fault)));
-    (extensions, recorded)
+    let mut world = World::default();
+    world.insert_resource(extensions);
+    (world, recorded)
 }
 
 fn pipeline(node: serde_json::Value) -> Pipeline {
@@ -164,10 +167,10 @@ fn first_pixel(gpu: &Gpu, renderer: &Renderer) -> [u8; 4] {
 fn faults_are_found_before_the_pipeline_is_used() {
     let gpu = test_gpus::any();
     let mut renderer = new_renderer(gpu);
-    let (good, _) = extensions(Fault::None, 0);
+    let (good, _) = new_world(Fault::None, 0);
     let pipeline = pipeline(json!({ "kind": "good" }));
     renderer.load(pipeline, &good, &NoShader, SIZE).unwrap();
-    renderer.render(SIZE).unwrap();
+    renderer.render(&good, SIZE).unwrap();
     for (fault, expected) in [
         (Fault::PanicInCreate, "panicked"),
         (Fault::PanicInPrepare, "prepare is broken"),
@@ -175,13 +178,13 @@ fn faults_are_found_before_the_pipeline_is_used() {
         (Fault::PanicInRecord, "record is broken"),
         (Fault::InvalidCommands, "ipeline"),
     ] {
-        let (extensions, _) = extensions(fault, 0);
-        let errors = renderer.load(faulty(), &extensions, &NoShader, SIZE);
+        let (world, _) = new_world(fault, 0);
+        let errors = renderer.load(faulty(), &world, &NoShader, SIZE);
         let errors = errors.unwrap_err();
         assert_eq!(errors[0].node.as_deref(), Some("a"));
         let message = errors[0].to_string();
         assert!(message.contains(expected), "{message}");
-        renderer.render(SIZE).unwrap();
+        renderer.render(&good, SIZE).unwrap();
         assert_eq!(first_pixel(gpu, &renderer), [255; 4]);
     }
 }
@@ -192,18 +195,16 @@ fn a_node_that_fails_while_drawing_is_not_called_again() {
     for fault in [Fault::PanicInRecord, Fault::InvalidCommands] {
         let mut renderer = new_renderer(gpu);
         // Loading records once, then two frames are drawn.
-        let (extensions, recorded) = extensions(fault, 3);
-        renderer
-            .load(faulty(), &extensions, &NoShader, SIZE)
-            .unwrap();
-        renderer.render(SIZE).unwrap();
-        renderer.render(SIZE).unwrap();
-        let errors = renderer.render(SIZE).unwrap_err();
-        assert_eq!(renderer.render(SIZE).unwrap_err(), errors);
+        let (world, recorded) = new_world(fault, 3);
+        renderer.load(faulty(), &world, &NoShader, SIZE).unwrap();
+        renderer.render(&world, SIZE).unwrap();
+        renderer.render(&world, SIZE).unwrap();
+        let errors = renderer.render(&world, SIZE).unwrap_err();
+        assert_eq!(renderer.render(&world, SIZE).unwrap_err(), errors);
         assert_eq!(recorded.load(Relaxed), 4);
         assert_eq!(first_pixel(gpu, &renderer), [255; 4]);
         // Another size is a reason to try again.
-        assert!(renderer.render([2, 2]).is_err());
+        assert!(renderer.render(&world, [2, 2]).is_err());
         assert_eq!(recorded.load(Relaxed), 5);
     }
 }
@@ -212,19 +213,19 @@ fn a_node_that_fails_while_drawing_is_not_called_again() {
 fn a_fallback_replaces_what_the_gpu_cannot_do() {
     let gpu = test_gpus::any();
     let mut renderer = new_renderer(gpu);
-    let (extensions, _) = extensions(Fault::Greedy, 0);
-    let errors = renderer.load(faulty(), &extensions, &NoShader, SIZE);
+    let (world, _) = new_world(Fault::Greedy, 0);
+    let errors = renderer.load(faulty(), &world, &NoShader, SIZE);
     assert!(matches!(
         errors.unwrap_err()[0].problem,
         Problem::Unsupported(_)
     ));
     let fallback = json!({ "kind": "faulty", "fallbacks": [{ "kind": "good" }] });
     renderer
-        .load(pipeline(fallback), &extensions, &NoShader, SIZE)
+        .load(pipeline(fallback), &world, &NoShader, SIZE)
         .unwrap();
-    renderer.render(SIZE).unwrap();
+    renderer.render(&world, SIZE).unwrap();
     let missing = json!({ "kind": "good", "fallbacks": [{ "kind": "nothing" }] });
-    let errors = renderer.load(pipeline(missing), &extensions, &NoShader, SIZE);
+    let errors = renderer.load(pipeline(missing), &world, &NoShader, SIZE);
     let expected = Problem::UnknownKind("nothing".into());
     assert_eq!(errors.unwrap_err()[0].problem, expected);
 }
@@ -233,13 +234,13 @@ fn a_fallback_replaces_what_the_gpu_cannot_do() {
 fn a_kind_must_come_from_exactly_one_plugin() {
     let gpu = test_gpus::any();
     let mut renderer = new_renderer(gpu);
-    let (mut extensions, recorded) = extensions(Fault::None, 0);
-    let mut problem = |extensions: &Extensions, kind: &str| {
+    let (world, recorded) = new_world(Fault::None, 0);
+    let mut problem = |kind: &str| {
         let pipeline = pipeline(json!({ "kind": kind }));
-        let result = renderer.load(pipeline, extensions, &NoShader, SIZE);
+        let result = renderer.load(pipeline, &world, &NoShader, SIZE);
         result.unwrap_err().remove(0).problem
     };
-    let unknown = problem(&extensions, "nothing");
+    let unknown = problem("nothing");
     assert_eq!(unknown, Problem::UnknownKind("nothing".into()));
     let copy = Kind {
         id: "good",
@@ -247,24 +248,25 @@ fn a_kind_must_come_from_exactly_one_plugin() {
         after: 0,
         recorded,
     };
+    let extensions = world.resource_mut::<Extensions>();
+    let mut extensions = extensions.expect("they were added");
     extensions.provide::<RenderNodes>("copy", Box::new(copy));
+    drop(extensions);
     let expected = Problem::AmbiguousKind {
         kind: "good".into(),
         plugins: vec!["copy".into(), "good".into()],
     };
-    assert_eq!(problem(&extensions, "good"), expected);
+    assert_eq!(problem("good"), expected);
 }
 
 #[test]
 fn a_node_that_panics_when_dropped_does_no_harm() {
     let gpu = test_gpus::any();
     let mut renderer = new_renderer(gpu);
-    let (extensions, _) = extensions(Fault::PanicInDrop, 0);
+    let (world, _) = new_world(Fault::PanicInDrop, 0);
     for _ in 0..2 {
-        renderer
-            .load(faulty(), &extensions, &NoShader, SIZE)
-            .unwrap();
-        renderer.render(SIZE).unwrap();
+        renderer.load(faulty(), &world, &NoShader, SIZE).unwrap();
+        renderer.render(&world, SIZE).unwrap();
     }
 }
 
@@ -272,8 +274,8 @@ fn a_node_that_panics_when_dropped_does_no_harm() {
 fn a_refused_variant_that_panics_when_dropped_does_no_harm() {
     let gpu = test_gpus::any();
     let mut renderer = new_renderer(gpu);
-    let (extensions, _) = extensions(Fault::GreedyAndPanicInDrop, 0);
-    let errors = renderer.load(faulty(), &extensions, &NoShader, SIZE);
+    let (world, _) = new_world(Fault::GreedyAndPanicInDrop, 0);
+    let errors = renderer.load(faulty(), &world, &NoShader, SIZE);
     assert!(errors.is_err());
 }
 
@@ -281,11 +283,9 @@ fn a_refused_variant_that_panics_when_dropped_does_no_harm() {
 fn a_minimized_window_draws_nothing() {
     let gpu = test_gpus::any();
     let mut renderer = new_renderer(gpu);
-    let (extensions, recorded) = extensions(Fault::None, 0);
-    renderer
-        .load(faulty(), &extensions, &NoShader, SIZE)
-        .unwrap();
-    renderer.render([0, 4]).unwrap();
+    let (world, recorded) = new_world(Fault::None, 0);
+    renderer.load(faulty(), &world, &NoShader, SIZE).unwrap();
+    renderer.render(&world, [0, 4]).unwrap();
     assert!(renderer.image().is_none());
     assert_eq!(recorded.load(Relaxed), 1);
 }

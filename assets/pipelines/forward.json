@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "parameters": {
+    "background": [0.05, 0.06, 0.08],
+    "ambient": [0.05, 0.05, 0.05],
+    "exposure": 1.0
+  },
+  "nodes": {
+    "scene": {
+      "kind": "forward.lit",
+      "values": {
+        "background": { "parameter": "background" },
+        "ambient": { "parameter": "ambient" }
+      }
+    },
+    "tonemap": {
+      "kind": "shader.fullscreen",
+      "settings": {
+        "shader": "shaders/tonemap.wgsl",
+        "outputs": { "color": { "format": "rgba8unorm-srgb" } }
+      },
+      "inputs": { "source": "scene.color" },
+      "values": { "exposure": { "parameter": "exposure" } }
+    }
+  },
+  "output": "tonemap.color"
+}
