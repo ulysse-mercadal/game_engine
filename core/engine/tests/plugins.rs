@@ -283,8 +283,35 @@ fn groups_live_as_long_as_their_plugin() {
     assert_eq!(found, Some((1, 2)));
     drop(query);
     assert!(engine.world_mut().group::<(Health, Shield)>().is_err());
+
+    // The other plugin gets its group once the first one is gone.
     engine.uninstall("game");
-    engine.world_mut().group::<(Health, Shield)>().unwrap();
+    assert!(engine.world_mut().group::<(Health, Armor)>().is_err());
+    engine.uninstall("other");
+    engine.world_mut().group::<(Health, Armor)>().unwrap();
+}
+
+#[test]
+fn a_plugin_that_cannot_start_leaves_no_group() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.mana")]
+    struct Mana(u32);
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.stamina")]
+    struct Stamina(u32);
+
+    let mut engine = Engine::default();
+    let broken = plugin("broken", &[], |registrar| {
+        registrar.group::<(Health, Mana)>();
+        registrar.group::<(Health, Health)>();
+    });
+    engine.install(vec![broken]).unwrap();
+    assert!(matches!(
+        engine.plugin_state("broken"),
+        Some(PluginState::Failed(_))
+    ));
+    engine.world_mut().group::<(Health, Stamina)>().unwrap();
 }
 
 #[test]
