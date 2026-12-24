@@ -27,6 +27,9 @@ impl Editor {
     }
 
     pub(crate) fn start_game(&mut self) {
+        if self.game.is_some() {
+            return;
+        }
         let scene = match self.engine.world_mut().snapshot() {
             Ok(scene) => scene,
             Err(error) => {
@@ -51,10 +54,12 @@ impl Editor {
             return;
         };
         self.history = game.history;
-        for panel in self.panels.iter_mut() {
-            panel.view.stop_playing();
+        self.forget_players();
+        let errors = self.engine.world_mut().go_back(game.scene);
+        if !errors.is_empty() {
+            self.history.mark_unsaved();
         }
-        for error in self.engine.world_mut().go_back(game.scene) {
+        for error in errors {
             let text = format!("Une valeur n'a pas pu revenir : {error}");
             self.messages.add(Level::Error, "jeu", text);
         }
@@ -64,6 +69,16 @@ impl Editor {
     pub(crate) fn pause_game(&mut self, is_paused: bool) {
         if let Some(game) = &mut self.game {
             game.is_paused = is_paused;
+        }
+        if !is_paused {
+            self.forget_players();
+        }
+    }
+
+    /// The next view that shows the game gets the keyboard.
+    fn forget_players(&mut self) {
+        for panel in self.panels.iter_mut() {
+            panel.view.stop_playing();
         }
     }
 

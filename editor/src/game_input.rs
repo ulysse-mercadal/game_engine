@@ -6,12 +6,9 @@ use editor_api::egui::{
     self, Context, Event, MouseWheelUnit, PointerButton, Pos2, Rect, ViewportCommand,
 };
 use editor_api::{GameState, PlayerView};
-use engine_api::{Cursor, Input, Key, MouseButton};
+use engine_api::{Cursor, Input, Key, Mouse, MouseButton};
 use gamepads::Gamepads;
 use glam::Vec2;
-
-/// Points of a wheel that count for one line.
-const LINE: f32 = 50.0;
 
 impl Editor {
     /// Keys do not reach the shortcuts of the editor while the user plays. Escape gives
@@ -104,6 +101,10 @@ fn read(event: &Event, area: Rect, input: &mut Input) {
                 None => {}
             }
         }
+        // What the system makes of the control key with C, X and V.
+        Event::Copy => tap(Key::C, input),
+        Event::Cut => tap(Key::X, input),
+        Event::Paste(_) => tap(Key::V, input),
         Event::PointerMoved(position) => input.mouse.position = place(position, area),
         Event::PointerGone => input.mouse.position = None,
         Event::MouseMoved(motion) => input.mouse.motion += Vec2::new(motion.x, motion.y),
@@ -124,13 +125,18 @@ fn read(event: &Event, area: Rect, input: &mut Input) {
         Event::MouseWheel { unit, delta, .. } => {
             let lines = match unit {
                 MouseWheelUnit::Line => 1.0,
-                MouseWheelUnit::Point => 1.0 / LINE,
+                MouseWheelUnit::Point => 1.0 / Mouse::LINE,
                 MouseWheelUnit::Page => 10.0,
             };
             input.mouse.scroll += Vec2::new(delta.x, delta.y) * lines;
         }
         _ => {}
     }
+}
+
+fn tap(key: Key, input: &mut Input) {
+    input.keys.press(key);
+    input.keys.release(key);
 }
 
 fn place(position: Pos2, area: Rect) -> Option<Vec2> {
