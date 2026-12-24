@@ -30,6 +30,7 @@ struct Material {
     cutoff: f32,
     // 0 without an image of normals.
     relief: f32,
+    occlusion: f32,
 }
 
 @group(1) @binding(0) var<uniform> material: Material;
@@ -57,7 +58,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
         relief(in, vec3f(direction.xy * material.relief, direction.z)),
         material.roughness * shine.g,
         material.metallic * shine.b,
-        occlusion,
+        mix(1.0, occlusion, material.occlusion),
         material.emission * emission,
         material.opacity * color.a >= material.cutoff,
     );

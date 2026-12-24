@@ -8,7 +8,7 @@ use scene_types::render::GpuImage;
 use scene_types::{Filter, Image, Wrap};
 
 /// Sends an image and smaller versions of it, which are used from far away. Without an
-/// image, or if it is too large for the card, it is a white pixel.
+/// image, it is a white pixel.
 pub fn upload_image(
     device: &Device,
     queue: &Queue,
@@ -16,8 +16,6 @@ pub fn upload_image(
     image: Option<&Image>,
     is_color: bool,
 ) -> GpuImage {
-    let largest = device.limits().max_texture_dimension_2d;
-    let image = image.filter(|image| image.size().iter().all(|side| *side <= largest));
     let (size, pixels) = image.map_or(([1, 1], &[255; 4][..]), |it| (it.size(), it.pixels()));
     let format = if is_color {
         TextureFormat::Rgba8UnormSrgb

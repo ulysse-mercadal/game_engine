@@ -9,5 +9,5 @@ pub mod render;
 
 pub use components::{Camera, GlobalTransform, MeshInstance, Name, Transform};
 pub use image::{Filter, Image, ImageError, Wrap};
-pub use material::{Material, MaterialImages};
+pub use material::{Material, MaterialImages, Transparency};
 pub use mesh::{Mesh, MeshError, Vertex};

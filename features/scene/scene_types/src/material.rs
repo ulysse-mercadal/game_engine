@@ -15,12 +15,26 @@ pub struct Material {
     pub opacity: f32,
     /// How much the image of normals counts.
     pub relief: f32,
-    /// Nothing is drawn where the opacity is lower. Without it, the whole surface is
-    /// drawn.
-    pub cutoff: Option<f32>,
+    /// How much the image of occlusion counts, from 0 to 1.
+    pub occlusion: f32,
+    /// What the opacity changes.
+    pub transparency: Transparency,
     /// Also draws the triangles seen from behind.
     pub double_sided: bool,
     pub images: MaterialImages,
+}
+
+/// What to do with the opacity of a material.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Transparency {
+    /// Nothing: the whole surface hides what is behind.
+    #[default]
+    None,
+    /// Nothing is drawn where the opacity is lower than this.
+    Holes(f32),
+    /// What is behind shows through. The passes of the engine draw it as opaque for
+    /// now.
+    Blended,
 }
 
 /// Names of [`Image`](crate::Image) assets that vary a material over its surface.
@@ -48,7 +62,8 @@ impl Default for Material {
             emission: Vec3::ZERO,
             opacity: 1.0,
             relief: 1.0,
-            cutoff: None,
+            occlusion: 1.0,
+            transparency: Transparency::None,
             double_sided: false,
             images: MaterialImages::default(),
         }

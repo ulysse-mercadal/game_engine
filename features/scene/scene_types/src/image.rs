@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 /// Pixels to put on a surface. Whether they are colors or plain numbers depends on
 /// what the material does with them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     size: [u32; 2],
-    pixels: Vec<u8>,
+    /// Shared by the images that only differ by how they are repeated.
+    pixels: Arc<[u8]>,
     /// What is outside of the image, along each side.
     pub wrap: [Wrap; 2],
     pub filter: Filter,
@@ -38,7 +41,8 @@ pub struct ImageError {
 
 impl Image {
     /// `pixels` holds red, green, blue and alpha, row by row from the top.
-    pub fn new(size: [u32; 2], pixels: Vec<u8>) -> Result<Self, ImageError> {
+    pub fn new(size: [u32; 2], pixels: impl Into<Arc<[u8]>>) -> Result<Self, ImageError> {
+        let pixels = pixels.into();
         let [width, height] = size;
         let expected = u64::from(width) * u64::from(height) * 4;
         if expected == 0 || expected != pixels.len() as u64 {
