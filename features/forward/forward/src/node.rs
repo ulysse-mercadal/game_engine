@@ -7,8 +7,8 @@ use render_api::wgpu::{
     RenderPassDescriptor, TextureFormat,
 };
 use render_api::{
-    Format, NodeDesc, Output, OutputPort, PassContext, PrepareContext, RenderError, RenderNode,
-    Size, TextureDesc, TextureWrite, Value, ValuePort, ValueType,
+    NodeDesc, OutputPort, PassContext, PrepareContext, RenderError, RenderNode, Value, ValuePort,
+    ValueType,
 };
 use scene_render_types::{SceneMeshes, SceneView};
 
@@ -37,7 +37,10 @@ struct Settings {
 impl RenderNode for ForwardNode {
     fn describe(&self) -> NodeDesc {
         NodeDesc {
-            outputs: vec![output("color", COLOR), output("depth", DEPTH)],
+            outputs: vec![
+                OutputPort::attachment("color", COLOR),
+                OutputPort::attachment("depth", DEPTH),
+            ],
             values: vec![color("background"), color("ambient")],
             scene: vec![
                 Definition::resource::<SceneView>(),
@@ -115,17 +118,6 @@ fn entry(binding: u32, buffer: &Buffer) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
         resource: buffer.as_entire_binding(),
-    }
-}
-
-fn output(name: &str, format: TextureFormat) -> OutputPort {
-    OutputPort {
-        name: name.to_owned(),
-        content: Output::Texture(TextureDesc {
-            format: Format::Exact(format),
-            size: Size::Viewport { scale: 1.0 },
-            write: TextureWrite::Attachment,
-        }),
     }
 }
 

@@ -1,6 +1,9 @@
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::{Entity, Query, Resource};
-use render_api::wgpu::Buffer;
+use render_api::wgpu::{
+    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, Device, ShaderStages,
+};
 use render_api::{ExtractContext, Viewpoint};
 use scene_types::{Camera, GlobalTransform};
 
@@ -35,6 +38,43 @@ pub struct Highlight {
 pub struct SceneView {
     /// Holds a [`ViewUniform`].
     pub buffer: Buffer,
+}
+
+impl SceneView {
+    /// Layout of a group with only the view, as [`MESH_SHADER`](crate::MESH_SHADER) reads
+    /// it.
+    pub fn layout(device: &Device) -> BindGroupLayout {
+        device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("scene view"),
+            entries: &[Self::entry(0)],
+        })
+    }
+
+    /// The view, among others in a layout.
+    pub fn entry(binding: u32) -> BindGroupLayoutEntry {
+        BindGroupLayoutEntry {
+            binding,
+            visibility: ShaderStages::VERTEX_FRAGMENT,
+            ty: BindingType::Buffer {
+                ty: BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }
+    }
+
+    /// `layout` comes from [`SceneView::layout`].
+    pub fn group(&self, device: &Device, layout: &BindGroupLayout) -> BindGroup {
+        device.create_bind_group(&BindGroupDescriptor {
+            label: Some("scene view"),
+            layout,
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: self.buffer.as_entire_binding(),
+            }],
+        })
+    }
 }
 
 #[repr(C)]

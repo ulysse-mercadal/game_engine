@@ -1,11 +1,9 @@
-use crate::common::{Resource, bind, texture_output, view_entry};
 use engine_api::ecs::Definition;
 use render_api::wgpu::{
-    BindGroupLayout, BindGroupLayoutDescriptor, CompareFunction, DepthStencilState,
-    PipelineLayoutDescriptor, RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource,
-    TextureFormat,
+    BindGroupLayout, CompareFunction, DepthStencilState, PipelineLayoutDescriptor,
+    RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource, TextureFormat,
 };
-use render_api::{NodeDesc, PassContext, PrepareContext, RenderError, RenderNode};
+use render_api::{NodeDesc, OutputPort, PassContext, PrepareContext, RenderError, RenderNode};
 use scene_render_types::{
     MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, material_layout,
 };
@@ -21,7 +19,7 @@ pub struct DepthNode {
 impl RenderNode for DepthNode {
     fn describe(&self) -> NodeDesc {
         NodeDesc {
-            outputs: vec![texture_output("depth", DEPTH)],
+            outputs: vec![OutputPort::attachment("depth", DEPTH)],
             scene: vec![
                 Definition::resource::<SceneView>(),
                 Definition::resource::<SceneMeshes>(),
@@ -38,10 +36,7 @@ impl RenderNode for DepthNode {
             label,
             source: ShaderSource::Wgsl(sources.concat().into()),
         });
-        let view_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-            label,
-            entries: &[view_entry(0)],
-        });
+        let view_layout = SceneView::layout(device);
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label,
             bind_group_layouts: &[Some(&view_layout), Some(&material_layout(device))],
@@ -80,8 +75,7 @@ impl RenderNode for DepthNode {
         let Some((view, meshes)) = scene else {
             return;
         };
-        let view = [Resource::Buffer(&view.buffer)];
-        let view = bind(context.device, "overlay view", layout, &view);
+        let view = view.group(context.device, layout);
         pass.set_bind_group(0, &view, &[]);
         pass.set_vertex_buffer(1, meshes.instances.slice(..));
         for batch in &meshes.batches {

@@ -1,5 +1,5 @@
 use crate::common::{
-    COLOR, Resource, ScreenPass, color_output, input_view, texture_entry, texture_input, view_entry,
+    COLOR, Resource, ScreenPass, color_output, input_view, texture_entry, texture_input,
 };
 use engine_api::ecs::Definition;
 use render_api::wgpu::TextureSampleType;
@@ -29,7 +29,7 @@ impl RenderNode for GridNode {
     fn prepare(&mut self, context: &PrepareContext) -> Result<(), RenderError> {
         let shader = concat!(include_str!("screen.wgsl"), include_str!("grid.wgsl"));
         let depth = TextureSampleType::Float { filterable: false };
-        let entries = [view_entry(0), texture_entry(1, depth)];
+        let entries = [SceneView::entry(0), texture_entry(1, depth)];
         self.gpu = Some(ScreenPass::new(context, "grid", shader, &entries)?);
         Ok(())
     }
