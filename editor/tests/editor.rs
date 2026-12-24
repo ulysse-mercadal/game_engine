@@ -18,7 +18,7 @@ use light_types::PointLight;
 use render::Gpu;
 use scene_types::{Name, Transform};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 fn project() -> Project {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
@@ -434,6 +434,7 @@ fn a_panel_that_panics_is_stopped() {
 
 #[test]
 fn a_view_recovers_from_a_size_that_is_refused() {
+    let _alone = use_gpu_alone();
     for gpu in render_testing::all() {
         let project = project();
         let panels = TestPanels::default();
@@ -460,6 +461,7 @@ fn the_window_is_drawn_with_the_scene() {
     // Without the text around it, which changes at each run.
     let view = [270, 170, 780, 490];
     let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/view.png");
+    let _alone = use_gpu_alone();
     for gpu in render_testing::all() {
         let project = project();
         let mut editor = editor(&project);
@@ -482,6 +484,13 @@ fn crop(image: &RgbaImage, [left, top, width, height]: [u32; 4]) -> Vec<u8> {
     let rows = image.rows().skip(top as usize).take(height as usize);
     let pixels = rows.flat_map(|row| row.skip(left as usize).take(width as usize));
     pixels.flat_map(|pixel| pixel.0).collect()
+}
+
+/// `render_state` lists the graphics cards again, and OpenGL refuses that while another
+/// thread draws.
+fn use_gpu_alone() -> MutexGuard<'static, ()> {
+    static GPU: Mutex<()> = Mutex::new(());
+    GPU.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn render_state(gpu: &Gpu) -> egui_wgpu::RenderState {
