@@ -36,6 +36,10 @@ pub trait Component:
     /// Set for a [`Relation`](crate::Relation).
     const RELATION: Option<RelationRule<Self>> = None;
 
+    /// Whether queries see it on an entity that is [`Inactive`](crate::Inactive). For
+    /// what describes the entity rather than what it does.
+    const ALWAYS_ACTIVE: bool = false;
+
     /// Converts data saved by version `from`. Fields that only appeared or
     /// disappeared are already handled, renames and unit changes are not.
     fn migrate(_from: u32, old: Value) -> Result<Value, MigrationError> {
@@ -64,6 +68,7 @@ pub struct ComponentDescriptor {
     /// What a new component holds.
     pub default_value: fn() -> Result<Value, String>,
     pub(crate) relation: Option<OnTargetDespawn>,
+    pub(crate) is_always_active: bool,
     pub(crate) type_id: TypeId,
     pub(crate) type_name: &'static str,
     pub(crate) new_column: fn() -> Box<dyn AnyColumn>,
@@ -82,6 +87,7 @@ impl ComponentDescriptor {
             type_info: T::type_info,
             default_value: || value_of(&catch_panic(T::default)?),
             relation: T::RELATION.map(|rule| rule.on_target_despawn),
+            is_always_active: T::ALWAYS_ACTIVE,
             type_id: TypeId::of::<T>(),
             type_name: type_name::<T>(),
             new_column: || Box::new(AtomicRefCell::new(Column::<T>::default())),

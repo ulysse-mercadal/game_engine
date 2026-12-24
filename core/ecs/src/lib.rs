@@ -7,6 +7,7 @@
 extern crate self as ecs;
 
 mod access;
+mod activity;
 mod bundle;
 mod component;
 mod components;
@@ -31,6 +32,7 @@ mod type_map;
 mod world;
 
 pub use access::Access;
+pub use activity::Inactive;
 pub use bundle::Bundle;
 pub use component::{Component, ComponentDescriptor, MigrationError, Value, value_of};
 pub use components::PreparedComponents;

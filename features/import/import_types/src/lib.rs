@@ -42,7 +42,7 @@ impl ImportError {
 /// or disabled.
 /// Meshes and materials are read again each time the game starts.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
-#[component(id = "import.model")]
+#[component(id = "import.model", always_active)]
 pub struct Model {
     /// From the folder of the assets. Nothing is read when it is empty.
     pub path: String,
@@ -50,7 +50,7 @@ pub struct Model {
 
 /// What was created for a [`Model`].
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
-#[component(id = "import.spawned")]
+#[component(id = "import.spawned", always_active)]
 pub struct ModelSpawned {
     /// The one that the model had.
     pub path: String,

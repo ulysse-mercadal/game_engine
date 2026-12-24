@@ -19,6 +19,8 @@ use syn::{Data, DeriveInput, Ident, LitStr, Member, Type, parse_macro_input};
 ///
 /// `relation = "despawn"` or `relation = "detach"` also implements `ecs::Relation`.
 /// The first field is the target.
+///
+/// `always_active` keeps it visible to queries on an entity that is `ecs::Inactive`.
 #[proc_macro_derive(Component, attributes(component))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     expand(input, expand_component)
@@ -56,13 +58,14 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
     let attributes = Attributes::parse(
         input,
         "component",
-        &["id", "version", "migrate", "relation"],
+        &["id", "version", "migrate", "relation", "always_active"],
     )?;
     let ecs = ecs_path();
     let name = &input.ident;
     let id = &attributes.id;
     let version = attributes.version;
     let schema = token::unique_token();
+    let always_active = attributes.always_active;
     let relation = attributes.relation;
     let relation = relation.map(|rule| expand_relation(input, &rule, &ecs));
     let (rule, relation) = relation.transpose()?.unzip();
@@ -79,6 +82,7 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
             const ID: &'static str = #id;
             const VERSION: u32 = #version;
             const SCHEMA: #ecs::Schema = #ecs::Schema::new(#schema);
+            const ALWAYS_ACTIVE: bool = #always_active;
             #rule
             #migrate
         }
