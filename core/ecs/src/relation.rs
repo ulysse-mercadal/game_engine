@@ -13,7 +13,8 @@ use std::collections::{HashMap, HashSet};
 ///
 /// The world knows the sources of each target, see
 /// [`World::sources`](crate::World::sources). To keep them right, a relation cannot
-/// be edited in place: insert it again to change it.
+/// be edited in place: insert it again to change it. A mutable query on a relation
+/// passes `cargo check`, but does not build.
 pub trait Relation: Component {
     fn target(&self) -> Entity;
 }
@@ -77,12 +78,36 @@ impl Links {
         }
     }
 
-    /// Whether `source` can be reached from `entity` by going from target to target.
-    pub fn leads_to(&self, entity: Entity, source: Entity) -> bool {
+    /// Whether a link from `source` to `target` would close a cycle.
+    pub fn would_loop(&self, source: Entity, target: Entity) -> bool {
+        // Nothing leads to a new leaf. This keeps long chains fast to build.
+        if self.sources(source).is_empty() {
+            return source == target;
+        }
         // Only asked for relations without cycles, so this ends.
         let mut path =
-            std::iter::successors(Some(entity), |entity| self.targets.get(entity).copied());
+            std::iter::successors(Some(target), |entity| self.targets.get(entity).copied());
         path.any(|entity| entity == source)
+    }
+
+    /// One source of each cycle. Without their links, there are no cycles left.
+    pub fn loops(&self, sources: &[Entity]) -> Vec<Entity> {
+        let mut found = Vec::new();
+        // Which walk went through each entity.
+        let mut walks = HashMap::new();
+        for (walk, source) in sources.iter().enumerate() {
+            let mut entity = *source;
+            while let Some(target) = self.targets.get(&entity) {
+                if let Some(earlier) = walks.insert(entity, walk) {
+                    if earlier == walk {
+                        found.push(entity);
+                    }
+                    break;
+                }
+                entity = *target;
+            }
+        }
+        found
     }
 
     /// Every source. Those of a same target are in order.
@@ -99,24 +124,32 @@ impl Links {
     }
 }
 
-/// Entities that die with `root`, without itself. Each one comes after the entity
-/// it depends on. `sources` lists those that depend directly on an entity.
-pub(crate) fn dependents<'a>(
+/// Entities that die with `root`, without itself. Each one comes before those it
+/// depends on. `sources` calls its second argument with the entities that depend
+/// directly on the first one.
+pub(crate) fn dependents(
     root: Entity,
-    sources: impl Fn(Entity) -> Vec<&'a [Entity]>,
+    sources: impl Fn(Entity, &mut dyn FnMut(Entity)),
 ) -> Vec<Entity> {
-    let mut found = vec![root];
-    // Several relations together can form a cycle.
-    let mut seen = HashSet::from([root]);
-    let mut next = 0;
-    while let Some(entity) = found.get(next) {
-        for source in sources(*entity).into_iter().flatten() {
-            if seen.insert(*source) {
-                found.push(*source);
-            }
-        }
-        next += 1;
+    enum Step {
+        Enter(Entity),
+        Leave(Entity),
     }
-    found.remove(0);
+
+    let mut found = Vec::new();
+    // Several relations together can lead to the same entity twice, or loop.
+    let mut seen = HashSet::new();
+    let mut steps = vec![Step::Enter(root)];
+    while let Some(step) = steps.pop() {
+        match step {
+            Step::Enter(entity) if seen.insert(entity) => {
+                steps.push(Step::Leave(entity));
+                sources(entity, &mut |source| steps.push(Step::Enter(source)));
+            }
+            Step::Enter(_) => {}
+            Step::Leave(entity) => found.push(entity),
+        }
+    }
+    found.pop();
     found
 }

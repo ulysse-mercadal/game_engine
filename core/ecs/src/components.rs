@@ -241,18 +241,19 @@ impl Components {
         &mut self.entries[index].links
     }
 
-    /// Entities that die with this one, each after the one it depends on.
+    /// Entities that die with this one, each before those it depends on.
     pub fn dependents(&self, entity: Entity) -> Vec<Entity> {
         let owning = |index: &&usize| self.relation(**index) == Some(OnTargetDespawn::Despawn);
-        let owning: Vec<_> = self.relations.iter().filter(owning).collect();
         let sources = |entity| {
-            let links = owning.iter().map(|index| self.links(**index));
-            links.map(|links| links.sources(entity)).collect::<Vec<_>>()
+            let owning = self.relations.iter().filter(owning);
+            owning.flat_map(move |index| self.links(*index).sources(entity))
         };
-        if sources(entity).iter().all(|sources| sources.is_empty()) {
+        if sources(entity).next().is_none() {
             return Vec::new();
         }
-        dependents(entity, sources)
+        dependents(entity, |entity, visit| {
+            sources(entity).for_each(|source| visit(*source));
+        })
     }
 
     pub fn is_observed(&self, index: usize) -> bool {
