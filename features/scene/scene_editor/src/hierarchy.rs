@@ -1,13 +1,14 @@
-use crate::edits::{add_entity, ancestors, delete, move_to, parent_of};
+use crate::edits::{add_entity, delete, move_to};
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{Align, Id, Key, Label, Rect, RichText, ScrollArea, Sense, Ui};
 use editor_api::ui_kit::{
     Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search,
     write_over,
 };
-use editor_api::{Panel, PanelContext, WorldView};
+use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::SetComponent;
 use engine_api::ecs::{ChildOf, Entity};
+use scene_editor_types::{ancestors, parent_of};
 use scene_types::Name;
 
 /// The entities as a tree of parents and children.
@@ -59,9 +60,7 @@ impl Panel for Hierarchy {
             // Its row is hidden, the field would open by surprise later.
             self.renamed = None;
         }
-        let wants_rename = ui.ui_contains_pointer()
-            && !ui.ctx().text_edit_focused()
-            && ui.input(|input| input.key_pressed(Key::F2));
+        let wants_rename = ui.ui_contains_pointer() && is_shortcut_pressed(ui, Key::F2);
         if let Some(entity) = selected.filter(|_| wants_rename) {
             open_parents(ui, ctx.world, entity);
             self.renamed = Some(entity);
@@ -277,11 +276,16 @@ impl Tree<'_> {
     fn select_range(&self, ctx: &mut PanelContext) {
         let row_of = |entity| self.rows.iter().position(|row| Some(*row) == entity);
         let main = ctx.selection.main();
-        if let (Some(first), Some(last)) = (row_of(main), row_of(self.last_of_range)) {
-            let range = &self.rows[first.min(last)..=first.max(last)];
-            let others = range.iter().copied().filter(|row| Some(*row) != main);
-            ctx.selection.select_all(others.chain(main));
-        }
+        let Some(last) = row_of(self.last_of_range) else {
+            return;
+        };
+        // The main one can be in a closed parent, or left out by the search.
+        let Some(first) = row_of(main) else {
+            return ctx.selection.select(self.rows[last]);
+        };
+        let range = &self.rows[first.min(last)..=first.max(last)];
+        let others = range.iter().copied().filter(|row| Some(*row) != main);
+        ctx.selection.select_all(others.chain(main));
     }
 
     fn start_renaming(&mut self, entity: Entity) {

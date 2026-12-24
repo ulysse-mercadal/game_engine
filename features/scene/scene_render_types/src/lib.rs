@@ -10,5 +10,5 @@ pub use material::{
     material_layout,
 };
 pub use meshes::{Batch, GpuMesh, InstanceData, SceneMeshes, Uploads};
-pub use pass::{MESH_SHADER, MeshPass, MeshPipelines, VERTEX_BUFFERS};
-pub use view::{Highlight, SceneView, ViewUniform, camera_viewpoint, viewpoint};
+pub use pass::{MESH_SHADER, MeshPass, MeshPipelines, VERTEX_BUFFERS, closest_depth};
+pub use view::{Highlight, SceneView, VIEW_SHADER, ViewUniform, camera_viewpoint, viewpoint};

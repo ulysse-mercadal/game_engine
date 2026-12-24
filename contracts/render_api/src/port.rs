@@ -50,6 +50,20 @@ pub struct OutputPort {
     pub content: Output,
 }
 
+impl OutputPort {
+    /// A texture as large as the image, that a render pass draws in.
+    pub fn attachment(name: &str, format: TextureFormat) -> Self {
+        Self {
+            name: name.to_owned(),
+            content: Output::Texture(TextureDesc {
+                format: Format::Exact(format),
+                size: Size::Viewport { scale: 1.0 },
+                write: TextureWrite::Attachment,
+            }),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Output {
     /// A texture whose content is undefined until the node writes it.

@@ -2,7 +2,7 @@
 
 use editor_api::egui::{Key, Ui};
 use editor_api::ui_kit::{Icon, tool_toggle};
-use editor_api::{ActionContext, ToolbarPart};
+use editor_api::{ActionContext, ToolbarPart, is_shortcut_pressed};
 use engine_api::Extensions;
 use scene_editor_types::{SELECT, ToolContext, ToolSettings, ViewTools};
 
@@ -16,6 +16,10 @@ struct Tool {
 }
 
 impl ToolbarPart for ToolButtons {
+    fn order(&self) -> i32 {
+        0
+    }
+
     /// Nothing when there is no other tool than the one that selects.
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let tools = all(ctx.extensions);
@@ -23,7 +27,6 @@ impl ToolbarPart for ToolButtons {
             return;
         }
         let settings = ctx.session.get_or_default::<ToolSettings>();
-        let can_use_keys = !ui.ctx().text_edit_focused();
         for tool in &tools {
             let is_current = settings.tool == tool.id;
             let name = match tool.key {
@@ -31,9 +34,7 @@ impl ToolbarPart for ToolButtons {
                 None => tool.label.to_owned(),
             };
             let button = tool_toggle(ui, tool.icon, tool.label, is_current).on_hover_text(name);
-            let is_pressed =
-                |key| ui.input(|input| input.key_pressed(key) && input.modifiers.is_none());
-            let has_key = can_use_keys && tool.key.is_some_and(is_pressed);
+            let has_key = tool.key.is_some_and(|key| is_shortcut_pressed(ui, key));
             if button.clicked() || has_key {
                 settings.tool = tool.id.to_owned();
             }

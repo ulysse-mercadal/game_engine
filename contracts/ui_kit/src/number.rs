@@ -16,6 +16,8 @@ pub struct Number {
     pub decimals: usize,
     /// How much a point of mouse movement changes the value.
     pub speed: f64,
+    /// A drag only stops on multiples of it.
+    pub step: Option<f64>,
     /// A value outside is brought back when it is edited.
     pub range: RangeInclusive<f64>,
     /// Shows where the value is in the range, which must have two ends.
@@ -28,6 +30,7 @@ impl Default for Number {
             unit: "",
             decimals: 2,
             speed: 0.01,
+            step: None,
             range: f64::NEG_INFINITY..=f64::INFINITY,
             has_gauge: false,
         }
@@ -240,13 +243,21 @@ fn drag(ui: &Ui, response: &Response, value: f64, options: &Number) -> Option<Ed
     let start = ui.data(|data| data.get_temp::<f64>(exact)).unwrap_or(value);
     let moved = clamp(start + moved * speed, &options.range);
     ui.data_mut(|data| data.insert_temp(exact, moved));
-    let decimals = options.decimals + usize::from(is_slow);
-    let scale = 10_f64.powi(decimals as i32);
-    let rounded = (moved * scale).round() / scale;
+    let rounded = clamp(round(moved, options, is_slow), &options.range);
     (rounded != value).then_some(Edited {
         value: rounded,
         gesture: Some(response.id),
     })
+}
+
+/// The closest value that a drag can give. Shift gives one more decimal.
+fn round(value: f64, options: &Number, is_slow: bool) -> f64 {
+    if let Some(step) = options.step {
+        return (value / step).round() * step;
+    }
+    let decimals = options.decimals + usize::from(is_slow);
+    let scale = 10_f64.powi(decimals as i32);
+    (value * scale).round() / scale
 }
 
 fn draw_value(ui: &Ui, area: Rect, value: f64, options: &Number, is_unit_near: bool) {

@@ -1,4 +1,4 @@
-@group(0) @binding(0) var mask: texture_2d<f32>;
+@group(0) @binding(1) var mask: texture_2d<f32>;
 
 // In pixels.
 const WIDTH: i32 = 2;
@@ -8,8 +8,10 @@ const HOVERED: vec3f = vec3f(1.0);
 
 @fragment
 fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let pixel = vec2i(position.xy);
-    let last = vec2i(textureDimensions(mask)) - 1;
+    // The image can be smaller or larger than the view.
+    let size = vec2i(textureDimensions(mask));
+    let last = size - 1;
+    let pixel = vec2i(place(position) * vec2f(size));
     let here = textureLoad(mask, pixel, 0).rg;
     var around = vec2f(0.0);
     for (var y = -WIDTH; y <= WIDTH; y++) {
@@ -22,7 +24,7 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     let line = around * (1.0 - here);
     if line.r > 0.0 {
-        return vec4f(SELECTED, line.r);
+        return over(position, vec4f(SELECTED, line.r));
     }
-    return vec4f(HOVERED, line.g);
+    return over(position, vec4f(HOVERED, line.g));
 }

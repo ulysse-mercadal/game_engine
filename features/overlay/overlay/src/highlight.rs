@@ -11,6 +11,12 @@ pub struct Highlighted {
     pub hovered: HashSet<Entity>,
 }
 
+impl Highlighted {
+    pub fn is_empty(&self) -> bool {
+        self.selected.is_empty() && self.hovered.is_empty()
+    }
+}
+
 pub struct ExtractHighlight;
 
 impl Extractor for ExtractHighlight {

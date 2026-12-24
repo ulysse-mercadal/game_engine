@@ -78,11 +78,17 @@ build/dev/cargo/debug/editor
 
 It opens the project in `assets`, or another folder given as an argument. A project is a
 folder with a file `project.json`, which lists its plugins, its pipeline and its start
-scene. `--backend vulkan`, `metal`, `dx12` or `gl` chooses the graphics API. On Linux,
+scene. Plugins that only the editor needs, such as the grid, are in `editor_logic`. `--backend vulkan`, `metal`, `dx12` or `gl` chooses the graphics API. On Linux,
 the window needs the library `xkbcommon-x11` under X11.
 
 - In the view, hold the middle or right button to turn, with shift to slide, and scroll to
   get closer. Click an object to select it, and press F to go to it.
+- Hold control to select several objects. What is changed in the properties changes for all
+  of them.
+- Press W, E or R to move, turn or resize what is selected, and Q to only select. The
+  magnet of the toolbar makes changes go step by step.
+- Press 1 to 5 over the view for the render modes: lit, unlit, wireframe, normals and
+  depth.
 - Drag an object on another one in the hierarchy to make it its child, and press F2 to
   rename it.
 - Drag a number to change it, slower with shift. Double-click it to write a value or an
