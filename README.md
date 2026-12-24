@@ -53,6 +53,9 @@ Entities are linked with components too, such as `ChildOf(parent)`. The ECS keep
 list of children, refuses cycles and removes the children along with their parent. A
 plugin can define its own relations.
 
+A tree of entities can be saved as a prefab and spawned many times. Instances follow
+the changes of their prefab, except for the fields that were changed on them.
+
 When a plugin is reloaded, its components keep their data, except the fields
 marked `#[reflect(ignore)]`. Its resources start again from their initial value.
 
