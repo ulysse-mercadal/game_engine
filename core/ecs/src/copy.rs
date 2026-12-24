@@ -22,7 +22,7 @@ impl World {
         if let Some(dead) = entities.iter().find(|entity| !self.is_alive(**entity)) {
             return Err(EcsError::DeadEntity(*dead));
         }
-        // From the top, so that the copies are created in the same order.
+        // From the top, so that the copies are in the same order.
         let mut seen = HashSet::new();
         let mut originals = Vec::new();
         for entity in entities {
@@ -30,10 +30,8 @@ impl World {
             let tree = std::iter::once(*entity).chain(below);
             originals.extend(tree.filter(|entity| seen.insert(*entity)));
         }
-        let mut copies = Copies::new();
-        for original in &originals {
-            copies.insert(*original, self.spawn(())?);
-        }
+        let copies = self.spawn_in_order(originals.len());
+        let copies: Copies = originals.iter().copied().zip(copies).collect();
         let filled = originals
             .iter()
             .try_for_each(|original| self.fill_copy(*original, &copies));

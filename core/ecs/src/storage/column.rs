@@ -40,7 +40,7 @@ impl State {
 }
 
 /// Group that a column belongs to. Its first `len` rows are the entities that have
-/// every component of the group, all enabled, in the same order in each column.
+/// every component of the group, all visible, in the same order in each column.
 #[derive(Clone, Copy)]
 pub struct ColumnGroup {
     pub id: u64,

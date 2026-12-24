@@ -4,9 +4,10 @@ use crate::Component;
 use crate::entity::Entity;
 use crate::error::EcsError;
 use crate::prefab::{Prefab, SavedComponent};
-use crate::world::World;
+use crate::world::{World, invalid_value};
 use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
 /// Saved entities. An [`Entity`] stored in a component is the number of another one, made
@@ -64,13 +65,14 @@ impl World {
     fn fill_scene(&mut self, scene: &Scene, entities: &mut Vec<Entity>) -> Result<(), EcsError> {
         self.components.register_builtin::<SceneNumber>()?;
         let mut references = HashMap::new();
-        for number in scene.entities.keys() {
-            let entity = self.spawn(SceneNumber(*number))?;
-            entities.push(entity);
-            references.insert(Prefab::reference(*number), entity);
+        entities.extend(self.spawn_in_order(scene.entities.len()));
+        for (number, entity) in scene.entities.keys().zip(&*entities) {
+            self.insert(*entity, SceneNumber(*number))?;
+            references.insert(Prefab::reference(*number), *entity);
         }
         for (entity, components) in entities.iter().zip(scene.entities.values()) {
             for (id, saved) in components {
+                self.check_saved(id, saved, &references)?;
                 if let Some(saved) = self.convert_references(id, saved.clone(), &references)? {
                     self.insert_value(*entity, id, saved.value)?;
                     self.set_enabled_by_id(*entity, id, saved.enabled);
@@ -78,6 +80,36 @@ impl World {
             }
         }
         Ok(())
+    }
+
+    /// Refuses what would be lost without a word: data from a newer version, and links to
+    /// entities that are not in the file.
+    fn check_saved(
+        &self,
+        id: &str,
+        saved: &SavedComponent,
+        references: &HashMap<Entity, Entity>,
+    ) -> Result<(), EcsError> {
+        let known = self.descriptor(id)?.version;
+        if saved.version > known {
+            let message = format!("version {} is newer than {known}", saved.version);
+            return Err(invalid_value(id, message));
+        }
+        let missing = Cell::new(None);
+        let find = |entity| {
+            if entity != Entity::default() && !references.contains_key(&entity) {
+                missing.set(Some(entity));
+            }
+            entity
+        };
+        self.convert(id, saved.value.clone(), saved.version, &find)?;
+        match missing.get() {
+            Some(entity) => Err(invalid_value(
+                id,
+                format!("entity {} is not in the scene", entity.index()),
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Replaces the entities in a component. `None` for a relation whose target is not
