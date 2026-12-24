@@ -49,7 +49,11 @@ fn setup(backends: Backends) -> WgpuSetup {
 
 /// Where the system wants what a program can make again.
 fn pictures() -> Option<PathBuf> {
-    let folder = |name| var_os(name).map(PathBuf::from);
+    let folder = |name| {
+        var_os(name)
+            .map(PathBuf::from)
+            .filter(|it| it.is_absolute())
+    };
     let home = |inside| home_dir().map(|home| home.join(inside));
     let folder = if cfg!(windows) {
         folder("LOCALAPPDATA")
@@ -82,8 +86,11 @@ impl Window {
         let gpu = context.wgpu_render_state.clone();
         let ready = editor.use_gpu(project, gpu.ok_or("the window has no graphics card")?);
         if let Some(path) = pictures() {
-            let pipeline = project.folder.join(&project.settings.pipeline);
-            editor.keep_thumbnails(Folder { path, pipeline });
+            editor.keep_thumbnails(Folder {
+                path,
+                assets: project.folder.clone(),
+                libraries: libraries.to_owned(),
+            });
         }
         let libraries = Libraries::load(libraries, project, &mut editor)?;
         let opened = editor.open_scene(&project.settings.scene);

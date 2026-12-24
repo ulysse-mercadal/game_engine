@@ -11,7 +11,7 @@ use render_api::wgpu::{
     Device, Extent3d, FilterMode, Texture, TextureDescriptor, TextureDimension, TextureFormat,
     TextureUsages, TextureViewDescriptor,
 };
-use render_api::{Extractors, Pipeline, RenderNodes};
+use render_api::{Extractors, Pipeline, PipelineError, RenderNodes};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -111,9 +111,33 @@ impl Views {
         view.finish(drawn.shown.as_ref().map(|shown| shown.id), errors);
     }
 
+    /// The pipeline of the project, as it is used.
+    pub fn pipeline_text(&self) -> Result<String, PipelineError> {
+        self.pipeline.to_text()
+    }
+
     /// Draws a world that has nothing but what `fill` puts there, in a square of `side`
     /// pixels. `world` is the one of the engine, for its plugins that draw.
     pub fn draw_apart(
+        &mut self,
+        world: &World,
+        fill: impl FnOnce(&mut World),
+        side: u32,
+    ) -> Result<Readback, String> {
+        let result = self.try_draw_apart(world, fill, side);
+        if result.is_err() {
+            // What fails with a world must not be refused for the next ones.
+            self.free_apart();
+        }
+        result
+    }
+
+    /// Frees what [`draw_apart`](Self::draw_apart) keeps for the next world.
+    pub fn free_apart(&mut self) {
+        self.apart = None;
+    }
+
+    fn try_draw_apart(
         &mut self,
         world: &World,
         fill: impl FnOnce(&mut World),

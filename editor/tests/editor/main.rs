@@ -376,7 +376,16 @@ fn files_have_a_picture() {
             picture_color(window, "red.png") == [255, 0, 0] && red > blue.saturating_add(40)
         };
         while !is_ready(&mut window) {
-            assert!(start.elapsed() < Duration::from_secs(30));
+            assert!(start.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(5));
+            window.run_steps(1);
+        }
+        // As another program does.
+        let blue = RgbaImage::from_pixel(9, 9, Rgba([0, 0, 255, 255]));
+        blue.save(copy.0.path().join("models/red.png")).unwrap();
+        while picture_color(&mut window, "red.png") != [0, 0, 255] {
+            assert!(start.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(20));
             window.run_steps(1);
         }
         no_message(&window);
