@@ -46,7 +46,8 @@ impl ImportedModel {
     }
 
     /// Full name of an asset. It must be the same each time the file is read, because
-    /// scenes keep it.
+    /// scenes keep it. Use the names written in the file rather than positions, which
+    /// move when the file is changed.
     pub fn name(&self, asset: &str) -> String {
         format!("{}#{asset}", self.path)
     }

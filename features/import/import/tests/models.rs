@@ -153,6 +153,27 @@ fn a_reload_reads_assets_again_and_keeps_children() {
 }
 
 #[test]
+fn a_new_importer_reads_the_files_again() {
+    let (mut engine, reads) = engine();
+    assert!(engine.uninstall("test.fake"));
+    spawn(&mut engine, "car.fake");
+    update(&mut engine);
+    assert!(find(&engine, "Wheel").is_empty());
+    let install = |engine: &mut Engine| {
+        let reads = reads.clone();
+        let installed = engine.install(vec![Box::new(FakePlugin { reads })]);
+        installed.expect("it starts");
+        update(engine);
+    };
+    install(&mut engine);
+    assert_eq!(find(&engine, "Wheel").len(), 1);
+    assert!(engine.uninstall("test.fake"));
+    install(&mut engine);
+    assert_eq!(reads.load(Relaxed), 2);
+    assert_eq!(find(&engine, "Wheel").len(), 1);
+}
+
+#[test]
 fn a_file_that_cannot_be_read_is_reported_and_can_be_tried_again() {
     let (mut engine, reads) = engine();
     for path in ["car.fake", "broken.fake", "text.txt"] {
