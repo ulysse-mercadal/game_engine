@@ -1,0 +1,349 @@
+//! Lets an AI use the editor like the user does, when the user allows it.
+//!
+//! Calls come from other threads and are answered between two frames, one after the other.
+//! Some take several frames, such as a click.
+
+mod hands;
+mod picture;
+mod project;
+mod scene;
+mod values;
+
+use crate::Editor;
+use crate::menus::Line;
+use ai_link::{Call, GameAction, Host, Job, Place, Reply};
+use editor_api::egui::Context;
+use editor_api::{GameState, Level};
+use hands::Hands;
+use picture::Picture;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// The longest that an AI can wait in one call, in seconds.
+const LONGEST_WAIT: f32 = 30.0;
+/// For the window to show what the last input did.
+const FRAMES_AFTER: u8 = 3;
+
+/// The connection with the programs of AIs.
+pub struct Assistant {
+    host: Host,
+    current: Option<Work>,
+    /// Those that the user knows about.
+    clients: Vec<String>,
+}
+
+/// A call that takes several frames.
+struct Work {
+    job: Job,
+    step: Step,
+    /// What was in the messages before.
+    messages: Vec<(String, usize)>,
+}
+
+enum Step {
+    /// Until the hands did everything, then this many frames.
+    Input(u8),
+    /// Reads the window once it was drawn again.
+    Window(Option<String>, u8),
+    Picture(Picture),
+    Until(Instant),
+}
+
+/// What to do about a call.
+enum Outcome {
+    Now(String),
+    Later(Step),
+}
+
+impl From<String> for Outcome {
+    fn from(text: String) -> Self {
+        Self::Now(text)
+    }
+}
+
+impl Editor {
+    /// Listens to the AIs of this computer. `folder` is where they look for the editor, see
+    /// [`Place::folder`].
+    pub fn allow_ai(&mut self, ctx: &Context, folder: &Path) -> std::io::Result<()> {
+        // The names of what is in the window are only gathered on demand.
+        ctx.enable_accesskit();
+        ctx.plugin_or_default::<Hands>();
+        let ctx = ctx.clone();
+        let host = Host::open(folder, move || ctx.request_repaint())?;
+        self.preferences.allows_ai = true;
+        self.assistant = Some(Assistant {
+            host,
+            current: None,
+            clients: Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// Follows what the user chose, then does what AIs ask. To call at each frame.
+    pub(crate) fn run_assistant(&mut self, ctx: &Context) {
+        self.follow_permission(ctx);
+        let Some(mut assistant) = self.assistant.take() else {
+            return;
+        };
+        self.report_clients(&mut assistant);
+        assistant.current = match assistant.current.take() {
+            Some(work) => self.go_on_with(ctx, work),
+            None => None,
+        };
+        while assistant.current.is_none()
+            && let Some(job) = assistant.host.next_job()
+        {
+            assistant.current = self.start(ctx, job);
+        }
+        if assistant.current.is_some() {
+            ctx.request_repaint();
+        }
+        self.assistant = Some(assistant);
+    }
+
+    fn follow_permission(&mut self, ctx: &Context) {
+        if !self.preferences.allows_ai {
+            if self.assistant.take().is_some() {
+                ctx.plugin_or_default::<Hands>().lock().stop();
+            }
+        } else if self.assistant.is_none() {
+            let folder = Place::folder().ok_or_else(|| "aucun dossier pour l'utilisateur".into());
+            let opened = folder.and_then(|folder| {
+                let opened = self.allow_ai(ctx, &folder);
+                opened.map_err(|error| error.to_string())
+            });
+            if let Err(error) = opened {
+                self.preferences.allows_ai = false;
+                self.report(
+                    "IA",
+                    format!("La connexion ne peut pas être ouverte : {error}"),
+                );
+            }
+        }
+    }
+
+    fn report_clients(&mut self, assistant: &mut Assistant) {
+        let clients = assistant.host.clients();
+        let mut old = std::mem::replace(&mut assistant.clients, clients.clone());
+        for client in clients {
+            match old.iter().position(|it| *it == client) {
+                Some(known) => _ = old.remove(known),
+                None => {
+                    let text = format!("{client} est connecté");
+                    self.messages.add(Level::Information, "IA", text);
+                }
+            }
+        }
+        for client in old {
+            let text = format!("{client} est parti");
+            self.messages.add(Level::Information, "IA", text);
+        }
+    }
+
+    /// Names of the AIs that are connected. `None` if the user does not allow them.
+    pub(crate) fn assistants(&self) -> Option<&[String]> {
+        self.assistant.as_ref().map(|assistant| &*assistant.clients)
+    }
+
+    /// Returns the work that remains.
+    fn start(&mut self, ctx: &Context, mut job: Job) -> Option<Work> {
+        let messages = self.known_messages();
+        let call = std::mem::replace(&mut job.call, Err(String::new()));
+        let outcome = call.and_then(|call| self.answer_call(ctx, call));
+        match outcome {
+            Ok(Outcome::Later(step)) => Some(Work {
+                job,
+                step,
+                messages,
+            }),
+            Ok(Outcome::Now(text)) => {
+                job.answer(self.with_problems(Reply::text(text), &messages));
+                None
+            }
+            Err(error) => {
+                job.answer(self.with_problems(Reply::error(error), &messages));
+                None
+            }
+        }
+    }
+
+    fn go_on_with(&mut self, ctx: &Context, mut work: Work) -> Option<Work> {
+        let reply = match &mut work.step {
+            _ if work.job.is_late() => {
+                ctx.plugin_or_default::<Hands>().lock().stop();
+                Some(Reply::error("it took too long"))
+            }
+            Step::Input(frames) => {
+                let is_done = ctx.plugin_or_default::<Hands>().lock().is_done();
+                (is_done && is_over(frames)).then(|| Reply::text("done"))
+            }
+            Step::Window(search, frames) => is_over(frames).then(|| {
+                let hands = ctx.plugin_or_default::<Hands>();
+                Reply::text(hands.lock().describe(search.as_deref()))
+            }),
+            Step::Picture(picture) => picture.reply(),
+            Step::Until(end) => (Instant::now() >= *end).then(|| Reply::text("done")),
+        };
+        match reply {
+            Some(reply) => {
+                let reply = self.with_problems(reply, &work.messages);
+                work.job.answer(reply);
+                None
+            }
+            None => Some(work),
+        }
+    }
+
+    fn known_messages(&self) -> Vec<(String, usize)> {
+        let messages = self.messages.iter();
+        messages.map(|it| (it.text.clone(), it.count)).collect()
+    }
+
+    /// Tells what went wrong meanwhile, for the AI not to have to look for it.
+    fn with_problems(&self, mut reply: Reply, known: &[(String, usize)]) -> Reply {
+        let is_new = |text: &str, count| !known.iter().any(|it| it.0 == text && it.1 == count);
+        let problems = self.messages.iter().filter(|message| {
+            message.level > Level::Information && is_new(&message.text, message.count)
+        });
+        let problems = problems.map(|message| format!("{}: {}", message.source, message.text));
+        let problems: Vec<_> = problems.collect();
+        if !problems.is_empty() {
+            let text = format!("New problems in the editor:\n{}", problems.join("\n"));
+            reply.content.extend(Reply::text(text).content);
+        }
+        reply
+    }
+
+    fn answer_call(&mut self, ctx: &Context, call: Call) -> Result<Outcome, String> {
+        match call {
+            Call::DescribeEditor {} => Ok(self.describe(ctx).into()),
+            Call::ListObjects { search } => Ok(self.list_objects(search.as_deref()).into()),
+            Call::ReadObjects { objects } => self.read_objects(&objects).map(Outcome::Now),
+            Call::ListComponents { search } => Ok(self.list_components(search.as_deref()).into()),
+            Call::ChangeScene { label, changes } => {
+                self.change_scene(label, changes).map(Outcome::Now)
+            }
+            Call::SelectObjects { objects } => self.select_objects(&objects).map(Outcome::Now),
+            Call::ListMenus {} => Ok(self.list_menus().into()),
+            Call::UseMenu { item } => self.use_menu(ctx, &item),
+            Call::NewScene { unsaved } => self.replace_scene(None, unsaved).map(Outcome::Now),
+            Call::OpenScene { path, unsaved } => {
+                self.replace_scene(Some(&path), unsaved).map(Outcome::Now)
+            }
+            Call::SaveScene { path } => self.save_for_ai(path.as_deref()).map(Outcome::Now),
+            Call::ControlGame { action } => self.control_game(action),
+            Call::Wait { seconds } => {
+                let end = Instant::now() + duration(seconds, LONGEST_WAIT)?;
+                Ok(Outcome::Later(Step::Until(end)))
+            }
+            Call::TakeScreenshot {} => Ok(Outcome::Later(Step::Picture(Picture::take(ctx)))),
+            Call::ReadWindow { search } => Ok(Outcome::Later(Step::Window(search, 1))),
+            Call::Click { .. }
+            | Call::MoveMouse { .. }
+            | Call::Drag { .. }
+            | Call::Scroll { .. }
+            | Call::TypeText { .. }
+            | Call::PressKeys { .. } => {
+                ctx.plugin_or_default::<Hands>().lock().start(&call)?;
+                Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
+            }
+            Call::ReadMessages {} => Ok(self.read_messages().into()),
+            Call::ListFiles { search } => Ok(self.list_files(search.as_deref()).into()),
+            Call::ReadFile { path } => self.read_file(&path).map(Outcome::Now),
+            Call::WriteFile { path, content } => {
+                self.write_file(ctx, &path, &content).map(Outcome::Now)
+            }
+        }
+    }
+
+    fn list_menus(&mut self) -> String {
+        let mut text = String::new();
+        for menu in self.menus() {
+            text += &format!("{}\n", menu.title);
+            for item in menu.lines.into_iter().filter_map(Line::item) {
+                let checked = if item.is_checked { ", on" } else { "" };
+                let disabled = if item.is_enabled { "" } else { ", not now" };
+                let id = item.choice.id();
+                text += &format!("  {id} \"{}\"{checked}{disabled}\n", item.label);
+            }
+        }
+        text
+    }
+
+    fn use_menu(&mut self, ctx: &Context, id: &str) -> Result<Outcome, String> {
+        if self.dialog.is_some() {
+            return Err("a dialog is open: answer it first, with read_window and click".into());
+        }
+        let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
+        let item = menus
+            .filter_map(Line::item)
+            .find(|item| item.choice.id() == id);
+        let item = item.ok_or_else(|| format!("no item has the id `{id}`, see list_menus"))?;
+        if !item.is_enabled {
+            return Err(format!("`{id}` cannot be used now"));
+        }
+        self.choose(ctx, item.choice);
+        // Panels do things with it at the next frame.
+        Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
+    }
+
+    fn control_game(&mut self, action: GameAction) -> Result<Outcome, String> {
+        let state = self.game_state();
+        match (action, state) {
+            (GameAction::Start, GameState::Stopped) => {
+                self.start_game();
+                if self.game_state() == GameState::Stopped {
+                    return Err("the game cannot start".into());
+                }
+            }
+            (GameAction::Start, _) => return Err("the game is already started".into()),
+            (_, GameState::Stopped) => return Err("there is no game, start it first".into()),
+            (GameAction::Pause, _) => self.pause_game(true),
+            (GameAction::Resume, _) => self.pause_game(false),
+            (GameAction::Step, _) => self.step_game(),
+            (GameAction::Stop, _) => self.stop_game(),
+        }
+        Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
+    }
+
+    fn read_messages(&self) -> String {
+        let lines = self.messages.iter().map(|message| {
+            let count = match message.count {
+                1 => String::new(),
+                count => format!(" ({count} times)"),
+            };
+            format!(
+                "{:?} {}: {}{count}\n",
+                message.level, message.source, message.text
+            )
+        });
+        some_or(lines.collect(), "no message")
+    }
+}
+
+/// Whether there is no frame left. Takes one away.
+fn is_over(frames: &mut u8) -> bool {
+    let is_over = *frames == 0;
+    *frames = frames.saturating_sub(1);
+    is_over
+}
+
+fn duration(seconds: f32, longest: f32) -> Result<Duration, String> {
+    let is_valid = (0.0..=longest).contains(&seconds);
+    let error = || format!("`seconds` must be between 0 and {longest}");
+    is_valid
+        .then(|| Duration::from_secs_f32(seconds))
+        .ok_or_else(error)
+}
+
+fn some_or(text: String, empty: &str) -> String {
+    match text.is_empty() {
+        true => empty.to_owned(),
+        false => text,
+    }
+}
+
+/// Whether a text has another one, whatever their case. Everything has nothing.
+fn has(text: &str, wanted: Option<&str>) -> bool {
+    wanted.is_none_or(|wanted| text.to_lowercase().contains(&wanted.to_lowercase()))
+}

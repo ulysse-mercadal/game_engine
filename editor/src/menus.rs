@@ -51,10 +51,39 @@ pub enum Choice {
     TogglePanel(String),
     ResetLayout,
     ShowExtensions,
+    ShowAssistant,
     ShowShortcuts,
 }
 
 impl Choice {
+    /// A stable name, for an AI.
+    pub fn id(&self) -> String {
+        let id = match self {
+            Self::NewScene => "new_scene",
+            Self::OpenScene => "open_scene",
+            Self::SaveScene => "save_scene",
+            Self::SaveSceneAs => "save_scene_as",
+            Self::Quit => "quit",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
+            Self::StartGame => "start_game",
+            Self::StopGame => "stop_game",
+            Self::PauseGame(true) => "pause_game",
+            Self::PauseGame(false) => "resume_game",
+            Self::StepGame => "step_game",
+            Self::Action(id) => id,
+            Self::DarkTheme(true) => "dark_theme",
+            Self::DarkTheme(false) => "light_theme",
+            Self::Typeface(typeface) => return format!("typeface.{}", typeface.name()),
+            Self::TogglePanel(panel) => return format!("panel.{panel}"),
+            Self::ResetLayout => "reset_layout",
+            Self::ShowExtensions => "extensions",
+            Self::ShowAssistant => "assistant",
+            Self::ShowShortcuts => "shortcuts",
+        };
+        id.to_owned()
+    }
+
     /// Whether it makes sense while the user writes.
     fn is_about_files(&self) -> bool {
         matches!(
@@ -132,7 +161,10 @@ impl Editor {
             self.panels_menu(),
             menu(
                 "Extensions",
-                [Item::new("Extensions chargées", Choice::ShowExtensions).icon(Icon::Plugin)],
+                [
+                    Item::new("Extensions chargées", Choice::ShowExtensions).icon(Icon::Plugin),
+                    Item::new("Connexion d'une IA…", Choice::ShowAssistant).icon(Icon::Link),
+                ],
             ),
             menu(
                 "Aide",
@@ -244,6 +276,7 @@ impl Editor {
             },
             Choice::ResetLayout => self.layout = Default::default(),
             Choice::ShowExtensions => self.dialog = Some(crate::dialogs::Dialog::Extensions),
+            Choice::ShowAssistant => self.dialog = Some(crate::dialogs::Dialog::Assistant),
             Choice::ShowShortcuts => self.dialog = Some(crate::dialogs::Dialog::Shortcuts),
         }
     }

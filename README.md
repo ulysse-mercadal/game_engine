@@ -127,6 +127,19 @@ Scenes are files `.scene` of the project. They keep every entity with its compon
 id, except what a component marks `#[reflect(ignore)]` and those that are `transient`. A
 file only changes where the scene did, so versions of it can be compared.
 
+### Use it with an AI
+
+An AI can build scenes and use the editor like a person does, with the Model Context
+Protocol. Open `Extensions > Connexion d'une IA`, allow the connection, and copy the command
+for Claude Code or the settings for another AI. The AI then starts `engine-mcp`, which is
+beside the editor and finds it by itself.
+
+It can read and change objects, use the menus, the mouse and the keyboard, see the window, play
+the game, and read and write the files of the project. What it changes in the scene can be
+undone, but not the files it writes. Nothing is listened to until you allow it, and then only
+programs of this computer that can read your files can connect. The tools are the variants of
+`Call`, in `core/ai_link`.
+
 ### Panels
 
 The visible half of a feature is another `cdylib` crate, named `<feature>_editor`. It

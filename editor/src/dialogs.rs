@@ -7,15 +7,19 @@ use editor_api::egui::{
     Align, Align2, FontId, Frame, Id, Layout, Modal, RichText, ScrollArea, Sense, Ui, vec2,
 };
 use editor_api::ui_kit::{
-    Button, ButtonKind, Entry, Icon, Theme, error_details, line_text, semibold, size, text,
+    Button, ButtonKind, Entry, Icon, Theme, check_box, error_details, icon_button, line_text,
+    semibold, size, text,
 };
 use engine::PluginState;
+use serde_json::json;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
     Extensions,
     Shortcuts,
+    /// Lets an AI use the editor.
+    Assistant,
     /// Asks which of these scenes to open.
     Open(Vec<PathBuf>),
     /// Asks for the name of the scene.
@@ -66,6 +70,7 @@ impl Editor {
                 let rows = self.shortcut_rows(ui);
                 rows_ui(ui, "Raccourcis", rows)
             }
+            Dialog::Assistant => self.assistant_ui(ui),
             Dialog::Open(scenes) => open_ui(ui, scenes),
             Dialog::SaveAs { name, next, error } => save_ui(ui, name, error.as_deref(), &self.file)
                 .map(|name| match name {
@@ -74,6 +79,43 @@ impl Editor {
                 }),
             Dialog::Unsaved(next) => unsaved_ui(ui, &self.scene, next),
         }
+    }
+
+    fn assistant_ui(&mut self, ui: &mut Ui) -> Option<Answer> {
+        title(ui, "Connexion d'une IA");
+        let secondary = Theme::of(ui).secondary;
+        let help = "Une IA, comme Claude, peut construire des scènes, écrire dans le dossier du \
+                    projet et se servir de l'éditeur à votre place. Seuls les programmes de cet \
+                    ordinateur peuvent se connecter.";
+        ui.label(RichText::new(help).color(secondary));
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let label = "Autoriser la connexion";
+            if check_box(ui, label, self.preferences.allows_ai) {
+                self.preferences.allows_ai = !self.preferences.allows_ai;
+            }
+            ui.label(label);
+        });
+        ui.add_space(10.0);
+        if let Some(clients) = self.assistants() {
+            let state = match clients {
+                [] => "Aucune IA n'est connectée.".to_owned(),
+                clients => format!("Connecté : {}.", clients.join(", ")),
+            };
+            ui.label(RichText::new(state).color(secondary));
+            ui.add_space(10.0);
+        }
+        let program = bridge().display().to_string();
+        let settings = json!({ "mcpServers": { "game-engine": { "command": program } } });
+        let command = format!("claude mcp add game-engine -- \"{program}\"");
+        copied_ui(ui, "Avec Claude Code, dans un terminal :", &command);
+        copied_ui(
+            ui,
+            "Avec une autre IA, dans ses réglages MCP :",
+            &format!("{settings:#}"),
+        );
+        let is_closed = buttons(ui, |ui| Button::new("Fermer").show(ui).clicked());
+        is_closed.then_some(Answer::Close)
     }
 
     fn answer(&mut self, ui: &Ui, answer: Answer) {
@@ -136,6 +178,33 @@ impl Editor {
 
 fn title(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(semibold(13.0)));
+    ui.add_space(8.0);
+}
+
+/// The program that AIs start, which is beside this one.
+fn bridge() -> PathBuf {
+    let name = format!("engine-mcp{}", std::env::consts::EXE_SUFFIX);
+    let program = std::env::current_exe().unwrap_or_default();
+    program.with_file_name(name)
+}
+
+/// A text to copy somewhere else.
+fn copied_ui(ui: &mut Ui, help: &str, text: &str) {
+    ui.horizontal(|ui| {
+        ui.label(help);
+        if icon_button(ui, Icon::Duplicate, &format!("Copier : {help}")).clicked() {
+            ui.ctx().copy_text(text.to_owned());
+        }
+    });
+    let theme = Theme::of(ui);
+    let frame = Frame::new()
+        .fill(theme.field)
+        .corner_radius(9.0)
+        .inner_margin(8.0);
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(text).font(FontId::monospace(11.0)));
+    });
     ui.add_space(8.0);
 }
 

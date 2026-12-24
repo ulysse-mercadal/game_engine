@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub struct Preferences {
     pub is_dark: bool,
     pub typeface: Typeface,
+    /// See [`crate::assistant`].
+    pub allows_ai: bool,
 }
 
 impl Default for Preferences {
@@ -15,6 +17,7 @@ impl Default for Preferences {
         Self {
             is_dark: true,
             typeface: Typeface::default(),
+            allows_ai: false,
         }
     }
 }
