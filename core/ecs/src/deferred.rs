@@ -66,9 +66,25 @@ fn run_operation(operation: Operation, world: &mut World) -> Result<(), String> 
     catch_panic(|| operation(world))?.map_err(|error| error.to_string())
 }
 
+/// Inserts all of the bundle, or nothing. Another change may have been applied
+/// between the moment this one was asked for and now, so an entity that died or a
+/// cycle is not an error. Returns whether the bundle is there.
+fn insert_late(world: &mut World, entity: Entity, bundle: impl Bundle) -> Result<bool, EcsError> {
+    world.entities.flush();
+    match bundle.check(world, entity) {
+        Ok(()) => bundle.insert(world, entity).map(|()| true),
+        Err(EcsError::DeadEntity(_) | EcsError::DeadTarget(_) | EcsError::RelationCycle { .. }) => {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Records changes to apply once no system is running.
 ///
-/// Changes aimed at an entity that died in the meantime are ignored.
+/// Changes aimed at an entity that died in the meantime are ignored. So is a whole
+/// bundle, inserted or spawned, if one of its relations points to such an entity or
+/// would now close a cycle.
 pub struct Deferred<'a> {
     entities: &'a Entities,
     queue: &'a mut DeferredQueue,
@@ -88,8 +104,7 @@ impl<'a> Deferred<'a> {
         self.queue.reserved.push(entity);
         self.push(move |world| {
             let mut guard = SpawnGuard::new(world, entity);
-            bundle.insert(guard.world, entity)?;
-            guard.complete = true;
+            guard.complete = insert_late(guard.world, entity, bundle)?;
             Ok(())
         });
         entity
@@ -102,10 +117,7 @@ impl<'a> Deferred<'a> {
     }
 
     pub fn insert(&mut self, entity: Entity, bundle: impl Bundle) {
-        self.push(move |world| match bundle.insert(world, entity) {
-            Err(EcsError::DeadEntity(_)) => Ok(()),
-            result => result,
-        });
+        self.push(move |world| insert_late(world, entity, bundle).map(|_| ()));
     }
 
     pub fn remove<T: Component>(&mut self, entity: Entity) {

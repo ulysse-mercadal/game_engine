@@ -22,6 +22,13 @@ pub enum EcsError {
     GroupConflict(&'static str),
     #[error("component `{0}` is listed twice in the same group")]
     RepeatedInGroup(&'static str),
+    #[error("the target {0:?} of the relation does not exist")]
+    DeadTarget(Entity),
+    #[error("entity {source_entity:?} cannot depend on {target:?}, which already depends on it")]
+    RelationCycle {
+        source_entity: Entity,
+        target: Entity,
+    },
     #[error("the data of component `{id}` cannot be kept: {message}")]
     Migration { id: &'static str, message: String },
     /// The same type with other fields or another version, after a plugin reload.

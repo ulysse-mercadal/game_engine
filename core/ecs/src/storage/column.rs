@@ -316,6 +316,8 @@ pub trait AnyColumn: Any + Send + Sync {
     /// Exchanges the entity with the one at `row`. It must have this component.
     fn move_to_row(&mut self, entity: Entity, row: usize);
     fn set_group(&mut self, group: Option<ColumnGroup>);
+    /// Target of the entity, if this component is a relation.
+    fn target_of(&mut self, entity: Entity) -> Option<Entity>;
     fn memory_bytes(&mut self) -> usize;
     fn save(&mut self) -> Result<Vec<SavedRow>, String>;
     /// Panics if the column is being written.
@@ -366,6 +368,11 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
 
     fn set_group(&mut self, group: Option<ColumnGroup>) {
         self.get_mut().group = group;
+    }
+
+    fn target_of(&mut self, entity: Entity) -> Option<Entity> {
+        let rule = T::RELATION?;
+        self.get_mut().get(entity).map(rule.target)
     }
 
     fn memory_bytes(&mut self) -> usize {
