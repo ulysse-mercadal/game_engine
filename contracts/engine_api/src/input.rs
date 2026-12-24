@@ -17,6 +17,11 @@ pub struct Input {
     pub gamepads: BTreeMap<u32, Gamepad>,
 }
 
+impl Mouse {
+    /// How much a wheel that counts in pixels turns for one line.
+    pub const LINE: f32 = 50.0;
+}
+
 impl Input {
     /// Forgets what only lasts for one frame.
     pub fn end_frame(&mut self) {

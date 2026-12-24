@@ -247,3 +247,17 @@ fn a_captured_cursor_stays_over_the_game() {
     press(&mut window, Modifiers::NONE, egui::Key::Escape);
     assert!(hold(&window).contains(&toolbar));
 }
+
+#[test]
+fn keys_are_for_the_game_again_after_a_pause() {
+    let mut window = open_game();
+    click(&mut window, "Lancer");
+    window.key_down(egui::Key::W);
+    window.run_steps(2);
+    assert!(played(&window).is_walking);
+    click(&mut window, "Pause");
+    click(&mut window, "Reprendre");
+    assert!(!played(&window).is_walking);
+    press(&mut window, Modifiers::NONE, egui::Key::Space);
+    assert_eq!(played(&window).jumps, 1);
+}

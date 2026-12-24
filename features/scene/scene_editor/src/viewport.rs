@@ -87,7 +87,9 @@ impl Panel for SceneView {
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let space = ui.available_size();
         let response = ui.allocate_response(space, Sense::click_and_drag());
-        if !self.uses_scene_camera {
+        // The mouse is for the game while it has the focus.
+        let is_played = ctx.game == GameState::Running && response.has_focus();
+        if !self.uses_scene_camera && !is_played {
             self.navigate(ui, &response, ctx);
         }
         let area = response.rect;
