@@ -7,11 +7,13 @@
 //! Values cross the boundary between libraries and are freed on the other side.
 //! No crate may define a `#[global_allocator]`: only one library would use it.
 
+mod assets;
 mod entry;
 mod extension;
 mod plugin;
 mod registrar;
 
+pub use assets::{Asset, Assets};
 pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};
 pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions};

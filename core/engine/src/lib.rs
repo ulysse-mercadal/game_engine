@@ -8,7 +8,7 @@ pub use error::PluginError;
 pub use plugins::{PluginState, PluginStatus};
 
 use engine_api::ecs::{CallbackFailure, Schedule, SystemFailure, World};
-use engine_api::{ExtensionFailure, Extensions};
+use engine_api::{Assets, ExtensionFailure, Extensions};
 use plugins::Plugins;
 use std::time::Duration;
 
@@ -29,6 +29,7 @@ impl Engine {
     pub fn new(schedule: Schedule) -> Self {
         let mut world = World::new();
         world.insert_resource(Extensions::default());
+        world.insert_resource(Assets::default());
         Self {
             world,
             schedule,
