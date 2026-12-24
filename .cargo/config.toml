@@ -1,0 +1,6 @@
+# Plugins and host share one copy of std and engine_api, so trait objects and
+# panics can cross a library boundary. CMake passes the same flags, keep both
+# in sync. RUSTFLAGS or a `[target]` entry in your own config override these.
+[build]
+rustflags = ["-C", "prefer-dynamic", "-C", "rpath"]
+rustdocflags = ["-C", "prefer-dynamic", "-C", "rpath"]
