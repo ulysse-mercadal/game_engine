@@ -3,8 +3,7 @@ use engine_api::ecs::Definition;
 use glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, RenderError, Viewpoint};
-use scene_types::Camera;
-use scene_types::render::{SceneView, ViewUniform};
+use scene_render_types::{SceneView, ViewUniform, viewpoint};
 
 pub struct ExtractView;
 
@@ -15,7 +14,7 @@ impl Extractor for ExtractView {
 
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
         let old = ctx.inputs.remove::<SceneView>();
-        let Some(eye) = Camera::viewpoint(ctx) else {
+        let Some(eye) = viewpoint(ctx) else {
             return Ok(());
         };
         let uniform = view(eye, ctx.size);

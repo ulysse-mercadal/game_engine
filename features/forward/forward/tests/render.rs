@@ -4,7 +4,8 @@ use engine::Engine;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use glam::Vec3;
-use light_types::{DirectionalLight, MAX_LIGHTS, PointLight};
+use light_render_types::MAX_LIGHTS;
+use light_types::{DirectionalLight, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::{Pipeline, Value, Viewpoint};
 use scene_types::{
