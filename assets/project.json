@@ -19,5 +19,5 @@
     "import_editor"
   ],
   "pipeline": "pipelines/forward.json",
-  "scene": "scenes/start.json"
+  "scene": "scenes/start.scene"
 }

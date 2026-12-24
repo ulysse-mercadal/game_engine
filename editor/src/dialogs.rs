@@ -1,45 +1,90 @@
-//! Windows over the editor, that only inform.
+//! Windows over the editor, that inform or ask.
 
 use crate::Editor;
 use crate::menus::{Line, shortcut_text};
-use editor_api::egui::{Align2, FontId, Frame, Id, Modal, RichText, ScrollArea, Sense, Ui, vec2};
-use editor_api::ui_kit::{Button, Theme, line_text, semibold, size};
+use crate::scenes::{Next, SceneFile, name_problem};
+use editor_api::egui::{
+    Align, Align2, FontId, Frame, Id, Layout, Modal, RichText, ScrollArea, Sense, Ui, vec2,
+};
+use editor_api::ui_kit::{Button, ButtonKind, Entry, Icon, Theme, line_text, semibold, size, text};
 use engine::PluginState;
+use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
     Extensions,
     Shortcuts,
+    /// Asks which of these scenes to open.
+    Open(Vec<PathBuf>),
+    /// Asks for the name of the scene.
+    SaveAs {
+        name: String,
+        next: Option<Next>,
+    },
+    /// Asks what to do with the changes.
+    Unsaved(Next),
+}
+
+/// What the user answers.
+enum Answer {
+    Open(PathBuf),
+    SaveAs(String, Option<Next>),
+    Save(Next),
+    GiveUpChanges(Next),
+    Close,
 }
 
 const WIDTH: f32 = 380.0;
 
 impl Editor {
     pub(crate) fn show_dialog(&mut self, ui: &mut Ui) {
-        let Some(dialog) = self.dialog else {
+        let Some(mut dialog) = self.dialog.take() else {
             return;
-        };
-        let (title, rows) = match dialog {
-            Dialog::Extensions => ("Extensions chargées", self.extensions()),
-            Dialog::Shortcuts => ("Raccourcis", self.shortcut_rows(ui)),
         };
         let frame = Frame::popup(ui.style()).inner_margin(16.0);
         let modal = Modal::new(Id::unique("dialog")).frame(frame);
         let modal = modal.show(ui.ctx(), |ui| {
             ui.set_width(WIDTH);
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(title).font(semibold(13.0)));
-            ui.add_space(8.0);
-            ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                for (name, value) in rows {
-                    row(ui, &name, &value);
-                }
-            });
-            ui.add_space(12.0);
-            Button::new("Fermer").show(ui).clicked()
+            self.dialog_ui(ui, &mut dialog)
         });
-        if modal.inner || modal.should_close() {
-            self.dialog = None;
+        let closed = modal.should_close().then_some(Answer::Close);
+        match modal.inner.or(closed) {
+            None => self.dialog = Some(dialog),
+            Some(answer) => self.answer(ui, answer),
+        }
+    }
+
+    fn dialog_ui(&mut self, ui: &mut Ui, dialog: &mut Dialog) -> Option<Answer> {
+        match dialog {
+            Dialog::Extensions => rows_ui(ui, "Extensions chargées", self.extensions()),
+            Dialog::Shortcuts => {
+                let rows = self.shortcut_rows(ui);
+                rows_ui(ui, "Raccourcis", rows)
+            }
+            Dialog::Open(scenes) => open_ui(ui, scenes),
+            Dialog::SaveAs { name, next } => save_ui(ui, name, &self.file).map(|name| match name {
+                Some(name) => Answer::SaveAs(name, *next),
+                None => Answer::Close,
+            }),
+            Dialog::Unsaved(next) => unsaved_ui(ui, &self.scene, *next),
+        }
+    }
+
+    fn answer(&mut self, ui: &Ui, answer: Answer) {
+        match answer {
+            Answer::Open(path) => {
+                if let Err(error) = self.open_scene(&path) {
+                    self.report("scène", error.to_string());
+                }
+            }
+            Answer::SaveAs(name, next) => {
+                let path = self.file.path_for(&name);
+                self.save_scene_to(ui.ctx(), path, next);
+            }
+            Answer::Save(next) => self.save_scene(ui.ctx(), Some(next)),
+            Answer::GiveUpChanges(next) => self.go_on(ui.ctx(), next),
+            Answer::Close => {}
         }
     }
 
@@ -82,6 +127,100 @@ impl Editor {
         let mouse = mouse.map(|(name, value)| (name.to_owned(), value.to_owned()));
         rows.chain(mouse).collect()
     }
+}
+
+fn title(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).font(semibold(13.0)));
+    ui.add_space(8.0);
+}
+
+/// Buttons on the right, from the last one.
+fn buttons<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.add_space(12.0);
+    let space = vec2(ui.available_width(), size::FIELD);
+    let layout = Layout::right_to_left(Align::Center);
+    ui.allocate_ui_with_layout(space, layout, |ui| {
+        ui.spacing_mut().item_spacing.x = size::GAP;
+        content(ui)
+    })
+    .inner
+}
+
+fn rows_ui(ui: &mut Ui, name: &str, rows: Vec<(String, String)>) -> Option<Answer> {
+    title(ui, name);
+    ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+        for (name, value) in rows {
+            row(ui, &name, &value);
+        }
+    });
+    let is_closed = buttons(ui, |ui| Button::new("Fermer").show(ui).clicked());
+    is_closed.then_some(Answer::Close)
+}
+
+fn open_ui(ui: &mut Ui, scenes: &[PathBuf]) -> Option<Answer> {
+    title(ui, "Ouvrir une scène");
+    if scenes.is_empty() {
+        ui.label(RichText::new("Le projet n'a pas de scène.").color(Theme::of(ui).muted));
+    }
+    let chosen = ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+        let chosen = scenes.iter().find(|path| {
+            let label = path.with_extension("");
+            let label = label.to_string_lossy();
+            let entry = Entry::new(&label).icon(Icon::Scene);
+            entry.show(ui).clicked()
+        });
+        chosen.cloned()
+    });
+    let is_closed = buttons(ui, |ui| Button::new("Annuler").show(ui).clicked());
+    let closed = is_closed.then_some(Answer::Close);
+    chosen.inner.map(Answer::Open).or(closed)
+}
+
+/// Returns the name, or `None` inside if the user gives up.
+fn save_ui(ui: &mut Ui, name: &mut String, file: &SceneFile) -> Option<Option<String>> {
+    title(ui, "Enregistrer la scène sous");
+    if let Some(new) = text(ui, "Nom de la scène", &**name, name_problem) {
+        *name = new;
+    }
+    let replaces = file.would_replace(name);
+    if replaces {
+        ui.add_space(8.0);
+        let warning = "Une scène a déjà ce nom : elle sera remplacée.";
+        ui.colored_label(Theme::of(ui).error, warning);
+    }
+    let is_valid = name_problem(name).is_none();
+    buttons(ui, |ui| {
+        let save = match replaces {
+            true => Button::new("Remplacer").kind(ButtonKind::Risky),
+            false => Button::new("Enregistrer").kind(ButtonKind::Main),
+        };
+        let save = ui.add_enabled_ui(is_valid, |ui| save.show(ui)).inner;
+        let cancel = Button::new("Annuler").show(ui);
+        match (save.clicked(), cancel.clicked()) {
+            (true, _) => Some(Some(name.clone())),
+            (_, true) => Some(None),
+            _ => None,
+        }
+    })
+}
+
+fn unsaved_ui(ui: &mut Ui, scene: &str, next: Next) -> Option<Answer> {
+    title(ui, &format!("Enregistrer « {scene} » ?"));
+    let help = "Les changements qui ne sont pas enregistrés seront perdus.";
+    ui.label(RichText::new(help).color(Theme::of(ui).secondary));
+    buttons(ui, |ui| {
+        let save = Button::new("Enregistrer").kind(ButtonKind::Main).show(ui);
+        let cancel = Button::new("Annuler").show(ui);
+        let give_up = Button::new("Ne pas enregistrer").kind(ButtonKind::Risky);
+        let give_up = give_up.show(ui);
+        let answers = [
+            (save, Answer::Save(next)),
+            (cancel, Answer::Close),
+            (give_up, Answer::GiveUpChanges(next)),
+        ];
+        let mut answers = answers.into_iter();
+        answers.find_map(|(button, answer)| button.clicked().then_some(answer))
+    })
 }
 
 fn row(ui: &mut Ui, name: &str, value: &str) {

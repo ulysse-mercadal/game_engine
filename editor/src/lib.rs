@@ -13,6 +13,7 @@ mod native_menu;
 mod panels;
 mod preferences;
 mod project;
+mod scenes;
 mod views;
 mod window;
 

@@ -62,7 +62,7 @@ impl Window {
         let gpu = context.wgpu_render_state.clone();
         let ready = editor.use_gpu(project, gpu.ok_or("the window has no graphics card")?);
         let libraries = Libraries::load(libraries, project, &mut editor)?;
-        let opened = editor.open_scene(project);
+        let opened = editor.open_scene(&project.settings.scene);
         for error in [ready, opened].into_iter().filter_map(Result::err) {
             let text = error.to_string();
             editor.messages.add(Level::Error, "projet", text);

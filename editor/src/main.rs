@@ -67,7 +67,8 @@ fn check(project: &Project, libraries: &Path) -> Result<(), Box<dyn Error>> {
     Libraries::load(libraries, project, &mut editor)?;
     let messages = editor.messages().iter().map(|message| message.text.clone());
     let mut problems: Vec<_> = messages.collect();
-    let results = [project.pipeline().map(drop), editor.open_scene(project)];
+    let scene = editor.open_scene(&project.settings.scene);
+    let results = [project.pipeline().map(drop), scene];
     let errors = results.into_iter().filter_map(Result::err);
     problems.extend(errors.map(|error| error.to_string()));
     match problems.is_empty() {

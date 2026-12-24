@@ -50,3 +50,4 @@ scene_editor.workspace = true
 scene_types.workspace = true
 shader_pass.workspace = true
 stats_editor.workspace = true
+tempfile.workspace = true

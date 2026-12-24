@@ -5,6 +5,7 @@ use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
 use crate::preferences::Preferences;
 use crate::project::{Project, ProjectError};
+use crate::scenes::SceneFile;
 use crate::views::Views;
 use editor_api::egui::{Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{
@@ -19,9 +20,6 @@ use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap};
 use plugin_host::Target;
 use std::time::{Duration, Instant};
-
-/// Name of the prefab that the start scene is made from.
-const START_SCENE: &str = "start";
 
 /// The state of the editor. It draws itself with egui, wherever that is.
 pub struct Editor {
@@ -38,6 +36,8 @@ pub struct Editor {
     /// Names of what is open.
     pub(crate) project: String,
     pub(crate) scene: String,
+    /// See [`crate::scenes`].
+    pub(crate) file: SceneFile,
     stats: Stats,
     /// Plugins that did not run the last time we looked, and why.
     stopped: Vec<String>,
@@ -71,6 +71,7 @@ impl Default for Editor {
             dialog: None,
             project: String::new(),
             scene: String::new(),
+            file: SceneFile::default(),
             stats: Stats::default(),
             stopped: Vec::new(),
             views: None,
@@ -82,7 +83,7 @@ impl Editor {
     pub fn new(project: &Project) -> Self {
         let editor = Self {
             project: project.name(),
-            scene: project.scene_name(),
+            file: SceneFile::new(project),
             ..Self::default()
         };
         if let Some(mut assets) = editor.world().resource_mut::<Assets>() {
@@ -107,19 +108,6 @@ impl Editor {
         self.panels.replace(&[], panels)
     }
 
-    /// Adds the start scene of a project to the world. The plugins it uses must be there.
-    pub fn open_scene(&mut self, project: &Project) -> Result<(), ProjectError> {
-        let scene = project.scene()?;
-        let world = self.engine.world_mut();
-        let spawned = world.set_prefab(START_SCENE, scene);
-        let spawned = spawned.and_then(|()| world.spawn_prefab(START_SCENE));
-        world.remove_prefab(START_SCENE);
-        match spawned {
-            Ok(_) => Ok(()),
-            Err(error) => Err(project.scene_error(error)),
-        }
-    }
-
     pub fn world(&self) -> &World {
         self.engine.world()
     }
@@ -141,6 +129,7 @@ impl Editor {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.apply_preferences(ui);
         self.layout.add_missing(&self.panels);
+        self.keep_changes(ui.ctx());
         self.shortcuts(ui);
         let window = ui.max_rect();
         ui.painter()
