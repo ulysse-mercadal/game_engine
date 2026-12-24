@@ -1,0 +1,237 @@
+//! Reads what a shader needs and gives from its source.
+
+use render_api::wgpu::naga::valid::{
+    Capabilities, FunctionInfo, GlobalUse, ValidationFlags, Validator,
+};
+use render_api::wgpu::naga::{
+    AddressSpace, Binding, EntryPoint, GlobalVariable, Handle, ImageClass, ImageDimension, Module,
+    Scalar, ScalarKind, ShaderStage, StorageAccess, StructMember, Type, TypeInner, VectorSize,
+    front::wgsl,
+};
+use render_api::{InputKind, RenderError, TextureKind, ValueType};
+
+/// Value filled by the node itself.
+pub const ITERATION: &str = "iteration";
+
+#[derive(Debug, PartialEq)]
+pub struct Interface {
+    /// Name of the fragment function.
+    pub entry: String,
+    pub inputs: Vec<Input>,
+    pub samplers: Vec<Sampler>,
+    pub uniform: Option<Uniform>,
+    pub outputs: Vec<Output>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Input {
+    pub name: String,
+    pub binding: u32,
+    pub kind: InputKind,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Sampler {
+    pub name: String,
+    pub binding: u32,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Uniform {
+    pub binding: u32,
+    /// In bytes.
+    pub size: u32,
+    pub fields: Vec<Field>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Field {
+    pub name: String,
+    pub offset: u32,
+    pub kind: ValueType,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Output {
+    pub name: String,
+    pub location: u32,
+    /// Whether it writes decimal numbers.
+    pub is_float: bool,
+}
+
+impl Interface {
+    pub fn read(source: &str, path: &str) -> Result<Self, RenderError> {
+        let module = wgsl::parse_str(source)
+            .map_err(|error| RenderError::new(error.emit_to_string_with_path(source, path)))?;
+        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .map_err(|error| RenderError::new(error.emit_to_string_with_path(source, path)))?;
+        let (index, entry) = fragment(&module, path)?;
+        let mut interface = Self {
+            entry: entry.name.clone(),
+            inputs: Vec::new(),
+            samplers: Vec::new(),
+            uniform: None,
+            outputs: outputs(&module, entry)?,
+        };
+        interface.read_variables(&module, info.get_entry_point(index))?;
+        Ok(interface)
+    }
+
+    /// Variables that the shader never uses are not part of its interface: the GPU
+    /// would refuse them.
+    fn read_variables(&mut self, module: &Module, info: &FunctionInfo) -> Result<(), RenderError> {
+        for (handle, variable) in module.global_variables.iter() {
+            let Some(place) = variable
+                .binding
+                .filter(|_| info[handle] != GlobalUse::empty())
+            else {
+                continue;
+            };
+            let name = variable.name.clone().unwrap_or_default();
+            if place.group != 0 {
+                let message = format!("`{name}` must be in group 0, not {}", place.group);
+                return Err(RenderError::new(message));
+            }
+            let binding = place.binding;
+            match (variable.space, &module.types[variable.ty].inner) {
+                (AddressSpace::Uniform, _) if self.uniform.is_some() => {
+                    return Err(RenderError::new("a shader can only have one uniform"));
+                }
+                (AddressSpace::Uniform, _) => {
+                    self.uniform = Some(uniform(module, variable, &name, binding)?);
+                }
+                (_, TypeInner::Sampler { comparison: false }) => {
+                    self.samplers.push(Sampler { name, binding });
+                }
+                (space, inner) => {
+                    let kind = input_kind(space, inner).ok_or_else(|| {
+                        RenderError::new(format!("the type of `{name}` is not supported"))
+                    })?;
+                    self.inputs.push(Input {
+                        name,
+                        binding,
+                        kind,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn fragment<'a>(module: &'a Module, path: &str) -> Result<(usize, &'a EntryPoint), RenderError> {
+    let mut fragments = module
+        .entry_points
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.stage == ShaderStage::Fragment);
+    match (fragments.next(), fragments.next()) {
+        (Some(fragment), None) => Ok(fragment),
+        _ => Err(RenderError::new(format!(
+            "{path} must have exactly one `@fragment` function"
+        ))),
+    }
+}
+
+fn input_kind(space: AddressSpace, inner: &TypeInner) -> Option<InputKind> {
+    if let AddressSpace::Storage { access } = space {
+        let is_read_only = access == StorageAccess::LOAD;
+        return is_read_only.then_some(InputKind::Buffer);
+    }
+    let TypeInner::Image {
+        dim: ImageDimension::D2,
+        arrayed: false,
+        class,
+    } = inner
+    else {
+        return None;
+    };
+    let kind = match class {
+        ImageClass::Depth { multi: false } => TextureKind::Depth,
+        ImageClass::Sampled { kind, multi: false } => match kind {
+            ScalarKind::Float => TextureKind::Float,
+            ScalarKind::Sint => TextureKind::Int,
+            ScalarKind::Uint => TextureKind::Uint,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(InputKind::Texture(kind))
+}
+
+fn uniform(
+    module: &Module,
+    variable: &GlobalVariable,
+    name: &str,
+    binding: u32,
+) -> Result<Uniform, RenderError> {
+    let TypeInner::Struct { members, span } = &module.types[variable.ty].inner else {
+        let message = format!("the uniform `{name}` must be a struct, each field is a value");
+        return Err(RenderError::new(message));
+    };
+    let fields = members.iter().map(|member| field(module, member));
+    Ok(Uniform {
+        binding,
+        size: *span,
+        fields: fields.collect::<Result<_, _>>()?,
+    })
+}
+
+fn field(module: &Module, member: &StructMember) -> Result<Field, RenderError> {
+    let name = member.name.clone().unwrap_or_default();
+    let kind = match &module.types[member.ty].inner {
+        TypeInner::Scalar(Scalar::F32) => Some(ValueType::Float),
+        TypeInner::Scalar(Scalar::I32) => Some(ValueType::Int),
+        TypeInner::Scalar(Scalar::U32) => Some(ValueType::Uint),
+        TypeInner::Vector { size, scalar } if *scalar == Scalar::F32 => Some(match size {
+            VectorSize::Bi => ValueType::Vec2,
+            VectorSize::Tri => ValueType::Vec3,
+            VectorSize::Quad => ValueType::Vec4,
+        }),
+        _ => None,
+    };
+    match kind {
+        Some(kind) if name != ITERATION || kind == ValueType::Uint => Ok(Field {
+            name,
+            offset: member.offset,
+            kind,
+        }),
+        Some(_) => Err(RenderError::new("`iteration` must be a u32")),
+        None => Err(RenderError::new(format!(
+            "the field `{name}` must be a f32, i32, u32 or a vector of f32"
+        ))),
+    }
+}
+
+fn outputs(module: &Module, entry: &EntryPoint) -> Result<Vec<Output>, RenderError> {
+    let nothing = || RenderError::new("the shader must return a color");
+    let result = entry.function.result.as_ref().ok_or_else(nothing)?;
+    let TypeInner::Struct { members, .. } = &module.types[result.ty].inner else {
+        let binding = result.binding.as_ref();
+        return Ok(vec![output(module, "color", result.ty, binding)?]);
+    };
+    let outputs = members.iter().map(|member| {
+        let name = member.name.as_deref().unwrap_or_default();
+        output(module, name, member.ty, member.binding.as_ref())
+    });
+    outputs.collect()
+}
+
+fn output(
+    module: &Module,
+    name: &str,
+    ty: Handle<Type>,
+    binding: Option<&Binding>,
+) -> Result<Output, RenderError> {
+    let Some(Binding::Location { location, .. }) = binding else {
+        let message = format!("the output `{name}` must have a `@location`");
+        return Err(RenderError::new(message));
+    };
+    let kind = module.types[ty].inner.scalar_kind();
+    Ok(Output {
+        name: name.to_owned(),
+        location: *location,
+        is_float: kind == Some(ScalarKind::Float),
+    })
+}
