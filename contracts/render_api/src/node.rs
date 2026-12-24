@@ -1,6 +1,7 @@
 use crate::{
     CreateContext, InputPort, OutputPort, PassContext, PrepareContext, RenderError, ValuePort,
 };
+use engine_api::ecs::Definition;
 use wgpu::{Features, Limits};
 
 engine_api::extension_point! {
@@ -40,6 +41,8 @@ pub struct NodeDesc {
     pub inputs: Vec<InputPort>,
     pub outputs: Vec<OutputPort>,
     pub values: Vec<ValuePort>,
+    /// Data of the scene that it reads: `Definition::resource::<SceneLights>()`.
+    pub scene: Vec<Definition>,
     pub features: Features,
     /// Limits of the GPU that it needs, if it has special needs. All of them count, so
     /// start from `Limits::downlevel_webgl2_defaults()` for those that do not matter.
