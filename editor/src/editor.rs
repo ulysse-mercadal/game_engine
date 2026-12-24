@@ -1,3 +1,4 @@
+use crate::assistant::Assistant;
 use crate::dialogs::Dialog;
 use crate::dock::{Contents, Layout, Tab};
 use crate::game::Game;
@@ -45,6 +46,8 @@ pub struct Editor {
     pub(crate) session: ResourceMap,
     pub(crate) preferences: Preferences,
     pub(crate) dialog: Option<Dialog>,
+    /// `None` unless the user allows AIs, see [`crate::assistant`].
+    pub(crate) assistant: Option<Assistant>,
     /// See [`crate::file_picker`].
     pub(crate) files: FilePicker,
     /// See [`Editor::choose_after_text`].
@@ -90,6 +93,7 @@ impl Default for Editor {
             session: ResourceMap::default(),
             preferences: Preferences::default(),
             dialog: None,
+            assistant: None,
             files: FilePicker::default(),
             waiting: None,
             has_system_menu: false,
@@ -172,6 +176,7 @@ impl Editor {
         if let Some(choice) = self.waiting.take() {
             self.choose(ui.ctx(), choice);
         }
+        self.run_assistant(ui.ctx());
         self.keep_changes(ui.ctx());
         // Before the shortcuts, which would take its keys.
         self.read_game_input(ui.ctx());
@@ -236,7 +241,7 @@ impl Editor {
         self.finish_change(result);
     }
 
-    fn finish_change(&mut self, result: Result<Vec<Entity>, CommandError>) {
+    pub(crate) fn finish_change(&mut self, result: Result<Vec<Entity>, CommandError>) {
         match result {
             Ok(mut changed) => {
                 changed.retain(|entity| self.engine.world().is_alive(*entity));

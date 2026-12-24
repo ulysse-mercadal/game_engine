@@ -1,0 +1,264 @@
+//! An AI that uses the editor, from the program it speaks with.
+
+use crate::scenes::Copy;
+use crate::window::*;
+use ai_link::{Client, Content, Place, Reply};
+use editor_api::egui::{Key, Modifiers};
+use engine_api::Input;
+use engine_api::ecs::ChildOf;
+use serde_json::{Value, json};
+use std::thread;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+/// An editor, and an AI that is connected to it.
+struct Session {
+    window: Window,
+    client: Option<Client>,
+    _place: TempDir,
+    project: Copy,
+}
+
+impl Session {
+    fn new() -> Self {
+        let project = Copy::new();
+        let mut window = project.open();
+        let place = tempfile::tempdir().unwrap();
+        let ctx = window.ctx.clone();
+        let opened = window.state_mut().allow_ai(&ctx, place.path());
+        opened.expect("the computer can listen");
+        let mut client = Client::new(place.path().to_owned());
+        client.name = "Testeur".to_owned();
+        Self {
+            window,
+            client: Some(client),
+            _place: place,
+            project,
+        }
+    }
+
+    /// Asks for something, and draws the window until there is an answer.
+    fn ask(&mut self, name: &str, arguments: Value) -> Reply {
+        let mut client = self.client.take().expect("one call at a time");
+        let call = json!({ "name": name, "arguments": arguments });
+        let asked = thread::spawn(move || {
+            let reply = client.call(&call);
+            (client, reply)
+        });
+        let start = Instant::now();
+        while !asked.is_finished() {
+            assert!(
+                start.elapsed() < Duration::from_secs(30),
+                "{name} has no end"
+            );
+            self.window.run_steps(1);
+            thread::sleep(Duration::from_millis(1));
+        }
+        let (client, reply) = asked.join().unwrap();
+        self.client = Some(client);
+        reply
+    }
+
+    /// The same, for what must work.
+    fn get(&mut self, name: &str, arguments: Value) -> String {
+        let reply = self.ask(name, arguments);
+        assert!(!reply.is_error, "{name}: {}", text(&reply));
+        text(&reply)
+    }
+
+    fn refused(&mut self, name: &str, arguments: Value) -> String {
+        let reply = self.ask(name, arguments);
+        assert!(reply.is_error, "{name}: {}", text(&reply));
+        text(&reply)
+    }
+
+    /// Clicks on what has this name.
+    fn click(&mut self, name: &str) {
+        let found = self.get("read_window", json!({ "search": name }));
+        let line = found
+            .lines()
+            .find(|line| line.contains(&format!("{name:?}")));
+        let line = line.unwrap_or_else(|| panic!("no {name:?} in {found}"));
+        let element = line.split(' ').next().unwrap();
+        self.get("click", json!({ "target": { "element": element } }));
+    }
+}
+
+fn text(reply: &Reply) -> String {
+    let texts = reply.content.iter().map(|content| match content {
+        Content::Text { text } => &**text,
+        Content::Image { mime_type, .. } => mime_type,
+    });
+    texts.collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn an_ai_builds_a_scene_that_can_be_undone() {
+    let mut session = Session::new();
+    let known = session.get("list_components", json!({ "search": "point" }));
+    assert!(known.contains("light.point"), "{known}");
+    let changes = json!([
+        { "do": "create", "key": "house", "name": "House", "components": { "scene.transform": {} } },
+        {
+            "do": "create", "key": "lamp", "name": "Night", "parent": "house",
+            "components": { "scene.transform": {}, "light.point": {} },
+        },
+        { "do": "set", "object": "lamp", "component": "light.point", "value": { "range": 7.5 } },
+        { "do": "duplicate", "object": "house" },
+    ]);
+    let count = session.window.state().world().entity_count();
+    let changed = json!({ "label": "Ajouter une maison", "changes": changes });
+    let answer = session.get("change_scene", changed);
+    assert!(
+        answer.contains("house: ") && answer.contains("change 4: "),
+        "{answer}"
+    );
+    let world = session.window.state().world();
+    assert_eq!(world.entity_count(), count + 4);
+    let line = answer.lines().find_map(|line| line.strip_prefix("lamp: "));
+    let lamp = line.unwrap().to_owned();
+    let read = session.get("read_objects", json!({ "objects": [lamp] }));
+    let read: Value = serde_json::from_str(&read).unwrap();
+    assert_eq!(read[&lamp]["light.point"]["range"], 7.5);
+    let listed = session.get("list_objects", json!({}));
+    assert!(listed.contains(&format!("  {lamp} \"Night\"")), "{listed}");
+
+    undo(&mut session.window);
+    assert_eq!(session.window.state().world().entity_count(), count);
+}
+
+#[test]
+fn a_change_that_fails_leaves_the_scene_as_it_was() {
+    let mut session = Session::new();
+    let count = session.window.state().world().entity_count();
+    for wrong in [
+        json!({ "do": "delete", "object": "999v1" }),
+        json!({ "do": "set", "object": "new", "component": "no.such", "value": {} }),
+        json!({ "do": "set", "object": "new", "component": "light.point", "value": { "range": "far" } }),
+        json!({ "do": "move", "object": "new", "parent": "new" }),
+    ] {
+        let changes = json!([{ "do": "create", "key": "new" }, wrong]);
+        let changed = json!({ "label": "Essai", "changes": changes });
+        let why = session.refused("change_scene", changed);
+        assert!(why.contains("change 2"), "{why}");
+        assert_eq!(session.window.state().world().entity_count(), count);
+    }
+    assert!(
+        session
+            .get("describe_editor", json!({}))
+            .contains("\"has unsaved changes\": false")
+    );
+}
+
+#[test]
+fn an_ai_uses_the_window() {
+    let mut session = Session::new();
+    session.click("Lamp");
+    let lamp = find(session.window.state().world(), "Lamp");
+    assert_eq!(session.window.state_mut().selection().main(), Some(lamp));
+    let keys = json!({ "keys": ["D"], "modifiers": ["control"] });
+    let count = session.window.state().world().entity_count();
+    session.get("press_keys", keys);
+    assert_eq!(session.window.state().world().entity_count(), count + 1);
+    session.get("use_menu", json!({ "item": "undo" }));
+    assert_eq!(session.window.state().world().entity_count(), count);
+
+    session.click("Rechercher un objet");
+    session.get("type_text", json!({ "text": "cam" }));
+    let shown = session.get("read_window", json!({}));
+    assert!(
+        shown.contains("\"Camera\"") && !shown.contains("\"Sun\""),
+        "{shown}"
+    );
+    session.refused("click", json!({ "target": { "element": "12" } }));
+    session.refused("use_menu", json!({ "item": "redo everything" }));
+}
+
+#[test]
+fn an_ai_drags_an_object_below_another() {
+    let mut session = Session::new();
+    let place = |session: &mut Session, name: &str| {
+        let found = session.get("read_window", json!({ "search": name }));
+        let line = found
+            .lines()
+            .find(|line| line.contains(&format!("Button {name:?}")));
+        json!({ "element": line.unwrap().split(' ').next().unwrap() })
+    };
+    let from = place(&mut session, "Lamp");
+    let to = place(&mut session, "Camera");
+    session.get("drag", json!({ "from": from, "to": to }));
+    let world = session.window.state().world();
+    let parent = world.get::<ChildOf>(find(world, "Lamp")).map(|link| link.0);
+    assert_eq!(parent, Some(find(world, "Camera")));
+}
+
+#[test]
+fn an_ai_plays_the_game() {
+    let mut session = Session::new();
+    session.refused("control_game", json!({ "action": "pause" }));
+    session.get("control_game", json!({ "action": "start" }));
+    let changed = json!({ "label": "Essai", "changes": [{ "do": "create" }] });
+    let answer = session.get("change_scene", changed);
+    assert!(answer.contains("lost"), "{answer}");
+    session.refused("save_scene", json!({}));
+    session.get("control_game", json!({ "action": "stop" }));
+    let input = session.window.state().world().resource::<Input>().unwrap();
+    assert!(!input.keys.is_held(engine_api::Key::W));
+}
+
+#[test]
+fn files_and_scenes_stay_in_the_project() {
+    let mut session = Session::new();
+    let scene = session.get("read_file", json!({ "path": "scenes/start.scene" }));
+    let cave = scene.replace("Lamp", "Torch");
+    session.get(
+        "write_file",
+        json!({ "path": "scenes/cave.scene", "content": cave }),
+    );
+    let listed = session.get("list_files", json!({ "search": ".scene" }));
+    assert_eq!(
+        listed.lines().collect::<Vec<_>>(),
+        ["scenes/cave.scene", "scenes/start.scene"]
+    );
+    let open = json!({ "path": "scenes/cave.scene" });
+    session.get("open_scene", open.clone());
+    find(session.window.state().world(), "Torch");
+
+    // Changes are not lost without a word.
+    let changed = json!({ "label": "Essai", "changes": [{ "do": "create", "name": "New" }] });
+    session.get("change_scene", changed);
+    session.refused("open_scene", open);
+    let write = json!({ "path": "scenes/cave.scene", "content": "" });
+    session.refused("write_file", write);
+    session.get("save_scene", json!({ "path": "scenes/other.scene" }));
+    assert!(session.project.read("other.scene").contains("New"));
+    assert!(!session.project.read("cave.scene").contains("New"));
+
+    for path in ["../secret", "/etc/hostname", ".git/config"] {
+        session.refused("read_file", json!({ "path": path }));
+        session.refused("write_file", json!({ "path": path, "content": "" }));
+        session.refused("save_scene", json!({ "path": path }));
+    }
+}
+
+#[test]
+fn the_user_decides_who_connects() {
+    let mut session = Session::new();
+    session.get("describe_editor", json!({}));
+    let clients = |window: &Window| {
+        let messages = window.state().messages().iter();
+        messages
+            .map(|message| message.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(clients(&session.window), ["Testeur est connecté"]);
+    let window = &mut session.window;
+    click(window, "Extensions");
+    click(window, "Connexion d'une IA…");
+    click_box(window, "Autoriser la connexion");
+    press(window, Modifiers::NONE, Key::Escape);
+    let place = Place::read(session._place.path());
+    assert!(place.is_err());
+    let why = session.refused("describe_editor", json!({}));
+    assert!(why.contains("Connexion d'une IA"), "{why}");
+}
