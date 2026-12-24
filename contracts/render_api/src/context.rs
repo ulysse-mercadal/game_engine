@@ -32,6 +32,7 @@ impl CreateContext<'_> {
 #[derive(Clone, Copy, Debug)]
 pub enum PortResource<'a> {
     Texture {
+        /// An input only sees the depth of a texture that also has a stencil.
         view: &'a TextureView,
         format: TextureFormat,
         size: [u32; 2],
@@ -40,32 +41,40 @@ pub enum PortResource<'a> {
 }
 
 /// Ports are looked up by name. An optional input that is not linked is absent.
-type Ports<'a> = &'a [(&'a str, PortResource<'a>)];
+type Ports<'a, T> = &'a [(&'a str, T)];
+
+/// What is behind a port, known before any frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortFormat {
+    Texture(TextureFormat),
+    Buffer,
+}
+
+impl PortFormat {
+    pub fn texture(self) -> Option<TextureFormat> {
+        match self {
+            Self::Texture(format) => Some(format),
+            Self::Buffer => None,
+        }
+    }
+}
 
 /// What a node needs to create its GPU pipelines.
 pub struct PrepareContext<'a> {
     pub device: &'a Device,
     pub queue: &'a Queue,
-    formats: &'a [(&'a str, TextureFormat)],
+    pub inputs: Ports<'a, PortFormat>,
+    pub outputs: Ports<'a, PortFormat>,
 }
 
-impl<'a> PrepareContext<'a> {
-    pub fn new(
-        device: &'a Device,
-        queue: &'a Queue,
-        formats: &'a [(&'a str, TextureFormat)],
-    ) -> Self {
-        Self {
-            device,
-            queue,
-            formats,
-        }
+impl PrepareContext<'_> {
+    /// `None` if nothing is linked to the input.
+    pub fn input(&self, name: &str) -> Option<PortFormat> {
+        find(self.inputs, name)
     }
 
-    /// Format of the texture behind a port. `None` for a buffer, or an input that is
-    /// not linked. Inputs come first if an input and an output have the same name.
-    pub fn format(&self, port: &str) -> Option<TextureFormat> {
-        find(self.formats, port)
+    pub fn output(&self, name: &str) -> Option<PortFormat> {
+        find(self.outputs, name)
     }
 }
 
@@ -74,8 +83,11 @@ pub struct PassContext<'a> {
     pub device: &'a Device,
     pub queue: &'a Queue,
     pub encoder: &'a mut CommandEncoder,
-    pub inputs: Ports<'a>,
-    pub outputs: Ports<'a>,
+    pub inputs: Ports<'a, PortResource<'a>>,
+    pub outputs: Ports<'a, PortResource<'a>>,
+    /// Inputs that read a previous frame which was never drawn. They are full of
+    /// zeros. This happens at the start, and when the size changes.
+    pub empty_inputs: &'a [&'a str],
     /// Every value that the node declared.
     pub values: &'a [(&'a str, &'a Value)],
     /// From 0, for a node that the pipeline repeats.
@@ -95,6 +107,11 @@ impl<'a> PassContext<'a> {
         find(self.values, name)
     }
 
+    /// Whether an input reads a previous frame that was never drawn.
+    pub fn is_empty(&self, input: &str) -> bool {
+        self.empty_inputs.contains(&input)
+    }
+
     /// Attachment that clears an output, then keeps what the pass draws.
     ///
     /// Panics if the node has no such texture.
@@ -110,23 +127,29 @@ impl<'a> PassContext<'a> {
         self.color_attachment(output, LoadOp::Load)
     }
 
-    /// Depth attachment, cleared to a value or kept from the previous pass.
+    /// Depth attachment, cleared to a value or kept from the previous pass. If the
+    /// format has a stencil, it is cleared to 0 or kept in the same way.
     ///
     /// Panics if the node has no such texture.
     pub fn depth(&self, output: &str, clear: Option<f32>) -> RenderPassDepthStencilAttachment<'a> {
+        let (view, format) = self.output_texture(output);
+        let stencil = Operations {
+            load: clear.map_or(LoadOp::Load, |_| LoadOp::Clear(0)),
+            store: StoreOp::Store,
+        };
         RenderPassDepthStencilAttachment {
-            view: self.output_view(output),
+            view,
             depth_ops: Some(Operations {
                 load: clear.map_or(LoadOp::Load, LoadOp::Clear),
                 store: StoreOp::Store,
             }),
-            stencil_ops: None,
+            stencil_ops: format.has_stencil_aspect().then_some(stencil),
         }
     }
 
     fn color_attachment(&self, output: &str, load: LoadOp<Color>) -> RenderPassColorAttachment<'a> {
         RenderPassColorAttachment {
-            view: self.output_view(output),
+            view: self.output_texture(output).0,
             depth_slice: None,
             resolve_target: None,
             ops: Operations {
@@ -136,9 +159,9 @@ impl<'a> PassContext<'a> {
         }
     }
 
-    fn output_view(&self, name: &str) -> &'a TextureView {
+    fn output_texture(&self, name: &str) -> (&'a TextureView, TextureFormat) {
         match self.output(name) {
-            Some(PortResource::Texture { view, .. }) => view,
+            Some(PortResource::Texture { view, format, .. }) => (view, format),
             _ => panic!("the node has no texture output named `{name}`"),
         }
     }

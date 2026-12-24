@@ -25,6 +25,12 @@ pub enum TextureKind {
 }
 
 impl TextureKind {
+    /// Whether an input of this kind can read a texture of another one. A depth can
+    /// also be read as a plain number, but not filtered.
+    pub fn accepts(self, texture: Self) -> bool {
+        self == texture || (self, texture) == (Self::Float, Self::Depth)
+    }
+
     pub fn of(format: TextureFormat) -> Self {
         if format.has_depth_aspect() {
             return Self::Depth;

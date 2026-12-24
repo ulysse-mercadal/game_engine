@@ -25,10 +25,13 @@ pub trait RenderNode: Send + Sync {
     fn describe(&self) -> NodeDesc;
 
     /// Creates the GPU pipelines. Called before the first frame, then again only if
-    /// the format of a port changes. A resize does not call it.
+    /// what is behind a port changes. A resize does not call it.
     fn prepare(&mut self, ctx: &PrepareContext) -> Result<(), RenderError>;
 
     /// Records the commands of one frame.
+    ///
+    /// It is also called once when the pipeline is loaded, to check that it works.
+    /// These commands are never run.
     fn record(&self, ctx: &mut PassContext);
 }
 
@@ -38,7 +41,8 @@ pub struct NodeDesc {
     pub outputs: Vec<OutputPort>,
     pub values: Vec<ValuePort>,
     pub features: Features,
-    /// Limits of the GPU that it needs, if it has special needs.
+    /// Limits of the GPU that it needs, if it has special needs. All of them count, so
+    /// start from `Limits::downlevel_webgl2_defaults()` for those that do not matter.
     pub limits: Option<Limits>,
 }
 

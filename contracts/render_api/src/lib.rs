@@ -11,7 +11,9 @@ mod pipeline;
 mod port;
 mod value;
 
-pub use context::{CreateContext, PassContext, PortResource, PrepareContext, ShaderSource};
+pub use context::{
+    CreateContext, PassContext, PortFormat, PortResource, PrepareContext, ShaderSource,
+};
 pub use error::RenderError;
 pub use node::{NodeDesc, NodeKind, RenderNode, RenderNodes};
 pub use pipeline::{

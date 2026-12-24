@@ -50,7 +50,7 @@ pub struct ValuePort {
 
 /// Where a node of a pipeline takes a value from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum ValueSource {
     /// A parameter of the pipeline, which the game can change at any time.
     Parameter {
