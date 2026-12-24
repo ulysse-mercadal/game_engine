@@ -1,4 +1,5 @@
 use crate::file_picker::SystemPicker;
+use crate::thumbnails::Folder;
 use crate::{Editor, Layout, Libraries, Preferences, Project};
 use editor_api::Level;
 use editor_api::egui::{Context, RawInput, Ui, ViewportBuilder};
@@ -6,8 +7,9 @@ use eframe::{App, CreationContext, NativeOptions, Storage};
 use egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
 use render::Gpu;
 use render_api::wgpu::Backends;
+use std::env::{home_dir, var_os};
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -45,6 +47,20 @@ fn setup(backends: Backends) -> WgpuSetup {
     setup.into()
 }
 
+/// Where the system wants what a program can make again.
+fn pictures() -> Option<PathBuf> {
+    let folder = |name| var_os(name).map(PathBuf::from);
+    let home = |inside| home_dir().map(|home| home.join(inside));
+    let folder = if cfg!(windows) {
+        folder("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        home("Library/Caches")
+    } else {
+        folder("XDG_CACHE_HOME").or_else(|| home(".cache"))
+    };
+    Some(folder?.join("game_engine/thumbnails"))
+}
+
 struct Window {
     editor: Editor,
     libraries: Libraries,
@@ -65,6 +81,10 @@ impl Window {
         editor.has_system_menu = cfg!(target_os = "macos");
         let gpu = context.wgpu_render_state.clone();
         let ready = editor.use_gpu(project, gpu.ok_or("the window has no graphics card")?);
+        if let Some(path) = pictures() {
+            let pipeline = project.folder.join(&project.settings.pipeline);
+            editor.keep_thumbnails(Folder { path, pipeline });
+        }
         let libraries = Libraries::load(libraries, project, &mut editor)?;
         let opened = editor.open_scene(&project.settings.scene);
         for error in [ready, opened].into_iter().filter_map(Result::err) {

@@ -21,8 +21,11 @@ impl Copy {
     }
 
     pub fn open(&self) -> Window {
-        let project = Project::open(self.0.path()).expect("the copy is valid");
-        window(editor(&project))
+        window(editor(&self.project()))
+    }
+
+    pub fn project(&self) -> Project {
+        Project::open(self.0.path()).expect("the copy is valid")
     }
 
     pub fn read(&self, scene: &str) -> String {

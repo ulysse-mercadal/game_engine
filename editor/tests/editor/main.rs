@@ -10,12 +10,13 @@ mod selection;
 mod tools;
 mod window;
 
-use editor::Editor;
+use assets::open_models;
+use editor::{Editor, Project};
 use editor_api::Request;
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Theme, TouchPhase,
-    Vec2, pos2,
+    Vec2, pos2, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -23,13 +24,15 @@ use egui_wgpu::{RendererOptions, WgpuSetupExisting};
 use engine_api::ecs::ChildOf;
 use engine_api::{Command, Despawn, Spawn};
 use glam::{IVec3, Vec3};
-use image::RgbaImage;
+use image::{Rgba, RgbaImage};
 use import_types::Model;
 use light_types::PointLight;
 use render::Gpu;
 use scene_types::{Name, Transform};
+use scenes::Copy;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 use window::*;
 
 #[test]
@@ -332,10 +335,13 @@ fn take_eyedropper(window: &mut Window) {
 
 /// A window with a picture. Call [`use_gpu_alone`] before.
 fn open_with_gpu(gpu: &Gpu) -> Window {
-    let project = project();
-    let mut editor = editor(&project);
+    open_project_with_gpu(&project(), gpu)
+}
+
+fn open_project_with_gpu(project: &Project, gpu: &Gpu) -> Window {
+    let mut editor = editor(project);
     let gpu = render_state(gpu);
-    editor.use_gpu(&project, gpu.clone()).unwrap();
+    editor.use_gpu(project, gpu.clone()).unwrap();
     let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu);
     let mut window = Harness::builder()
         .with_size(SIZE)
@@ -343,6 +349,38 @@ fn open_with_gpu(gpu: &Gpu) -> Window {
         .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
     show_models(&mut window);
     window
+}
+
+/// The color in the middle of the tile of a file.
+fn picture_color(window: &mut Window, name: &str) -> [u8; 3] {
+    let tile = window.get_by_role_and_label(Role::Button, name).rect();
+    let center = tile.center_top() + vec2(0.0, tile.width() / 2.0);
+    let image = window.render().expect("the window is drawn");
+    let [red, green, blue, _] = image.get_pixel(center.x as u32, center.y as u32).0;
+    [red, green, blue]
+}
+
+#[test]
+fn files_have_a_picture() {
+    let _alone = use_gpu_alone();
+    for gpu in render_testing::all() {
+        let copy = Copy::new();
+        let red = RgbaImage::from_pixel(8, 4, Rgba([255, 0, 0, 255]));
+        red.save(copy.0.path().join("models/red.png")).unwrap();
+        let mut window = open_project_with_gpu(&copy.project(), gpu);
+        open_models(&mut window);
+        let start = Instant::now();
+        // The crates are brown.
+        let is_ready = |window: &mut Window| {
+            let [red, _, blue] = picture_color(window, "crates.gltf");
+            picture_color(window, "red.png") == [255, 0, 0] && red > blue.saturating_add(40)
+        };
+        while !is_ready(&mut window) {
+            assert!(start.elapsed() < Duration::from_secs(30));
+            window.run_steps(1);
+        }
+        no_message(&window);
+    }
 }
 
 fn crop(image: &RgbaImage, [left, top, width, height]: [u32; 4]) -> Vec<u8> {
