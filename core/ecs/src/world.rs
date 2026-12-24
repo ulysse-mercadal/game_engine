@@ -130,6 +130,13 @@ impl World {
             .map(|()| entity)
     }
 
+    /// Spawns empty entities, from the lowest index to the highest.
+    pub(crate) fn spawn_in_order(&mut self, count: usize) -> Vec<Entity> {
+        let mut entities: Vec<_> = (0..count).map(|_| self.entities.spawn()).collect();
+        entities.sort_unstable();
+        entities
+    }
+
     /// Respawns an entity under the exact handle it had before, for undo and
     /// scene loading.
     pub fn restore(&mut self, entity: Entity) -> Result<(), EcsError> {

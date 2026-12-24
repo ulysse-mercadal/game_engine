@@ -21,7 +21,7 @@ use syn::{Data, DeriveInput, Ident, LitStr, Member, Type, parse_macro_input};
 /// The first field is the target.
 ///
 /// `always_active` keeps it visible to queries on an entity that is `ecs::Inactive`.
-/// `transient` leaves it out of scenes and prefabs.
+/// `transient` leaves it out of scenes, prefabs and copies.
 #[proc_macro_derive(Component, attributes(component))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     expand(input, expand_component)

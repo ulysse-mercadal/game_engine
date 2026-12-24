@@ -16,12 +16,12 @@ use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, WorldView,
     export_editor_plugin,
 };
-use engine_api::ecs::{Component, ComponentDescriptor, Entity, Inactive, Value};
+use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use engine_api::{
     Batch, Command, DespawnAll, Duplicate, EnableComponent, Manifest, RemoveComponent, SetComponent,
 };
 use fields::{Edit, differences};
-use scene_editor_types::{ToolSettings, set_active};
+use scene_editor_types::{ToolSettings, is_inactive, set_active};
 use scene_types::Name;
 
 #[derive(Default)]
@@ -116,8 +116,8 @@ fn is_visible((_, look): &(&ComponentDescriptor, Option<&ComponentLook>)) -> boo
 /// Whether the entities themselves are active, rather than their parents. `None` if some
 /// are and others are not.
 fn activity(world: WorldView, entities: &[Entity]) -> Option<bool> {
-    let is_active = |entity: &Entity| world.is_enabled(*entity, Inactive::ID) != Some(true);
-    let active = entities.iter().filter(|entity| is_active(entity)).count();
+    let active = entities.iter().filter(|it| !is_inactive(world, **it));
+    let active = active.count();
     match active {
         0 => Some(false),
         _ if active == entities.len() => Some(true),

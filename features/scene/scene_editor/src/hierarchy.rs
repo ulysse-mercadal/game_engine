@@ -9,7 +9,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::SetComponent;
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::{ChildOf, Entity, SceneNumber};
 use scene_editor_types::{
     ancestors, is_any_active, is_any_visible, is_hidden, parent_of, set_active, set_hidden,
 };
@@ -136,7 +136,8 @@ impl Tree<'_> {
         }
         if state.is_open() {
             let is_root = |entity: &Entity| parent_of(ctx.world, *entity).is_none();
-            let roots: Vec<_> = ctx.world.entities().filter(is_root).collect();
+            let mut roots: Vec<_> = ctx.world.entities().filter(is_root).collect();
+            roots.sort_by_cached_key(|root| rank(ctx.world, *root));
             for root in roots {
                 self.entity(ui, ctx, root, 1);
             }
@@ -162,7 +163,7 @@ impl Tree<'_> {
     fn entity(&mut self, ui: &mut Ui, ctx: &mut PanelContext, entity: Entity, depth: usize) {
         let mut children = ctx.world.sources::<ChildOf>(entity).to_vec();
         // The order of the links changes when a child is removed and put back.
-        children.sort_by_key(|child| child.index());
+        children.sort_by_cached_key(|child| rank(ctx.world, *child));
         let id = row_id(entity);
         let is_open = depth < OPEN_DEPTH;
         let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, is_open);
@@ -399,6 +400,13 @@ fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
 
 fn keys(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
     ui.ctx().format_shortcut(shortcut)
+}
+
+/// Entities are shown as they are in the file, then those that were never saved. The order
+/// is the same once the scene is opened again.
+fn rank(world: WorldView, entity: Entity) -> (u32, u32) {
+    let number = world.get::<SceneNumber>(entity).map(|number| number.0);
+    (number.unwrap_or(u32::MAX), entity.index())
 }
 
 /// The same wherever the entity is in the tree.

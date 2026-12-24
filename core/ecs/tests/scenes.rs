@@ -106,3 +106,40 @@ fn a_scene_that_is_refused_changes_nothing() {
     assert_eq!(error, EcsError::UnknownComponent("test.unknown".to_owned()));
     assert_eq!(world.entity_count(), 0);
 }
+
+#[test]
+fn entities_are_in_the_order_of_the_file_even_in_places_used_before() {
+    let mut world = world();
+    let old: Vec<_> = (0..4).map(|_| world.spawn(()).unwrap()).collect();
+    for entity in old {
+        world.despawn(entity);
+    }
+    let scene = sample().save_scene().unwrap();
+    let entities = world.load_scene(&scene).unwrap();
+    assert!(entities.is_sorted());
+    let parent = entities[0];
+    for _ in 0..2 {
+        world.spawn(ChildOf(parent)).unwrap();
+    }
+    let copy = world.copy(&[parent]).unwrap()[0];
+    assert!(world.sources::<ChildOf>(copy).is_sorted());
+}
+
+#[test]
+fn what_would_be_lost_is_refused() {
+    let refused = |change: fn(&mut Scene)| {
+        let mut scene = sample().save_scene().unwrap();
+        change(&mut scene);
+        let mut world = world();
+        let error = world.load_scene(&scene).unwrap_err().to_string();
+        assert_eq!(world.entity_count(), 0);
+        error
+    };
+    let error = refused(|scene| _ = scene.entities.remove(&0));
+    assert!(error.contains("entity 0 is not in the scene"), "{error}");
+    let error = refused(|scene| {
+        let position = scene.entities.get_mut(&2).unwrap();
+        position.get_mut("test.position").unwrap().version = 7;
+    });
+    assert!(error.contains("version 7 is newer than 1"), "{error}");
+}
