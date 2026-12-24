@@ -1,5 +1,5 @@
 use bevy_reflect::Reflect;
-use engine_api::ecs::{Component, Entity, World};
+use engine_api::ecs::{Component, Entity, Query};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Quat, Vec3};
 use render_api::{ExtractContext, Viewpoint};
@@ -103,23 +103,18 @@ pub struct Camera {
 impl Camera {
     /// Where to draw from: the viewpoint that was asked for, or else the active camera.
     pub fn viewpoint(ctx: &ExtractContext) -> Option<Viewpoint> {
-        let of_scene = || {
-            let (camera, place) = Self::active(ctx.world)?;
-            Some(Viewpoint {
-                place: place.affine,
-                field_of_view: camera.field_of_view,
-                near: camera.near,
-            })
-        };
-        ctx.viewpoint.or_else(of_scene)
+        ctx.viewpoint.or_else(|| Self::active(&ctx.world.query()))
     }
 
-    /// The camera that is used, and where it is.
-    pub fn active(world: &World) -> Option<(Self, GlobalTransform)> {
-        let cameras = world.query::<(Entity, &Self, &GlobalTransform)>();
+    /// The one of these cameras that is used: `Camera::active(&world.query())`.
+    pub fn active(cameras: &Query<(Entity, &Self, &GlobalTransform)>) -> Option<Viewpoint> {
         let cameras = cameras.iter();
         let active = cameras.max_by_key(|(entity, camera, _)| (camera.priority, *entity));
-        active.map(|(_, camera, place)| (*camera, *place))
+        active.map(|(_, camera, place)| Viewpoint {
+            place: place.affine,
+            field_of_view: camera.field_of_view,
+            near: camera.near,
+        })
     }
 }
 
