@@ -3,13 +3,14 @@
 use crate::component::{Component, Value};
 use crate::entity::Entity;
 use crate::panic::catch_panic;
-use bevy_reflect::enums::VariantInfo;
+use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::serde::{
     ReflectDeserializerProcessor, ReflectSerializerProcessor, TypedReflectDeserializer,
     TypedReflectSerializer,
 };
 use bevy_reflect::{
-    PartialReflect, ReflectDeserialize, ReflectSerialize, TypeInfo, TypeRegistration, TypeRegistry,
+    NamedField, PartialReflect, ReflectDeserialize, ReflectSerialize, TypeInfo, TypeRegistration,
+    TypeRegistry, UnnamedField,
 };
 use serde::de::{DeserializeSeed, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
@@ -28,7 +29,9 @@ pub fn to_value<T: Component>(component: &T, registry: &TypeRegistry) -> Result<
     let component = component.as_partial_reflect();
     let processor = Processor::default();
     let serializer = TypedReflectSerializer::with_processor(component, registry, &processor);
-    serde_json::to_value(serializer).map_err(|error| error.to_string())
+    let mut value = serde_json::to_value(serializer).map_err(|error| error.to_string())?;
+    visit(&mut value, T::type_info(), &mut sort_set);
+    Ok(value)
 }
 
 /// Rebuilds a component. Unknown fields are dropped, missing ones keep their
@@ -43,16 +46,23 @@ pub fn convert<T: Component>(
     value: Value,
     from: u32,
     entities: &dyn Fn(Entity) -> Entity,
-) -> Result<Value, String> {
+) -> Result<Converted, String> {
     let registry = registry_of::<T>();
     let value = migrate::<T>(value, from)?;
     let mut processor = Processor {
         entities: Some(entities),
     };
-    to_value(
-        &read_value::<T>(value, &registry, &mut processor)?,
-        &registry,
-    )
+    let component = read_value::<T>(value, &registry, &mut processor)?;
+    Ok(Converted {
+        value: to_value(&component, &registry)?,
+        target: T::RELATION.map(|rule| (rule.target)(&component)),
+    })
+}
+
+pub struct Converted {
+    pub value: Value,
+    /// Set for a relation.
+    pub target: Option<Entity>,
 }
 
 pub fn migrate<T: Component>(value: Value, from: u32) -> Result<Value, String> {
@@ -67,7 +77,7 @@ fn read_value<T: Component>(
     registry: &TypeRegistry,
     processor: &mut Processor<'_>,
 ) -> Result<T, String> {
-    drop_unknown_fields(&mut value, T::type_info());
+    visit(&mut value, T::type_info(), &mut drop_unknown_fields);
 
     let registration = registry
         .get(std::any::TypeId::of::<T>())
@@ -123,43 +133,120 @@ fn is_text(key: &'static TypeInfo) -> bool {
 }
 
 fn drop_unknown_fields(value: &mut Value, info: &'static TypeInfo) {
-    match (value, info) {
-        (Value::Object(fields), TypeInfo::Struct(info)) => {
-            fields.retain(|name, value| match info.field(name) {
-                Some(field) => {
-                    drop_unknown_in(value, field.type_info());
-                    true
+    let Value::Object(fields) = value else {
+        return;
+    };
+    match info {
+        TypeInfo::Struct(info) => fields.retain(|name, _| info.field(name).is_some()),
+        TypeInfo::Enum(info) => {
+            for (name, value) in fields {
+                if let (Some(VariantInfo::Struct(info)), Value::Object(fields)) =
+                    (info.variant(name), value)
+                {
+                    fields.retain(|name, _| info.field(name).is_some());
                 }
-                None => false,
-            });
-        }
-        // A tuple struct with a single field is saved as the field itself.
-        (value, TypeInfo::TupleStruct(info)) if info.field_len() == 1 => {
-            drop_unknown_in(value, info.field_at(0).and_then(|field| field.type_info()));
-        }
-        (Value::Array(items), TypeInfo::TupleStruct(info)) => {
-            for (value, field) in items.iter_mut().zip(info.iter()) {
-                drop_unknown_in(value, field.type_info());
-            }
-        }
-        (Value::Array(items), TypeInfo::List(info)) => {
-            for value in items {
-                drop_unknown_in(value, info.item_info());
-            }
-        }
-        (Value::Array(items), TypeInfo::Array(info)) => {
-            for value in items {
-                drop_unknown_in(value, info.item_info());
             }
         }
         _ => {}
     }
 }
 
-fn drop_unknown_in(value: &mut Value, info: Option<&'static TypeInfo>) {
-    if let Some(info) = info {
-        drop_unknown_fields(value, info);
+/// Sets have no order. Without one, the same set could be saved in several ways.
+fn sort_set(value: &mut Value, info: &'static TypeInfo) {
+    if let (Value::Array(items), TypeInfo::Set(_)) = (value, info) {
+        items.sort_by_cached_key(Value::to_string);
     }
+}
+
+type Visitor<'a> = &'a mut dyn FnMut(&mut Value, &'static TypeInfo);
+
+/// Calls `visitor` on a value, then on all those it contains.
+fn visit(value: &mut Value, info: &'static TypeInfo, visitor: Visitor<'_>) {
+    visitor(value, info);
+    match (value, info) {
+        (Value::Object(fields), TypeInfo::Struct(info)) => {
+            for (name, value) in fields {
+                visit_inside(
+                    value,
+                    info.field(name).and_then(NamedField::type_info),
+                    visitor,
+                );
+            }
+        }
+        (value, TypeInfo::TupleStruct(info)) => visit_tuple(value, info.iter(), visitor),
+        (value, TypeInfo::Tuple(info)) => {
+            for (value, field) in items_of(value).iter_mut().zip(info.iter()) {
+                visit_inside(value, field.type_info(), visitor);
+            }
+        }
+        (value, TypeInfo::List(info)) => {
+            for value in items_of(value) {
+                visit_inside(value, info.item_info(), visitor);
+            }
+        }
+        (value, TypeInfo::Array(info)) => {
+            for value in items_of(value) {
+                visit_inside(value, info.item_info(), visitor);
+            }
+        }
+        (Value::Object(entries), TypeInfo::Map(info)) => {
+            for (_, value) in entries {
+                visit_inside(value, info.value_info(), visitor);
+            }
+        }
+        (value, TypeInfo::Enum(info)) => visit_enum(value, info, visitor),
+        _ => {}
+    }
+}
+
+/// An option is saved as its content, other enums as `{ "Variant": content }`.
+fn visit_enum(value: &mut Value, info: &'static EnumInfo, visitor: Visitor<'_>) {
+    if info.type_path_table().module_path() == Some("core::option") {
+        if let (false, Some(VariantInfo::Tuple(some))) = (value.is_null(), info.variant("Some")) {
+            visit_tuple(value, some.iter(), visitor);
+        }
+        return;
+    }
+    for (name, value) in value.as_object_mut().into_iter().flatten() {
+        match info.variant(name) {
+            Some(VariantInfo::Tuple(info)) => visit_tuple(value, info.iter(), visitor),
+            Some(VariantInfo::Struct(info)) => {
+                for (name, value) in value.as_object_mut().into_iter().flatten() {
+                    visit_inside(
+                        value,
+                        info.field(name).and_then(NamedField::type_info),
+                        visitor,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Fields of a tuple struct or variant. A single one is saved as the field itself.
+fn visit_tuple(
+    value: &mut Value,
+    mut fields: impl ExactSizeIterator<Item = &'static UnnamedField>,
+    visitor: Visitor<'_>,
+) {
+    if fields.len() == 1 {
+        let info = fields.next().and_then(UnnamedField::type_info);
+        return visit_inside(value, info, visitor);
+    }
+    for (value, field) in items_of(value).iter_mut().zip(fields) {
+        visit_inside(value, field.type_info(), visitor);
+    }
+}
+
+fn visit_inside(value: &mut Value, info: Option<&'static TypeInfo>, visitor: Visitor<'_>) {
+    if let Some(info) = info {
+        visit(value, info, visitor);
+    }
+}
+
+fn items_of(value: &mut Value) -> &mut [Value] {
+    value.as_array_mut().map_or(&mut [], Vec::as_mut_slice)
 }
 
 /// Saves floats that JSON cannot represent, infinities and NaN, as text.
@@ -233,6 +320,7 @@ mod tests {
     use bevy_reflect::Reflect;
     use bevy_reflect::std_traits::ReflectDefault;
     use serde_json::json;
+    use std::collections::HashSet;
 
     #[derive(Reflect, Default, Clone, Debug, PartialEq)]
     #[reflect(Default)]
@@ -257,6 +345,7 @@ mod tests {
         color: Color,
         shape: Shape,
         layers: Vec<Color>,
+        tags: HashSet<u32>,
         #[reflect(ignore)]
         cache: u32,
     }
@@ -275,6 +364,7 @@ mod tests {
             },
             shape: Shape::Cone { angle: 0.3 },
             layers: vec![Color::default(); 2],
+            tags: HashSet::from([1, 2]),
             cache: 0,
         };
         let value = to_value(&light, &registry_of::<Light>()).unwrap();
@@ -294,6 +384,7 @@ mod tests {
             "range": 3.0,
             "intensity": 1.0,
             "color": { "red": 1.0, "alpha": 0.5 },
+            "shape": { "Cone": { "angle": 0.5, "sides": 3 } },
             "layers": [{ "green": 2.0, "alpha": 0.5 }],
         });
         let expected = Light {
@@ -302,6 +393,7 @@ mod tests {
                 red: 1.0,
                 green: 0.0,
             },
+            shape: Shape::Cone { angle: 0.5 },
             layers: vec![Color {
                 red: 0.0,
                 green: 2.0,
@@ -309,6 +401,18 @@ mod tests {
             ..Light::default()
         };
         assert_eq!(load(old), Ok(expected));
+    }
+
+    #[test]
+    fn sets_are_always_saved_in_the_same_order() {
+        let save = |tags: &[u32]| {
+            let light = Light {
+                tags: tags.iter().copied().collect(),
+                ..Light::default()
+            };
+            to_value(&light, &registry_of::<Light>()).unwrap()
+        };
+        assert_eq!(save(&[1, 2, 3, 4, 5]), save(&[5, 4, 3, 2, 1]));
     }
 
     #[test]
