@@ -111,6 +111,31 @@ fn iterate(c: &mut Criterion) {
     group.finish();
 }
 
+/// Plain `for` loops, which advance one entity at a time.
+fn iterate_by_step(c: &mut Criterion) {
+    let mut group = c.benchmark_group("for_loop");
+    for (name, world) in [
+        ("ecs", world(ENTITIES)),
+        ("ecs_group", grouped_world(ENTITIES)),
+    ] {
+        group.bench_function(format!("{name}_1_component"), |b| {
+            b.iter(|| {
+                for mut position in &mut world.query::<&mut Position>() {
+                    position.0[0] += 1.0;
+                }
+            });
+        });
+        group.bench_function(format!("{name}_2_components"), |b| {
+            b.iter(|| {
+                for (mut position, velocity) in &mut world.query::<(&mut Position, &Velocity)>() {
+                    integrate(&mut position.0, &velocity.0);
+                }
+            });
+        });
+    }
+    group.finish();
+}
+
 fn add_remove(c: &mut Criterion) {
     #[derive(Component, Reflect, Default)]
     #[component(id = "bench.selected")]
@@ -162,5 +187,5 @@ fn spawn(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, iterate, add_remove, spawn);
+criterion_group!(benches, iterate, iterate_by_step, add_remove, spawn);
 criterion_main!(benches);
