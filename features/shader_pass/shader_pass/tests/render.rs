@@ -3,7 +3,7 @@
 use engine::Engine;
 use engine_api::{Extensions, LogicPlugin, LogicRegistrar, Manifest};
 use render::{Gpu, GraphError, Renderer};
-use render_api::wgpu::{Backends, DeviceDescriptor, RenderPassDescriptor, TextureFormat};
+use render_api::wgpu::{Backend, DeviceDescriptor, RenderPassDescriptor, TextureFormat};
 use render_api::{
     CreateContext, Format, NodeDesc, NodeKind, Output, OutputPort, PassContext, Pipeline,
     PrepareContext, RenderError, RenderNode, RenderNodes, ShaderSource, Size, TextureDesc,
@@ -112,38 +112,19 @@ impl RenderNode for DepthNode {
     }
 }
 
-/// Runs a test with each graphics API that works here. The ones listed in
-/// `ENGINE_TEST_BACKENDS` must work, so that the CI notices when it loses one.
 fn with_every_api(shaders: &[(&'static str, &'static str)], test: impl Fn(&mut Studio)) {
-    let required = std::env::var("ENGINE_TEST_BACKENDS").unwrap_or_default();
-    let required = Backends::from_comma_list(&required);
-    let mut tested = Backends::empty();
-    for backend in [
-        Backends::VULKAN,
-        Backends::METAL,
-        Backends::DX12,
-        Backends::GL,
-    ] {
-        let Ok(gpu) = Gpu::headless(backend) else {
-            continue;
-        };
+    for gpu in test_gpus::all() {
         let mut engine = Engine::default();
         let plugin = (shader_pass::ENGINE_PLUGIN.create)();
         let plugins = vec![plugin, Box::new(DepthPlugin)];
         engine.install(plugins).expect("the plugins start");
         test(&mut Studio {
-            renderer: Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone()),
-            gpu,
+            gpu: gpu.clone(),
             engine,
             shaders: Shaders(shaders.iter().copied().collect()),
+            renderer: Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone()),
         });
-        tested |= backend;
     }
-    assert!(!tested.is_empty(), "no graphics API works on this machine");
-    assert!(
-        tested.contains(required),
-        "only {tested:?} works, not {required:?}"
-    );
 }
 
 fn assert_close(actual: [u8; 4], expected: [u8; 4]) {
@@ -305,6 +286,10 @@ const HALF: &str = "
 #[test]
 fn a_fallback_replaces_a_shader_the_gpu_cannot_run() {
     with_every_api(&[("gradient", GRADIENT), ("half", HALF)], |studio| {
+        // A second device would break the first one with OpenGL, they share a context.
+        if studio.gpu.info().backend == Backend::Gl {
+            return;
+        }
         let descriptor = DeviceDescriptor {
             required_limits: studio.gpu.adapter.limits(),
             ..DeviceDescriptor::default()

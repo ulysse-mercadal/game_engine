@@ -11,6 +11,7 @@ members = [
     "features/*/*",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
+    "tests/test_gpus",
 ]
 
 [workspace.package]
@@ -30,6 +31,7 @@ render_api = { path = "contracts/render_api" }
 
 shader_pass = { path = "features/shader_pass/shader_pass" }
 
+test_gpus = { path = "tests/test_gpus" }
 fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
 
 atomic_refcell = "0.1.14"
