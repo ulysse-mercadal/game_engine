@@ -1,7 +1,9 @@
 use crate::{Value, ValueSource};
-use serde::{Deserialize, Serialize};
+use serde::de::{Error, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::marker::PhantomData;
 use std::str::FromStr;
 
 /// Version of the pipeline files written by this engine.
@@ -33,8 +35,13 @@ const PREVIOUS: &str = "@previous";
 pub struct Pipeline {
     pub version: u32,
     /// Values that the game or the editor can change while the pipeline runs.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "unique_keys",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub parameters: BTreeMap<String, Value>,
+    #[serde(deserialize_with = "unique_keys")]
     pub nodes: BTreeMap<String, PipelineNode>,
     /// The texture shown on screen.
     pub output: Link,
@@ -51,15 +58,27 @@ pub struct PipelineNode {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<Variant>,
     /// What each input reads.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "unique_keys",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub inputs: BTreeMap<String, Link>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "unique_keys",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub values: BTreeMap<String, ValueSource>,
     /// Parameter that turns the node on and off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
     /// For each output, the input that replaces it when the node is off.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "unique_keys",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub bypass: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<Repeat>,
@@ -164,6 +183,37 @@ impl Pipeline {
     pub fn to_text(&self) -> Result<String, PipelineError> {
         Ok(serde_json::to_string_pretty(self)? + "\n")
     }
+}
+
+/// Reads a map and refuses to see the same key twice. Otherwise, a node copied
+/// without changing its name would silently replace the first one.
+fn unique_keys<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct UniqueKeys<T>(PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for UniqueKeys<T> {
+        type Value = BTreeMap<String, T>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a map")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some((key, value)) = entries.next_entry::<String, T>()? {
+                if map.contains_key(&key) {
+                    return Err(A::Error::custom(format!("`{key}` is there twice")));
+                }
+                map.insert(key, value);
+            }
+            Ok(map)
+        }
+    }
+
+    deserializer.deserialize_map(UniqueKeys(PhantomData))
 }
 
 /// Names are part of links, so they cannot contain their separators.

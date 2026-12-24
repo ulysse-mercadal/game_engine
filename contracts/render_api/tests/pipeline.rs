@@ -70,6 +70,21 @@ fn a_misspelled_field_is_refused() {
 }
 
 #[test]
+fn a_misspelled_field_of_a_value_is_refused() {
+    let parameter = "\"parameter\": \"exposure\"";
+    let text = TEXT.replace(parameter, &format!("{parameter}, \"scale\": 2.0"));
+    assert_ne!(text, TEXT);
+    assert!(Pipeline::from_text(&text).is_err());
+}
+
+#[test]
+fn two_nodes_with_the_same_name_are_refused() {
+    let text = TEXT.replace("\"scene\": {", "\"bloom\": {");
+    let error = Pipeline::from_text(&text).unwrap_err().to_string();
+    assert!(error.contains("`bloom` is there twice"), "{error}");
+}
+
+#[test]
 fn names_cannot_contain_the_separators_of_links() {
     let text = TEXT.replace("\"scene\": {", "\"my.scene\": {");
     let error = Pipeline::from_text(&text);
