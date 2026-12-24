@@ -46,6 +46,9 @@ impl Extractor for ExtractBrightness {
 
     fn extract(&self, context: &mut ExtractContext) -> Result<(), RenderError> {
         self.calls.fetch_add(1, Relaxed);
+        // Like a scene with two large objects.
+        context.sending.allows(1);
+        context.sending.allows(1);
         let sun = context.world.resource::<Sun>();
         let sun = sun.ok_or_else(|| RenderError::new("there is no sun"))?;
         assert!(sun.0 >= 0.0, "a sun cannot be dark");
@@ -213,6 +216,22 @@ fn drawing_starts_again_once_the_world_is_fixed() {
     studio.render().unwrap_err();
     studio.world.insert_resource(Sun(1.0));
     assert_eq!(studio.render().unwrap(), 255);
+}
+
+#[test]
+fn everything_is_sent_at_once_after_a_failure() {
+    let mut studio = studio(Some(Definition::resource::<Brightness>()));
+    studio.load(fill()).unwrap();
+    studio.renderer.sending_limit = Some(1);
+    studio.render().unwrap();
+    assert!(studio.renderer.is_waiting());
+    studio.world.remove_resource::<Sun>();
+    assert!(studio.render().is_err() && !studio.renderer.is_waiting());
+    studio.world.insert_resource(Sun(1.0));
+    studio.render().unwrap();
+    assert!(!studio.renderer.is_waiting());
+    studio.render().unwrap();
+    assert!(studio.renderer.is_waiting());
 }
 
 #[test]
