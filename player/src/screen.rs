@@ -1,16 +1,15 @@
+use engine_api::ecs::World;
 use project::Project;
 use render::{Gpu, GraphError, Presenter, Renderer};
 use render_api::wgpu::{
-    Backends, CurrentSurfaceTexture, Instance, InstanceDescriptor, Surface, SurfaceConfiguration,
-    TextureFormat, TextureViewDescriptor,
+    Backends, CurrentSurfaceTexture, Instance, InstanceDescriptor, PresentMode, Surface,
+    SurfaceConfiguration, TextureFormat, TextureViewDescriptor,
 };
 use std::error::Error;
 use std::sync::Arc;
 use winit::dpi::PhysicalSize;
 use winit::event_loop::OwnedDisplayHandle;
 use winit::window::Window;
-
-use engine_api::ecs::World;
 
 /// Formats that a [`Presenter`] can write in, best first. The ones in `Srgb` are written
 /// through a view that does not convert the colors.
@@ -52,6 +51,7 @@ impl Screen {
         let configuration = SurfaceConfiguration {
             format,
             view_formats: vec![written],
+            present_mode: PresentMode::AutoVsync,
             ..configuration.ok_or("the graphics card cannot draw in the window")?
         };
         surface.configure(&gpu.device, &configuration);
@@ -82,17 +82,18 @@ impl Screen {
         }
     }
 
-    /// Returns why the image could not be drawn. The window then shows the one before.
-    pub fn draw(&mut self, world: &World) -> Vec<String> {
+    /// Returns why the image could not be drawn, in which case the window shows the one
+    /// before. `None` if the window cannot show anything now.
+    pub fn draw(&mut self, world: &World, window: &Window) -> Option<Vec<String>> {
         let target = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(texture)
             | CurrentSurfaceTexture::Suboptimal(texture) => texture,
             CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
                 self.configure();
-                return Vec::new();
+                return None;
             }
             // Nobody can see the window.
-            _ => return Vec::new(),
+            _ => return None,
         };
         let result = self.renderer.render(world, self.size());
         if let Some(image) = self.renderer.image()
@@ -105,8 +106,9 @@ impl Screen {
             let Gpu { device, queue, .. } = &self.gpu;
             self.presenter.copy(device, queue, &image.view, &view);
         }
+        window.pre_present_notify();
         self.gpu.queue.present(target);
-        result.err().map_or_else(Vec::new, |errors| texts(&errors))
+        Some(result.err().map_or_else(Vec::new, |errors| texts(&errors)))
     }
 
     fn size(&self) -> [u32; 2] {
