@@ -1,5 +1,5 @@
 use bevy_reflect::Reflect;
-use engine_api::ecs::{ChildOf, Component, Entity, Value, World};
+use engine_api::ecs::{ChildOf, Component, ComponentDescriptor, Entity, Value, World};
 use engine_api::{
     Batch, Command, CommandError, Despawn, EnableComponent, RemoveComponent, SetComponent, Spawn,
 };
@@ -147,6 +147,52 @@ fn a_refused_command_changes_nothing() {
     ]);
     error(&mut world, batch);
     assert_eq!(content(&world), before);
+}
+
+#[test]
+fn a_removed_entity_comes_back_after_others_were_created() {
+    let mut world = world();
+    let entity = world.spawn(lamp(1.0)).unwrap();
+    let undo = apply(&mut world, Despawn(entity));
+    let other = world.spawn(lamp(2.0)).unwrap();
+    undo.apply(&mut world).unwrap();
+    assert_eq!(world.get::<Lamp>(entity).unwrap().power, 1.0);
+    assert_eq!(world.get::<Lamp>(other).unwrap().power, 2.0);
+}
+
+#[test]
+fn a_batch_with_a_command_that_panics_changes_nothing() {
+    struct Broken;
+    impl Command for Broken {
+        fn apply(self: Box<Self>, _: &mut World) -> Result<Box<dyn Command>, CommandError> {
+            panic!("it is broken")
+        }
+    }
+
+    let mut world = world();
+    let entity = world.spawn(lamp(1.0)).unwrap();
+    let before = content(&world);
+    let change = set(entity, json!({ "power": 5.0 }));
+    let refused = error(&mut world, Batch(vec![Box::new(change), Box::new(Broken)]));
+    assert_eq!(refused, CommandError::new("it is broken"));
+    assert_eq!(content(&world), before);
+}
+
+#[test]
+fn a_component_renamed_by_a_reload_comes_back() {
+    let mut world = world();
+    let entity = world.spawn(lamp(3.0)).unwrap();
+    let new = ComponentDescriptor::of::<Lamp>();
+    let mut old = new;
+    old.id = "test.old_lamp";
+    let prepared = world.prepare_components(&[old]).unwrap();
+    world.commit_components(prepared);
+    let undo = apply(&mut world, Despawn(entity));
+
+    let prepared = world.prepare_components(&[new]).unwrap();
+    world.commit_components(prepared);
+    undo.apply(&mut world).unwrap();
+    assert_eq!(world.get::<Lamp>(entity).unwrap().power, 3.0);
 }
 
 #[test]

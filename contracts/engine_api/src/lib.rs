@@ -17,6 +17,7 @@ mod registrar;
 pub use assets::{Asset, Assets};
 pub use command::{
     Batch, Command, CommandError, Despawn, EnableComponent, RemoveComponent, SetComponent, Spawn,
+    apply_safely,
 };
 pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};

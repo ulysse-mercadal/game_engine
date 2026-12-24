@@ -1,4 +1,6 @@
-use ecs::{Component, EcsError, Entity, SavedComponent, Value, World, value_of};
+use ecs::{
+    Component, EcsError, Entity, SavedComponent, Value, World, catch_panic, drop_safely, value_of,
+};
 
 /// A change to the world that can be undone. The editor changes nothing without one.
 pub trait Command: Send {
@@ -28,6 +30,14 @@ impl From<EcsError> for CommandError {
     }
 }
 
+/// Applies a command that comes from a plugin. A panic is an error like another.
+pub fn apply_safely(
+    command: Box<dyn Command>,
+    world: &mut World,
+) -> Result<Box<dyn Command>, CommandError> {
+    catch_panic(|| command.apply(world)).unwrap_or_else(|panic| Err(CommandError(panic)))
+}
+
 /// Several changes made as one, in order.
 pub struct Batch(pub Vec<Box<dyn Command>>);
 
@@ -35,12 +45,12 @@ impl Command for Batch {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let mut done: Vec<Box<dyn Command>> = Vec::with_capacity(self.0.len());
         for command in self.0 {
-            match command.apply(world) {
+            match apply_safely(command, world) {
                 Ok(inverse) => done.push(inverse),
                 Err(error) => {
                     // What was just done can be undone, unless a command is wrong.
                     for inverse in done.into_iter().rev() {
-                        inverse.apply(world)?;
+                        drop_safely(apply_safely(inverse, world)?);
                     }
                     return Err(error);
                 }
@@ -95,6 +105,9 @@ impl Command for Despawn {
             return Err(EcsError::DeadEntity(self.0).into());
         }
         let respawn = Respawn::prepare(world, self.0)?;
+        for entity in &respawn.entities {
+            world.keep_handle(*entity);
+        }
         world.despawn(self.0);
         Ok(Box::new(respawn))
     }
