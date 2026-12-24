@@ -3,10 +3,12 @@ use engine_api::Assets;
 use engine_api::ecs::Definition;
 use glam::Affine3A;
 use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
-use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages, Device};
+use render_api::wgpu::{
+    BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor, BufferUsages, Device,
+};
 use render_api::{ExtractContext, Extractor, RenderError};
 use scene_types::render::{
-    Batch, GpuMaterial, GpuMesh, InstanceData, MaterialUniform, SceneMeshes,
+    Batch, GpuMaterial, GpuMesh, InstanceData, MaterialUniform, SceneMeshes, material_layout,
 };
 use scene_types::{GlobalTransform, Material, Mesh, MeshInstance};
 use std::collections::HashMap;
@@ -140,11 +142,19 @@ fn upload_material(device: &Device, name: &str, material: &Material) -> GpuMater
         emission: material.emission.to_array(),
         metallic: material.metallic,
     };
+    let buffer = device.create_buffer_init(&BufferInitDescriptor {
+        label: Some(name),
+        contents: bytes_of(&uniform),
+        usage: BufferUsages::UNIFORM,
+    });
     GpuMaterial {
-        buffer: device.create_buffer_init(&BufferInitDescriptor {
+        group: device.create_bind_group(&BindGroupDescriptor {
             label: Some(name),
-            contents: bytes_of(&uniform),
-            usage: BufferUsages::UNIFORM,
+            layout: &material_layout(device),
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
         }),
         double_sided: material.double_sided,
     }

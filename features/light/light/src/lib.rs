@@ -3,12 +3,13 @@
 use bytemuck::{Zeroable, bytes_of};
 use engine_api::ecs::{Definition, World};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use glam::Vec3;
 use light_types::{
     DirectionalLight, LightUniform, LightsUniform, MAX_LIGHTS, PointLight, SceneLights,
 };
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
-use scene_types::GlobalTransform;
+use scene_types::{Camera, GlobalTransform};
 
 #[derive(Default)]
 struct LightPlugin;
@@ -24,6 +25,7 @@ impl LogicPlugin for LightPlugin {
         registrar.component::<PointLight>();
         registrar.component::<DirectionalLight>();
         registrar.component::<GlobalTransform>();
+        registrar.component::<Camera>();
         registrar.provide::<Extractors>(Box::new(ExtractLights));
     }
 }
@@ -67,7 +69,8 @@ fn create(device: &Device) -> SceneLights {
     }
 }
 
-/// Directional lights come first, because they light the whole scene.
+/// The most useful lights first: those that light the whole scene, then those that
+/// light something close to the camera, then the brightest.
 fn all(world: &World) -> Vec<LightUniform> {
     let suns = world.query::<(&DirectionalLight, &GlobalTransform)>();
     let suns = suns.iter().map(|(light, place)| LightUniform {
@@ -76,14 +79,24 @@ fn all(world: &World) -> Vec<LightUniform> {
         color: (light.color * light.illuminance).to_array(),
         padding: 0.0,
     });
-    let mut all: Vec<_> = suns.collect();
     let points = world.query::<(&PointLight, &GlobalTransform)>();
-    let lit = points.iter().filter(|(light, _)| light.range > 0.0);
-    all.extend(lit.map(|(light, place)| LightUniform {
+    let eye = Camera::active(world).map_or(Vec3::ZERO, |(_, place)| place.position());
+    let mut points: Vec<_> = points
+        .iter()
+        .filter(|(light, _)| light.range > 0.0)
+        .collect();
+    let distance = |light: &PointLight, place: &GlobalTransform| {
+        (place.position().distance(eye) - light.range).max(0.0)
+    };
+    points.sort_by(|(a, place_a), (b, place_b)| {
+        let by_distance = distance(a, place_a).total_cmp(&distance(b, place_b));
+        by_distance.then(b.intensity.total_cmp(&a.intensity))
+    });
+    let points = points.into_iter().map(|(light, place)| LightUniform {
         place: place.position().to_array(),
         range: light.range,
         color: (light.color * light.intensity).to_array(),
         padding: 0.0,
-    }));
-    all
+    });
+    suns.chain(points).collect()
 }

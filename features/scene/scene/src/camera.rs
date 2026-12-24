@@ -4,8 +4,8 @@ use glam::Vec3;
 use glam::camera::rh::{proj::directx::perspective_infinite_reverse, view::look_to_mat4};
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, RenderError};
+use scene_types::Camera;
 use scene_types::render::{SceneView, ViewUniform};
-use scene_types::{Camera, GlobalTransform};
 
 pub struct ExtractView;
 
@@ -38,14 +38,13 @@ fn create(device: &Device) -> SceneView {
 }
 
 fn view(world: &World, [width, height]: [u32; 2]) -> Option<ViewUniform> {
-    let cameras = world.query::<(&Camera, &GlobalTransform)>();
-    let (camera, place) = cameras.iter().max_by_key(|(camera, _)| camera.priority)?;
+    let (camera, place) = Camera::active(world)?;
     let ratio = width as f32 / height as f32;
     let Camera {
         field_of_view,
         near,
         ..
-    } = *camera;
+    } = camera;
     let lens = perspective_infinite_reverse(field_of_view, ratio, near);
     // The scale of a camera would distort the image.
     let up = place

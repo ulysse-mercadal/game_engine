@@ -11,7 +11,6 @@ use render_api::{
     Size, TextureDesc, TextureWrite, Value, ValuePort, ValueType,
 };
 use scene_types::render::{Batch, SceneMeshes, SceneView};
-use std::iter::zip;
 
 pub const COLOR: TextureFormat = TextureFormat::Rgba16Float;
 pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
@@ -74,7 +73,6 @@ impl RenderNode for ForwardNode {
         // Without a camera or lights, only the background is visible.
         let meshes = context.scene::<SceneMeshes>();
         let scene = meshes.zip(frame_group(gpu, context));
-        let materials = meshes.map_or(Vec::new(), |meshes| material_groups(gpu, context, meshes));
 
         let [r, g, b] = read_color(context, "background").map(f64::from);
         let background = context.cleared("color", Color { r, g, b, a: 1.0 });
@@ -89,20 +87,20 @@ impl RenderNode for ForwardNode {
         if let Some((meshes, frame)) = scene {
             pass.set_bind_group(0, &frame, &[]);
             pass.set_vertex_buffer(1, meshes.instances.slice(..));
-            for (batch, material) in zip(&meshes.batches, &materials) {
-                draw(&mut pass, &gpu.pipelines, batch, material);
+            for batch in &meshes.batches {
+                draw(&mut pass, &gpu.pipelines, batch);
             }
         }
     }
 }
 
-fn draw(pass: &mut RenderPass, pipelines: &Pipelines, batch: &Batch, material: &BindGroup) {
+fn draw(pass: &mut RenderPass, pipelines: &Pipelines, batch: &Batch) {
     // An empty buffer cannot be bound.
     if batch.mesh.index_count == 0 {
         return;
     }
     pass.set_pipeline(pipelines.get(batch));
-    pass.set_bind_group(1, material, &[]);
+    pass.set_bind_group(1, &batch.material.group, &[]);
     pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
     pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
     pass.draw_indexed(0..batch.mesh.index_count, 0, batch.instances.clone());
@@ -122,23 +120,6 @@ fn frame_group(gpu: &GpuObjects, context: &PassContext) -> Option<BindGroup> {
         ],
     };
     Some(context.device.create_bind_group(&descriptor))
-}
-
-/// One for each batch.
-fn material_groups(
-    gpu: &GpuObjects,
-    context: &PassContext,
-    meshes: &SceneMeshes,
-) -> Vec<BindGroup> {
-    let batches = meshes.batches.iter();
-    let groups = batches.map(|batch| {
-        context.device.create_bind_group(&BindGroupDescriptor {
-            label: Some("forward material"),
-            layout: &gpu.pipelines.material_layout,
-            entries: &[entry(0, &batch.material.buffer)],
-        })
-    });
-    groups.collect()
 }
 
 fn entry(binding: u32, buffer: &Buffer) -> BindGroupEntry<'_> {
