@@ -3,7 +3,7 @@
 use crate::Editor;
 use editor_api::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
 use editor_api::ui_kit::{Icon, Typeface};
-use editor_api::{ActionContext, Commands, WorldView};
+use editor_api::{Action, ActionContext, Commands, WorldView};
 use engine_api::ecs::catch_panic;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +42,17 @@ pub enum Choice {
     ResetLayout,
     ShowExtensions,
     ShowShortcuts,
+}
+
+impl Choice {
+    /// Whether it is on or off, rather than something to do.
+    #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
+    pub fn is_state(&self) -> bool {
+        matches!(
+            self,
+            Self::DarkTheme(_) | Self::Typeface(_) | Self::TogglePanel(_)
+        )
+    }
 }
 
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
@@ -125,14 +136,13 @@ impl Editor {
     }
 
     fn scene_menu(&mut self) -> Menu {
-        let actions = self.panels.actions().to_vec();
-        let items = actions.into_iter().map(|action| {
-            let is_enabled = self.with_actions(|ctx| (action.is_enabled)(ctx));
+        let actions = self.panels.actions(&self.engine);
+        let items = actions.into_iter().map(|(action, is_ready)| {
+            let is_enabled = is_ready && self.is_action_enabled(&action);
             Item {
                 icon: action.icon,
                 shortcut: action.shortcut,
-                ..Item::new(action.label, Choice::Action(action.id))
-                    .enabled(is_enabled.unwrap_or(false))
+                ..Item::new(action.label, Choice::Action(action.id)).enabled(is_enabled)
             }
         });
         menu("Scène", items.collect::<Vec<_>>())
@@ -191,6 +201,9 @@ impl Editor {
     /// For a menu that is not drawn by egui, and takes the shortcuts for itself.
     #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
     pub(crate) fn choose_from_system(&mut self, ctx: &Context, item: Item) {
+        if self.dialog.is_some() && item.choice != Choice::Quit {
+            return;
+        }
         let shortcut = item.shortcut.filter(|_| ctx.text_edit_focused());
         match shortcut {
             // It is for the text.
@@ -210,6 +223,16 @@ impl Editor {
             let items = items.filter(|item| item.is_enabled);
             shortcuts.extend(items.filter_map(|item| Some((item.shortcut?, item.choice))));
         }
+        if cfg!(target_os = "macos") {
+            // The key to delete has another name there.
+            let delete = shortcuts
+                .iter()
+                .find(|(it, _)| it.logical_key == Key::Delete);
+            let delete = delete.map(|(it, choice)| (it.modifiers, choice.clone()));
+            shortcuts.extend(delete.map(|(modifiers, choice)| {
+                (KeyboardShortcut::new(modifiers, Key::Backspace), choice)
+            }));
+        }
         // First, or the shorter shortcut would take it.
         shortcuts.sort_by_key(|(shortcut, _)| !shortcut.modifiers.shift);
         let pressed = shortcuts
@@ -221,15 +244,28 @@ impl Editor {
     }
 
     fn act(&mut self, id: &str) {
-        let action = self.panels.actions().iter().find(|it| it.id == id).cloned();
-        let Some(action) = action else {
+        let actions = self.panels.actions(&self.engine);
+        let Some((action, true)) = actions.into_iter().find(|(it, _)| it.id == id) else {
             return;
         };
         if let Err(error) = self.with_actions(|ctx| (action.run)(ctx)) {
-            let text = format!("« {} » a échoué : {error}", action.label);
-            self.messages
-                .add(editor_api::Level::Error, "extension", text);
+            self.report_action(&action, &error);
         }
+    }
+
+    /// An action that cannot even tell is not used again until its plugin is reloaded.
+    fn is_action_enabled(&mut self, action: &Action) -> bool {
+        let is_enabled = self.with_actions(|ctx| (action.is_enabled)(ctx));
+        is_enabled.unwrap_or_else(|error| {
+            self.panels.stop_action(action.id);
+            self.report_action(action, &error);
+            false
+        })
+    }
+
+    fn report_action(&mut self, action: &Action, error: &str) {
+        let text = format!("« {} » a échoué : {error}", action.label);
+        self.report("extension", text);
     }
 
     /// Calls the code of a plugin, then makes what it asks for.
@@ -242,8 +278,10 @@ impl Editor {
                 selection: &mut self.selection,
             })
         });
-        for request in commands.take() {
-            self.run(request);
+        if result.is_ok() {
+            for request in commands.take() {
+                self.run(request);
+            }
         }
         result
     }

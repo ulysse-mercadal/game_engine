@@ -57,8 +57,9 @@ impl Panel for MessagesPanel {
             !self.hidden.contains(&message.level) && message.text.to_lowercase().contains(&wanted)
         });
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for (index, message) in shown.enumerate() {
-                ui.push_id(index, |ui| match is_narrow {
+            for message in shown {
+                let id = (message.level as u8, &message.source, &message.text);
+                ui.push_id(id, |ui| match is_narrow {
                     true => tall_row(ui, message),
                     false => row(ui, message),
                 });
@@ -104,7 +105,7 @@ impl MessagesPanel {
                 |ui| search(ui, "Filtrer les messages", &mut self.wanted),
             );
         } else {
-            self.wanted.clear();
+            search(ui, "Filtrer les messages", &mut self.wanted);
         }
     }
 }
