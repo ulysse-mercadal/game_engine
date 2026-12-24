@@ -21,6 +21,12 @@ pub trait Panel: Send {
         false
     }
 
+    /// Whether files that are dropped on the window are for this panel, which is then shown.
+    /// See [`FilePicker::take_dropped`].
+    fn takes_files(&self) -> bool {
+        false
+    }
+
     /// Called at each frame where the panel is visible.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext);
 }

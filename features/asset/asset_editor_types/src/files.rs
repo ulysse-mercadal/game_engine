@@ -1,6 +1,7 @@
 use editor_api::egui::Context;
 use engine_api::ecs::Resource;
-use std::fs::{DirEntry, FileType};
+use std::collections::HashMap;
+use std::fs::DirEntry;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -16,6 +17,7 @@ pub struct AssetFiles {
     current: Option<Arc<Listing>>,
     /// Filled by another thread, since a disk can be slow.
     next: Option<Arc<OnceLock<Listing>>>,
+    /// When it ended.
     last_read: Option<Instant>,
 }
 
@@ -26,6 +28,8 @@ pub struct Listing {
     pub folders: Vec<String>,
     /// Sorted.
     pub files: Vec<String>,
+    /// The folders directly in each one that has some.
+    inside: HashMap<String, Vec<String>>,
 }
 
 impl AssetFiles {
@@ -44,6 +48,7 @@ impl AssetFiles {
                 self.current = Some(Arc::new(new.clone()));
             }
             self.next = None;
+            self.last_read = Some(Instant::now());
         }
         let is_recent = |last: Instant| last.elapsed() < PERIOD;
         if self.next.is_none() && !self.last_read.is_some_and(is_recent) {
@@ -62,7 +67,6 @@ impl AssetFiles {
     fn read(&mut self, ctx: &Context) {
         let next = Arc::new(OnceLock::new());
         self.next = Some(next.clone());
-        self.last_read = Some(Instant::now());
         let (folder, ctx) = (self.folder.clone(), ctx.clone());
         std::thread::spawn(move || {
             _ = next.set(Listing::read(&folder));
@@ -72,30 +76,42 @@ impl AssetFiles {
 }
 
 impl Listing {
-    /// Hidden files are left out, and links are not followed since they can lead back.
+    /// Hidden files are left out.
     pub fn read(folder: &Path) -> Self {
         let mut listing = Self::default();
-        let mut waiting = vec![String::new()];
-        while let Some(parent) = waiting.pop() {
-            for (name, kind) in entries(&folder.join(&parent)) {
-                let path = join(&parent, &name);
-                if kind.is_dir() {
-                    waiting.push(path.clone());
-                    listing.folders.push(path);
-                } else if kind.is_file() {
-                    listing.files.push(path);
-                }
-            }
+        if let Ok(place) = folder.canonicalize() {
+            listing.read_folder("", &mut vec![place]);
         }
         listing.folders.sort_by_cached_key(|path| sort_key(path));
         listing.files.sort_by_cached_key(|path| sort_key(path));
+        for folder in &listing.folders {
+            let inside = listing.inside.entry(parent_of(folder).to_owned());
+            inside.or_default().push(folder.clone());
+        }
         listing
     }
 
+    /// `places` are where the folder and those it is in really are.
+    fn read_folder(&mut self, folder: &str, places: &mut Vec<PathBuf>) {
+        let Some(entries) = places.last().map(|place| entries(place)) else {
+            return;
+        };
+        for (name, place) in entries {
+            let path = join(folder, &name);
+            if place.is_file() {
+                self.files.push(path);
+            } else if place.is_dir() && !places.contains(&place) {
+                places.push(place);
+                self.read_folder(&path, places);
+                places.pop();
+                self.folders.push(path);
+            }
+        }
+    }
+
     /// The folders directly in another one. The one of the assets is empty.
-    pub fn folders_in(&self, parent: &str) -> impl Iterator<Item = &str> {
-        let folders = self.folders.iter().map(String::as_str);
-        folders.filter(move |folder| parent_of(folder) == parent)
+    pub fn folders_in(&self, parent: &str) -> &[String] {
+        self.inside.get(parent).map_or(&[], Vec::as_slice)
     }
 
     pub fn has_folder(&self, folder: &str) -> bool {
@@ -107,15 +123,20 @@ impl Listing {
     }
 }
 
-fn entries(folder: &Path) -> impl Iterator<Item = (String, FileType)> {
+/// Names of what a folder contains, with where it really is. A link can lead back to a
+/// folder that it is in.
+fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let describe = |entry: DirEntry| {
         // Scenes cannot refer to a name that is not a text.
         let name = entry.file_name().into_string().ok()?;
-        Some((name, entry.file_type().ok()?))
+        let place = match entry.file_type().ok()?.is_symlink() {
+            true => entry.path().canonicalize().ok()?,
+            false => entry.path(),
+        };
+        (!name.starts_with('.')).then_some((name, place))
     };
-    let known = entries.filter_map(describe);
-    known.filter(|(name, _)| !name.starts_with('.'))
+    entries.filter_map(describe).collect()
 }
 
 /// A folder comes right before what it contains, and case does not matter.
@@ -167,9 +188,25 @@ mod tests {
             ["decor", "decor/yard", "Decor-old", "empty"]
         );
         assert_eq!(listing.files, ["decor/A.png", "decor/yard/b.gltf"]);
-        let inside: Vec<_> = listing.folders_in("").collect();
-        assert_eq!(inside, ["decor", "Decor-old", "empty"]);
+        assert_eq!(listing.folders_in(""), ["decor", "Decor-old", "empty"]);
+        assert!(listing.folders_in("empty").is_empty());
         assert!(listing.has_folder("") && !listing.has_folder("yard"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_followed_but_not_in_circles() {
+        let folder = tempfile::tempdir().unwrap();
+        let [project, shared] = ["project", "shared"].map(|name| folder.path().join(name));
+        for folder in [&project, &shared] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        std::fs::write(shared.join("a.png"), "").unwrap();
+        std::os::unix::fs::symlink(&shared, project.join("library")).unwrap();
+        std::os::unix::fs::symlink(&project, shared.join("back")).unwrap();
+        let listing = Listing::read(&project);
+        assert_eq!(listing.folders, ["library"]);
+        assert_eq!(listing.files, ["library/a.png"]);
     }
 
     #[test]

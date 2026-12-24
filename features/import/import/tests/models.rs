@@ -258,3 +258,19 @@ fn a_model_whose_mark_is_disabled_is_not_filled_again() {
     update(&mut engine);
     assert_eq!(engine.world().entity_count(), count);
 }
+
+#[test]
+fn a_model_is_read_again_when_files_change() {
+    let (mut engine, reads) = engine();
+    spawn(&mut engine, "car.fake");
+    spawn(&mut engine, "broken.fake");
+    update(&mut engine);
+    update(&mut engine);
+    assert_eq!(reads.load(Relaxed), 2);
+    let assets = engine.world().resource_mut::<Assets>();
+    assets.unwrap().files_changed();
+    update(&mut engine);
+    assert_eq!(reads.load(Relaxed), 4);
+    // What the user made of its children stays.
+    assert_eq!(find(&engine, "Body").len(), 1);
+}

@@ -4,6 +4,7 @@ use crate::Editor;
 use crate::dialogs::Dialog;
 use crate::menus::Choice;
 use editor_api::egui::{Context, ViewportCommand};
+use engine_api::Assets;
 use engine_api::ecs::Entity;
 use project::{Project, ProjectError, file_name, read_scene};
 use std::fs::File;
@@ -187,6 +188,18 @@ impl Editor {
         match self.is_changed() {
             true => self.dialog = Some(Dialog::Unsaved(next)),
             false => self.go_on(ctx, next),
+        }
+    }
+
+    /// Reads again what comes from these files, which someone else wrote.
+    pub(crate) fn files_changed(&mut self, ctx: &Context, files: &[String]) {
+        if let Some(mut assets) = self.world().resource_mut::<Assets>() {
+            assets.files_changed();
+        }
+        let scene = self.file.path.clone();
+        let is_scene = |path: &PathBuf| files.iter().any(|file| Path::new(file) == path);
+        if let Some(scene) = scene.filter(is_scene) {
+            self.leave_scene(ctx, Next::OpenFile(scene));
         }
     }
 

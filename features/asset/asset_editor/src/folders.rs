@@ -18,7 +18,7 @@ pub fn tree(ui: &mut Ui, listing: &Listing, current: &mut String) {
 }
 
 fn folder(ui: &mut Ui, listing: &Listing, path: &str, depth: usize, current: &mut String) {
-    let children: Vec<_> = listing.folders_in(path).collect();
+    let children = listing.folders_in(path);
     let id = Id::unique(("asset folder", path));
     let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, depth == 0);
     let label = if path.is_empty() { ROOT } else { name_of(path) };

@@ -65,6 +65,8 @@ struct ModelNodes {
     by_path: BTreeMap<String, Arc<[ImportedNode]>>,
     /// See [`Extensions::revision`].
     importers: u64,
+    /// See [`Assets::files_revision`].
+    files: u64,
 }
 
 fn import_models(ctx: &mut SystemContext<'_>) {
@@ -74,7 +76,8 @@ fn import_models(ctx: &mut SystemContext<'_>) {
 }
 
 /// Reads the files that no report mentions. Every file is read again when a plugin
-/// that reads them comes, goes or is reloaded.
+/// that reads them comes, goes or is reloaded, and when files change: a model also depends
+/// on others, such as its images.
 fn read_new_files(ctx: &SystemContext<'_>) {
     let resources = (
         ctx.resource::<Extensions>(),
@@ -85,9 +88,9 @@ fn read_new_files(ctx: &SystemContext<'_>) {
     let (Some(extensions), Some(mut assets), Some(mut reports), Some(mut nodes)) = resources else {
         return;
     };
-    let importers = extensions.revision::<Importers>();
-    if nodes.importers != importers {
-        nodes.importers = importers;
+    let current = (extensions.revision::<Importers>(), assets.files_revision());
+    if (nodes.importers, nodes.files) != current {
+        (nodes.importers, nodes.files) = current;
         reports.0.clear();
     }
     for model in ctx.query::<&Model>().iter() {

@@ -10,8 +10,7 @@ use glam::Vec3;
 use scene_editor_types::{Projection, Ray};
 use scene_types::Transform;
 
-/// Where to drop when there is no ground on the way, and where the ground is too far.
-const AHEAD: f32 = 10.0;
+/// Where the ground is too far.
 const FARTHEST: f32 = 1000.0;
 
 /// Whether a file that can be an object is dragged over a widget.
@@ -33,13 +32,14 @@ pub fn drop_below(response: &Response, ctx: &mut PanelContext, parent: Option<En
 }
 
 /// Adds the file that is dropped on the view, where the mouse is. `distance` finds what
-/// is on the way of a ray.
+/// is on the way of a ray, and `ahead` is where to drop if there is nothing, nor the ground.
 pub fn drop_in_view(
     ui: &Ui,
     response: &Response,
     projection: &Projection,
     ctx: &mut PanelContext,
     step: Option<f32>,
+    ahead: f32,
     distance: impl FnOnce(Ray) -> Option<f32>,
 ) {
     if is_target(response, ctx) {
@@ -56,10 +56,14 @@ pub fn drop_in_view(
     };
     let ray = projection.ray(pointer);
     let hit = distance(ray).or_else(|| to_ground(ray));
-    let mut translation = ray.origin + ray.direction * hit.unwrap_or(AHEAD);
+    let mut translation = ray.origin + ray.direction * hit.unwrap_or(ahead);
     if let Some(step) = step.filter(|step| *step > 0.0) {
-        translation.x = (translation.x / step).round() * step;
-        translation.z = (translation.z / step).round() * step;
+        let stepped = (translation / step).round() * step;
+        translation = match hit {
+            // It stays on what it is dropped on.
+            Some(_) => stepped.with_y(translation.y),
+            None => stepped,
+        };
     }
     let place = Transform {
         translation,

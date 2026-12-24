@@ -8,12 +8,14 @@ pub struct DraggedFile {
     pub path: String,
 }
 
-/// Lets the user choose files anywhere on the disk, in a window of the system.
+/// Lets the user bring files from anywhere on the disk, chosen in a window of the system or
+/// dropped on the one of the editor.
 #[derive(Debug, Default)]
 pub struct FilePicker {
     question: Option<FileQuestion>,
     is_open: bool,
     answer: Option<(&'static str, Vec<PathBuf>)>,
+    dropped: Vec<PathBuf>,
 }
 
 /// What a panel wants to know.
@@ -43,6 +45,12 @@ impl FilePicker {
         answer.map(|(_, files)| files)
     }
 
+    /// The files that the user dropped on the window, once. For the panels that
+    /// [take them](crate::Panel::takes_files).
+    pub fn take_dropped(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.dropped)
+    }
+
     pub fn is_open(&self) -> bool {
         self.is_open || self.question.is_some()
     }
@@ -60,6 +68,10 @@ impl FilePicker {
     pub fn answer(&mut self, id: &'static str, files: Vec<PathBuf>) {
         self.is_open = false;
         self.answer = Some((id, files));
+    }
+
+    pub fn drop_files(&mut self, files: impl IntoIterator<Item = PathBuf>) {
+        self.dropped.extend(files);
     }
 }
 

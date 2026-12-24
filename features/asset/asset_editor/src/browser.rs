@@ -14,6 +14,7 @@ use editor_api::ui_kit::{
 use editor_api::{DraggedFile, Panel, PanelContext};
 use engine_api::Assets;
 use scene_types::Transform;
+use std::sync::Arc;
 
 /// Below this width, the folders are a list above the files.
 const NARROW: f32 = 520.0;
@@ -34,6 +35,17 @@ pub struct Browser {
     kind: Option<&'static str>,
     selected: Option<String>,
     import: Import,
+    found: Found,
+}
+
+/// The files to show, which only change with this.
+#[derive(Default)]
+struct Found {
+    listing: Arc<Listing>,
+    folder: String,
+    wanted: String,
+    kind: Option<KindInfo>,
+    files: Arc<[String]>,
 }
 
 /// What the user asks for a file.
@@ -51,6 +63,10 @@ impl Panel for Browser {
 
     fn icon(&self) -> Icon {
         Icon::Folder
+    }
+
+    fn takes_files(&self) -> bool {
+        true
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
@@ -82,7 +98,7 @@ impl Browser {
         &mut self,
         ui: &mut Ui,
         ctx: &mut PanelContext,
-        listing: &Listing,
+        listing: &Arc<Listing>,
         kinds: &[KindInfo],
         area: Rect,
     ) {
@@ -151,7 +167,7 @@ impl Browser {
         &mut self,
         ui: &mut Ui,
         ctx: &mut PanelContext,
-        listing: &Listing,
+        listing: &Arc<Listing>,
         kinds: &[KindInfo],
     ) {
         ui.horizontal(|ui| {
@@ -169,30 +185,47 @@ impl Browser {
         self.files(ui, ctx, listing, kinds);
     }
 
-    /// Whether to show a file. A search also looks in the folders below.
-    fn is_shown(&self, path: &str, kinds: &[KindInfo]) -> bool {
-        let kind = kind_of(kinds, path).map(|kind| kind.id);
-        if self.kind.is_some() && self.kind != kind {
-            return false;
+    /// The files of the folder, or those below that a search finds.
+    fn find(&mut self, listing: &Arc<Listing>, kinds: &[KindInfo]) -> Arc<[String]> {
+        let kind = kinds.iter().find(|kind| Some(kind.id) == self.kind);
+        let found = &self.found;
+        let is_same = Arc::ptr_eq(&found.listing, listing)
+            && (&found.folder, &found.wanted) == (&self.folder, &self.wanted)
+            && found.kind.as_ref() == kind;
+        if !is_same {
+            let files = listing.files.iter();
+            let files = files.filter(|path| self.is_found(path, kind));
+            self.found = Found {
+                files: files.cloned().collect(),
+                listing: listing.clone(),
+                folder: self.folder.clone(),
+                wanted: self.wanted.clone(),
+                kind: kind.cloned(),
+            };
         }
+        self.found.files.clone()
+    }
+
+    fn is_found(&self, path: &str, kind: Option<&KindInfo>) -> bool {
         let wanted = self.wanted.trim().to_lowercase();
-        if wanted.is_empty() {
-            return parent_of(path) == self.folder;
-        }
-        let rest = path.strip_prefix(&self.folder);
-        let is_below = self.folder.is_empty() || rest.is_some_and(|rest| rest.starts_with('/'));
-        is_below && name_of(path).to_lowercase().contains(&wanted)
+        let is_named = if wanted.is_empty() {
+            parent_of(path) == self.folder
+        } else {
+            let rest = path.strip_prefix(&self.folder);
+            let is_below = self.folder.is_empty() || rest.is_some_and(|it| it.starts_with('/'));
+            is_below && name_of(path).to_lowercase().contains(&wanted)
+        };
+        is_named && kind.is_none_or(|kind| kind.includes(path))
     }
 
     fn files(
         &mut self,
         ui: &mut Ui,
         ctx: &mut PanelContext,
-        listing: &Listing,
+        listing: &Arc<Listing>,
         kinds: &[KindInfo],
     ) {
-        let files = listing.files.iter();
-        let files: Vec<_> = files.filter(|path| self.is_shown(path, kinds)).collect();
+        let files = self.find(listing, kinds);
         if files.is_empty() {
             return self.nothing(ui);
         }
@@ -218,7 +251,7 @@ impl Browser {
 
     fn nothing(&self, ui: &mut Ui) {
         if self.wanted.trim().is_empty() && self.kind.is_none() {
-            let help = "Déposez des fichiers dans la fenêtre, ou cliquez sur Importer.";
+            let help = "Cliquez sur Importer pour y copier des fichiers.";
             return empty_state(ui, Icon::Folder, "Ce dossier est vide", help);
         }
         let text = RichText::new("Aucun asset ne correspond.");
