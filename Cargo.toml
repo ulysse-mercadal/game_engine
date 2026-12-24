@@ -13,7 +13,9 @@ ecs = { path = "core/ecs" }
 ecs_derive = { path = "core/ecs_derive" }
 
 atomic_refcell = "0.1.14"
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "multi_threaded"] }
 bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"] }
+criterion = { version = "0.8.2", default-features = false }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
