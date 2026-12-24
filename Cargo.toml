@@ -5,6 +5,7 @@ members = [
     "contracts/engine_api",
     "contracts/render_api",
     "contracts/ui_kit",
+    "core/ai_link",
     "core/ecs",
     "core/ecs_derive",
     "core/engine",
@@ -28,6 +29,7 @@ rust-version = "1.97"
 publish = false
 
 [workspace.dependencies]
+ai_link = { path = "core/ai_link" }
 editor_api = { path = "contracts/editor_api" }
 ecs = { path = "core/ecs" }
 ecs_derive = { path = "core/ecs_derive" }
@@ -78,6 +80,7 @@ bytemuck = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }
 gilrs = "0.11"
+getrandom = "0.4"
 # bevy_reflect decides the version.
 glam = "0.33"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "persistence", "wayland", "wgpu_no_default_features", "x11"] }
@@ -89,6 +92,7 @@ gltf = { version = "1.4", default-features = false, features = ["utils", "names"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libloading = "0.9.1"
 rayon = "1.12"
+schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
