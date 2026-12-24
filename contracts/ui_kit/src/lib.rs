@@ -24,7 +24,7 @@ mod theme;
 mod tree;
 mod vector;
 
-pub use button::{Button, ButtonKind, icon_button, tool_button};
+pub use button::{Button, ButtonKind, icon_button, tool_button, tool_toggle};
 pub use check::{check_box, check_row};
 pub use choice::choice;
 pub use color::color;

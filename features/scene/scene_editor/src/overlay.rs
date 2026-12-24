@@ -2,7 +2,6 @@
 
 use crate::hierarchy::name;
 use crate::picking::bounds;
-use crate::projection::Projection;
 use editor_api::egui::{
     Align2, Color32, FontId, Id, Popup, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, WidgetInfo,
     pos2, vec2,
@@ -15,6 +14,7 @@ use editor_api::ui_kit::{
 use editor_api::{Level, Outline, PanelContext};
 use engine_api::ecs::{Entity, catch_panic};
 use glam::Vec3;
+use scene_editor_types::Projection;
 
 const PILL_HEIGHT: f32 = 28.0;
 

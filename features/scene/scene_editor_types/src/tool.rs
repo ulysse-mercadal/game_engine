@@ -1,0 +1,93 @@
+use crate::Projection;
+use editor_api::egui::{Key, Response, Ui};
+use editor_api::ui_kit::Icon;
+use editor_api::{Commands, Selection, WorldView};
+use engine_api::ResourceMap;
+use engine_api::ecs::Resource;
+
+engine_api::extension_point! {
+    /// Tools of the view, in the toolbar.
+    pub ViewTools("scene.view_tools"): dyn ViewTool
+}
+
+/// What the user holds in the view, such as "move objects".
+pub trait ViewTool: Send + Sync {
+    /// A stable name, prefixed by the plugin.
+    fn id(&self) -> &'static str;
+
+    fn label(&self) -> &'static str;
+
+    fn icon(&self) -> Icon;
+
+    /// Takes the tool, while the user does not write.
+    fn key(&self) -> Option<Key>;
+
+    /// The one with the smallest number comes first.
+    fn order(&self) -> i32;
+
+    /// Draws over the image and reacts to the mouse, at each frame where the user has the
+    /// tool. Returns whether the mouse is for the tool: the view then selects nothing.
+    ///
+    /// What it has to remember goes in the session.
+    fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool;
+}
+
+/// Everything a tool has access to.
+pub struct ToolContext<'a> {
+    pub world: WorldView<'a>,
+    pub commands: &'a mut Commands,
+    pub selection: &'a mut Selection,
+    /// See [`PanelContext::session`](editor_api::PanelContext::session).
+    pub session: &'a mut ResourceMap,
+    /// Where the points of the world are on the screen.
+    pub projection: &'a Projection,
+    /// The whole image. It can be clicked and dragged.
+    pub view: &'a Response,
+}
+
+/// Id of the tool that only selects.
+pub const SELECT: &str = "scene.select";
+
+/// What the user chose for every tool. It is in the session.
+#[derive(Resource, Clone, Debug, PartialEq)]
+#[resource(id = "scene.tool_settings")]
+pub struct ToolSettings {
+    /// Id of the current tool.
+    pub tool: String,
+    /// Along the axes of the object, instead of those of the world.
+    pub is_local: bool,
+    /// Whether changes go step by step.
+    pub is_snapping: bool,
+    pub snap: Snap,
+}
+
+/// The size of the steps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Snap {
+    pub distance: f32,
+    /// In degrees.
+    pub angle: f32,
+    pub scale: f32,
+}
+
+impl Default for ToolSettings {
+    fn default() -> Self {
+        Self {
+            tool: SELECT.to_owned(),
+            is_local: false,
+            is_snapping: false,
+            snap: Snap {
+                distance: 0.25,
+                angle: 15.0,
+                scale: 0.1,
+            },
+        }
+    }
+}
+
+impl ToolSettings {
+    /// The steps to follow, if any.
+    pub fn steps(&self) -> Option<Snap> {
+        self.is_snapping.then_some(self.snap)
+    }
+}

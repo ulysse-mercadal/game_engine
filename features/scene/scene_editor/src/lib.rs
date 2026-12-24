@@ -5,17 +5,19 @@ mod hierarchy;
 mod orbit;
 mod overlay;
 mod picking;
-mod projection;
+mod tools;
 mod viewport;
 
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{
     Action, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Place,
-    export_editor_plugin,
+    ToolbarParts, export_editor_plugin,
 };
 use engine_api::Manifest;
 use hierarchy::Hierarchy;
+use scene_editor_types::{ViewModes, ViewOverlays, ViewTools};
+use tools::ToolButtons;
 use viewport::{GameView, SceneView};
 
 #[derive(Default)]
@@ -32,6 +34,10 @@ impl EditorPlugin for SceneEditor {
         registrar.panel("scene.hierarchy", Place::Left, Hierarchy::default());
         registrar.panel("scene.viewport", Place::Center, SceneView::default());
         registrar.panel("scene.game", Place::Center, GameView);
+        registrar.extension_point::<ViewModes>();
+        registrar.extension_point::<ViewOverlays>();
+        registrar.extension_point::<ViewTools>();
+        registrar.provide::<ToolbarParts>(Box::new(ToolButtons));
         looks()
             .into_iter()
             .for_each(|look| registrar.component(look));

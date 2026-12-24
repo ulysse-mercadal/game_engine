@@ -16,7 +16,7 @@ use editor_api::{
 use egui_wgpu::RenderState;
 use engine::{Engine, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, CommandError, LogicPlugin};
+use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap};
 use plugin_host::Target;
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,8 @@ pub struct Editor {
     pub(crate) messages: Messages,
     pub(crate) layout: Layout,
     pub(crate) selection: Selection,
+    /// See [`PanelContext::session`].
+    pub(crate) session: ResourceMap,
     pub(crate) preferences: Preferences,
     pub(crate) dialog: Option<Dialog>,
     /// Names of what is open.
@@ -64,6 +66,7 @@ impl Default for Editor {
             messages: Messages::default(),
             layout: Layout::default(),
             selection: Selection::default(),
+            session: ResourceMap::default(),
             preferences: Preferences::default(),
             dialog: None,
             project: String::new(),
@@ -210,10 +213,17 @@ impl Editor {
             self.report("extension", failure.to_string());
         }
         self.report_stopped_plugins();
+        self.update_extensions();
         self.stats.systems = self.engine.schedule().stats();
         self.stats.components = self.engine.world_mut().component_stats();
         let world = self.engine.world();
         self.selection.keep(|entity| world.is_alive(entity));
+    }
+
+    fn update_extensions(&mut self) {
+        for (plugin, error) in self.panels.update_extensions(&self.engine) {
+            self.report("extension", format!("{plugin} s'est arrêté : {error}"));
+        }
     }
 
     /// Adds a message for each logic plugin that stopped since the last call.
@@ -241,6 +251,7 @@ impl Editor {
             messages,
             layout,
             selection,
+            session,
             stats,
             scene,
             ..
@@ -249,7 +260,7 @@ impl Editor {
         let mut repairs = Vec::new();
         let mut draw = |id: &str, ui: &mut Ui| {
             let missing = panels.missing(id, engine);
-            let Some((panel, looks)) = panels.get_with_looks(id) else {
+            let Some((panel, looks, extensions)) = panels.get_with_shared(id) else {
                 let help = format!("Aucune extension n'a le panneau « {id} ».");
                 return panel_problem(ui, "Panneau absent", &help);
             };
@@ -271,6 +282,8 @@ impl Editor {
                 stats,
                 messages,
                 looks,
+                extensions,
+                session,
                 scene,
             };
             let margin = if panel.is_full { 0.0 } else { size::GAP };

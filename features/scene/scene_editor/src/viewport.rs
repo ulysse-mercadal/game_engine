@@ -1,7 +1,7 @@
 use crate::orbit::Orbit;
 use crate::overlay::{self, Repair};
-use crate::picking::{Ray, bounds_of_all, pick};
-use crate::projection::Projection;
+use crate::picking::{bounds_of_all, pick};
+use crate::tools;
 use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Ui, UiBuilder, vec2,
 };
@@ -9,14 +9,23 @@ use editor_api::ui_kit::{Entry, Icon, menu, size};
 use editor_api::{Panel, PanelContext, ViewRequest, Viewpoint};
 use engine_api::ecs::Entity;
 use glam::Vec2;
-use scene_render_types::camera_viewpoint;
+use scene_editor_types::{Projection, ToolContext, ViewModes, ViewOverlays};
+use scene_render_types::{Highlight, camera_viewpoint};
+use std::collections::HashSet;
+
+/// The way to draw of the project.
+const PROJECT_MODE: &str = "Éclairé";
 
 /// The scene as it is drawn, seen from a free camera or from the one of the game.
 pub struct SceneView {
     orbit: Orbit,
     uses_scene_camera: bool,
-    /// Lines around the selected entity, and the axes.
+    /// Label of the way to draw. `None` for the one of the project.
+    mode: Option<String>,
+    /// Lines around the selected entities, and the axes.
     shows_marks: bool,
+    /// Labels of the overlays that the user hides.
+    hidden: HashSet<String>,
     under: Option<Under>,
 }
 
@@ -32,6 +41,8 @@ impl Default for SceneView {
         Self {
             orbit: Orbit::default(),
             uses_scene_camera: false,
+            mode: None,
+            hidden: HashSet::new(),
             shows_marks: true,
             under: None,
         }
@@ -59,13 +70,15 @@ impl Panel for SceneView {
         }
         let area = response.rect;
         let viewpoint = (!self.uses_scene_camera).then(|| self.orbit.viewpoint());
-        draw(ui, area, viewpoint, ctx);
+        self.mode_keys(ui, &response, ctx);
+        let request = self.request(ui, area, viewpoint, ctx);
+        draw(ui, area, request, ctx);
         let eye = viewpoint.or_else(|| camera_viewpoint(&ctx.world.query()));
         match eye {
             Some(eye) => self.show_marks(ui, &response, &eye, ctx),
             None => overlay::no_camera(&mut ui.new_child(UiBuilder::new().max_rect(area))),
         }
-        self.controls(ui, area);
+        self.controls(ui, area, ctx);
         show_errors(ui, area, ctx);
     }
 }
@@ -91,7 +104,8 @@ impl Panel for GameView {
             return overlay::no_camera(ui);
         }
         let area = ui.available_rect_before_wrap();
-        draw(ui, area, None, ctx);
+        let request = ViewRequest::new(pixels(ui, area), None);
+        draw(ui, area, request, ctx);
         show_errors(ui, area, ctx);
     }
 }
@@ -122,11 +136,55 @@ impl SceneView {
         }
     }
 
+    fn request(
+        &self,
+        ui: &Ui,
+        area: Rect,
+        viewpoint: Option<Viewpoint>,
+        ctx: &PanelContext,
+    ) -> ViewRequest {
+        let mut request = ViewRequest::new(pixels(ui, area), viewpoint);
+        let modes = ctx.extensions.get::<ViewModes>();
+        let mut modes = modes.filter_map(|mode| mode.call(|it| (it.label, it.pipeline.clone())));
+        let current = modes.find(|(label, _)| self.mode.as_deref() == Some(*label));
+        request.pipeline = current.map(|(_, pipeline)| pipeline);
+        let overlays = ctx.extensions.get::<ViewOverlays>();
+        let overlays = overlays.filter_map(|it| it.call(|it| (it.label, it.pipeline.clone())));
+        let shown = overlays.filter(|(label, _)| !self.hidden.contains(*label));
+        request.overlays = shown.map(|(_, pipeline)| pipeline).collect();
+        let is_alive = |entity: &Entity| ctx.world.is_alive(*entity);
+        request.settings.insert(Highlight {
+            selected: ctx.selection.entities().to_vec(),
+            hovered: ctx.selection.hovered().filter(is_alive),
+        });
+        request
+    }
+
+    /// One number for each way to draw.
+    fn mode_keys(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
+        if ui.ctx().text_edit_focused() || !response.contains_pointer() {
+            return;
+        }
+        let is_pressed = |key| ui.input(|input| input.key_pressed(key));
+        if is_pressed(Key::Num1) {
+            self.mode = None;
+        }
+        for mode in ctx.extensions.get::<ViewModes>() {
+            let mode = mode.call(|mode| (mode.key, mode.label.to_owned()));
+            if let Some((Some(key), label)) = mode
+                && is_pressed(key)
+            {
+                self.mode = Some(label);
+            }
+        }
+    }
+
     /// The buttons at the top left of the image.
-    fn controls(&mut self, ui: &mut Ui, area: Rect) {
+    fn controls(&mut self, ui: &mut Ui, area: Rect, ctx: &PanelContext) {
         let place = Rect::from_min_size(area.min + vec2(10.0, 10.0), vec2(area.width(), 28.0));
         let layout = Layout::left_to_right(Align::Center);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
+        self.mode_menu(&mut ui, ctx);
         let cameras = [("Perspective", false), ("Caméra du jeu", true)];
         let current = cameras[usize::from(self.uses_scene_camera)].0;
         let button = overlay::menu_button(&mut ui, Icon::Camera, current, "Caméra");
@@ -138,31 +196,85 @@ impl SceneView {
                 }
             }
         });
+        self.overlay_toggles(&mut ui, ctx);
         overlay::toggle(&mut ui, Icon::Gizmo, "Repères", &mut self.shows_marks);
+    }
+
+    /// Absent when there is only one way to draw.
+    fn mode_menu(&mut self, ui: &mut Ui, ctx: &PanelContext) {
+        let modes = ctx.extensions.get::<ViewModes>();
+        let modes = modes.filter_map(|mode| mode.call(|mode| (mode.label, mode.key)));
+        let modes: Vec<_> = modes.collect();
+        if modes.is_empty() {
+            return;
+        }
+        let is_known = |label: &&String| modes.iter().any(|(mode, _)| mode == label);
+        let current = self.mode.clone().filter(|label| is_known(&label));
+        let shown = current.as_deref().unwrap_or(PROJECT_MODE);
+        let button = overlay::menu_button(ui, Icon::Sun, shown, "Mode de rendu");
+        menu(&button, |ui| {
+            for (label, key) in [(PROJECT_MODE, Some(Key::Num1))].into_iter().chain(modes) {
+                let mut entry = Entry::new(label).checked(label == shown);
+                if let Some(key) = key {
+                    entry = entry.shortcut(key.symbol_or_name());
+                }
+                if entry.show(ui).clicked() {
+                    self.mode = (label != PROJECT_MODE).then(|| label.to_owned());
+                }
+            }
+        });
+    }
+
+    fn overlay_toggles(&mut self, ui: &mut Ui, ctx: &PanelContext) {
+        let mut seen = Vec::new();
+        for overlay in ctx.extensions.get::<ViewOverlays>() {
+            let Some((label, icon)) = overlay.call(|it| (it.label, it.icon)) else {
+                continue;
+            };
+            if seen.contains(&label) {
+                continue;
+            }
+            seen.push(label);
+            let mut is_shown = !self.hidden.contains(label);
+            overlay::toggle(ui, icon, label, &mut is_shown);
+            match is_shown {
+                true => _ = self.hidden.remove(label),
+                false => _ = self.hidden.insert(label.to_owned()),
+            }
+        }
     }
 
     /// Shows what is selected and what is under the mouse, and lets the user select.
     fn show_marks(
         &mut self,
-        ui: &Ui,
+        ui: &mut Ui,
         response: &Response,
         eye: &Viewpoint,
         ctx: &mut PanelContext,
     ) {
         let area = response.rect;
-        let is_free = ui.input(|input| !input.pointer.any_down());
-        let pointer = response
-            .hover_pos()
-            .filter(|_| is_free || response.clicked());
-        if response.clicked() {
+        let projection = Projection::new(eye, area);
+        let mut tool = ToolContext {
+            world: ctx.world,
+            commands: ctx.commands,
+            selection: ctx.selection,
+            session: ctx.session,
+            projection: &projection,
+            view: response,
+        };
+        let is_taken = tools::use_current(ui, ctx.extensions, &mut tool);
+        let is_free = !is_taken && ui.input(|input| !input.pointer.any_down());
+        let is_clicked = response.clicked() && !is_taken;
+        let pointer = response.hover_pos().filter(|_| is_free || is_clicked);
+        if is_clicked {
             // The scene may have changed while the mouse stayed there.
             self.under = None;
         }
-        let under = pointer.and_then(|pointer| self.under(eye, area, pointer, ctx));
+        let under = pointer.and_then(|pointer| self.under(eye, &projection, pointer, ctx));
         if let Some(entity) = under {
             ctx.selection.hover(entity);
         }
-        if response.clicked() {
+        if is_clicked {
             let adds = ui.input(|input| input.modifiers.command || input.modifiers.shift);
             match under {
                 Some(entity) if adds => ctx.selection.toggle(entity),
@@ -171,7 +283,6 @@ impl SceneView {
                 None => ctx.selection.clear(),
             }
         }
-        let projection = Projection::new(eye, area);
         if self.shows_marks {
             for entity in ctx.selection.entities().to_vec() {
                 overlay::outlines(ui, ctx, &projection, entity);
@@ -191,7 +302,7 @@ impl SceneView {
     fn under(
         &mut self,
         eye: &Viewpoint,
-        area: Rect,
+        projection: &Projection,
         pointer: Pos2,
         ctx: &PanelContext,
     ) -> Option<Entity> {
@@ -199,8 +310,7 @@ impl SceneView {
         if let Some(known) = known.filter(|it| it.pointer == pointer && it.eye == *eye) {
             return known.entity.filter(|entity| ctx.world.is_alive(*entity));
         }
-        let ray = Ray::through(eye, inside(area, pointer), area.aspect_ratio());
-        let entity = pick(ctx.world, ray);
+        let entity = pick(ctx.world, projection.ray(pointer));
         self.under = Some(Under {
             pointer,
             eye: *eye,
@@ -211,10 +321,8 @@ impl SceneView {
 }
 
 /// Shows the image of the scene, with round corners.
-fn draw(ui: &Ui, area: Rect, viewpoint: Option<Viewpoint>, ctx: &mut PanelContext) {
-    let pixels = area.size() * ui.pixels_per_point();
-    let size = [pixels.x.round() as u32, pixels.y.round() as u32];
-    let texture = ctx.view.draw(ViewRequest::new(size, viewpoint));
+fn draw(ui: &Ui, area: Rect, request: ViewRequest, ctx: &mut PanelContext) {
+    let texture = ctx.view.draw(request);
     if let Some(texture) = texture {
         Image::new((texture, area.size()))
             .corner_radius(size::PANEL_RADIUS)
@@ -233,8 +341,8 @@ fn show_errors(ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
     }
 }
 
-/// Where a point is in an area, from (0, 0) to (1, 1).
-fn inside(area: Rect, point: Pos2) -> Vec2 {
-    let offset = (point - area.min) / area.size();
-    Vec2::new(offset.x, offset.y)
+/// Size of an area of the screen.
+fn pixels(ui: &Ui, area: Rect) -> [u32; 2] {
+    let pixels = area.size() * ui.pixels_per_point();
+    [pixels.x.round() as u32, pixels.y.round() as u32]
 }

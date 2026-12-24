@@ -138,6 +138,25 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     response.on_hover_text(name)
 }
 
+/// A button of the toolbar that stays pressed. It has no tooltip of its own.
+pub fn tool_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response {
+    let theme = Theme::of(ui);
+    let (area, response) = ui.allocate_exact_size(vec2(36.0, 28.0), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
+    let ink = if is_on {
+        pill(ui, area, theme.selection);
+        theme.on_selection
+    } else if response.hovered() {
+        pill(ui, area, theme.button);
+        theme.text
+    } else {
+        theme.text
+    };
+    icon.paint(ui, area.center(), LARGE, ink);
+    focus_ring(ui, area, &response);
+    response
+}
+
 /// The same in the toolbar, where icons are larger. It has no tooltip of its own.
 pub fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_enabled: bool) -> Response {
     let theme = Theme::of(ui);

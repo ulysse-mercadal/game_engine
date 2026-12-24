@@ -269,13 +269,18 @@ impl Editor {
     }
 
     /// Calls the code of a plugin, then makes what it asks for.
-    fn with_actions<R>(&mut self, call: impl FnOnce(&mut ActionContext) -> R) -> Result<R, String> {
+    pub(crate) fn with_actions<R>(
+        &mut self,
+        call: impl FnOnce(&mut ActionContext) -> R,
+    ) -> Result<R, String> {
         let mut commands = Commands::default();
         let result = catch_panic(|| {
             call(&mut ActionContext {
                 world: WorldView::new(self.engine.world()),
                 commands: &mut commands,
                 selection: &mut self.selection,
+                extensions: self.panels.extensions(),
+                session: &mut self.session,
             })
         });
         if result.is_ok() {

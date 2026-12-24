@@ -1,5 +1,6 @@
 use crate::{Commands, Selection, WorldView};
 use egui::KeyboardShortcut;
+use engine_api::{Extensions, ResourceMap};
 use ui_kit::Icon;
 
 /// Something that the user can do from the menu "Scène", or with a shortcut.
@@ -20,4 +21,8 @@ pub struct ActionContext<'a> {
     pub world: WorldView<'a>,
     pub commands: &'a mut Commands,
     pub selection: &'a mut Selection,
+    /// See [`PanelContext::extensions`](crate::PanelContext::extensions).
+    pub extensions: &'a Extensions,
+    /// See [`PanelContext::session`](crate::PanelContext::session).
+    pub session: &'a mut ResourceMap,
 }
