@@ -74,7 +74,8 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: [u8; 3]) -> Option<Edited<[u8
         margin.show(ui, |ui| picker(ui, value)).inner
     });
     let picked = popup.and_then(|popup| popup.inner);
-    let is_held = ui.input(|input| input.pointer.any_down());
+    // The last change may come along with the release.
+    let is_held = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
     picked.map(|value| Edited {
         value,
         gesture: is_held.then_some(id),

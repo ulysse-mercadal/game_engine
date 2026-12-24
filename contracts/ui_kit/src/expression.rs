@@ -51,6 +51,8 @@ impl Parser<'_> {
         }
         let value = if self.take('-') {
             -self.signed()?
+        } else if self.take('+') {
+            self.signed()?
         } else if self.take('(') {
             let value = self.sum()?;
             self.take(')').then_some(value)?
@@ -67,9 +69,7 @@ impl Parser<'_> {
             self.rest = rest.trim_start();
             return Some(f64::INFINITY);
         }
-        let is_part = |letter: char| letter.is_ascii_digit() || letter == '.' || letter == ',';
-        let end = self.rest.find(|letter| !is_part(letter));
-        let (number, rest) = self.rest.split_at(end.unwrap_or(self.rest.len()));
+        let (number, rest) = self.rest.split_at(number_length(self.rest));
         let value = number.replace(',', ".").parse().ok()?;
         self.rest = rest.trim_start();
         Some(value)
@@ -80,6 +80,22 @@ impl Parser<'_> {
         self.rest = rest.map_or(self.rest, str::trim_start);
         rest.is_some()
     }
+}
+
+/// Length of the number at the start of a text, with its exponent.
+fn number_length(text: &str) -> usize {
+    let until = |start: usize, is_part: fn(char) -> bool| {
+        let end = text[start..].find(|letter| !is_part(letter));
+        end.map_or(text.len(), |end| start + end)
+    };
+    let digits = until(0, |letter| matches!(letter, '0'..='9' | '.' | ','));
+    let Some(exponent) = text[digits..].strip_prefix(['e', 'E']) else {
+        return digits;
+    };
+    let has_sign = exponent.starts_with(['+', '-']);
+    let start = digits + 1 + usize::from(has_sign);
+    let end = until(start, |letter| letter.is_ascii_digit());
+    if end == start { digits } else { end }
 }
 
 #[cfg(test)]
@@ -93,12 +109,16 @@ mod tests {
         assert_eq!(evaluate("-(1 + 2) * -2"), Some(6.0));
         assert_eq!(evaluate("8 / 2 / 2"), Some(2.0));
         assert_eq!(evaluate("0,25"), Some(0.25));
+        assert_eq!(evaluate("+5"), Some(5.0));
+        assert_eq!(evaluate("1e3 + 2.5E-1"), Some(1000.25));
         assert_eq!(evaluate("-inf"), Some(f64::NEG_INFINITY));
     }
 
     #[test]
     fn a_text_that_means_nothing_is_refused() {
-        for text in ["", "1 +", "(1", "1)", "two", "1 2", "1.2.3"] {
+        for text in [
+            "", "1 +", "(1", "1)", "two", "1 2", "1.2.3", "1e", "2e+", "1é",
+        ] {
             assert_eq!(evaluate(text), None, "{text}");
         }
         assert_eq!(evaluate(&"(".repeat(100_000)), None);
