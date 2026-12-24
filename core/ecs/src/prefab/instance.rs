@@ -40,7 +40,7 @@ impl World {
     }
 
     /// Makes a prefab from an entity and its children, which become an instance of
-    /// it. This is also how the changes made to an instance go to its prefab, and so
+    /// it, unless they are a part of an instance of another prefab. This is also how the changes made to an instance go to its prefab, and so
     /// to the other instances, see [`World::set_prefab`].
     ///
     /// References to entities outside of the tree are not kept. An instance of
@@ -58,12 +58,10 @@ impl World {
         if let Some(old) = self.prefabs.get(name) {
             self.check_prefab(old)?;
         }
-        // Those that left the tree are on their own.
-        for member in self.sources::<PrefabInstance>(root).to_vec() {
-            self.remove::<PrefabInstance>(member);
-        }
-        for (entity, node) in nodes {
-            self.mark_instance(name, entity, node, root)?;
+        let instance = self.get::<PrefabInstance>(root);
+        let is_part = instance.is_some_and(|instance| instance.root != root);
+        if !is_part {
+            self.mark_tree(name, root, nodes)?;
         }
         self.set_prefab(name, prefab)
     }
@@ -96,7 +94,8 @@ impl World {
 
     /// Makes a component of an entity the same as in its prefab again. It is added
     /// or removed if needed. Returns `false` if this component does not follow a
-    /// prefab, such as the parent of a whole instance.
+    /// prefab, such as the parent of a whole instance, or if it is a relation that is
+    /// no longer possible.
     pub fn revert_to_prefab(&mut self, entity: Entity, component: &str) -> Result<bool, EcsError> {
         let Some((node, members)) = self.model_of(entity) else {
             return Ok(false);
@@ -110,10 +109,12 @@ impl World {
             return Ok(parent.is_some_and(|parent| self.insert(entity, ChildOf(*parent)).is_ok()));
         }
         match node.components.get(component) {
-            Some(saved) => self.insert_saved(entity, component, saved, &members)?,
-            None => self.remove_by_id(entity, component),
+            Some(saved) => self.insert_saved(entity, component, saved, &members),
+            None => {
+                self.remove_by_id(entity, component);
+                Ok(true)
+            }
         }
-        Ok(true)
     }
 
     /// Turns an entity that was just spawned into the root of an instance.
@@ -127,7 +128,9 @@ impl World {
         let order = prefab.tree_order().ok_or(EcsError::PrefabNotATree)?;
         self.spawn_nodes(name, root, &order[1..], &prefab, &mut members)?;
         for node in order {
-            self.fill_node(members[&node], &prefab.nodes[&node], &members)?;
+            for (id, saved) in &prefab.nodes[&node].components {
+                self.insert_saved(members[&node], id, saved, &members)?;
+            }
         }
         Ok(())
     }
@@ -154,14 +157,18 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn fill_node(
+    fn mark_tree(
         &mut self,
-        entity: Entity,
-        node: &PrefabNode,
-        members: &Members,
+        name: &str,
+        root: Entity,
+        nodes: Vec<(Entity, u32)>,
     ) -> Result<(), EcsError> {
-        for (id, saved) in &node.components {
-            self.insert_saved(entity, id, saved, members)?;
+        // Those that left the tree are on their own.
+        for member in self.sources::<PrefabInstance>(root).to_vec() {
+            self.remove::<PrefabInstance>(member);
+        }
+        for (entity, node) in nodes {
+            self.mark_instance(name, entity, node, root)?;
         }
         Ok(())
     }
@@ -224,16 +231,15 @@ impl World {
         Some((node, self.members_of(&instance.prefab, instance.root)))
     }
 
-    /// Whether an entity is below the root of an instance of this prefab.
+    /// Whether an entity is a part of an instance of this prefab, but not its root.
     fn is_inside_instance(&self, name: &str, entity: Entity) -> bool {
-        let follows = |entity: Entity, is_part: &dyn Fn(&PrefabInstance) -> bool| {
+        let root_of = |entity: Entity| {
             let instance = self.get::<PrefabInstance>(entity);
-            instance.is_some_and(|instance| instance.prefab == name && is_part(&instance))
+            let instance = instance.filter(|instance| instance.prefab == name);
+            instance.map(|instance| instance.root)
         };
-        let parent = |entity: &Entity| self.get::<ChildOf>(*entity).map(|parent| parent.target());
-        let mut ancestors = std::iter::successors(parent(&entity), parent);
-        follows(entity, &|instance| instance.root != entity)
-            || ancestors.any(|ancestor| follows(ancestor, &|_| true))
+        let mut path = std::iter::successors(Some(entity), |entity| self.parent_of(*entity));
+        root_of(entity) != Some(entity) && path.any(|entity| root_of(entity).is_some())
     }
 
     pub(super) fn changes_from(
@@ -276,32 +282,37 @@ impl World {
         self.get::<ChildOf>(entity).map(|parent| parent.target())
     }
 
-    pub(super) fn insert_saved(
+    /// Returns `false` for a relation that is not possible in this instance.
+    fn insert_saved(
         &mut self,
         entity: Entity,
         id: &str,
         saved: &SavedComponent,
         members: &Members,
-    ) -> Result<(), EcsError> {
-        if let Some(value) = self.localize(id, saved, members)? {
-            self.insert_if_possible(entity, id, value)?;
-            self.set_enabled_by_id(entity, id, saved.enabled);
+    ) -> Result<bool, EcsError> {
+        match self.localize(id, saved, members)? {
+            Some(value) => self.insert_if_possible(entity, id, value, saved.enabled),
+            None => Ok(false),
         }
-        Ok(())
     }
 
     /// The prefab and the changes made by hand can both be right but not work
     /// together, such as two entities that would depend on each other. The entity
-    /// then keeps what it had.
+    /// then keeps what it had, and this returns `false`.
     pub(super) fn insert_if_possible(
         &mut self,
         entity: Entity,
         id: &str,
         value: Value,
-    ) -> Result<(), EcsError> {
+        enabled: bool,
+    ) -> Result<bool, EcsError> {
         match self.insert_value(entity, id, value) {
-            Err(EcsError::DeadTarget(_) | EcsError::RelationCycle { .. }) => Ok(()),
-            result => result,
+            Err(EcsError::DeadTarget(_) | EcsError::RelationCycle { .. }) => Ok(false),
+            result => {
+                result?;
+                self.set_enabled_by_id(entity, id, enabled);
+                Ok(true)
+            }
         }
     }
 

@@ -2,11 +2,12 @@
 
 use super::changes::merge;
 use super::{Members, Prefab, PrefabInstance, PrefabNode, SavedComponent};
+use crate::component::Value;
 use crate::entity::Entity;
 use crate::error::EcsError;
 use crate::relation::ChildOf;
 use crate::world::World;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// An instance during its update.
 struct Update<'a> {
@@ -17,6 +18,15 @@ struct Update<'a> {
     /// Nodes of the new prefab, parents first.
     order: &'a [u32],
     members: Members,
+    /// Relations that would close a cycle until others are updated.
+    waiting: Vec<Insertion>,
+}
+
+struct Insertion {
+    entity: Entity,
+    id: String,
+    value: Value,
+    enabled: bool,
 }
 
 impl World {
@@ -38,6 +48,7 @@ impl World {
                 new,
                 order: &order,
                 members: self.members_of(name, root),
+                waiting: Vec::new(),
             };
             update.run(self)?;
         }
@@ -51,16 +62,18 @@ impl Update<'_> {
         let added = self.spawn_added_nodes(world)?;
         self.move_nodes(world)?;
         for node in self.order {
-            let (Some(entity), new) = (self.members.get(node), &self.new.nodes[node]) else {
-                continue;
+            let new = &self.new.nodes[node];
+            let old = match self.old.nodes.get(node) {
+                None if added.contains(node) => &PrefabNode::default(),
+                Some(old) => old,
+                None => continue,
             };
-            if added.contains(node) {
-                world.fill_node(*entity, new, &self.members)?;
-            } else if let Some(old) = self.old.nodes.get(node) {
-                self.update_node(world, *entity, old, new)?;
+            if let Some(entity) = self.members.get(node).copied() {
+                self.update_node(world, entity, old, new)?;
             }
         }
-        self.remove_nodes(world, &removed);
+        self.retry_waiting(world)?;
+        self.remove_nodes(world, removed);
         Ok(())
     }
 
@@ -87,37 +100,29 @@ impl Update<'_> {
     }
 
     /// Gives their new parent to the entities that were still below the old one.
+    ///
+    /// Parents go first, so everything above an entity is already in place when it
+    /// moves. If it closes a cycle, this is with what was moved by hand, and it stays
+    /// where it was.
     fn move_nodes(&self, world: &mut World) -> Result<(), EcsError> {
-        let mut moved = Vec::new();
         for node in self.order {
             let (Some(entity), Some(old)) = (self.members.get(node), self.old.nodes.get(node))
             else {
                 continue;
             };
-            let new_parent = self.new.nodes[node].parent;
-            if old.parent == new_parent {
-                continue;
-            }
-            let [old, new] = [old.parent, new_parent]
-                .map(|parent| parent.and_then(|parent| self.members.get(&parent)).copied());
-            if let (Some(old), Some(new)) = (old, new)
-                && world.parent_of(*entity) == Some(old)
+            let new = &self.new.nodes[node];
+            let [old_parent, new_parent] = [old, new].map(|node| {
+                let parent = node.parent?;
+                self.members.get(&parent).copied()
+            });
+            let was_moved = world.parent_of(*entity) != old_parent;
+            if let Some(parent) = new_parent
+                && old.parent != new.parent
+                && !was_moved
             {
-                moved.push((*entity, old, new));
-            }
-        }
-        // All at once, since two entities can exchange their places.
-        for (entity, ..) in &moved {
-            world.remove::<ChildOf>(*entity);
-        }
-        for (entity, old, new) in moved {
-            match world.insert(entity, ChildOf(new)) {
-                // Does not fit with what was moved by hand.
-                Err(EcsError::RelationCycle { .. }) => {
-                    world.insert(entity, ChildOf(old))?;
-                }
-                result => {
-                    result?;
+                match world.insert(*entity, ChildOf(parent)) {
+                    Err(EcsError::RelationCycle { .. }) => {}
+                    result => drop(result?),
                 }
             }
         }
@@ -125,7 +130,7 @@ impl Update<'_> {
     }
 
     fn update_node(
-        &self,
+        &mut self,
         world: &mut World,
         entity: Entity,
         old: &PrefabNode,
@@ -144,10 +149,10 @@ impl Update<'_> {
                 }
                 (Some(old), Some(new)) if world.localize(id, old, &self.members)?.is_none() => {
                     // The relation had no target here, so it was not removed by hand.
-                    world.insert_saved(entity, id, new, &self.members)?;
+                    self.insert_saved(world, entity, id, new)?;
                 }
                 (None, Some(new)) if !has => {
-                    world.insert_saved(entity, id, new, &self.members)?;
+                    self.insert_saved(world, entity, id, new)?;
                 }
                 (Some(old), None) if has && self.is_same(world, entity, id, old)? => {
                     world.remove_by_id(entity, id);
@@ -160,27 +165,85 @@ impl Update<'_> {
     }
 
     fn update_component(
-        &self,
+        &mut self,
         world: &mut World,
         entity: Entity,
         id: &str,
         old: &SavedComponent,
         new: &SavedComponent,
     ) -> Result<(), EcsError> {
-        let was_enabled = world.is_enabled_by_id(entity, id) == Some(old.enabled);
         let old_value = world.localize(id, old, &self.members)?;
         let new_value = world.localize(id, new, &self.members)?;
+        let enabled = match world.is_enabled_by_id(entity, id) {
+            Some(enabled) if enabled != old.enabled => enabled,
+            _ => new.enabled,
+        };
+        let current = world.current_value(entity, id)?;
         if let (Some(old), Some(new)) = (old_value, new_value) {
-            let current = world.current_value(entity, id)?;
             let merged = merge(&old, &new, &current);
             if merged != current {
-                world.insert_if_possible(entity, id, merged)?;
+                return self.insert(world, entity, id, merged, enabled);
             }
         }
-        if was_enabled {
-            world.set_enabled_by_id(entity, id, new.enabled);
+        world.set_enabled_by_id(entity, id, enabled);
+        Ok(())
+    }
+
+    fn insert_saved(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        id: &str,
+        saved: &SavedComponent,
+    ) -> Result<(), EcsError> {
+        match world.localize(id, saved, &self.members)? {
+            Some(value) => self.insert(world, entity, id, value, saved.enabled),
+            None => Ok(()),
+        }
+    }
+
+    fn insert(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        id: &str,
+        value: Value,
+        enabled: bool,
+    ) -> Result<(), EcsError> {
+        match world.insert_if_possible(entity, id, value.clone(), enabled) {
+            Ok(true) => {}
+            Ok(false) => self.waiting.push(Insertion {
+                entity,
+                id: id.to_owned(),
+                value,
+                enabled,
+            }),
+            // Fields of the prefab and fields changed by hand, each valid but not
+            // together. The entity keeps what it had.
+            Err(EcsError::InvalidValue { .. }) => {}
+            Err(error) => return Err(error),
         }
         Ok(())
+    }
+
+    /// Those that are still not possible at the end clash with a change made by hand.
+    fn retry_waiting(&mut self, world: &mut World) -> Result<(), EcsError> {
+        loop {
+            let waiting = std::mem::take(&mut self.waiting);
+            let count = waiting.len();
+            for Insertion {
+                entity,
+                id,
+                value,
+                enabled,
+            } in waiting
+            {
+                self.insert(world, entity, &id, value, enabled)?;
+            }
+            if self.waiting.len() == count {
+                return Ok(());
+            }
+        }
     }
 
     fn is_same(
@@ -195,19 +258,35 @@ impl Update<'_> {
             && world.is_enabled_by_id(entity, id) == Some(saved.enabled))
     }
 
-    /// Children first. An entity that still has some is kept, along with its
-    /// ancestors, and so are those that were changed by hand.
-    fn remove_nodes(&self, world: &mut World, unchanged: &BTreeSet<u32>) {
+    /// Despawns the entities whose node is gone, except those that something else
+    /// depends on. `unchanged` are the nodes that were not changed by hand.
+    fn remove_nodes(&self, world: &mut World, unchanged: BTreeSet<u32>) {
+        let gone = |node: &&u32| !self.new.nodes.contains_key(node);
         let order = self.old.tree_order().unwrap_or_default();
-        for node in order.iter().rev() {
-            let (Some(entity), false) = (self.members.get(node), self.new.nodes.contains_key(node))
-            else {
-                continue;
-            };
-            if unchanged.contains(node) && world.sources::<ChildOf>(*entity).is_empty() {
-                world.despawn(*entity);
+        // Children first.
+        let gone = order.iter().rev().filter(gone);
+        let gone = gone.filter_map(|node| Some((*node, *self.members.get(node)?)));
+        let gone: Vec<_> = gone.collect();
+
+        let removable = gone.iter().filter(|(node, _)| unchanged.contains(node));
+        let mut removable: HashSet<_> = removable.map(|(_, entity)| *entity).collect();
+        loop {
+            let count = removable.len();
+            for (_, entity) in &gone {
+                let mut dependents = world.components.direct_dependents(*entity);
+                if dependents.any(|dependent| !removable.contains(&dependent)) {
+                    removable.remove(entity);
+                }
+            }
+            if removable.len() == count {
+                break;
+            }
+        }
+        for (_, entity) in gone {
+            if removable.contains(&entity) {
+                world.despawn(entity);
             } else {
-                world.remove::<PrefabInstance>(*entity);
+                world.remove::<PrefabInstance>(entity);
             }
         }
     }

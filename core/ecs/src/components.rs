@@ -258,17 +258,20 @@ impl Components {
 
     /// Entities that die with this one, each before those it depends on.
     pub fn dependents(&self, entity: Entity) -> Vec<Entity> {
-        let owning = |index: &&usize| self.relation(**index) == Some(OnTargetDespawn::Despawn);
-        let sources = |entity| {
-            let owning = self.relations.iter().filter(owning);
-            owning.flat_map(move |index| self.links(*index).sources(entity))
-        };
-        if sources(entity).next().is_none() {
+        if self.direct_dependents(entity).next().is_none() {
             return Vec::new();
         }
         dependents(entity, |entity, visit| {
-            sources(entity).for_each(|source| visit(*source));
+            self.direct_dependents(entity).for_each(visit);
         })
+    }
+
+    pub fn direct_dependents(&self, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
+        let owning = |index: &&usize| self.relation(**index) == Some(OnTargetDespawn::Despawn);
+        let owning = self.relations.iter().filter(owning);
+        owning
+            .flat_map(move |index| self.links(*index).sources(entity))
+            .copied()
     }
 
     pub fn is_observed(&self, index: usize) -> bool {
