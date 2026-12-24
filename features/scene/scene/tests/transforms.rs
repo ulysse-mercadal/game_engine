@@ -1,6 +1,6 @@
 use engine::Engine;
 use engine_api::ecs::{ChildOf, Entity, World};
-use glam::{Quat, Vec3};
+use glam::{Affine3A, Quat, Vec3};
 use scene_types::{GlobalTransform, Transform};
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
@@ -111,13 +111,16 @@ fn an_object_looks_where_it_is_told() {
     assert_eq!(still, Transform::at(from));
 }
 
-/// Whatever happens, each update gives the same places as one that starts from nothing.
+/// Where an entity should be, computed from nothing.
+fn expected_place(world: &World, entity: Entity) -> Option<Affine3A> {
+    let places = world.query::<(&Transform, Option<&ChildOf>)>();
+    let (place, parent) = places.get(entity)?;
+    let parent = parent.and_then(|parent| expected_place(world, parent.0));
+    Some(parent.unwrap_or_default() * place.affine())
+}
+
 #[test]
 fn every_change_reaches_the_places() {
-    let place = |entity: &Entity, engine: &Engine| {
-        let place = engine.world().get::<GlobalTransform>(*entity);
-        place.map(|place| place.position())
-    };
     type Step = fn(&mut World, &[Entity]);
     let steps: [Step; 13] = [
         |world, all| world.get_mut::<Transform>(all[0]).unwrap().translation.x = 3.0,
@@ -150,12 +153,15 @@ fn every_change_reaches_the_places() {
     for (index, step) in steps.iter().enumerate() {
         step(engine.world_mut(), &all);
         update(&mut engine);
-        let found: Vec<_> = all.iter().map(|it| place(it, &engine)).collect();
-        // A new plugin has not seen anything.
-        let plugin = (scene::ENGINE_PLUGIN.create)();
-        engine.replace(&["scene"], vec![plugin]).unwrap();
-        update(&mut engine);
-        let expected: Vec<_> = all.iter().map(|it| place(it, &engine)).collect();
-        assert_eq!(found, expected, "after the step {index}");
+        for entity in &all {
+            let place = engine.world().get::<GlobalTransform>(*entity);
+            let place = place.map(|place| place.affine);
+            let expected = expected_place(engine.world(), *entity);
+            let is_right = match (place, expected) {
+                (Some(place), Some(expected)) => place.abs_diff_eq(expected, 1e-5),
+                (place, expected) => place == expected,
+            };
+            assert!(is_right, "after the step {index}: {place:?}, {expected:?}");
+        }
     }
 }
