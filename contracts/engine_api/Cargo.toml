@@ -1,0 +1,18 @@
+[package]
+name = "engine_api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# The dylib is shared by the host and every plugin. The rlib is for exported
+# games, where plugins are linked statically.
+crate-type = ["dylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+ecs.workspace = true
+thiserror.workspace = true
