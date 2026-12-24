@@ -166,7 +166,11 @@ impl Pipeline {
 
     /// Draws another pipeline over the image of this one, which its nodes read as
     /// `below.color`. They get `name` in front of their names, as do its parameters.
-    pub fn add_overlay(&mut self, name: &str, overlay: &Self) {
+    ///
+    /// The nodes must not change that image in place: the one of the previous frame may be
+    /// in use.
+    pub fn add_overlay(&mut self, name: &str, overlay: &Self) -> Result<(), PipelineError> {
+        overlay.check_below()?;
         let inside = |other: &str| format!("{name}/{other}");
         let below = self.output.clone();
         let rename = |link: &Link| match link.node == BELOW {
@@ -193,6 +197,18 @@ impl Pipeline {
             self.nodes.insert(inside(node_name), node);
         }
         self.output = rename(&overlay.output);
+        Ok(())
+    }
+
+    /// There is a single image below.
+    fn check_below(&self) -> Result<(), PipelineError> {
+        let inputs = self.nodes.values().flat_map(|node| node.inputs.values());
+        let mut links = inputs.chain([&self.output]);
+        let expected = Link::new(BELOW, "color");
+        match links.find(|link| link.node == BELOW && **link != expected) {
+            Some(link) => Err(PipelineError::Below(link.clone())),
+            None => Ok(()),
+        }
     }
 
     /// Always gives the same text for the same pipeline, so that differences are
@@ -275,6 +291,8 @@ pub enum PipelineError {
     Link(String),
     #[error("a node cannot be named `{0}`")]
     NodeName(String),
+    #[error("an overlay only gets `{BELOW}.color` from below, not `{0}`")]
+    Below(Link),
     #[error(transparent)]
     Syntax(#[from] serde_json::Error),
 }

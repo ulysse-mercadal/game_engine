@@ -89,11 +89,7 @@ impl RenderNode for ForwardNode {
         });
         if let Some((meshes, frame)) = scene {
             pass.set_bind_group(0, &frame, &[]);
-            pass.set_vertex_buffer(1, meshes.instances.slice(..));
-            for batch in &meshes.batches {
-                let instances = batch.instances.clone();
-                gpu.pipelines.meshes.draw(&mut pass, batch, instances, true);
-            }
+            gpu.pipelines.meshes.draw_all(&mut pass, meshes);
         }
     }
 }

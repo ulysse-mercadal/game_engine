@@ -2,15 +2,17 @@
 
 use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, ColorTargetState,
-    ColorWrites, Device, FragmentState, PipelineLayoutDescriptor, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, ShaderModuleDescriptor, ShaderSource, ShaderStages,
-    TextureSampleType, TextureView, TextureViewDimension, VertexState,
+    BindGroupLayoutEntry, BindingResource, BindingType, Buffer, Color, Device, FragmentState,
+    PipelineLayoutDescriptor, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
+    ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureSampleType, TextureView,
+    TextureViewDimension, VertexState,
 };
 use render_api::{
-    CreateContext, InputKind, InputPort, NodeKind, Output, OutputPort, PassContext, PortResource,
-    PrepareContext, RenderError, RenderNode, TextureKind, TextureWrite,
+    CreateContext, Format, InputKind, InputPort, NodeKind, Output, OutputPort, PassContext,
+    PortResource, PrepareContext, RenderError, RenderNode, Size, TextureDesc, TextureKind,
+    TextureWrite,
 };
+use serde::Deserialize;
 
 /// Of the image that the passes draw over.
 pub const COLOR: &str = "color";
@@ -30,12 +32,17 @@ impl Kind {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoSettings {}
+
 impl NodeKind for Kind {
     fn id(&self) -> &str {
         self.id
     }
 
-    fn create(&self, _: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
+    fn create(&self, context: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
+        let NoSettings {} = context.settings()?;
         Ok((self.create)())
     }
 }
@@ -48,14 +55,18 @@ pub fn texture_input(name: &str, kind: TextureKind) -> InputPort {
     }
 }
 
-/// The image, drawn over in place.
+/// Another image like the one below. That one stays as it was: the next frame may need it.
 pub fn color_output() -> OutputPort {
     OutputPort {
         name: COLOR.to_owned(),
-        content: Output::Updated {
-            input: COLOR.to_owned(),
+        content: Output::Texture(TextureDesc {
+            format: Format::Input(COLOR.to_owned()),
+            size: Size::Input {
+                input: COLOR.to_owned(),
+                scale: 1.0,
+            },
             write: TextureWrite::Attachment,
-        },
+        }),
     }
 }
 
@@ -107,39 +118,42 @@ fn bind(
     })
 }
 
-/// A pass that draws over the whole image.
+/// A pass that gives every pixel of the image. The image below is at the binding 0.
 pub struct ScreenPass {
-    pub layout: BindGroupLayout,
-    pub pipeline: RenderPipeline,
+    layout: BindGroupLayout,
+    pipeline: RenderPipeline,
 }
 
 impl ScreenPass {
-    /// `shader` has the functions `vertex` and `fragment`.
+    /// `fragment` is the function of `shader` that gives the colors. `entries` starts at
+    /// the binding 1.
     pub fn new(
         context: &PrepareContext,
         label: &str,
         shader: &str,
+        fragment: &str,
         entries: &[BindGroupLayoutEntry],
     ) -> Result<Self, RenderError> {
         let format = context.output(COLOR).and_then(|port| port.texture());
         let format = format.ok_or_else(|| RenderError::new("there is no image to draw over"))?;
         let device = context.device;
         let label = Some(label);
+        let source = [include_str!("screen.wgsl"), shader].concat();
         let module = device.create_shader_module(ShaderModuleDescriptor {
             label,
-            source: ShaderSource::Wgsl(shader.into()),
+            source: ShaderSource::Wgsl(source.into()),
         });
-        let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor { label, entries });
+        let below = texture_entry(0, TextureSampleType::Float { filterable: false });
+        let entries: Vec<_> = [below].iter().chain(entries).copied().collect();
+        let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label,
+            entries: &entries,
+        });
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let target = ColorTargetState {
-            format,
-            blend: Some(BlendState::ALPHA_BLENDING),
-            write_mask: ColorWrites::COLOR,
-        };
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label,
             layout: Some(&pipeline_layout),
@@ -154,9 +168,9 @@ impl ScreenPass {
             multisample: Default::default(),
             fragment: Some(FragmentState {
                 module: &module,
-                entry_point: Some("fragment"),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
-                targets: &[Some(target)],
+                targets: &[Some(format.into())],
             }),
             multiview_mask: None,
             cache: None,
@@ -164,9 +178,16 @@ impl ScreenPass {
         Ok(Self { layout, pipeline })
     }
 
-    pub fn draw(&self, context: &mut PassContext, label: &str, resources: &[Resource]) {
-        let group = bind(context.device, label, &self.layout, resources);
-        let color = context.updated(COLOR);
+    /// Only copies the image below.
+    pub fn copy(context: &PrepareContext) -> Result<Self, RenderError> {
+        Self::new(context, "copy", "", "copy", &[])
+    }
+
+    pub fn draw(&self, context: &mut PassContext, label: &str, resources: Vec<Resource>) {
+        let mut all = vec![Resource::Texture(input_view(context, COLOR))];
+        all.extend(resources);
+        let group = bind(context.device, label, &self.layout, &all);
+        let color = context.cleared(COLOR, Color::BLACK);
         let mut pass = context.encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(color)],

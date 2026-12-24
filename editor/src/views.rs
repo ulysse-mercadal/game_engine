@@ -9,7 +9,7 @@ use egui_wgpu::RenderState;
 use engine_api::Extensions;
 use engine_api::ecs::World;
 use present::Presenter;
-use render::{GraphError, Renderer, ShaderFolder};
+use render::{GraphError, Problem, Renderer, ShaderFolder};
 use render_api::wgpu::{FilterMode, Texture, TextureViewDescriptor};
 use render_api::{Extractors, Pipeline, RenderNodes};
 use std::collections::HashMap;
@@ -152,9 +152,8 @@ impl DrawnView {
         if self.loaded.as_ref().is_some_and(is_done) {
             return;
         }
-        let result = self
-            .renderer
-            .load(stack(&new.pipelines), world, shaders, size);
+        let result = stack(&new.pipelines)
+            .and_then(|pipeline| self.renderer.load(pipeline, world, shaders, size));
         self.refused = result.err().unwrap_or_default();
         self.loaded = Some(new);
     }
@@ -179,12 +178,19 @@ impl DrawnView {
 }
 
 /// A single pipeline that draws the others over the first one.
-fn stack(pipelines: &[Arc<Pipeline>]) -> Pipeline {
+fn stack(pipelines: &[Arc<Pipeline>]) -> Result<Pipeline, Vec<GraphError>> {
     let mut all = Pipeline::clone(&pipelines[0]);
     for (index, overlay) in pipelines.iter().enumerate().skip(1) {
-        all.add_overlay(&format!("overlay {index}"), overlay);
+        let result = all.add_overlay(&format!("overlay {index}"), overlay);
+        result.map_err(|error| {
+            let problem = Problem::Failed(error.to_string());
+            vec![GraphError {
+                node: None,
+                problem,
+            }]
+        })?;
     }
-    all
+    Ok(all)
 }
 
 /// Keeps the same id if there is one, so that a panel that was already drawn shows the

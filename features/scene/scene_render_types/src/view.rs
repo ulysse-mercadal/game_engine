@@ -7,6 +7,10 @@ use render_api::wgpu::{
 use render_api::{ExtractContext, Viewpoint};
 use scene_types::{Camera, GlobalTransform};
 
+/// WGSL of `View`, the same as [`ViewUniform`]. [`MESH_SHADER`](crate::MESH_SHADER) already
+/// contains it.
+pub const VIEW_SHADER: &str = include_str!("view.wgsl");
+
 /// Where to draw from: the viewpoint that was asked for, or else the active camera.
 pub fn viewpoint(ctx: &ExtractContext) -> Option<Viewpoint> {
     ctx.viewpoint

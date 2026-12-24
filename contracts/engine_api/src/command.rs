@@ -42,6 +42,13 @@ pub fn apply_safely(
 /// Several changes made as one, in order.
 pub struct Batch(pub Vec<Box<dyn Command>>);
 
+impl Batch {
+    pub fn of<C: Command + 'static>(changes: impl IntoIterator<Item = C>) -> Self {
+        let changes = changes.into_iter();
+        Self(changes.map(|it| Box::new(it) as Box<dyn Command>).collect())
+    }
+}
+
 impl Command for Batch {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let mut done: Vec<Box<dyn Command>> = Vec::with_capacity(self.0.len());
@@ -125,16 +132,29 @@ pub struct DespawnAll(pub Vec<Entity>);
 
 impl Command for DespawnAll {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        let dependents = self.0.iter().flat_map(|entity| world.dependents(*entity));
-        let dependents: HashSet<_> = dependents.collect();
-        let first = self.0.into_iter().filter(|it| !dependents.contains(it));
-        let despawn = first.map(|entity| Box::new(Despawn(entity)) as Box<dyn Command>);
-        Box::new(Batch(despawn.collect())).apply(world)
+        let despawn = without_dependents(world, &self.0).into_iter().map(Despawn);
+        Box::new(Batch::of(despawn)).apply(world)
     }
 
     fn targets(&self) -> Vec<Entity> {
         self.0.clone()
     }
+}
+
+/// The entities whose removal also removes all the others.
+fn without_dependents(world: &World, entities: &[Entity]) -> Vec<Entity> {
+    let mut kept: Vec<(Entity, HashSet<Entity>)> = Vec::new();
+    for entity in entities {
+        // Entities can depend on each other: one of them is enough.
+        if kept.iter().any(|(_, removed)| removed.contains(entity)) {
+            continue;
+        }
+        let mut removed: HashSet<_> = world.dependents(*entity).into_iter().collect();
+        removed.insert(*entity);
+        kept.retain(|(other, _)| !removed.contains(other));
+        kept.push((*entity, removed));
+    }
+    kept.into_iter().map(|(entity, _)| entity).collect()
 }
 
 /// Puts back entities under the handles they had, so that other commands can still

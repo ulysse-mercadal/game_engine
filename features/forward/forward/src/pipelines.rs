@@ -2,10 +2,12 @@ use crate::node::{COLOR, DEPTH};
 use light_render_types::LIGHTS_SHADER;
 use render_api::wgpu::{
     BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
-    BufferBindingType, ColorTargetState, CompareFunction, DepthStencilState, Device,
-    PipelineLayoutDescriptor, ShaderModuleDescriptor, ShaderSource, ShaderStages,
+    BufferBindingType, ColorTargetState, Device, PipelineLayoutDescriptor, ShaderModuleDescriptor,
+    ShaderSource, ShaderStages,
 };
-use scene_render_types::{MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, material_layout};
+use scene_render_types::{
+    MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, closest_depth, material_layout,
+};
 
 const PASS_SHADER: &str = concat!(
     include_str!("reflection.wgsl"),
@@ -38,14 +40,7 @@ impl Pipelines {
             shader: &shader,
             fragment: "fragment",
             targets: &[Some(ColorTargetState::from(COLOR))],
-            depth: Some(DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                // Closer things have a greater depth.
-                depth_compare: Some(CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth: Some(closest_depth(DEPTH)),
         };
         Self {
             meshes: MeshPipelines::new(device, &pass),

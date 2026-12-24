@@ -3160,6 +3160,7 @@ dependencies = [
  "scene",
  "scene_render_types",
  "scene_types",
+ "serde",
 ]
 
 [[package]]
