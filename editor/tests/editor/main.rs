@@ -2,6 +2,7 @@
 
 mod extensions;
 mod selection;
+mod tools;
 mod window;
 
 use editor::Editor;

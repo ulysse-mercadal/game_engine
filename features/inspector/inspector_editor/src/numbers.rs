@@ -49,7 +49,13 @@ pub fn edit_vector(
 }
 
 /// Edits a quaternion as angles in degrees.
-pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value], is_mixed: bool) -> Option<Edit> {
+pub fn edit_rotation(
+    ui: &mut Ui,
+    name: &str,
+    items: &mut [Value],
+    is_mixed: bool,
+    step: Option<f64>,
+) -> Option<Edit> {
     let parts: Vec<_> = items.iter().filter_map(Value::as_f64).collect();
     let [x, y, z, w] = parts[..] else {
         return None;
@@ -67,6 +73,7 @@ pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value], is_mixed: boo
         unit: "°",
         decimals: 1,
         speed: 0.5,
+        step,
         ..Control::default()
     };
     let shown = angles.map(|angle| (!is_mixed).then_some(f64::from(angle)));

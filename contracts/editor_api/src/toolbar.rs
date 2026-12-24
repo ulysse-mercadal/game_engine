@@ -8,6 +8,9 @@ engine_api::extension_point! {
 
 /// Buttons that go together, such as "the tools of the view".
 pub trait ToolbarPart: Send + Sync {
+    /// The one with the smallest number comes first.
+    fn order(&self) -> i32;
+
     /// Called at each frame. Controls follow each other from left to right. What the user
     /// chooses there is usually kept in [`ActionContext::session`].
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext);

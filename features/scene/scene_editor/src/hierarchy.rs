@@ -1,4 +1,4 @@
-use crate::edits::{add_entity, ancestors, delete, move_to, parent_of};
+use crate::edits::{add_entity, delete, move_to};
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{Align, Id, Key, Label, Rect, RichText, ScrollArea, Sense, Ui};
 use editor_api::ui_kit::{
@@ -8,6 +8,7 @@ use editor_api::ui_kit::{
 use editor_api::{Panel, PanelContext, WorldView};
 use engine_api::SetComponent;
 use engine_api::ecs::{ChildOf, Entity};
+use scene_editor_types::{ancestors, parent_of};
 use scene_types::Name;
 
 /// The entities as a tree of parents and children.

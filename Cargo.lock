@@ -1228,6 +1228,7 @@ dependencies = [
  "engine",
  "engine_api",
  "forward",
+ "gizmo_editor",
  "glam",
  "gltf_import",
  "image",
@@ -1876,6 +1877,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gizmo_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "glam",
+ "scene_editor_types",
+ "scene_types",
+]
+
+[[package]]
 name = "gl_generator"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2266,6 +2278,7 @@ dependencies = [
  "editor_api",
  "engine_api",
  "glam",
+ "scene_editor_types",
  "scene_types",
  "serde_json",
 ]

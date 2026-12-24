@@ -19,6 +19,7 @@ use engine_api::{
     Batch, Command, DespawnAll, EnableComponent, Manifest, RemoveComponent, SetComponent,
 };
 use fields::{Edit, differences};
+use scene_editor_types::ToolSettings;
 use scene_types::Name;
 
 #[derive(Default)]
@@ -268,7 +269,11 @@ fn value_ui(
     let mixed = differences(main, others);
     let default = (component.default_value)().ok();
     let info = Some((component.type_info)());
-    let Some(edit) = fields::edit(ui, main, info, default.as_ref(), look, &mixed) else {
+    let steps = ctx.session.get_or_default::<ToolSettings>().steps();
+    let angle_step = steps.map(|steps| f64::from(steps.angle));
+    let default = default.as_ref();
+    let edit = fields::edit(ui, main, info, default, look, &mixed, angle_step);
+    let Some(edit) = edit else {
         return;
     };
     copy_change(main, others, &edit);

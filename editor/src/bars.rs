@@ -91,7 +91,9 @@ impl Editor {
         let mut row = row(ui, area, Align::Min);
         let result = self.with_actions(|ctx| {
             let parts = ctx.extensions.get::<ToolbarParts>();
-            for (index, part) in parts.enumerate() {
+            let mut parts: Vec<_> = parts.collect();
+            parts.sort_by_key(|part| part.call(|part| part.order()));
+            for (index, part) in parts.into_iter().enumerate() {
                 if index > 0 {
                     separator(&mut row);
                 }

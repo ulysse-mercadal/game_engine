@@ -16,6 +16,10 @@ struct Tool {
 }
 
 impl ToolbarPart for ToolButtons {
+    fn order(&self) -> i32 {
+        0
+    }
+
     /// Nothing when there is no other tool than the one that selects.
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let tools = all(ctx.extensions);
