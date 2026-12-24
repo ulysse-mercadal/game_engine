@@ -1,11 +1,18 @@
 //! What the user can do to the tree of entities.
 
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
-use engine_api::{Batch, Command, DespawnAll, RemoveComponent, SetComponent, Spawn};
+use engine_api::{
+    Batch, Command, DespawnAll, Duplicate, RemoveComponent, SetComponent, Spawn, SpawnThen,
+};
+use glam::{Affine3A, Vec3};
 use scene_editor_types::{ancestors, parent_of};
 use scene_types::{GlobalTransform, Name, Transform};
 use std::collections::HashSet;
+
+pub const DUPLICATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
+pub const GROUP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
 
 pub fn add_entity(commands: &mut Commands, parent: Option<Entity>) {
     let name = Name("Objet".to_owned());
@@ -20,6 +27,97 @@ pub fn delete(commands: &mut Commands, entities: &[Entity]) {
     commands.run("Supprimer", DespawnAll(entities.to_vec()));
 }
 
+pub fn duplicate(commands: &mut Commands, entities: &[Entity]) {
+    commands.run("Dupliquer", Duplicate(entities.to_vec()));
+}
+
+/// Puts entities below a new one, in the middle of them. They stay at the same place.
+pub fn group(world: WorldView, commands: &mut Commands, entities: &[Entity]) {
+    let tops = without_children(world, entities);
+    let places = tops
+        .iter()
+        .filter_map(|it| world.get::<GlobalTransform>(*it));
+    let places: Vec<_> = places.map(|place| place.position()).collect();
+    let center = places.iter().sum::<Vec3>() / places.len().max(1) as f32;
+    let place = Affine3A::from_translation(center);
+    let parent = shared_parent(world, &tops);
+    let mut spawn = Spawn::default().with(&Name("Groupe".to_owned()));
+    if let Some(parent) = parent {
+        spawn = spawn.with(&ChildOf(parent));
+    }
+    let transform = local(place_of(world, parent), place).unwrap_or_default();
+    let transforms = tops.iter().map(|entity| {
+        let old = world.get::<GlobalTransform>(*entity)?.affine;
+        local(place, old)
+    });
+    let members: Vec<_> = tops.iter().copied().zip(transforms).collect();
+    let command = SpawnThen {
+        spawn: spawn.with(&transform),
+        then: Box::new(move |group| {
+            let changes = members.into_iter();
+            Batch(
+                changes
+                    .flat_map(|(it, place)| put_under(it, Some(group), place))
+                    .collect(),
+            )
+        }),
+    };
+    commands.run("Grouper", command);
+}
+
+/// The parent of every entity, if it is the same.
+fn shared_parent(world: WorldView, entities: &[Entity]) -> Option<Entity> {
+    let mut parents = entities.iter().map(|entity| parent_of(world, *entity));
+    let first = parents.next()??;
+    parents.all(|parent| parent == Some(first)).then_some(first)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+impl Axis {
+    pub const ALL: [Self; 3] = [Self::X, Self::Y, Self::Z];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::X => "Aligner en X",
+            Self::Y => "Aligner en Y",
+            Self::Z => "Aligner en Z",
+        }
+    }
+}
+
+/// Moves entities along an axis of the world until they are level with the last one.
+pub fn align(world: WorldView, commands: &mut Commands, entities: &[Entity], axis: Axis) {
+    let Some(main) = entities.last().copied() else {
+        return;
+    };
+    let Some(target) = world.get::<GlobalTransform>(main) else {
+        return;
+    };
+    let target = target.position()[axis as usize];
+    // Moving one of its parents would move the target too.
+    let is_fixed =
+        |entity: &Entity| *entity == main || ancestors(world, main).any(|it| it == *entity);
+    let moved = without_children(world, entities).into_iter();
+    let changes = moved.filter(|it| !is_fixed(it)).filter_map(|entity| {
+        let mut position = world.get::<GlobalTransform>(entity)?.position();
+        position[axis as usize] = target;
+        let to_parent = place_of(world, parent_of(world, entity)).inverse();
+        let transform = Transform {
+            translation: to_parent.transform_point3(position),
+            ..*world.get::<Transform>(entity)?
+        };
+        let is_valid = transform.translation.is_finite();
+        is_valid.then(|| SetComponent::new(entity, &transform))
+    });
+    run_all(commands, axis.label(), changes);
+}
+
 /// Puts entities below another one, or at the root. They stay at the same place.
 pub fn move_to(
     world: WorldView,
@@ -30,20 +128,25 @@ pub fn move_to(
     let moved = without_children(world, entities).into_iter();
     let moved =
         moved.filter(|entity| Some(*entity) != parent && parent_of(world, *entity) != parent);
-    let changes = moved.map(|entity| Batch(change_parent(world, entity, parent)));
+    let changes = moved.map(|entity| {
+        let place = world.get::<GlobalTransform>(entity);
+        let transform = place.and_then(|place| local(place_of(world, parent), place.affine));
+        Batch(put_under(entity, parent, transform))
+    });
     run_all(commands, "Déplacer dans la hiérarchie", changes);
 }
 
-fn change_parent(
-    world: WorldView,
+/// Changes the parent of an entity, and its place if there is a new one.
+fn put_under(
     entity: Entity,
     parent: Option<Entity>,
+    transform: Option<Transform>,
 ) -> Vec<Box<dyn Command>> {
     let mut changes: Vec<Box<dyn Command>> = vec![match parent {
         Some(parent) => Box::new(SetComponent::new(entity, &ChildOf(parent))),
         None => Box::new(RemoveComponent::new::<ChildOf>(entity)),
     }];
-    if let Some(transform) = transform_under(world, entity, parent) {
+    if let Some(transform) = transform {
         changes.push(Box::new(SetComponent::new(entity, &transform)));
     }
     changes
@@ -69,11 +172,14 @@ fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
     tops.copied().collect()
 }
 
-/// `None` if the entity has no place, or if its parent is flat.
-fn transform_under(world: WorldView, entity: Entity, parent: Option<Entity>) -> Option<Transform> {
-    let place = world.get::<GlobalTransform>(entity)?.affine;
-    let parent = parent.and_then(|parent| world.get::<GlobalTransform>(parent));
-    let parent = parent.map(|place| place.affine).unwrap_or_default();
+/// Where an entity is, or the origin of the world without one.
+fn place_of(world: WorldView, entity: Option<Entity>) -> Affine3A {
+    let place = entity.and_then(|entity| world.get::<GlobalTransform>(entity));
+    place.map(|place| place.affine).unwrap_or_default()
+}
+
+/// What puts an entity at `place` below a parent. `None` if this parent is flat.
+fn local(parent: Affine3A, place: Affine3A) -> Option<Transform> {
     let local = parent.inverse() * place;
     let (scale, rotation, translation) = local.to_scale_rotation_translation();
     let is_valid = local.is_finite() && rotation.is_finite();

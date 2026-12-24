@@ -1,25 +1,27 @@
 //! Shows the components of the selected entities. The fields come from their types, so
 //! that every component can be edited, even without a panel of its own.
 
+mod clipboard;
 mod fields;
 mod numbers;
 
 use bevy_reflect::TypeInfo;
+use clipboard::Copied;
 use editor_api::egui::{Align, Id, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{
-    Button, Entry, Icon, SMALL, Theme, empty_state, error_details, header, icon_button, menu,
-    semibold, size, text,
+    Button, Entry, Icon, SMALL, Theme, check_box, empty_state, error_details, header, icon_button,
+    menu, semibold, size, text,
 };
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, WorldView,
     export_editor_plugin,
 };
-use engine_api::ecs::{ComponentDescriptor, Entity, Value};
+use engine_api::ecs::{Component, ComponentDescriptor, Entity, Inactive, Value};
 use engine_api::{
-    Batch, Command, DespawnAll, EnableComponent, Manifest, RemoveComponent, SetComponent,
+    Batch, Command, DespawnAll, Duplicate, EnableComponent, Manifest, RemoveComponent, SetComponent,
 };
 use fields::{Edit, differences};
-use scene_editor_types::ToolSettings;
+use scene_editor_types::{ToolSettings, set_active};
 use scene_types::Name;
 
 #[derive(Default)]
@@ -111,6 +113,28 @@ fn is_visible((_, look): &(&ComponentDescriptor, Option<&ComponentLook>)) -> boo
     look.is_none_or(|look| !look.is_hidden)
 }
 
+/// Whether the entities themselves are active, rather than their parents. `None` if some
+/// are and others are not.
+fn activity(world: WorldView, entities: &[Entity]) -> Option<bool> {
+    let is_active = |entity: &Entity| world.is_enabled(*entity, Inactive::ID) != Some(true);
+    let active = entities.iter().filter(|entity| is_active(entity)).count();
+    match active {
+        0 => Some(false),
+        _ if active == entities.len() => Some(true),
+        _ => None,
+    }
+}
+
+/// Turns the entities on or off, with everything below them.
+fn activity_box(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
+    let is_active = activity(ctx.world, entities);
+    let activates = is_active != Some(true);
+    let label = if activates { "Activer" } else { "Désactiver" };
+    if check_box(ui, &format!("{label} l'objet"), is_active) {
+        set_active(ctx.world, ctx.commands, entities, activates);
+    }
+}
+
 /// The icon and the name of what is selected, and what can be done with it.
 fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let space = vec2(ui.available_width(), size::SEARCH);
@@ -119,7 +143,12 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
         [entity] => ctx.looks.icon(ctx.world, *entity),
         _ => Icon::Group,
     };
-    let center = area.left_center() + vec2(24.0, 0.0);
+    let first = Rect::from_center_size(
+        area.left_center() + vec2(16.0, 0.0),
+        vec2(size::CHECK_BOX, size::CHECK_BOX),
+    );
+    activity_box(&mut part(ui, first), ctx, entities);
+    let center = area.left_center() + vec2(35.0, 0.0);
     icon.paint(ui, center, SMALL, Theme::of(ui).secondary);
     let field = area
         .with_min_x(area.left() + 52.0)
@@ -134,6 +163,11 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let button = area.with_min_x(area.right() - 28.0);
     let button = icon_button(&mut part(ui, button), Icon::Options, "Options de l'objet");
     menu(&button, |ui| {
+        let duplicate = Entry::new("Dupliquer").icon(Icon::Duplicate);
+        if duplicate.show(ui).clicked() {
+            let duplicate = Duplicate(entities.to_vec());
+            ctx.commands.run("Dupliquer", duplicate);
+        }
         let delete = Entry::new("Supprimer").icon(Icon::Delete);
         if delete.show(ui).clicked() {
             let delete = DespawnAll(entities.to_vec());
@@ -219,6 +253,22 @@ fn component_menu(
     if reset.show(ui).clicked() {
         let value = default.unwrap_or_default();
         set_all(ctx, entities, component, "Rétablir", &value);
+    }
+    let copy = Entry::new("Copier les valeurs").icon(Icon::Duplicate);
+    let main = entities.last();
+    if copy.show(ui).clicked()
+        && let Some(Ok(value)) = main.and_then(|main| ctx.world.value(*main, component.id))
+    {
+        ctx.session.insert(Copied::new(component, value));
+    }
+    let copied = ctx.session.get::<Copied>();
+    let copied = copied
+        .and_then(|copied| copied.value_for(component))
+        .cloned();
+    let paste = Entry::new("Coller les valeurs").enabled(copied.is_some());
+    if paste.show(ui).clicked() {
+        let value = copied.unwrap_or_default();
+        set_all(ctx, entities, component, "Coller", &value);
     }
     let remove = Entry::new("Retirer").icon(Icon::Delete);
     if remove.show(ui).clicked() {

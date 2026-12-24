@@ -13,3 +13,4 @@ editor_api.workspace = true
 engine_api.workspace = true
 glam.workspace = true
 render_api.workspace = true
+scene_types.workspace = true

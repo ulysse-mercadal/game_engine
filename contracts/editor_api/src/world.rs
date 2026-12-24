@@ -44,6 +44,11 @@ impl<'a> WorldView<'a> {
         self.world.is_alive(entity)
     }
 
+    /// See [`World::is_active`].
+    pub fn is_active(&self, entity: Entity) -> bool {
+        self.world.is_active(entity)
+    }
+
     pub fn query<D: ReadOnlyQueryData>(&self) -> Query<'a, D> {
         self.world.query()
     }
