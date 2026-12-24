@@ -18,10 +18,16 @@ pub const FIRST_FRAME: &str = "first_frame";
 pub const BUILT_IN: [&str; 2] = [ITERATION, FIRST_FRAME];
 
 /// What the language allows, and the feature of the GPU that it needs.
-const OPTIONAL: [(Capabilities, Features); 6] = [
+const OPTIONAL: [(Capabilities, Features); 9] = [
     (Capabilities::SHADER_FLOAT16, Features::SHADER_F16),
     (Capabilities::FLOAT64, Features::SHADER_F64),
     (Capabilities::SHADER_INT64, Features::SHADER_INT64),
+    (Capabilities::SHADER_INT16, Features::SHADER_I16),
+    (
+        Capabilities::SHADER_BARYCENTRICS,
+        Features::SHADER_BARYCENTRICS,
+    ),
+    (Capabilities::PER_VERTEX, Features::SHADER_PER_VERTEX),
     (Capabilities::PRIMITIVE_INDEX, Features::PRIMITIVE_INDEX),
     (Capabilities::SUBGROUP, Features::SUBGROUP),
     (
