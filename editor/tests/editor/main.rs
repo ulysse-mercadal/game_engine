@@ -11,7 +11,10 @@ mod window;
 use editor::Editor;
 use editor_api::Request;
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Event, Key, Modifiers, Theme, Vec2, pos2};
+use editor_api::egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Theme, TouchPhase,
+    Vec2, pos2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_wgpu::{RendererOptions, WgpuSetupExisting};
@@ -397,18 +400,124 @@ fn each_way_to_draw_has_a_key() {
 }
 
 #[test]
-fn the_scene_is_seen_from_a_side() {
+fn two_fingers_turn_around_the_scene() {
     let mut window = open();
-    let shown = |window: &Window| {
-        let menu = window.get_by_role_and_label(Role::ComboBox, "Caméra");
-        menu.value().expect("the menu shows the camera")
+    look_from_the_front(&mut window);
+    let scroll = |window: &mut Window, unit, modifiers| {
+        window.hover_at(pos2(695.0, 397.0));
+        let wheel = Event::MouseWheel {
+            unit,
+            delta: Vec2::new(12.0, 6.0),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers,
+        };
+        window.event_modifiers(wheel, modifiers);
+        window.run_steps(3);
     };
+    // A wheel, and fingers that slide or get closer, still look from the front.
+    scroll(&mut window, MouseWheelUnit::Line, Modifiers::NONE);
+    scroll(&mut window, MouseWheelUnit::Point, Modifiers::SHIFT);
+    scroll(&mut window, MouseWheelUnit::Point, Modifiers::COMMAND);
+    assert_eq!(camera(&window), "Face");
+    scroll(&mut window, MouseWheelUnit::Point, Modifiers::NONE);
+    assert_eq!(camera(&window), "Orthographique");
+    no_message(&window);
+}
+
+#[test]
+fn a_drag_with_alt_turns_around_the_scene() {
+    let mut window = open();
+    look_from_the_front(&mut window);
+    let start = pos2(695.0, 397.0);
+    window.hover_at(start);
+    let press = Event::PointerButton {
+        pos: start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::ALT,
+    };
+    window.event_modifiers(press, Modifiers::ALT);
+    window.run_steps(1);
+    for step in 1..6 {
+        let moved = Event::PointerMoved(start + Vec2::new(step as f32 * 10.0, 0.0));
+        window.event_modifiers(moved, Modifiers::ALT);
+        window.run_steps(1);
+    }
+    assert_eq!(camera(&window), "Orthographique");
+}
+
+#[test]
+fn the_axes_in_the_corner_turn_the_view() {
+    let mut window = open();
+    let axes = |window: &Window| {
+        let axes = window.get_by_role_and_label(Role::Button, "Tourner la vue");
+        axes.rect().center()
+    };
+    look_from_the_front(&mut window);
+    // From there, X goes to the right.
+    let end = axes(&window) + Vec2::new(22.0, 0.0);
+    click_at(&mut window, end);
+    assert_eq!(camera(&window), "Droite");
+    let start = axes(&window);
+    window.hover_at(start);
+    window.drag_at(start);
+    window.run_steps(1);
+    window.hover_at(start + Vec2::new(30.0, 10.0));
+    window.run_steps(1);
+    window.drop_at(start + Vec2::new(30.0, 10.0));
+    window.run_steps(1);
+    assert_eq!(camera(&window), "Orthographique");
+    no_message(&window);
+}
+
+#[test]
+fn moving_the_view_leaves_the_camera_of_the_game() {
+    let mut window = open();
+    let place = |window: &Window| {
+        let world = window.state().world();
+        *world.get::<Transform>(find(world, "Camera")).unwrap()
+    };
+    let before = place(&window);
     window
         .get_by_role_and_label(Role::ComboBox, "Caméra")
         .click();
     window.run_steps(3);
-    click(&mut window, "Face");
-    assert_eq!(shown(&window), "Face");
+    click(&mut window, "Caméra du jeu");
+    window.hover_at(pos2(695.0, 397.0));
+    window.run_steps(3);
+    assert_eq!(camera(&window), "Caméra du jeu");
+    window.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, 1.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    });
+    window.run_steps(3);
+    assert_eq!(camera(&window), "Perspective");
+    assert_eq!(place(&window), before);
+    no_message(&window);
+}
+
+fn camera(window: &Window) -> String {
+    let menu = window.get_by_role_and_label(Role::ComboBox, "Caméra");
+    menu.value().expect("the menu shows the camera")
+}
+
+fn look_from_the_front(window: &mut Window) {
+    window
+        .get_by_role_and_label(Role::ComboBox, "Caméra")
+        .click();
+    window.run_steps(3);
+    click(window, "Face");
+    assert_eq!(camera(window), "Face");
+}
+
+#[test]
+fn the_scene_is_seen_from_a_side() {
+    let mut window = open();
+    look_from_the_front(&mut window);
     // The crates are still in the middle, and can be selected there.
     click_at(&mut window, pos2(695.0, 397.0));
     assert!(window.state_mut().selection().main().is_some());

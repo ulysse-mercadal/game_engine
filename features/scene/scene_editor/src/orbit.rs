@@ -3,7 +3,7 @@ use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3};
 use std::f32::consts::FRAC_PI_2;
 
 /// An eye that turns around a point.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Orbit {
     pub target: Vec3,
     pub distance: f32,
@@ -93,6 +93,19 @@ impl Orbit {
         self.is_orthographic = true;
     }
 
+    /// Goes where another eye is, to turn from there. It stays level.
+    pub fn start_from(&mut self, eye: &Viewpoint) {
+        let ahead = eye.place.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
+        let position = Vec3::from(eye.place.translation);
+        if ahead == Vec3::ZERO || !position.is_finite() {
+            return;
+        }
+        self.yaw = (-ahead.x).atan2(-ahead.z);
+        self.pitch = (-ahead.y).clamp(-1.0, 1.0).asin();
+        self.is_orthographic = false;
+        self.target = position + ahead * self.distance;
+    }
+
     /// `None` in perspective, or if the user turned since.
     pub fn side(&self) -> Option<Side> {
         let angles = [self.yaw, self.pitch];
@@ -149,6 +162,22 @@ mod tests {
         let place = orbit.viewpoint().place;
         let ahead = place.transform_point3(Vec3::NEG_Z * orbit.distance);
         assert!(ahead.distance(orbit.target) < 1e-4);
+    }
+
+    #[test]
+    fn it_starts_from_another_eye() {
+        let mut other = Orbit::default();
+        other.turn(Vec2::new(0.4, -0.3));
+        other.slide(Vec2::new(1.0, 2.0));
+        let other = other.viewpoint();
+        let mut orbit = Orbit {
+            is_orthographic: true,
+            distance: 2.0,
+            ..Orbit::default()
+        };
+        orbit.start_from(&other);
+        assert!(orbit.viewpoint().place.abs_diff_eq(other.place, 1e-4));
+        assert!(!orbit.is_orthographic);
     }
 
     #[test]
