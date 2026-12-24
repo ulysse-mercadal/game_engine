@@ -1,8 +1,11 @@
 //! Computes where things are, and hands meshes and the camera over to the renderer.
 
 mod camera;
+mod images;
 mod meshes;
+mod mipmaps;
 mod transforms;
+mod uploads;
 
 use engine_api::ecs::{ChildOf, Phase};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};

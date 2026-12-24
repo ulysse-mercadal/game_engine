@@ -7,7 +7,7 @@ use glam::Vec3;
 use light_types::{DirectionalLight, MAX_LIGHTS, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::{Pipeline, Value};
-use scene_types::{Camera, Material, Mesh, MeshInstance, Transform};
+use scene_types::{Camera, Filter, Image, Material, MaterialImages, Mesh, MeshInstance, Transform};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -111,7 +111,7 @@ fn root() -> PathBuf {
 }
 
 fn with_every_api(test: impl Fn(&mut Studio)) {
-    for gpu in test_gpus::all() {
+    for gpu in render_testing::all() {
         let mut studio = Studio::new(gpu);
         studio.assets(|assets| {
             assets.insert("cube", Mesh::cuboid(Vec3::ONE));
@@ -330,6 +330,146 @@ fn too_much_light_is_white() {
     });
 }
 
+/// Two rows of two pixels.
+fn four_pixels(pixels: [[u8; 4]; 4]) -> Image {
+    Image::new([2, 2], pixels.as_flattened().to_vec()).unwrap()
+}
+
+/// Color at a fraction of the width and height.
+fn at(image: &[[u8; 4]], x: f32, y: f32) -> [u8; 4] {
+    let [width, height] = SIZE.map(|side| side as f32);
+    image[(y * height) as usize * SIZE[0] as usize + (x * width) as usize]
+}
+
+#[test]
+fn an_image_is_laid_upright_and_can_have_holes() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 1.5);
+        let mut image = four_pixels([
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 255, 255, 0],
+        ]);
+        image.filter = Filter::Pixelated;
+        studio.assets(|assets| assets.insert("squares", image));
+        let paint = Material {
+            cutoff: Some(0.5),
+            images: MaterialImages {
+                emission: Some("squares".into()),
+                color: Some("squares".into()),
+                ..MaterialImages::default()
+            },
+            ..glowing(Vec3::ONE)
+        };
+        studio.material("paint", paint);
+        studio.object("cube", "paint", Transform::default());
+        let image = studio.render();
+        let strongest = |x, y| {
+            let [r, g, b, _] = at(&image, x, y);
+            [r, g, b].map(|channel| channel > 128)
+        };
+        assert_eq!(strongest(0.3, 0.2), [true, false, false]);
+        assert_eq!(strongest(0.7, 0.2), [false, true, false]);
+        assert_eq!(strongest(0.3, 0.8), [false, false, true]);
+        assert_eq!(strongest(0.7, 0.8), [false; 3]);
+    });
+}
+
+#[test]
+fn an_image_seen_from_far_away_is_an_average() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 60.0);
+        let pixels = (0..256 * 256).flat_map(|i| match (i + i / 256) % 2 {
+            0 => [255; 4],
+            _ => [0, 0, 0, 255],
+        });
+        let checkers = Image::new([256, 256], pixels.collect()).unwrap();
+        studio.assets(|assets| assets.insert("checkers", checkers));
+        let paint = Material {
+            images: MaterialImages {
+                emission: Some("checkers".into()),
+                ..MaterialImages::default()
+            },
+            ..glowing(Vec3::ONE)
+        };
+        studio.material("paint", paint);
+        let size = Transform {
+            scale: Vec3::splat(6.0),
+            ..Transform::default()
+        };
+        studio.object("cube", "paint", size);
+        // Half of the light, not half of the value in the file.
+        let [r, ..] = studio.center();
+        assert!((180..=192).contains(&r), "{r}");
+    });
+}
+
+#[test]
+fn an_image_of_normals_turns_the_surface() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        // Leans to the right, or to the top.
+        for (name, pixel) in [
+            ("right", [218, 128, 218, 255]),
+            ("top", [128, 218, 218, 255]),
+        ] {
+            studio.assets(|assets| assets.insert(name, four_pixels([pixel; 4])));
+            let paint = Material {
+                images: MaterialImages {
+                    normal: Some(name.into()),
+                    ..MaterialImages::default()
+                },
+                ..matte(Vec3::ONE)
+            };
+            studio.material(name, paint);
+        }
+        let mut brightness = |material: &str, light: Vec3| {
+            let object = studio.object("cube", material, Transform::default());
+            let sun = studio.sun(light, 2.0);
+            let brightness = studio.center()[0];
+            for entity in [object, sun] {
+                assert!(studio.engine.world_mut().despawn(entity));
+            }
+            brightness
+        };
+        let back = -Vec3::Z;
+        for (name, side) in [("right", Vec3::X), ("top", Vec3::Y)] {
+            let facing = brightness(name, back - side);
+            let opposite = brightness(name, back + side);
+            assert!(facing > 150 && opposite < 20, "{name}: {facing} {opposite}");
+        }
+        assert!(brightness("right", back - Vec3::Y) > 80);
+    });
+}
+
+#[test]
+fn a_replaced_image_shows_at_once() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        let paint = Material {
+            images: MaterialImages {
+                emission: Some("image".into()),
+                ..MaterialImages::default()
+            },
+            ..glowing(Vec3::ONE)
+        };
+        studio.material("paint", paint);
+        studio.object("cube", "paint", Transform::default());
+        assert!(studio.center()[0] > 200, "white until the image exists");
+        for (color, expected) in [([255, 0, 0, 255], 0), ([0, 0, 255, 255], 2)] {
+            studio.assets(|assets| assets.insert("image", four_pixels([color; 4])));
+            let center = studio.center();
+            let strongest = (0..3).max_by_key(|channel| center[*channel]);
+            assert_eq!(strongest, Some(expected));
+        }
+    });
+}
+
 #[test]
 fn a_lit_scene_looks_like_the_reference() {
     with_every_api(|studio| {
@@ -366,51 +506,8 @@ fn a_lit_scene_looks_like_the_reference() {
         studio.object("cube", "paint", Transform::at(Vec3::X * -0.7));
         studio.object("ball", "gold", Transform::at(Vec3::X * 0.7));
         let image = studio.render();
-        compare(&image, "scene");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images");
+        let pixels = image.as_flattened();
+        render_testing::compare(pixels, SIZE, &folder.join("scene.png"));
     });
-}
-
-/// Compares an image with the one in `tests/images`. With `ENGINE_UPDATE_IMAGES`, it
-/// replaces it instead.
-fn compare(image: &[[u8; 4]], name: &str) {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images");
-    let path = folder.join(format!("{name}.png"));
-    if std::env::var_os("ENGINE_UPDATE_IMAGES").is_some() {
-        write_png(&path, image.as_flattened());
-        return;
-    }
-    let expected = read_png(&path);
-    let expected = expected.chunks_exact(4);
-    assert_eq!(expected.len(), image.len());
-    // Graphics cards do not put the edges of triangles at exactly the same place.
-    let different = expected.zip(image).filter(|(expected, actual)| {
-        let mut channels = expected.iter().zip(*actual);
-        channels.any(|(a, b)| a.abs_diff(*b) > 6)
-    });
-    let different = different.count();
-    if different * 100 > image.len() {
-        let actual = std::env::temp_dir().join(format!("{name}.png"));
-        write_png(&actual, image.as_flattened());
-        let (actual, path) = (actual.display(), path.display());
-        panic!("{different} pixels are different in {actual} and {path}");
-    }
-}
-
-fn write_png(path: &Path, pixels: &[u8]) {
-    let file = std::fs::File::create(path).expect("the image can be created");
-    let mut encoder = png::Encoder::new(file, SIZE[0], SIZE[1]);
-    encoder.set_color(png::ColorType::Rgba);
-    let mut writer = encoder.write_header().expect("the image is valid");
-    writer.write_image_data(pixels).expect("the image is saved");
-}
-
-fn read_png(path: &Path) -> Vec<u8> {
-    let file = std::fs::File::open(path).expect("the reference exists");
-    let decoder = png::Decoder::new(std::io::BufReader::new(file));
-    let mut reader = decoder.read_info().expect("the reference is a PNG");
-    let mut pixels = vec![0; reader.output_buffer_size().expect("it fits in memory")];
-    reader
-        .next_frame(&mut pixels)
-        .expect("the reference is whole");
-    pixels
 }

@@ -1,6 +1,7 @@
 use ecs::{Resource, Schema, drop_safely};
 use std::any::Any;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Data that many entities share, such as a mesh. Declare it with
@@ -34,10 +35,21 @@ macro_rules! asset {
 ///
 /// It belongs to the engine, so assets survive when the plugin that uses them is
 /// reloaded. Components only hold the name of an asset, which is what scenes save.
-#[derive(Resource, Default)]
+#[derive(Resource)]
 #[resource(id = "engine.assets")]
 pub struct Assets {
     entries: HashMap<&'static str, HashMap<String, Entry>>,
+    /// Where the files of the game are. Paths written in scenes start from there.
+    pub folder: PathBuf,
+}
+
+impl Default for Assets {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            folder: PathBuf::from("assets"),
+        }
+    }
 }
 
 /// Not generic, so that a single counter exists however many plugins use it.
