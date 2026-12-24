@@ -122,7 +122,8 @@ fn edit_field(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
     }
     match value {
         Value::Object(fields) => {
-            let content = |ui: &mut Ui| edit_fields(ui, fields, field.inside(), &[]);
+            let looks = field.look.map_or(&[][..], |look| &look.fields);
+            let content = |ui: &mut Ui| edit_fields(ui, fields, field.inside(), looks);
             group(ui, field.label, field.indent, content)
         }
         Value::Array(items) if is_list(field.info) => edit_list(ui, items, field),
@@ -285,6 +286,12 @@ impl<'a> Field<'a> {
     fn is_changed(self, value: &Value) -> bool {
         self.default
             .is_some_and(|default| self.is_mixed() || default != value)
+    }
+
+    /// What to show when there is no value.
+    fn absent(self, usual: &'static str) -> &'static str {
+        let own = self.look.map(|look| look.absent);
+        own.filter(|text| !text.is_empty()).unwrap_or(usual)
     }
 
     /// An item of a list.
@@ -463,10 +470,10 @@ fn edit_list(ui: &mut Ui, items: &mut Vec<Value>, field: Field) -> Option<Edit> 
 
 fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<Edit> {
     if items.is_empty() {
-        return note(ui, "Liste vide");
+        return list_note(ui, list, list.absent("Liste vide"));
     }
     if items.len() > MAX_ITEMS {
-        return note(ui, "Trop d'éléments pour les afficher");
+        return list_note(ui, list, "Trop d'éléments pour les afficher");
     }
     // Items have no value of their own to go back to: they move.
     let owner = Field {
@@ -489,6 +496,12 @@ fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<E
         None => return result,
     };
     Some(change_list(items, change))
+}
+
+/// A text where the items would be.
+fn list_note(ui: &mut Ui, list: Field, text: &str) -> Option<Edit> {
+    let line = Property::new("").indent(list.inside().indent);
+    line.show(ui, |ui| note(ui, text)).0
 }
 
 fn change_list(items: &mut Vec<Value>, change: ListChange) -> Edit {
@@ -539,7 +552,7 @@ fn edit_option(
         match (is_some, is_simple) {
             (true, true) => control(ui, value, content),
             (true, false) => None,
-            (false, _) => note(ui, field.look.map_or("Aucun", |look| look.absent)),
+            (false, _) => note(ui, field.absent("Aucun")),
         }
     });
     if value.is_null() || is_simple {
@@ -581,9 +594,11 @@ fn edit_enum(
         Some((variant.name(), first))
     });
     let (names, mut firsts): (Vec<_>, Vec<_>) = variants.unzip();
+    let label = |name| field.look.map_or(name, |look| look.variant_label(name));
+    let labels: Vec<_> = names.into_iter().map(label).collect();
     let edit = edit_line(ui, value, field, |ui, value| {
-        let shown = (field.mixed != &Value::Bool(true)).then_some(&*current);
-        let chosen = choice(ui, field.label, shown, &names)?;
+        let shown = (field.mixed != &Value::Bool(true)).then(|| label(&current));
+        let chosen = choice(ui, field.label, shown, &labels)?;
         *value = firsts.swap_remove(chosen);
         Some(Edit::default())
     });

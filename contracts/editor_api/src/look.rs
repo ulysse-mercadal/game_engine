@@ -37,8 +37,12 @@ pub struct FieldLook {
     pub limits: Option<[f64; 2]>,
     /// The number that an option gets when it is turned on.
     pub start: Option<f64>,
-    /// What an option shows when it is turned off.
+    /// What an option that is turned off shows, or an empty list. Empty for the usual text.
     pub absent: &'static str,
+    /// What a structure is made of.
+    pub fields: Vec<FieldLook>,
+    /// What the user reads for the variants of an enum: in the code, then in the editor.
+    pub variants: &'static [(&'static str, &'static str)],
 }
 
 /// What the numbers of a field mean.
@@ -104,7 +108,9 @@ impl FieldLook {
             kind: FieldKind::Plain,
             limits: None,
             start: None,
-            absent: "Aucun",
+            absent: "",
+            fields: Vec::new(),
+            variants: &[],
         }
     }
 
@@ -134,6 +140,24 @@ impl FieldLook {
     pub fn absent(mut self, text: &'static str) -> Self {
         self.absent = text;
         self
+    }
+
+    /// Adds a part of a structure.
+    pub fn field(mut self, field: FieldLook) -> Self {
+        self.fields.push(field);
+        self
+    }
+
+    /// See [`variants`](Self::variants).
+    pub fn variants(mut self, names: &'static [(&'static str, &'static str)]) -> Self {
+        self.variants = names;
+        self
+    }
+
+    /// What the user reads for a variant.
+    pub fn variant_label<'a>(&self, name: &'a str) -> &'a str {
+        let known = self.variants.iter().find(|(known, _)| *known == name);
+        known.map_or(name, |(_, label)| label)
     }
 
     pub fn kind(mut self, kind: FieldKind) -> Self {
