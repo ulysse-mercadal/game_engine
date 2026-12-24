@@ -1,12 +1,37 @@
 use bevy_reflect::Reflect;
-use engine_api::ecs::{Component, Entity, Query};
+use engine_api::ecs::{Component, Entity, Query, With};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Quat, Vec3};
+use std::collections::HashSet;
 
 /// What the editor shows for an entity. Several can have the same.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "scene.name", always_active)]
 pub struct Name(pub String);
+
+/// Nothing below this entity is drawn, itself included, and its lights are off. Systems
+/// still see it: to stop them too, use [`Inactive`](engine_api::ecs::Inactive).
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(id = "scene.hidden")]
+pub struct Hidden;
+
+impl Hidden {
+    /// Every entity that is not drawn, from those that have the component. `children`
+    /// gives the children of an entity.
+    pub fn spread<'a>(
+        hidden: &Query<(Entity, With<Self>)>,
+        children: impl Fn(Entity) -> &'a [Entity],
+    ) -> HashSet<Entity> {
+        let mut found = HashSet::new();
+        let mut waiting: Vec<_> = hidden.iter().map(|(entity, _)| entity).collect();
+        while let Some(entity) = waiting.pop() {
+            if found.insert(entity) {
+                waiting.extend_from_slice(children(entity));
+            }
+        }
+        found
+    }
+}
 
 /// Position, rotation and scale, relative to the parent if there is one. An object
 /// looks towards -Z, and Y is up.
