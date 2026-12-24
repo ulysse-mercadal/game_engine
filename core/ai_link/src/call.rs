@@ -179,7 +179,8 @@ pub enum Change {
     Set {
         object: String,
         component: String,
-        /// Fields that are missing keep the value they have, or get their default value.
+        /// Fields that are missing keep the value they have, or get their default value. Lists
+        /// and maps are replaced.
         #[serde(default)]
         value: Value,
     },
