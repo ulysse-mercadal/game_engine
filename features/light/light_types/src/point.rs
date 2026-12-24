@@ -19,6 +19,9 @@ pub struct PointLight {
     /// Of the ball. A larger one has larger reflections. What is inside has no shadow.
     pub radius: f32,
     pub shadows: Shadows,
+    /// Image that the light goes through, from the folder of the assets. Empty for none. See
+    /// [`LightMask`](crate::LightMask).
+    pub mask: String,
     /// Those that it lights, all of them if there is none. Names of `scene.layer`.
     pub layers: Vec<String>,
 }
@@ -32,6 +35,7 @@ impl Default for PointLight {
             range: 20.0,
             radius: 0.0,
             shadows: Shadows::default(),
+            mask: String::new(),
             layers: Vec::new(),
         }
     }

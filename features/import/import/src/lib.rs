@@ -1,5 +1,6 @@
 //! Fills entities with the content of files. Other plugins read the formats.
 
+mod masks;
 mod spawn;
 
 use engine_api::ecs::{
@@ -14,6 +15,7 @@ use import_types::{
     Model, ModelSpawned, SourceFile,
 };
 use light_types::{DirectionalLight, PointLight};
+use masks::ReadingMasks;
 use scene_types::{Camera, MeshInstance, Name, Transform};
 use spawn::spawn_nodes;
 use std::collections::BTreeMap;
@@ -49,6 +51,7 @@ impl LogicPlugin for ImportPlugin {
         registrar.extension_point::<Importers>();
         registrar.resource(ImportReports::default());
         registrar.resource(ModelNodes::default());
+        registrar.resource(ReadingMasks::default());
         let access = Access::new()
             .query::<Models>()
             .query::<Leftovers>()
@@ -59,6 +62,7 @@ impl LogicPlugin for ImportPlugin {
             .write_resource::<ModelNodes>();
         let system = FnSystem::new("import.models", access, import_models);
         registrar.system(Phase::Update, system);
+        registrar.system(Phase::Update, masks::system());
     }
 }
 

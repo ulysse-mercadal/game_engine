@@ -48,6 +48,7 @@ impl EditorPlugin for LightEditor {
                 .field(FieldLook::new("range", "Range").unit("m").at_least(0.0))
                 .field(FieldLook::new("radius", "Radius").unit("m").at_least(0.0))
                 .field(shadows.clone())
+                .field(FieldLook::new("mask", "Mask").kind(FieldKind::File("asset.image")))
                 .field(layers.clone())
                 .outline(range),
         );

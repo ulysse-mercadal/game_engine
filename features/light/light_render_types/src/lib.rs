@@ -8,7 +8,7 @@ pub use shadows::{
 
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::Resource;
-use render_api::wgpu::Buffer;
+use render_api::wgpu::{Buffer, Sampler, TextureView};
 
 /// How many lights passes can draw at the same time. `lights.wgsl` has the same.
 pub const MAX_LIGHTS: usize = 64;
@@ -23,10 +23,20 @@ pub struct SceneLights {
     pub left_out: usize,
     /// To draw before the lights are used. The buffer has the same.
     pub shadows: Vec<ShadowMap>,
+    pub masks: MaskTexture,
+}
+
+/// What lights go through, one image for each layer of the texture.
+pub struct MaskTexture {
+    pub view: TextureView,
+    pub sampler: Sampler,
+    /// Of the masks, in their order.
+    pub revisions: Vec<u64>,
 }
 
 /// WGSL that reads a [`LightsUniform`] in the group 0, binding 1, and tells what a
-/// point receives from a light. [`SHADOWS_SHADER`] has to come with it.
+/// point receives from a light. It reads the texture of the [`MaskTexture`] in the binding 5,
+/// and its sampler in the binding 6. [`SHADOWS_SHADER`] has to come with it.
 pub const LIGHTS_SHADER: &str = include_str!("lights.wgsl");
 
 #[repr(C)]
@@ -54,5 +64,8 @@ pub struct LightUniform {
     /// Of its shadows. A light without shadows has none.
     pub first_map: u32,
     pub map_count: u32,
-    pub padding: u32,
+    /// Layer of its mask, from 1. 0 without a mask.
+    pub mask: u32,
+    /// Quaternion from the scene to the light, for the mask.
+    pub turn: [f32; 4],
 }

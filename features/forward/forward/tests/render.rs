@@ -3,9 +3,9 @@
 use engine::Engine;
 use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity, Inactive};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use light_render_types::MAX_LIGHTS;
-use light_types::{ACTIVE_LIGHTS, DirectionalLight, PointLight};
+use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
 use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
@@ -13,6 +13,7 @@ use scene_types::{
     Camera, DRAWN_OBJECTS, Filter, Hidden, Image, Layer, Material, MaterialImages, Mesh,
     MeshInstance, Transform, Transparency,
 };
+use std::f32::consts::PI;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -238,6 +239,67 @@ fn a_camera_only_sees_its_layers() {
         let mut camera = world.get_mut::<Camera>(camera).unwrap();
         camera.layers = vec![String::new()];
         assert_eq!(studio.center(), [0; 3]);
+    });
+}
+
+/// Lets another color through on each side of the light.
+fn two_colors(left: [u8; 4], right: [u8; 4]) -> LightMask {
+    let levels = (0..LightMask::LEVELS).map(|level| {
+        let [width, height] = LightMask::level_size(level);
+        let half = |color: [u8; 4]| color.repeat(width as usize / 2);
+        [half(left), half(right)].concat().repeat(height as usize)
+    });
+    LightMask::new(levels.collect()).expect("it has the right size")
+}
+
+#[test]
+fn a_mask_colors_the_light() {
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    let [red, green, blue] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.material("white", matte(Vec3::ONE));
+        let wall = Transform {
+            scale: Vec3::new(20.0, 20.0, 1.0),
+            ..Transform::default()
+        };
+        studio.object("cube", "white", wall);
+        studio.assets(|assets| assets.insert("glass.png", two_colors(red, blue)));
+        let light = PointLight {
+            intensity: PointLight::lumens(20.0),
+            mask: "glass.png".to_owned(),
+            ..PointLight::default()
+        };
+        let front = Transform::at(Vec3::Z * 2.0);
+        let lamp = studio.engine.world_mut().spawn((light, front)).unwrap();
+        // Which of red, green and blue are on the left and on the right.
+        let sides = |studio: &mut Studio| {
+            let image = studio.render();
+            [0.3, 0.7].map(|x| at(&image, x, 0.5)[..3].iter().map(|it| *it > 50).collect())
+        };
+        let [none, red_only, blue_only] = [[false; 3], [true, false, false], [false, false, true]];
+        let green_only = [false, true, false];
+        let found: [Vec<_>; 2] = sides(studio);
+        assert_eq!(found, [red_only, blue_only]);
+
+        // Upside down.
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_z(PI);
+        assert_eq!(sides(studio), [blue_only, red_only]);
+
+        studio.assets(|assets| assets.insert("glass.png", two_colors(BLACK, green)));
+        assert_eq!(sides(studio), [green_only, none]);
+
+        // Another light, with another mask.
+        studio.assets(|assets| assets.insert("window.png", two_colors(red, BLACK)));
+        let light = PointLight {
+            intensity: PointLight::lumens(20.0),
+            mask: "window.png".to_owned(),
+            ..PointLight::default()
+        };
+        studio.engine.world_mut().spawn((light, front)).unwrap();
+        assert_eq!(sides(studio), [[true, true, false], none]);
     });
 }
 

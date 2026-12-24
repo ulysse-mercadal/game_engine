@@ -100,6 +100,14 @@ impl GlobalTransform {
         let forward = self.affine.transform_vector3(Vec3::NEG_Z);
         forward.normalize_or(Vec3::NEG_Z)
     }
+
+    /// Without the scale. There is none for an entity that is flat.
+    pub fn rotation(&self) -> Quat {
+        let (_, rotation, _) = self.affine.to_scale_rotation_translation();
+        Some(rotation)
+            .filter(|it| it.is_finite())
+            .unwrap_or_default()
+    }
 }
 
 /// Draws a mesh with a material. Both are names of assets.
