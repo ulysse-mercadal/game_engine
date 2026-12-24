@@ -29,8 +29,12 @@ pub struct PanelContext<'a> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     entity: Option<Entity>,
+    /// What a panel selected during this frame.
+    next: Option<Option<Entity>>,
 }
 
+/// A change is only visible at the next frame, so that every panel of a frame shows the
+/// same entity, and can finish what the user was doing with it.
 impl Selection {
     /// It is always alive when panels are drawn.
     pub fn entity(&self) -> Option<Entity> {
@@ -38,15 +42,30 @@ impl Selection {
     }
 
     pub fn select(&mut self, entity: Entity) {
-        self.entity = Some(entity);
+        self.next = Some(Some(entity));
     }
 
     pub fn clear(&mut self) {
-        self.entity = None;
+        self.next = Some(None);
     }
 
     pub fn contains(&self, entity: Entity) -> bool {
         self.entity == Some(entity)
+    }
+}
+
+/// For the editor.
+impl Selection {
+    /// Selects an entity right away. What a panel selected still comes after.
+    pub fn show(&mut self, entity: Entity) {
+        self.entity = Some(entity);
+    }
+
+    /// Makes the last change visible. Returns `false` if there was none.
+    pub fn update(&mut self) -> bool {
+        let next = self.next.take();
+        self.entity = next.unwrap_or(self.entity);
+        next.is_some()
     }
 }
 

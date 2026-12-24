@@ -1,7 +1,7 @@
 use editor_api::Request;
 use editor_api::egui::Id;
 use engine_api::ecs::{Entity, World, catch_panic, drop_safely};
-use engine_api::{Batch, Command, CommandError};
+use engine_api::{Batch, Command, CommandError, apply_safely};
 
 /// The oldest changes are forgotten past this many.
 const MAX_LENGTH: usize = 1000;
@@ -34,8 +34,8 @@ impl History {
             gesture,
             command,
         } = request;
-        let inverse = apply(command, world)?;
-        let target = inverse.target();
+        let inverse = apply_safely(command, world)?;
+        let target = target(&*inverse);
         self.undone.drain(..).for_each(drop_safely);
         let is_open = std::mem::replace(&mut self.is_open, gesture.is_some());
         match self.done.last_mut() {
@@ -89,8 +89,8 @@ fn play(
         return Ok(None);
     };
     entry.commands.reverse();
-    let inverse = apply(Box::new(Batch(entry.commands)), world)?;
-    let target = inverse.target();
+    let inverse = apply_safely(Box::new(Batch(entry.commands)), world)?;
+    let target = target(&*inverse);
     to.push(Entry {
         label: entry.label,
         gesture: None,
@@ -99,7 +99,7 @@ fn play(
     Ok(target)
 }
 
-/// Commands come from plugins.
-fn apply(command: Box<dyn Command>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
-    catch_panic(|| command.apply(world)).unwrap_or_else(|panic| Err(CommandError::new(panic)))
+/// Commands come from plugins, so this may panic too.
+fn target(command: &dyn Command) -> Option<Entity> {
+    catch_panic(|| command.target()).ok().flatten()
 }

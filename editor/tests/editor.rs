@@ -1,16 +1,23 @@
 //! Uses the editor as someone with a mouse and a keyboard would.
 
+use bevy_reflect::Reflect;
 use editor::{Editor, Project};
-use editor_api::egui::{Key, Modifiers, Vec2, accesskit::Role, pos2};
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Event, Key, Modifiers, Pos2, Ui, Vec2, pos2};
+use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, Request, ViewRequest};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_wgpu::{RendererOptions, WgpuSetupExisting};
-use engine_api::ecs::{ChildOf, Entity, World};
+use engine_api::ecs::{ChildOf, Component, Entity, World};
+use engine_api::{Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Spawn};
+use glam::{IVec3, Vec3};
 use image::RgbaImage;
+use import_types::Model;
 use light_types::PointLight;
 use render::Gpu;
 use scene_types::{Name, Transform};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 fn project() -> Project {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
@@ -41,6 +48,79 @@ fn editor(project: &Project) -> Editor {
 }
 
 type Window = Harness<'static, Editor>;
+
+/// A component with fields of many kinds.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.sample")]
+struct Sample {
+    cell: IVec3,
+    color: Paint,
+    far: Vec3,
+    note: Option<String>,
+}
+
+#[derive(Reflect, Clone, Debug, Default, PartialEq)]
+enum Paint {
+    #[default]
+    None,
+    Mix(u8, u8),
+}
+
+struct TestPlugin;
+
+impl LogicPlugin for TestPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.logic", "1.0.0")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        registrar.component::<Sample>();
+    }
+}
+
+/// A panel driven by the test.
+#[derive(Clone, Default)]
+struct TestPanels(Arc<Mutex<TestPanel>>);
+
+#[derive(Default)]
+struct TestPanel {
+    panics: bool,
+    size: [u32; 2],
+    errors: Vec<String>,
+}
+
+impl EditorPlugin for TestPanels {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.panels", "1.0.0")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.panel("test.panel", Place::Bottom, self.clone());
+    }
+}
+
+impl Panel for TestPanels {
+    fn title(&self) -> &str {
+        "Test"
+    }
+
+    fn ui(&mut self, _: &mut Ui, ctx: &mut PanelContext) {
+        let (panics, size) = {
+            let state = self.0.lock().unwrap();
+            (state.panics, state.size)
+        };
+        assert!(!panics, "it is broken");
+        ctx.view.draw(ViewRequest::new(size, None));
+        self.0.lock().unwrap().errors = ctx.view.errors().to_vec();
+    }
+}
+
+fn open_with(plugin: TestPlugin, panels: TestPanels) -> Window {
+    let mut editor = editor(&project());
+    let installed = editor.install(vec![Box::new(plugin)], vec![Box::new(panels)]);
+    installed.expect("the plugins start");
+    window(editor)
+}
 
 fn window(editor: Editor) -> Window {
     let mut window = Harness::builder()
@@ -77,6 +157,45 @@ fn undo(window: &mut Window) {
 
 fn redo(window: &mut Window) {
     press(window, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+}
+
+fn click_at(window: &mut Window, position: Pos2) {
+    window.hover_at(position);
+    window.drag_at(position);
+    window.drop_at(position);
+    window.run_steps(3);
+}
+
+/// Replaces the text of a field, without leaving it.
+fn write(window: &mut Window, field: usize, text: &str) {
+    let position = {
+        let field = window.get_all_by_role(Role::TextInput).nth(field);
+        field.expect("the field is shown").rect().center()
+    };
+    click_at(window, position);
+    press(window, Modifiers::COMMAND, Key::A);
+    window.event(Event::Text(text.to_owned()));
+    window.run_steps(1);
+}
+
+/// Drags the last number that starts with this text to the right.
+fn drag_number(window: &mut Window, text: &str) {
+    let start = {
+        let numbers = window.get_all_by_role(Role::SpinButton);
+        let is_shown = |value: String| value.starts_with(text);
+        let mut numbers = numbers.filter(|it| it.value().is_some_and(is_shown));
+        let number = numbers.next_back().expect("the number is shown");
+        number.rect().center()
+    };
+    window.hover_at(start);
+    window.drag_at(start);
+    window.run_steps(1);
+    for step in 1..6 {
+        window.hover_at(start + Vec2::new(step as f32 * 10.0, 0.0));
+        window.run_steps(1);
+    }
+    window.drop_at(start + Vec2::new(50.0, 0.0));
+    window.run_steps(2);
 }
 
 fn no_message(window: &Window) {
@@ -125,18 +244,7 @@ fn a_new_name_is_one_change() {
     let mut window = open();
     click(&mut window, "Lamp");
     let lamp = find(window.state().world(), "Lamp");
-    let field = |window: &Window| {
-        let field = window.get_all_by_role(Role::TextInput).next();
-        field.expect("the name can be edited").rect().center()
-    };
-    let position = field(&window);
-    window.hover_at(position);
-    window.drag_at(position);
-    window.drop_at(position);
-    window.run_steps(2);
-    press(&mut window, Modifiers::COMMAND, Key::A);
-    let text = editor_api::egui::Event::Text("Moon".to_owned());
-    window.event(text);
+    write(&mut window, 0, "Moon");
     press(&mut window, Modifiers::NONE, Key::Enter);
     let name = |window: &Window| window.state().world().get::<Name>(lamp).unwrap().0.clone();
     assert_eq!(name(&window), "Moon");
@@ -153,18 +261,7 @@ fn a_whole_drag_is_undone_at_once() {
     let read = |window: &Window| *window.state().world().get::<PointLight>(lamp).unwrap();
     let before = read(&window);
 
-    let range = window.get_all_by_role(Role::SpinButton);
-    let mut range = range.filter(|widget| widget.value().is_some_and(|it| it.starts_with("10")));
-    let start = range.next_back().expect("the range is shown").rect().center();
-    window.hover_at(start);
-    window.drag_at(start);
-    window.run_steps(1);
-    for step in 1..6 {
-        window.hover_at(start + Vec2::new(step as f32 * 10.0, 0.0));
-        window.run_steps(1);
-    }
-    window.drop_at(start + Vec2::new(50.0, 0.0));
-    window.run_steps(2);
+    drag_number(&mut window, "10");
     assert!(read(&window).range > before.range, "{:?}", read(&window));
     undo(&mut window);
     assert_eq!(read(&window), before);
@@ -203,6 +300,140 @@ fn a_click_in_the_view_selects_what_is_there() {
         .0
         .clone();
     assert!(["Bottom", "Top"].contains(&&*name), "{name}");
+}
+
+#[test]
+fn a_name_being_written_is_kept_when_something_else_is_selected() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    let lamp = find(window.state().world(), "Lamp");
+    write(&mut window, 0, "Moon");
+    click(&mut window, "Crates");
+    let name = window.state().world().get::<Name>(lamp).unwrap().0.clone();
+    assert_eq!(name, "Moon");
+    let crates = find(window.state().world(), "Crates");
+    assert!(window.state_mut().selection().contains(crates));
+    no_message(&window);
+}
+
+#[test]
+fn escape_gives_up_what_was_written() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    write(&mut window, 0, "Moon");
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    find(window.state().world(), "Lamp");
+    no_message(&window);
+}
+
+#[test]
+fn an_import_is_undone_after_a_deleted_entity() {
+    let mut window = open();
+    let count = window.state().world().entity_count();
+    let lamp = find(window.state().world(), "Lamp");
+    let run = |window: &mut Window, command: Box<dyn Command>| {
+        let label = String::new();
+        window.state_mut().run(Request {
+            label,
+            gesture: None,
+            command,
+        });
+        window.run_steps(3);
+    };
+    run(&mut window, Box::new(Despawn(lamp)));
+    let model = Model {
+        path: "models/crates.gltf".to_owned(),
+    };
+    run(&mut window, Box::new(Spawn::default().with(&model)));
+    assert!(window.state().world().entity_count() > count);
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(window.state().world().entity_count(), count);
+    assert!(window.state().world().is_alive(lamp));
+    no_message(&window);
+}
+
+#[test]
+fn every_kind_of_field_can_be_changed() {
+    let mut window = open_with(TestPlugin, TestPanels::default());
+    let sample = Sample {
+        cell: IVec3::splat(10),
+        color: Paint::Mix(20, 21),
+        note: Some("red".to_owned()),
+        far: Vec3::splat(f32::INFINITY),
+    };
+    let world = window.state_mut().world_mut();
+    let entity = world.spawn((Name("Sample".to_owned()), sample)).unwrap();
+    window.run_steps(1);
+    click(&mut window, "Sample");
+    let read = |window: &Window| {
+        let world = window.state().world();
+        world.get::<Sample>(entity).unwrap().clone()
+    };
+    drag_number(&mut window, "10");
+    assert!(read(&window).cell.z > 10, "{:?}", read(&window));
+    drag_number(&mut window, "21");
+    let Paint::Mix(20, changed) = read(&window).color else {
+        panic!("{:?}", read(&window));
+    };
+    assert!(changed > 21);
+    assert_eq!(read(&window).far, Vec3::splat(f32::INFINITY));
+
+    let is_there = |window: &Window| {
+        window
+            .get_all_by_role(Role::CheckBox)
+            .last()
+            .unwrap()
+            .rect()
+    };
+    let position = is_there(&window).center();
+    click_at(&mut window, position);
+    assert_eq!(read(&window).note, None);
+    click_at(&mut window, position);
+    assert_eq!(read(&window).note, Some(String::new()));
+    no_message(&window);
+}
+
+#[test]
+fn a_panel_that_panics_is_stopped() {
+    let panels = TestPanels::default();
+    let mut window = open_with(TestPlugin, panels.clone());
+    window.get_by_label("Test").click();
+    window.run_steps(3);
+    no_message(&window);
+    panels.0.lock().unwrap().panics = true;
+    window.run_steps(2);
+    panels.0.lock().unwrap().panics = false;
+    window.run_steps(2);
+    let messages = window.state().messages();
+    let messages: Vec<_> = messages.iter().map(ToString::to_string).collect();
+    assert_eq!(messages, ["the panel `Test` stopped: it is broken"]);
+    // The others still work.
+    click(&mut window, "Lamp");
+    assert!(window.state_mut().selection().entity().is_some());
+}
+
+#[test]
+fn a_view_recovers_from_a_size_that_is_refused() {
+    for gpu in render_testing::all() {
+        let project = project();
+        let panels = TestPanels::default();
+        let mut editor = editor(&project);
+        let plugin = Box::new(panels.clone());
+        editor.install(Vec::new(), vec![plugin]).unwrap();
+        editor.use_gpu(&project, render_state(gpu)).unwrap();
+        let mut errors_with = |size| {
+            panels.0.lock().unwrap().size = size;
+            let mut window = window(std::mem::take(&mut editor));
+            window.get_by_label("Test").click();
+            window.run_steps(3);
+            editor = std::mem::take(window.state_mut());
+            panels.0.lock().unwrap().errors.clone()
+        };
+        let errors = errors_with([100_000, 64]);
+        assert!(errors.iter().any(|it| it.contains("100000")), "{errors:?}");
+        assert!(errors_with([64, 64]).is_empty());
+    }
 }
 
 #[test]

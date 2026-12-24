@@ -96,10 +96,11 @@ implements `EditorPlugin`, ends with `export_editor_plugin!(MyEditor)` and depen
 
 A panel gets the world for reading only. To change it, it sends commands: those of
 `engine_api`, which work for every component, or its own. A command returns the one that
-takes it back, so everything can be undone. A panel that panics is stopped, and the rest
+takes it back, so every change can be undone. A panel that panics is stopped, and the rest
 of the editor goes on.
 
-Components need no panel. The inspector builds theirs from their type.
+Components need no panel. The inspector builds theirs from their type. It cannot add
+items to a list yet, nor choose a variant that has fields.
 
 ## Render pipelines
 
@@ -150,7 +151,8 @@ and replacing one shows at once.
 ## Importing models
 
 An entity with the component `Model` gets the content of a file as children. Meshes,
-materials and images become assets, read again each time the game starts. The `import`
+materials and images become assets, read again each time the game starts. Another path
+replaces the children, with the changes made to them. The `import`
 plugin does it, and each format is another plugin that fills its extension point.
 `gltf_import` reads `.gltf` and `.glb` files. Animations, transparency and spot lights
 are not supported yet, and are reported as warnings.

@@ -53,9 +53,10 @@ impl Window {
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let mut editor = Editor::new(project);
         let gpu = context.wgpu_render_state.clone();
-        editor.use_gpu(project, gpu.ok_or("the window has no graphics card")?)?;
+        let ready = editor.use_gpu(project, gpu.ok_or("the window has no graphics card")?);
         let libraries = Libraries::load(libraries, project, &mut editor)?;
-        if let Err(error) = editor.open_scene(project) {
+        let opened = editor.open_scene(project);
+        for error in [ready, opened].into_iter().filter_map(Result::err) {
             editor.messages.add(error.to_string());
         }
         let saved = context.storage;

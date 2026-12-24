@@ -86,22 +86,24 @@ impl Editor {
         &mut self.selection
     }
 
-    /// Runs the systems without letting time go, draws the window, then makes the
+    /// Runs the systems without letting time go by, draws the window, then makes the
     /// changes that the panels asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
-        self.update();
         self.layout.add_missing(&self.panels);
         self.shortcuts(ui);
         self.menu(ui);
+        // After what the user undoes, for systems to run on the result.
+        self.update();
         self.message_bar(ui);
         let requests = self.show_panels(ui);
         self.draw_views();
-        if !requests.is_empty() {
-            // Panels were drawn before the change.
-            ui.request_repaint();
-        }
+        let has_requests = !requests.is_empty();
         for request in requests {
             self.run(request);
+        }
+        if self.selection.update() || has_requests {
+            // Panels were drawn before the change.
+            ui.request_repaint();
         }
         if !ui.input(|input| input.pointer.any_down()) {
             self.history.end_gesture();
@@ -127,7 +129,7 @@ impl Editor {
     fn finish_change(&mut self, result: Result<Option<Entity>, CommandError>) {
         match result {
             Ok(Some(entity)) if self.engine.world().is_alive(entity) => {
-                self.selection.select(entity);
+                self.selection.show(entity);
             }
             Ok(_) => {}
             Err(error) => self.messages.add(error.to_string()),
@@ -147,6 +149,7 @@ impl Editor {
         let selected = self.selection.entity();
         if selected.is_some_and(|entity| !self.world().is_alive(entity)) {
             self.selection.clear();
+            self.selection.update();
         }
     }
 
