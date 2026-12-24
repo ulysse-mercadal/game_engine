@@ -3,7 +3,11 @@
 use crate::Vertex;
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::Resource;
-use render_api::wgpu::{self, Buffer, VertexAttribute, VertexBufferLayout, VertexStepMode};
+use render_api::wgpu::{
+    self, BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
+    Buffer, BufferBindingType, Device, ShaderStages, VertexAttribute, VertexBufferLayout,
+    VertexStepMode,
+};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -59,8 +63,8 @@ pub struct GpuMesh {
 }
 
 pub struct GpuMaterial {
-    /// Holds a [`MaterialUniform`].
-    pub buffer: Buffer,
+    /// Matches [`material_layout`].
+    pub group: BindGroup,
     pub double_sided: bool,
 }
 
@@ -80,8 +84,25 @@ pub struct InstanceData {
     pub rows: [[f32; 4]; 3],
 }
 
+/// Layout of the materials. Passes that draw them put it at the group 1.
+pub fn material_layout(device: &Device) -> BindGroupLayout {
+    device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+        label: Some("material"),
+        entries: &[BindGroupLayoutEntry {
+            binding: 0,
+            visibility: ShaderStages::VERTEX_FRAGMENT,
+            ty: BindingType::Buffer {
+                ty: BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    })
+}
+
 /// WGSL of `surface()`, which every pass that shades materials calls. It reads the
-/// material in the group 1, binding 0.
+/// material in the group 1.
 pub const SURFACE_SHADER: &str = include_str!("surface.wgsl");
 
 const VERTEX_ATTRIBUTES: [VertexAttribute; 3] =

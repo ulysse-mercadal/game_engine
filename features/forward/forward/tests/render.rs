@@ -270,6 +270,67 @@ fn an_empty_or_crowded_scene_works() {
 }
 
 #[test]
+fn a_renderer_can_draw_several_worlds() {
+    with_every_api(|studio| {
+        let mut other = Studio::new(studio.gpu);
+        other.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::ONE)));
+        for (studio, color) in [(&mut *studio, RED), (&mut other, GREEN)] {
+            studio.camera(Vec3::Z * 5.0);
+            studio.material("paint", glowing(color));
+            studio.object("cube", "paint", Transform::default());
+        }
+        assert!(studio.center()[0] > 150);
+        std::mem::swap(&mut studio.engine, &mut other.engine);
+        assert!(studio.center()[1] > 150);
+    });
+}
+
+#[test]
+fn the_last_of_equal_cameras_is_used() {
+    with_every_api(|studio| {
+        studio.darken();
+        let first = studio.camera(Vec3::Z * -5.0);
+        studio.camera(Vec3::Z * 50.0);
+        studio.camera(Vec3::Z * 5.0);
+        studio.material("red", glowing(RED));
+        studio.object("cube", "red", Transform::at(Vec3::Z * 4.0));
+        studio.object("cube", "red", Transform::at(Vec3::Z * -4.0));
+        let before = studio.render();
+        assert!(studio.engine.world_mut().despawn(first));
+        assert!(before == studio.render());
+    });
+}
+
+#[test]
+fn far_lights_are_left_out_first() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.material("white", matte(Vec3::ONE));
+        studio.object("cube", "white", Transform::default());
+        let lamp = PointLight {
+            range: 5.0,
+            ..PointLight::default()
+        };
+        for distance in [1000.0; MAX_LIGHTS].into_iter().chain([2.0]) {
+            let place = Transform::at(Vec3::Z * distance);
+            studio.engine.world_mut().spawn((lamp, place)).unwrap();
+        }
+        assert!(studio.center()[0] > 100);
+    });
+}
+
+#[test]
+fn too_much_light_is_white() {
+    with_every_api(|studio| {
+        studio.camera(Vec3::Z * 5.0);
+        studio.material("star", glowing(Vec3::INFINITY));
+        studio.object("cube", "star", Transform::default());
+        assert!(studio.center()[0] > 250);
+    });
+}
+
+#[test]
 fn a_lit_scene_looks_like_the_reference() {
     with_every_api(|studio| {
         studio.camera(Vec3::new(1.5, 2.0, 4.0));

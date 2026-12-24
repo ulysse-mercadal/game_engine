@@ -1,5 +1,5 @@
 use bevy_reflect::Reflect;
-use engine_api::ecs::Component;
+use engine_api::ecs::{Component, Entity, World};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Quat, Vec3};
 
@@ -31,7 +31,8 @@ impl Transform {
         }
     }
 
-    /// Turns the object towards a point. Does nothing if it is already on it.
+    /// Turns the object towards a point, given relative to the parent like
+    /// `translation`. Does nothing if it is already on it.
     pub fn looking_at(mut self, target: Vec3) -> Self {
         let Some(forward) = (target - self.translation).try_normalize() else {
             return self;
@@ -48,8 +49,9 @@ impl Transform {
     }
 }
 
-/// Where an entity ends up in the world. It is computed from [`Transform`] and the
-/// parents, and added to every entity that has a transform.
+/// Where an entity ends up in the world. Each update computes it from [`Transform`]
+/// and the parents. Entities get it when they get a transform, and lose it when the
+/// transform is removed or disabled: from then on they do not move their children.
 #[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
 #[component(id = "scene.global_transform")]
 pub struct GlobalTransform {
@@ -87,8 +89,19 @@ pub struct Camera {
     pub field_of_view: f32,
     /// Nothing is drawn closer than that. There is no limit the other way.
     pub near: f32,
-    /// The camera with the highest priority is used.
+    /// The camera with the highest priority is used, or the last created one if
+    /// several have the same.
     pub priority: i32,
+}
+
+impl Camera {
+    /// The camera that is used, and where it is.
+    pub fn active(world: &World) -> Option<(Self, GlobalTransform)> {
+        let cameras = world.query::<(Entity, &Self, &GlobalTransform)>();
+        let cameras = cameras.iter();
+        let active = cameras.max_by_key(|(entity, camera, _)| (camera.priority, *entity));
+        active.map(|(_, camera, place)| (*camera, *place))
+    }
 }
 
 impl Default for Camera {

@@ -7,7 +7,7 @@ use render_api::wgpu::{
     RenderPipeline, RenderPipelineDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource,
     ShaderStages, VertexState,
 };
-use scene_types::render::{Batch, SURFACE_SHADER, VERTEX_BUFFERS};
+use scene_types::render::{Batch, SURFACE_SHADER, VERTEX_BUFFERS, material_layout};
 
 const PASS_SHADER: &str = concat!(
     include_str!("reflection.wgsl"),
@@ -17,7 +17,6 @@ const PASS_SHADER: &str = concat!(
 /// The GPU pipelines of the pass, one for each way of drawing triangles.
 pub struct Pipelines {
     pub frame_layout: BindGroupLayout,
-    pub material_layout: BindGroupLayout,
     normal: BySide,
     mirrored: BySide,
 }
@@ -36,7 +35,7 @@ impl Pipelines {
             ),
         });
         let frame_layout = uniforms(device, "forward frame", 3);
-        let material_layout = uniforms(device, "forward material", 1);
+        let material_layout = material_layout(device);
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("forward"),
             bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
@@ -50,7 +49,6 @@ impl Pipelines {
             normal: by_side(FrontFace::Ccw),
             mirrored: by_side(FrontFace::Cw),
             frame_layout,
-            material_layout,
         }
     }
 

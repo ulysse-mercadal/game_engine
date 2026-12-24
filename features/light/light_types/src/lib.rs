@@ -48,7 +48,7 @@ impl Default for DirectionalLight {
     }
 }
 
-/// How many lights passes can draw at the same time.
+/// How many lights passes can draw at the same time. `lights.wgsl` has the same.
 pub const MAX_LIGHTS: usize = 64;
 
 /// The lights on the GPU.

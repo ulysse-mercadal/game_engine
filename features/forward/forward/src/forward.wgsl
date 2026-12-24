@@ -43,15 +43,21 @@ fn vertex(in: Vertex) -> Fragment {
     return Fragment(view.projection * vec4f(position, 1.0), position, normal, in.uv);
 }
 
+// A mesh can have vertices without a normal: nothing lights them.
+fn unit(normal: vec3f) -> vec3f {
+    return normal / max(length(normal), 1e-20);
+}
+
 @fragment
 fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
     let side = select(-1.0, 1.0, is_front);
-    let point = surface(SurfaceInput(in.position, side * normalize(in.normal), in.uv));
+    let point = surface(SurfaceInput(in.position, side * unit(in.normal), in.uv));
     let eye = normalize(view.position - in.position);
     var color = point.emission + settings.ambient * point.color;
     for (var i = 0u; i < lights.count; i++) {
         let light = incoming(lights.all[i], in.position);
         color += light.color * reflected(point, light.direction, eye);
     }
-    return vec4f(color, 1.0);
+    // Greater values do not fit in the image.
+    return vec4f(min(color, vec3f(65504.0)), 1.0);
 }
