@@ -31,6 +31,13 @@ pub enum HostError {
     Plugin(#[from] PluginError),
 }
 
+impl HostError {
+    /// Whether the same file could work a moment later.
+    fn may_go_away(&self) -> bool {
+        matches!(self, Self::Io { .. } | Self::BeingWritten(_))
+    }
+}
+
 /// Links the plugins of an [`Engine`] to the library files they come from.
 ///
 /// Libraries are never unloaded, since the engine may keep pointers to their code
@@ -132,10 +139,24 @@ impl PluginHost {
         for batch in batches {
             match self.install(engine, &batch) {
                 Ok(()) => reload.reloaded.extend(batch),
-                Err(error) => reload.errors.push(error),
+                Err(error) => {
+                    if error.may_go_away() {
+                        self.look_again(&batch);
+                    }
+                    reload.errors.push(error);
+                }
             }
         }
         reload
+    }
+
+    /// Makes these files count as changed next time.
+    fn look_again(&mut self, names: &[String]) {
+        for known in &mut self.watched {
+            if names.contains(&known.name) {
+                known.seen = None;
+            }
+        }
     }
 
     /// Plugins may also be uninstalled directly through the engine.
@@ -173,6 +194,7 @@ impl PluginHost {
         }
         let candidates = names.iter().map(|name| self.open(name));
         let candidates: Vec<_> = candidates.collect::<Result<_, _>>()?;
+        self.check_ids(&candidates, names)?;
         let replaced: Vec<_> = (self.watched.iter())
             .filter(|known| names.contains(&known.name))
             .filter_map(|known| Some(known.installed.as_ref()?.plugin))
@@ -188,6 +210,20 @@ impl PluginHost {
         for (name, installed) in installed {
             if let Some(known) = self.watched.iter_mut().find(|known| known.name == name) {
                 known.installed = Some(installed);
+            }
+        }
+        Ok(())
+    }
+
+    /// The engine takes a plugin with a known id for a new version of it, but it
+    /// could also come from another library, copied without changing the id.
+    fn check_ids(&self, candidates: &[Candidate], names: &[String]) -> Result<(), PluginError> {
+        let others = self.watched.iter();
+        let others = others.filter(|known| !names.contains(&known.name));
+        for installed in others.filter_map(|known| known.installed.as_ref()) {
+            let id = installed.plugin;
+            if candidates.iter().any(|new| new.installed.plugin == id) {
+                return Err(PluginError::DuplicateId(id));
             }
         }
         Ok(())

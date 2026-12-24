@@ -23,6 +23,10 @@ impl Copies {
     pub fn new(libraries: &Path) -> io::Result<Self> {
         let parent = libraries.join(DIRECTORY);
         fs::create_dir_all(&parent)?;
+        // Two engines may start together. Until its own lock is held, the new
+        // directory looks unused.
+        let starting = File::create(parent.join(LOCK))?;
+        starting.lock()?;
         remove_unused(&parent)?;
         let directory = tempfile::Builder::new().prefix("run-").tempdir_in(parent)?;
         let lock = File::create(directory.path().join(LOCK))?;
@@ -63,7 +67,7 @@ impl Copies {
 fn remove_unused(parent: &Path) -> io::Result<()> {
     for entry in fs::read_dir(parent)? {
         let path = entry?.path();
-        if !is_in_use(&path) {
+        if path.is_dir() && !is_in_use(&path) {
             // Not worth failing: it will be tried again next time.
             let _ = fs::remove_dir_all(&path);
         }
