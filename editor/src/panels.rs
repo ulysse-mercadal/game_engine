@@ -151,9 +151,14 @@ impl Target for Panels {
         removed: &[&str],
         added: Vec<Box<Self::Plugin>>,
     ) -> Result<(), PluginError> {
-        let added = added.into_iter().map(Installed::new);
-        let added = added.collect::<Result<Vec<_>, _>>()?;
-        if let Err(error) = self.check(removed, &added) {
+        let (added, failed): (Vec<_>, Vec<_>) = added
+            .into_iter()
+            .map(Installed::new)
+            .partition(Result::is_ok);
+        let added: Vec<_> = added.into_iter().flatten().collect();
+        let failure = failed.into_iter().find_map(Result::err);
+        let checked = failure.map_or_else(|| self.check(removed, &added), Err);
+        if let Err(error) = checked {
             added.into_iter().for_each(Installed::remove);
             return Err(error);
         }
