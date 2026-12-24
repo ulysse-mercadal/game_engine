@@ -4,7 +4,7 @@ use render_api::wgpu::{
     SamplerDescriptor, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
-use scene_types::render::GpuImage;
+use scene_render_types::GpuImage;
 use scene_types::{Filter, Image, Wrap};
 
 /// Sends an image and smaller versions of it, which are used from far away. Without an

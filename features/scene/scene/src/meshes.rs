@@ -5,7 +5,7 @@ use engine_api::ecs::Definition;
 use glam::Affine3A;
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
-use scene_types::render::{Batch, InstanceData, SceneMeshes};
+use scene_render_types::{Batch, InstanceData, SceneMeshes};
 use scene_types::{GlobalTransform, MeshInstance};
 use std::collections::HashMap;
 

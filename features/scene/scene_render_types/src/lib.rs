@@ -1,17 +1,34 @@
 //! The scene as passes see it, on the GPU.
 
-use crate::Vertex;
 use bytemuck::{Pod, Zeroable};
-use engine_api::ecs::Resource;
+use engine_api::ecs::{Entity, Query, Resource};
 use render_api::wgpu::{
     self, BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
     Buffer, BufferBindingType, Device, Sampler, SamplerBindingType, ShaderStages,
     TextureSampleType, TextureView, TextureViewDimension, VertexAttribute, VertexBufferLayout,
     VertexStepMode,
 };
+use render_api::{ExtractContext, Viewpoint};
+use scene_types::{Camera, GlobalTransform, Vertex};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+
+/// Where to draw from: the viewpoint that was asked for, or else the active camera.
+pub fn viewpoint(ctx: &ExtractContext) -> Option<Viewpoint> {
+    ctx.viewpoint
+        .or_else(|| camera_viewpoint(&ctx.world.query()))
+}
+
+/// What the active camera sees: `camera_viewpoint(&world.query())`.
+pub fn camera_viewpoint(cameras: &Query<(Entity, &Camera, &GlobalTransform)>) -> Option<Viewpoint> {
+    let (camera, place) = Camera::active(cameras)?;
+    Some(Viewpoint {
+        place: place.affine,
+        field_of_view: camera.field_of_view,
+        near: camera.near,
+    })
+}
 
 /// Point of view. Absent if the scene has no camera.
 #[derive(Resource)]

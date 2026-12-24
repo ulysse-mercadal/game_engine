@@ -47,7 +47,8 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 A plugin is a `cdylib` crate that implements `LogicPlugin` and ends with
 `export_plugin!(MyPlugin)`. It only depends on `engine_api`, on `_types` crates and
 on approved external libraries, never on another plugin. What two plugins share
-goes in a `_types` crate.
+goes in a `_types` crate. What passes read on the GPU goes apart, in a `_render_types`
+crate, so that the code of a game does not depend on the renderer.
 
 A plugin declares in `register` everything it uses: components, resources, events
 and extension points. The engine relies on it to refuse plugins built against

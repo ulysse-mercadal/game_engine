@@ -1745,11 +1745,13 @@ dependencies = [
  "engine_api",
  "glam",
  "light",
+ "light_render_types",
  "light_types",
  "render",
  "render_api",
  "render_testing",
  "scene",
+ "scene_render_types",
  "scene_types",
  "serde",
  "shader_pass",
@@ -2445,8 +2447,10 @@ dependencies = [
  "bytemuck",
  "engine_api",
  "glam",
+ "light_render_types",
  "light_types",
  "render_api",
+ "scene_render_types",
  "scene_types",
 ]
 
@@ -2462,14 +2466,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "light_render_types"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_api",
+ "render_api",
+]
+
+[[package]]
 name = "light_types"
 version = "0.1.0"
 dependencies = [
  "bevy_reflect",
- "bytemuck",
  "engine_api",
  "glam",
- "render_api",
 ]
 
 [[package]]
@@ -3687,6 +3698,7 @@ dependencies = [
  "engine_api",
  "glam",
  "render_api",
+ "scene_render_types",
  "scene_types",
 ]
 
@@ -3697,6 +3709,17 @@ dependencies = [
  "editor_api",
  "engine_api",
  "glam",
+ "scene_render_types",
+ "scene_types",
+]
+
+[[package]]
+name = "scene_render_types"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_api",
+ "render_api",
  "scene_types",
 ]
 
@@ -3708,7 +3731,6 @@ dependencies = [
  "bytemuck",
  "engine_api",
  "glam",
- "render_api",
  "thiserror 2.0.24",
 ]
 
