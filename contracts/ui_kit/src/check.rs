@@ -1,0 +1,41 @@
+use crate::paint::{focus_ring, outline, pill};
+use crate::{Theme, size};
+use egui::{Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
+
+/// Returns whether it was clicked. The caller changes the value.
+pub fn check_box(ui: &mut Ui, name: &str, is_checked: bool) -> bool {
+    let (area, response) = ui.allocate_exact_size(Vec2::splat(size::CHECK_BOX), Sense::click());
+    draw(ui, area, &response, name, is_checked);
+    response.on_hover_text(name).clicked()
+}
+
+/// The same, for a box alone in a field. Everything around reacts to the mouse.
+pub fn check_row(ui: &mut Ui, name: &str, is_checked: bool) -> bool {
+    let space = vec2(ui.available_width(), size::FIELD);
+    let (row, response) = ui.allocate_exact_size(space, Sense::click());
+    let area = Rect::from_min_size(row.min, Vec2::splat(size::CHECK_BOX));
+    let area = area.translate(vec2(0.0, (row.height() - area.height()) / 2.0));
+    draw(ui, area, &response, name, is_checked);
+    response.clicked()
+}
+
+fn draw(ui: &Ui, area: Rect, response: &Response, name: &str, is_checked: bool) {
+    let theme = Theme::of(ui);
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, is_checked, name));
+    let (fill, mark, line) = match (enabled, response.hovered()) {
+        (false, _) => (theme.button, theme.disabled, theme.line),
+        (true, false) => (theme.green, theme.on_green, theme.outline),
+        (true, true) => (theme.green_hover, theme.on_green, theme.text),
+    };
+    if is_checked {
+        pill(ui, area, fill);
+        // The icon would be too thin at this size.
+        let points = [vec2(-3.4, 0.4), vec2(-1.2, 2.6), vec2(3.4, -2.2)];
+        let points = points.map(|offset| area.center() + offset);
+        ui.painter().line(points.to_vec(), (1.6, mark));
+    } else {
+        outline(ui, area, (1.0, line));
+    }
+    focus_ring(ui, area, response);
+}

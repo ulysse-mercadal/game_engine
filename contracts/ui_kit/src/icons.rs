@@ -1,0 +1,156 @@
+use egui::{Color32, Image, ImageSource, Pos2, Rect, Ui, Vec2, load::Bytes};
+
+/// Pictures drawn with lines, on a grid of 16. They take the color of the text around
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    Add,
+    Camera,
+    Check,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Close,
+    Collision,
+    Delete,
+    Detach,
+    Error,
+    Eyedropper,
+    File,
+    Folder,
+    Gizmo,
+    Grid,
+    Group,
+    Handle,
+    Hidden,
+    Info,
+    Link,
+    Magnet,
+    Material,
+    Mesh,
+    Moon,
+    Move,
+    NextFrame,
+    Options,
+    Particles,
+    Pause,
+    Play,
+    Plugin,
+    PointLight,
+    Redo,
+    Remove,
+    Reset,
+    Restart,
+    Rotate,
+    Save,
+    Scale,
+    Scene,
+    Script,
+    Search,
+    Select,
+    Sky,
+    Sound,
+    StartPoint,
+    Stats,
+    Stop,
+    Sun,
+    Texture,
+    Transform,
+    Undo,
+    Visible,
+    Warning,
+    World,
+}
+
+/// Size of an icon in a line or a button.
+pub const SMALL: f32 = 14.0;
+/// Size of an icon in the toolbar.
+pub const LARGE: f32 = 16.0;
+/// Size of a chevron.
+pub const CHEVRON: f32 = 12.0;
+
+macro_rules! source {
+    ($name:literal) => {
+        (
+            concat!("bytes://ui_kit/", $name, ".svg"),
+            include_bytes!(concat!("../icons/", $name, ".svg")),
+        )
+    };
+}
+
+impl Icon {
+    /// Draws the icon around a point.
+    pub fn paint(self, ui: &Ui, center: Pos2, size: f32, color: Color32) {
+        let area = Rect::from_center_size(center, Vec2::splat(size));
+        self.image().tint(color).paint_at(ui, area);
+    }
+
+    fn image(self) -> Image<'static> {
+        let (uri, bytes) = self.source();
+        Image::new(ImageSource::Bytes {
+            uri: uri.into(),
+            bytes: Bytes::Static(bytes),
+        })
+    }
+
+    fn source(self) -> (&'static str, &'static [u8]) {
+        match self {
+            Self::Add => source!("add"),
+            Self::Camera => source!("camera"),
+            Self::Check => source!("check"),
+            Self::ChevronDown => source!("chevron_down"),
+            Self::ChevronLeft => source!("chevron_left"),
+            Self::ChevronRight => source!("chevron_right"),
+            Self::Close => source!("close"),
+            Self::Collision => source!("collision"),
+            Self::Delete => source!("delete"),
+            Self::Detach => source!("detach"),
+            Self::Error => source!("error"),
+            Self::Eyedropper => source!("eyedropper"),
+            Self::File => source!("file"),
+            Self::Folder => source!("folder"),
+            Self::Gizmo => source!("gizmo"),
+            Self::Grid => source!("grid"),
+            Self::Group => source!("group"),
+            Self::Handle => source!("handle"),
+            Self::Hidden => source!("hidden"),
+            Self::Info => source!("info"),
+            Self::Link => source!("link"),
+            Self::Magnet => source!("magnet"),
+            Self::Material => source!("material"),
+            Self::Mesh => source!("mesh"),
+            Self::Moon => source!("moon"),
+            Self::Move => source!("move"),
+            Self::NextFrame => source!("next_frame"),
+            Self::Options => source!("options"),
+            Self::Particles => source!("particles"),
+            Self::Pause => source!("pause"),
+            Self::Play => source!("play"),
+            Self::Plugin => source!("plugin"),
+            Self::PointLight => source!("point_light"),
+            Self::Redo => source!("redo"),
+            Self::Remove => source!("remove"),
+            Self::Reset => source!("reset"),
+            Self::Restart => source!("restart"),
+            Self::Rotate => source!("rotate"),
+            Self::Save => source!("save"),
+            Self::Scale => source!("scale"),
+            Self::Scene => source!("scene"),
+            Self::Script => source!("script"),
+            Self::Search => source!("search"),
+            Self::Select => source!("select"),
+            Self::Sky => source!("sky"),
+            Self::Sound => source!("sound"),
+            Self::StartPoint => source!("start_point"),
+            Self::Stats => source!("stats"),
+            Self::Stop => source!("stop"),
+            Self::Sun => source!("sun"),
+            Self::Texture => source!("texture"),
+            Self::Transform => source!("transform"),
+            Self::Undo => source!("undo"),
+            Self::Visible => source!("visible"),
+            Self::Warning => source!("warning"),
+            Self::World => source!("world"),
+        }
+    }
+}
