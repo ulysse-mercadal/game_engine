@@ -1,7 +1,6 @@
 use bytemuck::bytes_of;
 use engine_api::ecs::Definition;
-use glam::Vec3;
-use glam::camera::rh::{proj::directx::perspective_infinite_reverse, view::look_to_mat4};
+use glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, RenderError, Viewpoint};
 use scene_types::Camera;
@@ -41,13 +40,9 @@ fn create(device: &Device) -> SceneView {
 fn view(eye: Viewpoint, [width, height]: [u32; 2]) -> ViewUniform {
     let ratio = width as f32 / height as f32;
     let lens = perspective_infinite_reverse(eye.field_of_view, ratio, eye.near);
-    let position = eye.place.translation.into();
-    // The scale of a camera would distort the image.
-    let axis = |axis| eye.place.transform_vector3(axis).normalize_or(axis);
-    let look = look_to_mat4(position, axis(Vec3::NEG_Z), axis(Vec3::Y));
     ViewUniform {
-        projection: (lens * look).to_cols_array_2d(),
-        position: position.to_array(),
+        projection: (lens * eye.to_eye()).to_cols_array_2d(),
+        position: eye.place.translation.to_array(),
         padding: 0.0,
     }
 }

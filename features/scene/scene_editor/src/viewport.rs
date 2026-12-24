@@ -59,10 +59,9 @@ impl Viewport {
 
     fn draw(&self, ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
         let pixels = area.size() * ui.pixels_per_point();
-        let texture = ctx.view.draw(ViewRequest {
-            size: [pixels.x.round() as u32, pixels.y.round() as u32],
-            viewpoint: (!self.uses_scene_camera).then(|| self.orbit.viewpoint()),
-        });
+        let size = [pixels.x.round() as u32, pixels.y.round() as u32];
+        let viewpoint = (!self.uses_scene_camera).then(|| self.orbit.viewpoint());
+        let texture = ctx.view.draw(ViewRequest::new(size, viewpoint));
         if let Some(texture) = texture {
             Image::new((texture, area.size())).paint_at(ui, area);
         }

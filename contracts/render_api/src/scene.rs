@@ -1,6 +1,7 @@
 use crate::RenderError;
 use engine_api::ecs::{Definition, Resource, Schema, World, drop_safely};
-use glam::Affine3A;
+use glam::camera::rh::view::look_to_mat4;
+use glam::{Affine3A, Mat4, Vec3};
 use std::any::Any;
 use std::collections::HashMap;
 use wgpu::{Device, Queue};
@@ -32,6 +33,16 @@ pub struct Viewpoint {
     pub field_of_view: f32,
     /// Nothing is drawn closer than that.
     pub near: f32,
+}
+
+impl Viewpoint {
+    /// From the world to the eye, where the image is around -Z. The scale of the place
+    /// does not count, it would distort the image.
+    pub fn to_eye(&self) -> Mat4 {
+        let axis = |axis| self.place.transform_vector3(axis).normalize_or(axis);
+        let position = self.place.translation.into();
+        look_to_mat4(position, axis(Vec3::NEG_Z), axis(Vec3::Y))
+    }
 }
 
 pub struct ExtractContext<'a> {
