@@ -1,6 +1,6 @@
 use engine_api::ecs::World;
 use project::Project;
-use render::{Gpu, GraphError, Presenter, Renderer};
+use render::{Gpu, GraphError, Presenter, Renderer, SMOOTH_SENDING};
 use render_api::wgpu::{
     Backends, CurrentSurfaceTexture, Instance, InstanceDescriptor, PresentMode, Surface,
     SurfaceConfiguration, TextureFormat, TextureViewDescriptor,
@@ -105,6 +105,10 @@ impl Screen {
             });
             let Gpu { device, queue, .. } = &self.gpu;
             self.presenter.copy(device, queue, &image.view, &view);
+        }
+        if result.is_ok() {
+            // The game starts with everything, then must not stop.
+            self.renderer.sending_limit = Some(SMOOTH_SENDING);
         }
         window.pre_present_notify();
         self.gpu.queue.present(target);

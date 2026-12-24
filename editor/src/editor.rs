@@ -208,7 +208,7 @@ impl Editor {
         self.toolbar(ui, tools);
         self.receive_files(ui.ctx());
         let mut commands = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
-        self.draw_views();
+        self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
         let requests = commands.take();
@@ -455,7 +455,7 @@ impl Editor {
         }
     }
 
-    fn draw_views(&mut self) {
+    fn draw_views(&mut self, ctx: &Context) {
         let start = Instant::now();
         if let Some(views) = &mut self.views {
             for error in views.draw(self.engine.world(), &mut self.panels) {
@@ -464,6 +464,9 @@ impl Editor {
             self.stats.views = views.take_stats();
             self.stats.render = start.elapsed();
             self.stats.card_memory = views.card_memory();
+            if views.is_waiting() {
+                ctx.request_repaint();
+            }
         }
     }
 }

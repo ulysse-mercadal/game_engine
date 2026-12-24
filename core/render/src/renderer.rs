@@ -12,10 +12,14 @@ use render_api::wgpu::{
 };
 use render_api::{
     DrawCounts, ExtractContext, FrameStats, NodeDesc, PassContext, PassStats, Pipeline,
-    PipelineNode, PortFormat, PrepareContext, RenderInputs, SceneCounts, ShaderSource, Value,
-    ValueSource, Viewpoint,
+    PipelineNode, PortFormat, PrepareContext, RenderInputs, SceneCounts, Sending, ShaderSource,
+    Value, ValueSource, Viewpoint,
 };
 use std::collections::BTreeMap;
+
+/// For [`Renderer::sending_limit`], while the user looks: about the time of an image on a slow
+/// card.
+pub const SMOOTH_SENDING: u64 = 16 << 20;
 
 /// Draws frames with a pipeline that can be replaced at any time.
 ///
@@ -27,6 +31,9 @@ pub struct Renderer {
     pub viewpoint: Option<Viewpoint>,
     /// What extractors can read about this view.
     pub settings: ResourceMap,
+    /// How much of the scene to send for each image, in bytes. What is new then comes over
+    /// several images, see [`is_waiting`](Self::is_waiting). `None` to send it all at once.
+    pub sending_limit: Option<u64>,
     adapter: Adapter,
     device: Device,
     queue: Queue,
@@ -37,6 +44,7 @@ pub struct Renderer {
     changed: BTreeMap<String, Value>,
     /// Data of the scene, kept from one frame to the next.
     inputs: RenderInputs,
+    is_waiting: bool,
     /// Number of frames drawn.
     frame: u64,
     image: Option<Image>,
@@ -74,6 +82,8 @@ impl Renderer {
         Self {
             viewpoint: None,
             settings: ResourceMap::default(),
+            sending_limit: None,
+            is_waiting: false,
             capabilities: Capabilities::new(adapter, &device),
             adapter: adapter.clone(),
             device,
@@ -91,6 +101,11 @@ impl Renderer {
     /// Measures the time of the passes from now on, if the card can.
     pub fn measure_time(&mut self) {
         self.timer = Timer::new(&self.adapter, &self.device, &self.queue);
+    }
+
+    /// Whether the last image lacks a part of the scene, which comes with the next ones.
+    pub fn is_waiting(&self) -> bool {
+        self.is_waiting
     }
 
     /// What the last frame cost, empty if it could not be drawn.
@@ -218,6 +233,7 @@ impl Renderer {
     /// pipeline changes. Errors about the data of the scene go away with their cause.
     pub fn render(&mut self, world: &World, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
         self.stats = FrameStats::default();
+        self.is_waiting = false;
         if size.contains(&0) {
             return Ok(());
         }
@@ -308,6 +324,7 @@ impl Renderer {
     fn extract(&mut self, loaded: &Loaded, world: &World) -> Result<SceneCounts, Vec<GraphError>> {
         let mut inputs = std::mem::take(&mut self.inputs);
         let mut counts = SceneCounts::default();
+        let mut sending = Sending::new(self.sending_limit);
         let mut context = ExtractContext {
             world,
             device: &self.device,
@@ -316,9 +333,11 @@ impl Renderer {
             viewpoint: self.viewpoint,
             settings: &self.settings,
             inputs: &mut inputs,
+            sending: &mut sending,
             counts: &mut counts,
         };
         let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));
+        self.is_waiting = sending.is_waiting();
         // What the card refused is not kept: extractors believe that they sent it.
         let result = result.map_err(|problem| vec![GraphError::global(problem)])?;
         self.inputs = inputs;

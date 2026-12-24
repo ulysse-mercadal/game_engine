@@ -6,7 +6,7 @@ use editor_api::{View, ViewRequest, ViewStats};
 use egui_wgpu::RenderState;
 use engine_api::ecs::{World, catch_panic};
 use engine_api::{Assets, Extensions};
-use render::{GraphError, Presenter, Problem, Readback, Renderer, ShaderFolder};
+use render::{GraphError, Presenter, Problem, Readback, Renderer, SMOOTH_SENDING, ShaderFolder};
 use render_api::wgpu::{
     Device, Extent3d, FilterMode, Texture, TextureDescriptor, TextureDimension, TextureFormat,
     TextureUsages, TextureViewDescriptor,
@@ -32,6 +32,7 @@ pub struct Views {
     drawn: HashMap<&'static str, DrawnView>,
     /// Draws what is not in the scene, such as the pictures of models.
     apart: Option<DrawnView>,
+    is_waiting: bool,
     stats: Vec<ViewStats>,
     memory: MemoryCheck,
 }
@@ -79,6 +80,7 @@ impl Views {
             shaders,
             drawn: HashMap::new(),
             apart: None,
+            is_waiting: false,
             stats: Vec::new(),
             memory: MemoryCheck::default(),
         }
@@ -89,6 +91,7 @@ impl Views {
     pub fn draw(&mut self, world: &World, panels: &mut Panels) -> Vec<String> {
         self.forget_missing(panels);
         self.stats.clear();
+        self.is_waiting = false;
         let mut new = Vec::new();
         for panel in panels.iter_mut() {
             let request = panel.view.take_request();
@@ -103,6 +106,12 @@ impl Views {
             }
         }
         new
+    }
+
+    /// Whether the last call to [`draw`](Self::draw) left out a part of the scene, which comes
+    /// with the next ones.
+    pub fn is_waiting(&self) -> bool {
+        self.is_waiting
     }
 
     fn add_stats(&mut self, panel: &str, title: &str) {
@@ -138,7 +147,7 @@ impl Views {
         let drawn = self
             .drawn
             .entry(id)
-            .or_insert_with(|| DrawnView::measured(&self.gpu));
+            .or_insert_with(|| DrawnView::for_panel(&self.gpu));
         if view.take_restart() {
             drawn.loaded = None;
         }
@@ -150,6 +159,7 @@ impl Views {
         let files = files_of(world);
         drawn.load(pipelines.collect(), world, files, &self.shaders, size);
         let result = drawn.renderer.render(world, size);
+        self.is_waiting |= drawn.renderer.is_waiting();
         let errors = drawn.refused.iter().cloned();
         let errors = errors.chain(result.err().unwrap_or_default());
         let errors = errors.map(|error| error.to_string()).collect();
@@ -231,9 +241,10 @@ impl DrawnView {
         }
     }
 
-    /// With the time of its passes.
-    fn measured(gpu: &RenderState) -> Self {
+    /// For a panel, whose image must stay smooth. It measures the time of its passes.
+    fn for_panel(gpu: &RenderState) -> Self {
         let mut drawn = Self::of(gpu);
+        drawn.renderer.sending_limit = Some(SMOOTH_SENDING);
         drawn.renderer.measure_time();
         drawn
     }

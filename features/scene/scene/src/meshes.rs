@@ -22,19 +22,23 @@ impl Extractor for ExtractMeshes {
         let old = ctx.inputs.remove::<SceneMeshes>();
         let old = old.map(|old| (old.instances, old.uploads));
         let (buffer, uploads) = old.unzip();
-        let mut uploader = Uploader::new(ctx.device, ctx.queue, uploads.unwrap_or_default());
+        let sending = std::mem::take(ctx.sending);
+        let uploads = uploads.unwrap_or_default();
+        let mut uploader = Uploader::new(ctx.device, ctx.queue, sending, uploads);
 
         let mut objects = ctx.inputs.remove::<Objects>().unwrap_or_default();
         let changed = objects.update(ctx, |name| uploader.mesh(&assets, name));
         let batches = objects.groups.iter().filter_map(|group| {
             Some(Batch {
                 mesh: group.uploaded.clone()?,
-                material: uploader.material(&assets, &group.material),
+                material: uploader.material(&assets, &group.material)?,
                 instances: group.instances.clone(),
                 mirrored: group.mirrored,
             })
         });
         let batches = batches.collect();
+        let (uploads, sending) = uploader.finish();
+        *ctx.sending = sending;
         let entities = objects.entities.clone();
         ctx.counts.insert(DRAWN_OBJECTS, entities.len() as u64);
         ctx.inputs.insert(SceneMeshes {
@@ -42,7 +46,7 @@ impl Extractor for ExtractMeshes {
             entities,
             bounds: objects.bounds.clone(),
             batches,
-            uploads: uploader.finish(),
+            uploads,
         });
         ctx.inputs.insert(objects);
         Ok(())
