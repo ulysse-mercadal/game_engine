@@ -1,6 +1,6 @@
 use crate::orbit::Orbit;
 use crate::overlay::{self, Repair};
-use crate::picking::{Ray, bounds, pick};
+use crate::picking::{Ray, bounds_of_all, pick};
 use crate::projection::Projection;
 use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Ui, UiBuilder, vec2,
@@ -115,8 +115,8 @@ impl SceneView {
             self.orbit.zoom(scrolled * 0.005);
             let wants_focus =
                 !ui.ctx().text_edit_focused() && ui.input(|input| input.key_pressed(Key::F));
-            let selected = ctx.selection.entity().filter(|_| wants_focus);
-            if let Some((center, radius)) = selected.and_then(|it| bounds(ctx.world, it)) {
+            let around = || bounds_of_all(ctx.world, ctx.selection.entities());
+            if let Some((center, radius)) = wants_focus.then(around).flatten() {
                 self.orbit.focus(center, radius);
             }
         }
@@ -163,14 +163,17 @@ impl SceneView {
             ctx.selection.hover(entity);
         }
         if response.clicked() {
+            let adds = ui.input(|input| input.modifiers.command || input.modifiers.shift);
             match under {
+                Some(entity) if adds => ctx.selection.toggle(entity),
                 Some(entity) => ctx.selection.select(entity),
+                None if adds => {}
                 None => ctx.selection.clear(),
             }
         }
         let projection = Projection::new(eye, area);
         if self.shows_marks {
-            if let Some(entity) = ctx.selection.entity() {
+            for entity in ctx.selection.entities().to_vec() {
                 overlay::outlines(ui, ctx, &projection, entity);
             }
             overlay::orientation(ui, area, &projection);

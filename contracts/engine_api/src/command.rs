@@ -1,6 +1,7 @@
 use ecs::{
     Component, EcsError, Entity, SavedComponent, Value, World, catch_panic, drop_safely, value_of,
 };
+use std::collections::HashSet;
 
 /// A change to the world that can be undone. The editor changes nothing without one.
 pub trait Command: Send {
@@ -8,9 +9,9 @@ pub trait Command: Send {
     /// change on error.
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError>;
 
-    /// The entity to show once this is done.
-    fn target(&self) -> Option<Entity> {
-        None
+    /// The entities to show once this is done.
+    fn targets(&self) -> Vec<Entity> {
+        Vec::new()
     }
 }
 
@@ -60,8 +61,10 @@ impl Command for Batch {
         Ok(Box::new(Self(done)))
     }
 
-    fn target(&self) -> Option<Entity> {
-        self.0.iter().find_map(|command| command.target())
+    fn targets(&self) -> Vec<Entity> {
+        let targets = self.0.iter().flat_map(|command| command.targets());
+        let mut seen = HashSet::new();
+        targets.filter(|target| seen.insert(*target)).collect()
     }
 }
 
@@ -112,8 +115,25 @@ impl Command for Despawn {
         Ok(Box::new(respawn))
     }
 
-    fn target(&self) -> Option<Entity> {
-        Some(self.0)
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.0]
+    }
+}
+
+/// Removes several entities, even when some depend on others.
+pub struct DespawnAll(pub Vec<Entity>);
+
+impl Command for DespawnAll {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let dependents = self.0.iter().flat_map(|entity| world.dependents(*entity));
+        let dependents: HashSet<_> = dependents.collect();
+        let first = self.0.into_iter().filter(|it| !dependents.contains(it));
+        let despawn = first.map(|entity| Box::new(Despawn(entity)) as Box<dyn Command>);
+        Box::new(Batch(despawn.collect())).apply(world)
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.0.clone()
     }
 }
 
@@ -204,8 +224,8 @@ impl Command for Respawn {
         Ok(Box::new(Despawn(self.root)))
     }
 
-    fn target(&self) -> Option<Entity> {
-        Some(self.root)
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.root]
     }
 }
 
@@ -246,8 +266,8 @@ impl Command for SetComponent {
         })
     }
 
-    fn target(&self) -> Option<Entity> {
-        Some(self.entity)
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.entity]
     }
 }
 
@@ -278,8 +298,8 @@ impl Command for RemoveComponent {
         }))
     }
 
-    fn target(&self) -> Option<Entity> {
-        Some(self.entity)
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.entity]
     }
 }
 
@@ -308,8 +328,8 @@ impl Command for RestoreComponent {
         })
     }
 
-    fn target(&self) -> Option<Entity> {
-        Some(self.entity)
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.entity]
     }
 }
 
@@ -329,8 +349,8 @@ impl Command for EnableComponent {
         Ok(self)
     }
 
-    fn target(&self) -> Option<Entity> {
-        Some(self.entity)
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.entity]
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::edits::{add_entity, move_to, move_to_root};
+use crate::edits::{add_entity, ancestors, delete, move_to, parent_of};
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{Align, Id, Key, Label, Rect, RichText, ScrollArea, Sense, Ui};
 use editor_api::ui_kit::{
@@ -6,8 +6,8 @@ use editor_api::ui_kit::{
     write_over,
 };
 use editor_api::{Panel, PanelContext, WorldView};
+use engine_api::SetComponent;
 use engine_api::ecs::{ChildOf, Entity};
-use engine_api::{Despawn, SetComponent};
 use scene_types::Name;
 
 /// The entities as a tree of parents and children.
@@ -34,7 +34,7 @@ impl Panel for Hierarchy {
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         self.top(ui, ctx);
-        let selected = ctx.selection.entity();
+        let selected = ctx.selection.main();
         let is_new = selected != self.shown;
         self.shown = selected;
         if let Some(entity) = selected.filter(|_| is_new) {
@@ -44,6 +44,8 @@ impl Panel for Hierarchy {
             renamed: &mut self.renamed,
             is_renaming: false,
             reveals: is_new,
+            rows: Vec::new(),
+            last_of_range: None,
         };
         ui.spacing_mut().item_spacing.y = 0.0;
         ScrollArea::vertical()
@@ -52,6 +54,7 @@ impl Panel for Hierarchy {
                 "" => tree.scene(ui, ctx),
                 wanted => tree.found(ui, ctx, wanted),
             });
+        tree.select_range(ctx);
         if !tree.is_renaming {
             // Its row is hidden, the field would open by surprise later.
             self.renamed = None;
@@ -93,9 +96,16 @@ struct Tree<'a> {
     renamed: &'a mut Option<Entity>,
     /// Whether the row of that entity is there.
     is_renaming: bool,
-    /// Scrolls to the selected row.
+    /// Scrolls to the main selected row.
     reveals: bool,
+    /// Every entity that has a row, from top to bottom.
+    rows: Vec<Entity>,
+    /// Selects every row from the main selected one to this one.
+    last_of_range: Option<Entity>,
 }
+
+/// What is dragged from the tree.
+type Dragged = Vec<Entity>;
 
 impl Tree<'_> {
     /// The whole scene, below a row with its name.
@@ -116,7 +126,7 @@ impl Tree<'_> {
             state.toggle(ui);
         }
         if state.is_open() {
-            let is_root = |entity: &Entity| ctx.world.get::<ChildOf>(*entity).is_none();
+            let is_root = |entity: &Entity| parent_of(ctx.world, *entity).is_none();
             let roots: Vec<_> = ctx.world.entities().filter(is_root).collect();
             for root in roots {
                 self.entity(ui, ctx, root, 1);
@@ -128,11 +138,15 @@ impl Tree<'_> {
         if below.clicked() || response.row.clicked() {
             ctx.selection.clear();
         }
-        remember_target(ui, id, response.row.dnd_hover_payload::<Entity>().is_some());
-        let dropped = below.dnd_release_payload::<Entity>();
-        let dropped = dropped.or_else(|| response.row.dnd_release_payload::<Entity>());
+        remember_target(
+            ui,
+            id,
+            response.row.dnd_hover_payload::<Dragged>().is_some(),
+        );
+        let dropped = below.dnd_release_payload::<Dragged>();
+        let dropped = dropped.or_else(|| response.row.dnd_release_payload::<Dragged>());
         if let Some(dropped) = dropped {
-            move_to_root(ctx.world, ctx.commands, *dropped);
+            move_to(ctx.world, ctx.commands, &dropped, None);
         }
     }
 
@@ -180,6 +194,7 @@ impl Tree<'_> {
         depth: usize,
         is_open: Option<bool>,
     ) -> bool {
+        self.rows.push(entity);
         let id = row_id(entity);
         let name = name(ctx.world, entity);
         let row = TreeRow {
@@ -192,7 +207,7 @@ impl Tree<'_> {
             is_target: is_target(ui, id),
         };
         let response = row.show(ui, id.with("row"));
-        if row.is_selected && self.reveals {
+        if self.reveals && ctx.selection.main() == Some(entity) {
             response.row.scroll_to_me(None);
         }
         if *self.renamed == Some(entity) {
@@ -208,30 +223,64 @@ impl Tree<'_> {
         if row.hovered() {
             ctx.selection.hover(entity);
         }
-        if (row.clicked() && !response.is_toggled) || row.secondary_clicked() {
+        if row.clicked() && !response.is_toggled {
+            self.select(ui, ctx, entity);
+        }
+        let is_selected = ctx.selection.contains(entity);
+        if row.secondary_clicked() && !is_selected {
             ctx.selection.select(entity);
         }
         if row.double_clicked() {
             self.start_renaming(entity);
         }
-        row.dnd_set_drag_payload(entity);
-        let dragged = row.dnd_hover_payload::<Entity>();
-        let is_target = dragged.is_some_and(|dragged| *dragged != entity);
+        // What the user does with a selected row is for all of them.
+        let concerned = match is_selected {
+            true => ctx.selection.entities().to_vec(),
+            false => vec![entity],
+        };
+        row.dnd_set_drag_payload::<Dragged>(concerned.clone());
+        let dragged = row.dnd_hover_payload::<Dragged>();
+        let is_target = dragged.is_some_and(|dragged| !dragged.contains(&entity));
         remember_target(ui, row_id(entity), is_target);
-        if let Some(dropped) = row.dnd_release_payload::<Entity>() {
-            move_to(ctx.world, ctx.commands, *dropped, entity);
+        if let Some(dropped) = row.dnd_release_payload::<Dragged>() {
+            move_to(ctx.world, ctx.commands, &dropped, Some(entity));
         }
         let mut choice = None;
         context_menu(row, |ui| {
-            let has_parent = ctx.world.get::<ChildOf>(entity).is_some();
+            let has_parent = concerned
+                .iter()
+                .any(|it| parent_of(ctx.world, *it).is_some());
             choice = menu(ui, has_parent);
         });
         match choice {
             Some(Choice::AddChild) => add_entity(ctx.commands, Some(entity)),
             Some(Choice::Rename) => self.start_renaming(entity),
-            Some(Choice::MoveToRoot) => move_to_root(ctx.world, ctx.commands, entity),
-            Some(Choice::Delete) => ctx.commands.run("Supprimer", Despawn(entity)),
+            Some(Choice::MoveToRoot) => move_to(ctx.world, ctx.commands, &concerned, None),
+            Some(Choice::Delete) => delete(ctx.commands, &concerned),
             None => {}
+        }
+    }
+
+    fn select(&mut self, ui: &Ui, ctx: &mut PanelContext, entity: Entity) {
+        let keys = ui.input(|input| input.modifiers);
+        if keys.shift && ctx.selection.main().is_some() {
+            self.last_of_range = Some(entity);
+        } else if keys.command {
+            ctx.selection.toggle(entity);
+        } else {
+            ctx.selection.select(entity);
+        }
+    }
+
+    /// Done once every row is known. The main entity stays the same, to choose another
+    /// end after.
+    fn select_range(&self, ctx: &mut PanelContext) {
+        let row_of = |entity| self.rows.iter().position(|row| Some(*row) == entity);
+        let main = ctx.selection.main();
+        if let (Some(first), Some(last)) = (row_of(main), row_of(self.last_of_range)) {
+            let range = &self.rows[first.min(last)..=first.max(last)];
+            let others = range.iter().copied().filter(|row| Some(*row) != main);
+            ctx.selection.select_all(others.chain(main));
         }
     }
 
@@ -308,8 +357,7 @@ fn remember_target(ui: &Ui, row: Id, is_target: bool) {
 
 /// Opens the tree down to an entity.
 fn open_parents(ui: &Ui, world: WorldView, entity: Entity) {
-    let parent = |entity: &Entity| world.get::<ChildOf>(*entity).map(|link| link.0);
-    for parent in std::iter::successors(parent(&entity), parent) {
+    for parent in ancestors(world, entity) {
         let mut state = CollapsingState::load_with_default_open(ui.ctx(), row_id(parent), true);
         state.set_open(true);
         state.store(ui.ctx());

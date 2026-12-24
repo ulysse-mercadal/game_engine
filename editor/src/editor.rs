@@ -188,12 +188,12 @@ impl Editor {
         self.finish_change(result);
     }
 
-    fn finish_change(&mut self, result: Result<Option<Entity>, CommandError>) {
+    fn finish_change(&mut self, result: Result<Vec<Entity>, CommandError>) {
         match result {
-            Ok(Some(entity)) if self.engine.world().is_alive(entity) => {
-                self.selection.show(entity);
+            Ok(mut changed) => {
+                changed.retain(|entity| self.engine.world().is_alive(*entity));
+                self.selection.show(changed);
             }
-            Ok(_) => {}
             Err(error) => self.report("scène", error.to_string()),
         }
     }
@@ -212,11 +212,8 @@ impl Editor {
         self.report_stopped_plugins();
         self.stats.systems = self.engine.schedule().stats();
         self.stats.components = self.engine.world_mut().component_stats();
-        let selected = self.selection.entity();
-        if selected.is_some_and(|entity| !self.world().is_alive(entity)) {
-            self.selection.clear();
-            self.selection.update();
-        }
+        let world = self.engine.world();
+        self.selection.keep(|entity| world.is_alive(entity));
     }
 
     /// Adds a message for each logic plugin that stopped since the last call.

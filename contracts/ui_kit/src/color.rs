@@ -2,14 +2,19 @@ use crate::number::Edited;
 use crate::paint::{field, ink, input, line_text};
 use crate::picker::picker;
 use crate::text::{Written, is_written, write};
-use crate::{Theme, size};
+use crate::{SEVERAL, Theme, size};
 use egui::{
     Align2, Color32, FontId, Frame, Popup, PopupCloseBehavior, Rect, Role, Sense, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
 
 /// A color as the screen shows it. The dot opens a picker, and the code can be written.
-pub fn color(ui: &mut Ui, name: &str, value: [u8; 3]) -> Option<Edited<[u8; 3]>> {
+pub fn color(
+    ui: &mut Ui,
+    name: &str,
+    value: impl Into<Option<[u8; 3]>>,
+) -> Option<Edited<[u8; 3]>> {
+    let value = value.into();
     let space = vec2(ui.available_width(), size::FIELD);
     let (_, area) = ui.allocate_space(space);
     let written = code(ui, name, area, value);
@@ -20,10 +25,10 @@ pub fn color(ui: &mut Ui, name: &str, value: [u8; 3]) -> Option<Edited<[u8; 3]>>
     }))
 }
 
-fn code(ui: &mut Ui, name: &str, area: Rect, value: [u8; 3]) -> Option<[u8; 3]> {
+fn code(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<[u8; 3]> {
     let id = ui.scope_id().with(("color", name));
-    let [red, green, blue] = value;
-    let text = format!("#{red:02X}{green:02X}{blue:02X}");
+    let code = |[red, green, blue]: [u8; 3]| format!("#{red:02X}{green:02X}{blue:02X}");
+    let text = value.map_or_else(|| SEVERAL.to_owned(), code);
     let inside = area
         .with_min_x(area.left() + 28.0)
         .with_max_x(area.right() - 12.0);
@@ -34,7 +39,7 @@ fn code(ui: &mut Ui, name: &str, area: Rect, value: [u8; 3]) -> Option<[u8; 3]> 
         let Written::Done(text) = written else {
             return None;
         };
-        return parse(&text).filter(|new| *new != value);
+        return parse(&text).filter(|new| Some(*new) != value);
     }
     let response = ui.interact(area, id, Sense::click());
     let enabled = ui.is_enabled();
@@ -51,7 +56,7 @@ fn code(ui: &mut Ui, name: &str, area: Rect, value: [u8; 3]) -> Option<[u8; 3]> 
     None
 }
 
-fn dot(ui: &mut Ui, name: &str, area: Rect, value: [u8; 3]) -> Option<Edited<[u8; 3]>> {
+fn dot(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<Edited<[u8; 3]>> {
     let center = pos2(area.left() + 13.0, area.center().y);
     let place = Rect::from_center_size(center, Vec2::splat(18.0));
     let id = ui.scope_id().with(("dot", name));
@@ -59,8 +64,9 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: [u8; 3]) -> Option<Edited<[u8
     let enabled = ui.is_enabled();
     let label = format!("Choisir la couleur : {name}");
     response.widget_info(|| WidgetInfo::labeled(Role::ColorWell, enabled, &label));
-    let [red, green, blue] = value;
-    let shown = Color32::from_rgb(red, green, blue);
+    let shown = value.map_or(Theme::of(ui).button, |[red, green, blue]| {
+        Color32::from_rgb(red, green, blue)
+    });
     let faded = if enabled { 1.0 } else { 0.5 };
     ui.painter()
         .circle_filled(center, 9.0, shown.gamma_multiply(faded));
@@ -71,7 +77,9 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: [u8; 3]) -> Option<Edited<[u8
     let popup = Popup::menu(&response).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     let popup = popup.gap(6.0).show(|ui| {
         let margin = Frame::new().inner_margin(8.0);
-        margin.show(ui, |ui| picker(ui, value)).inner
+        margin
+            .show(ui, |ui| picker(ui, value.unwrap_or([255; 3])))
+            .inner
     });
     let picked = popup.and_then(|popup| popup.inner);
     // The last change may come along with the release.

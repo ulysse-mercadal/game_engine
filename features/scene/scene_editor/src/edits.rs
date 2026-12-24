@@ -2,8 +2,9 @@
 
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
-use engine_api::{Batch, Command, RemoveComponent, SetComponent, Spawn};
+use engine_api::{Batch, Command, DespawnAll, RemoveComponent, SetComponent, Spawn};
 use scene_types::{GlobalTransform, Name, Transform};
+use std::collections::HashSet;
 
 pub fn add_entity(commands: &mut Commands, parent: Option<Entity>) {
     let name = Name("Objet".to_owned());
@@ -14,35 +15,66 @@ pub fn add_entity(commands: &mut Commands, parent: Option<Entity>) {
     commands.run("Nouvel objet", spawn);
 }
 
-pub fn move_to(world: WorldView, commands: &mut Commands, entity: Entity, parent: Entity) {
-    let current = world.get::<ChildOf>(entity).map(|link| link.0);
-    if entity == parent || current == Some(parent) {
-        return;
-    }
-    let link = SetComponent::new(entity, &ChildOf(parent));
-    change_parent(world, commands, entity, Some(parent), Box::new(link));
+pub fn delete(commands: &mut Commands, entities: &[Entity]) {
+    commands.run("Supprimer", DespawnAll(entities.to_vec()));
 }
 
-pub fn move_to_root(world: WorldView, commands: &mut Commands, entity: Entity) {
-    if world.get::<ChildOf>(entity).is_some() {
-        let unlink = RemoveComponent::new::<ChildOf>(entity);
-        change_parent(world, commands, entity, None, Box::new(unlink));
-    }
-}
-
-/// Also changes the transform, so that the entity stays at the same place.
-fn change_parent(
+/// Puts entities below another one, or at the root. They stay at the same place.
+pub fn move_to(
     world: WorldView,
     commands: &mut Commands,
+    entities: &[Entity],
+    parent: Option<Entity>,
+) {
+    let moved = without_children(world, entities).into_iter();
+    let moved =
+        moved.filter(|entity| Some(*entity) != parent && parent_of(world, *entity) != parent);
+    let changes = moved.map(|entity| Batch(change_parent(world, entity, parent)));
+    run_all(commands, "Déplacer dans la hiérarchie", changes);
+}
+
+fn change_parent(
+    world: WorldView,
     entity: Entity,
     parent: Option<Entity>,
-    link: Box<dyn Command>,
-) {
-    let mut changes = vec![link];
+) -> Vec<Box<dyn Command>> {
+    let mut changes: Vec<Box<dyn Command>> = vec![match parent {
+        Some(parent) => Box::new(SetComponent::new(entity, &ChildOf(parent))),
+        None => Box::new(RemoveComponent::new::<ChildOf>(entity)),
+    }];
     if let Some(transform) = transform_under(world, entity, parent) {
         changes.push(Box::new(SetComponent::new(entity, &transform)));
     }
-    commands.run("Déplacer dans la hiérarchie", Batch(changes));
+    changes
+}
+
+/// Makes several changes that the user sees as one.
+fn run_all<C: Command + 'static>(
+    commands: &mut Commands,
+    label: &str,
+    changes: impl Iterator<Item = C>,
+) {
+    let changes: Vec<_> = changes.map(|it| Box::new(it) as Box<dyn Command>).collect();
+    if !changes.is_empty() {
+        commands.run(label, Batch(changes));
+    }
+}
+
+/// Leaves out the entities that go along with another one, being below it.
+fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
+    let all: HashSet<_> = entities.iter().copied().collect();
+    let is_below = |entity: &Entity| ancestors(world, *entity).any(|it| all.contains(&it));
+    let tops = entities.iter().filter(|entity| !is_below(entity));
+    tops.copied().collect()
+}
+
+/// The parent of an entity, then the parent of the parent, and so on.
+pub fn ancestors(world: WorldView, entity: Entity) -> impl Iterator<Item = Entity> {
+    std::iter::successors(parent_of(world, entity), move |it| parent_of(world, *it))
+}
+
+pub fn parent_of(world: WorldView, entity: Entity) -> Option<Entity> {
+    world.get::<ChildOf>(entity).map(|link| link.0)
 }
 
 /// `None` if the entity has no place, or if its parent is flat.

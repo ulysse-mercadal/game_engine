@@ -23,19 +23,19 @@ struct Entry {
 }
 
 impl History {
-    /// Makes a change. Returns the entity to show.
+    /// Makes a change. Returns the entities to show.
     pub fn run(
         &mut self,
         world: &mut World,
         request: Request,
-    ) -> Result<Option<Entity>, CommandError> {
+    ) -> Result<Vec<Entity>, CommandError> {
         let Request {
             label,
             gesture,
             command,
         } = request;
         let inverse = apply_safely(command, world)?;
-        let target = target(&*inverse);
+        let targets = targets(&*inverse);
         self.undone.drain(..).for_each(drop_safely);
         let is_open = std::mem::replace(&mut self.is_open, gesture.is_some());
         match self.done.last_mut() {
@@ -49,7 +49,7 @@ impl History {
         if self.done.len() > MAX_LENGTH {
             drop_safely(self.done.remove(0));
         }
-        Ok(target)
+        Ok(targets)
     }
 
     /// Nothing can be added to the last change anymore, see
@@ -58,12 +58,12 @@ impl History {
         self.is_open = false;
     }
 
-    pub fn undo(&mut self, world: &mut World) -> Result<Option<Entity>, CommandError> {
+    pub fn undo(&mut self, world: &mut World) -> Result<Vec<Entity>, CommandError> {
         self.is_open = false;
         play(&mut self.done, &mut self.undone, world)
     }
 
-    pub fn redo(&mut self, world: &mut World) -> Result<Option<Entity>, CommandError> {
+    pub fn redo(&mut self, world: &mut World) -> Result<Vec<Entity>, CommandError> {
         self.is_open = false;
         play(&mut self.undone, &mut self.done, world)
     }
@@ -84,22 +84,22 @@ fn play(
     from: &mut Vec<Entry>,
     to: &mut Vec<Entry>,
     world: &mut World,
-) -> Result<Option<Entity>, CommandError> {
+) -> Result<Vec<Entity>, CommandError> {
     let Some(mut entry) = from.pop() else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     entry.commands.reverse();
     let inverse = apply_safely(Box::new(Batch(entry.commands)), world)?;
-    let target = target(&*inverse);
+    let targets = targets(&*inverse);
     to.push(Entry {
         label: entry.label,
         gesture: None,
         commands: vec![inverse],
     });
-    Ok(target)
+    Ok(targets)
 }
 
 /// Commands come from plugins, so this may panic too.
-fn target(command: &dyn Command) -> Option<Entity> {
-    catch_panic(|| command.target()).ok().flatten()
+fn targets(command: &dyn Command) -> Vec<Entity> {
+    catch_panic(|| command.targets()).unwrap_or_default()
 }
