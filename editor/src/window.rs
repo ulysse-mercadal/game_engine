@@ -1,3 +1,4 @@
+use crate::file_picker::SystemPicker;
 use crate::{Editor, Layout, Libraries, Preferences, Project};
 use editor_api::Level;
 use editor_api::egui::{Context, RawInput, Ui, ViewportBuilder};
@@ -48,6 +49,7 @@ struct Window {
     editor: Editor,
     libraries: Libraries,
     last_reload: Instant,
+    picker: SystemPicker,
     #[cfg(target_os = "macos")]
     menu: crate::native_menu::NativeMenu,
 }
@@ -79,6 +81,7 @@ impl Window {
             editor,
             libraries,
             last_reload: Instant::now(),
+            picker: SystemPicker::default(),
             #[cfg(target_os = "macos")]
             menu: crate::native_menu::NativeMenu::new(&context.egui_ctx),
         })
@@ -90,7 +93,7 @@ impl App for Window {
         self.editor.hold_cursor(&mut input.events);
     }
 
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         if self.last_reload.elapsed() >= RELOAD_PERIOD {
             self.last_reload = Instant::now();
             self.libraries.reload_changed(&mut self.editor);
@@ -98,6 +101,7 @@ impl App for Window {
         #[cfg(target_os = "macos")]
         self.menu.update(&mut self.editor, ui.ctx());
         self.editor.ui(ui);
+        self.picker.update(self.editor.files(), ui.ctx(), frame);
         ui.request_repaint_after(RELOAD_PERIOD);
     }
 

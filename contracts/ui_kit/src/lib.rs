@@ -12,6 +12,7 @@ mod choice;
 mod color;
 mod expression;
 mod eyedropper;
+mod file;
 mod fonts;
 mod icons;
 mod list;
@@ -23,6 +24,7 @@ mod property;
 mod state;
 mod text;
 mod theme;
+mod tile;
 mod tree;
 mod vector;
 
@@ -30,6 +32,7 @@ pub use button::{Button, ButtonKind, TOOL_BUTTON, icon_button, tool_button, tool
 pub use check::{check_box, check_row};
 pub use choice::{choice, tool_choice};
 pub use color::color;
+pub use file::{FileField, FileResponse};
 pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
 pub use list::{ItemAction, ListAction, ListItems, list_buttons, next_line};
@@ -40,6 +43,7 @@ pub use property::{Property, header, link_toggle, section};
 pub use state::{badge, caption, empty_state, error_details};
 pub use text::{Written, search, text, write_over};
 pub use theme::{DARK, LIGHT, Theme, size, view};
+pub use tile::Tile;
 pub use tree::{RowResponse, TreeRow};
 pub use vector::vector;
 

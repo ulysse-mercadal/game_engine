@@ -6,14 +6,15 @@ use crate::menus::Choice;
 use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
 use crate::preferences::Preferences;
-use crate::scenes::{SceneFile, UNTITLED};
+use crate::scenes::{Next, SceneFile, UNTITLED};
 use crate::views::Views;
 use editor_api::egui::{Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Theme, empty_state, error_details, semibold, size,
 };
 use editor_api::{
-    Commands, EditorPlugin, Level, Messages, PanelContext, Request, Selection, Stats, WorldView,
+    Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Request, Selection, Stats,
+    WorldView,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, PluginError, PluginState, PluginStatus};
@@ -42,6 +43,8 @@ pub struct Editor {
     pub(crate) session: ResourceMap,
     pub(crate) preferences: Preferences,
     pub(crate) dialog: Option<Dialog>,
+    /// See [`crate::file_picker`].
+    pub(crate) files: FilePicker,
     /// See [`Editor::choose_after_text`].
     pub(crate) waiting: Option<Choice>,
     /// The system shows the menus itself, as on macOS.
@@ -85,6 +88,7 @@ impl Default for Editor {
             session: ResourceMap::default(),
             preferences: Preferences::default(),
             dialog: None,
+            files: FilePicker::default(),
             waiting: None,
             has_system_menu: false,
             project: String::new(),
@@ -149,6 +153,11 @@ impl Editor {
         &self.messages
     }
 
+    /// What panels ask the user about the files of the disk.
+    pub fn files(&mut self) -> &mut FilePicker {
+        &mut self.files
+    }
+
     pub fn selection(&mut self) -> &mut Selection {
         &mut self.selection
     }
@@ -177,12 +186,16 @@ impl Editor {
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
         self.toolbar(ui, tools);
-        let requests = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
+        let mut commands = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
         self.draw_views();
         self.show_dialog(ui);
+        let requests = commands.take();
         let has_requests = !requests.is_empty();
         for request in requests {
             self.run(request);
+        }
+        if let Some(scene) = commands.take_scene() {
+            self.leave_scene(ui.ctx(), Next::OpenFile(scene));
         }
         if self.selection.update() || has_requests {
             // Panels were drawn before the change.
@@ -263,7 +276,7 @@ impl Editor {
     }
 
     /// Returns what the panels asked for.
-    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> Vec<Request> {
+    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> Commands {
         let start = Instant::now();
         let tabs: Vec<_> = self.panels.iter().map(|it| (it.id, self.tab(it))).collect();
         let tab = |id: &str| {
@@ -278,6 +291,7 @@ impl Editor {
             layout,
             selection,
             session,
+            files,
             stats,
             scene,
             ..
@@ -310,6 +324,7 @@ impl Editor {
                 looks,
                 extensions,
                 session,
+                files,
                 scene,
                 game,
             };
@@ -337,7 +352,7 @@ impl Editor {
             self.repair(panel, repair);
         }
         self.stats.panels = start.elapsed();
-        commands.take()
+        commands
     }
 
     fn tab(&self, panel: &PanelSlot) -> Tab {

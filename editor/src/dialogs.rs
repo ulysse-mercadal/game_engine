@@ -69,20 +69,16 @@ impl Editor {
             Dialog::Open(scenes) => open_ui(ui, scenes),
             Dialog::SaveAs { name, next, error } => save_ui(ui, name, error.as_deref(), &self.file)
                 .map(|name| match name {
-                    Some(name) => Answer::SaveAs(name, *next),
+                    Some(name) => Answer::SaveAs(name, next.clone()),
                     None => Answer::Close,
                 }),
-            Dialog::Unsaved(next) => unsaved_ui(ui, &self.scene, *next),
+            Dialog::Unsaved(next) => unsaved_ui(ui, &self.scene, next),
         }
     }
 
     fn answer(&mut self, ui: &Ui, answer: Answer) {
         match answer {
-            Answer::Open(path) => {
-                if let Err(error) = self.open_scene(&path) {
-                    self.report("scène", error.to_string());
-                }
-            }
+            Answer::Open(path) => self.open_or_report(&path),
             Answer::SaveAs(name, next) => {
                 let path = self.file.path_for(&name);
                 self.save_scene_to(ui.ctx(), path, next);
@@ -218,7 +214,7 @@ fn save_ui(
     })
 }
 
-fn unsaved_ui(ui: &mut Ui, scene: &str, next: Next) -> Option<Answer> {
+fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next) -> Option<Answer> {
     title(ui, &format!("Enregistrer « {scene} » ?"));
     let help = "Les changements qui ne sont pas enregistrés seront perdus.";
     ui.label(RichText::new(help).color(Theme::of(ui).secondary));
@@ -228,9 +224,9 @@ fn unsaved_ui(ui: &mut Ui, scene: &str, next: Next) -> Option<Answer> {
         let give_up = Button::new("Ne pas enregistrer").kind(ButtonKind::Risky);
         let give_up = give_up.show(ui);
         let answers = [
-            (save, Answer::Save(next)),
+            (save, Answer::Save(next.clone())),
             (cancel, Answer::Close),
-            (give_up, Answer::GiveUpChanges(next)),
+            (give_up, Answer::GiveUpChanges(next.clone())),
         ];
         let mut answers = answers.into_iter();
         answers.find_map(|(button, answer)| button.clicked().then_some(answer))

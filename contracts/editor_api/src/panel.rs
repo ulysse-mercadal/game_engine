@@ -1,4 +1,4 @@
-use crate::{Commands, Looks, Messages, Selection, View, WorldView};
+use crate::{Commands, FilePicker, Looks, Messages, Selection, View, WorldView};
 use egui::Ui;
 use engine_api::ecs::{ComponentStats, SystemStats};
 use engine_api::{Extensions, ResourceMap};
@@ -41,6 +41,7 @@ pub struct PanelContext<'a> {
     /// current tool. A value that plugins share is a resource of a `_types` crate. The
     /// others are lost when their plugin is reloaded.
     pub session: &'a mut ResourceMap,
+    pub files: &'a mut FilePicker,
     /// Name of the scene.
     pub scene: &'a str,
     pub game: GameState,

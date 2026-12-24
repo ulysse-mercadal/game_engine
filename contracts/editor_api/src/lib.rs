@@ -9,6 +9,7 @@
 mod action;
 mod commands;
 mod entry;
+mod files;
 mod look;
 mod message;
 mod panel;
@@ -24,6 +25,7 @@ pub use commands::{Commands, Request};
 pub use egui;
 pub use engine_api;
 pub use entry::{BUILD_ID, symbol};
+pub use files::{DraggedFile, FilePicker, FileQuestion};
 pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
 pub use panel::{GameState, Panel, PanelContext, Stats};

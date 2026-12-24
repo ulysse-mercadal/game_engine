@@ -4,6 +4,7 @@ mod bars;
 mod dialogs;
 mod dock;
 mod editor;
+mod file_picker;
 mod game;
 mod game_input;
 mod history;
