@@ -3,11 +3,11 @@
 use crate::window::*;
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
-use engine_api::ecs::{ChildOf, Entity};
+use egui_kittest::kittest::{NodeT, Queryable};
+use engine_api::ecs::{ChildOf, Entity, Inactive};
 use glam::{Quat, Vec3};
 use light_types::PointLight;
-use scene_types::{Name, Transform};
+use scene_types::{GlobalTransform, Hidden, Name, Transform};
 use std::f32::consts::FRAC_PI_2;
 
 /// Two lamps that only differ by their range and their height.
@@ -143,4 +143,119 @@ fn a_mixed_box_stays_when_something_else_changes() {
         let sample = world.get::<Sample>(object).unwrap();
         assert_eq!((sample.cell.x, sample.is_on), (4, is_on));
     }
+}
+
+fn select_both(window: &mut Window) {
+    click(window, "A");
+    click_with(window, Modifiers::COMMAND, "B");
+}
+
+fn position(window: &Window, entity: Entity) -> Vec3 {
+    let world = window.state().world();
+    world.get::<GlobalTransform>(entity).unwrap().position()
+}
+
+#[test]
+fn copies_are_selected_and_removed_by_undo() {
+    let (mut window, lamps) = open_with_lamps();
+    let count = window.state().world().entity_count();
+    select_both(&mut window);
+    press(&mut window, Modifiers::COMMAND, Key::D);
+    let copies = selected(&mut window);
+    assert_eq!(copies.len(), 2);
+    assert!(copies.iter().all(|copy| !lamps.contains(copy)));
+    assert_eq!(position(&window, copies[1]), position(&window, lamps[1]));
+    undo(&mut window);
+    assert_eq!(window.state().world().entity_count(), count);
+    no_message(&window);
+}
+
+#[test]
+fn a_group_is_in_the_middle_and_moves_nothing() {
+    let (mut window, lamps) = open_with_lamps();
+    let before = lamps.map(|lamp| position(&window, lamp));
+    select_both(&mut window);
+    press(&mut window, Modifiers::COMMAND, Key::G);
+    let group = find(window.state().world(), "Groupe");
+    assert_eq!(selected(&mut window), [group]);
+    assert_eq!(position(&window, group), before[0].midpoint(before[1]));
+    for (lamp, before) in lamps.into_iter().zip(before) {
+        let parent = window.state().world().get::<ChildOf>(lamp).unwrap().0;
+        assert_eq!(parent, group);
+        assert!(position(&window, lamp).distance(before) < 1e-4);
+    }
+    undo(&mut window);
+    assert_eq!(selected(&mut window), lamps);
+    assert!(!window.state().world().has::<ChildOf>(lamps[0]));
+    no_message(&window);
+}
+
+#[test]
+fn objects_are_aligned_with_the_last_one() {
+    let (mut window, lamps) = open_with_lamps();
+    select_both(&mut window);
+    right_click(&mut window, "B");
+    click(&mut window, "Aligner en Y");
+    let [a, b] = lamps.map(|lamp| position(&window, lamp));
+    assert_eq!(
+        (a, b),
+        (Vec3::new(3.0, 12.0, 7.0), Vec3::new(3.0, 12.0, 7.0))
+    );
+    no_message(&window);
+}
+
+#[test]
+fn objects_are_hidden_and_shown_together() {
+    let (mut window, lamps) = open_with_lamps();
+    let hidden = |window: &Window| lamps.map(|it| window.state().world().has::<Hidden>(it));
+    select_both(&mut window);
+    click(&mut window, "Masquer B");
+    assert_eq!(hidden(&window), [true, true]);
+    assert_eq!(selected(&mut window), lamps);
+    click(&mut window, "A");
+    click(&mut window, "Afficher A");
+    assert_eq!(hidden(&window), [false, true]);
+    // Something is still visible: the rest is hidden too.
+    select_both(&mut window);
+    press(&mut window, Modifiers::NONE, Key::H);
+    assert_eq!(hidden(&window), [true, true]);
+    press(&mut window, Modifiers::NONE, Key::H);
+    assert_eq!(hidden(&window), [false, false]);
+    no_message(&window);
+}
+
+#[test]
+fn objects_are_turned_off_from_their_properties() {
+    let (mut window, [a, b]) = open_with_lamps();
+    let world = window.state_mut().world_mut();
+    world.insert(b, Inactive).unwrap();
+    select_both(&mut window);
+    let active = |window: &Window| [a, b].map(|it| window.state().world().is_active(it));
+    // One of them is on and the other is not.
+    click_box(&mut window, "Activer l'objet");
+    assert_eq!(active(&window), [true, true]);
+    click_box(&mut window, "Désactiver l'objet");
+    assert_eq!(active(&window), [false, false]);
+    undo(&mut window);
+    assert_eq!(active(&window), [true, true]);
+    no_message(&window);
+}
+
+#[test]
+fn values_go_from_an_object_to_another() {
+    let (mut window, lamps) = open_with_lamps();
+    click(&mut window, "A");
+    click(&mut window, "Options de PointLight");
+    click(&mut window, "Copier les valeurs");
+    click(&mut window, "B");
+    click(&mut window, "Options de Transform");
+    let paste = window.get_by_role_and_label(Role::Button, "Coller les valeurs");
+    assert!(paste.accesskit_node().is_disabled());
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    click(&mut window, "Options de PointLight");
+    click(&mut window, "Coller les valeurs");
+    let world = window.state().world();
+    let ranges = lamps.map(|lamp| world.get::<PointLight>(lamp).unwrap().range);
+    assert_eq!(ranges, [11.0, 11.0]);
+    no_message(&window);
 }

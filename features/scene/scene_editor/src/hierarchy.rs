@@ -1,6 +1,8 @@
-use crate::edits::{add_entity, delete, move_to};
+use crate::edits::{self, Axis, add_entity, move_to};
 use editor_api::egui::collapsing_header::CollapsingState;
-use editor_api::egui::{Align, Id, Key, Label, Rect, RichText, ScrollArea, Sense, Ui};
+use editor_api::egui::{
+    Align, Id, Key, KeyboardShortcut, Label, Rect, RichText, ScrollArea, Sense, Ui,
+};
 use editor_api::ui_kit::{
     Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search,
     write_over,
@@ -8,8 +10,11 @@ use editor_api::ui_kit::{
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::SetComponent;
 use engine_api::ecs::{ChildOf, Entity};
-use scene_editor_types::{ancestors, parent_of};
-use scene_types::Name;
+use scene_editor_types::{
+    ancestors, is_any_active, is_any_visible, is_hidden, parent_of, set_active, set_hidden,
+};
+use scene_types::{Hidden, Name};
+use std::collections::HashSet;
 
 /// The entities as a tree of parents and children.
 #[derive(Default)]
@@ -47,6 +52,7 @@ impl Panel for Hierarchy {
             reveals: is_new,
             rows: Vec::new(),
             last_of_range: None,
+            hidden: Hidden::spread(&ctx.world.query(), |it| ctx.world.sources::<ChildOf>(it)),
         };
         ui.spacing_mut().item_spacing.y = 0.0;
         ScrollArea::vertical()
@@ -101,6 +107,8 @@ struct Tree<'a> {
     rows: Vec<Entity>,
     /// Selects every row from the main selected one to this one.
     last_of_range: Option<Entity>,
+    /// What is not drawn.
+    hidden: HashSet<Entity>,
 }
 
 /// What is dragged from the tree.
@@ -119,6 +127,8 @@ impl Tree<'_> {
             is_selected: false,
             is_hovered: false,
             is_target: is_target(ui, id),
+            is_dimmed: false,
+            is_visible: None,
         };
         let response = row.show(ui, id.with("row"));
         if response.is_toggled {
@@ -204,6 +214,8 @@ impl Tree<'_> {
             is_selected: ctx.selection.contains(entity),
             is_hovered: ctx.selection.hovered() == Some(entity),
             is_target: is_target(ui, id),
+            is_dimmed: self.hidden.contains(&entity) || !ctx.world.is_active(entity),
+            is_visible: Some(!is_hidden(ctx.world, entity)),
         };
         let response = row.show(ui, id.with("row"));
         if self.reveals && ctx.selection.main() == Some(entity) {
@@ -222,7 +234,7 @@ impl Tree<'_> {
         if row.hovered() {
             ctx.selection.hover(entity);
         }
-        if row.clicked() && !response.is_toggled {
+        if row.clicked() && !response.is_toggled && !response.is_eye_clicked {
             self.select(ui, ctx, entity);
         }
         let is_selected = ctx.selection.contains(entity);
@@ -237,6 +249,10 @@ impl Tree<'_> {
             true => ctx.selection.entities().to_vec(),
             false => vec![entity],
         };
+        if response.is_eye_clicked {
+            let hides = !is_hidden(ctx.world, entity);
+            set_hidden(ctx.world, ctx.commands, &concerned, hides);
+        }
         row.dnd_set_drag_payload::<Dragged>(concerned.clone());
         let dragged = row.dnd_hover_payload::<Dragged>();
         let is_target = dragged.is_some_and(|dragged| !dragged.contains(&entity));
@@ -246,16 +262,22 @@ impl Tree<'_> {
         }
         let mut choice = None;
         context_menu(row, |ui| {
-            let has_parent = concerned
-                .iter()
-                .any(|it| parent_of(ctx.world, *it).is_some());
-            choice = menu(ui, has_parent);
+            choice = menu(ui, ctx.world, &concerned);
         });
         match choice {
             Some(Choice::AddChild) => add_entity(ctx.commands, Some(entity)),
             Some(Choice::Rename) => self.start_renaming(entity),
             Some(Choice::MoveToRoot) => move_to(ctx.world, ctx.commands, &concerned, None),
-            Some(Choice::Delete) => delete(ctx.commands, &concerned),
+            Some(Choice::Duplicate) => edits::duplicate(ctx.commands, &concerned),
+            Some(Choice::Group) => edits::group(ctx.world, ctx.commands, &concerned),
+            Some(Choice::Align(axis)) => edits::align(ctx.world, ctx.commands, &concerned, axis),
+            Some(Choice::Hide(hides)) => {
+                set_hidden(ctx.world, ctx.commands, &concerned, hides);
+            }
+            Some(Choice::Activate(active)) => {
+                set_active(ctx.world, ctx.commands, &concerned, active);
+            }
+            Some(Choice::Delete) => edits::delete(ctx.commands, &concerned),
             None => {}
         }
     }
@@ -320,11 +342,16 @@ impl Tree<'_> {
 enum Choice {
     AddChild,
     Rename,
+    Duplicate,
+    Group,
+    Align(Axis),
+    Hide(bool),
+    Activate(bool),
     MoveToRoot,
     Delete,
 }
 
-fn menu(ui: &mut Ui, has_parent: bool) -> Option<Choice> {
+fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
     let mut choice = None;
     let mut entry = |ui: &mut Ui, entry: Entry, value| {
         if entry.show(ui).clicked() {
@@ -334,13 +361,44 @@ fn menu(ui: &mut Ui, has_parent: bool) -> Option<Choice> {
     let add = Entry::new("Nouvel objet enfant").icon(Icon::Add);
     entry(ui, add, Choice::AddChild);
     entry(ui, Entry::new("Renommer").shortcut("F2"), Choice::Rename);
+    let duplicate = Entry::new("Dupliquer").icon(Icon::Duplicate);
+    let duplicate = duplicate.shortcut(keys(ui, &edits::DUPLICATE));
+    entry(ui, duplicate, Choice::Duplicate);
+    let group = Entry::new("Grouper").icon(Icon::Group);
+    let group = group.shortcut(keys(ui, &edits::GROUP));
+    entry(ui, group, Choice::Group);
+    if entities.len() > 1 {
+        Entry::separator(ui);
+        for axis in Axis::ALL {
+            entry(ui, Entry::new(axis.label()), Choice::Align(axis));
+        }
+    }
     Entry::separator(ui);
+    let hides = is_any_visible(world, entities);
+    let (label, icon) = match hides {
+        true => ("Masquer", Icon::Hidden),
+        false => ("Afficher", Icon::Visible),
+    };
+    entry(
+        ui,
+        Entry::new(label).icon(icon).shortcut("H"),
+        Choice::Hide(hides),
+    );
+    let is_active = is_any_active(world, entities);
+    let label = if is_active { "Désactiver" } else { "Activer" };
+    entry(ui, Entry::new(label), Choice::Activate(!is_active));
+    Entry::separator(ui);
+    let has_parent = entities.iter().any(|it| parent_of(world, *it).is_some());
     let to_root = Entry::new("Placer à la racine").enabled(has_parent);
     entry(ui, to_root, Choice::MoveToRoot);
     Entry::separator(ui);
     let delete = Entry::new("Supprimer").icon(Icon::Delete);
     entry(ui, delete.shortcut("Suppr"), Choice::Delete);
     choice
+}
+
+fn keys(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
+    ui.ctx().format_shortcut(shortcut)
 }
 
 /// The same wherever the entity is in the tree.
