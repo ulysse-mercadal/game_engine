@@ -48,7 +48,8 @@ impl ImportError {
 /// Fills the entity with the content of a file, as children.
 ///
 /// The children can be changed afterwards. When the file changes, they follow it, except for
-/// what was changed here. They are removed, changes included, when the path changes, or when
+/// what was changed here. An object whose name or parent is another one in the file counts as
+/// another object. They are removed, changes included, when the path changes, or when
 /// this component is removed or disabled.
 /// Meshes and materials are read again each time the game starts.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
@@ -68,7 +69,7 @@ pub struct ModelSpawned {
     pub children: Vec<Entity>,
     /// Of the content that they follow. Another one means that the file changed.
     pub digest: u64,
-    /// The [`ModelPart::key`] of each object of the file, even if it was deleted here.
+    /// The [`ModelPart::key`] of each object that was created, even if it was deleted here.
     pub keys: Vec<String>,
 }
 
@@ -76,9 +77,13 @@ pub struct ModelSpawned {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "import.part", always_active)]
 pub struct ModelPart {
+    /// The entity that has the [`Model`].
+    pub model: Entity,
+    /// Where it was created.
+    pub parent: Entity,
     /// Names that lead to it in the file.
     pub key: String,
-    /// What the file gave it. A component that is different now was changed here.
+    /// What it got from the file. A component that is different now was changed here.
     pub given: Vec<GivenComponent>,
 }
 

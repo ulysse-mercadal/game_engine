@@ -5,14 +5,12 @@ mod follow;
 mod masks;
 mod objects;
 
-use engine_api::ecs::{
-    Access, ChildOf, Deferred, Entity, FnSystem, Phase, Resource, SystemContext, Without,
-};
+use engine_api::ecs::{Access, ChildOf, Entity, FnSystem, Phase, Resource, SystemContext, Without};
 use engine_api::{
     Asset, Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, SharedExtension, Task, Tasks,
     export_plugin,
 };
-use follow::follow_file;
+use follow::{empty_model, fill_model};
 use import_types::{
     ImportError, ImportReport, ImportReports, ImportedModel, Importer, Importers, Model, ModelPart,
     ModelSpawned, SourceFile,
@@ -75,12 +73,15 @@ impl LogicPlugin for ImportPlugin {
 #[resource(id = "import.nodes")]
 struct ModelNodes {
     by_path: BTreeMap<String, Arc<Content>>,
-    reading: BTreeMap<String, Task<Result<ImportedModel, ImportError>>>,
+    reading: BTreeMap<String, Task<Result<Contents, ImportError>>>,
     /// See [`Extensions::revision`].
     importers: u64,
     /// See [`Assets::files_revision`].
     files: u64,
 }
+
+/// What a file contains: its assets, and its objects.
+type Contents = (ImportedModel, Content);
 
 fn import_models(ctx: &mut SystemContext<'_>) {
     forget_old_files(ctx);
@@ -162,9 +163,11 @@ fn find_importer(
 fn read(
     importer: &SharedExtension<dyn Importer>,
     file: &SourceFile,
-) -> Result<ImportedModel, ImportError> {
-    let result = importer.call(|importer| importer.import(file));
-    result.unwrap_or_else(|| Err(ImportError::new("the plugin that reads it panicked")))
+) -> Result<Contents, ImportError> {
+    let model = importer.call(|importer| importer.import(file));
+    let model = model.ok_or_else(|| ImportError::new("the plugin that reads it panicked"))??;
+    let content = Content::new(&model.nodes);
+    Ok((model, content))
 }
 
 /// Gives what was read to the engine.
@@ -190,8 +193,8 @@ fn take_contents(ctx: &SystemContext<'_>) {
         };
         let content = content.unwrap_or_else(|panic| Err(ImportError::new(panic)));
         let report = match content {
-            Ok(model) => {
-                by_path.insert(path.clone(), Arc::new(Content::new(&model.nodes)));
+            Ok((model, content)) => {
+                by_path.insert(path.clone(), Arc::new(content));
                 add_all(&mut assets, model.images);
                 add_all(&mut assets, model.materials);
                 add_all(&mut assets, model.meshes);
@@ -212,22 +215,9 @@ fn add_all<A: Asset>(assets: &mut Assets, items: Vec<(String, A)>) {
 
 fn remove_leftovers(ctx: &mut SystemContext<'_>) {
     let leftovers = ctx.query::<Leftovers>();
-    for (entity, spawned, _) in leftovers.iter() {
-        remove_children(&mut ctx.deferred(), entity, spawned);
+    for (entity, ..) in leftovers.iter() {
+        ctx.deferred().run(move |world| empty_model(world, entity));
     }
-}
-
-/// Children that the user moved somewhere else stay.
-fn remove_children(deferred: &mut Deferred<'_>, entity: Entity, spawned: &ModelSpawned) {
-    for child in spawned.children.iter().copied() {
-        deferred.run(move |world| {
-            let parent = world.get::<ChildOf>(child).map(|link| link.0);
-            if parent == Some(entity) {
-                world.despawn(child);
-            }
-        });
-    }
-    deferred.remove::<ModelSpawned>(entity);
 }
 
 /// Gives the models the children that their file has now.
@@ -239,8 +229,8 @@ fn fill_models(ctx: &mut SystemContext<'_>) {
     for (entity, model, spawned) in models.iter() {
         let spawned = spawned.map(|spawned| (spawned, spawned.path == model.path));
         let mut deferred = ctx.deferred();
-        if let Some((spawned, false)) = spawned {
-            remove_children(&mut deferred, entity, spawned);
+        if let Some((_, false)) = spawned {
+            deferred.run(move |world| empty_model(world, entity));
         }
         let Some(content) = nodes.by_path.get(&model.path) else {
             continue;
@@ -249,6 +239,6 @@ fn fill_models(ctx: &mut SystemContext<'_>) {
             continue;
         }
         let (path, content) = (model.path.clone(), content.clone());
-        deferred.run(move |world| follow_file(world, entity, path, &content));
+        deferred.run(move |world| fill_model(world, entity, path, &content));
     }
 }
