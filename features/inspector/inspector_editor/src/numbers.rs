@@ -33,6 +33,8 @@ pub fn edit(ui: &mut Ui, number: &mut Number, kind: &str) -> Option<Edit> {
         "i32" => whole!(i32),
         "i64" => whole!(i64),
         "isize" => whole!(isize),
+        // The type is unknown.
+        _ if !number.is_f64() => whole!(i64),
         _ => {
             let mut value = number.as_f64()?;
             let edit = drag_float(ui, &mut value)?;
