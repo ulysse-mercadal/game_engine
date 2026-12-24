@@ -6,7 +6,9 @@ use crate::scenes::{Next, SceneFile, name_problem};
 use editor_api::egui::{
     Align, Align2, FontId, Frame, Id, Layout, Modal, RichText, ScrollArea, Sense, Ui, vec2,
 };
-use editor_api::ui_kit::{Button, ButtonKind, Entry, Icon, Theme, line_text, semibold, size, text};
+use editor_api::ui_kit::{
+    Button, ButtonKind, Entry, Icon, Theme, error_details, line_text, semibold, size, text,
+};
 use engine::PluginState;
 use std::path::PathBuf;
 
@@ -20,6 +22,8 @@ pub enum Dialog {
     SaveAs {
         name: String,
         next: Option<Next>,
+        /// Why the last try failed.
+        error: Option<String>,
     },
     /// Asks what to do with the changes.
     Unsaved(Next),
@@ -63,10 +67,11 @@ impl Editor {
                 rows_ui(ui, "Raccourcis", rows)
             }
             Dialog::Open(scenes) => open_ui(ui, scenes),
-            Dialog::SaveAs { name, next } => save_ui(ui, name, &self.file).map(|name| match name {
-                Some(name) => Answer::SaveAs(name, *next),
-                None => Answer::Close,
-            }),
+            Dialog::SaveAs { name, next, error } => save_ui(ui, name, error.as_deref(), &self.file)
+                .map(|name| match name {
+                    Some(name) => Answer::SaveAs(name, *next),
+                    None => Answer::Close,
+                }),
             Dialog::Unsaved(next) => unsaved_ui(ui, &self.scene, *next),
         }
     }
@@ -177,7 +182,12 @@ fn open_ui(ui: &mut Ui, scenes: &[PathBuf]) -> Option<Answer> {
 }
 
 /// Returns the name, or `None` inside if the user gives up.
-fn save_ui(ui: &mut Ui, name: &mut String, file: &SceneFile) -> Option<Option<String>> {
+fn save_ui(
+    ui: &mut Ui,
+    name: &mut String,
+    error: Option<&str>,
+    file: &SceneFile,
+) -> Option<Option<String>> {
     title(ui, "Enregistrer la scène sous");
     if let Some(new) = text(ui, "Nom de la scène", &**name, name_problem) {
         *name = new;
@@ -187,6 +197,10 @@ fn save_ui(ui: &mut Ui, name: &mut String, file: &SceneFile) -> Option<Option<St
         ui.add_space(8.0);
         let warning = "Une scène a déjà ce nom : elle sera remplacée.";
         ui.colored_label(Theme::of(ui).error, warning);
+    }
+    if let Some(error) = error {
+        ui.add_space(8.0);
+        error_details(ui, error, WIDTH);
     }
     let is_valid = name_problem(name).is_none();
     buttons(ui, |ui| {

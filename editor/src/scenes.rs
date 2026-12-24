@@ -2,13 +2,18 @@
 
 use crate::Editor;
 use crate::dialogs::Dialog;
+use crate::menus::Choice;
 use crate::project::{Project, ProjectError, failed, file_name, read_json};
 use editor_api::egui::{Context, ViewportCommand};
 use engine_api::ecs::Entity;
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Extension of the files.
 const EXTENSION: &str = "scene";
+/// Name of a scene that has no file.
+pub const UNTITLED: &str = "Sans titre";
 
 /// Where the open scene is.
 #[derive(Default)]
@@ -117,7 +122,7 @@ impl Editor {
 
     fn set_path(&mut self, path: Option<PathBuf>) {
         let name = path.as_deref().map(file_name);
-        self.scene = name.unwrap_or_else(|| "Sans titre".to_owned());
+        self.scene = name.unwrap_or_else(|| UNTITLED.to_owned());
         self.file.path = path;
     }
 
@@ -132,12 +137,18 @@ impl Editor {
 
     pub(crate) fn ask_name(&mut self, next: Option<Next>) {
         let name = self.scene.clone();
-        self.dialog = Some(Dialog::SaveAs { name, next });
+        self.dialog = Some(Dialog::SaveAs {
+            name,
+            next,
+            error: None,
+        });
     }
 
     pub(crate) fn save_scene_to(&mut self, ctx: &Context, path: PathBuf, next: Option<Next>) {
         if let Err(error) = self.write_scene(&path) {
-            self.report("scène", error.to_string());
+            let name = file_name(&path);
+            let error = Some(error.to_string());
+            self.dialog = Some(Dialog::SaveAs { name, next, error });
             return;
         }
         self.set_path(Some(path));
@@ -179,7 +190,13 @@ impl Editor {
     /// The button of the window closes it without asking.
     pub(crate) fn keep_changes(&mut self, ctx: &Context) {
         let is_closing = ctx.input(|input| input.viewport().close_requested());
-        if is_closing && self.history.is_changed() {
+        if !is_closing {
+            return;
+        }
+        if ctx.text_edit_focused() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.choose_after_text(ctx, Choice::Quit);
+        } else if self.history.is_changed() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.dialog = Some(Dialog::Unsaved(Next::Quit));
         }
@@ -193,6 +210,12 @@ fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     }
     let mut draft = path.as_os_str().to_owned();
     draft.push(".tmp");
-    std::fs::write(&draft, text)?;
-    std::fs::rename(&draft, path)
+    let write = || {
+        let mut file = File::create(&draft)?;
+        file.write_all(text.as_bytes())?;
+        // On the disk before the name, or a power cut could leave an empty file.
+        file.sync_all()?;
+        std::fs::rename(&draft, path)
+    };
+    write().inspect_err(|_| _ = std::fs::remove_file(&draft))
 }

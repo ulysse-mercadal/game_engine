@@ -157,3 +157,84 @@ fn play(
 fn targets(command: &dyn Command) -> Vec<Entity> {
     catch_panic(|| command.targets()).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_api::{CommandError, Spawn};
+
+    fn change(history: &mut History, world: &mut World) {
+        let request = Request {
+            label: String::new(),
+            gesture: None,
+            command: Box::new(Spawn::default()),
+        };
+        history.run(world, request).unwrap();
+    }
+
+    #[test]
+    fn it_knows_when_the_world_is_as_it_was_saved() {
+        let (mut history, mut world) = (History::default(), World::new());
+        assert!(!history.is_changed());
+        change(&mut history, &mut world);
+        assert!(history.is_changed());
+        history.mark_saved();
+        history.undo(&mut world).unwrap();
+        assert!(history.is_changed());
+        history.redo(&mut world).unwrap();
+        assert!(!history.is_changed());
+        // The saved state cannot come back after another change.
+        history.undo(&mut world).unwrap();
+        change(&mut history, &mut world);
+        assert!(history.is_changed());
+        history.undo(&mut world).unwrap();
+        assert!(history.is_changed());
+    }
+
+    #[test]
+    fn the_saved_state_can_be_forgotten() {
+        let (mut history, mut world) = (History::default(), World::new());
+        change(&mut history, &mut world);
+        history.mark_saved();
+        let undo_all = |history: &mut History, world: &mut World| {
+            while history.next_undo().is_some() {
+                history.undo(world).unwrap();
+            }
+        };
+        for _ in 0..MAX_LENGTH {
+            change(&mut history, &mut world);
+        }
+        undo_all(&mut history, &mut world);
+        assert!(!history.is_changed());
+        for _ in 0..=MAX_LENGTH {
+            change(&mut history, &mut world);
+        }
+        undo_all(&mut history, &mut world);
+        assert!(history.is_changed());
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_taken_back_is_not_saved() {
+        struct Broken;
+        impl Command for Broken {
+            fn apply(self: Box<Self>, _: &mut World) -> Result<Box<dyn Command>, CommandError> {
+                Err(CommandError::new("it is broken"))
+            }
+        }
+        struct Once;
+        impl Command for Once {
+            fn apply(self: Box<Self>, _: &mut World) -> Result<Box<dyn Command>, CommandError> {
+                Ok(Box::new(Broken))
+            }
+        }
+        let (mut history, mut world) = (History::default(), World::new());
+        let request = Request {
+            label: String::new(),
+            gesture: None,
+            command: Box::new(Once),
+        };
+        history.run(&mut world, request).unwrap();
+        assert!(history.undo(&mut world).is_err());
+        assert!(history.is_changed());
+    }
+}
