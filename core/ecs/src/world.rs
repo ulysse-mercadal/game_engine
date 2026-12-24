@@ -9,7 +9,7 @@ use crate::groups::{ComponentSet, GroupId};
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::catch_panic;
 use crate::persist::Converted;
-use crate::prefab::Prefab;
+use crate::prefab::{Prefab, SavedComponent};
 use crate::query::{Mut, Query, QueryData};
 use crate::relation::{OnTargetDespawn, Relation};
 use crate::resource::{Resource, Resources};
@@ -338,7 +338,8 @@ impl World {
         insert(self, entity, value)
     }
 
-    pub(crate) fn descriptor(&self, id: &str) -> Result<&ComponentDescriptor, EcsError> {
+    /// Everything known about a registered component.
+    pub fn descriptor(&self, id: &str) -> Result<&ComponentDescriptor, EcsError> {
         let index = self.components.index_by_id(id);
         let index = index.ok_or_else(|| EcsError::UnknownComponent(id.to_owned()))?;
         Ok(self.components.descriptor(index))
@@ -356,24 +357,28 @@ impl World {
             .map_err(|message| invalid_value(id, message))
     }
 
-    pub(crate) fn component_ids(&self, entity: Entity) -> Vec<&'static str> {
+    /// Ids of the components of an entity, enabled or not.
+    pub fn component_ids(&self, entity: Entity) -> Vec<&'static str> {
         let components = self.masks.components(entity).into_iter();
         components
             .map(|component| self.components.id_of(component))
             .collect()
     }
 
-    pub(crate) fn is_enabled_by_id(&self, entity: Entity, id: &str) -> Option<bool> {
+    /// `None` if the entity does not have it.
+    pub fn is_enabled_by_id(&self, entity: Entity, id: &str) -> Option<bool> {
         self.components.column(id)?.is_enabled(entity)
     }
 
-    pub(crate) fn set_enabled_by_id(&mut self, entity: Entity, id: &str, enabled: bool) {
+    /// See [`World::set_enabled`]. Does nothing if the entity does not have it.
+    pub fn set_enabled_by_id(&mut self, entity: Entity, id: &str, enabled: bool) {
         if let Some(component) = self.components.index_by_id(id) {
             self.set_enabled_untyped(component, entity, enabled);
         }
     }
 
-    pub(crate) fn remove_by_id(&mut self, entity: Entity, id: &str) {
+    /// Does nothing if the entity does not have it.
+    pub fn remove_by_id(&mut self, entity: Entity, id: &str) {
         let has = self.is_enabled_by_id(entity, id).is_some();
         if let Some(component) = self.components.index_by_id(id).filter(|_| has) {
             self.remove_untyped(component, entity);
@@ -381,8 +386,62 @@ impl World {
     }
 }
 
+/// Saved components.
+impl World {
+    /// Copies a component, to give it back later with [`World::restore_component`].
+    /// `None` if the entity does not have it.
+    pub fn save_component(
+        &self,
+        entity: Entity,
+        id: &str,
+    ) -> Option<Result<SavedComponent, EcsError>> {
+        let version = self.descriptor(id).ok()?.version;
+        let enabled = self.is_enabled_by_id(entity, id)?;
+        let value = self.value(entity, id)?;
+        let value = value.map_err(|message| invalid_value(id, message));
+        Some(value.map(|value| SavedComponent {
+            version,
+            enabled,
+            value,
+        }))
+    }
+
+    /// Puts a saved component on an entity, or replaces the one it has. The value is
+    /// migrated if the component changed since.
+    pub fn restore_component(
+        &mut self,
+        entity: Entity,
+        id: &str,
+        saved: SavedComponent,
+    ) -> Result<(), EcsError> {
+        let same = |target| target;
+        let value = self.convert(id, saved.value, saved.version, &same)?.value;
+        self.insert_value(entity, id, value)?;
+        self.set_enabled_by_id(entity, id, saved.enabled);
+        Ok(())
+    }
+}
+
 /// Relations.
 impl World {
+    /// Entities that would die with this one, without itself.
+    pub fn dependents(&self, entity: Entity) -> Vec<Entity> {
+        self.components.dependents(entity)
+    }
+
+    /// Every relation that points to an entity, as its source and the id of the
+    /// component.
+    pub fn relations_to(&self, target: Entity) -> Vec<(Entity, &'static str)> {
+        let relations = self.components.relations().iter();
+        relations
+            .flat_map(|relation| {
+                let id = self.components.id_of(*relation);
+                let sources = self.components.links(*relation).sources(target);
+                sources.iter().map(move |source| (*source, id))
+            })
+            .collect()
+    }
+
     /// Entities whose relation `R` points to `target`, oldest link first. For
     /// [`ChildOf`](crate::ChildOf), the children of an entity.
     ///

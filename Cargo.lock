@@ -682,7 +682,10 @@ dependencies = [
 name = "engine_api"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "ecs",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
