@@ -39,9 +39,11 @@ fn create(device: &Device) -> SceneView {
 fn view(eye: Viewpoint, [width, height]: [u32; 2]) -> ViewUniform {
     let ratio = width as f32 / height as f32;
     let lens = perspective_infinite_reverse(eye.field_of_view, ratio, eye.near);
+    let projection = lens * eye.to_eye();
     ViewUniform {
-        projection: (lens * eye.to_eye()).to_cols_array_2d(),
+        projection: projection.to_cols_array_2d(),
         position: eye.place.translation.to_array(),
         padding: 0.0,
+        inverse: projection.inverse().to_cols_array_2d(),
     }
 }

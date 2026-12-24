@@ -1,0 +1,81 @@
+use bytemuck::{Pod, Zeroable};
+use render_api::wgpu::{
+    BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
+    BufferBindingType, Device, Sampler, SamplerBindingType, ShaderStages, TextureSampleType,
+    TextureView, TextureViewDimension,
+};
+
+/// Revision of an image, or 0 for a white one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ImageKey {
+    pub revision: u64,
+    /// The screen shows colors, not numbers: they are stored with more precision in
+    /// the dark.
+    pub is_color: bool,
+}
+
+/// Revision of a material, and its images in the order of [`material_layout`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MaterialKey {
+    pub revision: u64,
+    pub images: [ImageKey; IMAGE_COUNT],
+}
+
+pub struct GpuImage {
+    pub view: TextureView,
+    pub sampler: Sampler,
+}
+
+pub struct GpuMaterial {
+    /// Matches [`material_layout`].
+    pub group: BindGroup,
+    pub double_sided: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct MaterialUniform {
+    pub color: [f32; 3],
+    pub roughness: f32,
+    pub emission: [f32; 3],
+    pub metallic: f32,
+    pub opacity: f32,
+    pub cutoff: f32,
+    pub relief: f32,
+    pub occlusion: f32,
+}
+
+/// How many images a material has.
+pub const IMAGE_COUNT: usize = 5;
+
+/// Layout of the materials: a [`MaterialUniform`], then each image followed by its
+/// sampler. Passes that draw materials put it at the group 1.
+pub fn material_layout(device: &Device) -> BindGroupLayout {
+    let uniform = BindingType::Buffer {
+        ty: BufferBindingType::Uniform,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let image = BindingType::Texture {
+        sample_type: TextureSampleType::Float { filterable: true },
+        view_dimension: TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let sampler = BindingType::Sampler(SamplerBindingType::Filtering);
+    let images = std::iter::repeat_n([image, sampler], IMAGE_COUNT).flatten();
+    let entries = (0..).zip([uniform].into_iter().chain(images));
+    let entries = entries.map(|(binding, ty)| BindGroupLayoutEntry {
+        binding,
+        visibility: ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    });
+    device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+        label: Some("material"),
+        entries: &entries.collect::<Vec<_>>(),
+    })
+}
+
+/// WGSL of `surface()`, which every pass that shades materials calls. It reads the
+/// material in the group 1.
+pub const SURFACE_SHADER: &str = include_str!("surface.wgsl");

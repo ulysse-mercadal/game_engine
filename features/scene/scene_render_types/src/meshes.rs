@@ -1,0 +1,57 @@
+use crate::{GpuImage, GpuMaterial, ImageKey, MaterialKey};
+use bytemuck::{Pod, Zeroable};
+use engine_api::ecs::{Entity, Resource};
+use render_api::wgpu::Buffer;
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+/// Everything there is to draw.
+#[derive(Resource)]
+#[resource(id = "scene.batches")]
+pub struct SceneMeshes {
+    /// One [`InstanceData`] for each object.
+    pub instances: Buffer,
+    /// The object of each instance.
+    pub entities: Vec<Entity>,
+    pub batches: Vec<Batch>,
+    pub uploads: Uploads,
+}
+
+/// What the batches use, by revision of the assets. The next frame takes it from here
+/// instead of sending it again.
+#[derive(Default)]
+pub struct Uploads {
+    pub meshes: HashMap<u64, Arc<GpuMesh>>,
+    pub images: HashMap<ImageKey, Arc<GpuImage>>,
+    pub materials: HashMap<MaterialKey, Arc<GpuMaterial>>,
+}
+
+/// Objects with the same mesh and material, drawn together.
+#[derive(Clone)]
+pub struct Batch {
+    pub mesh: Arc<GpuMesh>,
+    pub material: Arc<GpuMaterial>,
+    /// Which part of [`SceneMeshes::instances`].
+    pub instances: Range<u32>,
+    /// A negative scale turned them inside out, so the front of their triangles is on
+    /// the other side.
+    pub mirrored: bool,
+}
+
+pub struct GpuMesh {
+    /// Holds [`Vertex`].
+    pub vertices: Buffer,
+    /// Holds `u32`.
+    pub indices: Buffer,
+    pub index_count: u32,
+    /// Of the asset.
+    pub revision: u64,
+}
+
+/// Place of an object, as the three first rows of its matrix.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct InstanceData {
+    pub rows: [[f32; 4]; 3],
+}
