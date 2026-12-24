@@ -3,8 +3,11 @@ mod dependencies;
 
 use crate::{Engine, Failure, PluginError};
 use batch::Batch;
-use engine_api::ecs::{ComponentDescriptor, Schedule, SubscriptionId, SystemId, World};
-use engine_api::{Extensions, LogicPlugin, Manifest};
+use engine_api::ecs::{
+    ComponentDescriptor, Resource, Schedule, SubscriptionId, SystemId, World, catch_panic,
+    drop_safely,
+};
+use engine_api::{Definition, Extensions, LogicPlugin, Manifest};
 use std::sync::Arc;
 
 /// What a plugin is doing.
@@ -35,6 +38,7 @@ struct Plugin {
 /// What an active plugin added to the engine.
 #[derive(Default)]
 struct Footprint {
+    definitions: Vec<Definition>,
     components: Vec<ComponentDescriptor>,
     resources: Vec<&'static str>,
     systems: Vec<SystemId>,
@@ -52,14 +56,26 @@ impl Engine {
     ///
     /// Either every plugin is installed, or nothing changes. A plugin whose
     /// dependencies are missing is kept aside, and starts once they are there.
+    ///
+    /// Events that were not read yet are dropped, since they could be of a type
+    /// that changed.
     pub fn install(&mut self, plugins: Vec<Box<dyn LogicPlugin>>) -> Result<(), PluginError> {
-        // Queued events and changes could hold values of the replaced plugins.
-        self.world.flush();
-        self.world.clear_events();
+        self.replace(&[], plugins)
+    }
 
-        let plugins = plugins.into_iter().map(Arc::from).collect();
-        let batch = Batch::new(plugins, &self.plugins)?;
-        batch.apply(&mut self.plugins, &mut self.world, &mut self.schedule)?;
+    /// Uninstalls the plugins `removed` and installs `added` in one go. See
+    /// [`Engine::install`].
+    pub fn replace(
+        &mut self,
+        removed: &[&str],
+        added: Vec<Box<dyn LogicPlugin>>,
+    ) -> Result<(), PluginError> {
+        if !self.world.has_resource(Extensions::ID) {
+            self.world.insert_resource(Extensions::default());
+        }
+        let added = added.into_iter().map(Arc::from).collect();
+        self.plugins
+            .install(added, removed, &mut self.world, &mut self.schedule)?;
         self.plugins.settle(&mut self.world, &mut self.schedule);
         Ok(())
     }
@@ -71,7 +87,7 @@ impl Engine {
         };
         self.plugins
             .deactivate(index, &mut self.world, &mut self.schedule);
-        self.plugins.known.remove(index);
+        drop_safely(self.plugins.known.remove(index));
         self.plugins.settle(&mut self.world, &mut self.schedule);
         true
     }
@@ -90,25 +106,51 @@ impl Engine {
 }
 
 impl Plugins {
+    fn install(
+        &mut self,
+        added: Vec<Arc<dyn LogicPlugin>>,
+        removed: &[&str],
+        world: &mut World,
+        schedule: &mut Schedule,
+    ) -> Result<(), PluginError> {
+        let install = || Batch::new(added, removed, self)?.apply(self, world, schedule);
+        // Even a refused plugin can panic, when it is dropped.
+        catch_panic(install).unwrap_or_else(|message| Err(PluginError::unknown(message)))
+    }
+
     /// Id of the active plugin that owns the code that failed.
     pub fn responsible_for(&self, failure: &Failure) -> Option<&'static str> {
+        if let Failure::Extension(failure) = failure {
+            return Some(failure.plugin);
+        }
         let owns = |footprint: &Footprint| match failure {
             Failure::System(failure) => footprint.systems.contains(&failure.id),
             Failure::Callback(failure) => failure
                 .id
                 .is_some_and(|id| footprint.callbacks.contains(&id)),
+            Failure::Extension(_) => false,
         };
         let plugin = self.known.iter().find(|plugin| owns(&plugin.footprint));
         plugin.map(|plugin| plugin.manifest.id)
     }
 
-    /// Stops a plugin after an error, and those that depend on it.
-    pub fn fail(&mut self, id: &str, reason: String, world: &mut World, schedule: &mut Schedule) {
-        let Some(index) = self.position(id) else {
-            return;
-        };
-        self.deactivate(index, world, schedule);
-        self.known[index].state = PluginState::Failed(reason);
+    /// Stops plugins after an error, and those that depend on them. Only the
+    /// first reason is kept for each one.
+    pub fn fail(
+        &mut self,
+        failures: Vec<(&str, String)>,
+        world: &mut World,
+        schedule: &mut Schedule,
+    ) {
+        for (id, reason) in failures {
+            let Some(index) = self.position(id) else {
+                continue;
+            };
+            if self.known[index].state == PluginState::Active {
+                self.deactivate(index, world, schedule);
+                self.known[index].state = PluginState::Failed(reason);
+            }
+        }
         self.settle(world, schedule);
     }
 
@@ -156,9 +198,7 @@ impl Plugins {
             return false;
         };
         let code = self.known[index].code.clone();
-        let started =
-            Batch::new(vec![code], self).and_then(|batch| batch.apply(self, world, schedule));
-        if let Err(error) = started {
+        if let Err(error) = self.install(vec![code], &[], world, schedule) {
             self.known[index].state = PluginState::Failed(error.to_string());
         }
         true

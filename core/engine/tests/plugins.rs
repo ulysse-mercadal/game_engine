@@ -1,53 +1,16 @@
+mod common;
+
 use bevy_reflect::Reflect;
+use common::{FRAME, idle, plugin};
 use engine::{Engine, PluginError, PluginState};
 use engine_api::ecs::{
     Access, Component, Event, FnSystem, Lifecycle, Phase, Resource, ScheduleError, World,
 };
-use engine_api::{ExtensionPoint, Extensions, LogicPlugin, LogicRegistrar, Manifest};
-use std::time::Duration;
+use engine_api::{Extensions, LogicPlugin};
 
-const FRAME: Duration = Duration::from_millis(16);
-
-type Register = Box<dyn Fn(&mut LogicRegistrar) + Send + Sync>;
-
-struct TestPlugin {
-    manifest: Manifest,
-    register: Register,
-}
-
-impl LogicPlugin for TestPlugin {
-    fn manifest(&self) -> Manifest {
-        self.manifest.clone()
-    }
-
-    fn register(&self, registrar: &mut LogicRegistrar) {
-        (self.register)(registrar);
-    }
-}
-
-fn plugin(
-    id: &'static str,
-    dependencies: &[&'static str],
-    register: impl Fn(&mut LogicRegistrar) + Send + Sync + 'static,
-) -> Box<dyn LogicPlugin> {
-    let mut manifest = Manifest::new(id, "1.0.0");
-    manifest.dependencies = dependencies.to_vec();
-    Box::new(TestPlugin {
-        manifest,
-        register: Box::new(register),
-    })
-}
-
-fn idle(name: &str) -> FnSystem<impl FnMut(&mut engine_api::ecs::SystemContext<'_>) + use<>> {
-    FnSystem::new(name, Access::new(), |_| {})
-}
-
-/// Extension point of the "import" plugin.
-struct Formats;
-
-impl ExtensionPoint for Formats {
-    const ID: &'static str = "import.formats";
-    type Item = dyn Format;
+engine_api::extension_point! {
+    /// Extension point of the "import" plugin.
+    Formats("import.formats"): dyn Format
 }
 
 trait Format: Send + Sync {
@@ -72,7 +35,7 @@ fn formats(world: &World) -> Vec<String> {
     let extensions = world.resource::<Extensions>().unwrap();
     let formats = extensions.get::<Formats>();
     formats
-        .map(|format| format.extension().to_owned())
+        .filter_map(|format| format.call(|format| format.extension().to_owned()))
         .collect()
 }
 
@@ -279,13 +242,30 @@ fn replaced_plugin_keeps_component_data() {
     let next = || plugin("game", &[], |registrar| registrar.component::<HealthV2>());
     assert_eq!(
         engine.install(vec![next()]),
-        Err(PluginError::Outdated {
-            plugin: "hud",
-            component: "test.health"
+        Err(PluginError::Mismatch {
+            definition: "test.health",
+            plugins: ["hud", "game"]
         })
     );
 
     let hud = plugin("hud", &[], |registrar| registrar.component::<HealthV2>());
     engine.install(vec![next(), hud]).unwrap();
     assert_eq!(engine.world().get::<HealthV2>(entity).unwrap().0, 3);
+}
+
+#[test]
+fn plugin_can_be_replaced_by_one_with_another_id() {
+    let mut engine = Engine::default();
+    let game = |id| {
+        plugin(id, &[], |registrar| {
+            registrar.resource(Rules(1));
+            registrar.system(Phase::Update, idle("game"));
+        })
+    };
+    engine.install(vec![game("game")]).unwrap();
+    engine.replace(&["game"], vec![game("game.v2")]).unwrap();
+    assert_eq!(engine.plugin_state("game"), None);
+    assert_eq!(engine.plugin_state("game.v2"), Some(&PluginState::Active));
+    assert_eq!(engine.schedule().stats().len(), 1);
+    assert_eq!(engine.world().resource::<Rules>().unwrap().0, 1);
 }
