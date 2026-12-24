@@ -2,13 +2,14 @@
 //!
 //! A frame is described by a [`Pipeline`]: a graph where each node is a pass and
 //! each link a texture or a buffer. A plugin adds passes by filling
-//! [`RenderNodes`]. It draws with the wgpu exported here, never with its own.
+//! [`RenderNodes`], and gives them data of the scene with [`Extractors`]. It draws with the wgpu exported here, never with its own.
 
 mod context;
 mod error;
 mod node;
 mod pipeline;
 mod port;
+mod scene;
 mod value;
 
 pub use context::{
@@ -23,5 +24,6 @@ pub use port::{
     BufferDesc, Format, InputKind, InputPort, Output, OutputPort, Size, TextureDesc, TextureKind,
     TextureWrite,
 };
+pub use scene::{ExtractContext, Extractor, Extractors, RenderInputs};
 pub use value::{Value, ValuePort, ValueSource, ValueType};
 pub use wgpu;

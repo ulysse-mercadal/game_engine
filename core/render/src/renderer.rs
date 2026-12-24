@@ -2,13 +2,15 @@ use crate::error::{GraphError, Problem, none_or};
 use crate::graph::{Access, Capabilities, Plan, ResourceDesc, Step, compile};
 use crate::memory::{Image, Memory};
 use crate::nodes::{Formats, LoadedNode, LoadedPass, call, create_nodes};
+use crate::scene;
 use engine_api::Extensions;
+use engine_api::ecs::{Definition, World};
 use render_api::wgpu::{
     Adapter, CommandBuffer, CommandEncoderDescriptor, Device, ErrorFilter, Queue,
 };
 use render_api::{
-    NodeDesc, PassContext, Pipeline, PipelineNode, PortFormat, PrepareContext, ShaderSource, Value,
-    ValueSource,
+    ExtractContext, NodeDesc, PassContext, Pipeline, PipelineNode, PortFormat, PrepareContext,
+    RenderInputs, ShaderSource, Value, ValueSource,
 };
 use std::collections::BTreeMap;
 
@@ -24,6 +26,8 @@ pub struct Renderer {
     /// Parameters changed since the start. They are kept when the pipeline is
     /// loaded again.
     changed: BTreeMap<String, Value>,
+    /// Data of the scene, kept from one frame to the next.
+    inputs: RenderInputs,
     /// Number of frames drawn.
     frame: u64,
     image: Option<Image>,
@@ -59,6 +63,7 @@ impl Renderer {
             queue,
             loaded: None,
             changed: BTreeMap::new(),
+            inputs: RenderInputs::default(),
             frame: 0,
             image: None,
         }
@@ -72,10 +77,13 @@ impl Renderer {
     pub fn load(
         &mut self,
         pipeline: Pipeline,
-        extensions: &Extensions,
+        world: &World,
         shaders: &dyn ShaderSource,
         size: [u32; 2],
     ) -> Result<(), Vec<GraphError>> {
+        let nothing = Extensions::default();
+        let extensions = world.resource::<Extensions>();
+        let extensions = extensions.as_deref().unwrap_or(&nothing);
         let mut nodes = create_nodes(&pipeline, extensions, shaders, &self.capabilities)?;
         let mut parameters = pipeline.parameters.clone();
         for (name, value) in &self.changed {
@@ -104,8 +112,11 @@ impl Renderer {
             outdated: false,
             failure: None,
         };
+        self.extract(&loaded, world)?;
         // Not submitted: this only checks that every node can draw.
         self.record(&loaded)?;
+        let needed: Vec<_> = scene_needs(&loaded).map(|(_, need)| need.name).collect();
+        self.inputs.retain(|id| needed.contains(&id));
         self.loaded = Some(loaded);
         Ok(())
     }
@@ -114,6 +125,7 @@ impl Renderer {
     /// them, for example because a node that is turned off is needed, none changes.
     pub fn set_parameters<'a>(
         &mut self,
+        world: &World,
         values: impl IntoIterator<Item = (&'a str, Value)>,
     ) -> Result<(), Vec<GraphError>> {
         let values = values.into_iter();
@@ -122,14 +134,15 @@ impl Renderer {
             let unknown = values.into_keys().map(Problem::UnknownParameter);
             return none_or(unknown.map(GraphError::global).collect());
         };
-        let result = self.change(&mut loaded, &values);
+        let result = self.change(&mut loaded, world, &values);
         self.loaded = Some(loaded);
         result.map(|()| self.changed.extend(values))
     }
 
     fn change(
-        &self,
+        &mut self,
         loaded: &mut Loaded,
+        world: &World,
         values: &BTreeMap<String, Value>,
     ) -> Result<(), Vec<GraphError>> {
         let checks = values.iter();
@@ -146,7 +159,7 @@ impl Renderer {
         if !turns_nodes {
             return Ok(());
         }
-        let result = self.try_layout(loaded);
+        let result = self.try_layout(loaded, world);
         if result.is_err() {
             loaded.parameters = old;
         }
@@ -158,29 +171,30 @@ impl Renderer {
     /// Makes the layout again after a change, and checks that every node can draw.
     /// The size is the last one that worked, because the current one may be the
     /// problem.
-    fn try_layout(&self, loaded: &mut Loaded) -> Result<(), Vec<GraphError>> {
+    fn try_layout(&mut self, loaded: &mut Loaded, world: &World) -> Result<(), Vec<GraphError>> {
         let layout = self.updated_layout(loaded, loaded.layout.size)?;
         let old = std::mem::replace(&mut loaded.layout, layout);
-        let result = self.record(loaded);
+        let result = self.extract(loaded, world);
+        let result = result.and_then(|()| self.record(loaded));
         if result.is_err() {
             loaded.layout = old;
         }
         result.map(drop)
     }
 
-    /// Draws a frame of `size` pixels. Does nothing without a pipeline, or if the
-    /// size is empty, as for a minimized window.
+    /// Draws `world` in an image of `size` pixels. Does nothing without a pipeline, or
+    /// if the size is empty, as for a minimized window.
     ///
     /// After an error, the same one is returned until the size, a switch or the
     /// pipeline changes.
-    pub fn render(&mut self, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
+    pub fn render(&mut self, world: &World, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
         if size.contains(&0) {
             return Ok(());
         }
         let Some(mut loaded) = self.loaded.take() else {
             return Ok(());
         };
-        let result = self.draw(&mut loaded, size);
+        let result = self.draw(&mut loaded, world, size);
         loaded.failure = result.clone().err();
         self.loaded = Some(loaded);
         result
@@ -191,7 +205,12 @@ impl Renderer {
         self.image.as_ref()
     }
 
-    fn draw(&mut self, loaded: &mut Loaded, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
+    fn draw(
+        &mut self,
+        loaded: &mut Loaded,
+        world: &World,
+        size: [u32; 2],
+    ) -> Result<(), Vec<GraphError>> {
         if loaded.outdated || loaded.size != size {
             loaded.outdated = false;
             loaded.size = size;
@@ -199,6 +218,7 @@ impl Renderer {
         } else if let Some(failure) = &loaded.failure {
             return Err(failure.clone());
         }
+        self.extract(loaded, world)?;
         let commands = self.record(loaded)?;
         self.checked(|| self.queue.submit(commands))
             .map_err(|problem| vec![GraphError::global(problem)])?;
@@ -207,6 +227,21 @@ impl Renderer {
         self.image = image.cloned();
         self.frame += 1;
         Ok(())
+    }
+
+    /// Updates the data of the scene that the passes read.
+    fn extract(&mut self, loaded: &Loaded, world: &World) -> Result<(), Vec<GraphError>> {
+        let mut inputs = std::mem::take(&mut self.inputs);
+        let mut context = ExtractContext {
+            world,
+            device: &self.device,
+            queue: &self.queue,
+            size: loaded.layout.size,
+            inputs: &mut inputs,
+        };
+        let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));
+        self.inputs = inputs;
+        result.map_err(|problem| vec![GraphError::global(problem)])?
     }
 
     fn updated_layout(
@@ -331,6 +366,7 @@ impl Renderer {
             outputs: &ports(&step.outputs, output),
             empty_inputs: &empty_inputs,
             values: &values,
+            scene: &self.inputs,
             iteration: step.id.iteration,
         };
         let pass = &node.passes[step.id.iteration as usize];
@@ -356,6 +392,16 @@ impl Renderer {
             None => Ok(result),
         }
     }
+}
+
+/// What the passes read in the scene, with the name of their node.
+fn scene_needs(loaded: &Loaded) -> impl Iterator<Item = (&str, Definition)> {
+    let steps = loaded.layout.plan.steps.iter();
+    steps.flat_map(|step| {
+        let node = step.id.node.as_str();
+        let needs = loaded.nodes[node].desc.scene.iter();
+        needs.map(move |need| (node, *need))
+    })
 }
 
 /// Parameters that turn nodes on and off.

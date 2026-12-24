@@ -1,7 +1,7 @@
 //! Draws small images with every graphics API of the machine and checks the pixels.
 
 use engine::Engine;
-use engine_api::{Extensions, LogicPlugin, LogicRegistrar, Manifest};
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest};
 use render::{Gpu, GraphError, Renderer};
 use render_api::wgpu::{Backend, DeviceDescriptor, RenderPassDescriptor, TextureFormat};
 use render_api::{
@@ -35,18 +35,21 @@ struct Studio {
 impl Studio {
     fn load(&mut self, pipeline: serde_json::Value) -> Result<(), Vec<GraphError>> {
         let pipeline = Pipeline::from_text(&pipeline.to_string()).expect("a valid file");
-        let extensions = self.engine.world().resource::<Extensions>();
-        let extensions = extensions.expect("the engine has extensions");
-        self.renderer
-            .load(pipeline, &extensions, &self.shaders, SIZE)
+        let world = self.engine.world();
+        self.renderer.load(pipeline, world, &self.shaders, SIZE)
     }
 
     fn set(&mut self, parameter: &str, value: Value) -> Result<(), Vec<GraphError>> {
-        self.renderer.set_parameters([(parameter, value)])
+        let world = self.engine.world();
+        self.renderer.set_parameters(world, [(parameter, value)])
     }
 
     fn render(&mut self) {
-        self.renderer.render(SIZE).expect("the frame is drawn");
+        self.render_at(SIZE).expect("the frame is drawn");
+    }
+
+    fn render_at(&mut self, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
+        self.renderer.render(self.engine.world(), size)
     }
 
     /// Color of a pixel of the last image, for an image of 8 bits per channel.
@@ -197,7 +200,7 @@ fn a_shader_reads_its_previous_image() {
         studio.render();
         assert_close(studio.pixel(3, 2), [204; 4]);
         // With another size, there is nothing to continue from.
-        studio.renderer.render([16, 16]).unwrap();
+        studio.render_at([16, 16]).unwrap();
         assert_close(studio.pixel(12, 12), [51; 4]);
     });
 }
@@ -224,7 +227,7 @@ fn a_shader_knows_when_there_is_no_previous_image() {
             studio.render();
             assert_close(studio.pixel(0, 0), [expected; 4]);
         }
-        studio.renderer.render([2, 2]).unwrap();
+        studio.render_at([2, 2]).unwrap();
         assert_close(studio.pixel(0, 0), [255; 4]);
     });
 }
@@ -470,7 +473,12 @@ fn a_switch_that_would_break_the_pipeline_is_refused() {
             ("plain", Value::Bool(false)),
             ("inverted", Value::Bool(false)),
         ];
-        assert!(studio.renderer.set_parameters(off).is_err());
+        assert!(
+            studio
+                .renderer
+                .set_parameters(studio.engine.world(), off)
+                .is_err()
+        );
         studio.render();
         assert_close(studio.pixel(0, 0), [239, 223, 255, 255]);
     });
@@ -524,7 +532,7 @@ fn a_switch_works_after_a_size_that_does_not() {
     with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
         let invert = shader("invert", json!({ "source": "gradient.color" }));
         studio.load(with_switch(invert, true)).unwrap();
-        assert!(studio.renderer.render([1_000_000, 4]).is_err());
+        assert!(studio.render_at([1_000_000, 4]).is_err());
         studio.set("on", Value::Bool(false)).unwrap();
         studio.render();
         assert_close(studio.pixel(0, 0), [16, 32, 0, 255]);
