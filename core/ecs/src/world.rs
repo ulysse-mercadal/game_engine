@@ -120,14 +120,15 @@ impl World {
         self.entities.restore(entity)
     }
 
-    /// Also despawns the entities that depend on it through a relation, starting
-    /// from the furthest ones. Returns `false` if the entity was already dead.
+    /// Also despawns the entities that depend on it through a relation, each one
+    /// before those it depends on. Disabled relations count too.
+    /// Returns `false` if the entity was already dead.
     pub fn despawn(&mut self, entity: Entity) -> bool {
         self.entities.flush();
         if !self.entities.is_alive(entity) {
             return false;
         }
-        for dependent in self.components.dependents(entity).into_iter().rev() {
+        for dependent in self.components.dependents(entity) {
             self.despawn_alone(dependent);
         }
         self.despawn_alone(entity);
@@ -152,7 +153,8 @@ impl World {
         for position in 0..self.components.relations().len() {
             let component = self.components.relations()[position];
             let sources = self.components.links(component).sources(target).to_vec();
-            for source in sources {
+            // From the end, which is the fast way to empty the list.
+            for source in sources.into_iter().rev() {
                 self.remove_untyped(component, source);
             }
         }
@@ -310,11 +312,33 @@ impl World {
     /// Entities whose relation `R` points to `target`, oldest link first. For
     /// [`ChildOf`](crate::ChildOf), the children of an entity.
     ///
-    /// Those whose relation is disabled are included.
+    /// Those whose relation is disabled are included. Taking out an entity that is
+    /// not among the last ones gets slower as the list grows.
     pub fn sources<R: Relation>(&self, target: Entity) -> &[Entity] {
         match self.components.index_of::<R>() {
             Some(component) => self.components.links(component).sources(target),
             None => &[],
+        }
+    }
+
+    /// Whether [`World::insert`] would accept this component.
+    pub(crate) fn check_insert<T: Component>(
+        &self,
+        entity: Entity,
+        value: &T,
+    ) -> Result<(), EcsError> {
+        if !self.entities.is_alive(entity) {
+            return Err(EcsError::DeadEntity(entity));
+        }
+        match (T::RELATION, self.components.index_of::<T>()) {
+            (Some(rule), Some(component)) => {
+                self.check_link(component, entity, (rule.target)(value))
+            }
+            // The first relation of its kind cannot close a cycle.
+            (Some(rule), None) if !self.entities.is_alive((rule.target)(value)) => {
+                Err(EcsError::DeadTarget((rule.target)(value)))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -323,7 +347,7 @@ impl World {
             return Err(EcsError::DeadTarget(target));
         }
         let owns = self.components.relation(component) == Some(OnTargetDespawn::Despawn);
-        if owns && self.components.links(component).leads_to(target, source) {
+        if owns && self.components.links(component).would_loop(source, target) {
             return Err(EcsError::RelationCycle {
                 source_entity: source,
                 target,
@@ -341,13 +365,20 @@ impl World {
         }
         let column = self.components.column_mut(component);
         let rows: Vec<_> = (0..column.len()).map(|row| column.entity_at(row)).collect();
-        for source in old.into_sources().chain(rows) {
+        // Cycles are looked for once at the end, since most links are the same.
+        for source in old.into_sources().chain(rows.iter().copied()) {
             let Some(target) = self.components.column_mut(component).target_of(source) else {
                 continue;
             };
-            match self.check_link(component, source, target) {
-                Ok(()) => self.components.links_mut(component).link(source, target),
-                Err(_) => self.remove_untyped(component, source),
+            if self.entities.is_alive(target) {
+                self.components.links_mut(component).link(source, target);
+            } else {
+                self.remove_untyped(component, source);
+            }
+        }
+        if self.components.relation(component) == Some(OnTargetDespawn::Despawn) {
+            for source in self.components.links(component).loops(&rows) {
+                self.remove_untyped(component, source);
             }
         }
     }
