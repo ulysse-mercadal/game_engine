@@ -11,21 +11,21 @@ use std::path::Path;
 use tempfile::TempDir;
 
 /// A copy of the project, that goes away with the test.
-struct Copy(TempDir);
+pub struct Copy(pub TempDir);
 
 impl Copy {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let folder = tempfile::tempdir().expect("the disk has room");
         copy(&project().folder, folder.path());
         Self(folder)
     }
 
-    fn open(&self) -> Window {
+    pub fn open(&self) -> Window {
         let project = Project::open(self.0.path()).expect("the copy is valid");
         window(editor(&project))
     }
 
-    fn read(&self, scene: &str) -> String {
+    pub fn read(&self, scene: &str) -> String {
         let path = self.0.path().join("scenes").join(scene);
         std::fs::read_to_string(path).expect("the scene was saved")
     }

@@ -3,7 +3,7 @@
 use bevy_reflect::Reflect;
 use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Event, Key, Modifiers, Pos2, Ui, Vec2};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Ui, Vec2};
 use editor_api::ui_kit::Icon;
 use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, ViewRequest};
 use egui_kittest::Harness;
@@ -40,6 +40,7 @@ pub fn editor(project: &Project) -> Editor {
         &debug_view_editor::EDITOR_PLUGIN,
         &light_editor::EDITOR_PLUGIN,
         &inspector_editor::EDITOR_PLUGIN,
+        &asset_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
         &import_editor::EDITOR_PLUGIN,
     ];
@@ -171,6 +172,22 @@ pub fn light_of(window: &Window, lamp: Entity) -> PointLight {
 pub fn click(window: &mut Window, label: &str) {
     window.get_by_role_and_label(Role::Button, label).click();
     window.run_steps(3);
+}
+
+pub fn double_click(window: &mut Window, label: &str) {
+    let button = window.get_by_role_and_label(Role::Button, label);
+    let position = button.rect().center();
+    window.hover_at(position);
+    window.run_steps(1);
+    // In a single frame, since the time of a test goes too fast for two clicks.
+    let events = [true, false, true, false].map(|pressed| Event::PointerButton {
+        pos: position,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    window.input_mut().events.extend(events);
+    window.run_steps(4);
 }
 
 pub fn right_click(window: &mut Window, label: &str) {

@@ -113,6 +113,9 @@ the window needs the library `xkbcommon-x11` under X11.
   rename it.
 - Drag a number to change it, slower with shift. Double-click it to write a value or an
   operation, such as `8 * 1.5`.
+- Drag a file of the panel `Assets` in the view, on an object of the hierarchy or on a field.
+  Double-click it to add it to the scene, or to open it if it is a scene. Drop files of the
+  disk on the window to copy them in the project, with those they need.
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
   theme and the font, which are in the menu `Affichage`.
 - Plugins that are built again are reloaded while the editor runs.
