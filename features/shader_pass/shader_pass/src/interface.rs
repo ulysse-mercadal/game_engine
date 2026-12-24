@@ -1,17 +1,34 @@
 //! Reads what a shader needs and gives from its source.
 
+use render_api::wgpu::Features;
 use render_api::wgpu::naga::valid::{
-    Capabilities, FunctionInfo, GlobalUse, ValidationFlags, Validator,
+    Capabilities, FunctionInfo, GlobalUse, ModuleInfo, ValidationError, ValidationFlags, Validator,
 };
 use render_api::wgpu::naga::{
     AddressSpace, Binding, EntryPoint, GlobalVariable, Handle, ImageClass, ImageDimension, Module,
     Scalar, ScalarKind, ShaderStage, StorageAccess, StructMember, Type, TypeInner, VectorSize,
-    front::wgsl,
+    WithSpan,
+    front::wgsl::{self, Frontend, Options},
 };
 use render_api::{InputKind, RenderError, TextureKind, ValueType};
 
-/// Value filled by the node itself.
 pub const ITERATION: &str = "iteration";
+pub const FIRST_FRAME: &str = "first_frame";
+/// Values filled by the node itself.
+pub const BUILT_IN: [&str; 2] = [ITERATION, FIRST_FRAME];
+
+/// What the language allows, and the feature of the GPU that it needs.
+const OPTIONAL: [(Capabilities, Features); 6] = [
+    (Capabilities::SHADER_FLOAT16, Features::SHADER_F16),
+    (Capabilities::FLOAT64, Features::SHADER_F64),
+    (Capabilities::SHADER_INT64, Features::SHADER_INT64),
+    (Capabilities::PRIMITIVE_INDEX, Features::PRIMITIVE_INDEX),
+    (Capabilities::SUBGROUP, Features::SUBGROUP),
+    (
+        Capabilities::DUAL_SOURCE_BLENDING,
+        Features::DUAL_SOURCE_BLENDING,
+    ),
+];
 
 #[derive(Debug, PartialEq)]
 pub struct Interface {
@@ -21,6 +38,8 @@ pub struct Interface {
     pub samplers: Vec<Sampler>,
     pub uniform: Option<Uniform>,
     pub outputs: Vec<Output>,
+    /// What the GPU must support to run the shader.
+    pub features: Features,
 }
 
 #[derive(Debug, PartialEq)]
@@ -63,8 +82,7 @@ impl Interface {
     pub fn read(source: &str, path: &str) -> Result<Self, RenderError> {
         let module = wgsl::parse_str(source)
             .map_err(|error| RenderError::new(error.emit_to_string_with_path(source, path)))?;
-        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
-            .validate(&module)
+        let info = validate(&module, Capabilities::all())
             .map_err(|error| RenderError::new(error.emit_to_string_with_path(source, path)))?;
         let (index, entry) = fragment(&module, path)?;
         let mut interface = Self {
@@ -73,6 +91,7 @@ impl Interface {
             samplers: Vec::new(),
             uniform: None,
             outputs: outputs(&module, entry)?,
+            features: features(source),
         };
         interface.read_variables(&module, info.get_entry_point(index))?;
         Ok(interface)
@@ -118,6 +137,28 @@ impl Interface {
         }
         Ok(())
     }
+}
+
+fn validate(
+    module: &Module,
+    capabilities: Capabilities,
+) -> Result<ModuleInfo, Box<WithSpan<ValidationError>>> {
+    let mut validator = Validator::new(ValidationFlags::all(), capabilities);
+    validator.validate(module).map_err(Box::new)
+}
+
+/// A shader needs a feature if it is not valid without it.
+fn features(source: &str) -> Features {
+    let is_valid = |capabilities| {
+        let mut options = Options::new();
+        options.capabilities = capabilities;
+        let module = Frontend::new_with_options(options).parse(source);
+        module.is_ok_and(|module| validate(&module, capabilities).is_ok())
+    };
+    let needed = OPTIONAL
+        .iter()
+        .filter(|(optional, _)| !is_valid(Capabilities::all() - *optional));
+    needed.fold(Features::empty(), |all, (_, feature)| all | *feature)
 }
 
 fn fragment<'a>(module: &'a Module, path: &str) -> Result<(usize, &'a EntryPoint), RenderError> {
@@ -192,12 +233,12 @@ fn field(module: &Module, member: &StructMember) -> Result<Field, RenderError> {
         _ => None,
     };
     match kind {
-        Some(kind) if name != ITERATION || kind == ValueType::Uint => Ok(Field {
+        Some(kind) if !BUILT_IN.contains(&&*name) || kind == ValueType::Uint => Ok(Field {
             name,
             offset: member.offset,
             kind,
         }),
-        Some(_) => Err(RenderError::new("`iteration` must be a u32")),
+        Some(_) => Err(RenderError::new(format!("`{name}` must be a u32"))),
         None => Err(RenderError::new(format!(
             "the field `{name}` must be a f32, i32, u32 or a vector of f32"
         ))),

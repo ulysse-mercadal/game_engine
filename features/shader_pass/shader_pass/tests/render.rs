@@ -1,10 +1,14 @@
 //! Draws small images with every graphics API of the machine and checks the pixels.
 
 use engine::Engine;
-use engine_api::Extensions;
+use engine_api::{Extensions, LogicPlugin, LogicRegistrar, Manifest};
 use render::{Gpu, GraphError, Renderer};
-use render_api::wgpu::Backends;
-use render_api::{Pipeline, RenderError, ShaderSource, Value};
+use render_api::wgpu::{Backends, DeviceDescriptor, RenderPassDescriptor, TextureFormat};
+use render_api::{
+    CreateContext, Format, NodeDesc, NodeKind, Output, OutputPort, PassContext, Pipeline,
+    PrepareContext, RenderError, RenderNode, RenderNodes, ShaderSource, Size, TextureDesc,
+    TextureWrite, Value,
+};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -37,6 +41,10 @@ impl Studio {
             .load(pipeline, &extensions, &self.shaders, SIZE)
     }
 
+    fn set(&mut self, parameter: &str, value: Value) -> Result<(), Vec<GraphError>> {
+        self.renderer.set_parameters([(parameter, value)])
+    }
+
     fn render(&mut self) {
         self.renderer.render(SIZE).expect("the frame is drawn");
     }
@@ -47,6 +55,60 @@ impl Studio {
         let pixels = self.gpu.read(texture).expect("the pixels are read");
         let start = ((y * texture.width() + x) * 4) as usize;
         pixels[start..start + 4].try_into().expect("four channels")
+    }
+}
+
+/// Plugin that writes a depth of 0.4, along with a stencil.
+struct DepthPlugin;
+
+struct DepthNode;
+
+impl LogicPlugin for DepthPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.depth", "1.0.0")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        registrar.provide::<RenderNodes>(Box::new(DepthNode));
+    }
+}
+
+impl NodeKind for DepthNode {
+    fn id(&self) -> &str {
+        "test.depth"
+    }
+
+    fn create(&self, _: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
+        Ok(Box::new(DepthNode))
+    }
+}
+
+impl RenderNode for DepthNode {
+    fn describe(&self) -> NodeDesc {
+        let depth = Output::Texture(TextureDesc {
+            format: Format::Exact(TextureFormat::Depth24PlusStencil8),
+            size: Size::Viewport { scale: 1.0 },
+            write: TextureWrite::Attachment,
+        });
+        NodeDesc {
+            outputs: vec![OutputPort {
+                name: "depth".into(),
+                content: depth,
+            }],
+            ..NodeDesc::default()
+        }
+    }
+
+    fn prepare(&mut self, _: &PrepareContext) -> Result<(), RenderError> {
+        Ok(())
+    }
+
+    fn record(&self, context: &mut PassContext) {
+        let depth = context.depth("depth", Some(0.4));
+        context.encoder.begin_render_pass(&RenderPassDescriptor {
+            depth_stencil_attachment: Some(depth),
+            ..RenderPassDescriptor::default()
+        });
     }
 }
 
@@ -67,9 +129,10 @@ fn with_every_api(shaders: &[(&'static str, &'static str)], test: impl Fn(&mut S
         };
         let mut engine = Engine::default();
         let plugin = (shader_pass::ENGINE_PLUGIN.create)();
-        engine.install(vec![plugin]).expect("the plugin starts");
+        let plugins = vec![plugin, Box::new(DepthPlugin)];
+        engine.install(plugins).expect("the plugins start");
         test(&mut Studio {
-            renderer: Renderer::new(gpu.device.clone(), gpu.queue.clone()),
+            renderer: Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone()),
             gpu,
             engine,
             shaders: Shaders(shaders.iter().copied().collect()),
@@ -158,6 +221,123 @@ fn a_shader_reads_its_previous_image() {
     });
 }
 
+const FADE: &str = "
+    struct Values { first_frame: u32 }
+    @group(0) @binding(0) var history: texture_2d<f32>;
+    @group(0) @binding(1) var<uniform> values: Values;
+
+    @fragment fn main() -> @location(0) vec4f {
+        let previous = textureLoad(history, vec2i(0), 0);
+        return select(previous - 0.2, vec4f(1.0), values.first_frame == 1u);
+    }";
+
+#[test]
+fn a_shader_knows_when_there_is_no_previous_image() {
+    with_every_api(&[("fade", FADE)], |studio| {
+        let node = shader("fade", json!({ "history": "fade.color@previous" }));
+        let nodes = json!({ "fade": node });
+        studio
+            .load(json!({ "version": 1, "nodes": nodes, "output": "fade.color" }))
+            .unwrap();
+        for expected in [255, 204, 153] {
+            studio.render();
+            assert_close(studio.pixel(0, 0), [expected; 4]);
+        }
+        studio.renderer.render([2, 2]).unwrap();
+        assert_close(studio.pixel(0, 0), [255; 4]);
+    });
+}
+
+const SHOW_DEPTH: &str = "
+    @group(0) @binding(0) var depth: texture_2d<f32>;
+
+    @fragment fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+        return vec4f(textureLoad(depth, vec2i(position.xy), 0).r);
+    }";
+
+#[test]
+fn the_depth_of_a_texture_with_a_stencil_can_be_read() {
+    with_every_api(&[("show", SHOW_DEPTH)], |studio| {
+        let nodes = json!({
+            "scene": { "kind": "test.depth" },
+            "show": shader("show", json!({ "depth": "scene.depth" })),
+        });
+        studio
+            .load(json!({ "version": 1, "nodes": nodes, "output": "show.color" }))
+            .unwrap();
+        studio.render();
+        assert_close(studio.pixel(1, 1), [102; 4]);
+    });
+}
+
+const COPY: &str = "
+    @group(0) @binding(0) var color: texture_2d<f32>;
+
+    @fragment fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+        return textureLoad(color, vec2i(position.xy), 0);
+    }";
+
+#[test]
+fn an_input_and_an_output_can_have_the_same_name() {
+    with_every_api(&[("gradient", GRADIENT), ("copy", COPY)], |studio| {
+        let mut copy = shader("copy", json!({ "color": "gradient.color" }));
+        copy["settings"] = json!({ "shader": "copy" });
+        let nodes = json!({
+            "gradient": shader("gradient", json!({})),
+            "copy": copy,
+            "show": shader("copy", json!({ "color": "copy.color" })),
+        });
+        studio
+            .load(json!({ "version": 1, "nodes": nodes, "output": "show.color" }))
+            .unwrap();
+        studio.render();
+        assert_close(studio.pixel(0, 0), [16, 32, 0, 255]);
+    });
+}
+
+const HALF: &str = "
+    enable f16;
+
+    @fragment fn main() -> @location(0) vec4f {
+        return vec4f(vec4<f16>(1.0h));
+    }";
+
+#[test]
+fn a_fallback_replaces_a_shader_the_gpu_cannot_run() {
+    with_every_api(&[("gradient", GRADIENT), ("half", HALF)], |studio| {
+        let descriptor = DeviceDescriptor {
+            required_limits: studio.gpu.adapter.limits(),
+            ..DeviceDescriptor::default()
+        };
+        let device = pollster::block_on(studio.gpu.adapter.request_device(&descriptor));
+        (studio.gpu.device, studio.gpu.queue) = device.expect("a device without any feature");
+        let Gpu {
+            adapter,
+            device,
+            queue,
+            ..
+        } = studio.gpu.clone();
+        studio.renderer = Renderer::new(&adapter, device, queue);
+        let fallback = shader("gradient", json!({}))["settings"].clone();
+        let unusual_format = json!({
+            "shader": "gradient",
+            "outputs": { "color": { "format": "rgba16unorm" } }
+        });
+        for settings in [json!({ "shader": "half" }), unusual_format] {
+            let mut node = json!({ "kind": "shader.fullscreen", "settings": settings });
+            let load = |studio: &mut Studio, node: &serde_json::Value| {
+                let nodes = json!({ "a": node });
+                studio.load(json!({ "version": 1, "nodes": nodes, "output": "a.color" }))
+            };
+            assert!(load(studio, &node).is_err());
+            node["fallbacks"] = json!([{ "kind": "shader.fullscreen", "settings": fallback }]);
+            load(studio, &node).unwrap();
+            studio.render();
+            assert_close(studio.pixel(0, 0), [16, 32, 0, 255]);
+        }
+    });
+}
+
 const SHRINK: &str = "
     struct Values { iteration: u32 }
     @group(0) @binding(0) var source: texture_2d<f32>;
@@ -238,16 +418,16 @@ fn values_and_named_outputs_reach_the_shader() {
         assert_close(studio.pixel(0, 0), [255, 102, 51, 77]);
 
         let half = Value::Number(0.5);
-        studio.renderer.set_parameter("strength", half).unwrap();
+        studio.set("strength", half).unwrap();
         studio.render();
         assert_close(studio.pixel(0, 0), [128, 51, 26, 77]);
         studio.load(pipeline).unwrap();
         studio.render();
         assert_close(studio.pixel(0, 0), [128, 51, 26, 77]);
 
-        let wrong = studio.renderer.set_parameter("strength", Value::Bool(true));
+        let wrong = studio.set("strength", Value::Bool(true));
         assert!(wrong.is_err());
-        let unknown = studio.renderer.set_parameter("size", Value::Number(1.0));
+        let unknown = studio.set("size", Value::Number(1.0));
         assert!(unknown.is_err());
     });
 }
@@ -272,10 +452,42 @@ fn a_shader_can_be_turned_off() {
             (false, [16, 32, 0, 255]),
         ] {
             let on = Value::Bool(on);
-            studio.renderer.set_parameter("inverted", on).unwrap();
+            studio.set("inverted", on).unwrap();
             studio.render();
             assert_close(studio.pixel(0, 0), expected);
         }
+    });
+}
+
+#[test]
+fn a_switch_that_would_break_the_pipeline_is_refused() {
+    with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
+        let mut plain = shader("gradient", json!({}));
+        plain["when"] = json!("plain");
+        let mut invert = shader("invert", json!({ "source": "plain.color" }));
+        invert["when"] = json!("inverted");
+        invert["bypass"] = json!({ "color": "source" });
+        let nodes = json!({
+            "plain": plain,
+            "invert": invert,
+        });
+        studio
+            .load(json!({
+                "version": 1,
+                "parameters": { "plain": true, "inverted": true },
+                "nodes": nodes,
+                "output": "invert.color"
+            }))
+            .unwrap();
+        assert!(studio.set("plain", Value::Bool(false)).is_err());
+        // Refused together: the second one alone would have worked.
+        let off = [
+            ("plain", Value::Bool(false)),
+            ("inverted", Value::Bool(false)),
+        ];
+        assert!(studio.renderer.set_parameters(off).is_err());
+        studio.render();
+        assert_close(studio.pixel(0, 0), [239, 223, 255, 255]);
     });
 }
 

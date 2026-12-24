@@ -5,10 +5,12 @@
 //!
 //! - Each texture or read-only storage buffer of group 0 is an input, named after
 //!   its variable.
+//!   To read a depth on OpenGL too, use `texture_2d<f32>` and `textureLoad`.
 //! - Each result is an output, named after its field, or `color` if the shader
 //!   returns a single value.
-//! - Each field of the uniform is a value. A `u32` named `iteration` is filled with
-//!   the number of the current repetition instead.
+//! - Each field of the uniform is a value. Two `u32` are filled by the node instead:
+//!   `iteration`, the number of the current repetition, and `first_frame`, which is 1
+//!   when an input should have the previous image but there is none yet.
 
 mod interface;
 mod node;

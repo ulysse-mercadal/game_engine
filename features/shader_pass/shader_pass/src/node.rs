@@ -1,4 +1,6 @@
-use crate::interface::{Field, ITERATION, Interface, Output as ShaderOutput};
+use crate::interface::{
+    BUILT_IN, FIRST_FRAME, Field, ITERATION, Interface, Output as ShaderOutput,
+};
 use crate::settings::{OutputSettings, Settings};
 use render_api::wgpu::{
     self, BindGroupDescriptor, BindGroupEntry, BindingResource, Buffer, BufferDescriptor,
@@ -7,8 +9,9 @@ use render_api::wgpu::{
     ShaderSource, TextureFormat, VertexState, include_wgsl,
 };
 use render_api::{
-    Format, InputPort, NodeDesc, Output, OutputPort, PassContext, PortResource, PrepareContext,
-    RenderError, RenderNode, Size, TextureDesc, TextureWrite, Value, ValuePort, ValueType,
+    Format, InputKind, InputPort, NodeDesc, Output, OutputPort, PassContext, PortResource,
+    PrepareContext, RenderError, RenderNode, Size, TextureDesc, TextureWrite, Value, ValuePort,
+    ValueType,
 };
 
 pub struct ShaderNode {
@@ -47,7 +50,7 @@ impl ShaderNode {
     fn values(&self) -> impl Iterator<Item = &Field> {
         let fields = self.interface.uniform.iter();
         let fields = fields.flat_map(|uniform| &uniform.fields);
-        fields.filter(|field| field.name != ITERATION)
+        fields.filter(|field| !BUILT_IN.contains(&field.name.as_str()))
     }
 
     fn create_pipeline(&self, context: &PrepareContext) -> RenderPipeline {
@@ -77,7 +80,8 @@ impl ShaderNode {
                     entry_point: Some(&self.interface.entry),
                     compilation_options: Default::default(),
                     targets: &self.by_location(|output| {
-                        context.format(&output.name).map(ColorTargetState::from)
+                        let format = context.output(&output.name)?.texture()?;
+                        Some(ColorTargetState::from(format))
                     }),
                 }),
                 multiview_mask: None,
@@ -120,11 +124,14 @@ impl ShaderNode {
         };
         let mut bytes = vec![0; uniform.size as usize];
         for field in &uniform.fields {
-            let encoded = if field.name == ITERATION {
-                context.iteration.to_le_bytes().to_vec()
-            } else {
-                let value = context.value(&field.name);
-                value.map_or_else(Vec::new, |value| encode(value, field.kind))
+            let first_frame = u32::from(!context.empty_inputs.is_empty());
+            let encoded = match field.name.as_str() {
+                ITERATION => context.iteration.to_le_bytes().to_vec(),
+                FIRST_FRAME => first_frame.to_le_bytes().to_vec(),
+                name => {
+                    let value = context.value(name);
+                    value.map_or_else(Vec::new, |value| encode(value, field.kind))
+                }
             };
             let start = field.offset as usize;
             bytes[start..start + encoded.len()].copy_from_slice(&encoded);
@@ -173,6 +180,7 @@ impl RenderNode for ShaderNode {
             inputs: inputs.collect(),
             outputs: self.outputs.clone(),
             values: values.collect(),
+            features: self.interface.features,
             ..NodeDesc::default()
         }
     }
@@ -228,7 +236,12 @@ impl RenderNode for ShaderNode {
 fn check_names(settings: &Settings, interface: &Interface) -> Result<(), RenderError> {
     let is_output = |name: &String| interface.outputs.iter().any(|it| it.name == *name);
     let is_sampler = |name: &String| interface.samplers.iter().any(|it| it.name == *name);
+    let is_texture = |name: &String| {
+        let mut inputs = interface.inputs.iter();
+        inputs.any(|it| it.name == *name && it.kind != InputKind::Buffer)
+    };
     let mut outputs = settings.outputs.keys();
+    let mut followed = settings.outputs.values().filter_map(|it| it.like.as_ref());
     let mut samplers = settings.samplers.keys();
     if let Some(name) = outputs.find(|name| !is_output(name)) {
         return Err(RenderError::new(format!(
@@ -238,6 +251,11 @@ fn check_names(settings: &Settings, interface: &Interface) -> Result<(), RenderE
     if let Some(name) = samplers.find(|name| !is_sampler(name)) {
         return Err(RenderError::new(format!(
             "the shader has no sampler named `{name}`"
+        )));
+    }
+    if let Some(name) = followed.find(|name| !is_texture(name)) {
+        return Err(RenderError::new(format!(
+            "the shader has no texture named `{name}`"
         )));
     }
     Ok(())
