@@ -53,3 +53,19 @@ jobs:
         run: cmake --build --preset lint
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+
+  miri:
+    name: miri
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Miri needs a nightly compiler and cannot load shared libraries.
+      TOOLCHAIN: nightly-2026-12-23
+      RUSTFLAGS: ""
+      MIRIFLAGS: -Zmiri-tree-borrows -Zmiri-ignore-leaks -Zmiri-disable-isolation
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Miri
+        run: rustup toolchain install "$TOOLCHAIN" --profile minimal --component miri,rust-src
+      - name: Check the unsafe code of the ECS
+        run: cargo "+$TOOLCHAIN" miri test --locked -p ecs --lib --tests
