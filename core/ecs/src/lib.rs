@@ -32,7 +32,7 @@ mod world;
 
 pub use access::Access;
 pub use bundle::Bundle;
-pub use component::{Component, ComponentDescriptor, MigrationError, Value};
+pub use component::{Component, ComponentDescriptor, MigrationError, Value, value_of};
 pub use components::PreparedComponents;
 pub use deferred::Deferred;
 pub use ecs_derive::{Component, Event, Resource, unique_token};

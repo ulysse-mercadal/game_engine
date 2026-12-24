@@ -48,6 +48,11 @@ type LoadColumn = fn(Vec<SavedRow>, u32, Tick) -> Result<Box<dyn AnyColumn>, Str
 type InsertValue = fn(&mut World, Entity, Value) -> Result<(), EcsError>;
 type Convert = fn(Value, u32, &dyn Fn(Entity) -> Entity) -> Result<Converted, String>;
 
+/// Turns a component into what [`World::insert_value`] takes.
+pub fn value_of<T: Component>(component: &T) -> Result<Value, String> {
+    to_value(component, &registry_of::<T>())
+}
+
 /// Everything the world needs to know about a component type.
 #[derive(Clone, Copy)]
 pub struct ComponentDescriptor {
@@ -75,10 +80,7 @@ impl ComponentDescriptor {
             version: T::VERSION,
             schema: T::SCHEMA,
             type_info: T::type_info,
-            default_value: || {
-                let component = catch_panic(T::default)?;
-                to_value(&component, &registry_of::<T>())
-            },
+            default_value: || value_of(&catch_panic(T::default)?),
             relation: T::RELATION.map(|rule| rule.on_target_despawn),
             type_id: TypeId::of::<T>(),
             type_name: type_name::<T>(),
@@ -100,6 +102,11 @@ impl ComponentDescriptor {
     /// Whether the registered component is exactly `T`, as this code knows it.
     pub fn describes<T: Component>(&self) -> bool {
         self.schema == T::SCHEMA && self.version == T::VERSION && self.id == T::ID
+    }
+
+    /// Whether it links to another entity, see [`Relation`](crate::Relation).
+    pub fn is_relation(&self) -> bool {
+        self.relation.is_some()
     }
 
     pub fn definition(&self) -> Definition {
