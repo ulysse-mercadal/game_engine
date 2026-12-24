@@ -45,7 +45,11 @@ impl Panel for StatsPanel {
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let stats = ctx.stats;
-        self.chart.add(stats.update + stats.panels + stats.render);
+        let now = ui.input(|input| input.time);
+        self.chart
+            .add(now, stats.update + stats.panels + stats.render);
+        // The window is only drawn when something happens, and the chart would stop.
+        ui.request_repaint();
         let area = ui.available_rect_before_wrap().shrink2(vec2(8.0, 0.0));
         if area.width() < NARROW {
             let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
