@@ -61,6 +61,15 @@ fn unordered_world(entities: usize) -> World {
     world
 }
 
+/// The storages start in opposite orders, the group puts them back together.
+fn grouped_world(entities: usize) -> World {
+    let mut world = unordered_world(entities);
+    world
+        .group::<(Position, Velocity)>()
+        .expect("neither component has a group");
+    world
+}
+
 fn bevy_world(entities: usize) -> bevy::World {
     let mut world = bevy::World::new();
     world.spawn_batch((0..entities).map(|_| (bevy::Position::default(), bevy::Velocity([1.0; 3]))));
@@ -72,6 +81,7 @@ fn iterate(c: &mut Criterion) {
     for (name, world) in [
         ("ecs", world(ENTITIES)),
         ("ecs_unordered", unordered_world(ENTITIES)),
+        ("ecs_group", grouped_world(ENTITIES)),
     ] {
         group.bench_function(name, |b| {
             b.iter(|| {
