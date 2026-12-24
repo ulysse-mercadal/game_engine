@@ -38,6 +38,11 @@ impl Definition {
     pub const fn new(kind: &'static str, name: &'static str, schema: Schema) -> Self {
         Self { kind, name, schema }
     }
+
+    /// Whether both are the same type, compiled another time.
+    pub fn is_other_version_of(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.name == other.name && self.schema != other.schema
+    }
 }
 
 impl Schema {

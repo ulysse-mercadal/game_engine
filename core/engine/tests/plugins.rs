@@ -6,14 +6,14 @@ use engine::{Engine, PluginError, PluginState};
 use engine_api::ecs::{
     Access, Component, Event, FnSystem, Lifecycle, Phase, Resource, ScheduleError, World,
 };
-use engine_api::{Extensions, LogicPlugin};
+use engine_api::{ExtensionPoint, Extensions, LogicPlugin};
 
 engine_api::extension_point! {
     /// Extension point of the "import" plugin.
     Formats("import.formats"): dyn Format
 }
 
-trait Format: Send + Sync {
+pub trait Format: Send + Sync {
     fn extension(&self) -> &str;
 }
 
@@ -329,4 +329,32 @@ fn plugin_can_be_replaced_by_one_with_another_id() {
     assert_eq!(engine.plugin_state("game.v2"), Some(&PluginState::Active));
     assert_eq!(engine.schedule().stats().len(), 1);
     assert_eq!(engine.world().resource::<Rules>().unwrap().0, 1);
+}
+
+/// The same extension point as `Formats`, compiled another time.
+mod rebuilt {
+    engine_api::extension_point! {
+        pub Formats("import.formats"): dyn super::Format
+    }
+}
+
+#[test]
+fn plugin_built_against_other_types_than_the_engine_is_refused() {
+    let mut engine = Engine::default();
+    engine.share([rebuilt::Formats::definition()]);
+    let outdated = plugin("fbx", &[], |registrar| {
+        registrar.provide::<Formats>(Box::new(Named("fbx")));
+    });
+    assert_eq!(
+        engine.install(vec![outdated]),
+        Err(PluginError::Outdated {
+            definition: "import.formats",
+            plugin: "fbx"
+        })
+    );
+    let current = plugin("fbx", &[], |registrar| {
+        registrar.provide::<rebuilt::Formats>(Box::new(Named("fbx")));
+    });
+    engine.install(vec![current]).unwrap();
+    assert_eq!(engine.plugin_state("fbx"), Some(&PluginState::Active));
 }

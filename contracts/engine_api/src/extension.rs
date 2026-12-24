@@ -1,4 +1,4 @@
-use ecs::{Resource, Schema, catch_panic, drop_safely};
+use ecs::{Definition, Resource, Schema, catch_panic, drop_safely};
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -15,6 +15,10 @@ pub trait ExtensionPoint: 'static {
     const SCHEMA: Schema;
     /// Usually a trait object, such as `dyn Importer`.
     type Item: ?Sized + Send + Sync + 'static;
+
+    fn definition() -> Definition {
+        Definition::new("extension point", Self::ID, Self::SCHEMA)
+    }
 }
 
 /// Declares an [`ExtensionPoint`].

@@ -50,6 +50,7 @@ fn start_engine() -> Result<Engine, Box<dyn Error>> {
         &gltf_import::ENGINE_PLUGIN,
     ];
     let mut engine = Engine::default();
+    engine.share(render::definitions());
     engine.install(plugins.map(|plugin| (plugin.create)()).into())?;
     Ok(engine)
 }
