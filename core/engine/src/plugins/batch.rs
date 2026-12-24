@@ -2,7 +2,8 @@ use super::dependencies::{find_cycle, split_ready};
 use super::{Footprint, Plugin, PluginState, Plugins};
 use crate::PluginError;
 use engine_api::ecs::{
-    ComponentDescriptor, Phase, Schedule, SystemConfig, SystemId, World, catch_panic, drop_safely,
+    ComponentDescriptor, Definition, Phase, Schedule, SystemConfig, SystemId, World, catch_panic,
+    drop_safely,
 };
 use engine_api::{Extensions, LogicPlugin, Manifest, Registration};
 use std::collections::{HashMap, HashSet};
@@ -70,6 +71,7 @@ impl Batch {
             .collect::<Result<Vec<_>, _>>()?;
         let ids: Vec<_> = self.ids().collect();
         let new: Vec<_> = self.new_ids().zip(&registrations).collect();
+        plugins.check_shared(&new)?;
         plugins.check_definitions(&ids, &new)?;
         plugins.check_resources(&ids, &new, world)?;
         let components = plugins.components_to_rebuild(&ids, &new)?;
@@ -145,6 +147,23 @@ type Failed = (&'static str, String);
 type New<'a> = [(&'static str, &'a Registration)];
 
 impl Plugins {
+    /// Refuses plugins that were not built against the same types as the program.
+    fn check_shared(&self, new: &New<'_>) -> Result<(), PluginError> {
+        for (plugin, registration) in new {
+            let differs = |new: &&Definition| {
+                let mut shared = self.definitions.iter();
+                shared.any(|shared| shared.is_other_version_of(new))
+            };
+            if let Some(definition) = registration.definitions.iter().find(differs) {
+                return Err(PluginError::Outdated {
+                    definition: definition.name,
+                    plugin,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Refuses plugins that would exchange data through different versions of a
     /// type, which happens when only some of them could be rebuilt.
     fn check_definitions(&self, replaced: &[&str], new: &New<'_>) -> Result<(), PluginError> {
