@@ -25,6 +25,6 @@ pub use port::{
     BufferDesc, Format, InputKind, InputPort, Output, OutputPort, Size, TextureDesc, TextureKind,
     TextureWrite,
 };
-pub use scene::{ExtractContext, Extractor, Extractors, RenderInputs};
+pub use scene::{ExtractContext, Extractor, Extractors, RenderInputs, Viewpoint};
 pub use value::{Value, ValuePort, ValueSource, ValueType};
 pub use wgpu;

@@ -1786,6 +1786,7 @@ name = "render_api"
 version = "0.1.0"
 dependencies = [
  "engine_api",
+ "glam",
  "serde",
  "serde_json",
  "thiserror",

@@ -6,7 +6,7 @@ use engine_api::ecs::Entity;
 use glam::Vec3;
 use light_types::{DirectionalLight, MAX_LIGHTS, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
-use render_api::{Pipeline, Value};
+use render_api::{Pipeline, Value, Viewpoint};
 use scene_types::{
     Camera, Filter, Image, Material, MaterialImages, Mesh, MeshInstance, Transform, Transparency,
 };
@@ -516,5 +516,30 @@ fn a_lit_scene_looks_like_the_reference() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images");
         let pixels = image.as_flattened();
         render_testing::compare(pixels, SIZE, &folder.join("scene.png"));
+    });
+}
+
+#[test]
+fn a_viewpoint_replaces_the_camera_of_the_scene() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::new(0.0, 0.0, 3.0));
+        studio.material("red", glowing(Vec3::X));
+        studio.material("blue", glowing(Vec3::Z));
+        studio.object("cube", "red", Transform::at(Vec3::Z));
+        studio.object("cube", "blue", Transform::at(Vec3::NEG_Z));
+        let [r, _, b] = studio.center();
+        assert!(r > 100 && b < 50);
+
+        let behind = Transform::at(Vec3::new(0.0, 0.0, -3.0)).looking_at(Vec3::ZERO);
+        studio.renderer.viewpoint = Some(Viewpoint {
+            place: behind.affine(),
+            field_of_view: 1.0,
+            near: 0.1,
+        });
+        let [r, _, b] = studio.center();
+        assert!(r < 50 && b > 100);
+        studio.renderer.viewpoint = None;
+        assert!(studio.center()[0] > 100);
     });
 }
