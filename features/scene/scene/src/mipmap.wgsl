@@ -13,7 +13,8 @@ fn vertex(@builtin(vertex_index) index: u32) -> Corner {
     return Corner(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), uv);
 }
 
-// Reads between four pixels, which gives their average.
+// Reads between four pixels, which gives their average. It is not exact when a side is
+// odd, but close enough for something seen from far away.
 @fragment
 fn fragment(in: Corner) -> @location(0) vec4f {
     return textureSample(larger, smooth_pixels, in.uv);

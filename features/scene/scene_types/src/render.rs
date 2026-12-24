@@ -106,7 +106,7 @@ pub struct MaterialUniform {
     pub opacity: f32,
     pub cutoff: f32,
     pub relief: f32,
-    pub padding: f32,
+    pub occlusion: f32,
 }
 
 /// Place of an object, as the three first rows of its matrix.

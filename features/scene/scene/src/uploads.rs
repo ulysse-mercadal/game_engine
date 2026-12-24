@@ -11,7 +11,7 @@ use scene_types::render::{
     GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, Uploads,
     material_layout,
 };
-use scene_types::{Image, Material, Mesh};
+use scene_types::{Image, Material, Mesh, Transparency};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -39,9 +39,11 @@ impl<'a> Uploader<'a> {
         }
     }
 
-    /// `None` if there is no such mesh.
+    /// `None` if there is no such mesh, or if it is too large for the card.
     pub fn mesh(&mut self, assets: &Assets, name: &str) -> Option<Arc<GpuMesh>> {
-        let (mesh, revision) = assets.get_with_revision::<Mesh>(name)?;
+        let mesh = assets.get_with_revision::<Mesh>(name);
+        let largest = self.device.limits().max_buffer_size;
+        let (mesh, revision) = mesh.filter(|(mesh, _)| largest_buffer(mesh) <= largest)?;
         let (used, old) = (&mut self.used.meshes, &mut self.old.meshes);
         Some(share(used, old, revision, || {
             upload_mesh(self.device, name, mesh)
@@ -53,18 +55,32 @@ impl<'a> Uploader<'a> {
         let nothing = Material::default();
         let material = assets.get_with_revision::<Material>(name);
         let (material, revision) = material.unwrap_or((&nothing, 0));
-        let slots = slots(material).map(|slot| Slot::find(assets, slot));
+        let slots = slots(material).map(|slot| self.find(assets, slot));
         let key = MaterialKey {
             revision,
             images: slots.map(|slot| slot.key),
         };
+        let uniform = describe(material, &slots);
         // Even if the material is already there, its images are still in use.
         let images = slots.map(|slot| self.image(slot));
         let (used, old) = (&mut self.used.materials, &mut self.old.materials);
         share(used, old, key, || GpuMaterial {
-            group: create_group(self.device, &self.layout, name, material, &images),
+            group: create_group(self.device, &self.layout, name, &uniform, &images),
             double_sided: material.double_sided,
         })
+    }
+
+    /// Finds an image that the card accepts.
+    fn find<'b>(&self, assets: &'b Assets, (name, is_color): (Option<&str>, bool)) -> Slot<'b> {
+        let largest = self.device.limits().max_texture_dimension_2d;
+        let image = name.and_then(|name| assets.get_with_revision::<Image>(name));
+        let image = image.filter(|(image, _)| image.size().iter().all(|side| *side <= largest));
+        let (image, revision) = image.unzip();
+        let revision = revision.unwrap_or(0);
+        Slot {
+            key: ImageKey { revision, is_color },
+            image,
+        }
     }
 
     fn image(&mut self, slot: Slot) -> Arc<GpuImage> {
@@ -115,16 +131,31 @@ struct Slot<'a> {
     image: Option<&'a Image>,
 }
 
-impl<'a> Slot<'a> {
-    fn find(assets: &'a Assets, (name, is_color): (Option<&str>, bool)) -> Self {
-        let found = name.and_then(|name| assets.get_with_revision::<Image>(name));
-        let (image, revision) = found.unzip();
-        let revision = revision.unwrap_or(0);
-        Self {
-            key: ImageKey { revision, is_color },
-            image,
-        }
+/// The numbers of a material. An image that is missing changes nothing, except that
+/// nothing glows, since the color of the light is not known.
+fn describe(material: &Material, slots: &[Slot; IMAGE_COUNT]) -> MaterialUniform {
+    let [_, _, normal, _, emission] = slots;
+    let has_lost_emission = material.images.emission.is_some() && emission.image.is_none();
+    MaterialUniform {
+        color: material.color.to_array(),
+        roughness: material.roughness,
+        emission: match has_lost_emission {
+            true => [0.0; 3],
+            false => material.emission.to_array(),
+        },
+        metallic: material.metallic,
+        opacity: material.opacity,
+        cutoff: match material.transparency {
+            Transparency::Holes(cutoff) => cutoff,
+            Transparency::None | Transparency::Blended => 0.0,
+        },
+        relief: normal.image.map_or(0.0, |_| material.relief),
+        occlusion: material.occlusion,
     }
+}
+
+fn largest_buffer(mesh: &Mesh) -> u64 {
+    size_of_val(mesh.vertices()).max(size_of_val(mesh.indices())) as u64
 }
 
 fn upload_mesh(device: &Device, name: &str, mesh: &Mesh) -> GpuMesh {
@@ -146,23 +177,12 @@ fn create_group(
     device: &Device,
     layout: &BindGroupLayout,
     name: &str,
-    material: &Material,
+    uniform: &MaterialUniform,
     images: &[Arc<GpuImage>],
 ) -> BindGroup {
-    let has_normals = material.images.normal.is_some();
-    let uniform = MaterialUniform {
-        color: material.color.to_array(),
-        roughness: material.roughness,
-        emission: material.emission.to_array(),
-        metallic: material.metallic,
-        opacity: material.opacity,
-        cutoff: material.cutoff.unwrap_or(0.0),
-        relief: if has_normals { material.relief } else { 0.0 },
-        padding: 0.0,
-    };
     let buffer = device.create_buffer_init(&BufferInitDescriptor {
         label: Some(name),
-        contents: bytes_of(&uniform),
+        contents: bytes_of(uniform),
         usage: BufferUsages::UNIFORM,
     });
     let images = images.iter().flat_map(|image| {

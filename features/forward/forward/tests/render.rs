@@ -7,7 +7,9 @@ use glam::Vec3;
 use light_types::{DirectionalLight, MAX_LIGHTS, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::{Pipeline, Value};
-use scene_types::{Camera, Filter, Image, Material, MaterialImages, Mesh, MeshInstance, Transform};
+use scene_types::{
+    Camera, Filter, Image, Material, MaterialImages, Mesh, MeshInstance, Transform, Transparency,
+};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -355,7 +357,7 @@ fn an_image_is_laid_upright_and_can_have_holes() {
         image.filter = Filter::Pixelated;
         studio.assets(|assets| assets.insert("squares", image));
         let paint = Material {
-            cutoff: Some(0.5),
+            transparency: Transparency::Holes(0.5),
             images: MaterialImages {
                 emission: Some("squares".into()),
                 color: Some("squares".into()),
@@ -386,7 +388,7 @@ fn an_image_seen_from_far_away_is_an_average() {
             0 => [255; 4],
             _ => [0, 0, 0, 255],
         });
-        let checkers = Image::new([256, 256], pixels.collect()).unwrap();
+        let checkers = Image::new([256, 256], pixels.collect::<Vec<_>>()).unwrap();
         studio.assets(|assets| assets.insert("checkers", checkers));
         let paint = Material {
             images: MaterialImages {
@@ -427,6 +429,10 @@ fn an_image_of_normals_turns_the_surface() {
             };
             studio.material(name, paint);
         }
+        let mut missing = matte(Vec3::ONE);
+        missing.images.normal = Some("nothing".into());
+        studio.material("missing", missing);
+        studio.material("plain", matte(Vec3::ONE));
         let mut brightness = |material: &str, light: Vec3| {
             let object = studio.object("cube", material, Transform::default());
             let sun = studio.sun(light, 2.0);
@@ -443,6 +449,7 @@ fn an_image_of_normals_turns_the_surface() {
             assert!(facing > 150 && opposite < 20, "{name}: {facing} {opposite}");
         }
         assert!(brightness("right", back - Vec3::Y) > 80);
+        assert_eq!(brightness("missing", back), brightness("plain", back));
     });
 }
 
@@ -460,7 +467,7 @@ fn a_replaced_image_shows_at_once() {
         };
         studio.material("paint", paint);
         studio.object("cube", "paint", Transform::default());
-        assert!(studio.center()[0] > 200, "white until the image exists");
+        assert_eq!(studio.center(), [0; 3], "dark until the image exists");
         for (color, expected) in [([255, 0, 0, 255], 0), ([0, 0, 255, 255], 2)] {
             studio.assets(|assets| assets.insert("image", four_pixels([color; 4])));
             let center = studio.center();
