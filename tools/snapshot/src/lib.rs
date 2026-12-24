@@ -1,0 +1,125 @@
+//! Draws a model without a window, with the default pipeline of games.
+
+use engine::Engine;
+use engine_api::Assets;
+use engine_api::ecs::World;
+use glam::Vec3;
+use import_types::{ImportReports, Model};
+use light_types::DirectionalLight;
+use render::{Gpu, Renderer, ShaderFolder};
+use render_api::Pipeline;
+use scene_types::{Camera, GlobalTransform, Mesh, MeshInstance, Transform};
+use std::error::Error;
+use std::path::Path;
+use std::time::Duration;
+
+const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
+
+pub struct Snapshot {
+    /// Red, green, blue and alpha, row by row from the top.
+    pub pixels: Vec<u8>,
+    /// What the file has that is not in the image.
+    pub warnings: Vec<String>,
+}
+
+/// Draws the whole model, seen from the front and a bit from above.
+pub fn draw(gpu: &Gpu, model: &Path, size: [u32; 2]) -> Result<Snapshot, Box<dyn Error>> {
+    let mut engine = start_engine()?;
+    let warnings = import(&mut engine, model)?;
+    add_light_and_camera(engine.world_mut(), size)?;
+    update(&mut engine)?;
+    let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
+    let text = std::fs::read_to_string(Path::new(ASSETS).join("pipelines/forward.json"))?;
+    let pipeline = Pipeline::from_text(&text)?;
+    let shaders = ShaderFolder::new(ASSETS);
+    let drawn = renderer.load(pipeline, engine.world(), &shaders, size);
+    let drawn = drawn.and_then(|()| renderer.render(engine.world(), size));
+    drawn.map_err(|errors| join(&errors))?;
+    let image = renderer.image().ok_or("the image is empty")?;
+    let pixels = gpu.read(&image.texture)?;
+    Ok(Snapshot { pixels, warnings })
+}
+
+fn start_engine() -> Result<Engine, Box<dyn Error>> {
+    let plugins = [
+        &shader_pass::ENGINE_PLUGIN,
+        &scene::ENGINE_PLUGIN,
+        &light::ENGINE_PLUGIN,
+        &forward::ENGINE_PLUGIN,
+        &import::ENGINE_PLUGIN,
+        &gltf_import::ENGINE_PLUGIN,
+    ];
+    let mut engine = Engine::default();
+    engine.install(plugins.map(|plugin| (plugin.create)()).into())?;
+    Ok(engine)
+}
+
+/// Returns the warnings.
+fn import(engine: &mut Engine, path: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let name = path.file_name().ok_or("this is not a file")?;
+    let name = name.to_string_lossy().into_owned();
+    let folder = path.parent().unwrap_or(Path::new("")).to_owned();
+    let world = engine.world_mut();
+    let assets = world.resource_mut::<Assets>();
+    assets.ok_or("the engine has no assets")?.folder = folder;
+    world.spawn(Model { path: name.clone() })?;
+    update(engine)?;
+    let reports = engine.world().resource::<ImportReports>();
+    let report = reports.and_then(|reports| reports.0.get(&name).cloned());
+    Ok(report.ok_or("the file was not read")??)
+}
+
+fn update(engine: &mut Engine) -> Result<(), String> {
+    let failures = engine.update(Duration::ZERO);
+    let messages: Vec<_> = failures.iter().map(|it| format!("{it:?}")).collect();
+    match messages.is_empty() {
+        true => Ok(()),
+        false => Err(messages.join("\n")),
+    }
+}
+
+fn add_light_and_camera(world: &mut World, size: [u32; 2]) -> Result<(), Box<dyn Error>> {
+    let (center, radius) = bounds(world).ok_or("the model has nothing to draw")?;
+    let camera = Camera {
+        near: radius * 0.01,
+        ..Camera::default()
+    };
+    let ratio = size[0] as f32 / size[1] as f32;
+    let narrowest = (camera.field_of_view / 2.0).tan() * ratio.min(1.0);
+    let distance = radius / narrowest.atan().sin();
+    let from = center + Vec3::new(0.4, 0.3, 1.0).normalize() * distance;
+    world.spawn((camera, Transform::at(from).looking_at(center)))?;
+    let sun = Transform::default().looking_at(Vec3::new(-0.4, -0.7, -0.8));
+    world.spawn((DirectionalLight::default(), sun))?;
+    Ok(())
+}
+
+/// Center and radius of a sphere around everything there is to draw.
+fn bounds(world: &World) -> Option<(Vec3, f32)> {
+    let assets = world.resource::<Assets>()?;
+    let objects = world.query::<(&MeshInstance, &GlobalTransform)>();
+    let points = objects.iter().flat_map(|(object, place)| {
+        let mesh = assets.get::<Mesh>(&object.mesh);
+        let vertices = mesh.map_or(&[][..], Mesh::vertices);
+        let positions = vertices.iter().map(|vertex| Vec3::from(vertex.position));
+        positions.map(|position| place.affine.transform_point3(position))
+    });
+    let corners = points.map(|point| (point, point));
+    let (low, high) =
+        corners.reduce(|(low, high), (point, _)| (low.min(point), high.max(point)))?;
+    let radius = low.distance(high) / 2.0;
+    (radius > 0.0).then(|| (low.midpoint(high), radius))
+}
+
+fn join(errors: &[render::GraphError]) -> String {
+    let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
+    messages.join("\n")
+}
+
+pub fn write_png(path: &Path, size: [u32; 2], pixels: &[u8]) -> Result<(), Box<dyn Error>> {
+    let file = std::fs::File::create(path)?;
+    let mut encoder = png::Encoder::new(file, size[0], size[1]);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.write_header()?.write_image_data(pixels)?;
+    Ok(())
+}

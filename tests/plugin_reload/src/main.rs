@@ -21,7 +21,14 @@ const CIRCLE: &str = "fixture_circle";
 const SHAPES: &str = "fixture_shapes";
 const RENAMED: &str = "fixture_renamed";
 /// The id of each one is the name of its crate.
-const ENGINE_PLUGINS: &[&str] = &["scene", "light", "forward", "shader_pass"];
+const ENGINE_PLUGINS: &[&str] = &[
+    "scene",
+    "light",
+    "forward",
+    "shader_pass",
+    "import",
+    "gltf_import",
+];
 
 /// Only there to link `render_api`, which the plugins look for among the libraries of the
 /// program.

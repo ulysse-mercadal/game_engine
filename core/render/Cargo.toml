@@ -16,4 +16,4 @@ thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-test_gpus.workspace = true
+render_testing.workspace = true

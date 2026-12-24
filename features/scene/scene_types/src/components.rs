@@ -3,6 +3,11 @@ use engine_api::ecs::{Component, Entity, World};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Quat, Vec3};
 
+/// What the editor shows for an entity. Several can have the same.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[component(id = "scene.name")]
+pub struct Name(pub String);
+
 /// Position, rotation and scale, relative to the parent if there is one. An object
 /// looks towards -Z, and Y is up.
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
