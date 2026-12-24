@@ -11,7 +11,11 @@ use std::ops::{Deref, DerefMut};
 /// # Safety
 /// `declare` must list every component that `fetch` reads or writes, `borrow`
 /// must hold the matching guards, and `fetch` must return disjoint items for
-/// different entities.
+/// different entities. `layout` must describe every component that is read, and
+/// `fetch_aligned` must return the same item as `fetch`.
+///
+/// Queries rely on how the storages are laid out, so this trait can only be
+/// implemented in this crate: `Layout` is not exported.
 pub unsafe trait QueryData {
     type Guard<'w>;
     type Cursor: Copy;

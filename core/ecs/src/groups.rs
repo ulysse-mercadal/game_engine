@@ -59,7 +59,9 @@ impl Components {
             components.push(self.register(*descriptor)?);
         }
         components.sort_unstable();
-        components.dedup();
+        if let Some(pair) = components.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(EcsError::RepeatedInGroup(self.id_of(pair[0])));
+        }
         if let Some(group) = self
             .groups
             .all
