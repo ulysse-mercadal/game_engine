@@ -4,6 +4,7 @@ members = [
     "contracts/engine_api",
     "core/ecs",
     "core/ecs_derive",
+    "core/engine",
 ]
 
 [workspace.package]
@@ -15,6 +16,7 @@ publish = false
 [workspace.dependencies]
 ecs = { path = "core/ecs" }
 ecs_derive = { path = "core/ecs_derive" }
+engine = { path = "core/engine" }
 engine_api = { path = "contracts/engine_api" }
 
 
