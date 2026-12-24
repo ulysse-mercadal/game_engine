@@ -904,3 +904,61 @@ fn every_change_shows() {
         }
     });
 }
+
+/// How many of the three objects of a scene are drawn, from the left.
+fn drawn(studio: &mut Studio) -> [bool; 3] {
+    let image = studio.render();
+    [0.2, 0.5, 0.8].map(|x| at(&image, x, 0.5)[0] > 100)
+}
+
+#[test]
+fn a_large_scene_comes_over_several_images() {
+    let pixels = |color: [u8; 4]| Image::new([8, 8], color.repeat(64)).unwrap();
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.renderer.sending_limit = Some(1);
+        for (name, x) in [("a", -2.0), ("b", 0.0), ("c", 2.0)] {
+            studio.assets(|assets| assets.insert(name, Mesh::cuboid(Vec3::ONE)));
+            studio.material(name, glowing(Vec3::ONE));
+            studio.object(name, name, Transform::at(Vec3::X * x));
+        }
+        let mut images = Vec::new();
+        while images.is_empty() || studio.renderer.is_waiting() {
+            images.push(drawn(studio));
+            assert!(images.len() < 10);
+        }
+        assert!(images.len() > 2 && images[0] != [true; 3]);
+        assert_eq!(images.last(), Some(&[true; 3]));
+        assert!(images.is_sorted_by_key(|image| image.iter().filter(|it| **it).count()));
+
+        // What is replaced stays until the new one is there.
+        let flat = Vec3::new(1.0, 0.01, 1.0);
+        studio.assets(|assets| {
+            for name in ["a", "b", "c"] {
+                assets.insert(name, Mesh::cuboid(flat));
+            }
+        });
+        let count = |image: [bool; 3]| image.iter().filter(|it| **it).count();
+        assert_eq!(count(drawn(studio)), 2);
+        assert!(studio.renderer.is_waiting());
+        assert_eq!(count(drawn(studio)), 1);
+
+        // So does a material whose images have to wait.
+        studio.assets(|assets| {
+            assets.insert("a", Mesh::cuboid(Vec3::ONE));
+            assets.insert("dark", pixels([0, 0, 0, 255]));
+            assets.insert("light", pixels([255; 4]));
+        });
+        while studio.renderer.is_waiting() {
+            drawn(studio);
+        }
+        assert!(drawn(studio)[0]);
+        let mut material = glowing(Vec3::ONE);
+        material.images.emission = Some("dark".to_owned());
+        material.images.color = Some("light".to_owned());
+        studio.material("a", material);
+        assert!(drawn(studio)[0] && studio.renderer.is_waiting());
+        assert!(!drawn(studio)[0] && !studio.renderer.is_waiting());
+    });
+}

@@ -2,6 +2,7 @@ use crate::images::upload_image;
 use crate::mipmaps::Mipmapper;
 use bytemuck::{bytes_of, cast_slice};
 use engine_api::Assets;
+use render_api::Sending;
 use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
 use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindingResource, BufferUsages,
@@ -20,6 +21,7 @@ use std::sync::Arc;
 pub struct Uploader<'a> {
     device: &'a Device,
     queue: &'a Queue,
+    sending: Sending,
     /// What the frame before used. What is still there at the end is freed.
     old: Uploads,
     used: Uploads,
@@ -28,10 +30,11 @@ pub struct Uploader<'a> {
 }
 
 impl<'a> Uploader<'a> {
-    pub fn new(device: &'a Device, queue: &'a Queue, old: Uploads) -> Self {
+    pub fn new(device: &'a Device, queue: &'a Queue, sending: Sending, old: Uploads) -> Self {
         Self {
             device,
             queue,
+            sending,
             old,
             used: Uploads::default(),
             layout: material_layout(device),
@@ -39,19 +42,24 @@ impl<'a> Uploader<'a> {
         }
     }
 
-    /// `None` if there is no such mesh, or if it is too large for the card.
+    /// `None` if there is no such mesh, if it is too large for the card, or if it has to wait.
+    /// The one that it replaces is used meanwhile.
     pub fn mesh(&mut self, assets: &Assets, name: &str) -> Option<Arc<GpuMesh>> {
         let mesh = assets.get_with_revision::<Mesh>(name);
         let largest = self.device.limits().max_buffer_size;
         let (mesh, revision) = mesh.filter(|(mesh, _)| largest_buffer(mesh) <= largest)?;
         let (used, old) = (&mut self.used.meshes, &mut self.old.meshes);
-        Some(share(used, old, revision, || {
-            upload_mesh(self.device, name, mesh, revision)
-        }))
+        let sent = share(used, old, revision, || {
+            let is_allowed = self.sending.allows(mesh_size(mesh));
+            is_allowed.then(|| upload_mesh(self.device, name, mesh, revision))
+        });
+        let (named, before) = (&mut self.used.named_meshes, &self.old.named_meshes);
+        keep(named, before, name, sent)
     }
 
-    /// A plain white material if there is no such one.
-    pub fn material(&mut self, assets: &Assets, name: &str) -> Arc<GpuMaterial> {
+    /// A plain white material if there is no such one. `None` if it has to wait, unless it
+    /// replaces another one.
+    pub fn material(&mut self, assets: &Assets, name: &str) -> Option<Arc<GpuMaterial>> {
         let nothing = Material::default();
         let material = assets.get_with_revision::<Material>(name);
         let (material, revision) = material.unwrap_or((&nothing, 0));
@@ -63,11 +71,16 @@ impl<'a> Uploader<'a> {
         let uniform = describe(material, &slots);
         // Even if the material is already there, its images are still in use.
         let images = slots.map(|slot| self.image(slot));
+        let images: Option<Vec<_>> = images.into_iter().collect();
         let (used, old) = (&mut self.used.materials, &mut self.old.materials);
-        share(used, old, key, || GpuMaterial {
-            group: create_group(self.device, &self.layout, name, &uniform, &images),
-            double_sided: material.double_sided,
-        })
+        let sent = share(used, old, key, || {
+            Some(GpuMaterial {
+                group: create_group(self.device, &self.layout, name, &uniform, &images?),
+                double_sided: material.double_sided,
+            })
+        });
+        let (named, before) = (&mut self.used.named_materials, &self.old.named_materials);
+        keep(named, before, name, sent)
     }
 
     /// Finds an image that the card accepts.
@@ -83,32 +96,54 @@ impl<'a> Uploader<'a> {
         }
     }
 
-    fn image(&mut self, slot: Slot) -> Arc<GpuImage> {
+    fn image(&mut self, slot: Slot) -> Option<Arc<GpuImage>> {
         let (used, old) = (&mut self.used.images, &mut self.old.images);
         share(used, old, slot.key, || {
+            let size = slot.image.map_or(0, |image| image.pixels().len());
+            if !self.sending.allows(size as u64) {
+                return None;
+            }
             let mipmapper = self
                 .mipmapper
                 .get_or_insert_with(|| Mipmapper::new(self.device));
             let (device, queue) = (self.device, self.queue);
-            upload_image(device, queue, mipmapper, slot.image, slot.key.is_color)
+            let is_color = slot.key.is_color;
+            Some(upload_image(device, queue, mipmapper, slot.image, is_color))
         })
     }
 
-    pub fn finish(self) -> Uploads {
-        self.used
+    /// What was used, and whether something waits.
+    pub fn finish(self) -> (Uploads, Sending) {
+        (self.used, self.sending)
     }
 }
 
-/// Takes a value from this frame, else from the frame before, else creates it.
+/// Takes a value from this frame, else from the frame before, else creates it if it can be sent
+/// now.
 fn share<K: Eq + Hash + Copy, T>(
     used: &mut HashMap<K, Arc<T>>,
     old: &mut HashMap<K, Arc<T>>,
     key: K,
-    create: impl FnOnce() -> T,
-) -> Arc<T> {
-    let value = used.entry(key);
-    let value = value.or_insert_with(|| old.remove(&key).unwrap_or_else(|| Arc::new(create())));
-    value.clone()
+    create: impl FnOnce() -> Option<T>,
+) -> Option<Arc<T>> {
+    if let Some(value) = used.get(&key) {
+        return Some(value.clone());
+    }
+    let value = old.remove(&key).or_else(|| create().map(Arc::new))?;
+    used.insert(key, value.clone());
+    Some(value)
+}
+
+/// Remembers what this name shows: what was sent, else the same as in the frame before.
+fn keep<T>(
+    used: &mut HashMap<String, Arc<T>>,
+    old: &HashMap<String, Arc<T>>,
+    name: &str,
+    sent: Option<Arc<T>>,
+) -> Option<Arc<T>> {
+    let shown = sent.or_else(|| old.get(name).cloned())?;
+    used.insert(name.to_owned(), shown.clone());
+    Some(shown)
 }
 
 /// Names of the images in the order of the layout, and whether they are colors.
@@ -156,6 +191,10 @@ fn describe(material: &Material, slots: &[Slot; IMAGE_COUNT]) -> MaterialUniform
 
 fn largest_buffer(mesh: &Mesh) -> u64 {
     size_of_val(mesh.vertices()).max(size_of_val(mesh.indices())) as u64
+}
+
+fn mesh_size(mesh: &Mesh) -> u64 {
+    (size_of_val(mesh.vertices()) + size_of_val(mesh.indices())) as u64
 }
 
 fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, revision: u64) -> GpuMesh {

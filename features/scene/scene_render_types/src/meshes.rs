@@ -35,6 +35,9 @@ pub struct Uploads {
     pub meshes: HashMap<u64, Arc<GpuMesh>>,
     pub images: HashMap<ImageKey, Arc<GpuImage>>,
     pub materials: HashMap<MaterialKey, Arc<GpuMaterial>>,
+    /// By name of the asset. They stay until what replaces them is sent.
+    pub named_meshes: HashMap<String, Arc<GpuMesh>>,
+    pub named_materials: HashMap<String, Arc<GpuMaterial>>,
 }
 
 /// Objects with the same mesh and material, drawn together.

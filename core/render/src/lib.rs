@@ -18,7 +18,7 @@ pub use gpu::{Gpu, GpuError};
 pub use memory::Image;
 pub use present::Presenter;
 pub use readback::Readback;
-pub use renderer::Renderer;
+pub use renderer::{Renderer, SMOOTH_SENDING};
 pub use shaders::ShaderFolder;
 
 use engine_api::ExtensionPoint;
