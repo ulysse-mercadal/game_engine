@@ -4,7 +4,7 @@ mod dependencies;
 use crate::{Engine, Failure, PluginError};
 use batch::Batch;
 use engine_api::ecs::{
-    ComponentDescriptor, Definition, Resource, Schedule, SubscriptionId, SystemId, World,
+    ComponentDescriptor, Definition, GroupId, Resource, Schedule, SubscriptionId, SystemId, World,
     catch_panic, drop_safely,
 };
 use engine_api::{Extensions, LogicPlugin, Manifest};
@@ -45,6 +45,7 @@ struct Footprint {
     resources: Vec<&'static str>,
     systems: Vec<SystemId>,
     callbacks: Vec<SubscriptionId>,
+    groups: Vec<GroupId>,
 }
 
 #[derive(Default)]
@@ -254,6 +255,9 @@ impl Footprint {
     fn remove_from_world(&self, plugin: &str, world: &mut World) {
         for callback in &self.callbacks {
             world.unsubscribe(*callback);
+        }
+        for group in &self.groups {
+            world.ungroup(*group);
         }
         for resource in &self.resources {
             world.remove_resource_by_id(resource);
