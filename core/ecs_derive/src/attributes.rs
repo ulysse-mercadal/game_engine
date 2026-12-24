@@ -6,6 +6,7 @@ pub struct Attributes {
     pub id: String,
     pub version: u32,
     pub migrate: Option<Path>,
+    pub relation: Option<LitStr>,
 }
 
 impl Attributes {
@@ -15,6 +16,7 @@ impl Attributes {
             id: String::new(),
             version: 1,
             migrate: None,
+            relation: None,
         };
         for attribute in &input.attrs {
             if attribute.path().is_ident(name) {
@@ -38,6 +40,7 @@ impl Attributes {
         match *key {
             "id" => self.id = value.parse::<LitStr>()?.value(),
             "version" => self.version = parse_version(&value.parse()?)?,
+            "relation" => self.relation = Some(value.parse()?),
             _ => self.migrate = Some(value.parse()?),
         }
         Ok(())

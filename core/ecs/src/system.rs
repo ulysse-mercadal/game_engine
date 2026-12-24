@@ -1,7 +1,9 @@
 use crate::access::Access;
 use crate::deferred::{Deferred, DeferredQueue};
+use crate::entity::Entity;
 use crate::event::{Event, EventCursors};
 use crate::query::{Query, QueryData};
+use crate::relation::Relation;
 use crate::resource::Resource;
 use crate::schedule::Time;
 use crate::tick::Ticks;
@@ -38,6 +40,13 @@ impl<'w> SystemContext<'w> {
     pub fn query<D: QueryData>(&self) -> Query<'w, D> {
         self.check(Access::new().query::<D>());
         Query::new(self.world, self.ticks)
+    }
+
+    /// See [`World::sources`]. Panics if the system did not declare a query that
+    /// reads this relation.
+    pub fn sources<R: Relation>(&self, target: Entity) -> &'w [Entity] {
+        self.check(Access::new().query::<&R>());
+        self.world.sources::<R>(target)
     }
 
     /// Panics if the system did not declare this resource in its access.

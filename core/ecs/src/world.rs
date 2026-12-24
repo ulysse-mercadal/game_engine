@@ -9,6 +9,7 @@ use crate::groups::{ComponentSet, GroupId};
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::catch_panic;
 use crate::query::{Mut, Query, QueryData};
+use crate::relation::{OnTargetDespawn, Relation};
 use crate::resource::{Resource, Resources};
 use crate::storage::ComponentMasks;
 use crate::tick::{Tick, Ticks};
@@ -81,13 +82,18 @@ impl World {
 
     /// Every rebuilt component counts as added. Do not change the world between
     /// the two calls, the changes would be lost.
+    ///
+    /// A relation is removed if its migration gave it a target it cannot have.
     pub fn commit_components(&mut self, prepared: PreparedComponents) {
-        self.components.commit(prepared);
+        for component in self.components.commit(prepared) {
+            self.restore_links(component);
+        }
     }
 
     /// Once closed, only registered components, declared resources and declared
-    /// events can be used, and no callback or group can be added. The engine closes the world while plugins run, so that a missing
-    /// declaration is an error right away and not at the next reload.
+    /// events can be used, and no callback or group can be added. The engine closes
+    /// the world while plugins run, so that a missing declaration is an error right
+    /// away and not at the next reload.
     pub fn set_closed(&mut self, closed: bool) {
         self.components.closed = closed;
         self.events.closed = closed;
@@ -114,22 +120,59 @@ impl World {
         self.entities.restore(entity)
     }
 
+    /// Also despawns the entities that depend on it through a relation, each one
+    /// before those it depends on. Disabled relations count too.
     /// Returns `false` if the entity was already dead.
     pub fn despawn(&mut self, entity: Entity) -> bool {
         self.entities.flush();
         if !self.entities.is_alive(entity) {
             return false;
         }
+        for dependent in self.components.dependents(entity) {
+            self.despawn_alone(dependent);
+        }
+        self.despawn_alone(entity);
+        true
+    }
+
+    fn despawn_alone(&mut self, entity: Entity) {
+        self.detach_sources(entity);
         let components = self.masks.components(entity);
         for component in &components {
             self.notify(*component, entity, Lifecycle::Removed);
         }
         for component in components {
-            self.components.leave_group(component, entity);
+            self.detach(component, entity);
             self.components.column_mut(component).remove(entity);
-            self.masks.unset(entity, component);
         }
-        self.entities.despawn(entity)
+        self.entities.despawn(entity);
+    }
+
+    /// Removes the relations that point to an entity.
+    fn detach_sources(&mut self, target: Entity) {
+        for position in 0..self.components.relations().len() {
+            let component = self.components.relations()[position];
+            let sources = self.components.links(component).sources(target).to_vec();
+            // From the end, which is the fast way to empty the list.
+            for source in sources.into_iter().rev() {
+                self.remove_untyped(component, source);
+            }
+        }
+    }
+
+    fn remove_untyped(&mut self, component: usize, entity: Entity) {
+        self.notify(component, entity, Lifecycle::Removed);
+        self.detach(component, entity);
+        self.components.column_mut(component).remove(entity);
+    }
+
+    /// Everything to do before a component leaves its storage.
+    fn detach(&mut self, component: usize, entity: Entity) {
+        self.masks.unset(entity, component);
+        self.components.leave_group(component, entity);
+        if self.components.relation(component).is_some() {
+            self.components.links_mut(component).unlink(entity);
+        }
     }
 
     pub fn is_alive(&self, entity: Entity) -> bool {
@@ -156,6 +199,11 @@ impl World {
             return Err(EcsError::DeadEntity(entity));
         }
         let component = self.components.register_type::<T>()?;
+        let target = T::RELATION.map(|rule| (rule.target)(&value));
+        if let Some(target) = target {
+            self.check_link(component, entity, target)?;
+            self.components.links_mut(component).link(entity, target);
+        }
         let tick = self.advance_tick();
         let previous = self
             .components
@@ -173,8 +221,7 @@ impl World {
         let component = self.components.index_of::<T>()?;
         self.components.typed_mut::<T>(component).row(entity)?;
         self.notify(component, entity, Lifecycle::Removed);
-        self.masks.unset(entity, component);
-        self.components.leave_group(component, entity);
+        self.detach(component, entity);
         self.components.typed_mut::<T>(component).remove(entity)
     }
 
@@ -187,7 +234,14 @@ impl World {
         AtomicRef::filter_map(self.components.borrow::<T>()?, |column| column.get(entity))
     }
 
+    /// A relation cannot be edited in place, insert it again.
     pub fn get_mut<T: Component>(&mut self, entity: Entity) -> Option<Mut<'_, T>> {
+        const {
+            assert!(
+                T::RELATION.is_none(),
+                "insert a relation again to change it"
+            )
+        };
         let component = self.components.index_of::<T>()?;
         let tick = self.advance_tick();
         let (value, changed) = self.components.typed_mut::<T>(component).get_mut(entity)?;
@@ -250,6 +304,83 @@ impl World {
 
     pub fn component_stats(&mut self) -> Vec<ComponentStats> {
         self.components.stats()
+    }
+}
+
+/// Relations.
+impl World {
+    /// Entities whose relation `R` points to `target`, oldest link first. For
+    /// [`ChildOf`](crate::ChildOf), the children of an entity.
+    ///
+    /// Those whose relation is disabled are included. Taking out an entity that is
+    /// not among the last ones gets slower as the list grows.
+    pub fn sources<R: Relation>(&self, target: Entity) -> &[Entity] {
+        match self.components.index_of::<R>() {
+            Some(component) => self.components.links(component).sources(target),
+            None => &[],
+        }
+    }
+
+    /// Whether [`World::insert`] would accept this component.
+    pub(crate) fn check_insert<T: Component>(
+        &self,
+        entity: Entity,
+        value: &T,
+    ) -> Result<(), EcsError> {
+        if !self.entities.is_alive(entity) {
+            return Err(EcsError::DeadEntity(entity));
+        }
+        match (T::RELATION, self.components.index_of::<T>()) {
+            (Some(rule), Some(component)) => {
+                self.check_link(component, entity, (rule.target)(value))
+            }
+            // The first relation of its kind cannot close a cycle.
+            (Some(rule), None) if !self.entities.is_alive((rule.target)(value)) => {
+                Err(EcsError::DeadTarget((rule.target)(value)))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn check_link(&self, component: usize, source: Entity, target: Entity) -> Result<(), EcsError> {
+        if !self.entities.is_alive(target) {
+            return Err(EcsError::DeadTarget(target));
+        }
+        let owns = self.components.relation(component) == Some(OnTargetDespawn::Despawn);
+        if owns && self.components.links(component).would_loop(source, target) {
+            return Err(EcsError::RelationCycle {
+                source_entity: source,
+                target,
+            });
+        }
+        Ok(())
+    }
+
+    /// Makes the links of a relation again after its storage was rebuilt. Sources
+    /// keep their order.
+    fn restore_links(&mut self, component: usize) {
+        let old = std::mem::take(self.components.links_mut(component));
+        if self.components.relation(component).is_none() {
+            return;
+        }
+        let column = self.components.column_mut(component);
+        let rows: Vec<_> = (0..column.len()).map(|row| column.entity_at(row)).collect();
+        // Cycles are looked for once at the end, since most links are the same.
+        for source in old.into_sources().chain(rows.iter().copied()) {
+            let Some(target) = self.components.column_mut(component).target_of(source) else {
+                continue;
+            };
+            if self.entities.is_alive(target) {
+                self.components.links_mut(component).link(source, target);
+            } else {
+                self.remove_untyped(component, source);
+            }
+        }
+        if self.components.relation(component) == Some(OnTargetDespawn::Despawn) {
+            for source in self.components.links(component).loops(&rows) {
+                self.remove_untyped(component, source);
+            }
+        }
     }
 }
 

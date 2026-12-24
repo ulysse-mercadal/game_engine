@@ -176,6 +176,12 @@ unsafe impl<T: Component> QueryData for &mut T {
     }
 
     fn borrow(world: &World) -> Self::Guard<'_> {
+        const {
+            assert!(
+                T::RELATION.is_none(),
+                "insert a relation again to change it"
+            )
+        };
         world.components.borrow_mut::<T>()
     }
 
