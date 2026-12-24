@@ -32,6 +32,7 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 | `contracts/engine_api` | What logic plugins are written against |
 | `contracts/render_api` | What plugins that draw are written against |
 | `contracts/editor_api` | What the panels of the editor are written against |
+| `contracts/ui_kit` | Colors, fonts, icons and controls that every panel uses |
 | `core/ecs` | Entity component system |
 | `core/engine` | World, schedule and plugin lifecycle |
 | `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
@@ -81,9 +82,15 @@ the window needs the library `xkbcommon-x11` under X11.
 
 - In the view, hold the middle or right button to turn, with shift to slide, and scroll to
   get closer. Click an object to select it, and press F to go to it.
-- Drag an entity on another one in the scene panel to make it its child.
-- Drag tabs to arrange the panels. The layout is kept for the next time.
+- Drag an object on another one in the hierarchy to make it its child, and press F2 to
+  rename it.
+- Drag a number to change it, slower with shift. Double-click it to write a value or an
+  operation, such as `8 * 1.5`.
+- Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
+  theme and the font, which are in the menu `Affichage`.
 - Plugins that are built again are reloaded while the editor runs.
+
+The other shortcuts are in the menu `Aide`. On macOS, the menus are in the bar of the system.
 
 Scenes cannot be saved yet.
 
@@ -99,8 +106,14 @@ A panel gets the world for reading only. To change it, it sends commands: those 
 takes it back, so every change can be undone. A panel that panics is stopped, and the rest
 of the editor goes on.
 
-Components need no panel. The inspector builds theirs from their type. It cannot add
-items to a list yet, nor choose a variant that has fields.
+Panels are drawn with the controls of `editor_api::ui_kit`, so that they look the same and
+follow the theme. The interface is in French.
+
+A plugin also adds actions to the menu `Scène`, with their shortcuts, and tells how its
+components look: their icon, the names and units of their fields, and lines to draw over
+the view. `light_editor` does only that. Components need no panel: the inspector builds
+theirs from their type. It cannot add items to a list yet, nor choose a variant that has
+fields.
 
 ## Render pipelines
 
