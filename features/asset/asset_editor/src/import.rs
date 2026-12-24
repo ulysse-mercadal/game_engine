@@ -1,8 +1,8 @@
 //! Brings files from the disk in the project.
 
-use crate::plan::{FileCopy, copy_all, plan, replaced};
+use crate::plan::{FileCopy, Plan, copy_all, replaced, shown};
 use asset_editor_types::{AssetFiles, kinds, related};
-use editor_api::egui::{Align, Frame, Id, Layout, Modal, RichText, ScrollArea, Ui, vec2};
+use editor_api::egui::{Align, Context, Frame, Id, Layout, Modal, RichText, ScrollArea, Ui, vec2};
 use editor_api::ui_kit::{Button, ButtonKind, Theme, semibold, size};
 use editor_api::{FileQuestion, Level, PanelContext};
 use std::path::{Path, PathBuf};
@@ -16,13 +16,34 @@ const WIDTH: f32 = 380.0;
 pub enum Import {
     #[default]
     Idle,
-    /// The user decides about the files that would be replaced.
+    /// Finds the files that would be replaced.
+    Checking(Vec<FileCopy>, Work<Vec<String>>),
+    /// The user decides about them.
     Asking {
         copies: Vec<FileCopy>,
         replaced: Vec<String>,
     },
-    /// Another thread copies this many files, which can be large.
-    Copying(usize, Arc<OnceLock<Result<(), String>>>),
+    Copying(Vec<FileCopy>, Work<()>),
+}
+
+/// What another thread does, since files can be large.
+pub struct Work<T>(Arc<OnceLock<Result<T, String>>>);
+
+impl<T: Send + Sync + 'static> Work<T> {
+    fn start(ctx: &Context, run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Self {
+        let result = Arc::new(OnceLock::new());
+        let (filled, ctx) = (result.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            _ = filled.set(run());
+            ctx.request_repaint();
+        });
+        Self(result)
+    }
+
+    /// `None` until it is done.
+    fn result(&self) -> Option<&Result<T, String>> {
+        self.0.get()
+    }
 }
 
 /// Opens the window of the system to choose files.
@@ -39,86 +60,89 @@ impl Import {
     /// Goes on with the import, and starts one when the user chose files or dropped some
     /// on the window. They go in `folder`, a folder of `assets`.
     pub fn update(&mut self, ui: &Ui, ctx: &mut PanelContext, assets: &Path, folder: &str) {
-        match std::mem::take(self) {
+        *self = match std::mem::take(self) {
+            // Files wait until the ones before are copied.
             Self::Idle => {
-                let files = files_to_import(ui, ctx);
-                if !files.is_empty() {
-                    self.start(ui, ctx, &files, assets, folder);
+                let mut files = ctx.files.take_answer(QUESTION).unwrap_or_default();
+                files.append(&mut ctx.files.take_dropped());
+                start(ui, ctx, &files, assets, folder)
+            }
+            Self::Checking(copies, work) => match work.result() {
+                Some(Ok(replaced)) if replaced.is_empty() => copy(ui, copies, assets),
+                Some(Ok(replaced)) => {
+                    let replaced = replaced.clone();
+                    Self::Asking { copies, replaced }
                 }
-            }
+                Some(Err(error)) => fail(ctx, error),
+                None => Self::Checking(copies, work),
+            },
             Self::Asking { copies, replaced } => match confirm(ui, &replaced) {
-                Some(true) => self.copy(ui, copies),
-                Some(false) => {}
-                None => *self = Self::Asking { copies, replaced },
+                Some(true) => copy(ui, copies, assets),
+                Some(false) => Self::Idle,
+                None => Self::Asking { copies, replaced },
             },
-            Self::Copying(count, result) => match result.get() {
-                Some(result) => finish(ctx, count, result),
-                None => *self = Self::Copying(count, result),
+            Self::Copying(copies, work) => match work.result() {
+                Some(result) => finish(ctx, &copies, result),
+                None => Self::Copying(copies, work),
             },
-        }
-    }
-
-    fn start(
-        &mut self,
-        ui: &Ui,
-        ctx: &mut PanelContext,
-        files: &[PathBuf],
-        assets: &Path,
-        folder: &str,
-    ) {
-        let related = |file: &Path| related(ctx.extensions, ctx.world, file);
-        let copies = match plan(files, assets, folder, related) {
-            Ok(copies) => copies,
-            Err(error) => return ctx.messages.add(Level::Error, "assets", error),
         };
-        let replaced = replaced(&copies).into_iter().map(|copy| {
-            let inside = copy.to.strip_prefix(assets).unwrap_or(&copy.to);
-            inside.display().to_string()
-        });
-        let replaced: Vec<_> = replaced.collect();
-        match (copies.is_empty(), replaced.is_empty()) {
-            (true, _) => {
-                let text = "Ces fichiers sont déjà dans le projet.";
-                ctx.messages.add(Level::Information, "assets", text);
-            }
-            (false, true) => self.copy(ui, copies),
-            (false, false) => *self = Self::Asking { copies, replaced },
-        }
-    }
-
-    fn copy(&mut self, ui: &Ui, copies: Vec<FileCopy>) {
-        let result = Arc::new(OnceLock::new());
-        *self = Self::Copying(copies.len(), result.clone());
-        let ctx = ui.ctx().clone();
-        std::thread::spawn(move || {
-            _ = result.set(copy_all(&copies));
-            ctx.request_repaint();
-        });
     }
 }
 
-fn files_to_import(ui: &Ui, ctx: &mut PanelContext) -> Vec<PathBuf> {
-    let chosen = ctx.files.take_answer(QUESTION).unwrap_or_default();
-    let dropped = ui.input(|input| input.raw.dropped_files.clone());
-    let dropped = dropped.into_iter().map(|file| file.path().to_owned());
-    chosen.into_iter().chain(dropped).collect()
+fn start(
+    ui: &Ui,
+    ctx: &mut PanelContext,
+    files: &[PathBuf],
+    assets: &Path,
+    folder: &str,
+) -> Import {
+    if files.is_empty() {
+        return Import::Idle;
+    }
+    let related = |file: &Path| related(ctx.extensions, ctx.world, file);
+    let Plan { copies, problems } = Plan::new(files, assets, folder, related);
+    let is_there = copies.is_empty() && problems.is_empty();
+    for problem in problems {
+        ctx.messages.add(Level::Warning, "assets", problem);
+    }
+    if is_there {
+        let text = "Ces fichiers sont déjà dans le projet.";
+        ctx.messages.add(Level::Information, "assets", text);
+    }
+    if copies.is_empty() {
+        return Import::Idle;
+    }
+    let (checked, assets) = (copies.clone(), assets.to_owned());
+    let work = Work::start(ui.ctx(), move || replaced(&checked, &assets));
+    Import::Checking(copies, work)
 }
 
-fn finish(ctx: &mut PanelContext, count: usize, result: &Result<(), String>) {
+fn copy(ui: &Ui, copies: Vec<FileCopy>, assets: &Path) -> Import {
+    let (copied, assets) = (copies.clone(), assets.to_owned());
+    let work = Work::start(ui.ctx(), move || copy_all(&copied, &assets));
+    Import::Copying(copies, work)
+}
+
+fn finish(ctx: &mut PanelContext, copies: &[FileCopy], result: &Result<(), String>) -> Import {
     ctx.session.get_or_default::<AssetFiles>().refresh();
-    match result {
-        Ok(()) => {
-            let text = match count {
-                1 => "Un fichier importé".to_owned(),
-                _ => format!("{count} fichiers importés"),
-            };
-            ctx.messages.add(Level::Information, "assets", text);
-        }
-        Err(error) => {
-            let text = format!("L'import s'est arrêté. {error}");
-            ctx.messages.add(Level::Error, "assets", text);
-        }
+    // Even after an error, since some may be there.
+    let paths = copies.iter().map(|copy| shown(&copy.to));
+    ctx.commands.files_changed(paths);
+    if let Err(error) = result {
+        return fail(ctx, error);
     }
+    let text = match copies.len() {
+        1 => "Un fichier importé".to_owned(),
+        count => format!("{count} fichiers importés"),
+    };
+    ctx.messages.add(Level::Information, "assets", text);
+    Import::Idle
+}
+
+fn fail(ctx: &mut PanelContext, error: &str) -> Import {
+    let text = format!("L'import s'est arrêté. {error}");
+    ctx.messages.add(Level::Error, "assets", text);
+    Import::Idle
 }
 
 /// Asks whether to replace files. `None` until the user answers.

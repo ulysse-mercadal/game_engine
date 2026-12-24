@@ -8,7 +8,9 @@ use crate::panels::{PanelSlot, Panels};
 use crate::preferences::Preferences;
 use crate::scenes::{Next, SceneFile, UNTITLED};
 use crate::views::Views;
-use editor_api::egui::{Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use editor_api::egui::{
+    Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
+};
 use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Theme, empty_state, error_details, semibold, size,
 };
@@ -186,6 +188,7 @@ impl Editor {
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
         self.toolbar(ui, tools);
+        self.receive_files(ui.ctx());
         let mut commands = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
         self.draw_views();
         self.show_dialog(ui);
@@ -196,6 +199,10 @@ impl Editor {
         }
         if let Some(scene) = commands.take_scene() {
             self.leave_scene(ui.ctx(), Next::OpenFile(scene));
+        }
+        let files = commands.take_changed_files();
+        if !files.is_empty() {
+            self.files_changed(ui.ctx(), &files);
         }
         if self.selection.update() || has_requests {
             // Panels were drawn before the change.
@@ -353,6 +360,21 @@ impl Editor {
         }
         self.stats.panels = start.elapsed();
         commands
+    }
+
+    /// Gives the files dropped on the window to the panel that takes them.
+    fn receive_files(&mut self, ctx: &Context) {
+        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        if dropped.is_empty() {
+            return;
+        }
+        let Some(panel) = self.panels.iter().find(|panel| panel.takes_files) else {
+            let text = "Aucun panneau ne prend de fichiers.".to_owned();
+            return self.messages.add(Level::Warning, "assets", text);
+        };
+        self.layout.show(panel.id, &self.panels);
+        let files = dropped.iter().map(|file| file.path().to_owned());
+        self.files.drop_files(files);
     }
 
     fn tab(&self, panel: &PanelSlot) -> Tab {

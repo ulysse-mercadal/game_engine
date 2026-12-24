@@ -41,6 +41,7 @@ pub struct Assets {
     entries: HashMap<&'static str, HashMap<String, Entry>>,
     /// Where the files of the game are. Paths written in scenes start from there.
     pub folder: PathBuf,
+    files_revision: u64,
 }
 
 impl Default for Assets {
@@ -48,6 +49,7 @@ impl Default for Assets {
         Self {
             entries: HashMap::new(),
             folder: PathBuf::from("assets"),
+            files_revision: 0,
         }
     }
 }
@@ -87,6 +89,16 @@ impl Assets {
         let entry = self.entries.get(A::KIND)?.get(name)?;
         let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;
         Some((current.value.downcast_ref()?, current.revision))
+    }
+
+    /// Tells that files of the folder changed, so what was read from them is old.
+    pub fn files_changed(&mut self) {
+        self.files_revision = next_revision();
+    }
+
+    /// Changes each time files do, see [`files_changed`](Self::files_changed).
+    pub fn files_revision(&self) -> u64 {
+        self.files_revision
     }
 
     /// Returns whether it was there.

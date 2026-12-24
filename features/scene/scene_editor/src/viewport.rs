@@ -382,7 +382,8 @@ impl SceneView {
         let step = steps.map(|steps| steps.distance);
         let world = ctx.world;
         let distance = |ray| hit(world, ray).map(|(_, distance)| distance);
-        drop_in_view(ui, response, &projection, ctx, step, distance);
+        let ahead = self.orbit.distance;
+        drop_in_view(ui, response, &projection, ctx, step, ahead, distance);
         let is_new =
             |entity: &Entity| ctx.world.is_alive(*entity) && !ctx.selection.contains(*entity);
         if let Some(entity) = ctx.selection.hovered().filter(is_new) {

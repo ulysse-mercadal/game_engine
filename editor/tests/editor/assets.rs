@@ -3,11 +3,12 @@
 use crate::scenes::Copy;
 use crate::window::*;
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Pos2, pos2};
+use editor_api::egui::{DroppedFile, Key, Modifiers, Pos2, pos2};
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::ChildOf;
 use import_types::Model;
 use scene_types::Transform;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const SEARCH: &str = "Rechercher un asset";
@@ -197,7 +198,7 @@ fn files_are_brought_from_elsewhere() {
     file("a.bin", "0");
     let mut window = copy.open();
     open_models(&mut window);
-    let bring = |window: &mut Window, path: &std::path::Path| {
+    let bring = |window: &mut Window, path: &Path| {
         click(window, "Importer");
         let question = window.state_mut().files().take_question();
         let question = question.expect("the window of the system opens");
@@ -217,13 +218,59 @@ fn files_are_brought_from_elsewhere() {
     bring(&mut window, &other);
     let shader = copy.0.path().join("shaders/tonemap.wgsl");
     let before = std::fs::read_to_string(&shader).unwrap();
-    click(&mut window, "Annuler");
+    wait_for(&mut window, "Remplacer");
+    // The other one is in the toolbar.
+    press(&mut window, Modifiers::NONE, Key::Escape);
     assert_eq!(std::fs::read_to_string(&shader).unwrap(), before);
     bring(&mut window, &other);
+    wait_for(&mut window, "Remplacer");
     click(&mut window, "Remplacer");
     let start = Instant::now();
     while std::fs::read_to_string(&shader).unwrap() == before {
         assert!(start.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+#[test]
+fn files_can_be_dropped_while_another_panel_is_shown() {
+    let copy = Copy::new();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let file = elsewhere.path().join("new.wgsl");
+    std::fs::write(&file, "// new").unwrap();
+    let mut window = copy.open();
+    open_tab(&mut window, "Messages");
+    let dropped = std::sync::Arc::new(Dropped(file));
+    window.input_mut().dropped_files.push(dropped);
+    window.run_steps(2);
+    wait_for(&mut window, "new.wgsl");
+}
+
+#[test]
+fn a_scene_that_is_replaced_is_opened_again() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let file = elsewhere.path().join("start.scene");
+    std::fs::write(&file, copy.read("start.scene").replace("Lamp", "Torch")).unwrap();
+    wait_for(&mut window, "scenes");
+    click(&mut window, "scenes");
+    window.state_mut().files().drop_files([file]);
+    window.run_steps(1);
+    wait_for(&mut window, "Remplacer");
+    click(&mut window, "Remplacer");
+    wait_for(&mut window, "Torch");
 }

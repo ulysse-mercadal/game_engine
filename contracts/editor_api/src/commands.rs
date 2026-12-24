@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub struct Commands {
     requests: Vec<Request>,
     scene: Option<PathBuf>,
+    changed_files: Vec<String>,
 }
 
 pub struct Request {
@@ -39,6 +40,17 @@ impl Commands {
     /// The scene to open, for the editor.
     pub fn take_scene(&mut self) -> Option<PathBuf> {
         self.scene.take()
+    }
+
+    /// Tells that files of the project were replaced or added, for what comes from them to
+    /// be read again. Paths start from the folder of the project.
+    pub fn files_changed(&mut self, paths: impl IntoIterator<Item = String>) {
+        self.changed_files.extend(paths);
+    }
+
+    /// The files that changed, for the editor.
+    pub fn take_changed_files(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.changed_files)
     }
 
     /// Takes everything that was asked for, for the editor.

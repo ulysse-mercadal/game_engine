@@ -10,6 +10,7 @@ mod list_change;
 mod numbers;
 mod proportions;
 
+use asset_editor_types::AssetKinds;
 use bevy_reflect::TypeInfo;
 use clipboard::Copied;
 use editor_api::egui::{Align, Id, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
@@ -45,6 +46,7 @@ impl EditorPlugin for InspectorEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.panel("inspector.entity", Place::Right, Inspector);
+        registrar.extension_point::<AssetKinds>();
     }
 }
 
