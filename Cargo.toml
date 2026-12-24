@@ -6,6 +6,8 @@ members = [
     "core/ecs_derive",
     "core/engine",
     "core/plugin_host",
+    "tests/plugin_fixtures/*",
+    "tests/plugin_reload",
 ]
 
 [workspace.package]
@@ -21,6 +23,7 @@ engine = { path = "core/engine" }
 engine_api = { path = "contracts/engine_api" }
 plugin_host = { path = "core/plugin_host" }
 
+fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
 
 atomic_refcell = "0.1.14"
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "multi_threaded"] }
