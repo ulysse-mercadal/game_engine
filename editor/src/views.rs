@@ -57,13 +57,19 @@ impl Views {
     }
 
     /// Draws what the panels asked for. Must be called before egui draws the window.
-    pub fn draw(&mut self, world: &World, panels: &mut Panels) {
+    /// Returns the errors that were not there the last time.
+    pub fn draw(&mut self, world: &World, panels: &mut Panels) -> Vec<String> {
         self.forget_missing(panels);
+        let mut new = Vec::new();
         for panel in panels.iter_mut() {
             if let Some(request) = panel.view.take_request() {
+                let old = panel.view.errors().to_vec();
                 self.draw_one(panel.id, request, world, &mut panel.view);
+                let errors = panel.view.errors().iter();
+                new.extend(errors.filter(|error| !old.contains(error)).cloned());
             }
         }
+        new
     }
 
     fn draw_one(&mut self, id: &'static str, request: ViewRequest, world: &World, view: &mut View) {
@@ -79,6 +85,9 @@ impl Views {
             } = &self.gpu;
             DrawnView::new(Renderer::new(adapter, device.clone(), queue.clone()))
         });
+        if view.take_restart() {
+            drawn.loaded = None;
+        }
         drawn.renderer.viewpoint = request.viewpoint;
         drawn.load(&self.pipeline, world, &self.shaders, request.size);
         let result = drawn.renderer.render(world, request.size);

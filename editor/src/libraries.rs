@@ -1,5 +1,6 @@
 use crate::panels::Panels;
 use crate::{Editor, Project};
+use editor_api::Level;
 use engine::Engine;
 use plugin_host::{HostError, PluginHost, Reload};
 use std::io;
@@ -39,7 +40,8 @@ impl Libraries {
         }
         for Reload { reloaded, errors } in [logic, panels] {
             for name in reloaded {
-                editor.messages.add(format!("`{name}` was reloaded"));
+                let text = format!("{name} a été rechargé");
+                editor.messages.add(Level::Information, "extension", text);
             }
             for error in errors {
                 report(editor, Err(error));
@@ -51,6 +53,7 @@ impl Libraries {
 
 fn report(editor: &mut Editor, result: Result<(), HostError>) {
     if let Err(error) = result {
-        editor.messages.add(error.to_string());
+        let text = error.to_string();
+        editor.messages.add(Level::Error, "extension", text);
     }
 }

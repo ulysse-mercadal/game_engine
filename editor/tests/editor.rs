@@ -3,7 +3,8 @@
 use bevy_reflect::Reflect;
 use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Event, Key, Modifiers, Pos2, Ui, Vec2, pos2};
+use editor_api::egui::{Event, Key, Modifiers, Pos2, Theme, Ui, Vec2, pos2};
+use editor_api::ui_kit::Icon;
 use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, Request, ViewRequest};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -46,6 +47,9 @@ fn editor(project: &Project) -> Editor {
     editor.open_scene(project).expect("the scene is valid");
     editor
 }
+
+/// Same as when the editor is opened.
+const SIZE: Vec2 = Vec2::new(1440.0, 900.0);
 
 type Window = Harness<'static, Editor>;
 
@@ -104,6 +108,10 @@ impl Panel for TestPanels {
         "Test"
     }
 
+    fn icon(&self) -> Icon {
+        Icon::Plugin
+    }
+
     fn ui(&mut self, _: &mut Ui, ctx: &mut PanelContext) {
         let (panics, size) = {
             let state = self.0.lock().unwrap();
@@ -124,7 +132,7 @@ fn open_with(plugin: TestPlugin, panels: TestPanels) -> Window {
 
 fn window(editor: Editor) -> Window {
     let mut window = Harness::builder()
-        .with_size(Vec2::new(1200.0, 800.0))
+        .with_size(SIZE)
         .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
     // Imported models appear on the second frame.
     window.run_steps(4);
@@ -143,6 +151,11 @@ fn find(world: &World, name: &str) -> Entity {
 
 fn click(window: &mut Window, label: &str) {
     window.get_by_role_and_label(Role::Button, label).click();
+    window.run_steps(3);
+}
+
+fn open_tab(window: &mut Window, title: &str) {
+    window.get_by_role_and_label(Role::Tab, title).click();
     window.run_steps(3);
 }
 
@@ -167,11 +180,9 @@ fn click_at(window: &mut Window, position: Pos2) {
 }
 
 /// Replaces the text of a field, without leaving it.
-fn write(window: &mut Window, field: usize, text: &str) {
-    let position = {
-        let field = window.get_all_by_role(Role::TextInput).nth(field);
-        field.expect("the field is shown").rect().center()
-    };
+fn write(window: &mut Window, field: &str, text: &str) {
+    let field = window.get_by_role_and_label(Role::TextInput, field);
+    let position = field.rect().center();
     click_at(window, position);
     press(window, Modifiers::COMMAND, Key::A);
     window.event(Event::Text(text.to_owned()));
@@ -200,7 +211,7 @@ fn drag_number(window: &mut Window, text: &str) {
 
 fn no_message(window: &Window) {
     let messages = window.state().messages();
-    let messages: Vec<_> = messages.iter().map(ToString::to_string).collect();
+    let messages: Vec<_> = messages.iter().map(|message| &message.text).collect();
     assert!(messages.is_empty(), "{messages:?}");
 }
 
@@ -232,8 +243,8 @@ fn a_deleted_entity_comes_back_with_its_children() {
 #[test]
 fn an_entity_is_added_and_selected() {
     let mut window = open();
-    click(&mut window, "Add entity");
-    let added = find(window.state().world(), "Entity");
+    click(&mut window, "Nouvel objet");
+    let added = find(window.state().world(), "Objet");
     assert!(window.state_mut().selection().contains(added));
     assert!(window.state().world().has::<Transform>(added));
     no_message(&window);
@@ -244,7 +255,7 @@ fn a_new_name_is_one_change() {
     let mut window = open();
     click(&mut window, "Lamp");
     let lamp = find(window.state().world(), "Lamp");
-    write(&mut window, 0, "Moon");
+    write(&mut window, "Nom", "Moon");
     press(&mut window, Modifiers::NONE, Key::Enter);
     let name = |window: &Window| window.state().world().get::<Name>(lamp).unwrap().0.clone();
     assert_eq!(name(&window), "Moon");
@@ -271,9 +282,9 @@ fn a_whole_drag_is_undone_at_once() {
 #[test]
 fn a_component_is_added_from_the_menu() {
     let mut window = open();
-    click(&mut window, "Add entity");
-    let entity = find(window.state().world(), "Entity");
-    click(&mut window, "Add component");
+    click(&mut window, "Nouvel objet");
+    let entity = find(window.state().world(), "Objet");
+    click(&mut window, "Ajouter un composant");
     click(&mut window, "PointLight");
     assert!(window.state().world().has::<PointLight>(entity));
     undo(&mut window);
@@ -285,7 +296,7 @@ fn a_component_is_added_from_the_menu() {
 fn a_click_in_the_view_selects_what_is_there() {
     let mut window = open();
     // The crates are in the middle of the start scene.
-    let center = pos2(540.0, 330.0);
+    let center = pos2(695.0, 397.0);
     window.hover_at(center);
     window.drag_at(center);
     window.drop_at(center);
@@ -307,7 +318,7 @@ fn a_name_being_written_is_kept_when_something_else_is_selected() {
     let mut window = open();
     click(&mut window, "Lamp");
     let lamp = find(window.state().world(), "Lamp");
-    write(&mut window, 0, "Moon");
+    write(&mut window, "Nom", "Moon");
     click(&mut window, "Crates");
     let name = window.state().world().get::<Name>(lamp).unwrap().0.clone();
     assert_eq!(name, "Moon");
@@ -320,7 +331,7 @@ fn a_name_being_written_is_kept_when_something_else_is_selected() {
 fn escape_gives_up_what_was_written() {
     let mut window = open();
     click(&mut window, "Lamp");
-    write(&mut window, 0, "Moon");
+    write(&mut window, "Nom", "Moon");
     press(&mut window, Modifiers::NONE, Key::Escape);
     find(window.state().world(), "Lamp");
     no_message(&window);
@@ -401,7 +412,7 @@ fn every_kind_of_field_can_be_changed() {
 fn a_panel_that_panics_is_stopped() {
     let panels = TestPanels::default();
     let mut window = open_with(TestPlugin, panels.clone());
-    window.get_by_label("Test").click();
+    open_tab(&mut window, "Test");
     window.run_steps(3);
     no_message(&window);
     panels.0.lock().unwrap().panics = true;
@@ -409,8 +420,12 @@ fn a_panel_that_panics_is_stopped() {
     panels.0.lock().unwrap().panics = false;
     window.run_steps(2);
     let messages = window.state().messages();
-    let messages: Vec<_> = messages.iter().map(ToString::to_string).collect();
-    assert_eq!(messages, ["the panel `Test` stopped: it is broken"]);
+    let messages: Vec<_> = messages.iter().map(|message| &*message.text).collect();
+    assert_eq!(messages, ["Test s'est arrêté : it is broken"]);
+    let is_shown = |window: &Window, label| window.query_by_label(label).is_some();
+    assert!(is_shown(&window, "it is broken"));
+    click(&mut window, "Relancer");
+    assert!(!is_shown(&window, "it is broken"));
     // The others still work.
     click(&mut window, "Lamp");
     assert!(window.state_mut().selection().entity().is_some());
@@ -428,7 +443,7 @@ fn a_view_recovers_from_a_size_that_is_refused() {
         let mut errors_with = |size| {
             panels.0.lock().unwrap().size = size;
             let mut window = window(std::mem::take(&mut editor));
-            window.get_by_label("Test").click();
+            open_tab(&mut window, "Test");
             window.run_steps(3);
             editor = std::mem::take(window.state_mut());
             panels.0.lock().unwrap().errors.clone()
@@ -442,7 +457,7 @@ fn a_view_recovers_from_a_size_that_is_refused() {
 #[test]
 fn the_window_is_drawn_with_the_scene() {
     // Without the text around it, which changes at each run.
-    let view = [200, 100, 680, 480];
+    let view = [270, 170, 780, 490];
     let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/view.png");
     for gpu in render_testing::all() {
         let project = project();
@@ -451,7 +466,7 @@ fn the_window_is_drawn_with_the_scene() {
         editor.use_gpu(&project, gpu.clone()).unwrap();
         let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu);
         let mut window = Harness::builder()
-            .with_size(Vec2::new(1200.0, 800.0))
+            .with_size(SIZE)
             .renderer(renderer)
             .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
         window.run_steps(4);
@@ -482,4 +497,84 @@ fn render_state(gpu: &Gpu) -> egui_wgpu::RenderState {
         queue,
     };
     egui_kittest::wgpu::create_render_state(setup.into(), RendererOptions::default())
+}
+
+fn choose(window: &mut Window, menu: &str, item: &str) {
+    click(window, menu);
+    click(window, item);
+}
+
+#[test]
+fn the_theme_and_the_font_change_without_a_restart() {
+    let mut window = open();
+    assert_eq!(window.ctx.theme(), Theme::Dark);
+    choose(&mut window, "Affichage", "Thème clair");
+    assert_eq!(window.ctx.theme(), Theme::Light);
+    let width = |window: &Window| {
+        let tab = window.get_by_role_and_label(Role::Tab, "Statistiques");
+        tab.rect().width()
+    };
+    let before = width(&window);
+    choose(&mut window, "Affichage", "Police Inter");
+    assert_ne!(width(&window), before);
+    no_message(&window);
+}
+
+#[test]
+fn a_panel_is_closed_and_opened_from_the_menu() {
+    let mut window = open();
+    let is_open = |window: &Window| {
+        let tab = window.query_by_role_and_label(Role::Tab, "Statistiques");
+        tab.is_some()
+    };
+    choose(&mut window, "Panneaux", "Statistiques");
+    assert!(!is_open(&window));
+    choose(&mut window, "Panneaux", "Statistiques");
+    assert!(is_open(&window));
+    choose(&mut window, "Panneaux", "Statistiques");
+    choose(&mut window, "Panneaux", "Rétablir la disposition");
+    assert!(is_open(&window));
+}
+
+#[test]
+fn a_dragged_tab_joins_another_side() {
+    let mut window = open();
+    let tab = |window: &Window, title| {
+        let tab = window.get_by_role_and_label(Role::Tab, title);
+        tab.rect().center()
+    };
+    let start = tab(&window, "Statistiques");
+    let end = tab(&window, "Propriétés");
+    window.hover_at(start);
+    window.drag_at(start);
+    window.run_steps(1);
+    for step in 1..=5 {
+        window.hover_at(start.lerp(end, step as f32 / 5.0));
+        window.run_steps(1);
+    }
+    window.drop_at(end);
+    window.run_steps(3);
+    assert_eq!(tab(&window, "Statistiques").y, tab(&window, "Propriétés").y);
+}
+
+#[test]
+fn the_search_hides_the_other_objects() {
+    let mut window = open();
+    write(&mut window, "Rechercher un objet", "lam");
+    window.run_steps(2);
+    assert!(window.query_by_label("Lamp").is_some());
+    assert!(window.query_by_label("Camera").is_none());
+}
+
+#[test]
+fn an_object_is_renamed_in_the_hierarchy() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    let lamp = find(window.state().world(), "Lamp");
+    press(&mut window, Modifiers::NONE, Key::F2);
+    window.event(Event::Text("Moon".to_owned()));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let name = &window.state().world().get::<Name>(lamp).unwrap().0;
+    assert_eq!(name, "Moon");
+    no_message(&window);
 }

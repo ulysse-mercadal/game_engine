@@ -1,0 +1,274 @@
+//! What is in the menus, however they are drawn.
+
+use crate::Editor;
+use editor_api::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
+use editor_api::ui_kit::{Icon, Typeface};
+use editor_api::{ActionContext, Commands, WorldView};
+use engine_api::ecs::catch_panic;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Menu {
+    pub title: &'static str,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Line {
+    Item(Item),
+    Separator,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub label: String,
+    pub icon: Option<Icon>,
+    pub shortcut: Option<KeyboardShortcut>,
+    pub is_checked: bool,
+    pub is_enabled: bool,
+    pub choice: Choice,
+}
+
+/// What an item of a menu does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Choice {
+    Quit,
+    Undo,
+    Redo,
+    /// An action of a plugin, by id.
+    Action(&'static str),
+    DarkTheme(bool),
+    Typeface(Typeface),
+    TogglePanel(String),
+    ResetLayout,
+    ShowExtensions,
+    ShowShortcuts,
+}
+
+const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+const REDO: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
+const REDO_ON_WINDOWS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+
+impl Item {
+    fn new(label: impl Into<String>, choice: Choice) -> Self {
+        Self {
+            label: label.into(),
+            icon: None,
+            shortcut: None,
+            is_checked: false,
+            is_enabled: true,
+            choice,
+        }
+    }
+
+    fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    fn shortcut(mut self, shortcut: KeyboardShortcut) -> Self {
+        self.shortcut = Some(shortcut);
+        self
+    }
+
+    fn checked(mut self, is_checked: bool) -> Self {
+        self.is_checked = is_checked;
+        self
+    }
+
+    fn enabled(mut self, is_enabled: bool) -> Self {
+        self.is_enabled = is_enabled;
+        self
+    }
+}
+
+/// The keys of a shortcut, as they are called on the keyboard.
+pub fn shortcut_text(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
+    let text = ui.ctx().format_shortcut(shortcut);
+    text.replace("Delete", "Suppr")
+}
+
+impl Editor {
+    pub(crate) fn menus(&mut self) -> Vec<Menu> {
+        vec![
+            menu("Fichier", [Item::new("Quitter", Choice::Quit)]),
+            self.edit_menu(),
+            self.scene_menu(),
+            self.view_menu(),
+            self.panels_menu(),
+            menu(
+                "Extensions",
+                [Item::new("Extensions chargées", Choice::ShowExtensions).icon(Icon::Plugin)],
+            ),
+            menu(
+                "Aide",
+                [Item::new("Raccourcis", Choice::ShowShortcuts).icon(Icon::Info)],
+            ),
+        ]
+    }
+
+    fn edit_menu(&self) -> Menu {
+        let item = |name: &str, change: Option<&str>, choice| {
+            let label = change.map(|change| format!("{name} : {change}"));
+            let is_enabled = label.is_some();
+            Item::new(label.unwrap_or_else(|| name.to_owned()), choice).enabled(is_enabled)
+        };
+        let undo = item("Annuler", self.history.next_undo(), Choice::Undo);
+        let redo = item("Rétablir", self.history.next_redo(), Choice::Redo);
+        menu(
+            "Édition",
+            [
+                undo.icon(Icon::Undo).shortcut(UNDO),
+                redo.icon(Icon::Redo).shortcut(REDO),
+            ],
+        )
+    }
+
+    fn scene_menu(&mut self) -> Menu {
+        let actions = self.panels.actions().to_vec();
+        let items = actions.into_iter().map(|action| {
+            let is_enabled = self.with_actions(|ctx| (action.is_enabled)(ctx));
+            Item {
+                icon: action.icon,
+                shortcut: action.shortcut,
+                ..Item::new(action.label, Choice::Action(action.id))
+                    .enabled(is_enabled.unwrap_or(false))
+            }
+        });
+        menu("Scène", items.collect::<Vec<_>>())
+    }
+
+    fn view_menu(&self) -> Menu {
+        let preferences = self.preferences;
+        let theme = |label, is_dark| {
+            let is_checked = preferences.is_dark == is_dark;
+            Item::new(label, Choice::DarkTheme(is_dark)).checked(is_checked)
+        };
+        let typefaces = Typeface::ALL.map(|typeface| {
+            let label = format!("Police {}", typeface.name());
+            let is_checked = preferences.typeface == typeface;
+            Line::Item(Item::new(label, Choice::Typeface(typeface)).checked(is_checked))
+        });
+        let mut menu = menu(
+            "Affichage",
+            [theme("Thème sombre", true), theme("Thème clair", false)],
+        );
+        menu.lines.push(Line::Separator);
+        menu.lines.extend(typefaces);
+        menu
+    }
+
+    fn panels_menu(&self) -> Menu {
+        let panels = self.panels.iter().map(|panel| {
+            let choice = Choice::TogglePanel(panel.id.to_owned());
+            Item::new(&*panel.title, choice).checked(self.layout.is_open(panel.id))
+        });
+        let mut menu = menu("Panneaux", panels.collect::<Vec<_>>());
+        menu.lines.push(Line::Separator);
+        let reset = Item::new("Rétablir la disposition", Choice::ResetLayout);
+        menu.lines.push(Line::Item(reset));
+        menu
+    }
+
+    pub(crate) fn choose(&mut self, ctx: &Context, choice: Choice) {
+        match choice {
+            Choice::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Choice::Undo => self.undo(),
+            Choice::Redo => self.redo(),
+            Choice::Action(id) => self.act(id),
+            Choice::DarkTheme(is_dark) => self.preferences.is_dark = is_dark,
+            Choice::Typeface(typeface) => self.preferences.typeface = typeface,
+            Choice::TogglePanel(panel) => match self.layout.is_open(&panel) {
+                true => self.layout.close(&panel),
+                false => self.layout.show(&panel, &self.panels),
+            },
+            Choice::ResetLayout => self.layout = Default::default(),
+            Choice::ShowExtensions => self.dialog = Some(crate::dialogs::Dialog::Extensions),
+            Choice::ShowShortcuts => self.dialog = Some(crate::dialogs::Dialog::Shortcuts),
+        }
+    }
+
+    /// For a menu that is not drawn by egui, and takes the shortcuts for itself.
+    #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
+    pub(crate) fn choose_from_system(&mut self, ctx: &Context, item: Item) {
+        let shortcut = item.shortcut.filter(|_| ctx.text_edit_focused());
+        match shortcut {
+            // It is for the text.
+            Some(shortcut) => ctx.input_mut(|input| input.events.push(press(shortcut))),
+            None => self.choose(ctx, item.choice),
+        }
+    }
+
+    pub(crate) fn shortcuts(&mut self, ui: &Ui) {
+        // A text being written has its own undo.
+        if ui.ctx().text_edit_focused() || self.dialog.is_some() {
+            return;
+        }
+        let mut shortcuts = vec![(REDO_ON_WINDOWS, Choice::Redo)];
+        for menu in self.menus() {
+            let items = menu.lines.into_iter().filter_map(Line::item);
+            let items = items.filter(|item| item.is_enabled);
+            shortcuts.extend(items.filter_map(|item| Some((item.shortcut?, item.choice))));
+        }
+        // First, or the shorter shortcut would take it.
+        shortcuts.sort_by_key(|(shortcut, _)| !shortcut.modifiers.shift);
+        let pressed = shortcuts
+            .into_iter()
+            .find(|(shortcut, _)| ui.input_mut(|input| input.consume_shortcut(shortcut)));
+        if let Some((_, choice)) = pressed {
+            self.choose(ui.ctx(), choice);
+        }
+    }
+
+    fn act(&mut self, id: &str) {
+        let action = self.panels.actions().iter().find(|it| it.id == id).cloned();
+        let Some(action) = action else {
+            return;
+        };
+        if let Err(error) = self.with_actions(|ctx| (action.run)(ctx)) {
+            let text = format!("« {} » a échoué : {error}", action.label);
+            self.messages
+                .add(editor_api::Level::Error, "extension", text);
+        }
+    }
+
+    /// Calls the code of a plugin, then makes what it asks for.
+    fn with_actions<R>(&mut self, call: impl FnOnce(&mut ActionContext) -> R) -> Result<R, String> {
+        let mut commands = Commands::default();
+        let result = catch_panic(|| {
+            call(&mut ActionContext {
+                world: WorldView::new(self.engine.world()),
+                commands: &mut commands,
+                selection: &mut self.selection,
+            })
+        });
+        for request in commands.take() {
+            self.run(request);
+        }
+        result
+    }
+}
+
+impl Line {
+    pub fn item(self) -> Option<Item> {
+        match self {
+            Self::Item(item) => Some(item),
+            Self::Separator => None,
+        }
+    }
+}
+
+fn menu(title: &'static str, items: impl IntoIterator<Item = Item>) -> Menu {
+    let lines = items.into_iter().map(Line::Item).collect();
+    Menu { title, lines }
+}
+
+fn press(shortcut: KeyboardShortcut) -> Event {
+    Event::Key {
+        key: shortcut.logical_key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: shortcut.modifiers,
+    }
+}

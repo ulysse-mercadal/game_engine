@@ -1,4 +1,5 @@
-use crate::{Editor, Layout, Libraries, Project};
+use crate::{Editor, Layout, Libraries, Preferences, Project};
+use editor_api::Level;
 use editor_api::egui::{Ui, ViewportBuilder};
 use eframe::{App, CreationContext, NativeOptions, Storage};
 use egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
@@ -10,14 +11,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const NAME: &str = "game_engine editor";
-const LAYOUT: &str = "layout";
+/// The version changes with what is saved.
+const LAYOUT: &str = "layout.2";
+const PREFERENCES: &str = "preferences";
 /// How often to look for plugins that were built again.
 const RELOAD_PERIOD: Duration = Duration::from_millis(500);
 
 /// Opens the window and returns when it is closed. `libraries` is where the plugins are.
 pub fn run(project: Project, libraries: &Path, backends: Backends) -> eframe::Result {
     let options = NativeOptions {
-        viewport: ViewportBuilder::default().with_inner_size([1440.0, 900.0]),
+        viewport: ViewportBuilder::default()
+            .with_inner_size([1440.0, 900.0])
+            .with_min_inner_size([900.0, 560.0]),
         wgpu_options: WgpuConfiguration {
             wgpu_setup: setup(backends),
             ..WgpuConfiguration::default()
@@ -43,6 +48,8 @@ struct Window {
     editor: Editor,
     libraries: Libraries,
     last_reload: Instant,
+    #[cfg(target_os = "macos")]
+    menu: crate::native_menu::NativeMenu,
 }
 
 impl Window {
@@ -57,15 +64,21 @@ impl Window {
         let libraries = Libraries::load(libraries, project, &mut editor)?;
         let opened = editor.open_scene(project);
         for error in [ready, opened].into_iter().filter_map(Result::err) {
-            editor.messages.add(error.to_string());
+            let text = error.to_string();
+            editor.messages.add(Level::Error, "projet", text);
         }
-        let saved = context.storage;
-        let saved = saved.and_then(|storage| eframe::get_value::<Layout>(storage, LAYOUT));
-        editor.layout = saved.unwrap_or_default();
+        if let Some(storage) = context.storage {
+            let layout = eframe::get_value::<Layout>(storage, LAYOUT);
+            editor.layout = layout.unwrap_or_default();
+            let preferences = eframe::get_value::<Preferences>(storage, PREFERENCES);
+            editor.preferences = preferences.unwrap_or_default();
+        }
         Ok(Self {
             editor,
             libraries,
             last_reload: Instant::now(),
+            #[cfg(target_os = "macos")]
+            menu: crate::native_menu::NativeMenu::new(&context.egui_ctx),
         })
     }
 }
@@ -76,11 +89,14 @@ impl App for Window {
             self.last_reload = Instant::now();
             self.libraries.reload_changed(&mut self.editor);
         }
+        #[cfg(target_os = "macos")]
+        self.menu.update(&mut self.editor, ui.ctx());
         self.editor.ui(ui);
         ui.request_repaint_after(RELOAD_PERIOD);
     }
 
     fn save(&mut self, storage: &mut dyn Storage) {
         eframe::set_value(storage, LAYOUT, &self.editor.layout);
+        eframe::set_value(storage, PREFERENCES, &self.editor.preferences);
     }
 }

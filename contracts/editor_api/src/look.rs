@@ -1,0 +1,148 @@
+use crate::WorldView;
+use engine_api::ecs::Entity;
+use ui_kit::Icon;
+
+/// How panels show a component. One that has none is still shown, from its type.
+///
+/// ```
+/// # use editor_api::{ComponentLook, FieldLook};
+/// # use editor_api::ui_kit::Icon;
+/// ComponentLook::new("light.point", Icon::PointLight)
+///     .field(FieldLook::new("range", "Portée").unit("m"));
+/// ```
+#[derive(Clone, Debug)]
+pub struct ComponentLook {
+    pub id: &'static str,
+    /// Also the one of the entities that have this component, see [`Looks::icon`].
+    pub icon: Icon,
+    pub is_hidden: bool,
+    pub is_always_on: bool,
+    pub fields: Vec<FieldLook>,
+    pub outline: Option<Outline>,
+}
+
+/// Lines to draw over the scene for a selected entity, in the world.
+pub type Outline = fn(WorldView, Entity) -> Vec<Vec<[f32; 3]>>;
+
+#[derive(Clone, Debug)]
+pub struct FieldLook {
+    /// In the code.
+    pub name: &'static str,
+    /// What the user reads.
+    pub label: &'static str,
+    pub unit: &'static str,
+    pub decimals: Option<usize>,
+    pub kind: FieldKind,
+    /// The smallest and the largest value.
+    pub limits: Option<[f64; 2]>,
+}
+
+/// What the numbers of a field mean.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FieldKind {
+    #[default]
+    Plain,
+    /// Red, green and blue, linear.
+    Color,
+    /// In radians. The user sees degrees.
+    Angle,
+}
+
+impl ComponentLook {
+    pub fn new(id: &'static str, icon: Icon) -> Self {
+        Self {
+            id,
+            icon,
+            is_hidden: false,
+            is_always_on: false,
+            fields: Vec::new(),
+            outline: None,
+        }
+    }
+
+    /// For a component that plugins keep for themselves, or that has its own place in
+    /// the editor.
+    pub fn hidden(id: &'static str) -> Self {
+        Self {
+            is_hidden: true,
+            ..Self::new(id, Icon::Group)
+        }
+    }
+
+    /// Takes away the box that turns the component off.
+    pub fn always_on(mut self) -> Self {
+        self.is_always_on = true;
+        self
+    }
+
+    pub fn field(mut self, field: FieldLook) -> Self {
+        self.fields.push(field);
+        self
+    }
+
+    pub fn outline(mut self, outline: Outline) -> Self {
+        self.outline = Some(outline);
+        self
+    }
+}
+
+impl FieldLook {
+    pub fn new(name: &'static str, label: &'static str) -> Self {
+        Self {
+            name,
+            label,
+            unit: "",
+            decimals: None,
+            kind: FieldKind::Plain,
+            limits: None,
+        }
+    }
+
+    pub fn unit(mut self, unit: &'static str) -> Self {
+        self.unit = unit;
+        self
+    }
+
+    pub fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = Some(decimals);
+        self
+    }
+
+    /// As the user sees them: in degrees for an angle.
+    pub fn limits(mut self, lowest: f64, highest: f64) -> Self {
+        self.limits = Some([lowest, highest]);
+        self
+    }
+
+    pub fn kind(mut self, kind: FieldKind) -> Self {
+        self.kind = kind;
+        self
+    }
+}
+
+/// The looks that plugins gave.
+#[derive(Default)]
+pub struct Looks {
+    all: Vec<ComponentLook>,
+}
+
+impl Looks {
+    pub fn get(&self, component: &str) -> Option<&ComponentLook> {
+        self.all.iter().find(|look| look.id == component)
+    }
+
+    /// The one of the first component that has a look, in the order of the plugins of
+    /// the project.
+    pub fn icon(&self, world: WorldView, entity: Entity) -> Icon {
+        let components = world.components_of(entity);
+        let mut visible = self.all.iter().filter(|look| !look.is_hidden);
+        // Almost everything has a place: it only says that the entity is a group.
+        let found = visible.find(|look| !look.is_always_on && components.contains(&look.id));
+        found.map_or(Icon::Group, |look| look.icon)
+    }
+
+    /// Adds those of a plugin, for the editor.
+    pub fn extend(&mut self, looks: &[ComponentLook]) {
+        self.all.extend_from_slice(looks);
+    }
+}

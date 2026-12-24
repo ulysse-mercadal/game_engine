@@ -7,6 +7,7 @@ pub struct View {
     request: Option<ViewRequest>,
     texture: Option<TextureId>,
     errors: Vec<String>,
+    is_restarted: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +34,11 @@ impl View {
         self.texture
     }
 
+    /// Starts again from nothing, when the errors may be gone.
+    pub fn restart(&mut self) {
+        self.is_restarted = true;
+    }
+
     /// Why the last image could not be drawn. The one before stays in the texture.
     pub fn errors(&self) -> &[String] {
         &self.errors
@@ -44,6 +50,11 @@ impl View {
     /// `None` if the panel did not draw the scene since the last call.
     pub fn take_request(&mut self) -> Option<ViewRequest> {
         self.request.take()
+    }
+
+    /// Whether a panel asked to restart since the last call.
+    pub fn take_restart(&mut self) -> bool {
+        std::mem::take(&mut self.is_restarted)
     }
 
     pub fn finish(&mut self, texture: Option<TextureId>, errors: Vec<String>) {
