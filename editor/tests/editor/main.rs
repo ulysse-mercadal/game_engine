@@ -2,6 +2,7 @@
 
 mod extensions;
 mod game;
+mod properties;
 mod scenes;
 mod selection;
 mod tools;

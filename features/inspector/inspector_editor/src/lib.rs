@@ -3,7 +3,10 @@
 
 mod clipboard;
 mod fields;
+mod first_value;
+mod list_change;
 mod numbers;
+mod proportions;
 
 use bevy_reflect::TypeInfo;
 use clipboard::Copied;
@@ -13,16 +16,18 @@ use editor_api::ui_kit::{
     menu, semibold, size, text,
 };
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, WorldView,
-    export_editor_plugin,
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Panel, PanelContext, Place,
+    WorldView, export_editor_plugin,
 };
 use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use engine_api::{
     Batch, Command, DespawnAll, Duplicate, EnableComponent, Manifest, RemoveComponent, SetComponent,
 };
-use fields::{Edit, differences};
+use fields::{Change, Edit, Options, differences};
+use proportions::Proportions;
 use scene_editor_types::{ToolSettings, is_inactive, set_active};
 use scene_types::Name;
+use std::cell::Cell;
 
 #[derive(Default)]
 struct InspectorEditor;
@@ -309,20 +314,30 @@ fn value_ui(
         Ok(values) => values,
         Err(error) => return error_details(ui, &error, f32::INFINITY),
     };
+    let before = values.clone();
     let Some((main, others)) = values.split_last_mut() else {
         return;
     };
     let mixed = differences(main, others);
     let default = (component.default_value)().ok();
     let info = Some((component.type_info)());
-    let steps = ctx.session.get_or_default::<ToolSettings>().steps();
-    let angle_step = steps.map(|steps| f64::from(steps.angle));
+    let settings = ctx.session.get_or_default::<ToolSettings>();
+    let options = Options {
+        angle_step: settings.steps().map(|steps| f64::from(steps.angle)),
+        links_scale: Cell::new(settings.links_scale),
+    };
     let default = default.as_ref();
-    let edit = fields::edit(ui, main, info, default, look, &mixed, angle_step);
+    let edit = fields::edit(ui, main, info, default, look, &mixed, &options);
+    settings.links_scale = options.links_scale.get();
     let Some(edit) = edit else {
         return;
     };
     copy_change(main, others, &edit);
+    if options.links_scale.get()
+        && let Some((path, axis)) = changed_axis(&edit, look)
+    {
+        keep_proportions(ctx, entities, &before, &mut values, &path, axis);
+    }
     let changes = entities.iter().zip(values);
     let changes = Batch::of(changes.map(|(entity, value)| SetComponent {
         entity: *entity,
@@ -345,9 +360,43 @@ fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     let parts = others
         .iter_mut()
         .filter_map(|it| it.pointer_mut(&edit.path));
-    match edit.angle {
-        Some(angle) => parts.for_each(|part| angle.set(part)),
-        None => parts.for_each(|part| part.clone_from(new)),
+    match &edit.change {
+        Change::Value => parts.for_each(|part| part.clone_from(new)),
+        Change::Angle(angle) => parts.for_each(|part| angle.set(part)),
+        Change::List(change) => {
+            let lists = parts.filter_map(Value::as_array_mut);
+            lists.for_each(|items| change.apply(items));
+        }
+    }
+}
+
+/// Where the scale that changed is in the component, and which of its axes did.
+fn changed_axis(edit: &Edit, look: Option<&ComponentLook>) -> Option<(String, usize)> {
+    let (path, axis) = edit.path.rsplit_once('/')?;
+    let is_scale = |field: &&FieldLook| {
+        field.kind == FieldKind::Scale && path.strip_prefix('/') == Some(field.name)
+    };
+    look?.fields.iter().find(is_scale)?;
+    Some((path.to_owned(), axis.parse().ok()?))
+}
+
+/// The other axes of the scale at `path` change as much as the one that did.
+fn keep_proportions(
+    ctx: &mut PanelContext,
+    entities: &[Entity],
+    before: &[Value],
+    values: &mut [Value],
+    path: &str,
+    axis: usize,
+) {
+    let proportions = ctx.session.get_or_default::<Proportions>();
+    proportions.keep_only(entities);
+    for ((entity, old), new) in entities.iter().zip(before).zip(values) {
+        let old = old.pointer(path).and_then(Value::as_array);
+        let new = new.pointer_mut(path).and_then(Value::as_array_mut);
+        if let (Some(old), Some(new)) = (old, new) {
+            proportions.follow(*entity, old, new, axis);
+        }
     }
 }
 

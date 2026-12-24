@@ -1,4 +1,4 @@
-use crate::fields::Edit;
+use crate::fields::{Change, Edit};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Edited, Number as Control, color, number, vector};
 use editor_api::{FieldKind, FieldLook};
@@ -77,12 +77,12 @@ pub fn edit_rotation(
     angles[index] = edited.value as f32;
     ui.data_mut(|data| data.insert_temp(id, angles));
     items.clone_from_slice(&saved(from_angles(angles)));
-    let angle = Some(Angle {
+    let angle = Angle {
         axis: index,
         degrees: angles[index],
-    });
+    };
     Some(Edit {
-        angle,
+        change: Change::Angle(angle),
         ..edit_of(edited)
     })
 }

@@ -59,7 +59,7 @@ fn looks() -> [ComponentLook; 9] {
             .always_on()
             .field(FieldLook::new("translation", "Position").decimals(3))
             .field(FieldLook::new("rotation", "Rotation"))
-            .field(FieldLook::new("scale", "Échelle")),
+            .field(FieldLook::new("scale", "Échelle").kind(FieldKind::Scale)),
         ComponentLook::new("scene.mesh_instance", Icon::Mesh)
             .field(FieldLook::new("mesh", "Maillage"))
             .field(FieldLook::new("material", "Matériau")),
