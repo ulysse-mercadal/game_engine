@@ -275,21 +275,69 @@ fn the_window_is_drawn_with_the_scene() {
     let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/view.png");
     let _alone = use_gpu_alone();
     for gpu in render_testing::all() {
-        let project = project();
-        let mut editor = editor(&project);
-        let gpu = render_state(gpu);
-        editor.use_gpu(&project, gpu.clone()).unwrap();
-        let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu);
-        let mut window = Harness::builder()
-            .with_size(SIZE)
-            .renderer(renderer)
-            .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
-        window.run_steps(4);
+        let mut window = open_with_gpu(gpu);
         let image = window.render().expect("the window is drawn");
         let pixels = crop(&image, view);
         render_testing::compare(&pixels, [view[2], view[3]], &reference);
         no_message(&window);
     }
+}
+
+#[test]
+fn a_color_is_taken_from_the_window() {
+    let _alone = use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = open_with_gpu(gpu);
+        click(&mut window, "Lamp");
+        let lamp = find(window.state().world(), "Lamp");
+        let before = light_of(&window, lamp).color;
+        // A plank of a crate, far from the pointer when the eyedropper is taken.
+        let place = pos2(690.0, 300.0);
+
+        take_eyedropper(&mut window);
+        press(&mut window, Modifiers::NONE, Key::Escape);
+        click_at(&mut window, place);
+        assert_eq!(light_of(&window, lamp).color, before);
+
+        click(&mut window, "Lamp");
+        take_eyedropper(&mut window);
+        let image = window.render().expect("the window is drawn");
+        let [red, green, blue, _] = image.get_pixel(place.x as u32, place.y as u32).0;
+        click_at(&mut window, place);
+        assert_ne!(light_of(&window, lamp).color, before);
+        let code = format!("#{red:02X}{green:02X}{blue:02X}");
+        let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
+        assert_eq!(field.value().as_deref(), Some(&*code));
+        // The click did not reach the view.
+        assert!(window.state_mut().selection().contains(lamp));
+        undo(&mut window);
+        assert_eq!(light_of(&window, lamp).color, before);
+        no_message(&window);
+    }
+}
+
+/// The button is there when the pointer is over the field.
+fn take_eyedropper(window: &mut Window) {
+    let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
+    let position = field.rect().center();
+    window.hover_at(position);
+    window.run_steps(2);
+    click(window, "Prélever la couleur : Couleur");
+}
+
+/// A window with a picture. Call [`use_gpu_alone`] before.
+fn open_with_gpu(gpu: &Gpu) -> Window {
+    let project = project();
+    let mut editor = editor(&project);
+    let gpu = render_state(gpu);
+    editor.use_gpu(&project, gpu.clone()).unwrap();
+    let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu);
+    let mut window = Harness::builder()
+        .with_size(SIZE)
+        .renderer(renderer)
+        .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
+    window.run_steps(4);
+    window
 }
 
 fn crop(image: &RgbaImage, [left, top, width, height]: [u32; 4]) -> Vec<u8> {

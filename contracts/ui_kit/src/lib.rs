@@ -11,6 +11,7 @@ mod check;
 mod choice;
 mod color;
 mod expression;
+mod eyedropper;
 mod fonts;
 mod icons;
 mod list;

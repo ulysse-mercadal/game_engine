@@ -1,0 +1,251 @@
+use crate::property::side_button;
+use crate::{Icon, Theme, size};
+use egui::epaint::RectShape;
+use egui::mutex::Mutex;
+use egui::{
+    Align2, Area, Color32, ColorImage, Context, CursorIcon, FontId, Id, Key, Modifiers, Order,
+    Painter, Pos2, Rect, Sense, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
+};
+use std::sync::Arc;
+
+/// Pixels of the window that the magnifier shows on each side of the one in the middle.
+const AROUND: f32 = 5.0;
+/// Size of one of these pixels.
+const ZOOM: f32 = 10.0;
+/// Between the pointer and the magnifier.
+const DISTANCE: f32 = 16.0;
+const CODE_HEIGHT: f32 = 24.0;
+
+/// What the window looked like when the eyedropper was taken.
+type Picture = Arc<Mutex<Option<Arc<ColorImage>>>>;
+
+/// Someone is looking for a color.
+#[derive(Clone)]
+struct Search {
+    /// The field that gets the color.
+    field: Id,
+    picture: Picture,
+    texture: Option<TextureHandle>,
+    /// The last time the field was there.
+    frame: u64,
+}
+
+/// A small button that takes the color of any pixel of the window. It shows up when the
+/// pointer is over `field`, or with the keyboard.
+pub fn eyedropper(ui: &Ui, name: &str, field: Rect) -> Option<[u8; 3]> {
+    let id = ui.scope_id().with(("eyedropper", name));
+    let is_shown = ui.rect_contains_pointer(field) || ui.memory(|memory| memory.has_focus(id));
+    if is_shown && button(ui, id, name, field) {
+        start(ui.ctx(), id);
+    }
+    let found = continue_search(ui, id)?;
+    Some([found.r(), found.g(), found.b()])
+}
+
+/// Width of the button in its field.
+pub fn eyedropper_width() -> f32 {
+    size::GUTTER + 6.0
+}
+
+fn button(ui: &Ui, id: Id, name: &str, field: Rect) -> bool {
+    let center = field.right_center() - vec2(eyedropper_width() / 2.0 + 2.0, 0.0);
+    let area = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
+    let label = format!("Prélever la couleur : {name}");
+    side_button(
+        ui,
+        id,
+        area,
+        Icon::Eyedropper,
+        &label,
+        "Prélever dans la fenêtre",
+    )
+}
+
+fn search_id() -> Id {
+    Id::unique("ui_kit.eyedropper")
+}
+
+fn start(ctx: &Context, field: Id) {
+    let picture = Picture::default();
+    let search = Search {
+        field,
+        picture: picture.clone(),
+        texture: None,
+        frame: ctx.cumulative_frame_nr(),
+    };
+    ctx.data_mut(|data| data.insert_temp(search_id(), search));
+    let window = ctx.clone();
+    ctx.request_screenshot(move |image| {
+        *picture.lock() = Some(image);
+        window.request_repaint();
+    });
+}
+
+/// Returns the color once it is found.
+fn continue_search(ui: &Ui, field: Id) -> Option<Color32> {
+    let ctx = ui.ctx();
+    let mut search = ctx.data(|data| data.get_temp::<Search>(search_id()))?;
+    if search.field != field {
+        return None;
+    }
+    let now = ctx.cumulative_frame_nr();
+    // The field went away in the middle of a search, and is back.
+    let is_old = search.frame + 1 < now;
+    if is_old || ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+        stop(ctx);
+        return None;
+    }
+    search.frame = now;
+    let picture = search.picture.lock().clone();
+    let found = picture.and_then(|picture| look(ui, &mut search, &picture));
+    match found {
+        Some(Look::Found(color)) => {
+            stop(ctx);
+            Some(color)
+        }
+        Some(Look::GivenUp) => {
+            stop(ctx);
+            None
+        }
+        None => {
+            ctx.data_mut(|data| data.insert_temp(search_id(), search));
+            None
+        }
+    }
+}
+
+fn stop(ctx: &Context) {
+    ctx.data_mut(|data| data.remove::<Search>(search_id()));
+}
+
+/// How a search ends.
+enum Look {
+    Found(Color32),
+    GivenUp,
+}
+
+/// Covers the window with its own picture, so that nothing moves under the pointer.
+fn look(ui: &Ui, search: &mut Search, picture: &Arc<ColorImage>) -> Option<Look> {
+    let ctx = ui.ctx();
+    let texture = search.texture.get_or_insert_with(|| {
+        let options = TextureOptions::NEAREST;
+        ctx.load_texture("eyedropper", picture.clone(), options)
+    });
+    let window = ctx.viewport_rect();
+    let cover = Area::new(search_id())
+        .order(Order::Foreground)
+        .fixed_pos(window.min)
+        .constrain(false)
+        .fade_in(false);
+    let cover = cover.show(ctx, |ui| {
+        let (_, response) = ui.allocate_exact_size(window.size(), Sense::click());
+        let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+        let painter = ui.painter();
+        painter.image(texture.id(), window, whole, Color32::WHITE);
+        if let Some(pointer) = response.hover_pos() {
+            let pixel = pixel_at(picture, window, pointer);
+            magnifier(ui, texture, window, pointer, pixel);
+        }
+        response.on_hover_cursor(CursorIcon::Crosshair)
+    });
+    ctx.move_to_top(cover.response.layer_id);
+    let response = cover.inner;
+    if response.secondary_clicked() {
+        return Some(Look::GivenUp);
+    }
+    let pointer = response.interact_pointer_pos()?;
+    let color = pixel_at(picture, window, pointer).1;
+    response.clicked().then_some(Look::Found(color))
+}
+
+/// The pixel of the picture under a point of the window, and its color.
+fn pixel_at(picture: &ColorImage, window: Rect, point: Pos2) -> ([usize; 2], Color32) {
+    let place = (point - window.min) / window.size();
+    let along = |place: f32, count: usize| {
+        let pixel = (place * count as f32).max(0.0) as usize;
+        pixel.min(count.saturating_sub(1))
+    };
+    let [width, height] = picture.resolution();
+    let pixel = [along(place.x, width), along(place.y, height)];
+    (pixel, picture[(pixel[0], pixel[1])])
+}
+
+/// The pixels around the pointer, and the code of the one that a click takes.
+fn magnifier(
+    ui: &Ui,
+    texture: &TextureHandle,
+    window: Rect,
+    pointer: Pos2,
+    (pixel, color): ([usize; 2], Color32),
+) {
+    let theme = Theme::of(ui);
+    let painter = ui.painter();
+    let area = magnifier_area(window, pointer);
+    let lens = area.with_max_y(area.bottom() - CODE_HEIGHT);
+    painter.rect_filled(area, 10.0, theme.menu);
+    painter.add(lens_shape(texture, lens, pixel));
+    let middle = Rect::from_center_size(lens.center(), Vec2::splat(ZOOM));
+    painter.rect_stroke(middle, 0.0, (1.0, Color32::BLACK), StrokeKind::Outside);
+    painter.rect_stroke(middle, 0.0, (1.0, Color32::WHITE), StrokeKind::Inside);
+    painter.rect_stroke(area, 10.0, (1.0, theme.outline), StrokeKind::Inside);
+    code(painter, area.with_min_y(lens.bottom()), color, theme.text);
+}
+
+/// Beside the pointer, on the side where there is room.
+fn magnifier_area(window: Rect, pointer: Pos2) -> Rect {
+    let side = (AROUND * 2.0 + 1.0) * ZOOM;
+    let space = vec2(side, side + CODE_HEIGHT);
+    let along = |pointer: f32, space: f32, end: f32| {
+        let after = pointer + DISTANCE;
+        match after + space <= end {
+            true => after,
+            false => pointer - DISTANCE - space,
+        }
+    };
+    let corner = pos2(
+        along(pointer.x, space.x, window.right()),
+        along(pointer.y, space.y, window.bottom()),
+    );
+    Rect::from_min_size(corner, space)
+}
+
+fn lens_shape(texture: &TextureHandle, lens: Rect, [x, y]: [usize; 2]) -> RectShape {
+    let whole = texture.resolution_vec2();
+    let first = vec2(x as f32 - AROUND, y as f32 - AROUND) / whole;
+    let shown = Vec2::splat(AROUND * 2.0 + 1.0) / whole;
+    let seen = Rect::from_min_size(first.to_pos2(), shown);
+    RectShape::filled(lens, 10.0, Color32::WHITE).with_texture(texture.id(), seen)
+}
+
+fn code(painter: &Painter, area: Rect, color: Color32, ink: Color32) {
+    let text = crate::color::code_of([color.r(), color.g(), color.b()]);
+    let font = FontId::monospace(11.0);
+    painter.text(area.center(), Align2::CENTER_CENTER, text, font, ink);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WINDOW: Rect = Rect::from_min_max(Pos2::ZERO, pos2(800.0, 600.0));
+
+    #[test]
+    fn a_point_is_found_on_a_dense_screen() {
+        let mut picture = ColorImage::filled([1600, 1200], Color32::BLACK);
+        picture[(1599, 0)] = Color32::RED;
+        let found = pixel_at(&picture, WINDOW, pos2(799.6, 0.2));
+        assert_eq!(found, ([1599, 0], Color32::RED));
+        // A pointer can be on the very edge.
+        let found = pixel_at(&picture, WINDOW, WINDOW.max);
+        assert_eq!(found, ([1599, 1199], Color32::BLACK));
+    }
+
+    #[test]
+    fn the_magnifier_stays_in_the_window() {
+        for point in [WINDOW.min, WINDOW.center(), WINDOW.max] {
+            let area = magnifier_area(WINDOW, point);
+            assert!(WINDOW.contains_rect(area), "{area:?}");
+            assert!(!area.contains(point));
+        }
+    }
+}
