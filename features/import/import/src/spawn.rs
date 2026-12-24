@@ -2,9 +2,14 @@ use engine_api::ecs::{ChildOf, Deferred, Entity};
 use import_types::{ImportedLight, ImportedNode};
 use scene_types::{MeshInstance, Name, Transform};
 
-/// Creates an entity for each node, under `root`.
-pub fn spawn_nodes(deferred: &mut Deferred<'_>, root: Entity, nodes: &[ImportedNode]) {
+/// Creates an entity for each node, under `root`. Returns its new children.
+pub fn spawn_nodes(
+    deferred: &mut Deferred<'_>,
+    root: Entity,
+    nodes: &[ImportedNode],
+) -> Vec<Entity> {
     let mut entities = Vec::with_capacity(nodes.len());
+    let mut children = Vec::new();
     for node in nodes {
         // A parent that is not in the list yet is a mistake of the importer.
         let parent = node.parent.and_then(|parent| entities.get(parent));
@@ -12,7 +17,11 @@ pub fn spawn_nodes(deferred: &mut Deferred<'_>, root: Entity, nodes: &[ImportedN
         let entity = deferred.spawn((Name(node.name.clone()), node.transform, ChildOf(parent)));
         add_content(deferred, entity, node);
         entities.push(entity);
+        if parent == root {
+            children.push(entity);
+        }
     }
+    children
 }
 
 fn add_content(deferred: &mut Deferred<'_>, entity: Entity, node: &ImportedNode) {

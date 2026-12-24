@@ -2,7 +2,9 @@
 
 mod spawn;
 
-use engine_api::ecs::{Access, ChildOf, Entity, FnSystem, Phase, Resource, SystemContext, Without};
+use engine_api::ecs::{
+    Access, ChildOf, Deferred, Entity, FnSystem, Phase, Resource, SystemContext, Without,
+};
 use engine_api::{Asset, Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use import_types::{
     ImportError, ImportReports, ImportedModel, ImportedNode, Importers, Model, ModelSpawned,
@@ -19,12 +21,14 @@ struct ImportPlugin;
 
 export_plugin!(ImportPlugin);
 
-type NewModels = (
+type Models = (
     Entity,
     &'static Model,
+    Option<&'static ModelSpawned>,
     Option<&'static Transform>,
-    Without<ModelSpawned>,
 );
+/// What was created for a model that is not there anymore.
+type Leftovers = (Entity, &'static ModelSpawned, Without<Model>);
 
 impl LogicPlugin for ImportPlugin {
     fn manifest(&self) -> Manifest {
@@ -47,8 +51,8 @@ impl LogicPlugin for ImportPlugin {
         registrar.resource(ImportReports::default());
         registrar.resource(ModelNodes::default());
         let access = Access::new()
-            .query::<NewModels>()
-            .query::<&Model>()
+            .query::<Models>()
+            .query::<Leftovers>()
             .read_resource::<Extensions>()
             .write_resource::<Assets>()
             .write_resource::<ImportReports>()
@@ -69,7 +73,8 @@ struct ModelNodes {
 
 fn import_models(ctx: &mut SystemContext<'_>) {
     read_new_files(ctx);
-    fill_new_models(ctx);
+    remove_leftovers(ctx);
+    fill_models(ctx);
 }
 
 /// Reads the files that no report mentions. Every file is read again when a plugin
@@ -91,7 +96,7 @@ fn read_new_files(ctx: &SystemContext<'_>) {
     }
     for model in ctx.query::<&Model>().iter() {
         let path = &model.path;
-        if reports.0.contains_key(path) {
+        if path.is_empty() || reports.0.contains_key(path) {
             continue;
         }
         nodes.by_path.remove(path);
@@ -130,21 +135,42 @@ fn add_all<A: Asset>(assets: &mut Assets, items: Vec<(String, A)>) {
     }
 }
 
-/// Creates the children of the models that do not have them.
-fn fill_new_models(ctx: &mut SystemContext<'_>) {
+fn remove_leftovers(ctx: &mut SystemContext<'_>) {
+    let leftovers = ctx.query::<Leftovers>();
+    for (entity, spawned, _) in leftovers.iter() {
+        remove_children(&mut ctx.deferred(), entity, spawned);
+    }
+}
+
+fn remove_children(deferred: &mut Deferred<'_>, entity: Entity, spawned: &ModelSpawned) {
+    for child in &spawned.children {
+        deferred.despawn(*child);
+    }
+    deferred.remove::<ModelSpawned>(entity);
+}
+
+/// Creates the children of the models that do not have those of their file.
+fn fill_models(ctx: &mut SystemContext<'_>) {
     let Some(nodes) = ctx.resource::<ModelNodes>() else {
         return;
     };
-    let models = ctx.query::<NewModels>();
-    for (entity, model, transform, _) in models.iter() {
+    let models = ctx.query::<Models>();
+    for (entity, model, spawned, transform) in models.iter() {
+        if spawned.is_some_and(|spawned| spawned.path == model.path) {
+            continue;
+        }
+        let mut deferred = ctx.deferred();
+        if let Some(spawned) = spawned {
+            remove_children(&mut deferred, entity, spawned);
+        }
         let Some(nodes) = nodes.by_path.get(&model.path) else {
             continue;
         };
-        let mut deferred = ctx.deferred();
         if transform.is_none() {
             deferred.insert(entity, Transform::default());
         }
-        spawn_nodes(&mut deferred, entity, nodes);
-        deferred.insert(entity, ModelSpawned);
+        let children = spawn_nodes(&mut deferred, entity, nodes);
+        let path = model.path.clone();
+        deferred.insert(entity, ModelSpawned { path, children });
     }
 }
