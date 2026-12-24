@@ -42,6 +42,8 @@ fn crates() -> BTreeMap<String, Crate> {
         .args(["--manifest-path", manifest])
         .output()
         .expect("cargo runs");
+    let problem = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{problem}");
     let metadata: Value = serde_json::from_slice(&output.stdout).expect("cargo describes them");
     let root = text(&metadata["workspace_root"]).replace('\\', "/");
     let packages = metadata["packages"].as_array().expect("there are crates");
@@ -89,16 +91,19 @@ fn kind(folder: &str, name: &str) -> Kind {
         "features" if name.ends_with("_types") => Kind::Types,
         "features" if name.ends_with("_editor") => Kind::Editor,
         "features" => Kind::Logic,
-        _ => Kind::Program,
+        "core" | "editor" | "player" => Kind::Program,
+        _ => panic!("nothing says who may use the crates of `{top}`"),
     }
 }
 
 /// Whether a crate of this kind may depend on another one of the repository.
-fn may_use(kind: Kind, name: &str, other: Kind) -> bool {
+fn may_use(user: &str, kind: Kind, name: &str, other: Kind) -> bool {
     use Kind::*;
     match kind {
-        Contract => other == Contract || name == "ecs",
-        Program => matches!(other, Contract | Program),
+        Contract => below(user).contains(&name),
+        Program if user == "editor" => matches!(other, Contract | Program),
+        // Games do without the editor.
+        Program => matches!(other, Contract | Program) && !is_for_editing(name),
         // The code of a game must not need the renderer.
         Types => other == Types || name == "engine_api",
         RenderTypes => matches!(other, Types | RenderTypes) || is_for_drawing(name),
@@ -110,6 +115,20 @@ fn may_use(kind: Kind, name: &str, other: Kind) -> bool {
         }
         Tool => true,
     }
+}
+
+/// What a contract is made of. Plugins could reach whatever it depends on.
+fn below(contract: &str) -> &'static [&'static str] {
+    match contract {
+        "engine_api" => &["ecs"],
+        "render_api" => &["engine_api"],
+        "editor_api" => &["engine_api", "render_api", "ui_kit"],
+        _ => &[],
+    }
+}
+
+fn is_for_editing(name: &str) -> bool {
+    ["editor", "editor_api", "ui_kit"].contains(&name)
 }
 
 fn is_for_drawing(name: &str) -> bool {
@@ -130,9 +149,9 @@ fn crates_only_depend_on_those_that_they_may_use() {
             let Some(other) = crates.get(used) else {
                 continue;
             };
-            if !may_use(user.kind, used, other.kind) {
+            if !may_use(name, user.kind, used, other.kind) {
                 wrong.push(format!(
-                    "{name} ({:?}) uses {used} ({:?})",
+                    "{name} ({:?}) may not use {used} ({:?}), see `may_use`",
                     user.kind, other.kind
                 ));
             }
@@ -159,7 +178,11 @@ fn only_plugins_are_loaded_while_the_engine_runs() {
     for (name, it) in crates() {
         let is_plugin = matches!(it.kind, Kind::Logic | Kind::Editor);
         let is_loaded = it.outputs.iter().any(|output| output == "cdylib");
-        assert!(is_plugin == is_loaded || it.kind == Kind::Tool, "{name}");
+        let is_right = is_plugin == is_loaded || it.kind == Kind::Tool;
+        assert!(
+            is_right,
+            "{name}: is a `cdylib`: {is_loaded}, is a plugin: {is_plugin}"
+        );
     }
 }
 
