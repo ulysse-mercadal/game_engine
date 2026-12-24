@@ -105,7 +105,8 @@ fn along(start: Vec3, axis: Vec3, ray: Ray) -> Option<f32> {
     }
     let from_eye = start - ray.origin;
     let distance = (cosine * direction.dot(from_eye) - axis.dot(from_eye)) / sine_squared;
-    let is_ahead = (from_eye + axis * distance).dot(direction) > 0.0;
+    let depth = (from_eye + axis * distance).dot(direction);
+    let is_ahead = depth > ray.start * ray.direction.length();
     is_ahead.then_some(distance)
 }
 

@@ -68,7 +68,7 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let thin = lines(point, 1.0, 1.0);
     let strong = lines(point, STRONG, 1.0);
     let axes = vec2f(axis(point.y), axis(point.x));
-    if !is_seen(hit, along, pixel) {
+    if !is_seen(hit, pixel) {
         return over(position, vec4f(0.0));
     }
     var colors = array(AXIS_X, AXIS_Y, AXIS_Z);
@@ -78,14 +78,15 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return over(position, vec4f(color.rgb, color.a * fade(hit)));
 }
 
-// Whether a point of the grid is in front of the eye, and of the objects.
-fn is_seen(point: vec3f, along: f32, pixel: vec2f) -> bool {
+// Whether the eye can see a point of the grid, in front of the objects.
+fn is_seen(point: vec3f, pixel: vec2f) -> bool {
     let clip = view.projection * vec4f(point, 1.0);
     let scene = textureLoad(depth, vec2i(pixel * vec2f(textureDimensions(depth))), 0).r;
     // The objects on the ground hide it, without flickering. The depth of a plan changes
     // by the same amount for each meter.
     let closest = select(scene + 2e-6, scene * 1.0001, view.is_perspective > 0.0);
-    return along > 0.0 && clip.z < clip.w && clip.z >= closest * clip.w;
+    // Behind the eye, the first one is false.
+    return clip.z < clip.w && clip.z >= closest * clip.w;
 }
 
 fn fade(point: vec3f) -> f32 {
