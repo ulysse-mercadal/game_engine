@@ -45,11 +45,13 @@ impl Editor {
     pub(crate) fn capture_cursor(&mut self, ctx: &Context) {
         let cursor = self.world().resource::<Cursor>();
         let is_asked = cursor.is_some_and(|cursor| cursor.is_captured);
-        let is_captured = is_asked && self.player(ctx).is_some();
-        if is_captured == self.is_cursor_captured {
+        let player = self.player(ctx).filter(|_| is_asked);
+        let is_captured = player.is_some();
+        let was_captured = self.captured.is_some();
+        self.captured = player.map(|player| player.area);
+        if is_captured == was_captured {
             return;
         }
-        self.is_cursor_captured = is_captured;
         let grabs = match is_captured {
             // Some systems only know the first one. The second one is better.
             true => &[CursorGrab::Confined, CursorGrab::Locked][..],
@@ -59,6 +61,19 @@ impl Editor {
             ctx.send_viewport_cmd(ViewportCommand::CursorGrab(*grab));
         }
         ctx.send_viewport_cmd(ViewportCommand::CursorVisible(!is_captured));
+    }
+
+    /// Call it with what the window receives, before egui does. A captured cursor stays over
+    /// the game, or it would click on what it cannot be seen to go over.
+    pub fn hold_cursor(&self, events: &mut [Event]) {
+        let Some(area) = self.captured else {
+            return;
+        };
+        for event in events {
+            if let Event::PointerMoved(pos) | Event::PointerButton { pos, .. } = event {
+                *pos = area.center();
+            }
+        }
     }
 }
 

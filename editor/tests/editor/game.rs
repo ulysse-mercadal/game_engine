@@ -2,10 +2,10 @@
 
 use crate::window::*;
 use editor_api::egui::accesskit::{Role, Toggled};
-use editor_api::egui::{self, Modifiers, ViewportCommand, ViewportEvent, ViewportId, pos2};
+use editor_api::egui::{self, Event, Modifiers, ViewportCommand, ViewportEvent, ViewportId, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{Access, Entity, FnSystem, Phase, Resource, SystemConfig, SystemContext};
-use engine_api::{Input, Key, LogicPlugin, LogicRegistrar, Manifest, MouseButton};
+use engine_api::{Cursor, Input, Key, LogicPlugin, LogicRegistrar, Manifest, MouseButton};
 use glam::Vec2;
 use scene_types::{Name, Transform};
 
@@ -42,6 +42,7 @@ impl LogicPlugin for TestGame {
         registrar.game_resource(Played::default());
         let access = Access::new()
             .read_resource::<Input>()
+            .write_resource::<Cursor>()
             .write_resource::<Played>();
         let system = SystemConfig::new(FnSystem::new("test.input", access, follow_player));
         registrar.system(Phase::Input, system.only_in_game());
@@ -66,6 +67,10 @@ fn follow_player(ctx: &mut SystemContext<'_>) {
     let mut played = ctx.resource_mut::<Played>().expect("it is declared");
     played.is_walking = input.keys.is_held(Key::W);
     played.jumps += u32::from(input.keys.is_pressed(Key::Space));
+    if input.keys.is_pressed(Key::C) {
+        let mut cursor = ctx.resource_mut::<Cursor>().expect("it is always there");
+        cursor.is_captured = true;
+    }
     if input.mouse.buttons.is_pressed(MouseButton::Left) {
         played.shots.extend(input.mouse.position);
     }
@@ -221,4 +226,24 @@ fn a_click_goes_to_the_game_or_to_the_editor() {
     assert!(!window.state_mut().selection().entities().is_empty());
     press(&mut window, Modifiers::NONE, egui::Key::Space);
     assert_eq!(played(&window).jumps, 0);
+}
+
+#[test]
+fn a_captured_cursor_stays_over_the_game() {
+    let mut window = open_game();
+    click(&mut window, "Lancer");
+    let toolbar = Event::PointerMoved(pos2(690.0, 54.0));
+    let hold = |window: &Window| {
+        let mut events = [toolbar.clone()];
+        window.state().hold_cursor(&mut events);
+        events
+    };
+    assert!(hold(&window).contains(&toolbar));
+    press(&mut window, Modifiers::NONE, egui::Key::C);
+    let [Event::PointerMoved(place)] = hold(&window) else {
+        panic!("it is still a movement");
+    };
+    assert!(place.distance(pos2(695.0, 397.0)) < 5.0, "{place:?}");
+    press(&mut window, Modifiers::NONE, egui::Key::Escape);
+    assert!(hold(&window).contains(&toolbar));
 }

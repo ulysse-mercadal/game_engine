@@ -1,6 +1,6 @@
 use crate::{Editor, Layout, Libraries, Preferences, Project};
 use editor_api::Level;
-use editor_api::egui::{Ui, ViewportBuilder};
+use editor_api::egui::{Context, RawInput, Ui, ViewportBuilder};
 use eframe::{App, CreationContext, NativeOptions, Storage};
 use egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
 use render::Gpu;
@@ -84,6 +84,10 @@ impl Window {
 }
 
 impl App for Window {
+    fn raw_input_hook(&mut self, _: &Context, input: &mut RawInput) {
+        self.editor.hold_cursor(&mut input.events);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         if self.last_reload.elapsed() >= RELOAD_PERIOD {
             self.last_reload = Instant::now();

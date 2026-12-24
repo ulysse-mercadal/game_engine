@@ -30,8 +30,8 @@ pub struct Editor {
     pub(crate) history: History,
     /// See [`crate::game`].
     pub(crate) game: Option<Game>,
-    /// The game keeps the cursor for itself, see [`crate::game_input`].
-    pub(crate) is_cursor_captured: bool,
+    /// Where the game keeps the cursor for itself, see [`crate::game_input`].
+    pub(crate) captured: Option<Rect>,
     pub(crate) messages: Messages,
     pub(crate) layout: Layout,
     pub(crate) selection: Selection,
@@ -72,7 +72,7 @@ impl Default for Editor {
             panels,
             history: History::default(),
             game: None,
-            is_cursor_captured: false,
+            captured: None,
             messages: Messages::default(),
             layout: Layout::default(),
             selection: Selection::default(),
