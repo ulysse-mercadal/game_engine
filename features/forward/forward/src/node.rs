@@ -3,12 +3,14 @@ use bytemuck::{Pod, Zeroable, bytes_of};
 use engine_api::ecs::Definition;
 use light_render_types::SceneLights;
 use render_api::wgpu::{
-    BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor, BufferUsages, Color,
-    RenderPassDescriptor, TextureFormat,
+    BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource, Buffer, BufferDescriptor,
+    BufferUsages, Color, CompareFunction, Device, Extent3d, FilterMode, RenderPassDescriptor,
+    Sampler, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+    TextureView,
 };
 use render_api::{
-    NodeDesc, OutputPort, PassContext, PrepareContext, RenderError, RenderNode, Value, ValuePort,
-    ValueType,
+    InputKind, InputPort, NodeDesc, OutputPort, PassContext, PortResource, PrepareContext,
+    RenderError, RenderNode, TextureKind, Value, ValuePort, ValueType,
 };
 use scene_render_types::{SceneMeshes, SceneView};
 
@@ -24,6 +26,9 @@ pub struct ForwardNode {
 struct GpuObjects {
     pipelines: Pipelines,
     settings: Buffer,
+    shadow_sampler: Sampler,
+    /// For a pipeline without shadows.
+    no_shadows: TextureView,
 }
 
 /// Same layout as in WGSL.
@@ -37,6 +42,11 @@ struct Settings {
 impl RenderNode for ForwardNode {
     fn describe(&self) -> NodeDesc {
         NodeDesc {
+            inputs: vec![InputPort {
+                name: "shadows".to_owned(),
+                kind: InputKind::Texture(TextureKind::Depth),
+                optional: true,
+            }],
             outputs: vec![
                 OutputPort::attachment("color", COLOR),
                 OutputPort::attachment("depth", DEPTH),
@@ -60,6 +70,8 @@ impl RenderNode for ForwardNode {
                 usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            shadow_sampler: shadow_sampler(context.device),
+            no_shadows: no_shadows(context.device),
         });
         Ok(())
     }
@@ -98,6 +110,10 @@ impl RenderNode for ForwardNode {
 fn frame_group(gpu: &GpuObjects, context: &PassContext) -> Option<BindGroup> {
     let view = context.scene::<SceneView>()?;
     let lights = context.scene::<SceneLights>()?;
+    let shadows = match context.input("shadows") {
+        Some(PortResource::Texture { view, .. }) => view,
+        _ => &gpu.no_shadows,
+    };
     let descriptor = BindGroupDescriptor {
         label: Some("forward frame"),
         layout: &gpu.pipelines.frame_layout,
@@ -105,6 +121,14 @@ fn frame_group(gpu: &GpuObjects, context: &PassContext) -> Option<BindGroup> {
             entry(0, &view.buffer),
             entry(1, &lights.buffer),
             entry(2, &gpu.settings),
+            BindGroupEntry {
+                binding: 3,
+                resource: BindingResource::TextureView(shadows),
+            },
+            BindGroupEntry {
+                binding: 4,
+                resource: BindingResource::Sampler(&gpu.shadow_sampler),
+            },
         ],
     };
     Some(context.device.create_bind_group(&descriptor))
@@ -115,6 +139,33 @@ fn entry(binding: u32, buffer: &Buffer) -> BindGroupEntry<'_> {
         binding,
         resource: buffer.as_entire_binding(),
     }
+}
+
+/// Tells whether a point is as close to the light as what the map has. The depth is
+/// reversed: closer is greater.
+fn shadow_sampler(device: &Device) -> Sampler {
+    device.create_sampler(&SamplerDescriptor {
+        label: Some("shadows"),
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        compare: Some(CompareFunction::GreaterEqual),
+        ..SamplerDescriptor::default()
+    })
+}
+
+/// A new texture is full of zeros: everything in it is far away.
+fn no_shadows(device: &Device) -> TextureView {
+    let texture = device.create_texture(&TextureDescriptor {
+        label: Some("no shadows"),
+        size: Extent3d::default(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: DEPTH,
+        usage: TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    texture.create_view(&Default::default())
 }
 
 /// A linear color, black unless the pipeline says otherwise.

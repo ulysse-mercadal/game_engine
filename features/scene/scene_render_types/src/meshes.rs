@@ -1,6 +1,7 @@
 use crate::{GpuImage, GpuMaterial, ImageKey, MaterialKey};
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::{Entity, Resource};
+use glam::Vec3;
 use render_api::wgpu::Buffer;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -14,8 +15,17 @@ pub struct SceneMeshes {
     pub instances: Buffer,
     /// The object of each instance.
     pub entities: Vec<Entity>,
+    /// Around each instance, in the world.
+    pub bounds: Vec<Sphere>,
     pub batches: Vec<Batch>,
     pub uploads: Uploads,
+}
+
+/// Around an object.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sphere {
+    pub center: Vec3,
+    pub radius: f32,
 }
 
 /// What the batches use, by revision of the assets. The next frame takes it from here
@@ -45,6 +55,8 @@ pub struct GpuMesh {
     /// Holds `u32`.
     pub indices: Buffer,
     pub index_count: u32,
+    /// Around the vertices.
+    pub bounds: Sphere,
     /// Of the asset.
     pub revision: u64,
 }

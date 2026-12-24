@@ -8,11 +8,15 @@ struct Light {
     radius: f32,
     // Bits of the layers that it lights.
     layers: u32,
+    // Of its shadows.
+    first_map: u32,
+    map_count: u32,
 }
 
 struct Lights {
     count: u32,
     all: array<Light, 64>,
+    shadows: array<Shadow, 40>,
 }
 
 @group(0) @binding(1) var<uniform> lights: Lights;

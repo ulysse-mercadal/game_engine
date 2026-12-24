@@ -31,6 +31,7 @@ pub fn editor(project: &Project) -> Editor {
         &gltf_import::ENGINE_PLUGIN,
         &overlay::ENGINE_PLUGIN,
         &debug_view::ENGINE_PLUGIN,
+        &shadow::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,

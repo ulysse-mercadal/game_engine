@@ -5,7 +5,7 @@ use engine_api::ecs::{ChildOf, Definition, Entity};
 use glam::Affine3A;
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
-use scene_render_types::{Batch, InstanceData, SceneMeshes, visible_layers};
+use scene_render_types::{Batch, InstanceData, SceneMeshes, Sphere, visible_layers};
 use scene_types::{GlobalTransform, Hidden, Layers, MeshInstance};
 use std::collections::HashMap;
 
@@ -34,15 +34,17 @@ impl Extractor for ExtractMeshes {
         let (buffer, uploads) = old.unzip();
         let mut uploader = Uploader::new(ctx.device, ctx.queue, uploads.unwrap_or_default());
         let (mut instances, mut entities) = (Vec::new(), Vec::new());
+        let mut bounds = Vec::new();
         let mut batches = Vec::new();
         for (key, objects) in groups {
             let Some(mesh) = uploader.mesh(&assets, key.mesh) else {
                 continue;
             };
             let first = instances.len() as u32;
-            for (entity, place) in objects {
-                entities.push(entity);
-                instances.push(place);
+            for object in objects {
+                entities.push(object.entity);
+                instances.push(object.instance());
+                bounds.push(moved(mesh.bounds, object.place));
             }
             batches.push(Batch {
                 mesh,
@@ -55,6 +57,7 @@ impl Extractor for ExtractMeshes {
         ctx.inputs.insert(SceneMeshes {
             instances,
             entities,
+            bounds,
             batches,
             uploads: uploader.finish(),
         });
@@ -70,11 +73,18 @@ struct Key<'a> {
     mirrored: bool,
 }
 
+struct Object<'a> {
+    entity: Entity,
+    place: &'a Affine3A,
+    /// Bit of its layer.
+    layer: u32,
+}
+
 /// Sorted, so that a scene is always drawn in the same order.
 fn group<'a>(
     objects: impl Iterator<Item = (Entity, &'a MeshInstance, &'a GlobalTransform)>,
     layers: &Layers,
-) -> Vec<(Key<'a>, Vec<(Entity, InstanceData)>)> {
+) -> Vec<(Key<'a>, Vec<Object<'a>>)> {
     let mut groups: HashMap<_, Vec<_>> = HashMap::new();
     for (entity, object, place) in objects {
         let key = Key {
@@ -83,20 +93,37 @@ fn group<'a>(
             mirrored: place.affine.matrix3.determinant() < 0.0,
         };
         let group = groups.entry(key).or_default();
-        group.push((entity, instance(&place.affine, layers.of(entity))));
+        group.push(Object {
+            entity,
+            place: &place.affine,
+            layer: layers.of(entity),
+        });
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_unstable_by_key(|(key, _)| *key);
     groups
 }
 
-fn instance(affine: &Affine3A, layer: u32) -> InstanceData {
-    let columns = affine.matrix3.to_cols_array_2d();
-    let translation = affine.translation.to_array();
-    let row = |i: usize| [columns[0][i], columns[1][i], columns[2][i], translation[i]];
-    InstanceData {
-        rows: [row(0), row(1), row(2)],
-        layer,
+/// Around an object, from what is around its mesh.
+fn moved(mesh: Sphere, place: &Affine3A) -> Sphere {
+    let axes = [place.x_axis, place.y_axis, place.z_axis];
+    let scale = axes.map(|axis| axis.length_squared());
+    Sphere {
+        center: place.transform_point3(mesh.center),
+        // The scale may go along any direction between the axes.
+        radius: mesh.radius * scale.iter().sum::<f32>().sqrt(),
+    }
+}
+
+impl Object<'_> {
+    fn instance(&self) -> InstanceData {
+        let columns = self.place.matrix3.to_cols_array_2d();
+        let translation = self.place.translation.to_array();
+        let row = |i: usize| [columns[0][i], columns[1][i], columns[2][i], translation[i]];
+        InstanceData {
+            rows: [row(0), row(1), row(2)],
+            layer: self.layer,
+        }
     }
 }
 

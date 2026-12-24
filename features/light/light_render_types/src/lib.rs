@@ -1,5 +1,11 @@
 //! Lights as the passes see them, on the GPU.
 
+mod shadows;
+
+pub use shadows::{
+    CASCADES, MAX_SHADOW_MAPS, SHADOWS_RATIO, SHADOWS_SHADER, ShadowMap, ShadowUniform,
+};
+
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::Resource;
 use render_api::wgpu::Buffer;
@@ -15,6 +21,8 @@ pub struct SceneLights {
     pub buffer: Buffer,
     /// Lights of the scene that did not fit.
     pub left_out: usize,
+    /// To draw before the lights are used. The buffer has the same.
+    pub shadows: Vec<ShadowMap>,
 }
 
 /// WGSL that reads a [`LightsUniform`] in the group 0, binding 1, and tells what a
@@ -27,6 +35,7 @@ pub struct LightsUniform {
     pub count: u32,
     pub padding: [u32; 3],
     pub lights: [LightUniform; MAX_LIGHTS],
+    pub shadows: [ShadowUniform; MAX_SHADOW_MAPS],
 }
 
 #[repr(C)]
@@ -42,5 +51,8 @@ pub struct LightUniform {
     pub radius: f32,
     /// Bits of the layers that it lights.
     pub layers: u32,
-    pub padding: [u32; 3],
+    /// Of its shadows. A light without shadows has none.
+    pub first_map: u32,
+    pub map_count: u32,
+    pub padding: u32,
 }

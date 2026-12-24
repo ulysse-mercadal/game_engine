@@ -32,6 +32,7 @@ impl Studio {
             (shader_pass::ENGINE_PLUGIN.create)(),
             (scene::ENGINE_PLUGIN.create)(),
             (light::ENGINE_PLUGIN.create)(),
+            (shadow::ENGINE_PLUGIN.create)(),
             (forward::ENGINE_PLUGIN.create)(),
         ];
         engine.install(plugins).expect("the plugins start");
@@ -236,6 +237,76 @@ fn a_camera_only_sees_its_layers() {
         let mut camera = world.get_mut::<Camera>(camera).unwrap();
         camera.layers = vec![String::new()];
         assert_eq!(studio.center(), [0; 3]);
+    });
+}
+
+/// A floor seen from above, with a cube between its middle and the light.
+fn shaded_floor(studio: &mut Studio) -> Entity {
+    studio.darken();
+    studio.camera(Vec3::new(0.0, 6.0, 6.0));
+    studio.material("white", matte(Vec3::ONE));
+    let floor = Transform {
+        translation: Vec3::Y * -0.5,
+        scale: Vec3::new(20.0, 1.0, 20.0),
+        ..Transform::default()
+    };
+    studio.object("cube", "white", floor);
+    studio.object("cube", "white", Transform::at(Vec3::new(3.0, 3.0, 0.0)))
+}
+
+#[test]
+fn the_sun_is_stopped_by_objects() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        let sun = studio.sun(Vec3::new(-1.0, -1.0, 0.0), 3.0);
+        assert_eq!(studio.center(), [0; 3]);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.shadows.is_on = false;
+        assert!(studio.center()[0] > 150);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.shadows.is_on = true;
+        world.despawn(cube);
+        assert!(studio.center()[0] > 150, "it is not in its own shadow");
+    });
+}
+
+#[test]
+fn a_point_light_is_stopped_by_objects() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        for from in [Vec3::new(5.0, 5.0, 0.0), Vec3::new(0.5, 6.0, -0.5)] {
+            let light = PointLight {
+                intensity: PointLight::lumens(100.0),
+                ..PointLight::default()
+            };
+            let lamp = (light, Transform::at(from));
+            let lamp = studio.engine.world_mut().spawn(lamp).unwrap();
+            let mut brightness = |place: Vec3| {
+                let cube = studio.engine.world_mut().get_mut::<Transform>(cube);
+                cube.unwrap().translation = place;
+                studio.center()[0]
+            };
+            assert_eq!(brightness(from / 2.0), 0);
+            assert!(brightness(from / 2.0 + Vec3::Z * 5.0) > 30);
+            studio.engine.world_mut().despawn(lamp);
+        }
+    });
+}
+
+#[test]
+fn only_what_a_light_reaches_has_a_shadow() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        let sun = studio.sun(Vec3::new(-1.0, -1.0, 0.0), 3.0);
+        let world = studio.engine.world_mut();
+        world.insert(cube, Layer("ghosts".to_owned())).unwrap();
+        assert_eq!(studio.center(), [0; 3]);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.layers = vec![String::new()];
+        assert!(studio.center()[0] > 150);
     });
 }
 
