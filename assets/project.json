@@ -1,0 +1,18 @@
+{
+  "plugins": [
+    "scene",
+    "light",
+    "forward",
+    "shader_pass",
+    "import",
+    "gltf_import"
+  ],
+  "editor_plugins": [
+    "scene_editor",
+    "inspector_editor",
+    "stats_editor",
+    "import_editor"
+  ],
+  "pipeline": "pipelines/forward.json",
+  "scene": "scenes/start.json"
+}
