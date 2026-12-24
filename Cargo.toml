@@ -8,6 +8,7 @@ members = [
     "core/ecs",
     "core/ecs_derive",
     "core/engine",
+    "core/gamepads",
     "core/plugin_host",
     "core/project",
     "core/render",
@@ -34,6 +35,7 @@ editor = { path = "editor" }
 engine = { path = "core/engine" }
 engine_api = { path = "contracts/engine_api" }
 project = { path = "core/project" }
+gamepads = { path = "core/gamepads" }
 plugin_host = { path = "core/plugin_host" }
 render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }
@@ -72,6 +74,7 @@ bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"
 bytemuck = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }
+gilrs = "0.11"
 # bevy_reflect decides the version.
 glam = "0.33"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "persistence", "wayland", "wgpu_no_default_features", "x11"] }

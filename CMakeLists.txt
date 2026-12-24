@@ -5,6 +5,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 enable_testing()
 include(Cargo)
+include(SystemLibraries)
 
 cargo_workspace(engine)
 cargo_workspace_tests(engine.workspace)

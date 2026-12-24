@@ -1,4 +1,4 @@
-//! Gives the keyboard and the mouse to the game while the user plays.
+//! Gives the keyboard, the mouse and the gamepads to the game while the user plays.
 
 use crate::Editor;
 use editor_api::egui::viewport::CursorGrab;
@@ -7,6 +7,7 @@ use editor_api::egui::{
 };
 use editor_api::{GameState, PlayerView};
 use engine_api::{Cursor, Input, Key, MouseButton};
+use gamepads::Gamepads;
 use glam::Vec2;
 
 /// Points of a wheel that count for one line.
@@ -16,11 +17,16 @@ impl Editor {
     /// Keys do not reach the shortcuts of the editor while the user plays. Escape gives
     /// them back, and the game gets it too.
     pub(crate) fn read_game_input(&mut self, ctx: &Context) {
-        let Some(player) = self.player(ctx) else {
-            return self.engine.input().release_all();
-        };
+        let player = self.player(ctx);
         let mut input = self.engine.input();
         let input = &mut *input;
+        let Some(player) = player else {
+            self.gamepads.iter_mut().for_each(Gamepads::skip);
+            return input.release_all();
+        };
+        if let Some(gamepads) = &mut self.gamepads {
+            gamepads.read(input);
+        }
         ctx.input_mut(|state| {
             state.events.retain(|event| {
                 read(event, player.area, input);

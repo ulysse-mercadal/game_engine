@@ -19,6 +19,7 @@ use egui_wgpu::RenderState;
 use engine::{Engine, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap};
+use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
 use std::time::{Duration, Instant};
@@ -30,6 +31,8 @@ pub struct Editor {
     pub(crate) history: History,
     /// See [`crate::game`].
     pub(crate) game: Option<Game>,
+    /// `None` if they cannot be read.
+    pub(crate) gamepads: Option<Gamepads>,
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
     pub(crate) captured: Option<Rect>,
     pub(crate) messages: Messages,
@@ -72,6 +75,7 @@ impl Default for Editor {
             panels,
             history: History::default(),
             game: None,
+            gamepads: None,
             captured: None,
             messages: Messages::default(),
             layout: Layout::default(),
@@ -107,6 +111,17 @@ impl Editor {
     pub fn use_gpu(&mut self, project: &Project, gpu: RenderState) -> Result<(), ProjectError> {
         self.views = Some(Views::new(gpu, project.pipeline()?, project.shaders()));
         Ok(())
+    }
+
+    /// Lets the user play with a gamepad.
+    pub fn use_gamepads(&mut self) {
+        match Gamepads::new() {
+            Ok(gamepads) => self.gamepads = Some(gamepads),
+            Err(error) => {
+                let text = format!("Les manettes ne peuvent pas être lues : {error}");
+                self.messages.add(Level::Warning, "jeu", text);
+            }
+        }
     }
 
     /// For plugins that are a part of the program.

@@ -15,6 +15,7 @@ eframe.workspace = true
 egui-wgpu.workspace = true
 engine.workspace = true
 engine_api.workspace = true
+gamepads.workspace = true
 glam.workspace = true
 plugin_host.workspace = true
 project.workspace = true
