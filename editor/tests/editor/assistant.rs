@@ -27,8 +27,8 @@ impl Session {
         let ctx = window.ctx.clone();
         let opened = window.state_mut().allow_ai(&ctx, place.path());
         opened.expect("the computer can listen");
-        let mut client = Client::new(place.path().to_owned());
-        client.name = "Testeur".to_owned();
+        let client = Client::new(place.path().to_owned());
+        *client.name().lock().unwrap() = "Testeur".to_owned();
         Self {
             window,
             client: Some(client),
@@ -136,6 +136,7 @@ fn a_change_that_fails_leaves_the_scene_as_it_was() {
         json!({ "do": "set", "object": "new", "component": "no.such", "value": {} }),
         json!({ "do": "set", "object": "new", "component": "light.point", "value": { "range": "far" } }),
         json!({ "do": "move", "object": "new", "parent": "new" }),
+        json!({ "do": "create", "components": { "scene.transform": { "position": [1, 2, 3] } } }),
     ] {
         let changes = json!([{ "do": "create", "key": "new" }, wrong]);
         let changed = json!({ "label": "Essai", "changes": changes });
@@ -172,6 +173,34 @@ fn an_ai_uses_the_window() {
     );
     session.refused("click", json!({ "target": { "element": "12" } }));
     session.refused("use_menu", json!({ "item": "redo everything" }));
+    let corner = json!({ "x": 700, "y": 400 });
+    session.refused("scroll", json!({ "target": corner, "lines": 1e30 }));
+    session.refused("click", json!({ "target": { "x": -5, "y": 400 } }));
+}
+
+#[test]
+fn an_ai_does_not_click_on_what_is_out_of_sight() {
+    let mut session = Session::new();
+    session.get("change_scene", json!({
+        "label": "Essai",
+        "changes": [{
+            "do": "create",
+            "components": { "scene.transform": {}, "light.point": {}, "light.directional": {}, "scene.camera": {} },
+        }],
+    }));
+    let found = session.get("read_window", json!({}));
+    // The bottom of the properties.
+    let line = found
+        .lines()
+        .find(|line| line.contains("Ajouter un composant"));
+    let line = line.unwrap();
+    assert!(line.contains("out of sight"), "{line}");
+    let element = line.split(' ').next().unwrap();
+    let why = session.refused("click", json!({ "target": { "element": element } }));
+    assert!(why.contains("scroll"), "{why}");
+    let above = json!({ "x": 1280, "y": 600 });
+    session.get("scroll", json!({ "target": above, "lines": -100 }));
+    session.get("click", json!({ "target": { "element": element } }));
 }
 
 #[test]
@@ -230,6 +259,7 @@ fn files_and_scenes_stay_in_the_project() {
     session.refused("open_scene", open);
     let write = json!({ "path": "scenes/cave.scene", "content": "" });
     session.refused("write_file", write);
+    session.refused("save_scene", json!({ "path": "scenes/start.scene" }));
     session.get("save_scene", json!({ "path": "scenes/other.scene" }));
     assert!(session.project.read("other.scene").contains("New"));
     assert!(!session.project.read("cave.scene").contains("New"));

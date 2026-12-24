@@ -3,9 +3,9 @@ use ai_link::{Button, Call, Modifier, Target};
 use editor_api::egui::accesskit::{Node, NodeId, Role, Toggled};
 use editor_api::egui::{
     Context, Event, FullOutput, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Plugin,
-    PointerButton, Pos2, RawInput, TouchPhase, Vec2, pos2,
+    PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2, pos2,
 };
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 /// The longest that keys are held, in seconds.
@@ -13,6 +13,7 @@ const LONGEST_HOLD: f32 = 10.0;
 /// A drag goes through this many points, since what is on the way can react.
 const DRAG_STEPS: usize = 8;
 const MOST_CLICKS: u8 = 3;
+const MOST_LINES: f32 = 100.0;
 
 /// Moves the mouse and presses the keys in place of the user, and knows what the window shows.
 #[derive(Default)]
@@ -20,6 +21,7 @@ pub struct Hands {
     left: VecDeque<Beat>,
     /// What the last frame showed, in the order of the window.
     elements: Vec<Element>,
+    window: Option<Rect>,
 }
 
 /// What happens during one frame.
@@ -36,7 +38,8 @@ struct Element {
     role: Role,
     name: String,
     value: String,
-    center: Pos2,
+    /// The part that can be seen, which can be empty.
+    area: Rect,
     /// Such as `selected`.
     states: Vec<&'static str>,
 }
@@ -52,7 +55,9 @@ impl Plugin for Hands {
         };
         // The window may be behind the one of the AI, and the user may move the mouse.
         input.focused = true;
-        input.events.retain(|event| !is_from_mouse(event));
+        input
+            .events
+            .retain(|event| !is_from_mouse(event) || is_release(event));
         match beat {
             Beat::Events(events) => input.events.extend(events),
             Beat::Hold(time) => self.left.push_front(Beat::Until(Instant::now() + time)),
@@ -62,13 +67,21 @@ impl Plugin for Hands {
         ctx.request_repaint();
     }
 
-    fn output_hook(&mut self, _: &Context, output: &mut FullOutput) {
-        if let Some(update) = &output.platform_output.accesskit_update {
-            let elements = update.nodes.iter();
-            self.elements = elements
-                .filter_map(|(id, node)| element(*id, node))
-                .collect();
-        }
+    fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
+        let window = ctx.content_rect();
+        self.window = Some(window);
+        let Some(update) = &output.platform_output.accesskit_update else {
+            return;
+        };
+        let seen = seen_areas(ctx);
+        let elements = update.nodes.iter().filter_map(|(id, node)| {
+            let element = element(*id, node)?;
+            // The part that is not hidden by the edge of a list, for instance.
+            let seen = seen.get(id).copied().unwrap_or(element.area);
+            let area = element.area.intersect(seen).intersect(window);
+            Some(Element { area, ..element })
+        });
+        self.elements = elements.collect();
     }
 }
 
@@ -96,7 +109,7 @@ impl Hands {
                 target,
                 lines,
                 modifiers,
-            } => scroll(self.place(target)?, *lines, held(modifiers)),
+            } => scroll(self.place(target)?, *lines, held(modifiers))?,
             Call::TypeText { text } => vec![Beat::Events(vec![Event::Text(text.clone())])],
             Call::PressKeys {
                 keys,
@@ -133,18 +146,29 @@ impl Hands {
 
     fn place(&self, target: &Target) -> Result<Pos2, String> {
         match target {
-            Target::Point { x, y } if x.is_finite() && y.is_finite() => Ok(pos2(*x, *y)),
-            Target::Point { .. } => Err("a point needs numbers".to_owned()),
+            Target::Point { x, y } => {
+                let point = pos2(*x, *y);
+                let is_inside = self.window.is_some_and(|window| window.contains(point));
+                let error = || "this point is not in the window".to_owned();
+                is_inside.then_some(point).ok_or_else(error)
+            }
             Target::Element { element: id } => {
                 let found = self.elements.iter().find(|it| it.id.0.to_string() == *id);
                 let error = || format!("`{id}` is not in the window anymore, see read_window");
-                found.map(|it| it.center).ok_or_else(error)
+                let found = found.ok_or_else(error)?;
+                let error = || format!("`{id}` is out of sight: scroll to it first");
+                found.place().ok_or_else(error)
             }
         }
     }
 }
 
 impl Element {
+    /// Where to click on it, if it can be seen.
+    fn place(&self) -> Option<Pos2> {
+        self.area.is_positive().then(|| self.area.center())
+    }
+
     fn describe(&self) -> String {
         let Self { id, role, name, .. } = self;
         let value = match self.value.is_empty() {
@@ -156,12 +180,22 @@ impl Element {
             .iter()
             .map(|state| format!(", {state}"))
             .collect();
-        let Pos2 { x, y } = self.center;
-        format!(
-            "{} {role:?} {name:?}{value} at {x:.0},{y:.0}{states}\n",
-            id.0
-        )
+        let place = match self.place() {
+            Some(Pos2 { x, y }) => format!("at {x:.0},{y:.0}"),
+            None => "out of sight".to_owned(),
+        };
+        format!("{} {role:?} {name:?}{value} {place}{states}\n", id.0)
     }
+}
+
+/// Where each widget of the last frame reacts to the mouse.
+fn seen_areas(ctx: &Context) -> HashMap<NodeId, Rect> {
+    ctx.viewport(|viewport| {
+        let widgets = viewport.prev_pass.widgets.layers();
+        let widgets = widgets.flat_map(|(_, widgets)| widgets);
+        let areas = widgets.map(|widget| (widget.id.accesskit_id(), widget.interact_rect));
+        areas.collect()
+    })
 }
 
 /// `None` for what says nothing, such as a frame around others.
@@ -174,7 +208,7 @@ fn element(id: NodeId, node: &Node) -> Option<Element> {
         return None;
     }
     let area = node.bounds()?;
-    let center = [(area.x0 + area.x1) / 2.0, (area.y0 + area.y1) / 2.0];
+    let [left, top, right, bottom] = [area.x0, area.y0, area.x1, area.y1].map(|it| it as f32);
     let states = [
         (node.is_disabled(), "disabled"),
         (node.is_selected() == Some(true), "selected"),
@@ -187,7 +221,7 @@ fn element(id: NodeId, node: &Node) -> Option<Element> {
         role: node.role(),
         name,
         value,
-        center: center.map(|it| it as f32).into(),
+        area: Rect::from_min_max(pos2(left, top), pos2(right, bottom)),
         states: states.map(|(_, state)| state).collect(),
     })
 }
@@ -272,7 +306,12 @@ fn drag([from, to]: [Pos2; 2], button: Button, modifiers: Modifiers) -> Vec<Beat
     beats
 }
 
-fn scroll(place: Pos2, lines: f32, modifiers: Modifiers) -> Vec<Beat> {
+fn scroll(place: Pos2, lines: f32, modifiers: Modifiers) -> Result<Vec<Beat>, String> {
+    if !(-MOST_LINES..=MOST_LINES).contains(&lines) {
+        return Err(format!(
+            "`lines` must be between -{MOST_LINES} and {MOST_LINES}"
+        ));
+    }
     let wheel = Event::MouseWheel {
         unit: MouseWheelUnit::Line,
         delta: Vec2::new(0.0, lines),
@@ -280,12 +319,12 @@ fn scroll(place: Pos2, lines: f32, modifiers: Modifiers) -> Vec<Beat> {
         phase: TouchPhase::Move,
         source: MouseWheelSource::Wheel,
     };
-    vec![
+    Ok(vec![
         hold(modifiers),
         moved(place),
         Beat::Events(vec![wheel]),
         hold(Modifiers::NONE),
-    ]
+    ])
 }
 
 fn press(keys: &[String], modifiers: Modifiers, time: Duration) -> Result<Vec<Beat>, String> {

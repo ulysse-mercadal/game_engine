@@ -60,10 +60,12 @@ pub fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let mut draft = path.as_os_str().to_owned();
-    draft.push(".tmp");
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let draft = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    // One that was left there, or a link to somewhere else.
+    _ = std::fs::remove_file(&draft);
     let write = || {
-        let mut file = File::create(&draft)?;
+        let mut file = File::create_new(&draft)?;
         file.write_all(text.as_bytes())?;
         // On the disk before the name, or a power cut could leave an empty file.
         file.sync_all()?;
