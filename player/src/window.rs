@@ -1,28 +1,29 @@
 use crate::game::Game;
 use crate::keys;
 use crate::screen::Screen;
-use engine_api::{Cursor, Input};
+use engine_api::{Cursor, Input, Mouse};
 use gamepads::Gamepads;
 use glam::Vec2;
 use render_api::wgpu::Backends;
 use std::error::Error;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, MouseScrollDelta, StartCause, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 const SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
-/// Pixels of a wheel that count for one line.
-const LINE: f32 = 50.0;
+/// How long to wait before a new try when the window cannot show anything.
+const HIDDEN_FRAME: Duration = Duration::from_millis(16);
 
 /// Opens a window for the game, and returns when it is closed.
 pub fn run(game: Game, backends: Backends) -> Result<(), Box<dyn Error>> {
     let events = EventLoop::new()?;
-    events.set_control_flow(ControlFlow::Poll);
     let gamepads = Gamepads::new();
     if let Err(error) = &gamepads {
         eprintln!("the gamepads cannot be read: {error}");
@@ -48,7 +49,7 @@ struct Player {
     /// `None` until the system is ready.
     opened: Option<Opened>,
     last_frame: Instant,
-    /// Problems of the last image, to tell them only once.
+    /// Problems of the last frame, to tell them only once.
     told: Vec<String>,
     /// Why the window could not be opened.
     failure: Option<Box<dyn Error>>,
@@ -62,6 +63,12 @@ struct Opened {
 }
 
 impl ApplicationHandler for Player {
+    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
+        if let (StartCause::ResumeTimeReached { .. }, Some(opened)) = (cause, &self.opened) {
+            opened.window.request_redraw();
+        }
+    }
+
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.opened.is_some() {
             return;
@@ -86,7 +93,7 @@ impl ApplicationHandler for Player {
         match event {
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::Resized(size) => opened.screen.resize(size),
-            WindowEvent::RedrawRequested => self.run_frame(),
+            WindowEvent::RedrawRequested => self.run_frame(events),
             event => {
                 let size = opened.window.inner_size();
                 let size = Vec2::new(size.width as f32, size.height as f32);
@@ -121,7 +128,7 @@ impl Player {
         })
     }
 
-    fn run_frame(&mut self) {
+    fn run_frame(&mut self, events: &ActiveEventLoop) {
         let now = Instant::now();
         let delta = now - std::mem::replace(&mut self.last_frame, now);
         self.read_gamepads();
@@ -132,17 +139,23 @@ impl Player {
             return;
         };
         let cursor = self.game.engine.world().resource::<Cursor>();
-        opened.capture_cursor(cursor.is_some_and(|cursor| cursor.is_captured));
-        let problems = opened.screen.draw(self.game.engine.world());
+        let captured = opened.capture_cursor(cursor.is_some_and(|cursor| cursor.is_captured));
+        let drawn = opened.screen.draw(self.game.engine.world(), &opened.window);
+        match drawn {
+            Some(_) => {
+                events.set_control_flow(ControlFlow::Wait);
+                opened.window.request_redraw();
+            }
+            None => events.set_control_flow(ControlFlow::wait_duration(HIDDEN_FRAME)),
+        }
+        let mut problems = drawn.unwrap_or_default();
+        problems.extend(captured.err());
         for problem in problems.iter().filter(|it| !self.told.contains(it)) {
             eprintln!("{problem}");
         }
         self.told = problems;
-        opened.window.request_redraw();
     }
-}
 
-impl Player {
     fn read_gamepads(&mut self) {
         let is_here = |opened: &Opened| opened.window.has_focus();
         let is_here = self.opened.as_ref().is_some_and(is_here);
@@ -155,11 +168,12 @@ impl Player {
 }
 
 impl Opened {
-    fn capture_cursor(&mut self, is_asked: bool) {
+    /// Tried again at each frame while the system refuses.
+    fn capture_cursor(&mut self, is_asked: bool) -> Result<(), String> {
         // Another window needs it.
         let is_captured = is_asked && self.window.has_focus();
         if is_captured == self.is_captured {
-            return;
+            return Ok(());
         }
         let grab = |mode| self.window.set_cursor_grab(mode);
         let result = match is_captured {
@@ -167,11 +181,10 @@ impl Opened {
             true => grab(CursorGrabMode::Locked).or_else(|_| grab(CursorGrabMode::Confined)),
             false => grab(CursorGrabMode::None),
         };
-        if let Err(error) = result {
-            eprintln!("the cursor cannot be captured: {error}");
-        }
+        result.map_err(|error| format!("the cursor cannot be captured: {error}"))?;
         self.window.set_cursor_visible(!is_captured);
         self.is_captured = is_captured;
+        Ok(())
     }
 }
 
@@ -179,7 +192,12 @@ impl Opened {
 fn read(event: &WindowEvent, size: Vec2, input: &mut Input) {
     match event {
         WindowEvent::Focused(false) => input.release_all(),
-        WindowEvent::KeyboardInput { event, .. } => {
+        // Keys that were already down when the window got the focus are not for the game.
+        WindowEvent::KeyboardInput {
+            event,
+            is_synthetic,
+            ..
+        } if !is_synthetic || event.state == ElementState::Released => {
             let PhysicalKey::Code(code) = event.physical_key else {
                 return;
             };
@@ -193,7 +211,11 @@ fn read(event: &WindowEvent, size: Vec2, input: &mut Input) {
         WindowEvent::CursorMoved {
             position: PhysicalPosition { x, y },
             ..
-        } => input.mouse.position = Some(Vec2::new(*x as f32, *y as f32) / size),
+        } => {
+            let place = Vec2::new(*x as f32, *y as f32) / size;
+            let is_inside = place.cmpge(Vec2::ZERO).all() && place.cmple(Vec2::ONE).all();
+            input.mouse.position = is_inside.then_some(place);
+        }
         WindowEvent::CursorLeft { .. } => input.mouse.position = None,
         WindowEvent::MouseInput { state, button, .. } => {
             if let Some(button) = keys::find_button(*button) {
@@ -207,10 +229,31 @@ fn read(event: &WindowEvent, size: Vec2, input: &mut Input) {
             input.mouse.scroll += match delta {
                 MouseScrollDelta::LineDelta(x, y) => Vec2::new(*x, *y),
                 MouseScrollDelta::PixelDelta(delta) => {
-                    Vec2::new(delta.x as f32, delta.y as f32) / LINE
+                    Vec2::new(delta.x as f32, delta.y as f32) / Mouse::LINE
                 }
             };
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mouse_has_no_place_outside_the_window() {
+        let mut input = Input::default();
+        let mut place = |x, y| {
+            let event = WindowEvent::CursorMoved {
+                device_id: DeviceId::dummy(),
+                position: PhysicalPosition::new(x, y),
+            };
+            read(&event, Vec2::new(200.0, 100.0), &mut input);
+            input.mouse.position
+        };
+        assert_eq!(place(50.0, 50.0), Some(Vec2::new(0.25, 0.5)));
+        assert_eq!(place(-1.0, 50.0), None);
+        assert_eq!(place(50.0, 101.0), None);
     }
 }
