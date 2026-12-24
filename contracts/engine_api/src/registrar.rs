@@ -9,6 +9,7 @@ type Subscribe = Box<dyn FnOnce(&mut World) -> Result<SubscriptionId, EcsError>>
 type DeclareEvent = Box<dyn FnOnce(&mut World)>;
 /// Can be called again if the group was refused.
 pub type AddGroup = fn(&mut World) -> Result<GroupId, EcsError>;
+pub type Reset = Box<dyn Fn(&mut World) + Send + Sync>;
 type Provide = Box<dyn FnOnce(&mut Extensions, &'static str)>;
 
 /// Collects what a plugin brings to the engine. Nothing is applied until the
@@ -25,6 +26,8 @@ pub struct Registration {
     pub definitions: Vec<Definition>,
     pub components: Vec<ComponentDescriptor>,
     pub resources: Vec<ResourceSetup>,
+    /// See [`LogicRegistrar::game_resource`].
+    pub resets: Vec<Reset>,
     pub events: Vec<DeclareEvent>,
     pub groups: Vec<AddGroup>,
     pub systems: Vec<(Phase, SystemConfig)>,
@@ -64,6 +67,16 @@ impl LogicRegistrar {
         self.own_resource::<R>(|world| {
             world.insert_resource(value);
         });
+    }
+
+    /// A resource that belongs to the game, such as the score. It goes back to this value
+    /// each time a game starts or stops, see [`LogicRegistrar::resource`] for the rest.
+    pub fn game_resource<R: Resource + Clone>(&mut self, value: R) {
+        let first = value.clone();
+        self.registration.resets.push(Box::new(move |world| {
+            world.insert_resource(first.clone());
+        }));
+        self.resource(value);
     }
 
     /// Declares a resource that the plugin inserts later, while it runs. It is

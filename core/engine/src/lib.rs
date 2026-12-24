@@ -68,6 +68,13 @@ impl Engine {
         unowned
     }
 
+    /// Puts time and the resources of the game back to how they are before a game starts.
+    /// Entities stay as they are.
+    pub fn restart(&mut self) {
+        self.schedule.restart();
+        self.plugins.restart(&mut self.world, &mut self.schedule);
+    }
+
     fn take_failures(&mut self) -> Vec<Failure> {
         let systems = self.schedule.take_failures().into_iter();
         let callbacks = self.world.take_failures().into_iter();

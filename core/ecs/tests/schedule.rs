@@ -339,3 +339,36 @@ fn fixed_time_does_not_depend_on_the_frame_rate() {
     };
     assert_eq!(elapsed_for(&[1, 1, 1]), elapsed_for(&[3]));
 }
+
+#[test]
+fn a_system_of_the_game_stands_still_with_time() {
+    let (mut world, mut schedule, log) = (World::new(), schedule(), Log::default());
+    let systems = [logger(&log, "always"), logger(&log, "game").only_in_game()];
+    for system in systems {
+        schedule.add(Phase::Update, system).unwrap();
+    }
+    schedule.run(&mut world, Duration::ZERO);
+    assert_eq!(*log.lock().unwrap(), ["always"]);
+    schedule.run(&mut world, FRAME);
+    assert_eq!(*log.lock().unwrap(), ["always", "always", "game"]);
+}
+
+#[test]
+fn another_game_starts_from_zero() {
+    let (mut world, mut schedule) = (World::new(), schedule());
+    let times = Arc::new(Mutex::new(Vec::new()));
+    for phase in [Phase::Fixed, Phase::Update] {
+        let times = times.clone();
+        let clock = FnSystem::new("clock", Access::new(), move |ctx| {
+            times.lock().unwrap().push(ctx.time().elapsed);
+        });
+        schedule.add(phase, clock).unwrap();
+    }
+    // Half a step is left.
+    schedule.run(&mut world, FRAME * 3 / 2);
+    schedule.restart();
+    times.lock().unwrap().clear();
+    schedule.run(&mut world, FRAME / 2);
+    schedule.run(&mut world, FRAME / 2);
+    assert_eq!(*times.lock().unwrap(), [FRAME / 2, FRAME, FRAME]);
+}

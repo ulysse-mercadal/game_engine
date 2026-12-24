@@ -343,6 +343,7 @@ impl Footprint {
     ) -> Result<(), String> {
         self.definitions = registration.definitions;
         self.components = registration.components;
+        self.resets = registration.resets;
         for resource in registration.resources {
             self.resources.push(resource.id);
             world.declare_resource(resource.id);
