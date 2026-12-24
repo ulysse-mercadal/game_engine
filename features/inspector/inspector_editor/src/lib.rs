@@ -340,7 +340,7 @@ fn value_ui(
     let mixed = differences(main, others);
     let default = (component.default_value)().ok();
     let info = Some((component.type_info)());
-    let files = FileChoices::read(ui, ctx, look);
+    let files = FileChoices::read(ui, ctx, look, main);
     let settings = ctx.session.get_or_default::<ToolSettings>();
     let options = Options {
         angle_step: settings.steps().map(|steps| f64::from(steps.angle)),

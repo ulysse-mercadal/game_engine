@@ -138,6 +138,21 @@ impl Camera {
     }
 }
 
+impl Camera {
+    /// A camera that sees a whole sphere, and its place. `from` is the direction to look
+    /// from, and `ratio` the width of the image for a height of one.
+    pub fn around(center: Vec3, radius: f32, from: Vec3, ratio: f32) -> (Self, Transform) {
+        let camera = Self {
+            near: radius * 0.01,
+            ..Self::default()
+        };
+        let narrowest = (camera.field_of_view / 2.0).tan() * ratio.min(1.0);
+        let distance = radius / narrowest.atan().sin();
+        let place = center + from.normalize_or(Vec3::Z) * distance;
+        (camera, Transform::at(place).looking_at(center))
+    }
+}
+
 impl Default for Camera {
     fn default() -> Self {
         Self {

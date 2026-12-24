@@ -4,4 +4,6 @@ mod files;
 mod kind;
 
 pub use files::{AssetFiles, Listing, name_of, parent_of};
-pub use kind::{AssetKind, AssetKinds, KindInfo, can_open, kind_of, kinds, open, related, spawn};
+pub use kind::{
+    AssetKind, AssetKinds, KindInfo, can_open, kind_of, kinds, open, picture, related, spawn,
+};

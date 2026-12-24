@@ -1,7 +1,8 @@
 use crate::folders::{self, ROOT};
 use crate::import::{self, Import};
 use asset_editor_types::{
-    AssetFiles, KindInfo, Listing, can_open, kind_of, kinds, name_of, open, parent_of, spawn,
+    AssetFiles, KindInfo, Listing, can_open, kind_of, kinds, name_of, open, parent_of, picture,
+    spawn,
 };
 use editor_api::egui::{
     Align, Align2, FontId, Id, Key, LayerId, Layout, Order, Rect, Response, RichText, ScrollArea,
@@ -272,7 +273,7 @@ impl Browser {
         let tile = Tile {
             label: name_of(path),
             icon,
-            picture: None,
+            picture: picture(ctx, path),
             is_selected: self.selected.as_deref() == Some(path),
         };
         let response = tile.show(ui, Id::unique(("asset", path)), width);

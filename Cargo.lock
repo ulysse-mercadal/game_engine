@@ -294,6 +294,7 @@ dependencies = [
  "asset_editor_types",
  "editor_api",
  "engine_api",
+ "image",
  "scene_types",
  "tempfile",
 ]
@@ -1377,6 +1378,7 @@ dependencies = [
  "scene_types",
  "serde",
  "serde_json",
+ "sha2",
  "shader_pass",
  "shadow",
  "stats_editor",
@@ -2435,7 +2437,9 @@ dependencies = [
  "asset_editor_types",
  "editor_api",
  "engine_api",
+ "glam",
  "import_types",
+ "light_types",
  "scene_types",
 ]
 

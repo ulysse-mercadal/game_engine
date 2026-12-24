@@ -3,13 +3,17 @@
 mod browser;
 mod folders;
 mod import;
+mod picture;
 mod plan;
 
 use asset_editor_types::{AssetKind, AssetKinds};
 use browser::Browser;
 use editor_api::ui_kit::Icon;
-use editor_api::{EditorPlugin, EditorRegistrar, Place, WorldView, export_editor_plugin};
-use engine_api::Manifest;
+use editor_api::{
+    EditorPlugin, EditorRegistrar, Place, Thumbnail, WorldView, export_editor_plugin,
+};
+use engine_api::{Assets, Manifest};
+use picture::ImagePicture;
 
 #[derive(Default)]
 struct AssetEditor;
@@ -37,6 +41,7 @@ struct PlainKind {
     label: &'static str,
     icon: Icon,
     extensions: &'static [&'static str],
+    is_image: bool,
 }
 
 const KINDS: [PlainKind; 2] = [
@@ -45,12 +50,14 @@ const KINDS: [PlainKind; 2] = [
         label: "Images",
         icon: Icon::Texture,
         extensions: &["png", "jpg", "jpeg"],
+        is_image: true,
     },
     PlainKind {
         id: "asset.shader",
         label: "Shaders",
         icon: Icon::Script,
         extensions: &["wgsl"],
+        is_image: false,
     },
 ];
 
@@ -69,5 +76,10 @@ impl AssetKind for PlainKind {
 
     fn extensions(&self, _: WorldView) -> Vec<String> {
         self.extensions.iter().map(|it| (*it).to_owned()).collect()
+    }
+
+    fn thumbnail(&self, world: WorldView, path: &str) -> Option<Box<dyn Thumbnail>> {
+        let assets = world.resource::<Assets>().filter(|_| self.is_image)?;
+        Some(Box::new(ImagePicture(assets.folder.join(path))))
     }
 }

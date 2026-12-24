@@ -1,8 +1,8 @@
-use crate::paint::line_text;
+use crate::paint::{image_shape, line_text};
 use crate::{Icon, Theme};
 use egui::{
-    Align2, Color32, FontId, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, TextureId, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    Align2, FontId, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, TextureId, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 
 const RADIUS: f32 = 9.0;
@@ -44,8 +44,8 @@ impl Tile<'_> {
         painter.rect_filled(square, RADIUS, fill);
         match self.picture {
             Some(picture) => {
-                let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                painter.image(picture, square.shrink(3.0), whole, Color32::WHITE);
+                let place = square.shrink(3.0);
+                painter.add(image_shape(picture, place, RADIUS - 3.0));
             }
             None => {
                 let ink = theme.secondary;

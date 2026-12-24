@@ -1,12 +1,17 @@
-use crate::paint::{field, ink, line_text, outline, pill};
+use crate::paint::{field, image_shape, ink, line_text, outline, pill};
 use crate::property::side_button;
 use crate::{Icon, SEVERAL, SMALL, Theme, size};
-use egui::{Align2, FontId, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
+use egui::{Align2, FontId, Rect, Response, Role, Sense, TextureId, Ui, Vec2, WidgetInfo, vec2};
+
+/// Side of the picture of the file.
+const PICTURE: f32 = 20.0;
 
 /// A field for the path of a file. The user chooses one in a list, or drops one on it.
 pub struct FileField<'a> {
     pub name: &'a str,
     pub icon: Icon,
+    /// In place of the icon.
+    pub picture: Option<TextureId>,
     /// Empty for no file. `None` for several ones.
     pub path: Option<&'a str>,
     /// Why the file cannot be used.
@@ -47,7 +52,14 @@ impl FileField<'_> {
             _ => ink(ui),
         };
         let icon = if is_empty { Icon::File } else { self.icon };
-        icon.paint(ui, area.left_center() + vec2(17.0, 0.0), SMALL, color);
+        let place = area.left_center() + vec2(17.0, 0.0);
+        match self.picture.filter(|_| !is_empty && self.problem.is_none()) {
+            Some(picture) => {
+                let place = Rect::from_center_size(place, Vec2::splat(PICTURE));
+                ui.painter().add(image_shape(picture, place, 3.0));
+            }
+            None => icon.paint(ui, place, SMALL, color),
+        }
         let removes = !is_empty && enabled && ui.rect_contains_pointer(area);
         let right = area.right_center() - vec2(17.0, 0.0);
         let is_removed = removes && self.remove_button(ui, right - vec2(20.0, 0.0));

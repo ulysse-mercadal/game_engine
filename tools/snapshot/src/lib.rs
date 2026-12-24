@@ -85,15 +85,9 @@ fn update(engine: &mut Engine) -> Result<(), String> {
 
 fn add_light_and_camera(world: &mut World, size: [u32; 2]) -> Result<(), Box<dyn Error>> {
     let (center, radius) = bounds(world).ok_or("the model has nothing to draw")?;
-    let camera = Camera {
-        near: radius * 0.01,
-        ..Camera::default()
-    };
     let ratio = size[0] as f32 / size[1] as f32;
-    let narrowest = (camera.field_of_view / 2.0).tan() * ratio.min(1.0);
-    let distance = radius / narrowest.atan().sin();
-    let from = center + Vec3::new(0.4, 0.3, 1.0).normalize() * distance;
-    world.spawn((camera, Transform::at(from).looking_at(center)))?;
+    let from = Vec3::new(0.4, 0.3, 1.0);
+    world.spawn(Camera::around(center, radius, from, ratio))?;
     let sun = Transform::default().looking_at(Vec3::new(-0.4, -0.7, -0.8));
     world.spawn((DirectionalLight::default(), sun))?;
     Ok(())

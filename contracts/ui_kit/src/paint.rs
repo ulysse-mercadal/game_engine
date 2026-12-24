@@ -1,7 +1,10 @@
 use crate::{Theme, fonts};
 use egui::emath::GuiRounding;
+use egui::epaint::RectShape;
 use egui::epaint::text::{LayoutJob, TextFormat};
-use egui::{Align2, Color32, FontId, Galley, Rect, Response, Stroke, StrokeKind, Ui, pos2};
+use egui::{
+    Align2, Color32, FontId, Galley, Rect, Response, Stroke, StrokeKind, TextureId, Ui, pos2,
+};
 
 /// Where a text was drawn, and whether all of it fits.
 pub struct Truncated {
@@ -122,6 +125,12 @@ pub fn strong(ui: &Ui, area: Rect, text: &str, color: Color32) -> Truncated {
 
 fn radius(area: Rect) -> f32 {
     area.height() / 2.0
+}
+
+/// A whole picture with round corners.
+pub(crate) fn image_shape(picture: TextureId, place: Rect, radius: f32) -> RectShape {
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    RectShape::filled(place, radius, Color32::WHITE).with_texture(picture, whole)
 }
 
 #[cfg(test)]
