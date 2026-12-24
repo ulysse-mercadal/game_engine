@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 permissions:
@@ -10,17 +10,21 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        preset: [dev]
+        include:
+          - os: ubuntu-latest
+            preset: release
     steps:
       - uses: actions/checkout@v4
       - name: Install Ninja
@@ -37,14 +41,15 @@ jobs:
         with:
           path: |
             ~/.cargo/registry
-            build/dev/cargo
-          key: ${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+            build/${{ matrix.preset }}/cargo
+          key: ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
+          restore-keys: ${{ matrix.os }}-${{ matrix.preset }}-
       - name: Configure
-        run: cmake --preset dev
+        run: cmake --preset ${{ matrix.preset }} -DENGINE_LOCKED=ON
       - name: Build
-        run: cmake --build --preset dev
+        run: cmake --build --preset ${{ matrix.preset }}
       - name: Lint
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.preset == 'dev'
         run: cmake --build --preset lint
       - name: Test
-        run: ctest --preset dev
+        run: ctest --preset ${{ matrix.preset }}
