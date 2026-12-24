@@ -1,5 +1,7 @@
 use crate::RenderError;
 use engine_api::ecs::{Definition, Resource, Schema, World, drop_safely};
+use glam::camera::rh::view::look_to_mat4;
+use glam::{Affine3A, Mat4, Vec3};
 use std::any::Any;
 use std::collections::HashMap;
 use wgpu::{Device, Queue};
@@ -22,12 +24,35 @@ pub trait Extractor: Send + Sync {
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError>;
 }
 
+/// Where an image is seen from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Viewpoint {
+    /// Place of the eye in the world. It looks towards -Z, and Y is up.
+    pub place: Affine3A,
+    /// Vertical angle, in radians.
+    pub field_of_view: f32,
+    /// Nothing is drawn closer than that.
+    pub near: f32,
+}
+
+impl Viewpoint {
+    /// From the world to the eye, where the image is around -Z. The scale of the place
+    /// does not count, it would distort the image.
+    pub fn to_eye(&self) -> Mat4 {
+        let axis = |axis| self.place.transform_vector3(axis).normalize_or(axis);
+        let position = self.place.translation.into();
+        look_to_mat4(position, axis(Vec3::NEG_Z), axis(Vec3::Y))
+    }
+}
+
 pub struct ExtractContext<'a> {
     pub world: &'a World,
     pub device: &'a Device,
     pub queue: &'a Queue,
     /// Size of the final image.
     pub size: [u32; 2],
+    /// Replaces the camera of the scene, for an editor.
+    pub viewpoint: Option<Viewpoint>,
     pub inputs: &'a mut RenderInputs,
 }
 

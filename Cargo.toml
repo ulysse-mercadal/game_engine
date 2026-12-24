@@ -1,13 +1,16 @@
 [workspace]
 resolver = "3"
 members = [
+    "contracts/editor_api",
     "contracts/engine_api",
     "contracts/render_api",
+    "contracts/ui_kit",
     "core/ecs",
     "core/ecs_derive",
     "core/engine",
     "core/plugin_host",
     "core/render",
+    "editor",
     "features/*/*",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
@@ -22,23 +25,32 @@ rust-version = "1.97"
 publish = false
 
 [workspace.dependencies]
+editor_api = { path = "contracts/editor_api" }
 ecs = { path = "core/ecs" }
 ecs_derive = { path = "core/ecs_derive" }
+editor = { path = "editor" }
 engine = { path = "core/engine" }
 engine_api = { path = "contracts/engine_api" }
 plugin_host = { path = "core/plugin_host" }
 render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }
+ui_kit = { path = "contracts/ui_kit" }
 
 forward = { path = "features/forward/forward" }
 gltf_import = { path = "features/gltf_import/gltf_import" }
 import = { path = "features/import/import" }
+import_editor = { path = "features/import/import_editor" }
 import_types = { path = "features/import/import_types" }
+inspector_editor = { path = "features/inspector/inspector_editor" }
 light = { path = "features/light/light" }
+light_editor = { path = "features/light/light_editor" }
 light_types = { path = "features/light/light_types" }
 scene = { path = "features/scene/scene" }
+scene_editor = { path = "features/scene/scene_editor" }
 scene_types = { path = "features/scene/scene_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
+
+stats_editor = { path = "features/stats/stats_editor" }
 
 render_testing = { path = "tests/render_testing" }
 fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
@@ -47,9 +59,15 @@ atomic_refcell = "0.1.14"
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "multi_threaded"] }
 bevy_reflect = { version = "0.20.1", default-features = false, features = ["std", "glam"] }
 bytemuck = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }
 # bevy_reflect decides the version.
 glam = "0.33"
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "persistence", "wayland", "wgpu_no_default_features", "x11"] }
+egui-wgpu = { version = "0.38", default-features = false }
+egui_kittest = { version = "0.38", features = ["wgpu"] }
+egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
+egui = { version = "0.38", default-features = false, features = ["default_fonts", "serde"] }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "KHR_lights_punctual", "KHR_materials_emissive_strength"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libloading = "0.9.1"
@@ -59,6 +77,7 @@ serde_json = "1"
 tempfile = "3"
 base64 = "0.22"
 urlencoding = "2"
+muda = { version = "0.22", default-features = false }
 png = "0.18"
 pollster = "0.4"
 thiserror = "2"

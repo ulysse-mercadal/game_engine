@@ -329,19 +329,24 @@ fn prefabs_follow_renamed_components() {
 
     let mut world = World::new();
     let mut old = ComponentDescriptor::of::<Place>();
-    old.id = "test.spot";
+    old.id = "test.old_place";
     world.register_descriptor(old).unwrap();
     let text = r#"{ "nodes": { "0": { "parent": null, "components": {
-        "test.spot": { "version": 1, "enabled": true, "value": 3.0 }
+        "test.old_place": { "version": 1, "enabled": true, "value": 3.0 }
     } } } }"#;
-    let prefab = serde_json::from_str(text).unwrap();
-    world.set_prefab("light", prefab).unwrap();
+    let prefab: Prefab = serde_json::from_str(text).unwrap();
+    world.set_prefab("light", prefab.clone()).unwrap();
 
     let descriptor = ComponentDescriptor::of::<Place>();
     let prepared = world.prepare_components(&[descriptor]).unwrap();
     world.commit_components(prepared);
     let copy = world.spawn_prefab("light").unwrap();
     assert_eq!(world.get::<Place>(copy).unwrap().0, 3.0);
+
+    // The same file, read again after the reload.
+    world.set_prefab("light", prefab).unwrap();
+    assert_eq!(world.get::<Place>(copy).unwrap().0, 3.0);
+    assert!(world.prefab_changes(copy).unwrap().is_empty());
 }
 
 #[test]

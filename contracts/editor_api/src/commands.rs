@@ -1,0 +1,43 @@
+use egui::Id;
+use engine_api::Command;
+
+/// Changes that a panel asks for. They are made once every panel is drawn, and can be
+/// undone.
+#[derive(Default)]
+pub struct Commands {
+    requests: Vec<Request>,
+}
+
+pub struct Request {
+    /// What the user sees in the menu, such as "Rename".
+    pub label: String,
+    /// See [`Commands::drag`].
+    pub gesture: Option<Id>,
+    pub command: Box<dyn Command>,
+}
+
+impl Commands {
+    pub fn run(&mut self, label: impl Into<String>, command: impl Command + 'static) {
+        self.push(label.into(), None, Box::new(command));
+    }
+
+    /// For a change that goes on for as long as the mouse is held, such as a slider.
+    /// All the commands with the same `gesture`, usually the id of the widget, are
+    /// undone together.
+    pub fn drag(&mut self, gesture: Id, label: impl Into<String>, command: impl Command + 'static) {
+        self.push(label.into(), Some(gesture), Box::new(command));
+    }
+
+    /// Takes everything that was asked for, for the editor.
+    pub fn take(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
+    }
+
+    fn push(&mut self, label: String, gesture: Option<Id>, command: Box<dyn Command>) {
+        self.requests.push(Request {
+            label,
+            gesture,
+            command,
+        });
+    }
+}

@@ -1,0 +1,103 @@
+use crate::{Editor, Layout, Libraries, Preferences, Project};
+use editor_api::Level;
+use editor_api::egui::{Ui, ViewportBuilder};
+use eframe::{App, CreationContext, NativeOptions, Storage};
+use egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
+use render::Gpu;
+use render_api::wgpu::Backends;
+use std::error::Error;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const NAME: &str = "game_engine editor";
+/// The version changes with what is saved.
+const LAYOUT: &str = "layout.2";
+const PREFERENCES: &str = "preferences";
+/// How often to look for plugins that were built again.
+const RELOAD_PERIOD: Duration = Duration::from_millis(500);
+
+/// Opens the window and returns when it is closed. `libraries` is where the plugins are.
+pub fn run(project: Project, libraries: &Path, backends: Backends) -> eframe::Result {
+    let options = NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_inner_size([1440.0, 900.0])
+            .with_min_inner_size([900.0, 560.0]),
+        wgpu_options: WgpuConfiguration {
+            wgpu_setup: setup(backends),
+            ..WgpuConfiguration::default()
+        },
+        ..NativeOptions::default()
+    };
+    let libraries = libraries.to_owned();
+    let create = move |context: &CreationContext| {
+        let window = Window::new(&project, &libraries, context)?;
+        Ok(Box::new(window) as Box<dyn App>)
+    };
+    eframe::run_native(NAME, options, Box::new(create))
+}
+
+fn setup(backends: Backends) -> WgpuSetup {
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = backends;
+    setup.device_descriptor = Arc::new(Gpu::descriptor);
+    setup.into()
+}
+
+struct Window {
+    editor: Editor,
+    libraries: Libraries,
+    last_reload: Instant,
+    #[cfg(target_os = "macos")]
+    menu: crate::native_menu::NativeMenu,
+}
+
+impl Window {
+    fn new(
+        project: &Project,
+        libraries: &Path,
+        context: &CreationContext,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let mut editor = Editor::new(project);
+        editor.has_system_menu = cfg!(target_os = "macos");
+        let gpu = context.wgpu_render_state.clone();
+        let ready = editor.use_gpu(project, gpu.ok_or("the window has no graphics card")?);
+        let libraries = Libraries::load(libraries, project, &mut editor)?;
+        let opened = editor.open_scene(project);
+        for error in [ready, opened].into_iter().filter_map(Result::err) {
+            let text = error.to_string();
+            editor.messages.add(Level::Error, "projet", text);
+        }
+        if let Some(storage) = context.storage {
+            let layout = eframe::get_value::<Layout>(storage, LAYOUT);
+            editor.layout = layout.unwrap_or_default().repaired();
+            let preferences = eframe::get_value::<Preferences>(storage, PREFERENCES);
+            editor.preferences = preferences.unwrap_or_default();
+        }
+        Ok(Self {
+            editor,
+            libraries,
+            last_reload: Instant::now(),
+            #[cfg(target_os = "macos")]
+            menu: crate::native_menu::NativeMenu::new(&context.egui_ctx),
+        })
+    }
+}
+
+impl App for Window {
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        if self.last_reload.elapsed() >= RELOAD_PERIOD {
+            self.last_reload = Instant::now();
+            self.libraries.reload_changed(&mut self.editor);
+        }
+        #[cfg(target_os = "macos")]
+        self.menu.update(&mut self.editor, ui.ctx());
+        self.editor.ui(ui);
+        ui.request_repaint_after(RELOAD_PERIOD);
+    }
+
+    fn save(&mut self, storage: &mut dyn Storage) {
+        eframe::set_value(storage, LAYOUT, &self.editor.layout);
+        eframe::set_value(storage, PREFERENCES, &self.editor.preferences);
+    }
+}

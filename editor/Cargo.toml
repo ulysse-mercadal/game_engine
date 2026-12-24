@@ -1,0 +1,47 @@
+[package]
+name = "editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+editor_api.workspace = true
+eframe.workspace = true
+egui-wgpu.workspace = true
+engine.workspace = true
+engine_api.workspace = true
+plugin_host.workspace = true
+render.workspace = true
+render_api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda.workspace = true
+
+[dev-dependencies]
+bevy_reflect.workspace = true
+egui_kittest.workspace = true
+forward.workspace = true
+glam.workspace = true
+gltf_import.workspace = true
+image.workspace = true
+import.workspace = true
+import_editor.workspace = true
+import_types.workspace = true
+inspector_editor.workspace = true
+light.workspace = true
+light_editor.workspace = true
+light_types.workspace = true
+render_testing.workspace = true
+scene.workspace = true
+scene_editor.workspace = true
+scene_types.workspace = true
+shader_pass.workspace = true
+stats_editor.workspace = true

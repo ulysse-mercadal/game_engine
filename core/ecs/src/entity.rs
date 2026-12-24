@@ -93,6 +93,8 @@ struct Slot {
     /// Position in the free list, when there.
     free_position: u32,
     alive: bool,
+    /// See [`Entities::keep`].
+    kept: bool,
 }
 
 impl Slot {
@@ -186,11 +188,20 @@ impl Entities {
         let slot = &mut self.slots[entity.index as usize];
         slot.alive = false;
         self.alive -= 1;
-        if !slot.is_exhausted() {
+        if !slot.is_exhausted() && !slot.kept {
             self.push_free(entity.index);
         }
         self.sync_available();
         true
+    }
+
+    /// Never gives the index of an entity to another one, so that it can always be
+    /// restored. Does nothing if it is dead.
+    pub fn keep(&mut self, entity: Entity) {
+        self.flush();
+        if self.is_alive(entity) {
+            self.slots[entity.index as usize].kept = true;
+        }
     }
 
     pub fn is_alive(&self, entity: Entity) -> bool {
@@ -301,6 +312,18 @@ mod tests {
         let others: Vec<_> = (0..3).map(|_| entities.spawn()).collect();
         assert!(others.iter().all(|entity| entity.index() != 2));
         assert!(entities.is_alive(restored));
+    }
+
+    #[test]
+    fn a_kept_index_only_goes_back_to_its_entity() {
+        let mut entities = Entities::default();
+        let kept = entities.spawn();
+        entities.keep(kept);
+        for _ in 0..2 {
+            entities.despawn(kept);
+            assert_ne!(entities.spawn().index(), kept.index());
+            assert_eq!(entities.restore(kept), Ok(()));
+        }
     }
 
     #[test]

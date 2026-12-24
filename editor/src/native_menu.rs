@@ -1,0 +1,138 @@
+//! The menus, in the bar of macOS.
+
+use crate::Editor;
+use crate::menus::{Item, Line, Menu as Content};
+use editor_api::Level;
+use editor_api::egui::{Context, KeyboardShortcut};
+use muda::accelerator::Accelerator;
+use muda::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+
+pub struct NativeMenu {
+    /// It is removed from the bar when it is dropped.
+    bar: Option<Menu>,
+    /// What the bar was made from.
+    content: Vec<Content>,
+    chosen: Receiver<MenuEvent>,
+}
+
+impl NativeMenu {
+    pub fn new(ctx: &Context) -> Self {
+        let (sender, chosen) = channel();
+        let ctx = ctx.clone();
+        MenuEvent::set_event_handler(Some(Arc::new(move |event| {
+            // The window may be closing.
+            let _ = sender.send(event);
+            ctx.request_repaint();
+        })));
+        Self {
+            bar: None,
+            content: Vec::new(),
+            chosen,
+        }
+    }
+
+    /// Does what the user chose since the last frame, and shows what changed.
+    pub fn update(&mut self, editor: &mut Editor, ctx: &Context) {
+        let mut has_events = false;
+        for event in self.chosen.try_iter() {
+            has_events = true;
+            let items = self.content.iter().flat_map(|menu| &menu.lines);
+            let items = items.cloned().filter_map(Line::item);
+            let mut items = items.enumerate();
+            let chosen = items.find(|(index, _)| event.id == index.to_string());
+            if let Some((_, item)) = chosen {
+                editor.choose_from_system(ctx, item);
+            }
+        }
+        if has_events {
+            // The system checks and unchecks items by itself.
+            self.content.clear();
+        }
+        let content = editor.menus();
+        if self.bar.is_some() && content == self.content {
+            return;
+        }
+        match build(&content) {
+            Ok(bar) => {
+                bar.init_for_nsapp();
+                self.bar = Some(bar);
+            }
+            Err(error) => {
+                let text = format!("Les menus ne s'affichent pas : {error}");
+                editor.messages.add(Level::Error, "macOS", text);
+            }
+        }
+        self.content = content;
+    }
+}
+
+fn build(content: &[Content]) -> muda::Result<Menu> {
+    let bar = Menu::new();
+    // The system gives the first one the name of the program.
+    let program = Submenu::with_items(
+        "game_engine",
+        true,
+        &[
+            &PredefinedMenuItem::hide(None),
+            &PredefinedMenuItem::hide_others(None),
+            &PredefinedMenuItem::show_all(None),
+        ],
+    )?;
+    bar.append(&program)?;
+    // The position of an item, among all of them, is its id.
+    let mut next = 0;
+    for menu in content {
+        let submenu = Submenu::new(menu.title, true);
+        for line in &menu.lines {
+            submenu.append(&*native(line, &mut next))?;
+        }
+        bar.append(&submenu)?;
+    }
+    Ok(bar)
+}
+
+fn native(line: &Line, next: &mut usize) -> Box<dyn IsMenuItem> {
+    let Line::Item(item) = line else {
+        return Box::new(PredefinedMenuItem::separator());
+    };
+    let id = next.to_string();
+    *next += 1;
+    let Item {
+        label,
+        is_checked,
+        is_enabled,
+        ..
+    } = item;
+    let shortcut = item.shortcut.as_ref().and_then(accelerator);
+    match item.choice.is_state() {
+        true => Box::new(CheckMenuItem::with_id(
+            id,
+            label,
+            *is_enabled,
+            *is_checked,
+            shortcut,
+        )),
+        false => Box::new(MenuItem::with_id(id, label, *is_enabled, shortcut)),
+    }
+}
+
+/// A key alone is left to the window, or the user could not write with it.
+fn accelerator(shortcut: &KeyboardShortcut) -> Option<Accelerator> {
+    let modifiers = shortcut.modifiers;
+    if modifiers.is_none() {
+        return None;
+    }
+    let parts = [
+        (modifiers.command, "Cmd+"),
+        (modifiers.shift, "Shift+"),
+        (modifiers.alt, "Alt+"),
+    ];
+    let used = parts.into_iter().filter(|(is_used, _)| *is_used);
+    let text: String = used
+        .map(|(_, name)| name)
+        .chain([shortcut.logical_key.name()])
+        .collect();
+    text.parse().ok()
+}

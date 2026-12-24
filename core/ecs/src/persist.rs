@@ -9,10 +9,11 @@ use bevy_reflect::serde::{
     TypedReflectSerializer,
 };
 use bevy_reflect::{
-    NamedField, PartialReflect, ReflectDeserialize, ReflectSerialize, TypeInfo, TypeRegistration,
-    TypeRegistry, UnnamedField,
+    NamedField, PartialReflect, ReflectDeserialize, ReflectRef, ReflectSerialize, TypeInfo,
+    TypeRegistration, TypeRegistry, UnnamedField,
 };
-use serde::de::{DeserializeSeed, Deserializer};
+use serde::de::value::SeqDeserializer;
+use serde::de::{DeserializeSeed, Deserializer, Error};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Registry limited to `T` and the types of its fields.
@@ -286,14 +287,27 @@ struct Processor<'a> {
     entities: Option<&'a dyn Fn(Entity) -> Entity>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum Float {
     Finite(f64),
     Text(String),
 }
 
+impl From<f64> for Float {
+    fn from(value: f64) -> Self {
+        match value.is_finite() {
+            true => Self::Finite(value),
+            false => Self::Text(value.to_string()),
+        }
+    }
+}
+
 impl Float {
+    fn is_finite(&self) -> bool {
+        matches!(self, Self::Finite(_))
+    }
+
     fn parse(self) -> Option<f64> {
         match self {
             Self::Finite(value) => Some(value),
@@ -311,8 +325,38 @@ impl ReflectSerializerProcessor for Processor<'_> {
     ) -> Result<Result<S::Ok, S>, S::Error> {
         let single = value.try_downcast_ref::<f32>().copied().map(f64::from);
         match single.or_else(|| value.try_downcast_ref::<f64>().copied()) {
-            Some(float) if !float.is_finite() => float.to_string().serialize(serializer).map(Ok),
+            Some(float) if !float.is_finite() => Float::from(float).serialize(serializer).map(Ok),
+            None if is_vector(value.get_represented_type_info()) => {
+                let mut floats = Vec::new();
+                push_floats(value, &mut floats);
+                if floats.iter().all(|float| float.is_finite()) {
+                    return Ok(Err(serializer));
+                }
+                floats.serialize(serializer).map(Ok)
+            }
             _ => Ok(Err(serializer)),
+        }
+    }
+}
+
+/// Whether it is a type of glam. They are saved as a list of all the numbers they hold,
+/// without a way to write those that are not finite.
+fn is_vector(info: Option<&'static TypeInfo>) -> bool {
+    let module = info.and_then(|info| info.type_path_table().module_path());
+    module == Some("glam")
+}
+
+fn push_floats(value: &dyn PartialReflect, floats: &mut Vec<Float>) {
+    if let Some(float) = value.try_downcast_ref::<f32>() {
+        floats.push(Float::from(f64::from(*float)));
+    } else if let Some(float) = value.try_downcast_ref::<f64>() {
+        floats.push(Float::from(*float));
+    } else if let ReflectRef::Struct(parts) = value.reflect_ref() {
+        for index in 0..parts.field_len() {
+            parts
+                .field_at(index)
+                .into_iter()
+                .for_each(|part| push_floats(part, floats));
         }
     }
 }
@@ -330,12 +374,17 @@ impl ReflectDeserializerProcessor for Processor<'_> {
             let entity = entities(Entity::deserialize(deserializer)?);
             return Ok(Ok(Box::new(entity)));
         }
+        if let Some(read) = registration.data::<ReflectDeserialize>()
+            && is_vector(Some(registration.type_info()))
+        {
+            return read_vector(read, deserializer).map(Ok);
+        }
         let is_single = registration.type_info().is::<f32>();
         if !is_single && !registration.type_info().is::<f64>() {
             return Ok(Err(deserializer));
         }
         let float = Float::deserialize(deserializer)?.parse();
-        let float = float.ok_or_else(|| serde::de::Error::custom("expected a number"))?;
+        let float = float.ok_or_else(|| D::Error::custom("expected a number"))?;
         Ok(Ok(if is_single {
             Box::new(float as f32)
         } else {
@@ -344,11 +393,31 @@ impl ReflectDeserializerProcessor for Processor<'_> {
     }
 }
 
+/// Reads a type of glam, whose numbers may be written as text.
+fn read_vector<'de, D: Deserializer<'de>>(
+    read: &ReflectDeserialize,
+    deserializer: D,
+) -> Result<Box<dyn PartialReflect>, D::Error> {
+    let mut value = Value::deserialize(deserializer)?;
+    let has_text = items_of(&mut value).iter().any(Value::is_string);
+    if !has_text {
+        let read = read.deserialize(value).map_err(D::Error::custom)?;
+        return Ok(read.into_partial_reflect());
+    }
+    let floats = Vec::<Float>::deserialize(value).map_err(D::Error::custom)?;
+    let floats: Option<Vec<_>> = floats.into_iter().map(Float::parse).collect();
+    let floats = floats.ok_or_else(|| D::Error::custom("expected numbers"))?;
+    let floats = SeqDeserializer::<_, serde::de::value::Error>::new(floats.into_iter());
+    let read = read.deserialize(floats).map_err(D::Error::custom)?;
+    Ok(read.into_partial_reflect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bevy_reflect::Reflect;
     use bevy_reflect::std_traits::ReflectDefault;
+    use glam::{Affine3A, DVec2, IVec3, Vec3A};
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -406,6 +475,33 @@ mod tests {
         };
         let value = to_value(&broken, &registry_of::<Light>()).unwrap();
         assert!(load(value).unwrap().range.is_nan());
+    }
+
+    #[test]
+    fn vectors_keep_what_is_not_a_number() {
+        #[derive(ecs::Component, Reflect, Default, Clone, Debug, PartialEq)]
+        #[component(id = "test.place")]
+        struct Place {
+            matrix: Affine3A,
+            size: DVec2,
+            cell: IVec3,
+        }
+
+        let place = Place {
+            matrix: Affine3A {
+                translation: Vec3A::new(1.0, f32::INFINITY, 0.1),
+                ..Affine3A::IDENTITY
+            },
+            size: DVec2::new(f64::NEG_INFINITY, 0.1),
+            cell: IVec3::new(1, -2, 3),
+        };
+        let registry = registry_of::<Place>();
+        let value = to_value(&place, &registry).unwrap();
+        assert_eq!(value["cell"], json!([1, -2, 3]));
+        assert_eq!(value["size"], json!(["-inf", 0.1]));
+        assert_eq!(from_value(value, &registry), Ok(place));
+        let wrong = json!({ "size": ["far", 1.0] });
+        assert!(from_value::<Place>(wrong, &registry).is_err());
     }
 
     #[test]

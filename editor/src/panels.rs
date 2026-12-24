@@ -1,0 +1,251 @@
+use crate::messages::EditorPanels;
+use editor_api::egui::Ui;
+use editor_api::ui_kit::Icon;
+use editor_api::{
+    Action, ComponentLook, EditorPlugin, EditorRegistrar, Looks, Panel, PanelContext, Place, View,
+};
+use engine::{Engine, PluginError, PluginState};
+use engine_api::Manifest;
+use engine_api::ecs::{catch_panic, drop_safely};
+use plugin_host::Target;
+use std::collections::BTreeSet;
+
+/// Panels of every plugin of the editor.
+#[derive(Default)]
+pub struct Panels {
+    plugins: Vec<Installed>,
+    looks: Looks,
+    /// Those that failed, by id.
+    stopped_actions: BTreeSet<&'static str>,
+}
+
+struct Installed {
+    manifest: Manifest,
+    panels: Vec<PanelSlot>,
+    looks: Vec<ComponentLook>,
+    actions: Vec<Action>,
+    plugin: Box<dyn EditorPlugin>,
+}
+
+pub struct PanelSlot {
+    pub id: &'static str,
+    pub title: String,
+    pub icon: Icon,
+    pub is_full: bool,
+    pub place: Place,
+    pub view: View,
+    panel: Box<dyn Panel>,
+    /// Why it was stopped.
+    failure: Option<String>,
+}
+
+impl PanelSlot {
+    /// Draws the panel. Returns why it stopped, if it just did: it must not be drawn
+    /// again until it is restarted.
+    pub fn ui(&mut self, ui: &mut Ui, context: &mut PanelContext) -> Option<String> {
+        self.failure = catch_panic(|| self.panel.ui(ui, context)).err();
+        self.failure.clone()
+    }
+
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
+    /// Lets the panel try again.
+    pub fn restart(&mut self) {
+        self.failure = None;
+    }
+}
+
+impl Panels {
+    pub fn iter(&self) -> impl Iterator<Item = &PanelSlot> {
+        self.plugins.iter().flat_map(|plugin| &plugin.panels)
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut PanelSlot> {
+        self.plugins
+            .iter_mut()
+            .flat_map(|plugin| &mut plugin.panels)
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut PanelSlot> {
+        self.iter_mut().find(|panel| panel.id == id)
+    }
+
+    /// The same, with what every panel can read.
+    pub fn get_with_looks(&mut self, id: &str) -> Option<(&mut PanelSlot, &Looks)> {
+        let mut panels = self
+            .plugins
+            .iter_mut()
+            .flat_map(|plugin| &mut plugin.panels);
+        let panel = panels.find(|panel| panel.id == id)?;
+        Some((panel, &self.looks))
+    }
+
+    /// What the plugins add to the menus, with whether it can work now.
+    pub fn actions(&self, engine: &Engine) -> Vec<(Action, bool)> {
+        let actions = self.plugins.iter().flat_map(|plugin| {
+            let is_ready = plugin.missing(engine).is_empty();
+            plugin.actions.iter().map(move |action| (action, is_ready))
+        });
+        let is_stopped = |action: &Action| self.stopped_actions.contains(action.id);
+        actions
+            .map(|(action, is_ready)| (action.clone(), is_ready && !is_stopped(action)))
+            .collect()
+    }
+
+    /// Until a plugin is reloaded.
+    pub fn stop_action(&mut self, id: &'static str) {
+        self.stopped_actions.insert(id);
+    }
+
+    pub fn manifests(&self) -> impl Iterator<Item = &Manifest> {
+        let plugins = self.plugins.iter().map(|plugin| &plugin.manifest);
+        plugins.filter(|manifest| manifest.id != EditorPanels::PLUGIN)
+    }
+
+    /// Everything that comes from the plugins, in their order.
+    fn collect(&mut self) {
+        // The panels of the editor come after the others.
+        self.plugins
+            .sort_by_key(|plugin| plugin.manifest.id == EditorPanels::PLUGIN);
+        self.looks = Looks::default();
+        self.stopped_actions.clear();
+        for plugin in &self.plugins {
+            self.looks.extend(&plugin.looks);
+        }
+    }
+
+    /// Dependencies of the plugin of a panel that do not run.
+    pub fn missing(&self, panel: &str, engine: &Engine) -> Vec<&'static str> {
+        let owns = |plugin: &&Installed| plugin.panels.iter().any(|it| it.id == panel);
+        let plugin = self.plugins.iter().find(owns);
+        plugin.map_or_else(Vec::new, |plugin| plugin.missing(engine))
+    }
+
+    /// Lets the panels that failed try again, once something was reloaded.
+    pub fn restart(&mut self) {
+        self.iter_mut().for_each(PanelSlot::restart);
+    }
+
+    fn check(&self, removed: &[&str], added: &[Installed]) -> Result<(), PluginError> {
+        for (index, plugin) in added.iter().enumerate() {
+            let id = plugin.manifest.id;
+            if added[..index].iter().any(|other| other.manifest.id == id) {
+                return Err(PluginError::DuplicateId(id));
+            }
+        }
+        let is_replaced = |plugin: &&Installed| {
+            let id = plugin.manifest.id;
+            removed.contains(&id) || added.iter().any(|new| new.manifest.id == id)
+        };
+        let kept = self.plugins.iter().filter(|plugin| !is_replaced(plugin));
+        let mut owners: Vec<(&str, &'static str)> = Vec::new();
+        for plugin in kept.chain(added) {
+            for panel in &plugin.panels {
+                if let Some((_, owner)) = owners.iter().find(|(id, _)| *id == panel.id) {
+                    let resource = panel.id;
+                    return Err(PluginError::ResourceConflict { resource, owner });
+                }
+                owners.push((panel.id, plugin.manifest.id));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Installed {
+    /// Dependencies that do not run.
+    fn missing(&self, engine: &Engine) -> Vec<&'static str> {
+        let dependencies = self.manifest.dependencies.iter().copied();
+        dependencies
+            .filter(|id| engine.plugin_state(id) != Some(&PluginState::Active))
+            .collect()
+    }
+
+    fn new(plugin: Box<dyn EditorPlugin>) -> Result<Self, PluginError> {
+        let created = catch_panic(|| {
+            let mut registrar = EditorRegistrar::default();
+            plugin.register(&mut registrar);
+            let (panels, looks, actions) = registrar.into_parts();
+            let panels = panels.into_iter();
+            let panels = panels.map(|registered| PanelSlot {
+                id: registered.id,
+                title: registered.panel.title().to_owned(),
+                icon: registered.panel.icon(),
+                is_full: registered.panel.is_full(),
+                place: registered.place,
+                view: View::default(),
+                panel: registered.panel,
+                failure: None,
+            });
+            (plugin.manifest(), panels.collect(), looks, actions)
+        });
+        let (manifest, panels, looks, actions) = created.map_err(|message| PluginError::Panic {
+            plugin: "unknown",
+            message,
+        })?;
+        Ok(Self {
+            manifest,
+            panels,
+            looks,
+            actions,
+            plugin,
+        })
+    }
+
+    /// Stops the plugin, whose destructors may panic.
+    fn remove(self) {
+        self.panels.into_iter().for_each(drop_safely);
+        drop_safely(self.plugin);
+    }
+}
+
+impl Target for Panels {
+    type Plugin = dyn EditorPlugin;
+    const BUILD_ID: u64 = editor_api::BUILD_ID;
+
+    fn symbol(crate_name: &str) -> String {
+        editor_api::symbol(crate_name)
+    }
+
+    fn manifest(plugin: &Self::Plugin) -> Manifest {
+        plugin.manifest()
+    }
+
+    fn replace(
+        &mut self,
+        removed: &[&str],
+        added: Vec<Box<Self::Plugin>>,
+    ) -> Result<(), PluginError> {
+        let (added, failed): (Vec<_>, Vec<_>) = added
+            .into_iter()
+            .map(Installed::new)
+            .partition(Result::is_ok);
+        let added: Vec<_> = added.into_iter().flatten().collect();
+        let failure = failed.into_iter().find_map(Result::err);
+        let checked = failure.map_or_else(|| self.check(removed, &added), Err);
+        if let Err(error) = checked {
+            added.into_iter().for_each(Installed::remove);
+            return Err(error);
+        }
+        let ids = added.iter().map(|plugin| plugin.manifest.id);
+        for id in removed.iter().copied().chain(ids) {
+            self.uninstall(id);
+        }
+        self.plugins.extend(added);
+        self.collect();
+        Ok(())
+    }
+
+    fn uninstall(&mut self, id: &str) -> bool {
+        let position = self.plugins.iter().position(|it| it.manifest.id == id);
+        let removed = position.map(|index| self.plugins.remove(index));
+        self.collect();
+        removed.map(Installed::remove).is_some()
+    }
+
+    fn is_installed(&self, id: &str) -> bool {
+        self.plugins.iter().any(|it| it.manifest.id == id)
+    }
+}

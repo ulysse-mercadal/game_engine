@@ -41,8 +41,10 @@ impl Extractor for ExtractLights {
         let old = ctx.inputs.remove::<SceneLights>();
         let mut lights = old.unwrap_or_else(|| create(ctx.device));
         let mut uniform = LightsUniform::zeroed();
+        let eye = Camera::viewpoint(ctx).map(|eye| eye.place.translation.into());
+        let eye = eye.unwrap_or(Vec3::ZERO);
         let mut count = 0;
-        for light in all(ctx.world) {
+        for light in all(ctx.world, eye) {
             if let Some(slot) = uniform.lights.get_mut(count) {
                 *slot = light;
             }
@@ -70,8 +72,8 @@ fn create(device: &Device) -> SceneLights {
 }
 
 /// The most useful lights first: those that light the whole scene, then those that
-/// light something close to the camera, then the brightest.
-fn all(world: &World) -> Vec<LightUniform> {
+/// light something close to the eye, then the brightest.
+fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
     let suns = world.query::<(&DirectionalLight, &GlobalTransform)>();
     let suns = suns.iter().map(|(light, place)| LightUniform {
         place: place.forward().to_array(),
@@ -80,7 +82,6 @@ fn all(world: &World) -> Vec<LightUniform> {
         padding: 0.0,
     });
     let points = world.query::<(&PointLight, &GlobalTransform)>();
-    let eye = Camera::active(world).map_or(Vec3::ZERO, |(_, place)| place.position());
     let mut points: Vec<_> = points
         .iter()
         .filter(|(light, _)| light.range > 0.0)

@@ -1,0 +1,53 @@
+//! The look of the editor: colors, fonts, icons, and every control that panels are made
+//! of. A panel never picks a color, a radius or a text size by itself.
+//!
+//! It is a part of `editor_api`, where plugins find it.
+
+mod button;
+mod check;
+mod choice;
+mod color;
+mod expression;
+mod fonts;
+mod icons;
+mod menu;
+mod number;
+mod paint;
+mod picker;
+mod property;
+mod state;
+mod text;
+mod theme;
+mod tree;
+mod vector;
+
+pub use button::{Button, ButtonKind, icon_button, tool_button};
+pub use check::{check_box, check_row};
+pub use choice::choice;
+pub use color::color;
+pub use fonts::{Typeface, bold, semibold};
+pub use icons::{CHEVRON, Icon, LARGE, SMALL};
+pub use menu::{Entry, context_menu, menu};
+pub use number::{Edited, Number, number};
+pub use paint::{Truncated, line_text, line_top};
+pub use property::{Property, header, section};
+pub use state::{badge, caption, empty_state, error_details};
+pub use text::{Written, search, text, write_over};
+pub use theme::{DARK, LIGHT, Theme, size, view};
+pub use tree::{RowResponse, TreeRow};
+pub use vector::vector;
+
+use egui::{Context, Id};
+
+/// Prepares a window for the controls. Does nothing the next times.
+pub fn install(ctx: &Context) {
+    let id = Id::unique("ui_kit");
+    let is_done = ctx.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
+    if is_done {
+        return;
+    }
+    ctx.data_mut(|data| data.insert_temp(id, true));
+    egui_extras::install_image_loaders(ctx);
+    theme::install(ctx);
+    Typeface::default().install(ctx);
+}
