@@ -70,11 +70,11 @@ impl Components {
         Ok(PreparedComponents { columns })
     }
 
-    /// Returns the components that already existed. The links of relations are to be
-    /// made again.
-    pub fn commit(&mut self, prepared: PreparedComponents) -> Vec<usize> {
+    /// Returns the components that already existed, with their old id. The links of
+    /// relations are to be made again.
+    pub fn commit(&mut self, prepared: PreparedComponents) -> Vec<(usize, &'static str)> {
         let replaced = prepared.columns.iter().filter_map(|column| column.index);
-        let replaced = replaced.collect();
+        let replaced = replaced.map(|index| (index, self.id_of(index))).collect();
         for prepared in prepared.columns {
             let Some(index) = prepared.index else {
                 self.add(prepared.descriptor, prepared.column);
@@ -174,6 +174,14 @@ impl Components {
         }
     }
 
+    /// For components that belong to the ECS, allowed even if nothing declared them.
+    pub fn register_builtin<T: Component>(&mut self) -> Result<usize, EcsError> {
+        let closed = std::mem::replace(&mut self.closed, false);
+        let index = self.register_type::<T>();
+        self.closed = closed;
+        index
+    }
+
     /// Panics if `T` was registered with another definition, which happens
     /// when a plugin still runs code built against an older version of `T`.
     pub fn index_of<T: Component>(&self) -> Option<usize> {
@@ -190,9 +198,16 @@ impl Components {
         self.entries.iter().map(|entry| &entry.descriptor)
     }
 
+    pub fn index_by_id(&self, id: &str) -> Option<usize> {
+        self.by_id.get(id).copied()
+    }
+
+    pub fn descriptor(&self, index: usize) -> &ComponentDescriptor {
+        &self.entries[index].descriptor
+    }
+
     pub fn column(&self, id: &str) -> Option<&dyn AnyColumn> {
-        let index = self.by_id.get(id)?;
-        Some(&*self.entries[*index].column)
+        Some(&*self.entries[self.index_by_id(id)?].column)
     }
 
     pub fn id_of(&self, index: usize) -> &'static str {
@@ -243,17 +258,20 @@ impl Components {
 
     /// Entities that die with this one, each before those it depends on.
     pub fn dependents(&self, entity: Entity) -> Vec<Entity> {
-        let owning = |index: &&usize| self.relation(**index) == Some(OnTargetDespawn::Despawn);
-        let sources = |entity| {
-            let owning = self.relations.iter().filter(owning);
-            owning.flat_map(move |index| self.links(*index).sources(entity))
-        };
-        if sources(entity).next().is_none() {
+        if self.direct_dependents(entity).next().is_none() {
             return Vec::new();
         }
         dependents(entity, |entity, visit| {
-            sources(entity).for_each(|source| visit(*source));
+            self.direct_dependents(entity).for_each(visit);
         })
+    }
+
+    pub fn direct_dependents(&self, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
+        let owning = |index: &&usize| self.relation(**index) == Some(OnTargetDespawn::Despawn);
+        let owning = self.relations.iter().filter(owning);
+        owning
+            .flat_map(move |index| self.links(*index).sources(entity))
+            .copied()
     }
 
     pub fn is_observed(&self, index: usize) -> bool {

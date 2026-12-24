@@ -110,6 +110,21 @@ impl<'a> Deferred<'a> {
         entity
     }
 
+    /// Returns the root of the new instance, see [`World::spawn_prefab`].
+    pub fn spawn_prefab(&mut self, name: impl Into<String>) -> Entity {
+        let name = name.into();
+        let root = self.entities.reserve();
+        self.queue.reserved.push(root);
+        self.push(move |world| {
+            let mut guard = SpawnGuard::new(world, root);
+            guard.world.entities.flush();
+            guard.world.fill_prefab(&name, root)?;
+            guard.complete = true;
+            Ok(())
+        });
+        root
+    }
+
     pub fn despawn(&mut self, entity: Entity) {
         self.run(move |world| {
             world.despawn(entity);
