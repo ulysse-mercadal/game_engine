@@ -30,6 +30,15 @@ pub fn camera_viewpoint(cameras: &Query<(Entity, &Camera, &GlobalTransform)>) ->
     })
 }
 
+/// Objects that stand out in a view of the editor, along with their children. It is in the
+/// settings of the view.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+#[resource(id = "scene.highlight")]
+pub struct Highlight {
+    pub selected: Vec<Entity>,
+    pub hovered: Option<Entity>,
+}
+
 /// Point of view. Absent if the scene has no camera.
 #[derive(Resource)]
 #[resource(id = "scene.view")]

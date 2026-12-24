@@ -1,6 +1,9 @@
 //! The look of the editor: colors, fonts, icons, and every control that panels are made
 //! of. A panel never picks a color, a radius or a text size by itself.
 //!
+//! A control can stand for several things at once. When their values differ it gets `None`,
+//! and shows that instead of a value.
+//!
 //! It is a part of `editor_api`, where plugins find it.
 
 mod button;
@@ -21,7 +24,7 @@ mod theme;
 mod tree;
 mod vector;
 
-pub use button::{Button, ButtonKind, icon_button, tool_button};
+pub use button::{Button, ButtonKind, icon_button, tool_button, tool_toggle};
 pub use check::{check_box, check_row};
 pub use choice::choice;
 pub use color::color;
@@ -38,6 +41,11 @@ pub use tree::{RowResponse, TreeRow};
 pub use vector::vector;
 
 use egui::{Context, Id};
+
+/// In a list or a text that stands for several values at once.
+const SEVERAL: &str = "Plusieurs";
+/// The same, where there is only room for a number.
+const SEVERAL_NUMBERS: &str = "—";
 
 /// Prepares a window for the controls. Does nothing the next times.
 pub fn install(ctx: &Context) {

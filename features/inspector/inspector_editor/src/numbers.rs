@@ -11,40 +11,45 @@ pub fn edit(
     ui: &mut Ui,
     name: &str,
     value: &mut Number,
+    is_mixed: bool,
     kind: &str,
     look: Option<&FieldLook>,
 ) -> Option<Edit> {
     let scale = scale(look);
     let shown = value.as_f64()? * scale;
+    let shown = (!is_mixed).then_some(shown);
     let edited = number(ui, name, shown, &control(value, kind, look))?;
     let new = to_number(edited.value / scale, value, kind)?;
     // A whole number may be the same once it is rounded.
-    let has_changed = new != *value;
+    let has_changed = is_mixed || new != *value;
     *value = new;
     has_changed.then(|| edit_of(edited))
 }
 
-/// Edits numbers that go together.
+/// Edits numbers that go together. `is_mixed` tells which ones stand for several values.
 pub fn edit_vector(
     ui: &mut Ui,
     name: &str,
     items: &mut [Value],
+    is_mixed: impl Fn(usize) -> bool,
     kind: &str,
     look: Option<&FieldLook>,
 ) -> Option<Edit> {
     let scale = scale(look);
     let first = items.first()?.as_number()?.clone();
-    let values = items.iter().map(|item| item.as_f64().unwrap_or_default());
-    let values: Vec<_> = values.map(|value| value * scale).collect();
+    let value = |item: &Value| item.as_f64().unwrap_or_default() * scale;
+    let values = items.iter().map(value).enumerate();
+    let values = values.map(|(index, value)| (!is_mixed(index)).then_some(value));
+    let values: Vec<_> = values.collect();
     let (index, edited) = vector(ui, name, &values, &control(&first, kind, look))?;
     let new = to_number(edited.value / scale, &first, kind)?.into();
-    let has_changed = new != items[index];
+    let has_changed = is_mixed(index) || new != items[index];
     items[index] = new;
-    has_changed.then(|| edit_of(edited))
+    has_changed.then(|| edit_of(edited).inside(&index.to_string()))
 }
 
 /// Edits a quaternion as angles in degrees.
-pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value]) -> Option<Edit> {
+pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value], is_mixed: bool) -> Option<Edit> {
     let parts: Vec<_> = items.iter().filter_map(Value::as_f64).collect();
     let [x, y, z, w] = parts[..] else {
         return None;
@@ -64,7 +69,8 @@ pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value]) -> Option<Edi
         speed: 0.5,
         ..Control::default()
     };
-    let (index, edited) = vector(ui, name, &angles.map(f64::from), &control)?;
+    let shown = angles.map(|angle| (!is_mixed).then_some(f64::from(angle)));
+    let (index, edited) = vector(ui, name, &shown, &control)?;
     angles[index] = edited.value as f32;
     ui.data_mut(|data| data.insert_temp(id, angles));
     let changed = from_angles(angles)
@@ -76,10 +82,11 @@ pub fn edit_rotation(ui: &mut Ui, name: &str, items: &mut [Value]) -> Option<Edi
 
 /// Edits a linear color as the screen shows it. What is brighter than the screen can
 /// show stays as it is until another color is chosen.
-pub fn edit_color(ui: &mut Ui, name: &str, items: &mut [Value]) -> Option<Edit> {
+pub fn edit_color(ui: &mut Ui, name: &str, items: &mut [Value], is_mixed: bool) -> Option<Edit> {
     let parts: Vec<_> = items.iter().filter_map(Value::as_f64).collect();
     let linear: [f64; 3] = parts.try_into().ok()?;
-    let edited = color(ui, name, linear.map(to_screen))?;
+    let shown = (!is_mixed).then(|| linear.map(to_screen));
+    let edited = color(ui, name, shown)?;
     let changed = edited
         .value
         .map(|part| f64::from(from_screen(part) as f32).into());
@@ -186,7 +193,10 @@ fn from_angles(angles: [f32; 3]) -> Quat {
 }
 
 fn edit_of<T>(edited: Edited<T>) -> Edit {
-    edited.gesture.map_or(Edit::Done, Edit::Dragged)
+    Edit {
+        gesture: edited.gesture,
+        ..Edit::default()
+    }
 }
 
 #[cfg(test)]

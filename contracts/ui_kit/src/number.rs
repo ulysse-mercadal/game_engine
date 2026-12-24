@@ -1,7 +1,7 @@
 use crate::expression::evaluate;
 use crate::paint::{field, ink, input, line_text, outline, pill, text_width};
 use crate::text::{Written, is_written, write};
-use crate::{CHEVRON, Icon, Theme, size};
+use crate::{CHEVRON, Icon, SEVERAL, SEVERAL_NUMBERS, Theme, size};
 use egui::{
     Align2, Color32, CursorIcon, FontId, Id, Key, Rect, Response, RichText, Sense, Tooltip, Ui,
     WidgetInfo, pos2, vec2,
@@ -44,11 +44,16 @@ pub struct Edited<T> {
 
 /// Drag it to change the value, ten times slower with shift. A double click lets the user
 /// write one, or an operation. Escape takes back what a drag did.
-pub fn number(ui: &mut Ui, name: &str, value: f64, options: &Number) -> Option<Edited<f64>> {
+pub fn number(
+    ui: &mut Ui,
+    name: &str,
+    value: impl Into<Option<f64>>,
+    options: &Number,
+) -> Option<Edited<f64>> {
     let id = ui.scope_id().with(("number", name));
     let space = vec2(ui.available_width(), size::FIELD);
     let (_, area) = ui.allocate_space(space);
-    show(ui, id, area, name, value, options, None)
+    show(ui, id, area, name, value.into(), options, None)
 }
 
 /// A letter in front of a number that shares its field with others.
@@ -63,7 +68,7 @@ pub fn show(
     id: Id,
     area: Rect,
     name: &str,
-    value: f64,
+    value: Option<f64>,
     options: &Number,
     letter: Option<Letter>,
 ) -> Option<Edited<f64>> {
@@ -85,7 +90,13 @@ pub fn show(
     edited
 }
 
-fn edit(ui: &mut Ui, id: Id, area: Rect, value: f64, options: &Number) -> Option<Edited<f64>> {
+fn edit(
+    ui: &mut Ui,
+    id: Id,
+    area: Rect,
+    value: Option<f64>,
+    options: &Number,
+) -> Option<Edited<f64>> {
     input(ui, area, false);
     let mut inside = area.shrink2(vec2(12.0, 0.0));
     let font = FontId::monospace(11.0);
@@ -97,12 +108,12 @@ fn edit(ui: &mut Ui, id: Id, area: Rect, value: f64, options: &Number) -> Option
         unit(ui, inside, options.unit);
         inside.max.x -= text_width(ui, options.unit, font.clone()) + 6.0;
     }
-    let initial = written(value, options);
+    let initial = value.map_or_else(String::new, |value| written(value, options));
     let (response, text, written) = write(ui, id, inside, &initial, font);
     let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::drag_value(enabled, value));
+    response.widget_info(|| WidgetInfo::drag_value(enabled, value.unwrap_or(f64::NAN)));
     let is_plain = text.trim().parse::<f64>().is_ok();
-    if !is_plain || evaluate(&text).is_none() {
+    if !text.is_empty() && (!is_plain || evaluate(&text).is_none()) {
         show_result(ui, id, area, &text, options);
     }
     let Written::Done(text) = written else {
@@ -111,7 +122,7 @@ fn edit(ui: &mut Ui, id: Id, area: Rect, value: f64, options: &Number) -> Option
     // Rounding what was only shown would change it.
     let result = evaluate(&text).filter(|_| text != initial)?;
     let result = clamp(result, &options.range);
-    (result != value).then_some(Edited {
+    (Some(result) != value).then_some(Edited {
         value: result,
         gesture: None,
     })
@@ -141,7 +152,7 @@ fn rest(
     id: Id,
     area: Rect,
     name: &str,
-    value: f64,
+    value: Option<f64>,
     options: &Number,
     letter: Option<Letter>,
 ) -> Option<Edited<f64>> {
@@ -150,8 +161,8 @@ fn rest(
     if response.double_clicked() {
         response.request_focus();
     }
-    let edited = drag(ui, &response, value, options);
-    let shown = edited.map_or(value, |edited| edited.value);
+    let edited = value.and_then(|value| drag(ui, &response, value, options));
+    let shown = edited.map(|edited| edited.value).or(value);
     let is_hovered = ui.is_enabled() && (response.hovered() || response.dragged());
     let mut inside = area.shrink2(vec2(12.0, 0.0));
     if letter.is_some() {
@@ -161,7 +172,9 @@ fn rest(
         }
     } else {
         field(ui, area, &response);
-        gauge(ui, area, shown, options);
+        if let Some(shown) = shown {
+            gauge(ui, area, shown, options);
+        }
         if is_hovered {
             outline(ui, area, (1.0, Theme::of(ui).outline));
             let color = Theme::of(ui).secondary;
@@ -171,11 +184,22 @@ fn rest(
             inside = inside.shrink2(vec2(8.0, 0.0));
         }
     }
-    draw_value(ui, inside, shown, options, letter.is_some());
-    response.widget_info(|| WidgetInfo::drag_value(ui.is_enabled(), shown));
+    match shown {
+        Some(shown) => draw_value(ui, inside, shown, options, letter.is_some()),
+        None => {
+            let font = FontId::monospace(11.0);
+            let align = Align2::RIGHT_CENTER;
+            line_text(ui, inside, SEVERAL_NUMBERS, font, ink(ui), align);
+        }
+    }
+    let known = shown.unwrap_or(f64::NAN);
+    response.widget_info(|| WidgetInfo::drag_value(ui.is_enabled(), known));
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(name);
-        node.set_value(format_number(shown, options.decimals));
+        node.set_value(shown.map_or_else(
+            || SEVERAL.to_owned(),
+            |shown| format_number(shown, options.decimals),
+        ));
     });
     edited
 }

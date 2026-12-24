@@ -139,3 +139,43 @@ fn a_value_must_fit_its_type() {
         assert!(!kind.accepts(&value), "{kind:?} {value:?}");
     }
 }
+
+#[test]
+fn an_overlay_reads_the_image_below_and_keeps_its_own_names() {
+    let mut pipeline = Pipeline::from_text(
+        r#"{ "version": 1, "nodes": { "scene": { "kind": "scene" } }, "output": "scene.color" }"#,
+    )
+    .unwrap();
+    let grid = Pipeline::from_text(
+        r#"{
+            "version": 1,
+            "parameters": { "opacity": 0.5, "is_on": true },
+            "nodes": {
+                "scene": { "kind": "depth" },
+                "grid": {
+                    "kind": "grid",
+                    "inputs": { "color": "below.color", "depth": "scene.depth" },
+                    "values": { "opacity": { "parameter": "opacity" } },
+                    "when": "is_on"
+                }
+            },
+            "output": "grid.color"
+        }"#,
+    )
+    .unwrap();
+    pipeline.add_overlay("a", &grid);
+    pipeline.add_overlay("b", &grid);
+    assert_eq!(pipeline.output, Link::new("b/grid", "color"));
+    let node = |name: &str| &pipeline.nodes[name];
+    assert_eq!(node("a/grid").inputs["color"], Link::new("scene", "color"));
+    assert_eq!(node("b/grid").inputs["color"], Link::new("a/grid", "color"));
+    assert_eq!(
+        node("b/grid").inputs["depth"],
+        Link::new("b/scene", "depth")
+    );
+    assert_eq!(node("b/grid").when.as_deref(), Some("b/is_on"));
+    assert_eq!(pipeline.parameters.len(), 4);
+    // It can still be saved.
+    let text = pipeline.to_text().unwrap();
+    assert_eq!(Pipeline::from_text(&text).unwrap(), pipeline);
+}

@@ -1,7 +1,8 @@
 use bevy_reflect::Reflect;
 use engine_api::ecs::{ChildOf, Component, ComponentDescriptor, Entity, Value, World};
 use engine_api::{
-    Batch, Command, CommandError, Despawn, EnableComponent, RemoveComponent, SetComponent, Spawn,
+    Batch, Command, CommandError, Despawn, DespawnAll, EnableComponent, RemoveComponent,
+    SetComponent, Spawn,
 };
 use serde_json::json;
 
@@ -116,10 +117,19 @@ fn a_removed_entity_comes_back_with_its_children_and_what_aimed_at_it() {
 }
 
 #[test]
+fn a_parent_is_removed_along_with_its_child_and_another_entity() {
+    let mut world = world();
+    let parent = world.spawn(lamp(1.0)).unwrap();
+    let child = world.spawn((lamp(2.0), ChildOf(parent))).unwrap();
+    let other = world.spawn(lamp(3.0)).unwrap();
+    check_round_trip(&mut world, DespawnAll(vec![child, parent, other]));
+}
+
+#[test]
 fn a_new_entity_keeps_its_handle_when_it_is_made_again() {
     let mut world = world();
     let undo = apply(&mut world, Spawn::default().with(&lamp(4.0)));
-    let entity = undo.target().unwrap();
+    let entity = undo.targets()[0];
     let redo = undo.apply(&mut world).unwrap();
     assert_eq!(world.entity_count(), 0);
     redo.apply(&mut world).unwrap();

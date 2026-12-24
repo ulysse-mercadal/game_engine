@@ -1,38 +1,11 @@
 //! Finds which object is under the mouse.
 
-use editor_api::{Viewpoint, WorldView};
+use editor_api::WorldView;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
-use glam::{BVec3, Vec2, Vec3};
+use glam::{BVec3, Vec3};
+use scene_editor_types::Ray;
 use scene_types::{GlobalTransform, Material, Mesh, MeshInstance};
-
-#[derive(Clone, Copy, Debug)]
-pub struct Ray {
-    pub origin: Vec3,
-    /// Not always of length 1: distances are counted in lengths of it.
-    pub direction: Vec3,
-    /// Nothing is hit closer than this distance.
-    pub start: f32,
-}
-
-impl Ray {
-    /// Goes through a point of an image, from (0, 0) at its top left to (1, 1).
-    pub fn through(eye: &Viewpoint, point: Vec2, ratio: f32) -> Self {
-        let height = (eye.field_of_view / 2.0).tan();
-        let x = (point.x * 2.0 - 1.0) * height * ratio;
-        let y = (1.0 - point.y * 2.0) * height;
-        // The third number is -1, so distances are depths.
-        let direction = eye
-            .to_eye()
-            .inverse()
-            .transform_vector3(Vec3::new(x, y, -1.0));
-        Self {
-            origin: eye.place.translation.into(),
-            direction,
-            start: eye.near,
-        }
-    }
-}
 
 /// The closest object on the way of a ray.
 pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
@@ -58,6 +31,22 @@ pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
     });
     let closest = hits.min_by(|(_, a), (_, b)| a.total_cmp(b));
     closest.map(|(entity, _)| entity)
+}
+
+/// Center and radius of a sphere around several objects.
+pub fn bounds_of_all(world: WorldView, entities: &[Entity]) -> Option<(Vec3, f32)> {
+    let spheres = entities.iter().filter_map(|entity| bounds(world, *entity));
+    spheres.reduce(|(center, radius), (other, other_radius)| {
+        let distance = center.distance(other);
+        if distance + other_radius <= radius {
+            return (center, radius);
+        }
+        if distance + radius <= other_radius {
+            return (other, other_radius);
+        }
+        let both = (distance + radius + other_radius) / 2.0;
+        (center.lerp(other, (both - radius) / distance), both)
+    })
 }
 
 /// Center and radius of a sphere around an object.
@@ -139,8 +128,9 @@ fn distance_to_triangle([a, b, c]: [Vec3; 3], ray: Ray, both_sides: bool) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    use editor_api::Viewpoint;
     use engine_api::ecs::World;
-    use glam::{Affine3A, Quat};
+    use glam::{Affine3A, Quat, Vec2};
 
     const FORWARD: Ray = Ray {
         origin: Vec3::ZERO,

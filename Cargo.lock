@@ -3709,8 +3709,19 @@ dependencies = [
  "editor_api",
  "engine_api",
  "glam",
+ "scene_editor_types",
  "scene_render_types",
  "scene_types",
+]
+
+[[package]]
+name = "scene_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "glam",
+ "render_api",
 ]
 
 [[package]]

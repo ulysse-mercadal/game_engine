@@ -12,7 +12,7 @@ const LETTERS: [&str; 4] = ["X", "Y", "Z", "W"];
 pub fn vector(
     ui: &mut Ui,
     name: &str,
-    values: &[f64],
+    values: &[Option<f64>],
     options: &Number,
 ) -> Option<(usize, Edited<f64>)> {
     let theme = Theme::of(ui);

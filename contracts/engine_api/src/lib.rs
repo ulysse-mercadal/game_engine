@@ -13,14 +13,16 @@ mod entry;
 mod extension;
 mod plugin;
 mod registrar;
+mod resource_map;
 
 pub use assets::{Asset, Assets};
 pub use command::{
-    Batch, Command, CommandError, Despawn, EnableComponent, RemoveComponent, SetComponent, Spawn,
-    apply_safely,
+    Batch, Command, CommandError, Despawn, DespawnAll, EnableComponent, RemoveComponent,
+    SetComponent, Spawn, apply_safely,
 };
 pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};
 pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions};
 pub use plugin::{LogicPlugin, Manifest};
 pub use registrar::{AddGroup, LogicRegistrar, Registration, ResourceSetup};
+pub use resource_map::ResourceMap;

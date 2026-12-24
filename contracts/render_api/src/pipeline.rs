@@ -10,6 +10,9 @@ pub const PIPELINE_VERSION: u32 = 1;
 
 const PREVIOUS: &str = "@previous";
 
+/// In an overlay, the node that stands for the image below. See [`Pipeline::add_overlay`].
+const BELOW: &str = "below";
+
 /// Graph that draws a frame, saved as text.
 ///
 /// ```
@@ -159,6 +162,37 @@ impl Pipeline {
             Some(name) => Err(PipelineError::NodeName(name.clone())),
             None => Ok(pipeline),
         }
+    }
+
+    /// Draws another pipeline over the image of this one, which its nodes read as
+    /// `below.color`. They get `name` in front of their names, as do its parameters.
+    pub fn add_overlay(&mut self, name: &str, overlay: &Self) {
+        let inside = |other: &str| format!("{name}/{other}");
+        let below = self.output.clone();
+        let rename = |link: &Link| match link.node == BELOW {
+            true => below.clone(),
+            false => Link {
+                node: inside(&link.node),
+                ..link.clone()
+            },
+        };
+        for (parameter, value) in &overlay.parameters {
+            self.parameters.insert(inside(parameter), value.clone());
+        }
+        for (node_name, node) in &overlay.nodes {
+            let mut node = node.clone();
+            node.inputs
+                .values_mut()
+                .for_each(|link| *link = rename(link));
+            node.when = node.when.as_deref().map(inside);
+            for value in node.values.values_mut() {
+                if let ValueSource::Parameter { parameter } = value {
+                    *parameter = inside(parameter);
+                }
+            }
+            self.nodes.insert(inside(node_name), node);
+        }
+        self.output = rename(&overlay.output);
     }
 
     /// Always gives the same text for the same pipeline, so that differences are

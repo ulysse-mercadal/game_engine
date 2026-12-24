@@ -3,8 +3,8 @@ use crate::graph::{Access, Capabilities, Plan, ResourceDesc, Step, compile};
 use crate::memory::{Image, Memory};
 use crate::nodes::{Formats, LoadedNode, LoadedPass, call, create_nodes};
 use crate::scene;
-use engine_api::Extensions;
 use engine_api::ecs::{Definition, World};
+use engine_api::{Extensions, ResourceMap};
 use render_api::wgpu::{
     Adapter, CommandBuffer, CommandEncoderDescriptor, Device, ErrorFilter, Queue,
 };
@@ -22,6 +22,8 @@ pub struct Renderer {
     /// Where to look from. `None` for the camera of the scene. A renderer keeps what it
     /// draws from one frame to the next, so two views need two renderers.
     pub viewpoint: Option<Viewpoint>,
+    /// What extractors can read about this view.
+    pub settings: ResourceMap,
     device: Device,
     queue: Queue,
     capabilities: Capabilities,
@@ -62,6 +64,7 @@ impl Renderer {
     pub fn new(adapter: &Adapter, device: Device, queue: Queue) -> Self {
         Self {
             viewpoint: None,
+            settings: ResourceMap::default(),
             capabilities: Capabilities::new(adapter, &device),
             device,
             queue,
@@ -250,6 +253,7 @@ impl Renderer {
             queue: &self.queue,
             size: loaded.layout.size,
             viewpoint: self.viewpoint,
+            settings: &self.settings,
             inputs: &mut inputs,
         };
         let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));

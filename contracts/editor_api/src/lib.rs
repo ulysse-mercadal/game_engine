@@ -13,6 +13,8 @@ mod look;
 mod message;
 mod panel;
 mod plugin;
+mod selection;
+mod toolbar;
 mod view;
 mod world;
 
@@ -23,9 +25,13 @@ pub use engine_api;
 pub use entry::{BUILD_ID, symbol};
 pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
-pub use panel::{Panel, PanelContext, Selection, Stats};
-pub use plugin::{EditorPlugin, EditorRegistrar, Place, RegisteredPanel};
+pub use panel::{Panel, PanelContext, Stats};
+pub use plugin::{
+    EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
+};
 pub use render_api::Viewpoint;
+pub use selection::Selection;
+pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
 pub use view::{View, ViewRequest};
 pub use world::WorldView;

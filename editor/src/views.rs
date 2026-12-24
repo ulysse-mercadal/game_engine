@@ -13,11 +13,13 @@ use render::{GraphError, Renderer, ShaderFolder};
 use render_api::wgpu::{FilterMode, Texture, TextureViewDescriptor};
 use render_api::{Extractors, Pipeline, RenderNodes};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// One renderer for each panel that shows the scene.
 pub struct Views {
     gpu: RenderState,
-    pipeline: Pipeline,
+    /// The one of the project.
+    pipeline: Arc<Pipeline>,
     shaders: ShaderFolder,
     presenter: Presenter,
     drawn: HashMap<&'static str, DrawnView>,
@@ -32,8 +34,10 @@ struct DrawnView {
     shown: Option<Shown>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 struct Loaded {
+    /// The one of the view, then those that are drawn over it.
+    pipelines: Vec<Arc<Pipeline>>,
     /// Versions of the plugins that draw.
     plugins: Option<[u64; 2]>,
     size: [u32; 2],
@@ -50,7 +54,7 @@ impl Views {
         Self {
             presenter: Presenter::new(&gpu.device),
             gpu,
-            pipeline,
+            pipeline: Arc::new(pipeline),
             shaders,
             drawn: HashMap::new(),
         }
@@ -88,9 +92,13 @@ impl Views {
         if view.take_restart() {
             drawn.loaded = None;
         }
+        let size = request.size;
         drawn.renderer.viewpoint = request.viewpoint;
-        drawn.load(&self.pipeline, world, &self.shaders, request.size);
-        let result = drawn.renderer.render(world, request.size);
+        drawn.renderer.settings = request.settings;
+        let pipeline = request.pipeline.unwrap_or_else(|| self.pipeline.clone());
+        let pipelines = std::iter::once(pipeline).chain(request.overlays);
+        drawn.load(pipelines.collect(), world, &self.shaders, size);
+        let result = drawn.renderer.render(world, size);
         let errors = drawn.refused.iter().cloned();
         let errors = errors.chain(result.err().unwrap_or_default());
         let errors = errors.map(|error| error.to_string()).collect();
@@ -117,26 +125,38 @@ impl DrawnView {
         }
     }
 
-    /// Loads the pipeline at the start, and each time a plugin that draws is reloaded. If
-    /// it was refused, another size may be fine.
-    fn load(&mut self, pipeline: &Pipeline, world: &World, shaders: &ShaderFolder, size: [u32; 2]) {
+    /// Loads the pipelines when they change, and each time a plugin that draws is
+    /// reloaded. If they were refused, another size may be fine.
+    fn load(
+        &mut self,
+        pipelines: Vec<Arc<Pipeline>>,
+        world: &World,
+        shaders: &ShaderFolder,
+        size: [u32; 2],
+    ) {
         let plugins = world.resource::<Extensions>().map(|extensions| {
             [
                 extensions.revision::<RenderNodes>(),
                 extensions.revision::<Extractors>(),
             ]
         });
-        let new = Loaded { plugins, size };
-        let is_done = |old: &Loaded| match self.refused.is_empty() {
-            true => old.plugins == plugins,
-            false => *old == new,
+        let new = Loaded {
+            pipelines,
+            plugins,
+            size,
+        };
+        let is_done = |old: &Loaded| {
+            let is_same_size = old.size == size || self.refused.is_empty();
+            is_same_size && old.plugins == new.plugins && old.pipelines == new.pipelines
         };
         if self.loaded.as_ref().is_some_and(is_done) {
             return;
         }
-        self.loaded = Some(new);
-        let result = self.renderer.load(pipeline.clone(), world, shaders, size);
+        let result = self
+            .renderer
+            .load(stack(&new.pipelines), world, shaders, size);
         self.refused = result.err().unwrap_or_default();
+        self.loaded = Some(new);
     }
 
     /// Copies the last image to a texture for egui.
@@ -156,6 +176,15 @@ impl DrawnView {
             presenter.copy(&gpu.device, &gpu.queue, &image.view, &shown.texture);
         }
     }
+}
+
+/// A single pipeline that draws the others over the first one.
+fn stack(pipelines: &[Arc<Pipeline>]) -> Pipeline {
+    let mut all = Pipeline::clone(&pipelines[0]);
+    for (index, overlay) in pipelines.iter().enumerate().skip(1) {
+        all.add_overlay(&format!("overlay {index}"), overlay);
+    }
+    all
 }
 
 /// Keeps the same id if there is one, so that a panel that was already drawn shows the

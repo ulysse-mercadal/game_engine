@@ -116,6 +116,11 @@ the view. `light_editor` does only that. Components need no panel: the inspector
 theirs from their type. It cannot add items to a list yet, nor choose a variant that has
 fields.
 
+Plugins of the editor complete each other as those of the engine do, with extension
+points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
+view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
+user chooses for several panels, such as the current tool, is in `PanelContext::session`.
+
 ## Render pipelines
 
 A frame is drawn by a pipeline: a text file where each node is a pass, and each link
