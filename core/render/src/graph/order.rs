@@ -1,14 +1,24 @@
 //! Keeps the passes that the final image depends on, and orders them.
 
 use super::passes::{Passes, Source};
-use crate::error::{GraphError, Problem};
+use crate::error::{GraphError, Problem, none_or};
 use render_api::Output;
 use std::collections::HashMap;
 
 /// Returns the index of the passes to run, in order.
-pub fn order(passes: &Passes) -> Result<Vec<usize>, GraphError> {
+pub fn order(passes: &Passes) -> Result<Vec<usize>, Vec<GraphError>> {
     let used = used(passes);
-    let updates = Updates::new(passes, &used)?;
+    let mut errors = Vec::new();
+    for (pass, _) in passes.all.iter().zip(&used).filter(|(_, used)| **used) {
+        let problems = pass.problems.iter().cloned();
+        errors.extend(problems.map(|problem| GraphError::on(&pass.id.node, problem)));
+    }
+    none_or(errors)?;
+    order_used(passes, &used).map_err(|error| vec![error])
+}
+
+fn order_used(passes: &Passes, used: &[bool]) -> Result<Vec<usize>, GraphError> {
+    let updates = Updates::new(passes, used)?;
     let mut before = vec![Vec::new(); passes.all.len()];
     for (index, pass) in passes.all.iter().enumerate().filter(|(i, _)| used[*i]) {
         for source in pass.inputs.iter().flatten() {
@@ -22,7 +32,7 @@ pub fn order(passes: &Passes) -> Result<Vec<usize>, GraphError> {
         }
     }
     updates.check_final(passes)?;
-    sort(passes, &before)
+    sort(passes, used, &before)
 }
 
 /// The passes that contribute to the final image, this frame or a later one.
@@ -126,13 +136,12 @@ enum Visit {
 
 /// Depth-first, so that a texture is read soon after it is written and its memory
 /// can be used again.
-fn sort(passes: &Passes, before: &[Vec<usize>]) -> Result<Vec<usize>, GraphError> {
+fn sort(passes: &Passes, used: &[bool], before: &[Vec<usize>]) -> Result<Vec<usize>, GraphError> {
     let mut visits = vec![Visit::Never; before.len()];
     let mut order = Vec::new();
     // Passes being visited, with the number of their dependencies already seen. A
     // pass that is only linked to the previous frame is not reachable from the
     // output, so every pass is a starting point.
-    let used = used(passes);
     let starts = std::iter::once(passes.output.pass).chain((0..before.len()).filter(|i| used[*i]));
     for start in starts {
         let mut path = vec![(start, 0)];

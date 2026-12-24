@@ -1,13 +1,14 @@
-use crate::error::{GraphError, Problem};
-use crate::graph::{Access, Capabilities, Plan, Step, compile};
-use crate::memory::{self, Image, Memory};
-use crate::nodes::{LoadedNode, LoadedPass, call, create_nodes};
+use crate::error::{GraphError, Problem, none_or};
+use crate::graph::{Access, Capabilities, Plan, ResourceDesc, Step, compile};
+use crate::memory::{Image, Memory};
+use crate::nodes::{Formats, LoadedNode, LoadedPass, call, create_nodes};
 use engine_api::Extensions;
 use render_api::wgpu::{
-    CommandBuffer, CommandEncoderDescriptor, Device, ErrorFilter, Queue, TextureFormat,
+    Adapter, CommandBuffer, CommandEncoderDescriptor, Device, ErrorFilter, Queue,
 };
 use render_api::{
-    NodeDesc, PassContext, Pipeline, PipelineNode, PrepareContext, ShaderSource, Value, ValueSource,
+    NodeDesc, PassContext, Pipeline, PipelineNode, PortFormat, PrepareContext, ShaderSource, Value,
+    ValueSource,
 };
 use std::collections::BTreeMap;
 
@@ -43,15 +44,12 @@ struct Loaded {
 }
 
 impl Renderer {
-    pub fn new(device: Device, queue: Queue) -> Self {
-        let capabilities = Capabilities {
-            features: device.features(),
-            limits: device.limits(),
-        };
+    /// `device` must have been opened from `adapter`.
+    pub fn new(adapter: &Adapter, device: Device, queue: Queue) -> Self {
         Self {
+            capabilities: Capabilities::new(adapter, &device),
             device,
             queue,
-            capabilities,
             loaded: None,
             changed: BTreeMap::new(),
             frame: 0,
@@ -98,17 +96,56 @@ impl Renderer {
         Ok(())
     }
 
-    /// Changes a parameter of the pipeline from the next frame.
-    pub fn set_parameter(&mut self, name: &str, value: Value) -> Result<(), Problem> {
-        let unknown = || Problem::UnknownParameter(name.to_owned());
-        let loaded = self.loaded.as_mut().ok_or_else(unknown)?;
-        check_parameter(&loaded.pipeline, &loaded.nodes, name, &value)?;
-        self.changed.insert(name.to_owned(), value.clone());
-        let old = loaded.parameters.insert(name.to_owned(), value.clone());
-        let mut nodes = loaded.pipeline.nodes.values();
-        let is_switch = nodes.any(|node| node.when.as_deref() == Some(name));
-        loaded.outdated |= is_switch && old != Some(value);
+    /// Changes parameters of the pipeline from the next frame. If it cannot work with
+    /// them, for example because a node that is turned off is needed, none changes.
+    pub fn set_parameters<'a>(
+        &mut self,
+        values: impl IntoIterator<Item = (&'a str, Value)>,
+    ) -> Result<(), Vec<GraphError>> {
+        let values = values.into_iter();
+        let values: BTreeMap<_, _> = values.map(|(name, it)| (name.to_owned(), it)).collect();
+        let Some(loaded) = &self.loaded else {
+            let unknown = values.into_keys().map(Problem::UnknownParameter);
+            return none_or(unknown.map(GraphError::global).collect());
+        };
+        let turns_nodes = self.check_parameters(loaded, &values)?;
+        self.changed.extend(values.clone());
+        if let Some(loaded) = &mut self.loaded {
+            loaded.parameters.extend(values);
+            loaded.outdated |= turns_nodes;
+        }
         Ok(())
+    }
+
+    /// Returns whether the new values turn a node on or off.
+    fn check_parameters(
+        &self,
+        loaded: &Loaded,
+        values: &BTreeMap<String, Value>,
+    ) -> Result<bool, Vec<GraphError>> {
+        let Loaded {
+            pipeline,
+            nodes,
+            parameters,
+            size,
+            ..
+        } = loaded;
+        let checks = values.iter();
+        let checks = checks.map(|(name, value)| check_parameter(pipeline, nodes, name, value));
+        let problems = checks.filter_map(Result::err);
+        none_or(problems.map(GraphError::global).collect())?;
+        let changes = |name| values.contains_key(name) && values.get(name) != parameters.get(name);
+        let mut switches = pipeline
+            .nodes
+            .values()
+            .filter_map(|node| node.when.as_ref());
+        let turns_nodes = switches.any(changes);
+        if turns_nodes {
+            let mut parameters = parameters.clone();
+            parameters.extend(values.clone());
+            self.plan(pipeline, nodes, &parameters, *size)?;
+        }
+        Ok(turns_nodes)
     }
 
     /// Draws a frame of `size` pixels. Does nothing without a pipeline, or if the
@@ -145,11 +182,8 @@ impl Renderer {
         let commands = self.record(loaded)?;
         self.checked(|| self.queue.submit(commands))
             .map_err(|problem| vec![GraphError::global(problem)])?;
-        let output = Access {
-            resource: loaded.plan.output,
-            previous: false,
-        };
-        let image = loaded.memory.image(&loaded.plan, output, self.frame);
+        let Loaded { plan, memory, .. } = &*loaded;
+        let image = memory.image(plan, plan.output, self.frame);
         self.image = image.cloned();
         self.frame += 1;
         Ok(())
@@ -186,11 +220,11 @@ impl Renderer {
     }
 
     fn allocate(&self, plan: &Plan, old: &Memory) -> Result<Memory, Vec<GraphError>> {
-        self.checked(|| Memory::new(&self.device, plan, old))
+        self.checked(|| Memory::new(&self.device, plan, old, self.frame))
             .map_err(|problem| vec![GraphError::global(problem)])
     }
 
-    /// Prepares the passes that never were, or whose formats changed.
+    /// Prepares the passes that never were, or whose ports changed.
     fn prepare(
         &self,
         plan: &Plan,
@@ -205,8 +239,12 @@ impl Renderer {
             }
             // Stays so if it fails, because the node may be half prepared.
             pass.prepared = None;
-            let borrowed: Vec<_> = formats.iter().map(|(name, it)| (&**name, *it)).collect();
-            let context = PrepareContext::new(&self.device, &self.queue, &borrowed);
+            let context = PrepareContext {
+                device: &self.device,
+                queue: &self.queue,
+                inputs: &by_name(&formats.inputs),
+                outputs: &by_name(&formats.outputs),
+            };
             let result = self.checked(|| call(|| pass.node.prepare(&context)));
             let problem = match result {
                 Err(problem) | Ok(Err(problem)) => problem,
@@ -218,11 +256,7 @@ impl Renderer {
             };
             errors.push(GraphError::on(&step.id.node, problem));
         }
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors)
-        }
+        none_or(errors)
     }
 
     /// Records each step on its own, to know which one an error comes from.
@@ -240,8 +274,12 @@ impl Renderer {
     }
 
     fn record_step(&self, loaded: &Loaded, step: &Step) -> Result<CommandBuffer, Problem> {
-        let inputs = self.ports(loaded, &step.inputs);
-        let outputs = self.ports(loaded, &step.outputs);
+        let Loaded { plan, memory, .. } = loaded;
+        let input = |access| memory.input(plan, access, self.frame);
+        let output = |access| memory.output(plan, access, self.frame);
+        let empty = step.inputs.iter();
+        let empty = empty.filter(|(_, access)| memory.is_empty(plan, *access, self.frame));
+        let empty_inputs: Vec<_> = empty.map(|(name, _)| name.as_str()).collect();
         let node = &loaded.nodes[&step.id.node];
         let values = values(
             &loaded.pipeline.nodes[&step.id.node],
@@ -255,26 +293,15 @@ impl Renderer {
             device: &self.device,
             queue: &self.queue,
             encoder: &mut encoder,
-            inputs: &inputs,
-            outputs: &outputs,
+            inputs: &ports(&step.inputs, input),
+            outputs: &ports(&step.outputs, output),
+            empty_inputs: &empty_inputs,
             values: &values,
             iteration: step.id.iteration,
         };
         let pass = &node.passes[step.id.iteration as usize];
         call(|| pass.node.record(&mut context))?;
         Ok(encoder.finish())
-    }
-
-    fn ports<'a>(
-        &self,
-        loaded: &'a Loaded,
-        ports: &'a [(String, Access)],
-    ) -> Vec<(&'a str, render_api::PortResource<'a>)> {
-        let resource = |access| loaded.memory.port(&loaded.plan, access, self.frame);
-        let ports = ports.iter();
-        ports
-            .map(|(name, access)| (name.as_str(), resource(*access)))
-            .collect()
     }
 
     /// Runs code that uses the GPU. By default, wgpu would panic on a mistake.
@@ -303,11 +330,31 @@ fn pass_mut<'a>(nodes: &'a mut BTreeMap<String, LoadedNode>, step: &Step) -> &'a
     &mut node.passes[step.id.iteration as usize]
 }
 
-fn formats(plan: &Plan, step: &Step) -> Vec<(String, TextureFormat)> {
-    let ports = step.inputs.iter().chain(&step.outputs);
-    ports
-        .filter_map(|(name, access)| Some((name.clone(), memory::format(plan, *access)?)))
-        .collect()
+fn formats(plan: &Plan, step: &Step) -> Formats {
+    let format = |access: Access| match plan.resources[access.resource].desc {
+        ResourceDesc::Texture(texture) => PortFormat::Texture(texture.format),
+        ResourceDesc::Buffer(_) => PortFormat::Buffer,
+    };
+    let formats = |ports: &[(String, Access)]| {
+        let ports = ports.iter();
+        ports
+            .map(|(name, it)| (name.clone(), format(*it)))
+            .collect()
+    };
+    Formats {
+        inputs: formats(&step.inputs),
+        outputs: formats(&step.outputs),
+    }
+}
+
+fn by_name(ports: &[(String, PortFormat)]) -> Vec<(&str, PortFormat)> {
+    let ports = ports.iter();
+    ports.map(|(name, it)| (name.as_str(), *it)).collect()
+}
+
+fn ports<T>(ports: &[(String, Access)], get: impl Fn(Access) -> T) -> Vec<(&str, T)> {
+    let ports = ports.iter();
+    ports.map(|(name, it)| (name.as_str(), get(*it))).collect()
 }
 
 /// The current value of everything a node declared.

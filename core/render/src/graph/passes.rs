@@ -4,7 +4,7 @@
 use super::link;
 use super::plan::StepId;
 use crate::error::{GraphError, Problem};
-use render_api::{Link, NodeDesc, Pipeline, Value};
+use render_api::{InputPort, Link, NodeDesc, Pipeline, Value};
 use std::collections::BTreeMap;
 
 pub struct Passes<'a> {
@@ -17,6 +17,8 @@ pub struct Pass<'a> {
     pub desc: &'a NodeDesc,
     /// One for each input of the description. `None` if nothing is linked.
     pub inputs: Vec<Option<Source>>,
+    /// Links that lead nowhere. They only matter if the pass is used.
+    pub problems: Vec<Problem>,
 }
 
 /// An output of a pass.
@@ -42,7 +44,6 @@ pub fn unroll<'a>(
     parameters: &BTreeMap<String, Value>,
 ) -> Result<Passes<'a>, Vec<GraphError>> {
     let links = Links::new(pipeline, nodes, parameters);
-    let mut errors = Vec::new();
     let mut passes = Vec::new();
     for (name, node) in &pipeline.nodes {
         if !links.last_pass.contains_key(name.as_str()) {
@@ -50,19 +51,21 @@ pub fn unroll<'a>(
         }
         let desc = &nodes[name];
         let first = passes.len();
-        let mut inputs = Vec::with_capacity(desc.inputs.len());
-        for port in &desc.inputs {
-            let link = node.inputs.get(&port.name);
-            let source = link.and_then(|link| links.follow(link));
-            if let (None, Some(link), false) = (source, link, port.optional) {
-                let problem = Problem::SourceOff {
-                    input: port.name.clone(),
-                    link: link.clone(),
-                };
-                errors.push(GraphError::on(name, problem));
+        let mut problems = Vec::new();
+        let mut read = |port: &InputPort| {
+            let link = node.inputs.get(&port.name)?;
+            let missing = || Problem::SourceOff {
+                input: port.name.clone(),
+                link: link.clone(),
+            };
+            match links.follow(link) {
+                Ok(None) if !port.optional => problems.push(missing()),
+                Ok(source) => return source,
+                Err(problem) => problems.push(problem),
             }
-            inputs.push(source);
-        }
+            None
+        };
+        let inputs = desc.inputs.iter().map(&mut read).collect();
         passes.push(Pass {
             id: StepId {
                 node: name.clone(),
@@ -70,6 +73,7 @@ pub fn unroll<'a>(
             },
             desc,
             inputs,
+            problems,
         });
         let Some(repeat) = &node.repeat else { continue };
         let input = position(&desc.inputs, |port| port.name == repeat.input);
@@ -88,24 +92,22 @@ pub fn unroll<'a>(
                 },
                 desc,
                 inputs,
+                problems: Vec::new(),
             });
         }
     }
-    let output = links.follow(&pipeline.output);
-    if output.is_none() {
-        let off = Problem::SourceOff {
+    let global = |problem| vec![GraphError::global(problem)];
+    let output = links.follow(&pipeline.output).map_err(global)?;
+    let output = output.ok_or_else(|| {
+        global(Problem::SourceOff {
             input: "output".to_owned(),
             link: pipeline.output.clone(),
-        };
-        errors.push(GraphError::global(off));
-    }
-    match output {
-        Some(output) if errors.is_empty() => Ok(Passes {
-            all: passes,
-            output,
-        }),
-        _ => Err(errors),
-    }
+        })
+    })?;
+    Ok(Passes {
+        all: passes,
+        output,
+    })
 }
 
 struct Links<'a> {
@@ -141,25 +143,33 @@ impl<'a> Links<'a> {
         }
     }
 
-    /// Finds what a link really reads, going through the nodes that are off.
-    fn follow(&self, link: &Link) -> Option<Source> {
+    /// Finds what a link really reads, going through the nodes that are off. `None`
+    /// if nothing replaces one of them.
+    fn follow(&self, link: &Link) -> Result<Option<Source>, Problem> {
         let mut link = link;
         let mut previous = link.previous;
         // Nodes that are off can form a loop, which leads nowhere.
         for _ in 0..=self.pipeline.nodes.len() {
             if let Some(pass) = self.last_pass.get(link.node.as_str()) {
                 let outputs = &self.nodes[&link.node].outputs;
-                return Some(Source {
+                return Ok(Some(Source {
                     pass: *pass,
                     output: position(outputs, |port| port.name == link.output),
                     previous,
-                });
+                }));
             }
             let node = &self.pipeline.nodes[&link.node];
-            link = node.inputs.get(node.bypass.get(&link.output)?)?;
-            previous |= link.previous;
+            let replacement = node.bypass.get(&link.output);
+            let Some(next) = replacement.and_then(|input| node.inputs.get(input)) else {
+                return Ok(None);
+            };
+            if previous && next.previous {
+                return Err(Problem::TooOld(next.clone()));
+            }
+            previous |= next.previous;
+            link = next;
         }
-        None
+        Ok(None)
     }
 }
 

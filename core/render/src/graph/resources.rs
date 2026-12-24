@@ -49,7 +49,7 @@ pub fn allocate(
         .iter()
         .map(|&index| step(passes, index, access))
         .collect();
-    let output = access(passes.output).resource;
+    let output = access(passes.output);
     let (textures, buffers) = share_memory(&mut all, &steps, output);
     Ok(Plan {
         steps,
@@ -61,7 +61,9 @@ pub fn allocate(
 }
 
 fn step(passes: &Passes, index: usize, access: impl Fn(Source) -> Access) -> Step {
-    let Pass { id, desc, inputs } = &passes.all[index];
+    let Pass {
+        id, desc, inputs, ..
+    } = &passes.all[index];
     let linked = desc.inputs.iter().zip(inputs);
     let own = |output| Source {
         pass: index,
@@ -98,12 +100,14 @@ impl Resources<'_> {
                 Ok(resource) => {
                     self.of_output.insert((index, output), resource);
                 }
-                Err(problem) => self.errors.push(GraphError::on(&pass.id.node, problem)),
+                Err(Some(problem)) => self.errors.push(GraphError::on(&pass.id.node, problem)),
+                // The pass that it follows already has an error.
+                Err(None) => {}
             }
         }
     }
 
-    fn create_output(&mut self, pass: &Pass, port: &OutputPort) -> Result<usize, Problem> {
+    fn create_output(&mut self, pass: &Pass, port: &OutputPort) -> Result<usize, Option<Problem>> {
         let desc = match &port.content {
             Output::Updated { input, write } => {
                 let resource = self.followed(pass, port, input)?;
@@ -128,7 +132,7 @@ impl Resources<'_> {
         pass: &Pass,
         port: &OutputPort,
         desc: &TextureDesc,
-    ) -> Result<TextureSlot, Problem> {
+    ) -> Result<TextureSlot, Option<Problem>> {
         let format = match &desc.format {
             Format::Exact(format) => *format,
             Format::Input(input) => self.followed_texture(pass, port, input)?.format,
@@ -147,16 +151,20 @@ impl Resources<'_> {
         })
     }
 
-    /// The resource linked to an input that an output depends on.
-    fn followed(&self, pass: &Pass, port: &OutputPort, input: &str) -> Result<usize, Problem> {
+    /// The resource linked to an input that an output depends on. The error is empty
+    /// if that resource could not be created.
+    fn followed(
+        &self,
+        pass: &Pass,
+        port: &OutputPort,
+        input: &str,
+    ) -> Result<usize, Option<Problem>> {
         let index = pass.desc.inputs.iter().position(|port| port.name == input);
         let source = index.and_then(|index| pass.inputs[index]);
         let current = source.filter(|source| !source.previous);
-        let resource = current.and_then(|source| self.of_output.get(&(source.pass, source.output)));
-        resource.copied().ok_or_else(|| Problem::NothingToFollow {
-            output: port.name.clone(),
-            input: input.to_owned(),
-        })
+        let current = current.ok_or_else(|| nothing_to_follow(port, input))?;
+        let resource = self.of_output.get(&(current.pass, current.output));
+        resource.copied().ok_or(None)
     }
 
     fn followed_texture(
@@ -164,13 +172,10 @@ impl Resources<'_> {
         pass: &Pass,
         port: &OutputPort,
         input: &str,
-    ) -> Result<TextureSlot, Problem> {
+    ) -> Result<TextureSlot, Option<Problem>> {
         match self.all[self.followed(pass, port, input)?].desc {
             ResourceDesc::Texture(texture) => Ok(texture),
-            ResourceDesc::Buffer(_) => Err(Problem::NothingToFollow {
-                output: port.name.clone(),
-                input: input.to_owned(),
-            }),
+            ResourceDesc::Buffer(_) => Err(Some(nothing_to_follow(port, input))),
         }
     }
 
@@ -185,8 +190,7 @@ impl Resources<'_> {
         for pass in order.iter().map(|index| &self.passes.all[*index]) {
             for (port, source) in pass.desc.inputs.iter().zip(&pass.inputs) {
                 let Some(source) = source else { continue };
-                let kind = kind_of(self.desc(*source));
-                if kind != port.kind {
+                if !is_readable(port.kind, self.desc(*source)) {
                     let problem = Problem::WrongType {
                         input: port.name.clone(),
                         output: self.passes.link(*source).to_string(),
@@ -210,10 +214,20 @@ impl Resources<'_> {
     }
 }
 
-fn kind_of(desc: ResourceDesc) -> InputKind {
-    match desc {
-        ResourceDesc::Texture(texture) => InputKind::Texture(TextureKind::of(texture.format)),
-        ResourceDesc::Buffer(_) => InputKind::Buffer,
+fn nothing_to_follow(port: &OutputPort, input: &str) -> Problem {
+    Problem::NothingToFollow {
+        output: port.name.clone(),
+        input: input.to_owned(),
+    }
+}
+
+fn is_readable(input: InputKind, resource: ResourceDesc) -> bool {
+    match (input, resource) {
+        (InputKind::Buffer, ResourceDesc::Buffer(_)) => true,
+        (InputKind::Texture(kind), ResourceDesc::Texture(texture)) => {
+            kind.accepts(TextureKind::of(texture.format))
+        }
+        _ => false,
     }
 }
 
@@ -233,7 +247,7 @@ fn check_supported(
         ResourceDesc::Texture(texture) => {
             let [width, height] = texture.size;
             let max = capabilities.limits.max_texture_dimension_2d;
-            if width == 0 || height == 0 || width.max(height) > max {
+            if width.max(height) > max {
                 return Err(Problem::TextureTooLarge {
                     output,
                     width,
@@ -241,22 +255,13 @@ fn check_supported(
                     max,
                 });
             }
-            if !is_supported(texture, capabilities) {
+            if !capabilities.supports(texture.format, texture.usage) {
                 let format = texture.format;
                 return Err(Problem::UnsupportedFormat { output, format });
             }
         }
     }
     Ok(())
-}
-
-fn is_supported(texture: TextureSlot, capabilities: &Capabilities) -> bool {
-    let TextureSlot { format, usage, .. } = texture;
-    capabilities.features.contains(format.required_features())
-        && format
-            .guaranteed_format_features(capabilities.features)
-            .allowed_usages
-            .contains(usage)
 }
 
 /// A texture always has at least one pixel.
@@ -269,13 +274,13 @@ fn scaled(size: [u32; 2], scale: f32) -> [u32; 2] {
 fn share_memory(
     resources: &mut [Resource],
     steps: &[Step],
-    output: usize,
+    output: Access,
 ) -> (Vec<TextureSlot>, Vec<u64>) {
-    let last_use = last_use(resources.len(), steps, output);
-    for access in steps.iter().flat_map(|step| &step.inputs) {
-        if access.1.previous {
-            resources[access.1.resource].slot = Slot::History;
-        }
+    let last_use = last_use(resources.len(), steps, output.resource);
+    let inputs = steps.iter().flat_map(|step| &step.inputs);
+    let reads = inputs.map(|(_, access)| *access).chain([output]);
+    for access in reads.filter(|access| access.previous) {
+        resources[access.resource].slot = Slot::History;
     }
     let mut textures = Slots::default();
     let mut buffers = Slots::default();

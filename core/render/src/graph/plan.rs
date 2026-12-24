@@ -9,8 +9,8 @@ pub struct Plan {
     pub textures: Vec<TextureSlot>,
     /// Buffers shared in the same way, by size.
     pub buffers: Vec<u64>,
-    /// Index of the resource to show.
-    pub output: usize,
+    /// The texture to show.
+    pub output: Access,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -3,13 +3,21 @@
 
 use crate::error::{GraphError, Problem};
 use crate::graph::Capabilities;
-use engine_api::Extensions;
 use engine_api::ecs::{catch_panic, drop_safely};
-use render_api::wgpu::TextureFormat;
+use engine_api::{Extension, Extensions};
 use render_api::{
-    CreateContext, NodeDesc, Pipeline, PipelineNode, RenderNode, RenderNodes, ShaderSource,
+    CreateContext, NodeDesc, NodeKind, Pipeline, PipelineNode, PortFormat, RenderNode, RenderNodes,
+    ShaderSource,
 };
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
+
+/// What is behind the ports of a pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Formats {
+    pub inputs: Vec<(String, PortFormat)>,
+    pub outputs: Vec<(String, PortFormat)>,
+}
 
 pub struct LoadedNode {
     pub desc: NodeDesc,
@@ -18,14 +26,32 @@ pub struct LoadedNode {
 }
 
 pub struct LoadedPass {
-    pub node: Box<dyn RenderNode>,
-    /// Formats of its ports when it was prepared. `None` before the first time.
-    pub prepared: Option<Vec<(String, TextureFormat)>>,
+    pub node: SafeNode,
+    /// Its ports when it was prepared. `None` before the first time.
+    pub prepared: Option<Formats>,
 }
 
-impl Drop for LoadedNode {
+/// Drops a node of a plugin without letting it panic.
+pub struct SafeNode(Option<Box<dyn RenderNode>>);
+
+impl Drop for SafeNode {
     fn drop(&mut self) {
-        self.passes.drain(..).for_each(drop_safely);
+        drop_safely(self.0.take());
+    }
+}
+
+impl Deref for SafeNode {
+    type Target = dyn RenderNode;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_deref().expect("only empty while it is dropped")
+    }
+}
+
+impl DerefMut for SafeNode {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        let node = self.0.as_deref_mut();
+        node.expect("only empty while it is dropped")
     }
 }
 
@@ -68,16 +94,20 @@ fn create_node(
     let fallbacks = node.fallbacks.iter();
     let variants = std::iter::once((&node.kind, &node.settings))
         .chain(fallbacks.map(|variant| (&variant.kind, &variant.settings)));
+    // All of them are looked up, or a missing fallback would only be noticed on the
+    // machines that need it.
+    let variants = variants.map(|(kind, settings)| Ok((find_kind(kind, extensions)?, settings)));
+    let variants = variants.collect::<Result<Vec<_>, _>>()?;
     let mut unsupported = None;
     for (kind, settings) in variants {
         let context = CreateContext { settings, shaders };
-        let first = create_pass(kind, &context, extensions)?;
+        let first = create_pass(&kind, &context)?;
         let desc = call(|| first.node.describe())?;
         if let Some(problem) = capabilities.missing(&desc) {
             unsupported.get_or_insert(problem);
             continue;
         }
-        let others = (1..times).map(|_| create_pass(kind, &context, extensions));
+        let others = (1..times).map(|_| create_pass(&kind, &context));
         let passes = std::iter::once(Ok(first)).chain(others);
         return Ok(LoadedNode {
             desc,
@@ -87,33 +117,38 @@ fn create_node(
     Err(unsupported.expect("a node has at least one variant"))
 }
 
-fn create_pass(
-    kind: &str,
-    context: &CreateContext,
-    extensions: &Extensions,
-) -> Result<LoadedPass, Problem> {
+/// A kind of node, with the name that pipelines give it.
+type NamedKind<'a> = (&'a str, Extension<'a, dyn NodeKind>);
+
+fn find_kind<'a>(kind: &'a str, extensions: &'a Extensions) -> Result<NamedKind<'a>, Problem> {
     let providers = extensions.get::<RenderNodes>();
     let mut matching: Vec<_> = providers
         .filter(|provider| provider.call(|item| item.id() == kind) == Some(true))
         .collect();
-    let provider = match (matching.pop(), matching.is_empty()) {
-        (None, _) => return Err(Problem::UnknownKind(kind.to_owned())),
-        (Some(provider), true) => provider,
+    match (matching.pop(), matching.is_empty()) {
+        (None, _) => Err(Problem::UnknownKind(kind.to_owned())),
+        (Some(provider), true) => Ok((kind, provider)),
         (Some(last), false) => {
             let plugins = matching.iter().chain([&last]);
-            return Err(Problem::AmbiguousKind {
+            Err(Problem::AmbiguousKind {
                 kind: kind.to_owned(),
                 plugins: plugins.map(|it| it.plugin().to_owned()).collect(),
-            });
+            })
         }
-    };
+    }
+}
+
+fn create_pass(
+    (kind, provider): &NamedKind,
+    context: &CreateContext,
+) -> Result<LoadedPass, Problem> {
     let failure = |message| Problem::Creation {
-        kind: kind.to_owned(),
+        kind: (*kind).to_owned(),
         message,
     };
     match provider.call(|item| item.create(context)) {
         Some(Ok(node)) => Ok(LoadedPass {
-            node,
+            node: SafeNode(Some(node)),
             prepared: None,
         }),
         Some(Err(error)) => Err(failure(error.to_string())),

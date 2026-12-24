@@ -3,8 +3,8 @@
 use crate::graph::{Access, Plan, ResourceDesc, Slot, StepId, TextureSlot};
 use render_api::PortResource;
 use render_api::wgpu::{
-    Buffer, BufferDescriptor, BufferUsages, Device, Extent3d, Texture, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureView, TextureViewDescriptor,
+    Buffer, BufferDescriptor, BufferUsages, Device, Extent3d, Texture, TextureAspect,
+    TextureDescriptor, TextureDimension, TextureView, TextureViewDescriptor,
 };
 use std::collections::HashMap;
 
@@ -25,8 +25,15 @@ pub struct Image {
 
 #[derive(Clone)]
 enum Stored {
-    Texture(Image),
+    Texture(Box<StoredTexture>),
     Buffer(Buffer),
+}
+
+#[derive(Clone)]
+struct StoredTexture {
+    image: Image,
+    /// For inputs. Only sees the depth of a texture that also has a stencil.
+    read: TextureView,
 }
 
 /// The pass that creates a resource, and the name of its output.
@@ -36,14 +43,22 @@ type Creator = (StepId, String);
 pub struct Memory {
     textures: Vec<(TextureSlot, Stored)>,
     buffers: Vec<(u64, Stored)>,
-    /// Two copies: one is written while the other holds the previous frame.
-    histories: HashMap<Creator, (ResourceDesc, [Stored; 2])>,
+    histories: HashMap<Creator, History>,
+}
+
+#[derive(Clone)]
+struct History {
+    desc: ResourceDesc,
+    /// One is written while the other holds the previous frame.
+    copies: [Stored; 2],
+    /// First frame that writes it.
+    since: u64,
 }
 
 impl Memory {
     /// Allocates what a plan needs. What fits is taken from `old`, which keeps the
-    /// histories when something else in the pipeline changes.
-    pub fn new(device: &Device, plan: &Plan, old: &Self) -> Self {
+    /// histories when something else in the pipeline changes. `frame` is the next one.
+    pub fn new(device: &Device, plan: &Plan, old: &Self, frame: u64) -> Self {
         let texture = |slot: &TextureSlot| create_texture(device, "shared", slot);
         let buffer = |size: &u64| create_buffer(device, "shared", *size);
         let histories = plan.resources.iter();
@@ -53,11 +68,14 @@ impl Memory {
             buffers: reuse(&plan.buffers, &old.buffers, buffer),
             histories: histories
                 .map(|resource| {
-                    let copies = match old.histories.get(&resource.created_by) {
-                        Some((desc, copies)) if *desc == resource.desc => copies.clone(),
-                        _ => [(); 2].map(|()| create_history(device, resource)),
-                    };
-                    (resource.created_by.clone(), (resource.desc, copies))
+                    let old = old.histories.get(&resource.created_by);
+                    let old = old.filter(|old| old.desc == resource.desc).cloned();
+                    let history = old.unwrap_or_else(|| History {
+                        desc: resource.desc,
+                        copies: [(); 2].map(|()| create_history(device, resource)),
+                        since: frame,
+                    });
+                    (resource.created_by.clone(), history)
                 })
                 .collect(),
         }
@@ -66,20 +84,29 @@ impl Memory {
     /// The image behind a resource, if it is a texture.
     pub fn image(&self, plan: &Plan, access: Access, frame: u64) -> Option<&Image> {
         match self.stored(plan, access, frame) {
-            Stored::Texture(image) => Some(image),
+            Stored::Texture(texture) => Some(&texture.image),
             Stored::Buffer(_) => None,
         }
     }
 
-    pub fn port(&self, plan: &Plan, access: Access, frame: u64) -> PortResource<'_> {
+    pub fn input(&self, plan: &Plan, access: Access, frame: u64) -> PortResource<'_> {
         match self.stored(plan, access, frame) {
-            Stored::Texture(Image { texture, view }) => PortResource::Texture {
-                view,
-                format: texture.format(),
-                size: [texture.width(), texture.height()],
-            },
+            Stored::Texture(texture) => texture_port(&texture.image, &texture.read),
             Stored::Buffer(buffer) => PortResource::Buffer(buffer),
         }
+    }
+
+    pub fn output(&self, plan: &Plan, access: Access, frame: u64) -> PortResource<'_> {
+        match self.stored(plan, access, frame) {
+            Stored::Texture(texture) => texture_port(&texture.image, &texture.image.view),
+            Stored::Buffer(buffer) => PortResource::Buffer(buffer),
+        }
+    }
+
+    /// Whether an input reads a previous frame that was never drawn.
+    pub fn is_empty(&self, plan: &Plan, access: Access, frame: u64) -> bool {
+        let creator = &plan.resources[access.resource].created_by;
+        access.previous && self.histories[creator].since == frame
     }
 
     fn stored(&self, plan: &Plan, access: Access, frame: u64) -> &Stored {
@@ -88,18 +115,18 @@ impl Memory {
             (Slot::Shared(slot), ResourceDesc::Texture(_)) => &self.textures[slot].1,
             (Slot::Shared(slot), ResourceDesc::Buffer(_)) => &self.buffers[slot].1,
             (Slot::History, _) => {
-                let (_, copies) = &self.histories[&resource.created_by];
-                &copies[usize::from(frame.is_multiple_of(2) != access.previous)]
+                let history = &self.histories[&resource.created_by];
+                &history.copies[usize::from(frame.is_multiple_of(2) != access.previous)]
             }
         }
     }
 }
 
-/// Format of a resource, if it is a texture.
-pub fn format(plan: &Plan, access: Access) -> Option<TextureFormat> {
-    match plan.resources[access.resource].desc {
-        ResourceDesc::Texture(texture) => Some(texture.format),
-        ResourceDesc::Buffer(_) => None,
+fn texture_port<'a>(image: &'a Image, view: &'a TextureView) -> PortResource<'a> {
+    PortResource::Texture {
+        view,
+        format: image.texture.format(),
+        size: [image.texture.width(), image.texture.height()],
     }
 }
 
@@ -145,7 +172,18 @@ fn create_texture(device: &Device, label: &str, slot: &TextureSlot) -> Stored {
         view_formats: &[],
     });
     let view = texture.create_view(&TextureViewDescriptor::default());
-    Stored::Texture(Image { texture, view })
+    let read = if slot.format.is_combined_depth_stencil_format() {
+        texture.create_view(&TextureViewDescriptor {
+            aspect: TextureAspect::DepthOnly,
+            ..TextureViewDescriptor::default()
+        })
+    } else {
+        view.clone()
+    };
+    Stored::Texture(Box::new(StoredTexture {
+        image: Image { texture, view },
+        read,
+    }))
 }
 
 fn create_buffer(device: &Device, label: &str, size: u64) -> Stored {
