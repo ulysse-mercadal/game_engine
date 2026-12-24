@@ -5,8 +5,8 @@ use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingResource, BindingType, Buffer, BufferBinding, BufferBindingType,
     BufferDescriptor, BufferSize, BufferUsages, DepthBiasState, DepthStencilState, Device, Limits,
-    PipelineLayoutDescriptor, RenderPass, RenderPassDescriptor, ShaderModuleDescriptor,
-    ShaderSource, ShaderStages, TextureFormat,
+    PipelineLayoutDescriptor, RenderPassDescriptor, ShaderModuleDescriptor, ShaderSource,
+    ShaderStages, TextureFormat,
 };
 use render_api::{
     Format, NodeDesc, Output, OutputPort, PassContext, PrepareContext, RenderError, RenderNode,
@@ -118,7 +118,10 @@ impl RenderNode for ShadowMaps {
             let area = map.area;
             let [left, top] = [area.x * width, area.y * height];
             pass.set_viewport(left, top, area.z * width, area.w * height, 0.0, 1.0);
-            draw(&mut pass, &gpu.pipelines, meshes, map);
+            for (batch, instances) in visible(meshes, map) {
+                let pipelines = &gpu.pipelines;
+                pipelines.draw(&mut pass, meshes, batch, instances, context.counts);
+            }
         }
     }
 }
@@ -128,17 +131,20 @@ fn offsets() -> impl Iterator<Item = u64> {
     (0..MAX_SHADOW_MAPS as u64).map(|index| index * MAP_SIZE)
 }
 
-/// Draws what may have a shadow in this map.
-fn draw(pass: &mut RenderPass, pipelines: &MeshPipelines, meshes: &SceneMeshes, map: &ShadowMap) {
-    for batch in &meshes.batches {
-        for instances in visible(meshes, batch, map) {
-            pipelines.draw(pass, meshes, batch, instances);
-        }
-    }
+/// What may have a shadow in this map.
+fn visible<'a>(
+    meshes: &'a SceneMeshes,
+    map: &'a ShadowMap,
+) -> impl Iterator<Item = (&'a Batch, Range<u32>)> {
+    let batches = meshes.batches.iter();
+    batches.flat_map(|batch| {
+        let ranges = visible_instances(meshes, batch, map).into_iter();
+        ranges.map(move |instances| (batch, instances))
+    })
 }
 
 /// Neighbors are drawn together.
-fn visible(meshes: &SceneMeshes, batch: &Batch, map: &ShadowMap) -> Vec<Range<u32>> {
+fn visible_instances(meshes: &SceneMeshes, batch: &Batch, map: &ShadowMap) -> Vec<Range<u32>> {
     let mut ranges: Vec<Range<u32>> = Vec::new();
     for index in batch.instances.clone() {
         let bounds = meshes.bounds[index as usize];

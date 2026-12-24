@@ -5,12 +5,13 @@ use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity, Inactive};
 use glam::Vec3;
 use light_render_types::MAX_LIGHTS;
-use light_types::{DirectionalLight, PointLight};
+use light_types::{ACTIVE_LIGHTS, DirectionalLight, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
-use render_api::{Lens, Pipeline, Value, Viewpoint};
+use render_api::wgpu::{DownlevelFlags, Features};
+use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
 use scene_types::{
-    Camera, Filter, Hidden, Image, Layer, Material, MaterialImages, Mesh, MeshInstance, Transform,
-    Transparency,
+    Camera, DRAWN_OBJECTS, Filter, Hidden, Image, Layer, Material, MaterialImages, Mesh,
+    MeshInstance, Transform, Transparency,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -715,5 +716,40 @@ fn a_viewpoint_replaces_the_camera_of_the_scene() {
         assert!(r < 50 && b > 100);
         studio.renderer.viewpoint = None;
         assert!(studio.center()[0] > 100);
+    });
+}
+
+#[test]
+fn an_image_tells_what_it_cost() {
+    with_every_api(|studio| {
+        studio.renderer.measure_time();
+        studio.camera(Vec3::Z * 5.0);
+        studio.sun(-Vec3::Z, 3.0);
+        studio.material("white", matte(Vec3::ONE));
+        for x in [-1.0, 0.0, 1.0] {
+            studio.object("cube", "white", Transform::at(Vec3::X * x));
+        }
+        // The card gives the times later.
+        for _ in 0..3 {
+            studio.render();
+        }
+        let stats = studio.renderer.stats();
+        let pass = |name: &str| stats.passes.iter().find(|pass| pass.node == name);
+        let main = pass("scene").expect("the pipeline has it");
+        assert_eq!((main.calls, main.triangles), (1, 3 * 12));
+        assert_eq!(stats.scene[ACTIVE_LIGHTS], 1);
+        assert_eq!(stats.scene[DRAWN_OBJECTS], 3);
+        // At least the image, with four bytes for each pixel.
+        assert!(stats.memory >= u64::from(SIZE[0] * SIZE[1]) * 4);
+        let needed = Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let flags = studio.gpu.adapter.get_downlevel_capabilities().flags;
+        let can_measure = studio.gpu.device.features().contains(needed)
+            && flags.contains(DownlevelFlags::NONBLOCKING_QUERY_RESOLVE);
+        assert_eq!(main.time.is_some(), can_measure);
+        let is_plausible = |time: PassTime| time.last < Duration::from_secs(5);
+        assert!(stats.time().is_none_or(is_plausible));
+        let nothing = studio.renderer.render(studio.engine.world(), [0, 0]);
+        nothing.expect("a minimized window is fine");
+        assert_eq!(*studio.renderer.stats(), FrameStats::default());
     });
 }

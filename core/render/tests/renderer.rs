@@ -8,9 +8,9 @@ use render_api::wgpu::{
     TextureFormat,
 };
 use render_api::{
-    CreateContext, Format, NodeDesc, NodeKind, Output, OutputPort, PassContext, Pipeline,
-    PrepareContext, RenderError, RenderNode, RenderNodes, ShaderSource, Size, TextureDesc,
-    TextureWrite,
+    CreateContext, Format, FrameStats, NodeDesc, NodeKind, Output, OutputPort, PassContext,
+    Pipeline, PrepareContext, RenderError, RenderNode, RenderNodes, ShaderSource, Size,
+    TextureDesc, TextureWrite,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -288,4 +288,18 @@ fn a_minimized_window_draws_nothing() {
     renderer.render(&world, [0, 4]).unwrap();
     assert!(renderer.image().is_none());
     assert_eq!(recorded.load(Relaxed), 1);
+}
+
+#[test]
+fn a_frame_that_fails_has_no_statistics() {
+    let gpu = render_testing::any();
+    let mut renderer = new_renderer(gpu);
+    renderer.measure_time();
+    // The first time is only to check the pipeline.
+    let (world, _) = new_world(Fault::PanicInRecord, 2);
+    renderer.load(faulty(), &world, &NoShader, SIZE).unwrap();
+    renderer.render(&world, SIZE).unwrap();
+    assert_eq!(renderer.stats().passes[0].node, "a");
+    renderer.render(&world, SIZE).unwrap_err();
+    assert_eq!(*renderer.stats(), FrameStats::default());
 }

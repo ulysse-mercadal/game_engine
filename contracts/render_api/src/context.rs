@@ -1,4 +1,4 @@
-use crate::{RenderError, RenderInputs, Value};
+use crate::{DrawCounts, RenderError, RenderInputs, Value};
 use engine_api::ecs::Resource;
 use serde::de::DeserializeOwned;
 use wgpu::{
@@ -92,6 +92,8 @@ pub struct PassContext<'a> {
     /// Every value that the node declared.
     pub values: &'a [(&'a str, &'a Value)],
     pub scene: &'a RenderInputs,
+    /// Where the node adds what it draws.
+    pub counts: &'a DrawCounts,
     /// From 0, for a node that the pipeline repeats.
     pub iteration: u32,
 }

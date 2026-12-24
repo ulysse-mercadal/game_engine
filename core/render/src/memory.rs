@@ -36,6 +36,21 @@ struct StoredTexture {
     read: TextureView,
 }
 
+impl Stored {
+    /// In bytes. The card may use a bit more.
+    fn size(&self) -> u64 {
+        match self {
+            Self::Texture(stored) => {
+                let texture = &stored.image.texture;
+                texture
+                    .format()
+                    .theoretical_memory_footprint(texture.size())
+            }
+            Self::Buffer(buffer) => buffer.size(),
+        }
+    }
+}
+
 /// The pass that creates a resource, and the name of its output.
 type Creator = (StepId, String);
 
@@ -79,6 +94,14 @@ impl Memory {
                 })
                 .collect(),
         }
+    }
+
+    /// In bytes.
+    pub fn size(&self) -> u64 {
+        let shared = self.textures.iter().map(|(_, stored)| stored);
+        let shared = shared.chain(self.buffers.iter().map(|(_, stored)| stored));
+        let histories = self.histories.values().flat_map(|history| &history.copies);
+        shared.chain(histories).map(Stored::size).sum()
     }
 
     /// The image behind a resource, if it is a texture.

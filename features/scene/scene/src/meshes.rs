@@ -6,7 +6,7 @@ use glam::Affine3A;
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
 use scene_render_types::{Batch, InstanceData, SceneMeshes, Sphere, visible_layers};
-use scene_types::{GlobalTransform, Hidden, Layers, MeshInstance};
+use scene_types::{DRAWN_OBJECTS, GlobalTransform, Hidden, Layers, MeshInstance};
 use std::collections::HashMap;
 
 pub struct ExtractMeshes;
@@ -54,6 +54,7 @@ impl Extractor for ExtractMeshes {
             });
         }
         let instances = write_instances(ctx, buffer, &instances);
+        ctx.counts.insert(DRAWN_OBJECTS, entities.len() as u64);
         ctx.inputs.insert(SceneMeshes {
             instances,
             entities,

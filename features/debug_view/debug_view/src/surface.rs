@@ -128,6 +128,6 @@ impl RenderNode for SurfaceNode {
             return;
         };
         pass.set_bind_group(0, &view.group(context.device, &gpu.view), &[]);
-        gpu.meshes.draw_all(&mut pass, meshes);
+        gpu.meshes.draw_all(&mut pass, meshes, context.counts);
     }
 }

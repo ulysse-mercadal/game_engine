@@ -8,7 +8,7 @@ use engine_api::ecs::{ChildOf, Definition, Entity, World};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
 use light_render_types::{LightUniform, LightsUniform, MAX_LIGHTS, SceneLights};
-use light_types::{DirectionalLight, PointLight};
+use light_types::{ACTIVE_LIGHTS, DirectionalLight, LEFT_OUT_LIGHTS, PointLight};
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
 use scene_render_types::viewpoint;
@@ -60,6 +60,9 @@ impl Extractor for ExtractLights {
         uniform.shadows[..maps.len()].copy_from_slice(&maps);
         ctx.queue
             .write_buffer(&lights.buffer, 0, bytes_of(&uniform));
+        ctx.counts
+            .insert(ACTIVE_LIGHTS, found.uniforms.len() as u64);
+        ctx.counts.insert(LEFT_OUT_LIGHTS, found.left_out as u64);
         lights.left_out = found.left_out;
         lights.shadows = shadows;
         ctx.inputs.insert(lights);

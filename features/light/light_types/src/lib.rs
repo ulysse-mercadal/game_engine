@@ -8,6 +8,11 @@ pub use point::PointLight;
 pub use shadows::{ShadowQuality, Shadows};
 pub use temperature::temperature_color;
 
+/// How many lights an image uses, among the counts of the scene.
+pub const ACTIVE_LIGHTS: &str = "light.active";
+/// How many it leaves out because there are too many.
+pub const LEFT_OUT_LIGHTS: &str = "light.left_out";
+
 use bevy_reflect::Reflect;
 use engine_api::ecs::Component;
 use glam::Vec3;

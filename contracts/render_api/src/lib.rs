@@ -11,6 +11,7 @@ mod node;
 mod pipeline;
 mod port;
 mod scene;
+mod stats;
 mod value;
 
 pub use context::{
@@ -26,5 +27,6 @@ pub use port::{
     TextureWrite,
 };
 pub use scene::{ExtractContext, Extractor, Extractors, Lens, RenderInputs, Viewpoint};
+pub use stats::{DrawCounts, FrameStats, PassStats, PassTime, SceneCounts};
 pub use value::{Value, ValuePort, ValueSource, ValueType};
 pub use wgpu;

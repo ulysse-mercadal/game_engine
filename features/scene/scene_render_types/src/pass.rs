@@ -1,4 +1,5 @@
 use crate::{Batch, InstanceData, SceneMeshes};
+use render_api::DrawCounts;
 use render_api::wgpu::{
     self, ColorTargetState, CompareFunction, DepthStencilState, Device, Face, FragmentState,
     FrontFace, IndexFormat, PipelineLayout, PrimitiveState, RenderPass, RenderPipeline,
@@ -80,9 +81,9 @@ impl MeshPipelines {
     }
 
     /// Draws everything. The pass must have the layout of the materials at the group 1.
-    pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes) {
+    pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
         for batch in &meshes.batches {
-            self.draw(pass, meshes, batch, batch.instances.clone());
+            self.draw(pass, meshes, batch, batch.instances.clone(), counts);
         }
     }
 
@@ -93,6 +94,7 @@ impl MeshPipelines {
         meshes: &SceneMeshes,
         batch: &Batch,
         instances: Range<u32>,
+        counts: &DrawCounts,
     ) {
         // An empty buffer cannot be bound.
         if batch.mesh.index_count == 0 {
@@ -103,6 +105,7 @@ impl MeshPipelines {
         pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
         pass.set_vertex_buffer(1, meshes.instances.slice(..));
         pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
+        counts.add(u64::from(batch.mesh.index_count / 3) * instances.len() as u64);
         pass.draw_indexed(0..batch.mesh.index_count, 0, instances);
     }
 

@@ -101,7 +101,9 @@ impl RenderNode for ForwardNode {
         });
         if let Some((meshes, frame)) = scene {
             pass.set_bind_group(0, &frame, &[]);
-            gpu.pipelines.meshes.draw_all(&mut pass, meshes);
+            gpu.pipelines
+                .meshes
+                .draw_all(&mut pass, meshes, context.counts);
         }
     }
 }
