@@ -30,9 +30,12 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 | Path | Content |
 | --- | --- |
 | `contracts/engine_api` | What logic plugins are written against |
+| `contracts/render_api` | What plugins that draw are written against |
 | `core/ecs` | Entity component system |
 | `core/engine` | World, schedule and plugin lifecycle |
 | `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
+| `core/render` | Checks and runs render pipelines |
+| `features` | Plugins of the engine, one folder per feature |
 | `tests` | Tests that need several built plugins |
 
 ## Plugins
@@ -61,3 +64,38 @@ marked `#[reflect(ignore)]`. Its resources start again from their initial value.
 
 `tests/plugin_fixtures` has a complete example: a parent plugin with an extension
 point, and a child that fills it.
+
+## Render pipelines
+
+A frame is drawn by a pipeline: a text file where each node is a pass, and each link
+a texture or a buffer. Nothing is hard-coded, plugins bring the kinds of nodes.
+
+```json
+{
+  "version": 1,
+  "parameters": { "bloom": true },
+  "nodes": {
+    "scene": { "kind": "shader.fullscreen", "settings": { "shader": "scene.wgsl" } },
+    "bloom": {
+      "kind": "shader.fullscreen",
+      "settings": { "shader": "bloom.wgsl" },
+      "inputs": { "source": "scene.color", "history": "bloom.color@previous" },
+      "when": "bloom",
+      "bypass": { "color": "source" }
+    }
+  },
+  "output": "bloom.color"
+}
+```
+
+- `node.output@previous` reads the image of the previous frame.
+- `when` turns a node on and off with a parameter, and `bypass` tells what replaces it.
+- `repeat` runs a node several times on its own result.
+- `fallbacks` lists other kinds to use when the graphics card cannot run the node.
+
+A pipeline that contains an error is refused as a whole, and the previous one stays
+on screen. So is a parameter that would break it. The `shader_pass` plugin turns a WGSL file into a node whose ports are read
+from the shader. wgpu runs it on Vulkan, Metal, DirectX 12 and OpenGL.
+
+Tests draw real images without a window. On a Linux machine without a graphics card,
+they need a software driver such as `mesa-vulkan-drivers`.

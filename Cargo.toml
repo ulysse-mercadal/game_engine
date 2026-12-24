@@ -2,12 +2,16 @@
 resolver = "3"
 members = [
     "contracts/engine_api",
+    "contracts/render_api",
     "core/ecs",
     "core/ecs_derive",
     "core/engine",
     "core/plugin_host",
+    "core/render",
+    "features/*/*",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
+    "tests/test_gpus",
 ]
 
 [workspace.package]
@@ -22,7 +26,12 @@ ecs_derive = { path = "core/ecs_derive" }
 engine = { path = "core/engine" }
 engine_api = { path = "contracts/engine_api" }
 plugin_host = { path = "core/plugin_host" }
+render = { path = "core/render" }
+render_api = { path = "contracts/render_api" }
 
+shader_pass = { path = "features/shader_pass/shader_pass" }
+
+test_gpus = { path = "tests/test_gpus" }
 fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
 
 atomic_refcell = "0.1.14"
@@ -34,7 +43,10 @@ rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+pollster = "0.4"
 thiserror = "2"
+# egui-wgpu decides the version: the editor shares its device with the engine.
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "metal", "dx12", "gles", "wgsl", "serde"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
