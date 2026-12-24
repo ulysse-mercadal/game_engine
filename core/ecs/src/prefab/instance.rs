@@ -1,11 +1,11 @@
-use super::changes::{changed_fields, merge};
+use super::changes::changed_fields;
 use super::{Change, Members, Prefab, PrefabInstance, PrefabNode, SavedComponent};
 use crate::component::{Component, Value};
 use crate::entity::Entity;
 use crate::error::EcsError;
-use crate::relation::ChildOf;
+use crate::relation::{ChildOf, Relation};
 use crate::world::{World, invalid_value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 
 /// Prefabs.
 impl World {
@@ -21,23 +21,27 @@ impl World {
     /// field, component and node that changed, except those that no longer matched
     /// the previous version. Lists and maps count as a single field.
     ///
-    /// Nothing changes on error, which means that a component is unknown or that
-    /// its value is not valid.
+    /// An entity whose node is gone is despawned, unless it was changed or was given
+    /// children. It then stays, and no longer follows the prefab.
+    ///
+    /// Fields that are not saved go back to their default value in the components that
+    /// are updated. Nothing changes on error.
     pub fn set_prefab(&mut self, name: &str, prefab: Prefab) -> Result<(), EcsError> {
         self.check_prefab(&prefab)?;
-        let old = self.prefabs.insert(name.to_owned(), prefab.clone());
-        let Some(old) = old.filter(|old| *old != prefab) else {
-            return Ok(());
-        };
-        for (root, members) in self.instances_of(name) {
-            self.update_instance(name, root, members, &old, &prefab)?;
+        match self.prefabs.get(name).cloned() {
+            Some(old) if old != prefab => {
+                self.check_prefab(&old)?;
+                self.update_instances(name, &old, &prefab)?;
+            }
+            _ => {}
         }
+        self.prefabs.insert(name.to_owned(), prefab);
         Ok(())
     }
 
     /// Makes a prefab from an entity and its children, which become an instance of
     /// it. This is also how the changes made to an instance go to its prefab, and so
-    /// to the other instances.
+    /// to the other instances, see [`World::set_prefab`].
     ///
     /// References to entities outside of the tree are not kept. An instance of
     /// another prefab in the tree becomes a part of this one.
@@ -45,11 +49,21 @@ impl World {
         if !self.is_alive(root) {
             return Err(EcsError::DeadEntity(root));
         }
+        if self.is_inside_instance(name, root) {
+            return Err(EcsError::PrefabInsideItself(name.to_owned()));
+        }
         let nodes = self.number_nodes(name, root);
-        let prefab = self.capture(root, &nodes)?;
+        let prefab = self.capture(name, &nodes)?;
         self.check_prefab(&prefab)?;
-        for (entity, node) in &nodes {
-            self.mark_instance(name, *entity, *node, root)?;
+        if let Some(old) = self.prefabs.get(name) {
+            self.check_prefab(old)?;
+        }
+        // Those that left the tree are on their own.
+        for member in self.sources::<PrefabInstance>(root).to_vec() {
+            self.remove::<PrefabInstance>(member);
+        }
+        for (entity, node) in nodes {
+            self.mark_instance(name, entity, node, root)?;
         }
         self.set_prefab(name, prefab)
     }
@@ -65,48 +79,38 @@ impl World {
 
     /// Forgets a prefab. Its instances stay, but no longer follow anything.
     pub fn remove_prefab(&mut self, name: &str) -> Option<Prefab> {
+        for (entity, _) in self.followers(name) {
+            self.remove::<PrefabInstance>(entity);
+        }
         self.prefabs.remove(name)
     }
 
     /// What was changed on an entity compared to its prefab, with the id of each
     /// component. Empty if it does not follow one.
     pub fn prefab_changes(&self, entity: Entity) -> Result<Vec<(String, Change)>, EcsError> {
-        let Some((node, members)) = self.model_of(entity) else {
-            return Ok(Vec::new());
-        };
-        let current = self.components_of(entity, &members);
-        let mut changes = Vec::new();
-        for (id, saved) in &node.components {
-            if !current.contains(&&**id) {
-                changes.push((id.clone(), Change::Removed));
-                continue;
-            }
-            let model = self.localize(id, saved, &members)?;
-            let fields = changed_fields(&model, &self.current_value(entity, id)?);
-            changes.extend(
-                fields
-                    .into_iter()
-                    .map(|path| (id.clone(), Change::Field(path))),
-            );
-            if self.is_enabled_by_id(entity, id) != Some(saved.enabled) {
-                changes.push((id.clone(), Change::Enabled));
-            }
+        match self.model_of(entity) {
+            Some((node, members)) => self.changes_from(node, entity, &members),
+            None => Ok(Vec::new()),
         }
-        let added = current
-            .into_iter()
-            .filter(|id| !node.components.contains_key(*id));
-        changes.extend(added.map(|id| (id.to_owned(), Change::Added)));
-        Ok(changes)
     }
 
     /// Makes a component of an entity the same as in its prefab again. It is added
-    /// or removed if needed. Returns `false` if the entity does not follow a prefab.
+    /// or removed if needed. Returns `false` if this component does not follow a
+    /// prefab, such as the parent of a whole instance.
     pub fn revert_to_prefab(&mut self, entity: Entity, component: &str) -> Result<bool, EcsError> {
         let Some((node, members)) = self.model_of(entity) else {
             return Ok(false);
         };
-        match node.components.get(component).cloned() {
-            Some(saved) => self.insert_saved(entity, component, &saved, &members)?,
+        let node = node.clone();
+        if component == PrefabInstance::ID {
+            return Ok(false);
+        }
+        if component == ChildOf::ID {
+            let parent = node.parent.and_then(|parent| members.get(&parent));
+            return Ok(parent.is_some_and(|parent| self.insert(entity, ChildOf(*parent)).is_ok()));
+        }
+        match node.components.get(component) {
+            Some(saved) => self.insert_saved(entity, component, saved, &members)?,
             None => self.remove_by_id(entity, component),
         }
         Ok(true)
@@ -116,32 +120,48 @@ impl World {
     pub(crate) fn fill_prefab(&mut self, name: &str, root: Entity) -> Result<(), EcsError> {
         let prefab = self.prefabs.get(name).cloned();
         let prefab = prefab.ok_or_else(|| EcsError::UnknownPrefab(name.to_owned()))?;
+        // So that a component whose type changed is found before anything is spawned.
+        self.check_prefab(&prefab)?;
+        self.mark_instance(name, root, Prefab::ROOT, root)?;
         let mut members = Members::from([(Prefab::ROOT, root)]);
-        for node in prefab.nodes.keys().filter(|node| **node != Prefab::ROOT) {
-            members.insert(*node, self.spawn(())?);
+        let order = prefab.tree_order().ok_or(EcsError::PrefabNotATree)?;
+        self.spawn_nodes(name, root, &order[1..], &prefab, &mut members)?;
+        for node in order {
+            self.fill_node(members[&node], &prefab.nodes[&node], &members)?;
         }
-        let filled = self.fill_nodes(name, root, &prefab.nodes, &members);
-        if filled.is_err() {
-            for entity in members.into_values().filter(|entity| *entity != root) {
-                self.despawn(entity);
-            }
-        }
-        filled
+        Ok(())
     }
 
-    fn fill_nodes<'a>(
+    /// Spawns nodes with nothing but their parent. `nodes` has parents first. Those
+    /// whose parent has no entity are left out.
+    pub(super) fn spawn_nodes(
         &mut self,
         name: &str,
         root: Entity,
-        nodes: impl IntoIterator<Item = (&'a u32, &'a PrefabNode)>,
+        nodes: &[u32],
+        prefab: &Prefab,
+        members: &mut Members,
+    ) -> Result<(), EcsError> {
+        self.components.register_builtin::<ChildOf>()?;
+        for node in nodes {
+            let parent = prefab.nodes[node].parent;
+            if let Some(parent) = parent.and_then(|parent| members.get(&parent)) {
+                let entity = self.spawn(ChildOf(*parent))?;
+                self.mark_instance(name, entity, *node, root)?;
+                members.insert(*node, entity);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn fill_node(
+        &mut self,
+        entity: Entity,
+        node: &PrefabNode,
         members: &Members,
     ) -> Result<(), EcsError> {
-        for (node, content) in nodes {
-            let entity = members[node];
-            self.mark_instance(name, entity, *node, root)?;
-            for (id, saved) in &content.components {
-                self.insert_saved(entity, id, saved, members)?;
-            }
+        for (id, saved) in &node.components {
+            self.insert_saved(entity, id, saved, members)?;
         }
         Ok(())
     }
@@ -155,258 +175,227 @@ impl World {
     ) -> Result<(), EcsError> {
         self.components.register_builtin::<PrefabInstance>()?;
         let instance = PrefabInstance {
+            root,
             prefab: name.to_owned(),
             node,
-            root,
         };
         self.insert(entity, instance).map(|_| ())
     }
 
     /// Reads every value once, so that an error is found before anything changes.
     fn check_prefab(&self, prefab: &Prefab) -> Result<(), EcsError> {
-        if !prefab.nodes.contains_key(&Prefab::ROOT) {
-            return Err(EcsError::PrefabWithoutRoot);
-        }
-        let components = prefab.nodes.values().flat_map(|node| &node.components);
-        for (id, saved) in components {
+        prefab.tree_order().ok_or(EcsError::PrefabNotATree)?;
+        for (id, saved) in prefab.nodes.values().flat_map(|node| &node.components) {
+            if [ChildOf::ID, PrefabInstance::ID].contains(&&**id) {
+                let message = "it cannot be saved in a prefab".to_owned();
+                return Err(invalid_value(id, message));
+            }
             self.localize(id, saved, &Members::new())?;
         }
         Ok(())
     }
 
-    /// Entities of each instance of a prefab, by root.
-    fn instances_of(&self, name: &str) -> BTreeMap<Entity, Members> {
-        let mut instances = BTreeMap::<_, Members>::new();
-        for (entity, instance) in &self.query::<(Entity, &PrefabInstance)>() {
-            if instance.prefab == name {
-                let members = instances.entry(instance.root).or_default();
-                members.entry(instance.node).or_insert(entity);
+    /// Every entity that follows a prefab, with the root of its instance.
+    pub(super) fn followers(&self, name: &str) -> Vec<(Entity, Entity)> {
+        let query = self.query::<(Entity, &PrefabInstance)>();
+        let followers = query.iter().filter(|(_, instance)| instance.prefab == name);
+        followers
+            .map(|(entity, instance)| (entity, instance.root))
+            .collect()
+    }
+
+    /// Entities of an instance that follow a prefab.
+    pub(super) fn members_of(&self, name: &str, root: Entity) -> Members {
+        let mut members = Members::new();
+        for entity in self.sources::<PrefabInstance>(root) {
+            let instance = self.get::<PrefabInstance>(*entity);
+            if let Some(instance) = instance.filter(|instance| instance.prefab == name) {
+                members.entry(instance.node).or_insert(*entity);
             }
         }
-        instances
+        members
     }
 
     /// Node that an entity follows, and the entities of its instance.
     fn model_of(&self, entity: Entity) -> Option<(&PrefabNode, Members)> {
-        let instance = self.get::<PrefabInstance>(entity)?.clone();
-        let node = self
-            .prefabs
-            .get(&instance.prefab)?
-            .nodes
-            .get(&instance.node)?;
-        let mut instances = self.instances_of(&instance.prefab);
-        Some((node, instances.remove(&instance.root).unwrap_or_default()))
+        let instance = self.get::<PrefabInstance>(entity)?;
+        let prefab = self.prefabs.get(&instance.prefab)?;
+        let node = prefab.nodes.get(&instance.node)?;
+        Some((node, self.members_of(&instance.prefab, instance.root)))
     }
 
-    fn update_instance(
-        &mut self,
-        name: &str,
-        root: Entity,
-        mut members: Members,
-        old: &Prefab,
-        new: &Prefab,
-    ) -> Result<(), EcsError> {
-        // A node that was there before but has no entity was removed by hand.
-        let is_new = |node: &u32| !old.nodes.contains_key(node) && !members.contains_key(node);
-        let added: Vec<_> = new.nodes.keys().copied().filter(is_new).collect();
-        let kept: Vec<_> = members
-            .iter()
-            .map(|(node, entity)| (*node, *entity))
-            .collect();
-        for node in &added {
-            members.insert(*node, self.spawn(())?);
-        }
-        for node in added {
-            let filled = self.fill_nodes(name, root, [(&node, &new.nodes[&node])], &members);
-            match filled {
-                // What it depends on was removed by hand.
-                Err(EcsError::DeadTarget(_)) => {
-                    self.despawn(members[&node]);
-                }
-                filled => filled?,
-            }
-        }
-        for (node, entity) in &kept {
-            if let (Some(old), Some(new)) = (old.nodes.get(node), new.nodes.get(node)) {
-                self.update_node(*entity, &members, old, new)?;
-            }
-        }
-        // At the end, since some of their children may have moved elsewhere.
-        for (_, entity) in kept
-            .iter()
-            .filter(|(node, _)| !new.nodes.contains_key(node))
-        {
-            self.despawn(*entity);
-        }
-        Ok(())
+    /// Whether an entity is below the root of an instance of this prefab.
+    fn is_inside_instance(&self, name: &str, entity: Entity) -> bool {
+        let follows = |entity: Entity, is_part: &dyn Fn(&PrefabInstance) -> bool| {
+            let instance = self.get::<PrefabInstance>(entity);
+            instance.is_some_and(|instance| instance.prefab == name && is_part(&instance))
+        };
+        let parent = |entity: &Entity| self.get::<ChildOf>(*entity).map(|parent| parent.target());
+        let mut ancestors = std::iter::successors(parent(&entity), parent);
+        follows(entity, &|instance| instance.root != entity)
+            || ancestors.any(|ancestor| follows(ancestor, &|_| true))
     }
 
-    fn update_node(
-        &mut self,
-        entity: Entity,
-        members: &Members,
-        old: &PrefabNode,
-        new: &PrefabNode,
-    ) -> Result<(), EcsError> {
-        let ids: BTreeSet<_> = old.components.keys().chain(new.components.keys()).collect();
-        for id in ids {
-            let (old, new) = (old.components.get(id), new.components.get(id));
-            if old == new || !self.is_alive(entity) {
-                continue;
-            }
-            let has = self.is_enabled_by_id(entity, id).is_some();
-            match (old, new) {
-                (Some(old), Some(new)) if has => {
-                    self.update_component(entity, id, members, old, new)?;
-                }
-                (None, Some(new)) if !has => {
-                    allow_impossible_link(self.insert_saved(entity, id, new, members))?;
-                }
-                (Some(old), None) if has && self.is_same(entity, id, old, members)? => {
-                    self.remove_by_id(entity, id);
-                }
-                // Added or removed by hand.
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn update_component(
-        &mut self,
-        entity: Entity,
-        id: &str,
-        members: &Members,
-        old: &SavedComponent,
-        new: &SavedComponent,
-    ) -> Result<(), EcsError> {
-        let old_value = self.localize(id, old, members)?;
-        let new_value = self.localize(id, new, members)?;
-        let current = self.current_value(entity, id)?;
-        let merged = merge(&old_value, &new_value, &current);
-        if merged != current {
-            allow_impossible_link(self.insert_value(entity, id, merged))?;
-        }
-        if self.is_enabled_by_id(entity, id) == Some(old.enabled) {
-            self.set_enabled_by_id(entity, id, new.enabled);
-        }
-        Ok(())
-    }
-
-    fn is_same(
+    pub(super) fn changes_from(
         &self,
+        node: &PrefabNode,
         entity: Entity,
-        id: &str,
-        saved: &SavedComponent,
         members: &Members,
-    ) -> Result<bool, EcsError> {
-        let is_same_value = self.localize(id, saved, members)? == self.current_value(entity, id)?;
-        Ok(is_same_value && self.is_enabled_by_id(entity, id) == Some(saved.enabled))
+    ) -> Result<Vec<(String, Change)>, EcsError> {
+        let mut added = self.saved_ids(entity);
+        let mut changes = Vec::new();
+        if let Some(parent) = node.parent
+            && self.parent_of(entity).as_ref() != members.get(&parent)
+        {
+            changes.push((ChildOf::ID.to_owned(), Change::Field(String::new())));
+        }
+        for (id, saved) in &node.components {
+            added.retain(|added| added != id);
+            let Some(model) = self.localize(id, saved, members)? else {
+                continue;
+            };
+            let Some(enabled) = self.is_enabled_by_id(entity, id) else {
+                changes.push((id.clone(), Change::Removed));
+                continue;
+            };
+            let fields = changed_fields(&model, &self.current_value(entity, id)?);
+            changes.extend(
+                fields
+                    .into_iter()
+                    .map(|path| (id.clone(), Change::Field(path))),
+            );
+            if enabled != saved.enabled {
+                changes.push((id.clone(), Change::Enabled));
+            }
+        }
+        changes.extend(added.into_iter().map(|id| (id.to_owned(), Change::Added)));
+        Ok(changes)
     }
 
-    fn insert_saved(
+    pub(super) fn parent_of(&self, entity: Entity) -> Option<Entity> {
+        self.get::<ChildOf>(entity).map(|parent| parent.target())
+    }
+
+    pub(super) fn insert_saved(
         &mut self,
         entity: Entity,
         id: &str,
         saved: &SavedComponent,
         members: &Members,
     ) -> Result<(), EcsError> {
-        let value = self.localize(id, saved, members)?;
-        self.insert_value(entity, id, value)?;
-        self.set_enabled_by_id(entity, id, saved.enabled);
+        if let Some(value) = self.localize(id, saved, members)? {
+            self.insert_if_possible(entity, id, value)?;
+            self.set_enabled_by_id(entity, id, saved.enabled);
+        }
         Ok(())
+    }
+
+    /// The prefab and the changes made by hand can both be right but not work
+    /// together, such as two entities that would depend on each other. The entity
+    /// then keeps what it had.
+    pub(super) fn insert_if_possible(
+        &mut self,
+        entity: Entity,
+        id: &str,
+        value: Value,
+    ) -> Result<(), EcsError> {
+        match self.insert_value(entity, id, value) {
+            Err(EcsError::DeadTarget(_) | EcsError::RelationCycle { .. }) => Ok(()),
+            result => result,
+        }
     }
 
     /// Value of a saved component inside of an instance, in the current version.
-    fn localize(
+    /// `None` for a relation whose target is not in the instance.
+    pub(super) fn localize(
         &self,
         id: &str,
         saved: &SavedComponent,
         members: &Members,
-    ) -> Result<Value, EcsError> {
+    ) -> Result<Option<Value>, EcsError> {
         let map = |reference: Entity| {
-            let entity = members.get(&reference.index()).copied();
-            entity
-                .filter(|_| reference != Entity::default())
-                .unwrap_or_default()
+            let entity = members.get(&reference.index());
+            entity.copied().unwrap_or_default()
         };
-        self.convert(id, saved.value.clone(), saved.version, &map)
+        self.convert_inside(id, saved.value.clone(), saved.version, &map)
     }
 
-    fn current_value(&self, entity: Entity, id: &str) -> Result<Value, EcsError> {
+    fn convert_inside(
+        &self,
+        id: &str,
+        value: Value,
+        version: u32,
+        map: &dyn Fn(Entity) -> Entity,
+    ) -> Result<Option<Value>, EcsError> {
+        let converted = self.convert(id, value, version, map)?;
+        let has_target = converted.target != Some(Entity::default());
+        Ok(has_target.then_some(converted.value))
+    }
+
+    pub(super) fn current_value(&self, entity: Entity, id: &str) -> Result<Value, EcsError> {
         let value = self.value(entity, id);
         let value = value.unwrap_or_else(|| Err("the entity does not have it".to_owned()));
         value.map_err(|message| invalid_value(id, message))
     }
 
-    /// Ids of the components that a prefab would save.
-    fn components_of(&self, entity: Entity, members: &Members) -> Vec<&'static str> {
-        let is_root = members.get(&Prefab::ROOT) == Some(&entity);
+    /// Ids of the components that a prefab saves as they are.
+    fn saved_ids(&self, entity: Entity) -> Vec<&'static str> {
         let ids = self.component_ids(entity).into_iter();
-        // Where the instance is belongs to the scene.
-        ids.filter(|id| *id != PrefabInstance::ID && !(is_root && *id == ChildOf::ID))
+        ids.filter(|id| ![ChildOf::ID, PrefabInstance::ID].contains(id))
             .collect()
     }
 
     /// Gives a number to each entity of a tree, parents first. Those that already
     /// are in this prefab keep theirs.
     fn number_nodes(&self, name: &str, root: Entity) -> Vec<(Entity, u32)> {
-        let known = self.instances_of(name).remove(&root).unwrap_or_default();
-        let known: HashMap<_, _> = known
-            .iter()
-            .map(|(node, entity)| (*entity, *node))
-            .collect();
-        let used = self.prefabs.get(name).map(|prefab| prefab.nodes.keys());
-        let last = used.into_iter().flatten().chain(known.values()).max();
-        let mut next = last.copied().unwrap_or(Prefab::ROOT) + 1;
+        let members = self.members_of(name, root).into_iter();
+        let known: HashMap<_, _> = members.map(|(node, entity)| (entity, node)).collect();
+        let first_free = self.prefabs.get(name).map(Prefab::free_node);
+        let last_known = known.values().max().copied().unwrap_or(Prefab::ROOT);
+        let mut free = first_free.unwrap_or_default().max(last_known + 1)..;
 
         let mut nodes = vec![(root, Prefab::ROOT)];
         let mut position = 0;
         while let Some((parent, _)) = nodes.get(position).copied() {
             for child in self.sources::<ChildOf>(parent) {
-                let node = known.get(child).copied().unwrap_or_else(|| {
-                    next += 1;
-                    next - 1
-                });
-                nodes.push((*child, node));
+                let node = known.get(child).copied().or_else(|| free.next());
+                nodes.push((*child, node.expect("there are fewer entities than numbers")));
             }
             position += 1;
         }
         nodes
     }
 
-    fn capture(&self, root: Entity, nodes: &[(Entity, u32)]) -> Result<Prefab, EcsError> {
+    fn capture(&self, name: &str, nodes: &[(Entity, u32)]) -> Result<Prefab, EcsError> {
         let numbers: HashMap<_, _> = nodes.iter().copied().collect();
         let map = |entity: Entity| {
             let node = numbers.get(&entity);
             node.map_or_else(Entity::default, |node| Prefab::reference(*node))
         };
-        let members = Members::from([(Prefab::ROOT, root)]);
         let mut prefab = Prefab::default();
         for (entity, node) in nodes {
-            let mut content = PrefabNode::default();
-            for id in self.components_of(*entity, &members) {
+            let parent = self.parent_of(*entity);
+            let mut content = PrefabNode {
+                parent: parent.and_then(|parent| numbers.get(&parent).copied()),
+                ..PrefabNode::default()
+            };
+            for id in self.saved_ids(*entity) {
                 let version = self.descriptor(id)?.version;
                 let value = self.current_value(*entity, id)?;
-                let saved = SavedComponent {
-                    version,
-                    enabled: self.is_enabled_by_id(*entity, id) == Some(true),
-                    value: self.convert(id, value, version, &map)?,
-                };
-                content.components.insert(id.to_owned(), saved);
+                if let Some(value) = self.convert_inside(id, value, version, &map)? {
+                    let enabled = self.is_enabled_by_id(*entity, id) == Some(true);
+                    let saved = SavedComponent {
+                        version,
+                        enabled,
+                        value,
+                    };
+                    content.components.insert(id.to_owned(), saved);
+                }
             }
             prefab.nodes.insert(*node, content);
         }
+        let used = self.prefabs.get(name).map(Prefab::free_node);
+        prefab.next_node = prefab.free_node().max(used.unwrap_or_default());
         Ok(prefab)
-    }
-}
-
-/// The prefab and the changes made by hand can both be right but not work together,
-/// such as two entities that become the parent of each other. The entity then keeps
-/// what it had.
-fn allow_impossible_link(result: Result<(), EcsError>) -> Result<(), EcsError> {
-    match result {
-        Err(EcsError::DeadTarget(_) | EcsError::RelationCycle { .. }) => Ok(()),
-        result => result,
     }
 }

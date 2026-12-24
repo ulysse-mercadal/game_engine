@@ -2,6 +2,7 @@
 
 mod changes;
 mod instance;
+mod update;
 
 use crate::Component;
 use crate::component::Value;
@@ -20,6 +21,9 @@ pub struct Prefab {
     /// Nodes by number. A number is never given to another node, since this is how
     /// instances find theirs when the prefab changes.
     pub nodes: BTreeMap<u32, PrefabNode>,
+    /// First number that was never used.
+    #[serde(default)]
+    pub next_node: u32,
 }
 
 impl Prefab {
@@ -30,12 +34,54 @@ impl Prefab {
     pub fn reference(node: u32) -> Entity {
         Entity::new(node, 0)
     }
+
+    /// Follows components that got a new id. Each old id comes with the new one.
+    pub(crate) fn rename_components(&mut self, renamed: &HashMap<&str, &str>) {
+        if renamed.is_empty() {
+            return;
+        }
+        for node in self.nodes.values_mut() {
+            let components = std::mem::take(&mut node.components).into_iter();
+            let components = components.map(|(id, saved)| match renamed.get(&*id) {
+                Some(new) => ((*new).to_owned(), saved),
+                None => (id, saved),
+            });
+            node.components = components.collect();
+        }
+    }
+
+    /// Number for a new node.
+    fn free_node(&self) -> u32 {
+        let last = self.nodes.keys().last().copied().unwrap_or(Self::ROOT);
+        self.next_node.max(last + 1)
+    }
+
+    /// Nodes in an order where parents come before their children. `None` if some
+    /// cannot be reached from the root.
+    fn tree_order(&self) -> Option<Vec<u32>> {
+        let mut children = BTreeMap::<_, Vec<_>>::new();
+        for (node, content) in &self.nodes {
+            children.entry(content.parent).or_default().push(*node);
+        }
+        let mut order = children.remove(&None)?;
+        if order != [Self::ROOT] {
+            return None;
+        }
+        let mut position = 0;
+        while let Some(node) = order.get(position).copied() {
+            order.extend(children.remove(&Some(node)).unwrap_or_default());
+            position += 1;
+        }
+        children.is_empty().then_some(order)
+    }
 }
 
-/// Components of a node, by id.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
 pub struct PrefabNode {
+    /// `None` for the root only. It replaces [`ChildOf`](crate::ChildOf), which is
+    /// not among the components.
+    pub parent: Option<u32>,
+    /// Components by id.
     pub components: BTreeMap<String, SavedComponent>,
 }
 
@@ -48,14 +94,15 @@ pub struct SavedComponent {
 }
 
 /// Links an entity to the node of the prefab it was made from. Remove it to make
-/// the entity independent.
+/// the entity independent. If several entities have the same one, after a copy for
+/// instance, only the first follows the prefab.
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq)]
-#[component(id = "engine.prefab_instance")]
+#[component(id = "engine.prefab_instance", relation = "detach")]
 pub struct PrefabInstance {
-    pub prefab: String,
-    pub node: u32,
     /// Entity made from the root of the prefab, the same for the whole instance.
     pub root: Entity,
+    pub prefab: String,
+    pub node: u32,
 }
 
 /// Entity of each node in one instance.

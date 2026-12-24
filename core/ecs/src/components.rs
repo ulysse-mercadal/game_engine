@@ -70,11 +70,11 @@ impl Components {
         Ok(PreparedComponents { columns })
     }
 
-    /// Returns the components that already existed. The links of relations are to be
-    /// made again.
-    pub fn commit(&mut self, prepared: PreparedComponents) -> Vec<usize> {
+    /// Returns the components that already existed, with their old id. The links of
+    /// relations are to be made again.
+    pub fn commit(&mut self, prepared: PreparedComponents) -> Vec<(usize, &'static str)> {
         let replaced = prepared.columns.iter().filter_map(|column| column.index);
-        let replaced = replaced.collect();
+        let replaced = replaced.map(|index| (index, self.id_of(index))).collect();
         for prepared in prepared.columns {
             let Some(index) = prepared.index else {
                 self.add(prepared.descriptor, prepared.column);
