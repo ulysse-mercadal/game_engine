@@ -44,10 +44,12 @@ struct Field<'a> {
     /// What differs between the values that this one stands for, see [`differences`].
     mixed: &'a Value,
     indent: f32,
+    /// What angles are multiples of, in degrees.
+    angle_step: Option<f64>,
 }
 
 /// Shows the value of a component, whose type may be unknown, and lets the user change
-/// it. `mixed` comes from [`differences`].
+/// it. `mixed` comes from [`differences`]. Rotations go by `angle_step` degrees, if any.
 pub fn edit(
     ui: &mut Ui,
     value: &mut Value,
@@ -55,6 +57,7 @@ pub fn edit(
     default: Option<&Value>,
     look: Option<&ComponentLook>,
     mixed: &Value,
+    angle_step: Option<f64>,
 ) -> Option<Edit> {
     let field = Field {
         label: "Valeur",
@@ -63,6 +66,7 @@ pub fn edit(
         look: None,
         mixed,
         indent: 0.0,
+        angle_step,
     };
     let looks = look.map_or(&[][..], |look| &look.fields);
     match (value, info) {
@@ -144,7 +148,7 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
             Some(Edit::default())
         }
         Value::Array(items) if path(info) == "glam::Quat" => {
-            numbers::edit_rotation(ui, label, items, is_mixed)
+            numbers::edit_rotation(ui, label, items, is_mixed, field.angle_step)
         }
         Value::Array(items) if is_color(field) => numbers::edit_color(ui, label, items, is_mixed),
         Value::Array(items) => {
@@ -327,6 +331,7 @@ fn edit_named(
             look,
             mixed: part(owner.mixed, name),
             indent: owner.indent,
+            angle_step: owner.angle_step,
         };
         let edit = ui.push_id(name, |ui| edit_field(ui, value, field));
         result = result.or(edit.inner.map(|edit| edit.inside(name)));

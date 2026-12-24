@@ -3,8 +3,8 @@
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Batch, Command, DespawnAll, RemoveComponent, SetComponent, Spawn};
+use scene_editor_types::{parent_of, without_children};
 use scene_types::{GlobalTransform, Name, Transform};
-use std::collections::HashSet;
 
 pub fn add_entity(commands: &mut Commands, parent: Option<Entity>) {
     let name = Name("Objet".to_owned());
@@ -58,23 +58,6 @@ fn run_all<C: Command + 'static>(
     if !changes.is_empty() {
         commands.run(label, Batch(changes));
     }
-}
-
-/// Leaves out the entities that go along with another one, being below it.
-fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
-    let all: HashSet<_> = entities.iter().copied().collect();
-    let is_below = |entity: &Entity| ancestors(world, *entity).any(|it| all.contains(&it));
-    let tops = entities.iter().filter(|entity| !is_below(entity));
-    tops.copied().collect()
-}
-
-/// The parent of an entity, then the parent of the parent, and so on.
-pub fn ancestors(world: WorldView, entity: Entity) -> impl Iterator<Item = Entity> {
-    std::iter::successors(parent_of(world, entity), move |it| parent_of(world, *it))
-}
-
-pub fn parent_of(world: WorldView, entity: Entity) -> Option<Entity> {
-    world.get::<ChildOf>(entity).map(|link| link.0)
 }
 
 /// `None` if the entity has no place, or if its parent is flat.

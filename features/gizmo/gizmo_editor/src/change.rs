@@ -1,0 +1,157 @@
+use editor_api::WorldView;
+use engine_api::ecs::Entity;
+use glam::{Affine3A, Quat, Vec3};
+use scene_editor_types::{Snap, parent_of};
+use scene_types::{GlobalTransform, Transform};
+
+/// What a tool does to objects, in the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Move(Vec3),
+    /// Around a point.
+    Turn {
+        center: Vec3,
+        axis: Vec3,
+        angle: f32,
+    },
+    /// Along the axes of each object, which stays where it is.
+    Scale(Vec3),
+}
+
+/// An object as it was before the change.
+#[derive(Clone, Copy, Debug)]
+pub struct Before {
+    pub entity: Entity,
+    pub transform: Transform,
+    parent: Affine3A,
+}
+
+impl Before {
+    /// `None` if it has no place, or if its parent is flat.
+    pub fn of(world: WorldView, entity: Entity) -> Option<Self> {
+        let transform = *world.get::<Transform>(entity)?;
+        let parent = parent_of(world, entity);
+        let parent = parent.and_then(|parent| world.get::<GlobalTransform>(parent));
+        let parent = parent.map(|place| place.affine).unwrap_or_default();
+        parent.inverse().is_finite().then_some(Self {
+            entity,
+            transform,
+            parent,
+        })
+    }
+
+    pub fn after(&self, change: Change) -> Transform {
+        let mut new = self.transform;
+        let to_parent = self.parent.inverse();
+        match change {
+            Change::Move(moved) => new.translation += to_parent.transform_vector3(moved),
+            Change::Scale(factors) => new.scale *= factors,
+            Change::Turn {
+                center,
+                axis,
+                angle,
+            } => {
+                let position = self.parent.transform_point3(new.translation);
+                let turned = Quat::from_axis_angle(axis, angle) * (position - center);
+                new.translation = to_parent.transform_point3(center + turned);
+                // Seen from a mirror, things turn the other way.
+                let mirror = self.parent.matrix3.determinant().signum();
+                let axis = to_parent.transform_vector3(axis).normalize();
+                let rotation = Quat::from_axis_angle(axis, angle * mirror);
+                new.rotation = (rotation * new.rotation).normalize();
+            }
+        }
+        new
+    }
+}
+
+/// The closest multiple of a step.
+fn round(value: f32, step: f32) -> f32 {
+    match step > 0.0 {
+        true => (value / step).round() * step,
+        false => value,
+    }
+}
+
+pub fn snap_move(moved: Vec3, steps: Option<Snap>) -> Vec3 {
+    let step = steps.map_or(0.0, |steps| steps.distance);
+    moved.map(|value| round(value, step))
+}
+
+pub fn snap_angle(angle: f32, steps: Option<Snap>) -> f32 {
+    let step = steps.map_or(0.0, |steps| steps.angle.to_radians());
+    round(angle, step)
+}
+
+/// A scale of 0 could not be changed anymore.
+pub fn snap_scale(factors: Vec3, steps: Option<Snap>) -> Vec3 {
+    const SMALLEST: f32 = 0.01;
+    let step = steps.map_or(0.0, |steps| steps.scale);
+    factors.map(|factor| round(factor, step).max(SMALLEST))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::FRAC_PI_2;
+
+    fn below(parent: Affine3A, transform: Transform) -> Before {
+        let entity = engine_api::ecs::World::new().spawn(()).unwrap();
+        Before {
+            entity,
+            transform,
+            parent,
+        }
+    }
+
+    fn assert_same(a: Affine3A, b: Affine3A) {
+        assert!(a.abs_diff_eq(b, 1e-4), "{a:?} is not {b:?}");
+    }
+
+    #[test]
+    fn a_move_is_in_the_world_whatever_the_parent() {
+        let parent = Affine3A::from_scale_rotation_translation(
+            Vec3::splat(2.0),
+            Quat::from_rotation_y(0.7),
+            Vec3::X,
+        );
+        let before = below(parent, Transform::at(Vec3::ONE));
+        let after = before.after(Change::Move(Vec3::Y));
+        let expected = Affine3A::from_translation(Vec3::Y) * parent * before.transform.affine();
+        assert_same(parent * after.affine(), expected);
+    }
+
+    #[test]
+    fn a_turn_is_in_the_world_even_in_a_mirror() {
+        for scale in [Vec3::splat(2.0), Vec3::new(-1.0, 1.0, 1.0)] {
+            let rotation = Quat::from_rotation_x(0.4);
+            let parent = Affine3A::from_scale_rotation_translation(scale, rotation, Vec3::X);
+            let before = below(parent, Transform::at(Vec3::new(0.0, 1.0, 3.0)));
+            let (center, angle) = (Vec3::Z, FRAC_PI_2);
+            let after = before.after(Change::Turn {
+                center,
+                axis: Vec3::Y,
+                angle,
+            });
+            let turn = Affine3A::from_translation(center)
+                * Affine3A::from_rotation_y(angle)
+                * Affine3A::from_translation(-center);
+            let expected = turn * parent * before.transform.affine();
+            assert_same(parent * after.affine(), expected);
+        }
+    }
+
+    #[test]
+    fn steps_are_followed_only_when_asked() {
+        let steps = Some(Snap {
+            distance: 0.25,
+            angle: 15.0,
+            scale: 0.1,
+        });
+        let moved = Vec3::new(0.3, -0.1, 0.0);
+        assert_eq!(snap_move(moved, steps), Vec3::new(0.25, 0.0, 0.0));
+        assert_eq!(snap_move(moved, None), moved);
+        assert_eq!(snap_angle(0.3, steps), 15.0_f32.to_radians());
+        assert_eq!(snap_scale(Vec3::NEG_ONE, None), Vec3::splat(0.01));
+    }
+}

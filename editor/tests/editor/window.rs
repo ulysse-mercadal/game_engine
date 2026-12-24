@@ -33,6 +33,7 @@ pub fn editor(project: &Project) -> Editor {
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
+        &gizmo_editor::EDITOR_PLUGIN,
         &overlay_editor::EDITOR_PLUGIN,
         &debug_view_editor::EDITOR_PLUGIN,
         &light_editor::EDITOR_PLUGIN,

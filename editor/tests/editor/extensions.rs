@@ -26,6 +26,10 @@ impl EditorPlugin for Extending {
 struct Bell;
 
 impl ToolbarPart for Bell {
+    fn order(&self) -> i32 {
+        100
+    }
+
     fn ui(&self, ui: &mut Ui, _: &mut ActionContext) {
         assert!(!Button::new("Ring").show(ui).clicked(), "too loud");
     }
