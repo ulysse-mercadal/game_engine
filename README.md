@@ -36,8 +36,10 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 | `core/ecs` | Entity component system |
 | `core/engine` | World, schedule and plugin lifecycle |
 | `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
+| `core/project` | A game on the disk: its plugins, its scene and its pipeline |
 | `core/render` | Checks and runs render pipelines |
 | `editor` | The editor, and its window |
+| `player` | Runs a game without the editor |
 | `features` | Plugins of the engine, one folder per feature |
 | `tests` | Tests that need several built plugins, and tools for tests |
 | `tools` | Programs for developers |
@@ -139,6 +141,15 @@ Plugins of the editor complete each other as those of the engine do, with extens
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
 view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
 user chooses for several panels, such as the current tool, is in `PanelContext::session`.
+
+## Playing
+
+```sh
+build/dev/cargo/debug/player
+```
+
+It runs the project in `assets`, or another folder given as an argument, without the editor
+and what only the editor needs. `--backend` works as for the editor.
 
 ## Render pipelines
 

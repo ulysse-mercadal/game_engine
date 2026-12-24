@@ -1,0 +1,19 @@
+[package]
+name = "player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine.workspace = true
+engine_api.workspace = true
+glam.workspace = true
+plugin_host.workspace = true
+project.workspace = true
+render.workspace = true
+render_api.workspace = true
+winit.workspace = true
