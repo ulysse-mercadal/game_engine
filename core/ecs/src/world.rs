@@ -5,6 +5,7 @@ use crate::deferred::{Deferred, DeferredQueue};
 use crate::entity::{Entities, Entity};
 use crate::error::EcsError;
 use crate::event::{Event, Events, SubscriptionId};
+use crate::groups::{ComponentSet, GroupId};
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::catch_panic;
 use crate::query::{Mut, Query, QueryData};
@@ -85,7 +86,7 @@ impl World {
     }
 
     /// Once closed, only registered components, declared resources and declared
-    /// events can be used, and no callback can be added. The engine closes the world while plugins run, so that a missing
+    /// events can be used, and no callback or group can be added. The engine closes the world while plugins run, so that a missing
     /// declaration is an error right away and not at the next reload.
     pub fn set_closed(&mut self, closed: bool) {
         self.components.closed = closed;
@@ -124,6 +125,7 @@ impl World {
             self.notify(*component, entity, Lifecycle::Removed);
         }
         for component in components {
+            self.components.leave_group(component, entity);
             self.components.column_mut(component).remove(entity);
             self.masks.unset(entity, component);
         }
@@ -161,6 +163,7 @@ impl World {
             .insert(entity, value, tick);
         if previous.is_none() {
             self.masks.set(entity, component);
+            self.components.join_group(component, entity);
             self.notify(component, entity, Lifecycle::Added);
         }
         Ok(previous)
@@ -171,6 +174,7 @@ impl World {
         self.components.typed_mut::<T>(component).row(entity)?;
         self.notify(component, entity, Lifecycle::Removed);
         self.masks.unset(entity, component);
+        self.components.leave_group(component, entity);
         self.components.typed_mut::<T>(component).remove(entity)
     }
 
@@ -197,11 +201,17 @@ impl World {
             return false;
         };
         let tick = self.advance_tick();
+        if !enabled {
+            self.components.leave_group(component, entity);
+        }
         let column = self.components.column_mut(component);
         let Some(changed) = column.set_enabled(entity, enabled, tick) else {
             return false;
         };
         if changed {
+            if enabled {
+                self.components.join_group(component, entity);
+            }
             let moment = if enabled {
                 Lifecycle::Enabled
             } else {
@@ -210,6 +220,22 @@ impl World {
             self.notify(component, entity, moment);
         }
         true
+    }
+
+    /// Keeps these components in the same order in memory, which makes queries that
+    /// read them together faster: `world.group::<(Position, Velocity)>()`.
+    ///
+    /// Attaching and detaching them gets a little slower. A component can only
+    /// belong to one group. Queries give the same results, in another order.
+    pub fn group<S: ComponentSet>(&mut self) -> Result<GroupId, EcsError> {
+        self.check_open();
+        self.components.add_group(&S::descriptors())
+    }
+
+    /// Returns `false` if the group does not exist. A group asked for several times
+    /// has to be removed as many times.
+    pub fn ungroup(&mut self, group: GroupId) -> bool {
+        self.components.remove_group(group)
     }
 
     /// Reads a component whose type is unknown, by its id. `None` if the entity
@@ -313,7 +339,7 @@ impl World {
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> SubscriptionId {
-        self.check_open_to_callbacks();
+        self.check_open();
         let id = self.new_subscription();
         self.events.subscribe(id, move |world, event, queue| {
             callback(world, event, &mut Deferred::new(&world.entities, queue));
@@ -327,7 +353,7 @@ impl World {
         moment: Lifecycle,
         callback: impl Fn(&World, Entity, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> Result<SubscriptionId, EcsError> {
-        self.check_open_to_callbacks();
+        self.check_open();
         let component = self.components.register_type::<T>()?;
         let id = self.new_subscription();
         let observer = Observer {
@@ -445,11 +471,11 @@ impl World {
         self.failures.push(CallbackFailure { id, message });
     }
 
-    /// A callback added by a plugin while it runs would outlive it.
-    fn check_open_to_callbacks(&self) {
+    /// What a plugin adds while it runs would outlive it.
+    fn check_open(&self) {
         assert!(
             !self.components.closed,
-            "callbacks must be declared by the plugin, not added while it runs"
+            "callbacks and groups must be declared by the plugin, not added while it runs"
         );
     }
 

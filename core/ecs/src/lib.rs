@@ -15,6 +15,7 @@ mod deferred;
 mod entity;
 mod error;
 mod event;
+mod groups;
 mod observer;
 mod panic;
 mod persist;
@@ -37,6 +38,7 @@ pub use ecs_derive::{Component, Event, Resource, unique_token};
 pub use entity::Entity;
 pub use error::EcsError;
 pub use event::{Event, SubscriptionId};
+pub use groups::{ComponentSet, GroupId};
 pub use observer::Lifecycle;
 pub use panic::{catch_panic, drop_safely};
 pub use query::{

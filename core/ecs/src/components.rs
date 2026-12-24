@@ -1,6 +1,7 @@
 use crate::component::{Component, ComponentDescriptor};
 use crate::error::EcsError;
 use crate::event::SubscriptionId;
+use crate::groups::Groups;
 use crate::observer::{Lifecycle, Observer};
 use crate::panic::drop_safely;
 use crate::storage::{AnyColumn, Column};
@@ -17,6 +18,7 @@ pub(crate) struct Components {
     entries: Vec<Entry>,
     by_type: TypeMap<usize>,
     by_id: HashMap<&'static str, usize>,
+    pub groups: Groups,
     /// Refuses the components that are not registered yet.
     pub closed: bool,
 }
@@ -82,6 +84,7 @@ impl Components {
         let by_id = descriptors().map(|(index, descriptor)| (descriptor.id, index));
         self.by_type = by_type.collect();
         self.by_id = by_id.collect();
+        self.refill_groups();
     }
 
     /// Entry whose data goes to this definition. It follows the type, which may
@@ -173,6 +176,10 @@ impl Components {
     pub fn column(&self, id: &str) -> Option<&dyn AnyColumn> {
         let index = self.by_id.get(id)?;
         Some(&*self.entries[*index].column)
+    }
+
+    pub fn id_of(&self, index: usize) -> &'static str {
+        self.entries[index].descriptor.id
     }
 
     pub fn column_mut(&mut self, index: usize) -> &mut dyn AnyColumn {
