@@ -2,13 +2,13 @@
 
 use editor_api::ui_kit::Icon;
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, WorldView,
-    export_editor_plugin,
+    ComponentLook, CountLabel, CountLabels, EditorPlugin, EditorRegistrar, FieldKind, FieldLook,
+    WorldView, export_editor_plugin,
 };
 use engine_api::Manifest;
 use engine_api::ecs::Entity;
 use glam::Vec3;
-use light_types::PointLight;
+use light_types::{ACTIVE_LIGHTS, LEFT_OUT_LIGHTS, PointLight};
 use scene_types::GlobalTransform;
 use std::f32::consts::TAU;
 
@@ -23,6 +23,7 @@ impl EditorPlugin for LightEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
+        register_counts(registrar);
         let color = FieldLook::new("color", "Couleur").kind(FieldKind::Color);
         let shadows = shadows();
         let layers = FieldLook::new("layers", "Calques éclairés").kind(FieldKind::Layer);
@@ -66,6 +67,15 @@ impl EditorPlugin for LightEditor {
                 )
                 .field(layers),
         );
+    }
+}
+
+fn register_counts(registrar: &mut EditorRegistrar) {
+    for (count, label) in [
+        (ACTIVE_LIGHTS, "Lumières actives"),
+        (LEFT_OUT_LIGHTS, "Lumières en trop"),
+    ] {
+        registrar.provide::<CountLabels>(Box::new(CountLabel { count, label }));
     }
 }
 

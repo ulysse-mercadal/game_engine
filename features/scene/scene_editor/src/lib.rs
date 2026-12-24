@@ -14,13 +14,14 @@ use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{
-    Action, ActionContext, Commands, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind,
-    FieldLook, Place, ToolbarParts, WorldView, export_editor_plugin,
+    Action, ActionContext, Commands, ComponentLook, CountLabel, CountLabels, EditorPlugin,
+    EditorRegistrar, FieldKind, FieldLook, Place, ToolbarParts, WorldView, export_editor_plugin,
 };
 use edits::Axis;
 use engine_api::Manifest;
 use hierarchy::Hierarchy;
 use scene_editor_types::{ViewModes, ViewOverlays, ViewTools, is_any_visible, set_hidden};
+use scene_types::DRAWN_OBJECTS;
 use tools::ToolButtons;
 use viewport::{GameView, SceneView};
 
@@ -43,6 +44,10 @@ impl EditorPlugin for SceneEditor {
         registrar.extension_point::<ViewTools>();
         registrar.provide::<ToolbarParts>(Box::new(ToolButtons));
         registrar.provide::<AssetKinds>(Box::new(SceneFiles));
+        registrar.provide::<CountLabels>(Box::new(CountLabel {
+            count: DRAWN_OBJECTS,
+            label: "Objets dessinés",
+        }));
         looks()
             .into_iter()
             .for_each(|look| registrar.component(look));
