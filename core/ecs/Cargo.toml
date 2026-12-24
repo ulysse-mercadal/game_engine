@@ -20,6 +20,7 @@ thiserror.workspace = true
 [dev-dependencies]
 bevy_ecs.workspace = true
 criterion.workspace = true
+glam.workspace = true
 
 [[bench]]
 name = "ecs"
