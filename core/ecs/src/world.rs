@@ -1,6 +1,6 @@
 use crate::bundle::Bundle;
-use crate::component::{Component, ComponentDescriptor};
-use crate::components::Components;
+use crate::component::{Component, ComponentDescriptor, Value};
+use crate::components::{Components, PreparedComponents};
 use crate::deferred::{Deferred, DeferredQueue};
 use crate::entity::{Entities, Entity};
 use crate::error::EcsError;
@@ -65,6 +65,36 @@ impl World {
 
     pub fn register_descriptor(&mut self, descriptor: ComponentDescriptor) -> Result<(), EcsError> {
         self.components.register(descriptor).map(|_| ())
+    }
+
+    /// Rebuilds the storage of these components to match new definitions, for a
+    /// plugin reload. Data goes through [`Component::migrate`] when the version
+    /// changed. Nothing changes until [`World::commit_components`].
+    pub fn prepare_components(
+        &mut self,
+        descriptors: &[ComponentDescriptor],
+    ) -> Result<PreparedComponents, EcsError> {
+        let tick = self.advance_tick();
+        self.components.prepare(descriptors, tick)
+    }
+
+    /// Every rebuilt component counts as added. Do not change the world between
+    /// the two calls, the changes would be lost.
+    pub fn commit_components(&mut self, prepared: PreparedComponents) {
+        self.components.commit(prepared);
+    }
+
+    /// Once closed, only registered components, declared resources and declared
+    /// events can be used, and no callback can be added. The engine closes the world while plugins run, so that a missing
+    /// declaration is an error right away and not at the next reload.
+    pub fn set_closed(&mut self, closed: bool) {
+        self.components.closed = closed;
+        self.events.closed = closed;
+        self.resources.closed = closed;
+    }
+
+    pub fn component_descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> + '_ {
+        self.components.descriptors()
     }
 
     pub fn spawn(&mut self, bundle: impl Bundle) -> Result<Entity, EcsError> {
@@ -182,6 +212,12 @@ impl World {
         true
     }
 
+    /// Reads a component whose type is unknown, by its id. `None` if the entity
+    /// does not have it.
+    pub fn value(&self, entity: Entity, component: &str) -> Option<Result<Value, String>> {
+        self.components.column(component)?.value(entity)
+    }
+
     pub fn is_enabled<T: Component>(&self, entity: Entity) -> Option<bool> {
         self.components.borrow::<T>()?.is_enabled(entity)
     }
@@ -224,13 +260,24 @@ impl World {
 
 /// Resources.
 impl World {
-    /// Returns the value it replaces, if any.
+    /// Lets a closed world accept this resource, until
+    /// [`World::remove_resource_by_id`] is called.
+    pub fn declare_resource(&mut self, id: &'static str) {
+        self.resources.declare(id);
+    }
+
+    /// Returns the value it replaces, if any. Panics if the world is closed and
+    /// the resource was not declared.
     pub fn insert_resource<R: Resource>(&mut self, resource: R) -> Option<R> {
         self.resources.insert(resource)
     }
 
     pub fn remove_resource<R: Resource>(&mut self) -> Option<R> {
         self.resources.remove()
+    }
+
+    pub fn has_resource(&self, id: &str) -> bool {
+        self.resources.contains(id)
     }
 
     /// For a plugin loader, which must remove the resources of a plugin before it
@@ -252,6 +299,11 @@ impl World {
 
 /// Events, observers and deferred changes.
 impl World {
+    /// Lets a closed world accept this event.
+    pub fn declare_event<E: Event>(&mut self) {
+        self.events.declare::<E>();
+    }
+
     pub fn emit<E: Event>(&mut self, event: E) {
         self.events.emit(event);
     }
@@ -261,6 +313,7 @@ impl World {
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> SubscriptionId {
+        self.check_open_to_callbacks();
         let id = self.new_subscription();
         self.events.subscribe(id, move |world, event, queue| {
             callback(world, event, &mut Deferred::new(&world.entities, queue));
@@ -274,6 +327,7 @@ impl World {
         moment: Lifecycle,
         callback: impl Fn(&World, Entity, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> Result<SubscriptionId, EcsError> {
+        self.check_open_to_callbacks();
         let component = self.components.register_type::<T>()?;
         let id = self.new_subscription();
         let observer = Observer {
@@ -289,7 +343,9 @@ impl World {
 
     /// Removes a subscriber or an observer.
     pub fn unsubscribe(&mut self, id: SubscriptionId) -> bool {
-        self.events.unsubscribe(id) || self.components.remove_observer(id)
+        // The callback may own values whose destructor panics.
+        catch_panic(|| self.events.unsubscribe(id) || self.components.remove_observer(id))
+            .unwrap_or(true)
     }
 
     /// Changes to apply at the next flush.
@@ -387,6 +443,14 @@ impl World {
             self.unsubscribe(id);
         }
         self.failures.push(CallbackFailure { id, message });
+    }
+
+    /// A callback added by a plugin while it runs would outlive it.
+    fn check_open_to_callbacks(&self) {
+        assert!(
+            !self.components.closed,
+            "callbacks must be declared by the plugin, not added while it runs"
+        );
     }
 
     fn new_subscription(&mut self) -> SubscriptionId {

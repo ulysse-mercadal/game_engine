@@ -29,4 +29,28 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 
 | Path | Content |
 | --- | --- |
+| `contracts/engine_api` | What logic plugins are written against |
 | `core/ecs` | Entity component system |
+| `core/engine` | World, schedule and plugin lifecycle |
+| `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
+| `tests` | Tests that need several built plugins |
+
+## Plugins
+
+A plugin is a `dylib` crate that implements `LogicPlugin` and ends with
+`export_plugin!(MyPlugin)`. It only depends on `engine_api`, on `_types` crates and
+on approved external libraries, never on another plugin. What two plugins share
+goes in a `_types` crate.
+
+A plugin declares in `register` everything it uses: components, resources, events
+and extension points. The engine relies on it to refuse plugins built against
+different versions of a type, which happens when a build stops halfway. The access
+of a system already declares what it reads and writes. Adding a component, sending
+an event or inserting a resource that was not declared stops the plugin with an
+error.
+
+When a plugin is reloaded, its components keep their data, except the fields
+marked `#[reflect(ignore)]`. Its resources start again from their initial value.
+
+`tests/plugin_fixtures` has a complete example: a parent plugin with an extension
+point, and a child that fills it.

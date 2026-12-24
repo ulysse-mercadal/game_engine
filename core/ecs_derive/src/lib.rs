@@ -1,14 +1,13 @@
 //! Derive macros for the `ecs` crate.
 
 mod attributes;
-mod schema;
+mod token;
 
 use attributes::Attributes;
 use proc_macro::TokenStream;
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
-use schema::schema_function;
 use syn::{DeriveInput, Ident, parse_macro_input};
 
 /// Implements `ecs::Component`.
@@ -33,6 +32,14 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
     expand(input, expand_event)
 }
 
+/// Expands to a `u64` that is different for each use, and that changes each time
+/// the crate that contains it is compiled.
+#[proc_macro]
+pub fn unique_token(_: TokenStream) -> TokenStream {
+    let token = token::unique_token();
+    quote!(#token).into()
+}
+
 fn expand(input: TokenStream, derive: fn(&DeriveInput) -> syn::Result<Tokens>) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     reject_generics(&input)
@@ -47,7 +54,7 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
     let name = &input.ident;
     let id = &attributes.id;
     let version = attributes.version;
-    let schema = schema_function(input, &ecs, &quote!(of_reflected));
+    let schema = token::unique_token();
     let migrate = attributes.migrate.map(|function| {
         quote! {
             fn migrate(from: u32, old: #ecs::Value) -> ::core::result::Result<#ecs::Value, #ecs::MigrationError> {
@@ -60,7 +67,7 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
         impl #ecs::Component for #name {
             const ID: &'static str = #id;
             const VERSION: u32 = #version;
-            #schema
+            const SCHEMA: #ecs::Schema = #ecs::Schema::new(#schema);
             #migrate
         }
     })
@@ -71,12 +78,12 @@ fn expand_resource(input: &DeriveInput) -> syn::Result<Tokens> {
     let ecs = ecs_path();
     let name = &input.ident;
     let id = &attributes.id;
-    let schema = schema_function(input, &ecs, &quote!(of));
+    let schema = token::unique_token();
 
     Ok(quote! {
         impl #ecs::Resource for #name {
             const ID: &'static str = #id;
-            #schema
+            const SCHEMA: #ecs::Schema = #ecs::Schema::new(#schema);
         }
     })
 }
@@ -84,11 +91,11 @@ fn expand_resource(input: &DeriveInput) -> syn::Result<Tokens> {
 fn expand_event(input: &DeriveInput) -> syn::Result<Tokens> {
     let ecs = ecs_path();
     let name = &input.ident;
-    let schema = schema_function(input, &ecs, &quote!(of));
+    let schema = token::unique_token();
 
     Ok(quote! {
         impl #ecs::Event for #name {
-            #schema
+            const SCHEMA: #ecs::Schema = #ecs::Schema::new(#schema);
         }
     })
 }

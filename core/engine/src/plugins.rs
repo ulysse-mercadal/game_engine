@@ -1,0 +1,265 @@
+mod batch;
+mod dependencies;
+
+use crate::{Engine, Failure, PluginError};
+use batch::Batch;
+use engine_api::ecs::{
+    ComponentDescriptor, Definition, Resource, Schedule, SubscriptionId, SystemId, World,
+    catch_panic, drop_safely,
+};
+use engine_api::{Extensions, LogicPlugin, Manifest};
+use std::sync::Arc;
+
+/// What a plugin is doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginState {
+    Active,
+    /// Waits for these plugins to be active.
+    Waiting(Vec<&'static str>),
+    /// Stopped after an error, until it is installed again.
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginStatus {
+    pub manifest: Manifest,
+    pub state: PluginState,
+}
+
+/// Everything known about a plugin, active or not.
+struct Plugin {
+    code: Arc<dyn LogicPlugin>,
+    manifest: Manifest,
+    state: PluginState,
+    /// Refused because of other plugins, and tried again when they change.
+    is_refused: bool,
+    /// Empty unless the plugin is active.
+    footprint: Footprint,
+}
+
+/// What an active plugin added to the engine.
+#[derive(Default)]
+struct Footprint {
+    definitions: Vec<Definition>,
+    components: Vec<ComponentDescriptor>,
+    resources: Vec<&'static str>,
+    systems: Vec<SystemId>,
+    callbacks: Vec<SubscriptionId>,
+}
+
+#[derive(Default)]
+pub(crate) struct Plugins {
+    known: Vec<Plugin>,
+}
+
+impl Engine {
+    /// Installs plugins, or replaces those with the same id. Component data is
+    /// kept, and migrated if its definition changed.
+    ///
+    /// Either every plugin is installed, or nothing changes. A plugin whose
+    /// dependencies are missing is kept aside, and starts once they are there.
+    ///
+    /// Events that were not read yet are dropped, since they could be of a type
+    /// that changed.
+    pub fn install(&mut self, plugins: Vec<Box<dyn LogicPlugin>>) -> Result<(), PluginError> {
+        self.replace(&[], plugins)
+    }
+
+    /// Uninstalls the plugins `removed` and installs `added` in one go. See
+    /// [`Engine::install`].
+    pub fn replace(
+        &mut self,
+        removed: &[&str],
+        added: Vec<Box<dyn LogicPlugin>>,
+    ) -> Result<(), PluginError> {
+        if !self.world.has_resource(Extensions::ID) {
+            self.world.insert_resource(Extensions::default());
+        }
+        let added = added.into_iter().map(Arc::from).collect();
+        self.plugins
+            .install(added, removed, &mut self.world, &mut self.schedule)?;
+        self.plugins.retry_refused();
+        self.plugins.settle(&mut self.world, &mut self.schedule);
+        Ok(())
+    }
+
+    /// Stops a plugin and forgets it. Its components stay in the world.
+    pub fn uninstall(&mut self, id: &str) -> bool {
+        let Some(index) = self.plugins.position(id) else {
+            return false;
+        };
+        self.plugins
+            .deactivate(index, &mut self.world, &mut self.schedule);
+        drop_safely(self.plugins.known.remove(index));
+        self.plugins.retry_refused();
+        self.plugins.settle(&mut self.world, &mut self.schedule);
+        true
+    }
+
+    pub fn plugins(&self) -> impl Iterator<Item = PluginStatus> + '_ {
+        self.plugins.known.iter().map(|plugin| PluginStatus {
+            manifest: plugin.manifest.clone(),
+            state: plugin.state.clone(),
+        })
+    }
+
+    pub fn plugin_state(&self, id: &str) -> Option<&PluginState> {
+        let index = self.plugins.position(id)?;
+        Some(&self.plugins.known[index].state)
+    }
+}
+
+impl Plugins {
+    fn install(
+        &mut self,
+        added: Vec<Arc<dyn LogicPlugin>>,
+        removed: &[&str],
+        world: &mut World,
+        schedule: &mut Schedule,
+    ) -> Result<(), PluginError> {
+        let install = || Batch::new(added, removed, self)?.apply(self, world, schedule);
+        // Even a refused plugin can panic, when it is dropped.
+        let result = catch_panic(install);
+        let failures = result.unwrap_or_else(|message| Err(PluginError::unknown(message)))?;
+        for (id, reason) in failures {
+            self.stop_failed(id, reason, world, schedule);
+        }
+        Ok(())
+    }
+
+    /// Id of the active plugin that owns the code that failed.
+    pub fn responsible_for(&self, failure: &Failure) -> Option<&'static str> {
+        if let Failure::Extension(failure) = failure {
+            return Some(failure.plugin);
+        }
+        let owns = |footprint: &Footprint| match failure {
+            Failure::System(failure) => footprint.systems.contains(&failure.id),
+            Failure::Callback(failure) => failure
+                .id
+                .is_some_and(|id| footprint.callbacks.contains(&id)),
+            Failure::Extension(_) => false,
+        };
+        let plugin = self.known.iter().find(|plugin| owns(&plugin.footprint));
+        plugin.map(|plugin| plugin.manifest.id)
+    }
+
+    /// Stops plugins after an error, and those that depend on them. Only the
+    /// first reason is kept for each one.
+    pub fn fail(
+        &mut self,
+        failures: Vec<(&str, String)>,
+        world: &mut World,
+        schedule: &mut Schedule,
+    ) {
+        for (id, reason) in failures {
+            self.stop_failed(id, reason, world, schedule);
+        }
+        self.settle(world, schedule);
+    }
+
+    fn stop_failed(
+        &mut self,
+        id: &str,
+        reason: String,
+        world: &mut World,
+        schedule: &mut Schedule,
+    ) {
+        if let Some(index) = self.position(id)
+            && self.known[index].state == PluginState::Active
+        {
+            self.deactivate(index, world, schedule);
+            self.known[index].state = PluginState::Failed(reason);
+        }
+    }
+
+    fn position(&self, id: &str) -> Option<usize> {
+        self.known
+            .iter()
+            .position(|plugin| plugin.manifest.id == id)
+    }
+
+    fn is_active(&self, id: &str) -> bool {
+        self.position(id)
+            .is_some_and(|index| self.known[index].state == PluginState::Active)
+    }
+
+    fn missing_dependencies(&self, manifest: &Manifest) -> Vec<&'static str> {
+        let dependencies = manifest.dependencies.iter().copied();
+        dependencies.filter(|id| !self.is_active(id)).collect()
+    }
+
+    /// Stops the plugins that lost a dependency and starts those that were only
+    /// waiting, until nothing changes.
+    fn settle(&mut self, world: &mut World, schedule: &mut Schedule) {
+        while self.stop_orphan(world, schedule) || self.start_waiting(world, schedule) {}
+    }
+
+    fn stop_orphan(&mut self, world: &mut World, schedule: &mut Schedule) -> bool {
+        let orphan = self.known.iter().position(|plugin| {
+            plugin.state == PluginState::Active
+                && !self.missing_dependencies(&plugin.manifest).is_empty()
+        });
+        let Some(index) = orphan else {
+            return false;
+        };
+        self.deactivate(index, world, schedule);
+        true
+    }
+
+    fn start_waiting(&mut self, world: &mut World, schedule: &mut Schedule) -> bool {
+        let ready = self.known.iter().position(|plugin| {
+            matches!(plugin.state, PluginState::Waiting(_))
+                && self.missing_dependencies(&plugin.manifest).is_empty()
+        });
+        let Some(index) = ready else {
+            self.refresh_waiting();
+            return false;
+        };
+        let code = self.known[index].code.clone();
+        if let Err(error) = self.install(vec![code], &[], world, schedule) {
+            let plugin = &mut self.known[index];
+            plugin.state = PluginState::Failed(error.to_string());
+            plugin.is_refused = !matches!(error, PluginError::Panic { .. });
+        }
+        true
+    }
+
+    fn retry_refused(&mut self) {
+        for plugin in self.known.iter_mut().filter(|plugin| plugin.is_refused) {
+            plugin.is_refused = false;
+            plugin.state = PluginState::Waiting(Vec::new());
+        }
+    }
+
+    fn refresh_waiting(&mut self) {
+        for index in 0..self.known.len() {
+            if matches!(self.known[index].state, PluginState::Waiting(_)) {
+                let missing = self.missing_dependencies(&self.known[index].manifest);
+                self.known[index].state = PluginState::Waiting(missing);
+            }
+        }
+    }
+
+    /// Takes a plugin out of the engine. Its components are kept.
+    fn deactivate(&mut self, index: usize, world: &mut World, schedule: &mut Schedule) {
+        let plugin = &mut self.known[index];
+        plugin.state = PluginState::Waiting(Vec::new());
+        let footprint = std::mem::take(&mut plugin.footprint);
+        schedule.remove(&footprint.systems);
+        footprint.remove_from_world(plugin.manifest.id, world);
+    }
+}
+
+impl Footprint {
+    fn remove_from_world(&self, plugin: &str, world: &mut World) {
+        for callback in &self.callbacks {
+            world.unsubscribe(*callback);
+        }
+        for resource in &self.resources {
+            world.remove_resource_by_id(resource);
+        }
+        if let Some(mut extensions) = world.resource_mut::<Extensions>() {
+            extensions.remove_plugin(plugin);
+        }
+    }
+}
