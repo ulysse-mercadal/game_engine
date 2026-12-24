@@ -50,10 +50,13 @@ fn unit(normal: vec3f) -> vec3f {
 
 @fragment
 fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
-    let side = select(-1.0, 1.0, is_front);
-    let point = surface(SurfaceInput(in.position, side * unit(in.normal), in.uv));
+    var point = surface(SurfaceInput(in.position, unit(in.normal), in.uv));
+    if !point.visible {
+        discard;
+    }
+    point.normal *= select(-1.0, 1.0, is_front);
     let eye = normalize(view.position - in.position);
-    var color = point.emission + settings.ambient * point.color;
+    var color = point.emission + settings.ambient * point.color * point.occlusion;
     for (var i = 0u; i < lights.count; i++) {
         let light = incoming(lights.all[i], in.position);
         color += light.color * reflected(point, light.direction, eye);

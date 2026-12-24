@@ -2,10 +2,12 @@
 //! them. Plugins that draw use the inputs of [`render`].
 
 mod components;
+mod image;
 mod material;
 mod mesh;
 pub mod render;
 
-pub use components::{Camera, GlobalTransform, MeshInstance, Transform};
-pub use material::Material;
+pub use components::{Camera, GlobalTransform, MeshInstance, Name, Transform};
+pub use image::{Filter, Image, ImageError, Wrap};
+pub use material::{Material, MaterialImages};
 pub use mesh::{Mesh, MeshError, Vertex};
