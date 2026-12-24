@@ -60,11 +60,11 @@ impl ComponentDescriptor {
     }
 
     /// Whether the registered component is exactly `T`, as this code knows it.
-    pub(crate) fn describes<T: Component>(&self) -> bool {
+    pub fn describes<T: Component>(&self) -> bool {
         self.schema == T::schema() && self.version == T::VERSION && self.id == T::ID
     }
 
-    pub(crate) fn is_same_definition(&self, other: &Self) -> bool {
+    pub fn is_same_definition(&self, other: &Self) -> bool {
         self.schema == other.schema && self.version == other.version
     }
 }

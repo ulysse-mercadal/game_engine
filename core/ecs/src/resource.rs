@@ -57,6 +57,10 @@ impl Resources {
         self.values.remove(R::ID)?.into_inner()
     }
 
+    pub fn contains(&self, id: &str) -> bool {
+        self.values.contains_key(id)
+    }
+
     pub fn remove_by_id(&mut self, id: &str) -> bool {
         self.values.remove(id).is_some()
     }

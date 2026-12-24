@@ -271,6 +271,8 @@ pub trait AnyColumn: Any + Send + Sync {
     fn len(&mut self) -> usize;
     fn memory_bytes(&mut self) -> usize;
     fn save(&mut self) -> Result<Vec<SavedRow>, String>;
+    /// Panics if the column is being written.
+    fn value(&self, entity: Entity) -> Option<Result<Value, String>>;
 }
 
 impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
@@ -305,5 +307,11 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
 
     fn save(&mut self) -> Result<Vec<SavedRow>, String> {
         self.get_mut().save()
+    }
+
+    fn value(&self, entity: Entity) -> Option<Result<Value, String>> {
+        let column = self.borrow();
+        let value = column.get(entity)?;
+        Some(to_value(value, &registry_of::<T>()))
     }
 }
