@@ -6,6 +6,10 @@ use ecs::{Component, EcsError, Entity, Event, Lifecycle, Resource, World};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[derive(Component, Reflect, Default)]
+#[component(id = "test.position")]
+struct Impostor(u8);
+
 #[test]
 fn components_are_inserted_replaced_and_removed() {
     let mut world = World::new();
@@ -43,8 +47,8 @@ fn restored_entity_keeps_its_handle() {
     let entity = world.spawn(Position(1.0)).unwrap();
     world.despawn(entity);
 
-    assert!(world.restore(entity));
-    assert!(!world.restore(entity));
+    assert_eq!(world.restore(entity), Ok(()));
+    assert_eq!(world.restore(entity), Err(EcsError::IndexInUse(entity)));
     world.insert(entity, Position(1.0)).unwrap();
     let other = world.spawn(()).unwrap();
     assert_ne!(entity.index(), other.index());
@@ -52,10 +56,6 @@ fn restored_entity_keeps_its_handle() {
 
 #[test]
 fn two_types_cannot_share_an_id() {
-    #[derive(Component, Reflect, Default)]
-    #[component(id = "test.position")]
-    struct Impostor(u8);
-
     let mut world = World::new();
     world.register::<Position>().unwrap();
     assert!(matches!(
@@ -89,11 +89,9 @@ fn despawn_drops_every_component() {
 
 #[test]
 fn resources_are_shared_by_id() {
-    #[derive(Debug, PartialEq)]
+    #[derive(Resource, Debug, PartialEq)]
+    #[resource(id = "test.gravity")]
     struct Gravity(f32);
-    impl Resource for Gravity {
-        const ID: &'static str = "test.gravity";
-    }
 
     let mut world = World::new();
     assert!(world.resource::<Gravity>().is_none());
@@ -162,8 +160,8 @@ fn added_observer_ignores_replacements() {
     assert_eq!(count.load(Ordering::Relaxed), 1);
 }
 
+#[derive(Event)]
 struct Killed(Entity);
-impl Event for Killed {}
 
 #[test]
 fn subscribers_react_at_the_flush() {
@@ -193,7 +191,7 @@ fn panicking_subscriber_is_removed_and_reported() {
     }
     let failures = world.take_failures();
     assert_eq!(failures.len(), 1);
-    assert_eq!(failures[0].id, id);
+    assert_eq!(failures[0].id, Some(id));
     assert_eq!(failures[0].message, "broken plugin");
     assert_eq!(calls.load(Ordering::Relaxed), 2);
 }
@@ -213,4 +211,98 @@ fn stats_count_components() {
     let stats = world.component_stats();
     assert_eq!((stats[0].id, stats[0].count), ("test.position", 1));
     assert!(stats[0].memory_bytes > 0);
+}
+
+#[test]
+fn failed_change_is_blamed_on_its_callback() {
+    let mut world = World::new();
+    let id = world.subscribe::<Killed>(|_, _, deferred| {
+        deferred.spawn(Position(1.0));
+        deferred.run(|_| panic!("broken plugin"));
+        deferred.spawn(Position(2.0));
+    });
+
+    for _ in 0..2 {
+        world.emit(Killed(Entity::new(0, 0)));
+        world.flush();
+    }
+    let failures = world.take_failures();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].id, Some(id));
+    assert_eq!(world.query::<&Position>().iter().count(), 2);
+}
+
+#[test]
+fn panicking_callback_leaves_no_entity_behind() {
+    let mut world = World::new();
+    world.subscribe::<Killed>(|_, _, deferred| {
+        deferred.spawn(Position(1.0));
+        panic!("broken plugin");
+    });
+    world.emit(Killed(Entity::new(0, 0)));
+    world.flush();
+    assert_eq!(world.entity_count(), 0);
+}
+
+#[test]
+fn deferred_component_conflict_is_reported() {
+    let mut world = World::new();
+    world.register::<Position>().unwrap();
+    world.deferred().spawn(Impostor(1));
+    world.flush();
+
+    let failures = world.take_failures();
+    assert_eq!(failures[0].id, None);
+    assert!(failures[0].message.contains("already registered"));
+    assert_eq!(world.entity_count(), 0);
+}
+
+#[test]
+fn clearing_events_includes_deferred_ones() {
+    let mut world = World::new();
+    let calls = Arc::new(AtomicU32::new(0));
+    let counter = calls.clone();
+    world.subscribe::<Killed>(move |_, _, _| {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+    world.emit(Killed(Entity::new(0, 0)));
+    world.deferred().emit(Killed(Entity::new(0, 0)));
+    world.clear_events();
+    world.flush();
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn observers_follow_the_enabled_state() {
+    let mut world = World::new();
+    let moments = Arc::new(Mutex::new(Vec::new()));
+    for moment in [Lifecycle::Enabled, Lifecycle::Disabled] {
+        let moments = moments.clone();
+        world
+            .observe::<Position>(moment, move |_, _, _| moments.lock().unwrap().push(moment))
+            .unwrap();
+    }
+    let entity = world.spawn(Position(0.0)).unwrap();
+    for enabled in [false, false, true, true] {
+        world.set_enabled::<Position>(entity, enabled);
+    }
+    let expected = [Lifecycle::Disabled, Lifecycle::Enabled];
+    assert_eq!(*moments.lock().unwrap(), expected);
+}
+
+#[test]
+fn flush_limit_keeps_the_remaining_changes() {
+    let mut world = World::new();
+    let calls = Arc::new(AtomicU32::new(0));
+    let counter = calls.clone();
+    world.subscribe::<Killed>(move |_, event, deferred| {
+        if counter.fetch_add(1, Ordering::Relaxed) < 99 {
+            deferred.emit(Killed(event.0));
+        }
+    });
+    world.emit(Killed(Entity::new(0, 0)));
+    world.flush();
+    assert!(calls.load(Ordering::Relaxed) < 100);
+    world.flush();
+    assert_eq!(calls.load(Ordering::Relaxed), 100);
 }

@@ -25,16 +25,10 @@ struct Entry {
 
 impl Components {
     pub fn register(&mut self, descriptor: ComponentDescriptor) -> Result<usize, EcsError> {
-        if let Some(index) = self.by_id.get(descriptor.id) {
+        let known = self.by_id.get(descriptor.id);
+        if let Some(index) = known.or_else(|| self.by_type.get(&descriptor.type_id)) {
             let registered = &self.entries[*index].descriptor;
-            if registered.is_same_type(&descriptor) {
-                return Ok(*index);
-            }
-            return Err(EcsError::ComponentConflict {
-                id: descriptor.id,
-                registered: registered.type_name,
-                given: descriptor.type_name,
-            });
+            return check_same(registered, &descriptor).map(|()| *index);
         }
         let index = self.entries.len();
         self.entries.push(Entry {
@@ -49,17 +43,17 @@ impl Components {
 
     pub fn register_type<T: Component>(&mut self) -> Result<usize, EcsError> {
         match self.by_type.get(&TypeId::of::<T>()) {
-            Some(index) if self.entries[*index].descriptor.schema == T::schema() => Ok(*index),
+            Some(index) if self.entries[*index].descriptor.describes::<T>() => Ok(*index),
             _ => self.register(ComponentDescriptor::of::<T>()),
         }
     }
 
-    /// Panics if `T` was registered with another memory layout, which happens
+    /// Panics if `T` was registered with another definition, which happens
     /// when a plugin still runs code built against an older version of `T`.
     pub fn index_of<T: Component>(&self) -> Option<usize> {
         let index = *self.by_type.get(&TypeId::of::<T>())?;
         assert!(
-            self.entries[index].descriptor.schema == T::schema(),
+            self.entries[index].descriptor.describes::<T>(),
             "component `{}` changed since this code was compiled",
             T::ID
         );
@@ -132,6 +126,69 @@ impl Components {
     }
 }
 
+fn check_same(
+    registered: &ComponentDescriptor,
+    given: &ComponentDescriptor,
+) -> Result<(), EcsError> {
+    if registered.type_id != given.type_id || registered.id != given.id {
+        return Err(EcsError::ComponentConflict {
+            id: given.id,
+            registered: registered.type_name,
+            given: given.type_name,
+        });
+    }
+    if !registered.is_same_definition(given) {
+        return Err(EcsError::ComponentOutdated {
+            id: given.id,
+            registered: registered.version,
+            given: given.version,
+        });
+    }
+    Ok(())
+}
+
 fn already_borrowed(id: &str) -> ! {
     panic!("component `{id}` is already borrowed by another query")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_reflect::Reflect;
+    use ecs::Component;
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.angle", version = 2)]
+    struct Angle(f32);
+
+    #[test]
+    fn new_version_with_the_same_fields_must_be_migrated() {
+        let mut components = Components::default();
+        let old = ComponentDescriptor {
+            version: 1,
+            ..ComponentDescriptor::of::<Angle>()
+        };
+        components.register(old).unwrap();
+
+        let outdated = Err(EcsError::ComponentOutdated {
+            id: "test.angle",
+            registered: 1,
+            given: 2,
+        });
+        assert_eq!(components.register_type::<Angle>(), outdated);
+    }
+
+    #[test]
+    fn a_type_has_a_single_id() {
+        let mut components = Components::default();
+        let renamed = ComponentDescriptor {
+            id: "test.rotation",
+            ..ComponentDescriptor::of::<Angle>()
+        };
+        components.register(renamed).unwrap();
+        assert!(matches!(
+            components.register_type::<Angle>(),
+            Err(EcsError::ComponentConflict { .. })
+        ));
+    }
 }

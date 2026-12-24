@@ -1,3 +1,4 @@
+use crate::error::EcsError;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -17,6 +18,9 @@ pub struct Entity {
 }
 
 impl Entity {
+    /// Limits what a corrupt scene file can make the engine allocate.
+    pub const MAX_INDEX: u32 = (1 << 24) - 1;
+
     pub const fn new(index: u32, generation: u32) -> Self {
         Self { index, generation }
     }
@@ -61,6 +65,8 @@ struct Slot {
     generation: u32,
     /// Generation given to the next entity spawned here.
     next: u32,
+    /// Position in the free list, when there.
+    free_position: u32,
     alive: bool,
 }
 
@@ -126,14 +132,17 @@ impl Entities {
     }
 
     /// Respawns an entity under the exact handle it had before.
-    pub fn restore(&mut self, entity: Entity) -> bool {
-        self.flush();
-        let index = entity.index as usize;
-        if entity.generation == u32::MAX || self.slots.get(index).is_some_and(|slot| slot.alive) {
-            return false;
+    pub fn restore(&mut self, entity: Entity) -> Result<(), EcsError> {
+        if entity.index > Entity::MAX_INDEX || entity.generation == u32::MAX {
+            return Err(EcsError::InvalidEntity(entity));
         }
+        self.flush();
         self.grow_to(entity.index);
-        self.free.retain(|free| *free != entity.index);
+        let index = entity.index as usize;
+        if self.slots[index].alive {
+            return Err(EcsError::IndexInUse(entity));
+        }
+        self.take_free(entity.index);
 
         let slot = &mut self.slots[index];
         slot.generation = entity.generation;
@@ -141,7 +150,7 @@ impl Entities {
         slot.alive = true;
         self.alive += 1;
         self.sync_available();
-        true
+        Ok(())
     }
 
     pub fn despawn(&mut self, entity: Entity) -> bool {
@@ -153,7 +162,7 @@ impl Entities {
         slot.alive = false;
         self.alive -= 1;
         if !slot.is_exhausted() {
-            self.free.push(entity.index);
+            self.push_free(entity.index);
         }
         self.sync_available();
         true
@@ -180,7 +189,24 @@ impl Entities {
     fn grow_to(&mut self, index: u32) {
         for new_index in self.slots.len() as u32..=index {
             self.slots.push(Slot::default());
-            self.free.push(new_index);
+            self.push_free(new_index);
+        }
+    }
+
+    fn push_free(&mut self, index: u32) {
+        self.slots[index as usize].free_position = self.free.len() as u32;
+        self.free.push(index);
+    }
+
+    /// Takes an index out of the free list, unless its generations ran out.
+    fn take_free(&mut self, index: u32) {
+        let position = self.slots[index as usize].free_position as usize;
+        if self.free.get(position) != Some(&index) {
+            return;
+        }
+        self.free.swap_remove(position);
+        if let Some(moved) = self.free.get(position) {
+            self.slots[*moved as usize].free_position = position as u32;
         }
     }
 
@@ -189,11 +215,10 @@ impl Entities {
     }
 }
 
-/// `u32::MAX` is kept as the null value of the sparse index.
 fn checked_index(index: i64) -> u32 {
     u32::try_from(index)
         .ok()
-        .filter(|index| *index != u32::MAX)
+        .filter(|index| *index <= Entity::MAX_INDEX)
         .expect("too many entities")
 }
 
@@ -233,8 +258,11 @@ mod tests {
     fn restored_index_is_never_handed_out_twice() {
         let mut entities = Entities::default();
         let restored = Entity::new(2, 5);
-        assert!(entities.restore(restored));
-        assert!(!entities.restore(restored));
+        assert_eq!(entities.restore(restored), Ok(()));
+        assert_eq!(
+            entities.restore(restored),
+            Err(EcsError::IndexInUse(restored))
+        );
 
         let others: Vec<_> = (0..3).map(|_| entities.spawn()).collect();
         assert!(others.iter().all(|entity| entity.index() != 2));
@@ -249,8 +277,42 @@ mod tests {
         let second = entities.spawn();
         entities.despawn(second);
 
-        assert!(entities.restore(first));
+        assert_eq!(entities.restore(first), Ok(()));
         entities.despawn(first);
         assert!(entities.spawn().generation() > second.generation());
+    }
+
+    #[test]
+    fn free_list_stays_consistent_after_restores() {
+        let mut entities = Entities::default();
+        let spawned: Vec<_> = (0..6).map(|_| entities.spawn()).collect();
+        for entity in &spawned {
+            entities.despawn(*entity);
+        }
+        for index in [1, 4, 0] {
+            assert_eq!(entities.restore(spawned[index]), Ok(()));
+        }
+        let mut indices: Vec<_> = (0..4).map(|_| entities.spawn().index()).collect();
+        indices.sort_unstable();
+        assert_eq!(indices, [2, 3, 5, 6]);
+    }
+
+    #[test]
+    fn corrupt_handles_are_refused() {
+        let mut entities = Entities::default();
+        for entity in [Entity::new(u32::MAX - 1, 0), Entity::new(0, u32::MAX)] {
+            let error = entities.restore(entity);
+            assert_eq!(error, Err(EcsError::InvalidEntity(entity)));
+        }
+        assert!(entities.slots.is_empty());
+    }
+
+    #[test]
+    fn index_is_retired_once_generations_run_out() {
+        let mut entities = Entities::default();
+        let last = Entity::new(0, u32::MAX - 1);
+        assert_eq!(entities.restore(last), Ok(()));
+        entities.despawn(last);
+        assert_eq!(entities.spawn(), Entity::new(1, 0));
     }
 }

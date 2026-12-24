@@ -18,10 +18,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// the remaining changes wait for the next one instead of hanging the frame.
 const MAX_FLUSH_ROUNDS: usize = 64;
 
-/// A subscriber or an observer that panicked and was removed.
+/// A callback, or a change it deferred, that failed.
 #[derive(Clone, Debug)]
 pub struct CallbackFailure {
-    pub id: SubscriptionId,
+    /// The subscriber or observer at fault, which was removed. `None` if the
+    /// change was deferred directly on the world.
+    pub id: Option<SubscriptionId>,
     pub message: String,
 }
 
@@ -42,6 +44,8 @@ pub struct World {
     masks: ComponentMasks,
     resources: Resources,
     pending: DeferredQueue,
+    /// Changes made by callbacks, kept apart to know which one is at fault.
+    callback_changes: Vec<(SubscriptionId, DeferredQueue)>,
     failures: Vec<CallbackFailure>,
     tick: AtomicU64,
     next_subscription: u64,
@@ -74,8 +78,8 @@ impl World {
     }
 
     /// Respawns an entity under the exact handle it had before, for undo and
-    /// scene loading. Returns `false` if its index is in use.
-    pub fn restore(&mut self, entity: Entity) -> bool {
+    /// scene loading.
+    pub fn restore(&mut self, entity: Entity) -> Result<(), EcsError> {
         self.entities.restore(entity)
     }
 
@@ -108,7 +112,8 @@ impl World {
         self.entities.iter()
     }
 
-    /// Attaches a component and returns the value it replaces, if any.
+    /// Attaches a component and returns the value it replaces, if any. Replacing
+    /// a disabled component does not enable it.
     pub fn insert<T: Component>(
         &mut self,
         entity: Entity,
@@ -162,9 +167,19 @@ impl World {
             return false;
         };
         let tick = self.advance_tick();
-        self.components
-            .column_mut(component)
-            .set_enabled(entity, enabled, tick)
+        let column = self.components.column_mut(component);
+        let Some(changed) = column.set_enabled(entity, enabled, tick) else {
+            return false;
+        };
+        if changed {
+            let moment = if enabled {
+                Lifecycle::Enabled
+            } else {
+                Lifecycle::Disabled
+            };
+            self.notify(component, entity, moment);
+        }
+        true
     }
 
     pub fn is_enabled<T: Component>(&self, entity: Entity) -> Option<bool> {
@@ -190,8 +205,11 @@ impl World {
     }
 
     /// Date of the latest change, to give to [`World::query_since`] later on.
-    pub fn tick(&self) -> Tick {
-        Tick(self.tick.load(Ordering::Relaxed))
+    ///
+    /// Takes the world exclusively because an open query dates its writes from
+    /// when it was created.
+    pub fn tick(&mut self) -> Tick {
+        Tick(*self.tick.get_mut())
     }
 
     pub(crate) fn next_tick(&self) -> Tick {
@@ -215,6 +233,8 @@ impl World {
         self.resources.remove()
     }
 
+    /// For a plugin loader, which must remove the resources of a plugin before it
+    /// swaps it.
     pub fn remove_resource_by_id(&mut self, id: &str) -> bool {
         self.resources.remove_by_id(id)
     }
@@ -282,11 +302,10 @@ impl World {
         self.entities.flush();
         for _ in 0..MAX_FLUSH_ROUNDS {
             self.dispatch_events();
-            if self.pending.is_empty() {
+            if self.pending.is_empty() && self.callback_changes.is_empty() {
                 return;
             }
-            let mut pending = std::mem::take(&mut self.pending);
-            pending.apply(self);
+            self.apply_pending();
         }
     }
 
@@ -296,54 +315,97 @@ impl World {
     }
 
     /// Drops every event, read or not. Subscribers are kept.
+    ///
+    /// A plugin loader must call this before it swaps a plugin, after a flush:
+    /// queued events may be of a type that just changed.
     pub fn clear_events(&mut self) {
         self.events.clear();
+        self.pending.clear_events();
+        for (_, queue) in &mut self.callback_changes {
+            queue.clear_events();
+        }
     }
 
-    /// Callbacks that panicked since the last call. They no longer run.
+    /// Callbacks that failed since the last call. They no longer run.
     pub fn take_failures(&mut self) -> Vec<CallbackFailure> {
         std::mem::take(&mut self.failures)
     }
 
-    fn dispatch_events(&mut self) {
-        let mut queue = std::mem::take(&mut self.pending);
-        let mut failures = Vec::new();
-        self.events.dispatch(|id, callback| {
-            if let Err(message) = catch_panic(|| callback(self, &mut queue)) {
-                failures.push(CallbackFailure { id, message });
+    fn apply_pending(&mut self) {
+        let mut pending = std::mem::take(&mut self.pending);
+        if let Err(message) = pending.apply(self) {
+            self.fail(None, message);
+        }
+        for (id, mut queue) in std::mem::take(&mut self.callback_changes) {
+            if let Err(message) = queue.apply(self) {
+                self.fail(Some(id), message);
             }
+        }
+    }
+
+    fn dispatch_events(&mut self) {
+        let mut calls = Vec::new();
+        self.events.dispatch(|id, callback| {
+            calls.push(CallbackRun::new(id, |queue| callback(self, queue)));
         });
         self.events.mark_dispatched();
-        self.pending = queue;
-        self.record_failures(failures);
+        self.finish_calls(calls);
     }
 
     fn notify(&mut self, component: usize, entity: Entity, moment: Lifecycle) {
         if !self.components.is_observed(component) {
             return;
         }
-        let mut queue = std::mem::take(&mut self.pending);
-        let mut failures = Vec::new();
-        for observer in self.components.observers(component, moment) {
-            let result = catch_panic(|| (observer.callback)(self, entity, &mut queue));
-            if let Err(message) = result {
-                let id = observer.id;
-                failures.push(CallbackFailure { id, message });
-            }
-        }
-        self.pending = queue;
-        self.record_failures(failures);
+        let calls = self
+            .components
+            .observers(component, moment)
+            .map(|observer| {
+                CallbackRun::new(observer.id, |queue| {
+                    (observer.callback)(self, entity, queue);
+                })
+            })
+            .collect();
+        self.finish_calls(calls);
     }
 
-    fn record_failures(&mut self, failures: Vec<CallbackFailure>) {
-        for failure in &failures {
-            self.unsubscribe(failure.id);
+    /// Keeps the changes of the callbacks that went well, drops the others.
+    fn finish_calls(&mut self, calls: Vec<CallbackRun>) {
+        for mut call in calls {
+            match call.result {
+                Ok(()) if call.queue.is_empty() => {}
+                Ok(()) => self.callback_changes.push((call.id, call.queue)),
+                Err(message) => {
+                    call.queue.discard(self);
+                    self.fail(Some(call.id), message);
+                }
+            }
         }
-        self.failures.extend(failures);
+    }
+
+    fn fail(&mut self, id: Option<SubscriptionId>, message: String) {
+        if let Some(id) = id {
+            self.unsubscribe(id);
+        }
+        self.failures.push(CallbackFailure { id, message });
     }
 
     fn new_subscription(&mut self) -> SubscriptionId {
         self.next_subscription += 1;
         SubscriptionId(self.next_subscription)
+    }
+}
+
+/// Outcome of a call to a subscriber or an observer.
+struct CallbackRun {
+    id: SubscriptionId,
+    queue: DeferredQueue,
+    result: Result<(), String>,
+}
+
+impl CallbackRun {
+    fn new(id: SubscriptionId, call: impl FnOnce(&mut DeferredQueue)) -> Self {
+        let mut queue = DeferredQueue::default();
+        let result = catch_panic(|| call(&mut queue));
+        Self { id, queue, result }
     }
 }

@@ -6,6 +6,8 @@ pub enum ScheduleError {
     Cycle(Vec<String>),
     #[error("a system named `{0}` already exists in this phase")]
     DuplicateName(String),
+    #[error("this system is not in the schedule")]
+    UnknownSystem,
 }
 
 /// Which systems must wait for which.
@@ -38,10 +40,10 @@ impl Graph {
     }
 }
 
-/// Order that respects `before` and `after`, and otherwise keeps the order in
-/// which systems were added.
+/// Order that respects `before` and `after`, and otherwise follows the ranks.
 pub(super) fn execution_order(systems: &[SystemSlot]) -> Result<Vec<usize>, ScheduleError> {
     let mut remaining: Vec<usize> = (0..systems.len()).collect();
+    remaining.sort_by_key(|index| systems[*index].rank);
     let mut order = Vec::with_capacity(systems.len());
     while !remaining.is_empty() {
         let next = remaining.iter().position(|candidate| {

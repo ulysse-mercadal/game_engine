@@ -9,6 +9,15 @@ enum Target {
     Resource(&'static str),
 }
 
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Component(id) => write!(f, "component `{id}`"),
+            Self::Resource(id) => write!(f, "resource `{id}`"),
+        }
+    }
+}
+
 /// What a system reads and writes. Two systems whose accesses do not conflict
 /// may run at the same time.
 #[derive(Clone, Default, Debug)]
@@ -24,8 +33,33 @@ impl Access {
 
     /// Declares everything a query needs, such as `query::<(&mut Position, &Velocity)>()`.
     pub fn query<D: QueryData>(mut self) -> Self {
-        D::declare(&mut self);
+        for (target, write) in Self::of_query::<D>().targets() {
+            if write {
+                self.add_write(target);
+            } else {
+                self.add_read(target);
+            }
+        }
         self
+    }
+
+    /// Panics if the query borrows a component twice, once to write it.
+    fn of_query<D: QueryData>() -> Self {
+        let mut access = Self::default();
+        D::declare(&mut access);
+        let twice = access.writes.iter().enumerate().find(|(i, target)| {
+            access.reads.contains(target) || access.writes[i + 1..].contains(target)
+        });
+        if let Some((_, target)) = twice {
+            panic!("a query cannot write {target} and use it a second time");
+        }
+        access
+    }
+
+    fn targets(&self) -> impl Iterator<Item = (Target, bool)> + '_ {
+        let reads = self.reads.iter().map(|target| (*target, false));
+        let writes = self.writes.iter().map(|target| (*target, true));
+        reads.chain(writes)
     }
 
     pub fn read_resource<R: Resource>(mut self) -> Self {
@@ -47,8 +81,9 @@ impl Access {
         self.add_read(Target::Component(T::ID));
     }
 
+    /// Keeps duplicates, for [`Access::of_query`] to find them.
     pub(crate) fn write_component<T: Component>(&mut self) {
-        self.add_write(Target::Component(T::ID));
+        self.writes.push(Target::Component(T::ID));
     }
 
     /// First access requested by `other` that is not declared here.
@@ -95,9 +130,6 @@ pub(crate) struct MissingAccess {
 impl fmt::Display for MissingAccess {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let action = if self.write { "writes" } else { "reads" };
-        match self.target {
-            Target::Component(id) => write!(f, "{action} component `{id}`"),
-            Target::Resource(id) => write!(f, "{action} resource `{id}`"),
-        }
+        write!(f, "{action} {}", self.target)
     }
 }

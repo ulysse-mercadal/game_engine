@@ -7,15 +7,17 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 /// Component values may be half updated, which is why the caller must stop
 /// running the code that failed.
 pub(crate) fn catch_panic<R>(run: impl FnOnce() -> R) -> Result<R, String> {
-    catch_unwind(AssertUnwindSafe(run)).map_err(|payload| message(&*payload))
+    catch_unwind(AssertUnwindSafe(run)).map_err(message)
 }
 
-fn message(payload: &(dyn Any + Send)) -> String {
+fn message(payload: Box<dyn Any + Send>) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
         return (*message).to_owned();
     }
-    match payload.downcast_ref::<String>() {
-        Some(message) => message.clone(),
-        None => "unknown panic".to_owned(),
+    if let Some(message) = payload.downcast_ref::<String>() {
+        return message.clone();
     }
+    // Dropping a payload of unknown type could panic again.
+    std::mem::forget(payload);
+    "unknown panic".to_owned()
 }

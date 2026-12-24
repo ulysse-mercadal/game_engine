@@ -3,18 +3,33 @@ use bevy_reflect::{Type, TypeInfo, Typed};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-/// Fingerprint of a type's shape: size, alignment, field names and types.
+/// Fingerprint of a type's definition and layout.
 ///
 /// Rust gives a type the same `TypeId` after its fields change, so this is what
-/// stops a reloaded plugin from reading data laid out by its previous version.
+/// catches code built against an older version of the type.
+///
+/// It cannot see a hidden change deep inside a field, such as an ignored field
+/// of a nested struct. A plugin loader must therefore rebuild the data of the
+/// plugins it reloads, even when schemas match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Schema(u64);
 
 impl Schema {
-    pub fn of<T: Typed>() -> Self {
+    /// `definition` is the source of the type and `offsets` those of its fields.
+    /// The derive macros provide both.
+    pub fn of<T>(definition: &str, offsets: &[usize]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        size_of::<T>().hash(&mut hasher);
+        align_of::<T>().hash(&mut hasher);
+        definition.hash(&mut hasher);
+        offsets.hash(&mut hasher);
+        Self(hasher.finish())
+    }
+
+    /// Also covers the types of the fields, through reflection.
+    pub fn of_reflected<T: Typed>(definition: &str, offsets: &[usize]) -> Self {
         let mut walker = Walker::default();
-        size_of::<T>().hash(&mut walker.hasher);
-        align_of::<T>().hash(&mut walker.hasher);
+        Self::of::<T>(definition, offsets).hash(&mut walker.hasher);
         walker.visit(T::type_info());
         Self(walker.hasher.finish())
     }
@@ -143,11 +158,30 @@ mod tests {
 
     #[test]
     fn nested_change_is_detected() {
-        assert_ne!(Schema::of::<before::Outer>(), Schema::of::<after::Outer>());
+        assert_ne!(
+            Schema::of_reflected::<before::Outer>("", &[]),
+            Schema::of_reflected::<after::Outer>("", &[])
+        );
     }
 
     #[test]
     fn schema_is_stable() {
-        assert_eq!(Schema::of::<before::Outer>(), Schema::of::<before::Outer>());
+        assert_eq!(
+            Schema::of_reflected::<before::Outer>("", &[]),
+            Schema::of_reflected::<before::Outer>("", &[])
+        );
+    }
+
+    #[test]
+    fn hidden_parts_of_the_definition_count() {
+        let schema = |definition| Schema::of::<u64>(definition, &[0]);
+        assert_ne!(
+            schema("enum State { A = 1, B = 2 }"),
+            schema("enum State { A = 3, B = 4 }")
+        );
+        assert_ne!(
+            schema("struct C { #[reflect(ignore)] cache: u64 }"),
+            schema("struct C { #[reflect(ignore)] cache: Box<u64> }")
+        );
     }
 }

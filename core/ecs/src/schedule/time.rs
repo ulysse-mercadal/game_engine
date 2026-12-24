@@ -5,10 +5,12 @@ use std::time::Duration;
 pub struct Time {
     /// Time to simulate: the frame's duration, or the step in the fixed phase.
     pub delta: Duration,
-    /// Total time since the schedule started.
+    /// Total time since the schedule started. The fixed phase has its own count,
+    /// which only depends on how many steps it ran.
     pub elapsed: Duration,
     /// How far this frame is between two fixed steps, from 0 to 1. Rendering
-    /// uses it to smooth out positions computed by fixed systems.
+    /// uses it to smooth out positions computed by fixed systems. Always 0 in the
+    /// fixed phase.
     pub interpolation: f32,
 }
 
@@ -36,9 +38,10 @@ impl FixedStep {
     /// Past `max_steps` in one frame, late time is dropped and the simulation
     /// slows down, instead of falling further and further behind.
     ///
-    /// Panics if `step` is zero.
+    /// Panics if `step` or `max_steps` is zero.
     pub fn new(step: Duration, max_steps: u32) -> Self {
         assert!(!step.is_zero(), "the fixed step cannot be zero");
+        assert!(max_steps > 0, "at least one step per frame is needed");
         Self {
             step,
             max_steps,
