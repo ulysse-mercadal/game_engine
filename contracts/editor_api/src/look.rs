@@ -124,6 +124,11 @@ impl FieldLook {
         self
     }
 
+    /// For a number that has no largest value.
+    pub fn at_least(self, lowest: f64) -> Self {
+        self.limits(lowest, f64::INFINITY)
+    }
+
     /// As the user sees them: in degrees for an angle.
     pub fn limits(mut self, lowest: f64, highest: f64) -> Self {
         self.limits = Some([lowest, highest]);

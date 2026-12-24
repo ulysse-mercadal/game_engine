@@ -537,7 +537,7 @@ fn edit_option(
     let first = start.or_else(|| info.and_then(first_value));
     let default = field.default.filter(|default| !default.is_null());
     let content = field.content(info, default);
-    let is_simple = !is_group(value, info);
+    let is_simple = !is_group(value, info) && !matches!(info, Some(TypeInfo::Enum(_)));
     let edit = edit_line(ui, value, field, |ui, value| {
         let is_some = !value.is_null();
         let can_change = is_some || first.is_some();
@@ -549,6 +549,7 @@ fn edit_option(
             *value = first.filter(|_| !is_some).unwrap_or(Value::Null);
             return Some(Edit::default());
         }
+        // An enum has a line of its own, with the list of its variants.
         match (is_some, is_simple) {
             (true, true) => control(ui, value, content),
             (true, false) => None,

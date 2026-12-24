@@ -103,6 +103,8 @@ the window needs the library `xkbcommon-x11` under X11.
 - Choose a plan, from the front, the right or the top, in the list of cameras of the view.
 - Press Ctrl+D to duplicate what is selected, Ctrl+G to put it in a group, and H to hide
   it. The box at the top of the properties turns an object off, for every system.
+- Choose the layer of an object below its name. Everything below it follows, and cameras and
+  lights can be limited to some layers.
 - Start the game with the button in the middle of the toolbar. The scene comes back as it
   was when the game is stopped, and what was changed in between is lost. Assets that the
   game replaces, such as a material, stay as it left them. The game gets the
@@ -139,8 +141,7 @@ follow the theme. The interface is in French.
 A plugin also adds actions to the menu `Scène`, with their shortcuts, and tells how its
 components look: their icon, the names and units of their fields, and lines to draw over
 the view. `light_editor` does only that. Components need no panel: the inspector builds
-theirs from their type. It cannot add items to a list yet, nor choose a variant that has
-fields.
+theirs from their type.
 
 Plugins of the editor complete each other as those of the engine do, with extension
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
@@ -188,6 +189,10 @@ A pipeline that contains an error is refused as a whole, and the previous one st
 on screen. So is a parameter that would break it. The `shader_pass` plugin turns a WGSL
 file into a node whose ports are read from the shader. wgpu runs it on Vulkan, Metal,
 DirectX 12 and OpenGL.
+
+`shadow.maps` draws what the lights of the scene see in a single texture, that `forward.lit`
+reads. Its setting `size` is the height of this texture, and the width is twice as much:
+4096 takes 128 MB on the card, and needs one that has textures of 8192 pixels. Without this node, nothing has a shadow.
 
 ### Drawing the scene
 
