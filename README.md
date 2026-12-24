@@ -104,7 +104,8 @@ the window needs the library `xkbcommon-x11` under X11.
 - Press Ctrl+D to duplicate what is selected, Ctrl+G to put it in a group, and H to hide
   it. The box at the top of the properties turns an object off, for every system.
 - Start the game with the button in the middle of the toolbar. The scene comes back as it
-  was when the game is stopped, and what was changed in between is lost. The game gets the
+  was when the game is stopped, and what was changed in between is lost. Assets that the
+  game replaces, such as a material, stay as it left them. The game gets the
   keyboard until you press Escape, and again when you click in the view.
 - Drag an object on another one in the hierarchy to make it its child, and press F2 to
   rename it.

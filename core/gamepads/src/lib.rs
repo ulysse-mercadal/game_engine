@@ -24,10 +24,11 @@ impl Gamepads {
                 EventType::ButtonReleased(button, _) => {
                     change(button, |it| gamepad.buttons.release(it));
                 }
-                EventType::Disconnected => _ = input.gamepads.remove(&number(id)),
                 _ => {}
             }
         }
+        let is_connected = |wanted| self.0.gamepads().any(|(id, _)| number(id) == wanted);
+        input.gamepads.retain(|id, _| is_connected(*id));
         for (id, state) in self.0.gamepads() {
             let gamepad = input.gamepads.entry(number(id)).or_default();
             follow(&state, gamepad);
