@@ -15,13 +15,45 @@ pub enum Written {
     Done(String),
 }
 
-/// Whether the user is writing in this widget. It has to be asked at each frame.
+/// A text that is not complete.
+#[derive(Clone)]
+struct Draft {
+    text: String,
+    /// The last frame where it was shown.
+    frame: u64,
+}
+
+impl Draft {
+    fn id(id: Id) -> Id {
+        id.with("draft")
+    }
+
+    /// `None` if the field was away since, such as in a closed panel: the user does not
+    /// expect the text to come back.
+    fn load(ui: &Ui, id: Id) -> Option<Self> {
+        let draft = ui.data(|data| data.get_temp::<Self>(Self::id(id)))?;
+        let is_recent = draft.frame + 1 >= ui.ctx().cumulative_frame_nr();
+        is_recent.then_some(draft)
+    }
+
+    fn store(ui: &Ui, id: Id, text: String) {
+        let frame = ui.ctx().cumulative_frame_nr();
+        ui.data_mut(|data| data.insert_temp(Self::id(id), Self { text, frame }));
+    }
+
+    fn remove(ui: &Ui, id: Id) {
+        ui.data_mut(|data| data.remove::<Self>(Self::id(id)));
+    }
+}
+
+/// Whether the user is writing in this widget, or has just left it. It has to be asked at
+/// each frame.
 pub fn is_written(ui: &Ui, id: Id) -> bool {
-    ui.is_enabled()
-        && ui.memory_mut(|memory| {
-            memory.interested_in_focus(id, ui.layer_id());
-            memory.has_focus(id)
-        })
+    let has_focus = ui.memory_mut(|memory| {
+        memory.interested_in_focus(id, ui.layer_id());
+        memory.has_focus(id)
+    });
+    ui.is_enabled() && (has_focus || Draft::load(ui, id).is_some())
 }
 
 /// Lets the user write in an area, starting from a text that is selected. Only for the
@@ -34,37 +66,43 @@ pub fn write(
     initial: &str,
     font: FontId,
 ) -> (Response, String, Written) {
-    let memory = id.with("written");
-    let kept = ui.data(|data| data.get_temp::<String>(memory));
-    let is_new = kept.is_none();
-    let mut text = kept.unwrap_or_else(|| initial.to_owned());
-    if is_new {
-        select_all(ui, id, &text);
+    let draft = Draft::load(ui, id);
+    if draft.is_none() {
+        select_all(ui, id, initial);
     }
-    let area = on_line(ui, area, &font);
-    let color = Theme::of(ui).text;
-    let edit = TextEdit::singleline(&mut text)
-        .id(id)
-        .font(font)
-        .text_color(color)
-        .frame(Frame::NONE)
-        .align(Align2::LEFT_CENTER)
-        .min_size(area.size())
-        .desired_width(area.width());
-    let layout = Layout::left_to_right(Align::Center);
-    let mut inside = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
-    let response = inside.add(edit);
-    if !response.lost_focus() {
-        ui.data_mut(|data| data.insert_temp(memory, text.clone()));
+    let mut text = draft.map_or_else(|| initial.to_owned(), |draft| draft.text);
+    // The keys that leave a field take the focus away before it is drawn.
+    let has_focus = ui.memory(|memory| memory.has_focus(id));
+    let response = match has_focus {
+        true => edit(ui, id, area, &mut text, font),
+        false => ui.interact(area, id.with("left"), Sense::hover()),
+    };
+    if has_focus && !response.lost_focus() {
+        Draft::store(ui, id, text.clone());
         return (response, text, Written::NotYet);
     }
-    ui.data_mut(|data| data.remove::<String>(memory));
+    Draft::remove(ui, id);
     let is_cancelled = ui.input(|input| input.key_pressed(Key::Escape));
     let written = match is_cancelled {
         true => Written::Cancelled,
         false => Written::Done(text.clone()),
     };
     (response, text, written)
+}
+
+fn edit(ui: &mut Ui, id: Id, area: Rect, text: &mut String, font: FontId) -> Response {
+    let area = on_line(ui, area, &font);
+    let edit = TextEdit::singleline(text)
+        .id(id)
+        .font(font)
+        .text_color(Theme::of(ui).text)
+        .frame(Frame::NONE)
+        .align(Align2::LEFT_CENTER)
+        .min_size(area.size())
+        .desired_width(area.width());
+    let layout = Layout::left_to_right(Align::Center);
+    let mut inside = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
+    inside.add(edit)
 }
 
 /// Moves the area of a field, for its text to be where [`line_text`] would draw it.
@@ -115,12 +153,9 @@ pub fn text(
         }
         return None;
     }
-    let so_far = ui.data(|data| data.get_temp::<String>(id.with("written")));
-    input(
-        ui,
-        area,
-        so_far.is_some_and(|text| problem(&text).is_some()),
-    );
+    let draft = Draft::load(ui, id);
+    let is_refused = draft.is_some_and(|draft| problem(&draft.text).is_some());
+    input(ui, area, is_refused);
     let (response, text, written) = write(ui, id, inside, value, font);
     if let Some(problem) = problem(&text) {
         let theme = Theme::of(ui);
@@ -142,6 +177,7 @@ pub fn text(
 /// Lets the user write in place of something else, such as the name of a row, until they
 /// leave or press Enter.
 pub fn write_over(ui: &mut Ui, id: Id, area: Rect, value: &str) -> Written {
+    // Only once: later, the user may leave.
     if !is_written(ui, id) {
         ui.memory_mut(|memory| memory.request_focus(id));
     }
@@ -185,4 +221,85 @@ pub fn search(ui: &mut Ui, hint: &str, wanted: &mut String) -> Response {
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::TextInput, enabled, hint));
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, Event, Modifiers, RawInput};
+
+    /// Two fields in a window, driven by keys.
+    struct Form {
+        ctx: Context,
+        values: [String; 2],
+    }
+
+    impl Form {
+        /// The first field has the focus.
+        fn new() -> Self {
+            let mut form = Self {
+                ctx: Context::default(),
+                values: ["one".to_owned(), "two".to_owned()],
+            };
+            form.frame(Vec::new());
+            form.focus_first();
+            form
+        }
+
+        fn focus_first(&mut self) {
+            self.press(Key::Tab);
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            let input = RawInput {
+                events,
+                ..RawInput::default()
+            };
+            let values = &mut self.values;
+            let mut output = self.ctx.run_ui(input, |ui| {
+                for (index, value) in values.iter_mut().enumerate() {
+                    let new = text(ui, &index.to_string(), value, |_| None);
+                    *value = new.unwrap_or(std::mem::take(value));
+                }
+            });
+            output.textures_delta.clear();
+        }
+
+        fn press(&mut self, key: Key) {
+            let event = |pressed| Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![event(true)]);
+            self.frame(vec![event(false)]);
+        }
+
+        fn write(&mut self, text: &str) {
+            self.frame(vec![Event::Text(text.to_owned())]);
+        }
+    }
+
+    #[test]
+    fn tab_keeps_a_text_and_goes_to_the_next_field() {
+        let mut form = Form::new();
+        form.write("first");
+        form.press(Key::Tab);
+        form.write("second");
+        form.press(Key::Enter);
+        assert_eq!(form.values, ["first", "second"]);
+    }
+
+    #[test]
+    fn a_text_that_was_given_up_does_not_come_back() {
+        let mut form = Form::new();
+        form.write("first");
+        form.press(Key::Escape);
+        assert_eq!(form.values[0], "one");
+        form.focus_first();
+        form.press(Key::Enter);
+        assert_eq!(form.values[0], "one");
+    }
 }

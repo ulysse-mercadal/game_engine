@@ -3,7 +3,7 @@ use crate::paint::{field, ink, input, line_text, outline, pill, text_width};
 use crate::text::{Written, is_written, write};
 use crate::{CHEVRON, Icon, Theme, size};
 use egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Rect, Response, RichText, Sense, Tooltip, Ui,
+    Align2, Color32, CursorIcon, FontId, Id, Key, Rect, Response, RichText, Sense, Tooltip, Ui,
     WidgetInfo, pos2, vec2,
 };
 use std::ops::RangeInclusive;
@@ -43,7 +43,7 @@ pub struct Edited<T> {
 }
 
 /// Drag it to change the value, ten times slower with shift. A double click lets the user
-/// write one, or an operation.
+/// write one, or an operation. Escape takes back what a drag did.
 pub fn number(ui: &mut Ui, name: &str, value: f64, options: &Number) -> Option<Edited<f64>> {
     let id = ui.scope_id().with(("number", name));
     let space = vec2(ui.available_width(), size::FIELD);
@@ -101,7 +101,8 @@ fn edit(ui: &mut Ui, id: Id, area: Rect, value: f64, options: &Number) -> Option
     let (response, text, written) = write(ui, id, inside, &initial, font);
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::drag_value(enabled, value));
-    if text.trim().parse::<f64>().is_err() {
+    let is_plain = text.trim().parse::<f64>().is_ok();
+    if !is_plain || evaluate(&text).is_none() {
         show_result(ui, id, area, &text, options);
     }
     let Written::Done(text) = written else {
@@ -182,8 +183,28 @@ fn rest(
 fn drag(ui: &Ui, response: &Response, value: f64, options: &Number) -> Option<Edited<f64>> {
     // The value being dragged is rounded, or the caller rounds it.
     let exact = response.id.with("exact");
+    let first = response.id.with("first");
+    if response.drag_started() {
+        ui.data_mut(|data| data.insert_temp(first, value));
+    }
+    // The drag may already be over in this frame.
+    let is_cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+    if let Some(value) = ui
+        .data(|data| data.get_temp(first))
+        .filter(|_| is_cancelled)
+    {
+        ui.ctx().stop_dragging();
+        ui.data_mut(|data| data.remove::<f64>(first));
+        return Some(Edited {
+            value,
+            gesture: Some(response.id),
+        });
+    }
     if !response.dragged() {
-        ui.data_mut(|data| data.remove::<f64>(exact));
+        ui.data_mut(|data| {
+            data.remove::<f64>(exact);
+            data.remove::<f64>(first);
+        });
         return None;
     }
     let moved = f64::from(response.drag_delta().x);
