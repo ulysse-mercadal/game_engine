@@ -1,0 +1,137 @@
+use crate::window::*;
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Key, Modifiers, Vec2};
+use egui_kittest::kittest::Queryable;
+use engine_api::ecs::Entity;
+use glam::Vec3;
+use scene_types::Transform;
+
+/// A window with one selected object for each of these lists.
+fn open_with_lists<const N: usize>(all: [&[f32]; N]) -> (Window, [Entity; N]) {
+    let mut window = open_with(TestPlugin, TestPanels::default());
+    let world = window.state_mut().world_mut();
+    let objects = all.map(|numbers| {
+        let lists = Lists {
+            numbers: numbers.to_vec(),
+            ..Lists::default()
+        };
+        world.spawn(lists).unwrap()
+    });
+    window.run_steps(2);
+    window.state_mut().selection().select_all(objects);
+    window.run_steps(3);
+    (window, objects)
+}
+
+fn lists(window: &Window, entity: Entity) -> Lists {
+    let world = window.state().world();
+    world.get::<Lists>(entity).unwrap().clone()
+}
+
+#[test]
+fn items_are_added_and_removed() {
+    let (mut window, [object]) = open_with_lists([&[1.0, 2.0]]);
+    click(&mut window, "Ajouter à Numbers");
+    assert_eq!(lists(&window, object).numbers, [1.0, 2.0, 0.0]);
+    write_number(&mut window, "2", "5");
+    click(&mut window, "Retirer Numbers 0");
+    assert_eq!(lists(&window, object).numbers, [2.0, 5.0]);
+    undo(&mut window);
+    assert_eq!(lists(&window, object).numbers, [1.0, 2.0, 5.0]);
+    click(&mut window, "Rétablir Numbers");
+    assert!(lists(&window, object).numbers.is_empty());
+    no_message(&window);
+}
+
+#[test]
+fn an_item_moves_with_its_handle() {
+    let (mut window, [object]) = open_with_lists([&[1.0, 2.0, 3.0]]);
+    let handle = |window: &Window, index: usize| {
+        let name = format!("Déplacer Numbers {index}");
+        let handle = window.get_by_role_and_label(Role::Button, &name);
+        handle.rect().center()
+    };
+    let start = handle(&window, 0);
+    let end = handle(&window, 2) + Vec2::new(0.0, 4.0);
+    window.hover_at(start);
+    window.drag_at(start);
+    window.run_steps(1);
+    window.hover_at(end);
+    window.run_steps(2);
+    assert_eq!(lists(&window, object).numbers, [1.0, 2.0, 3.0]);
+    window.drop_at(end);
+    window.run_steps(3);
+    assert_eq!(lists(&window, object).numbers, [2.0, 3.0, 1.0]);
+    undo(&mut window);
+    assert_eq!(lists(&window, object).numbers, [1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn an_item_moves_with_the_keyboard() {
+    let (mut window, [object]) = open_with_lists([&[1.0, 2.0, 3.0]]);
+    let handle = window.get_by_role_and_label(Role::Button, "Déplacer Numbers 0");
+    handle.focus();
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(lists(&window, object).numbers, [2.0, 1.0, 3.0]);
+    press(&mut window, Modifiers::NONE, Key::ArrowDown);
+    press(&mut window, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(lists(&window, object).numbers, [2.0, 3.0, 1.0]);
+    press(&mut window, Modifiers::NONE, Key::ArrowUp);
+    assert_eq!(lists(&window, object).numbers, [2.0, 1.0, 3.0]);
+}
+
+#[test]
+fn several_lists_keep_their_own_items() {
+    let (mut window, [short, long]) = open_with_lists([&[1.0], &[2.0, 3.0]]);
+    click(&mut window, "Retirer Numbers 1");
+    assert_eq!(lists(&window, short).numbers, [1.0]);
+    assert_eq!(lists(&window, long).numbers, [2.0]);
+    click(&mut window, "Ajouter à Numbers");
+    assert_eq!(lists(&window, short).numbers, [1.0, 0.0]);
+    assert_eq!(lists(&window, long).numbers, [2.0, 0.0]);
+    no_message(&window);
+}
+
+#[test]
+fn a_variant_with_fields_can_be_chosen() {
+    let (mut window, [object]) = open_with_lists([&[]]);
+    click(&mut window, "Ajouter à Paints");
+    window.get_by_role_and_label(Role::ComboBox, "0").click();
+    window.run_steps(3);
+    click(&mut window, "Mix");
+    assert_eq!(lists(&window, object).paints, [Paint::Mix(0, 0)]);
+    no_message(&window);
+}
+
+#[test]
+fn a_linked_scale_keeps_its_proportions() {
+    let mut window = open();
+    let world = window.state_mut().world_mut();
+    let objects = [Vec3::new(1.0, 2.0, 4.0), Vec3::ONE].map(|scale| {
+        let place = Transform {
+            scale,
+            ..Transform::default()
+        };
+        world.spawn(place).unwrap()
+    });
+    window.run_steps(2);
+    window.state_mut().selection().select_all(objects);
+    window.run_steps(3);
+    let scales = |window: &Window| {
+        let world = window.state().world();
+        objects.map(|object| world.get::<Transform>(object).unwrap().scale)
+    };
+    click(&mut window, "Garder les proportions");
+    write_number(&mut window, "Échelle X", "0");
+    assert_eq!(scales(&window), [Vec3::ZERO; 2]);
+    write_number(&mut window, "Échelle X", "3");
+    assert_eq!(
+        scales(&window),
+        [Vec3::new(3.0, 6.0, 12.0), Vec3::splat(3.0)]
+    );
+    click(&mut window, "Garder les proportions");
+    write_number(&mut window, "Échelle Y", "1");
+    assert_eq!(scales(&window)[0], Vec3::new(3.0, 1.0, 12.0));
+    no_message(&window);
+}

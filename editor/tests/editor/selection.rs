@@ -33,15 +33,6 @@ fn click_with(window: &mut Window, keys: Modifiers, label: &str) {
     window.run_steps(3);
 }
 
-fn write_number(window: &mut Window, field: &str, text: &str) {
-    let field = window.get_by_role_and_label(Role::SpinButton, field);
-    field.focus();
-    window.run_steps(2);
-    press(window, Modifiers::COMMAND, Key::A);
-    type_text(window, text);
-    press(window, Modifiers::NONE, Key::Enter);
-}
-
 fn selected(window: &mut Window) -> Vec<Entity> {
     window.state_mut().selection().entities().to_vec()
 }

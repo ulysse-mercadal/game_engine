@@ -73,6 +73,14 @@ pub enum Paint {
     Mix(u8, u8),
 }
 
+/// A component with lists.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.lists")]
+pub struct Lists {
+    pub numbers: Vec<f32>,
+    pub paints: Vec<Paint>,
+}
+
 pub struct TestPlugin;
 
 impl LogicPlugin for TestPlugin {
@@ -82,6 +90,7 @@ impl LogicPlugin for TestPlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<Sample>();
+        registrar.component::<Lists>();
     }
 }
 
@@ -206,6 +215,16 @@ pub fn write(window: &mut Window, field: &str, text: &str) {
     click_at(window, position);
     press(window, Modifiers::COMMAND, Key::A);
     type_text(window, text);
+}
+
+/// Gives a number to a field, and leaves it.
+pub fn write_number(window: &mut Window, field: &str, text: &str) {
+    let field = window.get_by_role_and_label(Role::SpinButton, field);
+    field.focus();
+    window.run_steps(2);
+    press(window, Modifiers::COMMAND, Key::A);
+    type_text(window, text);
+    press(window, Modifiers::NONE, Key::Enter);
 }
 
 /// Drags the last number that starts with this text to the right.

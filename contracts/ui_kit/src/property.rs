@@ -8,7 +8,7 @@ use egui::{
 };
 
 /// Left of the labels of a component.
-const MARGIN: f32 = 8.0;
+pub(crate) const MARGIN: f32 = 8.0;
 /// Between a label and its field.
 const LABEL_GAP: f32 = 2.0;
 /// Below this width, a field that needs room goes under its label.
@@ -58,10 +58,6 @@ impl<'a> Property<'a> {
         let label = row.with_min_x(row.left() + MARGIN + self.indent);
         let field_left = row.left() + MARGIN + (size::LABEL + LABEL_GAP).max(self.indent + 40.0);
         let field_right = row.right() - size::GUTTER;
-        let reset = Rect::from_center_size(
-            row.right_center() - vec2(size::GUTTER / 2.0 - 2.0, 0.0),
-            Vec2::splat(size::GUTTER),
-        );
         let (label, area) = if is_stacked {
             let spacing = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
             let (_, below) = ui.allocate_space(vec2(width, size::FIELD));
@@ -72,7 +68,7 @@ impl<'a> Property<'a> {
             (label.with_max_x(field_left - LABEL_GAP), area)
         };
         self.draw_label(ui, label);
-        let is_reset = self.is_changed && ui.is_enabled() && self.reset_button(ui, reset);
+        let is_reset = self.is_changed && ui.is_enabled() && self.reset_button(ui, gutter(row));
         let layout = Layout::left_to_right(Align::Center);
         let mut inside = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
         (field(&mut inside), is_reset)
@@ -95,18 +91,63 @@ impl<'a> Property<'a> {
     }
 
     fn reset_button(&self, ui: &mut Ui, area: Rect) -> bool {
-        let theme = Theme::of(ui);
         let id = ui.scope_id().with(("reset", self.label));
-        let response = ui.interact(area, id, Sense::click());
         let name = format!("Rétablir {}", self.label);
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-        let color = match response.hovered() || response.has_focus() {
-            true => theme.text,
-            false => theme.secondary,
-        };
-        Icon::Reset.paint(ui, area.center(), CHEVRON, color);
-        response.on_hover_text("Valeur d'origine").clicked()
+        side_button(ui, id, area, Icon::Reset, &name, "Valeur d'origine")
     }
+}
+
+/// The place of a small button after a line.
+pub(crate) fn gutter(line: Rect) -> Rect {
+    let center = line.right_center() - vec2(size::GUTTER / 2.0 - 2.0, 0.0);
+    Rect::from_center_size(center, Vec2::splat(size::GUTTER))
+}
+
+/// A small button beside a field. Returns whether it was clicked.
+pub(crate) fn side_button(
+    ui: &Ui,
+    id: Id,
+    area: Rect,
+    icon: Icon,
+    name: &str,
+    tooltip: &str,
+) -> bool {
+    let theme = Theme::of(ui);
+    let enabled = ui.is_enabled();
+    let response = ui.interact(area, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    let color = if !enabled {
+        theme.disabled
+    } else if response.hovered() || response.has_focus() {
+        theme.text
+    } else {
+        theme.secondary
+    };
+    icon.paint(ui, area.center(), CHEVRON, color);
+    response.on_hover_text(tooltip).clicked()
+}
+
+/// At the end of the label of numbers that can keep their proportions. `line` comes from
+/// [`next_line`](crate::next_line). Returns whether it was clicked.
+pub fn link_toggle(ui: &Ui, line: Rect, name: &str, is_on: bool) -> bool {
+    let theme = Theme::of(ui);
+    let center = line.left_center() + vec2(MARGIN + size::LABEL - size::GUTTER / 2.0, 0.0);
+    let area = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
+    let id = ui.scope_id().with(("link", name));
+    let enabled = ui.is_enabled();
+    let response = ui.interact(area, id, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, is_on, name));
+    let color = if !enabled {
+        theme.disabled
+    } else if is_on {
+        theme.green_text
+    } else if response.hovered() || response.has_focus() {
+        theme.text
+    } else {
+        theme.muted
+    };
+    Icon::Link.paint(ui, area.center(), CHEVRON, color);
+    response.on_hover_text(name).clicked()
 }
 
 /// A group of properties that can be folded. `id` is where it is remembered.

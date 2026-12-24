@@ -46,6 +46,8 @@ pub enum FieldKind {
     Color,
     /// In radians. The user sees degrees.
     Angle,
+    /// A factor for each axis. The user can change them together.
+    Scale,
 }
 
 impl ComponentLook {
