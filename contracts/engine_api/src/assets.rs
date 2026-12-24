@@ -1,6 +1,7 @@
 use ecs::{Resource, Schema, drop_safely};
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Data that many entities share, such as a mesh. Declare it with
 /// [`asset!`](crate::asset).
@@ -37,7 +38,12 @@ macro_rules! asset {
 #[resource(id = "engine.assets")]
 pub struct Assets {
     entries: HashMap<&'static str, HashMap<String, Entry>>,
-    revisions: u64,
+}
+
+/// Not generic, so that a single counter exists however many plugins use it.
+fn next_revision() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 struct Entry {
@@ -49,10 +55,9 @@ struct Entry {
 impl Assets {
     /// Adds an asset, or replaces the one with the same type and name.
     pub fn insert<A: Asset>(&mut self, name: impl Into<String>, asset: A) {
-        self.revisions += 1;
         let entry = Entry {
             schema: A::SCHEMA,
-            revision: self.revisions,
+            revision: next_revision(),
             value: Box::new(asset),
         };
         let assets = self.entries.entry(A::KIND).or_default();
@@ -65,7 +70,7 @@ impl Assets {
     }
 
     /// Also gives a number that changes each time the asset is replaced. No other
-    /// asset ever has the same.
+    /// asset ever has the same, even in another world.
     pub fn get_with_revision<A: Asset>(&self, name: &str) -> Option<(&A, u64)> {
         let entry = self.entries.get(A::KIND)?.get(name)?;
         let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;

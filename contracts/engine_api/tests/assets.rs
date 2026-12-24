@@ -33,6 +33,16 @@ fn a_replaced_asset_has_another_revision() {
     assert_ne!(second, first);
 }
 
+#[test]
+fn two_worlds_never_share_a_revision() {
+    let revision = || {
+        let mut assets = Assets::default();
+        assets.insert("intro", Sound(1));
+        assets.get_with_revision::<Sound>("intro").unwrap().1
+    };
+    assert_ne!(revision(), revision());
+}
+
 mod rebuilt {
     /// Same type as `Sound` for the engine, as a plugin built later would see it.
     pub struct Sound;
