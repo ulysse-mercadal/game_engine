@@ -211,7 +211,7 @@ impl SceneView {
         let is_known = |label: &&String| modes.iter().any(|(mode, _)| mode == label);
         let current = self.mode.clone().filter(|label| is_known(&label));
         let shown = current.as_deref().unwrap_or(PROJECT_MODE);
-        let button = overlay::menu_button(ui, Icon::Sun, shown, "Mode de rendu");
+        let button = overlay::menu_button(ui, Icon::Material, shown, "Mode de rendu");
         menu(&button, |ui| {
             for (label, key) in [(PROJECT_MODE, Some(Key::Num1))].into_iter().chain(modes) {
                 let mut entry = Entry::new(label).checked(label == shown);

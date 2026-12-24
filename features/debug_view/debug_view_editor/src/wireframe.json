@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "nodes": {
+    "scene": { "kind": "debug.wireframe" }
+  },
+  "output": "scene.color"
+}
