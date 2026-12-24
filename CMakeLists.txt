@@ -3,9 +3,9 @@ project(game_engine VERSION 0.1.0 LANGUAGES NONE)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-include(CTest)
+enable_testing()
 include(Cargo)
 
 cargo_workspace(engine)
-cargo_workspace_tests(engine)
+cargo_workspace_tests(engine.workspace)
 cargo_workspace_lint(lint)

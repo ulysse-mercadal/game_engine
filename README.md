@@ -5,8 +5,10 @@ Every feature is split in two plugins: the logic, and the panel that edits it.
 
 ## Build
 
-Requires CMake 3.25+, Ninja and [rustup](https://rustup.rs). The Rust toolchain
-and every dependency are pinned and fetched automatically.
+Requires CMake 3.25+, Ninja, [rustup](https://rustup.rs) 1.28+ and the system
+linker (gcc or clang on Linux, Xcode command line tools on macOS, MSVC Build
+Tools on Windows). The Rust toolchain and every dependency are pinned and
+fetched automatically.
 
 ```sh
 cmake --preset dev
@@ -14,7 +16,8 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-Format and lint checks run with `cmake --build --preset lint`.
+Use the `release` preset for an optimized build. Once `dev` is configured,
+`cmake --build --preset lint` checks format and lints.
 
 ## Branches
 
