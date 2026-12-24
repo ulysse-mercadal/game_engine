@@ -1,9 +1,11 @@
 //! Lights of a scene.
 
 mod point;
+mod shadows;
 mod temperature;
 
 pub use point::PointLight;
+pub use shadows::{ShadowQuality, Shadows};
 pub use temperature::temperature_color;
 
 use bevy_reflect::Reflect;
@@ -21,6 +23,10 @@ pub struct DirectionalLight {
     pub temperature: Option<f32>,
     /// In lux.
     pub illuminance: f32,
+    pub shadows: Shadows,
+    /// From the eye. There is no shadow further than that, and they are more precise when
+    /// it is small.
+    pub shadow_distance: f32,
     /// Those that it lights, all of them if there is none. Names of `scene.layer`.
     pub layers: Vec<String>,
 }
@@ -31,6 +37,8 @@ impl Default for DirectionalLight {
             color: Vec3::ONE,
             temperature: None,
             illuminance: 3.0,
+            shadows: Shadows::default(),
+            shadow_distance: 100.0,
             layers: Vec::new(),
         }
     }

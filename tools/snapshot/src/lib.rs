@@ -45,6 +45,7 @@ fn start_engine() -> Result<Engine, Box<dyn Error>> {
         &shader_pass::ENGINE_PLUGIN,
         &scene::ENGINE_PLUGIN,
         &light::ENGINE_PLUGIN,
+        &shadow::ENGINE_PLUGIN,
         &forward::ENGINE_PLUGIN,
         &import::ENGINE_PLUGIN,
         &gltf_import::ENGINE_PLUGIN,

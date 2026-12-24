@@ -2,6 +2,7 @@
   "plugins": [
     "scene",
     "light",
+    "shadow",
     "forward",
     "shader_pass",
     "import",

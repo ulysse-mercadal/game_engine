@@ -1,4 +1,4 @@
-use crate::tinted;
+use crate::{Shadows, tinted};
 use bevy_reflect::Reflect;
 use engine_api::ecs::{Component, MigrationError, Value};
 use glam::Vec3;
@@ -16,8 +16,9 @@ pub struct PointLight {
     pub intensity: f32,
     /// The light fades out and stops at this distance.
     pub range: f32,
-    /// Of the ball. A larger one has larger reflections.
+    /// Of the ball. A larger one has larger reflections. What is inside has no shadow.
     pub radius: f32,
+    pub shadows: Shadows,
     /// Those that it lights, all of them if there is none. Names of `scene.layer`.
     pub layers: Vec<String>,
 }
@@ -30,6 +31,7 @@ impl Default for PointLight {
             intensity: 120.0,
             range: 20.0,
             radius: 0.0,
+            shadows: Shadows::default(),
             layers: Vec::new(),
         }
     }

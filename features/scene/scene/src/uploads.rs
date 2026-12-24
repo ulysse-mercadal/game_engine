@@ -8,8 +8,8 @@ use render_api::wgpu::{
     Device, Queue,
 };
 use scene_render_types::{
-    GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, Uploads,
-    material_layout,
+    GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, Sphere,
+    Uploads, material_layout,
 };
 use scene_types::{Image, Material, Mesh, Transparency};
 use std::collections::HashMap;
@@ -170,7 +170,16 @@ fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, revision: u64) -> GpuMe
         vertices: buffer(cast_slice(mesh.vertices()), BufferUsages::VERTEX),
         indices: buffer(cast_slice(mesh.indices()), BufferUsages::INDEX),
         index_count: mesh.indices().len() as u32,
+        bounds: bounds(mesh),
         revision,
+    }
+}
+
+fn bounds(mesh: &Mesh) -> Sphere {
+    let [low, high] = mesh.bounds().unwrap_or_default();
+    Sphere {
+        center: low.midpoint(high),
+        radius: low.distance(high) / 2.0,
     }
 }
 

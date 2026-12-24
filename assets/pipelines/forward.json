@@ -6,8 +6,10 @@
     "exposure": 1.0
   },
   "nodes": {
+    "shadows": { "kind": "shadow.maps" },
     "scene": {
       "kind": "forward.lit",
+      "inputs": { "shadows": "shadows.maps" },
       "values": {
         "background": { "parameter": "background" },
         "ambient": { "parameter": "ambient" }

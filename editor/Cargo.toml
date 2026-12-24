@@ -42,6 +42,7 @@ light.workspace = true
 light_editor.workspace = true
 light_types.workspace = true
 debug_view.workspace = true
+shadow.workspace = true
 debug_view_editor.workspace = true
 gizmo_editor.workspace = true
 overlay.workspace = true
