@@ -15,6 +15,7 @@ mod input;
 mod plugin;
 mod registrar;
 mod resource_map;
+mod tasks;
 
 pub use assets::{Asset, Assets};
 pub use command::{
@@ -23,8 +24,9 @@ pub use command::{
 };
 pub use ecs;
 pub use entry::{BUILD_ID, PluginEntry};
-pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions};
+pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions, SharedExtension};
 pub use input::{Buttons, Cursor, Gamepad, GamepadButton, Input, Key, Mouse, MouseButton};
 pub use plugin::{LogicPlugin, Manifest};
 pub use registrar::{AddGroup, LogicRegistrar, Registration, Reset, ResourceSetup};
 pub use resource_map::ResourceMap;
+pub use tasks::{Task, Tasks};

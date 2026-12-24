@@ -8,7 +8,7 @@ pub use error::PluginError;
 pub use plugins::{PluginState, PluginStatus};
 
 use engine_api::ecs::{CallbackFailure, Schedule, SystemFailure, World};
-use engine_api::{Assets, Cursor, ExtensionFailure, Extensions, Input};
+use engine_api::{Assets, Cursor, ExtensionFailure, Extensions, Input, Tasks};
 use plugins::Plugins;
 use std::ops::DerefMut;
 use std::time::Duration;
@@ -36,6 +36,7 @@ impl Engine {
         world.insert_resource(Assets::default());
         world.insert_resource(Input::default());
         world.insert_resource(Cursor::default());
+        world.insert_resource(Tasks::default());
         Self {
             world,
             schedule,
@@ -90,6 +91,23 @@ impl Engine {
         self.world.insert_resource(Input::default());
         self.world.insert_resource(Cursor::default());
         self.plugins.restart(&mut self.world, &mut self.schedule);
+    }
+
+    /// Runs frames in which time stands still, until nothing is left in the background: every
+    /// file of the scene is read. Returns the failures of all these frames.
+    pub fn settle(&mut self) -> Vec<Failure> {
+        let mut failures = Vec::new();
+        loop {
+            let tasks = self.world.resource::<Tasks>().map(|tasks| tasks.clone());
+            let tasks = tasks.unwrap_or_default();
+            tasks.wait();
+            let started = tasks.started();
+            // Takes the results, and may start others.
+            failures.extend(self.update(Duration::ZERO));
+            if tasks.started() == started {
+                return failures;
+            }
+        }
     }
 
     fn take_failures(&mut self) -> Vec<Failure> {
