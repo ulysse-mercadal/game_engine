@@ -13,6 +13,9 @@ use plugins::Plugins;
 use std::ops::DerefMut;
 use std::time::Duration;
 
+/// The game slows down past this, instead of jumping ahead after the window was stuck.
+const LONGEST_FRAME: Duration = Duration::from_millis(100);
+
 /// A world, its systems and the plugins that fill them.
 pub struct Engine {
     world: World,
@@ -56,7 +59,7 @@ impl Engine {
     /// failures that no plugin is responsible for.
     pub fn update(&mut self, delta: Duration) -> Vec<Failure> {
         self.world.set_closed(true);
-        self.schedule.run(&mut self.world, delta);
+        self.schedule.run(&mut self.world, delta.min(LONGEST_FRAME));
         self.world.set_closed(false);
         self.input().end_frame();
 

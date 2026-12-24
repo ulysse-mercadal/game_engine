@@ -9,6 +9,7 @@ members = [
     "core/ecs_derive",
     "core/engine",
     "core/plugin_host",
+    "core/project",
     "core/render",
     "editor",
     "features/*/*",
@@ -31,6 +32,7 @@ ecs_derive = { path = "core/ecs_derive" }
 editor = { path = "editor" }
 engine = { path = "core/engine" }
 engine_api = { path = "contracts/engine_api" }
+project = { path = "core/project" }
 plugin_host = { path = "core/plugin_host" }
 render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }

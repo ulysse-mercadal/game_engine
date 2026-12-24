@@ -1,23 +1,20 @@
 use render_api::wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindingResource, Color, ColorTargetState,
-    CommandEncoderDescriptor, Device, Extent3d, FragmentState, LoadOp, MultisampleState,
-    Operations, PipelineCompilationOptions, PrimitiveState, Queue, RenderPassColorAttachment,
-    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, StoreOp, Texture,
-    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
-    TextureViewDescriptor, VertexState, include_wgsl,
+    CommandEncoderDescriptor, Device, FragmentState, LoadOp, MultisampleState, Operations,
+    PipelineCompilationOptions, PrimitiveState, Queue, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, StoreOp, TextureFormat,
+    TextureView, VertexState, include_wgsl,
 };
 
-/// egui reads the colors of a texture as they are stored, and expects them to be ready
-/// for the screen.
-const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
-
-/// Copies images of the engine to textures that egui can show.
+/// Copies images of the engine to textures that hold the colors as a screen expects them.
 pub struct Presenter {
     pipeline: RenderPipeline,
 }
 
 impl Presenter {
-    pub fn new(device: &Device) -> Self {
+    /// `format` is the one of the targets. It must store the colors as they are written: a
+    /// format whose name ends in `Srgb` would convert them a second time.
+    pub fn new(device: &Device, format: TextureFormat) -> Self {
         let shader = device.create_shader_module(include_wgsl!("present.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("present"),
@@ -35,7 +32,7 @@ impl Presenter {
                 module: &shader,
                 entry_point: None,
                 compilation_options: PipelineCompilationOptions::default(),
-                targets: &[Some(ColorTargetState::from(FORMAT))],
+                targets: &[Some(ColorTargetState::from(format))],
             }),
             multiview_mask: None,
             cache: None,
@@ -44,7 +41,7 @@ impl Presenter {
     }
 
     /// Both must have the same size.
-    pub fn copy(&self, device: &Device, queue: &Queue, image: &TextureView, target: &Texture) {
+    pub fn copy(&self, device: &Device, queue: &Queue, image: &TextureView, target: &TextureView) {
         let group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("present"),
             layout: &self.pipeline.get_bind_group_layout(0),
@@ -53,12 +50,11 @@ impl Presenter {
                 resource: BindingResource::TextureView(image),
             }],
         });
-        let target = target.create_view(&TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("present"),
             color_attachments: &[Some(RenderPassColorAttachment {
-                view: &target,
+                view: target,
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations {
@@ -74,19 +70,4 @@ impl Presenter {
         drop(pass);
         queue.submit([encoder.finish()]);
     }
-}
-
-pub fn create_target(device: &Device, size: Extent3d) -> Texture {
-    device.create_texture(&TextureDescriptor {
-        label: Some("view"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: FORMAT,
-        usage: TextureUsages::RENDER_ATTACHMENT
-            | TextureUsages::TEXTURE_BINDING
-            | TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
 }

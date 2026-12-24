@@ -7,9 +7,6 @@ use editor_api::{GameState, Level};
 use engine_api::ecs::Snapshot;
 use std::time::Duration;
 
-/// The game slows down past this, instead of jumping ahead after the window was stuck.
-const LONGEST_FRAME: Duration = Duration::from_millis(100);
-
 /// A game that was started from the editor.
 pub struct Game {
     /// The scene before the game, and what the user had done to it.
@@ -88,7 +85,7 @@ impl Editor {
         }
         ui.request_repaint();
         let seconds = ui.input(|input| input.unstable_dt);
-        Duration::from_secs_f32(seconds.max(0.0)).min(LONGEST_FRAME)
+        Duration::from_secs_f32(seconds.max(0.0))
     }
 
     /// Whether the scene is not as it was saved, whatever the game does.
