@@ -2,6 +2,7 @@ use bevy_reflect::Reflect;
 use engine_api::ecs::{Component, Entity, World};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Quat, Vec3};
+use render_api::{ExtractContext, Viewpoint};
 
 /// What the editor shows for an entity. Several can have the same.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
@@ -100,6 +101,19 @@ pub struct Camera {
 }
 
 impl Camera {
+    /// Where to draw from: the viewpoint that was asked for, or else the active camera.
+    pub fn viewpoint(ctx: &ExtractContext) -> Option<Viewpoint> {
+        let of_scene = || {
+            let (camera, place) = Self::active(ctx.world)?;
+            Some(Viewpoint {
+                place: place.affine,
+                field_of_view: camera.field_of_view,
+                near: camera.near,
+            })
+        };
+        ctx.viewpoint.or_else(of_scene)
+    }
+
     /// The camera that is used, and where it is.
     pub fn active(world: &World) -> Option<(Self, GlobalTransform)> {
         let cameras = world.query::<(Entity, &Self, &GlobalTransform)>();

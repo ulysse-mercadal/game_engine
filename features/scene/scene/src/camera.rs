@@ -1,9 +1,9 @@
 use bytemuck::bytes_of;
-use engine_api::ecs::{Definition, World};
+use engine_api::ecs::Definition;
 use glam::Vec3;
 use glam::camera::rh::{proj::directx::perspective_infinite_reverse, view::look_to_mat4};
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
-use render_api::{ExtractContext, Extractor, RenderError};
+use render_api::{ExtractContext, Extractor, RenderError, Viewpoint};
 use scene_types::Camera;
 use scene_types::render::{SceneView, ViewUniform};
 
@@ -16,9 +16,10 @@ impl Extractor for ExtractView {
 
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
         let old = ctx.inputs.remove::<SceneView>();
-        let Some(uniform) = view(ctx.world, ctx.size) else {
+        let Some(eye) = Camera::viewpoint(ctx) else {
             return Ok(());
         };
+        let uniform = view(eye, ctx.size);
         let view = old.unwrap_or_else(|| create(ctx.device));
         ctx.queue.write_buffer(&view.buffer, 0, bytes_of(&uniform));
         ctx.inputs.insert(view);
@@ -37,24 +38,16 @@ fn create(device: &Device) -> SceneView {
     }
 }
 
-fn view(world: &World, [width, height]: [u32; 2]) -> Option<ViewUniform> {
-    let (camera, place) = Camera::active(world)?;
+fn view(eye: Viewpoint, [width, height]: [u32; 2]) -> ViewUniform {
     let ratio = width as f32 / height as f32;
-    let Camera {
-        field_of_view,
-        near,
-        ..
-    } = camera;
-    let lens = perspective_infinite_reverse(field_of_view, ratio, near);
+    let lens = perspective_infinite_reverse(eye.field_of_view, ratio, eye.near);
+    let position = eye.place.translation.into();
     // The scale of a camera would distort the image.
-    let up = place
-        .affine
-        .transform_vector3(Vec3::Y)
-        .normalize_or(Vec3::Y);
-    let look = look_to_mat4(place.position(), place.forward(), up);
-    Some(ViewUniform {
+    let axis = |axis| eye.place.transform_vector3(axis).normalize_or(axis);
+    let look = look_to_mat4(position, axis(Vec3::NEG_Z), axis(Vec3::Y));
+    ViewUniform {
         projection: (lens * look).to_cols_array_2d(),
-        position: place.position().to_array(),
+        position: position.to_array(),
         padding: 0.0,
-    })
+    }
 }

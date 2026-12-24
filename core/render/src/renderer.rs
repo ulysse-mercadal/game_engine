@@ -10,7 +10,7 @@ use render_api::wgpu::{
 };
 use render_api::{
     ExtractContext, NodeDesc, PassContext, Pipeline, PipelineNode, PortFormat, PrepareContext,
-    RenderInputs, ShaderSource, Value, ValueSource,
+    RenderInputs, ShaderSource, Value, ValueSource, Viewpoint,
 };
 use std::collections::BTreeMap;
 
@@ -19,6 +19,9 @@ use std::collections::BTreeMap;
 /// When something is wrong, in a new pipeline or while drawing, the last good image
 /// stays available.
 pub struct Renderer {
+    /// Where to look from. `None` for the camera of the scene. A renderer keeps what it
+    /// draws from one frame to the next, so two views need two renderers.
+    pub viewpoint: Option<Viewpoint>,
     device: Device,
     queue: Queue,
     capabilities: Capabilities,
@@ -58,6 +61,7 @@ impl Renderer {
     /// `device` must have been opened from `adapter`.
     pub fn new(adapter: &Adapter, device: Device, queue: Queue) -> Self {
         Self {
+            viewpoint: None,
             capabilities: Capabilities::new(adapter, &device),
             device,
             queue,
@@ -245,6 +249,7 @@ impl Renderer {
             device: &self.device,
             queue: &self.queue,
             size: loaded.layout.size,
+            viewpoint: self.viewpoint,
             inputs: &mut inputs,
         };
         let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));
