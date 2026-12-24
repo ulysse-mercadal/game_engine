@@ -44,8 +44,10 @@ goes in a `_types` crate.
 
 A plugin declares in `register` everything it uses: components, resources, events
 and extension points. The engine relies on it to refuse plugins built against
-different versions of a type, which happens when a build stops halfway. Using
-something that was not declared stops the plugin with an error.
+different versions of a type, which happens when a build stops halfway. The access
+of a system already declares what it reads and writes. Adding a component, sending
+an event or inserting a resource that was not declared stops the plugin with an
+error.
 
 When a plugin is reloaded, its components keep their data, except the fields
 marked `#[reflect(ignore)]`. Its resources start again from their initial value.

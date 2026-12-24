@@ -638,6 +638,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fixture_circle_copy"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+]
+
+[[package]]
 name = "fixture_other_build"
 version = "0.1.0"
 dependencies = [

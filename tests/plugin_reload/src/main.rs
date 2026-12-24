@@ -34,6 +34,7 @@ fn main() {
     test.stops_a_broken_plugin(shape);
     test.build.run(false);
     test.recovers_from_a_broken_plugin(shape);
+    test.refuses_two_libraries_with_the_same_id();
     test.forgets_unloaded_plugins();
     println!("plugin reload works");
 }
@@ -135,6 +136,19 @@ impl Test {
         self.assert_active(&["fixture.shapes", "fixture.circle"]);
         assert_eq!(self.read(shape, "frames"), 6);
         assert_eq!(self.engine.world().entity_count(), 1);
+    }
+
+    /// As when someone copies a plugin and forgets to change its id.
+    fn refuses_two_libraries_with_the_same_id(&mut self) {
+        self.build.deliver(&["fixture_circle_copy"]);
+        let copy = self.load("fixture_circle_copy");
+        let duplicate = PluginError::DuplicateId("fixture.circle");
+        assert!(
+            matches!(&copy, Err(HostError::Plugin(error)) if *error == duplicate),
+            "{copy:?}"
+        );
+        self.assert_active(&["fixture.shapes", "fixture.circle"]);
+        self.host.unload(&mut self.engine, "fixture_circle_copy");
     }
 
     fn forgets_unloaded_plugins(&mut self) {
