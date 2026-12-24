@@ -1,7 +1,8 @@
 //! What is in the menus, however they are drawn.
 
 use crate::Editor;
-use editor_api::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
+use crate::scenes::Next;
+use editor_api::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, Typeface};
 use editor_api::{Action, ActionContext, Commands, WorldView};
 use engine_api::ecs::catch_panic;
@@ -31,6 +32,10 @@ pub struct Item {
 /// What an item of a menu does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
+    NewScene,
+    OpenScene,
+    SaveScene,
+    SaveSceneAs,
     Quit,
     Undo,
     Redo,
@@ -55,6 +60,11 @@ impl Choice {
     }
 }
 
+const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
+const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+pub const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+const SAVE_AS: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
@@ -102,7 +112,7 @@ pub fn shortcut_text(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
 impl Editor {
     pub(crate) fn menus(&mut self) -> Vec<Menu> {
         vec![
-            menu("Fichier", [Item::new("Quitter", Choice::Quit)]),
+            self.file_menu(),
             self.edit_menu(),
             self.scene_menu(),
             self.view_menu(),
@@ -116,6 +126,24 @@ impl Editor {
                 [Item::new("Raccourcis", Choice::ShowShortcuts).icon(Icon::Info)],
             ),
         ]
+    }
+
+    fn file_menu(&self) -> Menu {
+        let item = |label: &str, choice, shortcut| Item::new(label, choice).shortcut(shortcut);
+        let save = item("Enregistrer", Choice::SaveScene, SAVE).icon(Icon::Save);
+        let mut menu = menu(
+            "Fichier",
+            [
+                item("Nouvelle scène", Choice::NewScene, NEW).icon(Icon::File),
+                item("Ouvrir une scène…", Choice::OpenScene, OPEN).icon(Icon::Folder),
+                save.enabled(self.history.is_changed()),
+                item("Enregistrer sous…", Choice::SaveSceneAs, SAVE_AS),
+            ],
+        );
+        menu.lines.push(Line::Separator);
+        menu.lines
+            .push(Line::Item(Item::new("Quitter", Choice::Quit)));
+        menu
     }
 
     fn edit_menu(&self) -> Menu {
@@ -182,7 +210,11 @@ impl Editor {
 
     pub(crate) fn choose(&mut self, ctx: &Context, choice: Choice) {
         match choice {
-            Choice::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Choice::NewScene => self.leave_scene(ctx, Next::New),
+            Choice::OpenScene => self.leave_scene(ctx, Next::Open),
+            Choice::SaveScene => self.save_scene(ctx, None),
+            Choice::SaveSceneAs => self.ask_name(None),
+            Choice::Quit => self.leave_scene(ctx, Next::Quit),
             Choice::Undo => self.undo(),
             Choice::Redo => self.redo(),
             Choice::Action(id) => self.act(id),

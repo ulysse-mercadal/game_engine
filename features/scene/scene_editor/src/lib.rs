@@ -48,7 +48,7 @@ impl EditorPlugin for SceneEditor {
     }
 }
 
-fn looks() -> [ComponentLook; 8] {
+fn looks() -> [ComponentLook; 9] {
     let angle = FieldLook::new("field_of_view", "Champ")
         .kind(FieldKind::Angle)
         .limits(1.0, 179.0)
@@ -74,6 +74,7 @@ fn looks() -> [ComponentLook; 8] {
         // The hierarchy and the top of the properties show these two.
         ComponentLook::hidden("scene.hidden"),
         ComponentLook::hidden("engine.inactive"),
+        ComponentLook::hidden("engine.scene_number"),
     ]
 }
 
@@ -93,7 +94,10 @@ fn actions() -> Vec<Action> {
             id: "scene.add_entity",
             label: "Nouvel objet",
             icon: Some(Icon::Add),
-            shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::N)),
+            shortcut: Some(KeyboardShortcut::new(
+                Modifiers::COMMAND.plus(Modifiers::SHIFT),
+                Key::N,
+            )),
             is_enabled: |_| true,
             run: |ctx| edits::add_entity(ctx.commands, None),
         },

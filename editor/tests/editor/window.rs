@@ -45,7 +45,8 @@ pub fn editor(project: &Project) -> Editor {
     let logic = logic.map(|plugin| (plugin.create)()).into();
     let panels = panels.map(|plugin| (plugin.create)()).into();
     editor.install(logic, panels).expect("the plugins start");
-    editor.open_scene(project).expect("the scene is valid");
+    let opened = editor.open_scene(&project.settings.scene);
+    opened.expect("the scene is valid");
     editor
 }
 

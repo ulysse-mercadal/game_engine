@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "0": {
+      "scene.name": {
+        "version": 1,
+        "enabled": true,
+        "value": "World"
+      },
+      "scene.transform": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    "1": {
+      "engine.child_of": {
+        "version": 1,
+        "enabled": true,
+        "value": "0v0"
+      },
+      "import.model": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "path": "models/crates.gltf"
+        }
+      },
+      "scene.name": {
+        "version": 1,
+        "enabled": true,
+        "value": "Crates"
+      },
+      "scene.transform": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    "2": {
+      "engine.child_of": {
+        "version": 1,
+        "enabled": true,
+        "value": "0v0"
+      },
+      "light.directional": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "color": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance": 3.0
+        }
+      },
+      "scene.name": {
+        "version": 1,
+        "enabled": true,
+        "value": "Sun"
+      },
+      "scene.transform": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.397131,
+            0.309976,
+            0.144544,
+            0.851651
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    "3": {
+      "engine.child_of": {
+        "version": 1,
+        "enabled": true,
+        "value": "0v0"
+      },
+      "light.point": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "color": [
+            0.4,
+            0.6,
+            1.0
+          ],
+          "intensity": 6.0,
+          "range": 10.0
+        }
+      },
+      "scene.name": {
+        "version": 1,
+        "enabled": true,
+        "value": "Lamp"
+      },
+      "scene.transform": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "translation": [
+            -1.5,
+            1.5,
+            1.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    "4": {
+      "engine.child_of": {
+        "version": 1,
+        "enabled": true,
+        "value": "0v0"
+      },
+      "scene.camera": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "field_of_view": 0.8,
+          "near": 0.1,
+          "priority": 0
+        }
+      },
+      "scene.name": {
+        "version": 1,
+        "enabled": true,
+        "value": "Camera"
+      },
+      "scene.transform": {
+        "version": 1,
+        "enabled": true,
+        "value": {
+          "translation": [
+            2.0,
+            1.6,
+            3.0
+          ],
+          "rotation": [
+            -0.153091,
+            0.286053,
+            0.046352,
+            0.944769
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    }
+  }
+}

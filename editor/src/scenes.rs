@@ -1,0 +1,198 @@
+//! Opens and saves the scenes of a project.
+
+use crate::Editor;
+use crate::dialogs::Dialog;
+use crate::project::{Project, ProjectError, failed, file_name, read_json};
+use editor_api::egui::{Context, ViewportCommand};
+use engine_api::ecs::Entity;
+use std::path::{Path, PathBuf};
+
+/// Extension of the files.
+const EXTENSION: &str = "scene";
+
+/// Where the open scene is.
+#[derive(Default)]
+pub struct SceneFile {
+    /// Of the project.
+    folder: PathBuf,
+    /// From the folder of the project. `None` for a scene that was never saved.
+    path: Option<PathBuf>,
+    /// Where the next new scene goes, from the folder of the project.
+    scenes: PathBuf,
+}
+
+impl SceneFile {
+    pub fn new(project: &Project) -> Self {
+        let scenes = project.settings.scene.parent();
+        Self {
+            folder: project.folder.clone(),
+            path: None,
+            scenes: scenes.unwrap_or(Path::new("")).to_owned(),
+        }
+    }
+
+    /// Where a scene with this name would be saved, next to the open one.
+    pub fn path_for(&self, name: &str) -> PathBuf {
+        let folder = self.path.as_deref().and_then(Path::parent);
+        let folder = folder.unwrap_or(&self.scenes);
+        folder.join(format!("{}.{EXTENSION}", name.trim()))
+    }
+
+    /// Whether saving with this name would replace another scene.
+    pub fn would_replace(&self, name: &str) -> bool {
+        let path = self.path_for(name);
+        self.path.as_ref() != Some(&path) && self.folder.join(path).exists()
+    }
+
+    /// Every scene of the project, from its folder.
+    fn all(&self) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![PathBuf::new()];
+        while let Some(folder) = folders.pop() {
+            let entries = std::fs::read_dir(self.folder.join(&folder));
+            for entry in entries.into_iter().flatten().flatten() {
+                let path = folder.join(entry.file_name());
+                let is_hidden = entry.file_name().to_string_lossy().starts_with('.');
+                // Links are not followed, since they can lead back here.
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() && !is_hidden => folders.push(path),
+                    Ok(_) if path.extension().is_some_and(|it| it == EXTENSION) => found.push(path),
+                    _ => {}
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+}
+
+/// What to do once the changes are saved or given up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    New,
+    Open,
+    Quit,
+}
+
+/// Why this text cannot be the name of a scene.
+pub fn name_problem(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Some("Donnez un nom à la scène.");
+    }
+    let is_refused = |letter: char| letter.is_control() || r#"/\:*?"<>|"#.contains(letter);
+    let is_wrong = name.starts_with('.') || name.contains(is_refused);
+    is_wrong.then_some(
+        "Un nom de fichier ne peut pas contenir / \\ : * ? \" < > |, ni commencer par un point.",
+    )
+}
+
+impl Editor {
+    /// Replaces the scene with one of the project. `path` starts from its folder. The open
+    /// scene stays on error. The plugins that the new one uses must be there.
+    pub fn open_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
+        let full = self.file.folder.join(path);
+        let scene = read_json(&full)?;
+        let old: Vec<_> = self.world().entities().collect();
+        let loaded = self.world_mut().load_scene(&scene);
+        loaded.map_err(|error| failed(&full, error))?;
+        self.start_scene(old, Some(path.to_owned()));
+        Ok(())
+    }
+
+    fn new_scene(&mut self) {
+        let old = self.world().entities().collect();
+        self.start_scene(old, None);
+    }
+
+    /// Forgets the scene that these entities are from.
+    fn start_scene(&mut self, old: Vec<Entity>, path: Option<PathBuf>) {
+        for entity in old {
+            self.world_mut().despawn(entity);
+        }
+        self.history = Default::default();
+        self.selection = Default::default();
+        self.set_path(path);
+    }
+
+    fn set_path(&mut self, path: Option<PathBuf>) {
+        let name = path.as_deref().map(file_name);
+        self.scene = name.unwrap_or_else(|| "Sans titre".to_owned());
+        self.file.path = path;
+    }
+
+    /// Saves the scene where it is, or asks for a name if it has none. `next` is done
+    /// after that.
+    pub(crate) fn save_scene(&mut self, ctx: &Context, next: Option<Next>) {
+        match self.file.path.clone() {
+            Some(path) => self.save_scene_to(ctx, path, next),
+            None => self.ask_name(next),
+        }
+    }
+
+    pub(crate) fn ask_name(&mut self, next: Option<Next>) {
+        let name = self.scene.clone();
+        self.dialog = Some(Dialog::SaveAs { name, next });
+    }
+
+    pub(crate) fn save_scene_to(&mut self, ctx: &Context, path: PathBuf, next: Option<Next>) {
+        if let Err(error) = self.write_scene(&path) {
+            self.report("scène", error.to_string());
+            return;
+        }
+        self.set_path(Some(path));
+        self.history.mark_saved();
+        if let Some(next) = next {
+            self.go_on(ctx, next);
+        }
+    }
+
+    fn write_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
+        let full = self.file.folder.join(path);
+        let scene = self.world_mut().save_scene();
+        let scene = scene.map_err(|error| failed(&full, error))?;
+        let text = serde_json::to_string_pretty(&scene);
+        let text = text.map_err(|error| failed(&full, error))?;
+        write_whole(&full, &(text + "\n")).map_err(|error| failed(&full, error))
+    }
+
+    /// Asks what to do with the changes first, if there are some.
+    pub(crate) fn leave_scene(&mut self, ctx: &Context, next: Next) {
+        match self.history.is_changed() {
+            true => self.dialog = Some(Dialog::Unsaved(next)),
+            false => self.go_on(ctx, next),
+        }
+    }
+
+    /// The changes are lost if they are not saved.
+    pub(crate) fn go_on(&mut self, ctx: &Context, next: Next) {
+        match next {
+            Next::New => self.new_scene(),
+            Next::Open => self.dialog = Some(Dialog::Open(self.file.all())),
+            Next::Quit => {
+                self.history.mark_saved();
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// The button of the window closes it without asking.
+    pub(crate) fn keep_changes(&mut self, ctx: &Context) {
+        let is_closing = ctx.input(|input| input.viewport().close_requested());
+        if is_closing && self.history.is_changed() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.dialog = Some(Dialog::Unsaved(Next::Quit));
+        }
+    }
+}
+
+/// Never leaves a file that is only written in part.
+fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut draft = path.as_os_str().to_owned();
+    draft.push(".tmp");
+    std::fs::write(&draft, text)?;
+    std::fs::rename(&draft, path)
+}

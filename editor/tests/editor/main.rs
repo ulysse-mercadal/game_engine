@@ -1,6 +1,7 @@
 //! Uses the editor as someone with a mouse and a keyboard would.
 
 mod extensions;
+mod scenes;
 mod selection;
 mod tools;
 mod window;

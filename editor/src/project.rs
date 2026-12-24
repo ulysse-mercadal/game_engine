@@ -1,4 +1,3 @@
-use engine_api::ecs::Prefab;
 use render::ShaderFolder;
 use render_api::Pipeline;
 use serde::Deserialize;
@@ -25,7 +24,7 @@ pub struct Settings {
     pub editor_plugins: Vec<String>,
     /// How the scene is drawn.
     pub pipeline: PathBuf,
-    /// Prefab that is opened at the start.
+    /// Opened at the start.
     pub scene: PathBuf,
 }
 
@@ -56,25 +55,12 @@ impl Project {
     pub fn name(&self) -> String {
         let folder = self.folder.canonicalize();
         let folder = folder.unwrap_or_else(|_| self.folder.clone());
-        name(&folder)
-    }
-
-    pub fn scene_name(&self) -> String {
-        name(&self.settings.scene)
+        file_name(&folder)
     }
 
     pub fn pipeline(&self) -> Result<Pipeline, ProjectError> {
         let path = self.folder.join(&self.settings.pipeline);
         Pipeline::from_text(&read(&path)?).map_err(|error| failed(&path, error))
-    }
-
-    pub fn scene(&self) -> Result<Prefab, ProjectError> {
-        read_json(&self.folder.join(&self.settings.scene))
-    }
-
-    /// What is wrong with the content of the scene.
-    pub fn scene_error(&self, error: impl std::fmt::Display) -> ProjectError {
-        failed(&self.folder.join(&self.settings.scene), error)
     }
 
     pub fn shaders(&self) -> ShaderFolder {
@@ -83,12 +69,12 @@ impl Project {
 }
 
 /// Of a file or a folder, without its extension.
-fn name(path: &Path) -> String {
+pub fn file_name(path: &Path) -> String {
     let name = path.file_stem().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
 }
 
-fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {
     serde_json::from_str(&read(path)?).map_err(|error| failed(path, error))
 }
 
@@ -96,7 +82,7 @@ fn read(path: &Path) -> Result<String, ProjectError> {
     std::fs::read_to_string(path).map_err(|error| failed(path, error))
 }
 
-fn failed(path: &Path, error: impl std::fmt::Display) -> ProjectError {
+pub fn failed(path: &Path, error: impl std::fmt::Display) -> ProjectError {
     ProjectError {
         path: path.to_owned(),
         message: error.to_string(),

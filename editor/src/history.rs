@@ -7,22 +7,55 @@ use engine_api::{Batch, Command, CommandError, apply_safely};
 const MAX_LENGTH: usize = 1000;
 
 /// Every change made to the world, to go back and forth.
-#[derive(Default)]
 pub struct History {
     done: Vec<Entry>,
     undone: Vec<Entry>,
     /// The last change can still be extended by the next one.
     is_open: bool,
+    /// Number of the last change that was made, and of the one after which the world was
+    /// saved. 0 is the state from before every change that is still known.
+    last_number: u64,
+    saved: Option<u64>,
 }
 
 struct Entry {
+    number: u64,
     label: String,
     gesture: Option<Id>,
     /// What takes the change back, or makes it again, in reverse order.
     commands: Vec<Box<dyn Command>>,
 }
 
+impl Default for History {
+    /// The world is saved as it is.
+    fn default() -> Self {
+        Self {
+            done: Vec::new(),
+            undone: Vec::new(),
+            is_open: false,
+            last_number: 0,
+            saved: Some(0),
+        }
+    }
+}
+
 impl History {
+    /// Whether the world is not as it was saved.
+    pub fn is_changed(&self) -> bool {
+        self.saved != Some(self.current())
+    }
+
+    /// Tells that the world was just saved.
+    pub fn mark_saved(&mut self) {
+        self.is_open = false;
+        self.saved = Some(self.current());
+    }
+
+    /// The change that the world is just after.
+    fn current(&self) -> u64 {
+        self.done.last().map_or(0, |entry| entry.number)
+    }
+
     /// Makes a change. Returns the entities to show.
     pub fn run(
         &mut self,
@@ -37,17 +70,19 @@ impl History {
         let inverse = apply_safely(command, world)?;
         let targets = targets(&*inverse);
         self.undone.drain(..).for_each(drop_safely);
+        self.last_number += 1;
         let is_open = std::mem::replace(&mut self.is_open, gesture.is_some());
         match self.done.last_mut() {
             Some(last) if is_open && last.gesture == gesture => last.commands.push(inverse),
             _ => self.done.push(Entry {
+                number: self.last_number,
                 label,
                 gesture,
                 commands: vec![inverse],
             }),
         }
         if self.done.len() > MAX_LENGTH {
-            drop_safely(self.done.remove(0));
+            self.forget_oldest();
         }
         Ok(targets)
     }
@@ -60,12 +95,30 @@ impl History {
 
     pub fn undo(&mut self, world: &mut World) -> Result<Vec<Entity>, CommandError> {
         self.is_open = false;
-        play(&mut self.done, &mut self.undone, world)
+        let result = play(&mut self.done, &mut self.undone, world);
+        self.check_saved(result)
     }
 
     pub fn redo(&mut self, world: &mut World) -> Result<Vec<Entity>, CommandError> {
         self.is_open = false;
-        play(&mut self.undone, &mut self.done, world)
+        let result = play(&mut self.undone, &mut self.done, world);
+        self.check_saved(result)
+    }
+
+    /// A change that failed half-way leaves a world that was never saved.
+    fn check_saved<T>(&mut self, result: Result<T, CommandError>) -> Result<T, CommandError> {
+        result.inspect_err(|_| self.saved = None)
+    }
+
+    /// What is after the oldest change becomes the first known state.
+    fn forget_oldest(&mut self) {
+        let oldest = self.done.remove(0);
+        self.saved = match self.saved {
+            Some(0) => None,
+            Some(number) if number == oldest.number => Some(0),
+            saved => saved,
+        };
+        drop_safely(oldest);
     }
 
     /// Name of the change that [`History::undo`] would take back.
@@ -92,6 +145,7 @@ fn play(
     let inverse = apply_safely(Box::new(Batch(entry.commands)), world)?;
     let targets = targets(&*inverse);
     to.push(Entry {
+        number: entry.number,
         label: entry.label,
         gesture: None,
         commands: vec![inverse],

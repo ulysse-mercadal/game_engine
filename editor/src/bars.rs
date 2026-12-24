@@ -1,7 +1,7 @@
 //! The menu bar and the toolbar.
 
 use crate::Editor;
-use crate::menus::{Choice, Line, Menu, shortcut_text};
+use crate::menus::{Choice, Line, Menu, SAVE, shortcut_text};
 use editor_api::ToolbarParts;
 use editor_api::egui::text::{LayoutJob, TextFormat};
 use editor_api::egui::{
@@ -44,7 +44,7 @@ impl Editor {
         };
         add(&format!("{} / ", self.project), theme.muted);
         add(&self.scene, theme.text);
-        if self.history.next_undo().is_some() {
+        if self.history.is_changed() {
             add(" (modifié)", theme.muted);
         }
         let galley = ui.painter().layout_job(title);
@@ -71,6 +71,13 @@ impl Editor {
             let button = button.on_hover_text(help.as_deref().unwrap_or(name));
             choice = choice.or(button.clicked().then_some(action));
         }
+        let is_changed = self.history.is_changed();
+        let help = format!("Enregistrer la scène ({})", shortcut_text(ui, &SAVE));
+        let save = tool_button(&mut right, Icon::Save, "Enregistrer la scène", is_changed);
+        choice = choice.or(save
+            .on_hover_text(help)
+            .clicked()
+            .then_some(Choice::SaveScene));
         separator(&mut right);
         let (icon, name) = match self.preferences.is_dark {
             true => (Icon::Sun, "Passer au thème clair"),
