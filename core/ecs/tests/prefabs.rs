@@ -184,7 +184,7 @@ fn an_invalid_prefab_changes_nothing() {
     assert!(matches!(invalid, Err(EcsError::InvalidValue { .. })));
     assert_eq!(
         world.set_prefab("light", Prefab::default()),
-        Err(EcsError::PrefabWithoutRoot)
+        Err(EcsError::PrefabNotATree)
     );
     assert_eq!(world.get::<Position>(first).unwrap().0, 1.0);
 
@@ -234,4 +234,178 @@ fn an_entity_can_leave_its_prefab() {
     world.save_prefab("light", model).unwrap();
     assert_eq!(world.get::<Position>(first).unwrap().0, 1.0);
     assert_eq!(world.revert_to_prefab(first, "test.position"), Ok(false));
+}
+
+#[test]
+fn an_entity_that_left_the_tree_is_kept() {
+    let (mut world, [model, bulb], [first, _]) = street();
+    world.remove::<ChildOf>(bulb);
+    world.save_prefab("light", model).unwrap();
+    assert!(world.is_alive(bulb));
+    assert!(!world.has::<PrefabInstance>(bulb));
+    assert!(world.sources::<ChildOf>(first).is_empty());
+}
+
+#[test]
+fn what_was_done_by_hand_survives_the_removal_of_a_node() {
+    let (mut world, [model, model_bulb], [first, second]) = street();
+    let [changed, parent] = [first, second].map(|root| only_child(&world, root));
+    let untouched = world.spawn_prefab("light").unwrap();
+    world.get_mut::<Lamp>(changed).unwrap().power = 9.0;
+    let moth = world.spawn(ChildOf(parent)).unwrap();
+
+    world.despawn(model_bulb);
+    world.save_prefab("light", model).unwrap();
+    assert_eq!(world.get::<Lamp>(changed).unwrap().power, 9.0);
+    assert!(world.is_alive(moth));
+    assert!(!world.has::<PrefabInstance>(changed));
+    assert!(world.sources::<ChildOf>(untouched).is_empty());
+}
+
+#[test]
+fn a_relation_to_the_outside_is_not_saved() {
+    let mut world = World::new();
+    let sky = world.spawn(()).unwrap();
+    let [post, bulb] = street_light(&mut world);
+    world.insert(bulb, AimsAt(sky)).unwrap();
+    world.save_prefab("light", post).unwrap();
+    let copy = world.spawn_prefab("light").unwrap();
+    assert!(!world.has::<AimsAt>(only_child(&world, copy)));
+    let added = ("test.aims_at".to_owned(), Change::Added);
+    assert_eq!(world.prefab_changes(bulb).unwrap(), [added]);
+}
+
+#[test]
+fn two_nodes_can_exchange_their_places() {
+    let (mut world, [model, bulb], [first, _]) = street();
+    let switch = world.spawn((Name("switch".into()), ChildOf(bulb))).unwrap();
+    world.save_prefab("light", model).unwrap();
+    world.insert(switch, ChildOf(model)).unwrap();
+    world.insert(bulb, ChildOf(switch)).unwrap();
+    world.save_prefab("light", model).unwrap();
+
+    let switch = only_child(&world, first);
+    assert!(world.has::<Name>(switch));
+    assert!(world.has::<Lamp>(only_child(&world, switch)));
+}
+
+#[test]
+fn a_part_of_an_instance_cannot_replace_the_whole() {
+    let (mut world, [_, bulb], _) = street();
+    let inside = Err(EcsError::PrefabInsideItself("light".to_owned()));
+    assert_eq!(world.save_prefab("light", bulb), inside);
+    let added = world.spawn(ChildOf(bulb)).unwrap();
+    assert_eq!(world.save_prefab("light", added), inside);
+    assert_eq!(world.save_prefab("bulb", bulb), Ok(()));
+}
+
+#[test]
+fn a_prefab_must_be_a_tree() {
+    let (mut world, ..) = street();
+    let mut prefab = world.prefab("light").unwrap().clone();
+    prefab.nodes.get_mut(&1).unwrap().parent = Some(1);
+    assert_eq!(
+        world.set_prefab("light", prefab),
+        Err(EcsError::PrefabNotATree)
+    );
+    assert!(world.spawn_prefab("light").is_ok());
+}
+
+#[test]
+fn a_removed_prefab_is_forgotten() {
+    let (mut world, [model, _], [first, _]) = street();
+    assert!(world.remove_prefab("light").is_some());
+    assert!(!world.has::<PrefabInstance>(first));
+    world.insert(model, Position(8.0)).unwrap();
+    world.save_prefab("light", model).unwrap();
+    assert_eq!(world.get::<Position>(first).unwrap().0, 1.0);
+}
+
+#[test]
+fn prefabs_follow_renamed_components() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.place")]
+    struct Place(f32);
+
+    let mut world = World::new();
+    let mut old = ComponentDescriptor::of::<Place>();
+    old.id = "test.spot";
+    world.register_descriptor(old).unwrap();
+    let text = r#"{ "nodes": { "0": { "parent": null, "components": {
+        "test.spot": { "version": 1, "enabled": true, "value": 3.0 }
+    } } } }"#;
+    let prefab = serde_json::from_str(text).unwrap();
+    world.set_prefab("light", prefab).unwrap();
+
+    let descriptor = ComponentDescriptor::of::<Place>();
+    let prepared = world.prepare_components(&[descriptor]).unwrap();
+    world.commit_components(prepared);
+    let copy = world.spawn_prefab("light").unwrap();
+    assert_eq!(world.get::<Place>(copy).unwrap().0, 3.0);
+}
+
+#[test]
+fn the_place_in_the_tree_can_be_reverted() {
+    let (mut world, _, [first, second]) = street();
+    let bulb = only_child(&world, first);
+    world.insert(bulb, ChildOf(second)).unwrap();
+    let moved = ("engine.child_of".to_owned(), Change::Field(String::new()));
+    assert_eq!(world.prefab_changes(bulb).unwrap(), [moved]);
+    assert_eq!(world.revert_to_prefab(bulb, "engine.child_of"), Ok(true));
+    assert_eq!(only_child(&world, first), bulb);
+
+    world.insert(first, ChildOf(second)).unwrap();
+    assert_eq!(world.revert_to_prefab(first, "engine.child_of"), Ok(false));
+    assert!(world.has::<ChildOf>(first));
+}
+
+/// Position, lamp and children of an entity, without handles.
+fn describe(world: &World, entity: Entity) -> String {
+    let position = world.value(entity, "test.position");
+    let lamp = world.value(entity, "test.lamp");
+    let children = world.sources::<ChildOf>(entity).iter();
+    let mut children: Vec<_> = children.map(|child| describe(world, *child)).collect();
+    children.sort();
+    format!("({position:?} {lamp:?} {children:?})")
+}
+
+#[test]
+fn an_untouched_instance_is_the_same_as_a_new_one() {
+    for start in 1..if cfg!(miri) { 2 } else { 200_u64 } {
+        let mut seed = start.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut below = |limit: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % limit as u64) as usize
+        };
+        let (mut world, [model, _], [untouched, _]) = street();
+        for _ in 0..40 {
+            let mut tree = vec![model];
+            let mut position = 0;
+            while let Some(entity) = tree.get(position) {
+                tree.extend(world.sources::<ChildOf>(*entity));
+                position += 1;
+            }
+            let entity = tree[below(tree.len())];
+            let value = below(100) as f32;
+            match below(7) {
+                0 => drop(world.spawn((Position(value), ChildOf(entity)))),
+                1 => drop(world.insert(entity, lamp(value, value))),
+                2 => drop(world.remove::<Lamp>(entity)),
+                3 if entity != model => drop(world.despawn(entity)),
+                4 | 5 if entity != model => {
+                    drop(world.insert(entity, ChildOf(tree[below(tree.len())])));
+                }
+                _ => {
+                    world.save_prefab("light", model).unwrap();
+                    let new = world.spawn_prefab("light").unwrap();
+                    let expected = describe(&world, new);
+                    assert_eq!(describe(&world, model), expected, "seed {start}");
+                    assert_eq!(describe(&world, untouched), expected, "seed {start}");
+                    world.despawn(new);
+                }
+            }
+        }
+    }
 }
