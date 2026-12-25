@@ -29,7 +29,7 @@ impl fmt::Display for Checked {
     }
 }
 
-/// Checks files, and every Rust file of the folders.
+/// Checks files, and every Rust file and shader of the folders.
 ///
 /// # Arguments
 ///
@@ -48,7 +48,7 @@ pub fn check(paths: &[PathBuf]) -> io::Result<Vec<Checked>> {
     files.into_iter().map(check_file).collect()
 }
 
-/// Lists the Rust files at a path, without what builds leave and without following links.
+/// Lists the Rust files and the shaders at a path, without what builds leave and without following links.
 ///
 /// # Arguments
 ///
@@ -63,13 +63,22 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
         let entry = entry?;
         let path = entry.path();
         let kind = entry.file_type()?;
-        let is_rust = path.extension().is_some_and(|extension| extension == "rs");
+        let is_code = is_shader(&path) || path.extension().is_some_and(|it| it == "rs");
         let is_built = BUILD_MARKS.iter().any(|mark| path.join(mark).exists());
-        if (kind.is_file() && is_rust) || (kind.is_dir() && !is_built) {
+        if (kind.is_file() && is_code) || (kind.is_dir() && !is_built) {
             collect(&path, files)?;
         }
     }
     Ok(())
+}
+
+/// Whether a file is a shader.
+///
+/// # Arguments
+///
+/// * `path` - Where the file is.
+fn is_shader(path: &Path) -> bool {
+    path.extension().is_some_and(|it| it == "wgsl")
 }
 
 /// Checks one file.
@@ -79,6 +88,10 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 /// * `path` - Where the file is.
 fn check_file(path: PathBuf) -> io::Result<Checked> {
     let source = fs::read_to_string(&path)?;
+    if is_shader(&path) {
+        let problems = crate::check_shader(&source);
+        return Ok(Checked { path, problems });
+    }
     match crate::check(&source) {
         Ok(problems) => Ok(Checked { path, problems }),
         Err(error) => Err(io::Error::other(format!("{}: {error}", path.display()))),
