@@ -4,7 +4,7 @@ use engine_api::{Command, Launch};
 /// Several games that run at once inside the editor, each with its own copy of the scene, such
 /// as a server and those who play on it. The scene does not change.
 ///
-/// What a panel asks for is done after every panel is drawn.
+/// What a panel asks for is done after every panel is drawn, and what an action asks for after it.
 #[derive(Default)]
 pub struct Party<'a> {
     state: GameState,

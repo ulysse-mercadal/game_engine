@@ -5,7 +5,7 @@ use crate::panels::ReadyAction;
 use crate::scenes::Next;
 use editor_api::egui::{Context, Id};
 use editor_api::ui_kit::{tr, tr_with};
-use editor_api::{ActionContext, ActionInput, Commands, Request, WorldView};
+use editor_api::{ActionContext, ActionInput, Commands, PartyRequest, Request, WorldView};
 use engine_api::CommandError;
 use engine_api::ecs::{Entity, Value, catch_panic};
 
@@ -81,6 +81,7 @@ impl Editor {
             }
         };
         self.history.end(group, None, gesture);
+        self.run_party_requests(called.party);
         Ok(ActionResult {
             id: ready.id,
             shown,
@@ -275,11 +276,13 @@ impl Editor {
         let Called {
             result,
             mut commands,
+            party,
             ..
         } = self.call_plugin(call)?;
         for request in commands.take() {
             self.run(request);
         }
+        self.run_party_requests(party);
         self.run_asked_actions(ctx, &mut commands);
         self.follow_requests(ctx, &mut commands);
         Ok(result)
@@ -310,16 +313,18 @@ impl Editor {
                 session: &mut self.session,
                 workspace: &workspace,
                 game,
+                party: self.party.view(),
                 looks: self.panels.looks(),
                 answer: Value::Null,
             };
             let result = call(&mut context);
-            (result, context.answer)
+            (result, context.answer, context.party.take_requests())
         })
-        .map(|(result, answer)| Called {
+        .map(|(result, answer, party)| Called {
             result,
             commands,
             answer,
+            party,
         })
     }
 
@@ -349,4 +354,6 @@ pub struct Called<R> {
     pub result: R,
     pub commands: Commands,
     pub answer: Value,
+    /// See [`ActionContext::party`].
+    party: Vec<PartyRequest>,
 }
