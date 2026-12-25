@@ -107,6 +107,10 @@ impl Image {
     /// # Errors
     ///
     /// Fails if the image is empty.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the image needs more than `isize::MAX` bytes.
     pub fn filled(size: [u32; 2], color: [u8; 4]) -> Result<Self, ImageError> {
         let [width, height] = size.map(|side| side as usize);
         Self::new(size, color.repeat(width * height))
@@ -170,7 +174,8 @@ impl Image {
     ///
     /// # Panics
     ///
-    /// Panics if the part is not in the image.
+    /// Panics if the part goes below the image. One that only goes past the right side
+    /// must not be asked for either: it can give pixels of the next row instead.
     pub fn copy(&self, area: Area) -> Vec<u8> {
         let rows = area.rows(self.size);
         rows.flat_map(|row| &self.pixels[row]).copied().collect()
@@ -181,7 +186,8 @@ impl Image {
         self.edits
     }
 
-    /// The parts that changed after this many edits. `None` if it is too old to know.
+    /// The parts that changed after this many edits, the oldest first. `None` if it is
+    /// too old to know, or if the image does not have that many edits.
     ///
     /// # Arguments
     ///

@@ -62,7 +62,9 @@ impl Layers {
         self.entities.get(&entity).copied().unwrap_or(default)
     }
 
-    /// The bits of these layers, or of all of them if there is none.
+    /// The bits of these layers, or every bit if `names` is empty. A name that no
+    /// entity uses adds nothing, so the result is 0 if there are only such names. The
+    /// default layer always exists.
     ///
     /// # Arguments
     ///

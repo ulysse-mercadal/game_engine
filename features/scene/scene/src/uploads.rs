@@ -50,8 +50,9 @@ impl<'a> Uploader<'a> {
         }
     }
 
-    /// `None` if there is no such mesh, if it is too large for the card, or if it has to wait.
-    /// The one that it replaces is used meanwhile.
+    /// The mesh to draw for this name, sent to the card if it is not there yet. If it
+    /// has to wait, it is the one that it replaces, or `None` if there was none. Also
+    /// `None` if there is no such mesh, or if it is too large for the card.
     ///
     /// # Arguments
     ///
@@ -70,9 +71,9 @@ impl<'a> Uploader<'a> {
         keep(named, before, name, sent)
     }
 
-    /// A material, plain white if there is no such one. While its images wait, it is
-    /// the one that it replaces, or has none of them. Even if the material is already
-    /// there, its images are marked as used.
+    /// A material, plain white if there is no such one. While some of its images wait,
+    /// it is the one that it replaces, or else has a white pixel in the place of those
+    /// that wait. Even if the material is already there, its images are marked as used.
     ///
     /// # Arguments
     ///

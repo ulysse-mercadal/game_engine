@@ -1,8 +1,8 @@
 use glam::Vec3;
 use scene_types::{Mesh, MeshError, Vertex};
 
-/// The front of triangles must be on the side of the normals. Those at the poles of a
-/// sphere are flat, so they have none.
+/// The front of triangles must be on the side of the normals. Some triangles at the
+/// poles of a sphere are flat, so they have no front and are left out.
 ///
 /// # Arguments
 ///

@@ -73,8 +73,8 @@ impl Transform {
     /// Turns the object towards a point, given relative to the parent like
     /// `translation`. Does nothing if it is already on it.
     ///
-    /// When it looks straight up or down, any axis can be the one above it, since the
-    /// usual one does not work.
+    /// Y stays above it, except when it looks straight up or down: Z takes its place,
+    /// since an axis along the view cannot be above it.
     ///
     /// # Arguments
     ///
@@ -184,8 +184,9 @@ impl GlobalTransform {
         forward.normalize_or(Vec3::NEG_Z)
     }
 
-    /// Without the scale, which parents that are turned can bend. It keeps
-    /// [`forward`](Self::forward). There is none for an entity that is flat.
+    /// Where it is turned, without the scale, which parents that are turned can bend.
+    /// It keeps [`forward`](Self::forward). It is the identity if what is above the
+    /// entity is along its forward direction, which can happen when it is flat.
     pub fn rotation(&self) -> Quat {
         let up = self.affine.transform_vector3(Vec3::Y);
         let rotation = look_to_quat(self.forward(), up.normalize_or(Vec3::Y)).inverse();
