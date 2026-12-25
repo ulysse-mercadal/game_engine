@@ -80,7 +80,8 @@ impl MeshPipelines {
         }
     }
 
-    /// Draws everything that the eye may see. The pass must have the layout of the materials at the group 1.
+    /// Draws everything that the eye may see. The pass must have the layout of the materials at the
+    /// group 1.
     pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
         for batch in &meshes.batches {
             for instances in &batch.visible {
