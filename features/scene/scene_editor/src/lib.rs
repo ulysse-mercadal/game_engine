@@ -1,5 +1,6 @@
 //! Panels that show the scene: its entities, and what it looks like.
 
+mod actions;
 mod drop;
 mod edits;
 mod hierarchy;
@@ -11,17 +12,14 @@ mod tools;
 mod viewport;
 
 use asset_editor_types::{AssetKind, AssetKinds};
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    Action, ActionContext, Commands, ComponentLook, CountLabel, CountLabels, EditorPlugin,
-    EditorRegistrar, FieldKind, FieldLook, Place, ToolbarParts, Workspace, WorldView,
-    export_editor_plugin,
+    Commands, ComponentLook, CountLabel, CountLabels, EditorPlugin, EditorRegistrar, FieldKind,
+    FieldLook, Place, ToolbarParts, Workspace, WorldView, export_editor_plugin,
 };
-use edits::Axis;
 use engine_api::Manifest;
 use hierarchy::Hierarchy;
-use scene_editor_types::{ViewModes, ViewOverlays, ViewTools, is_any_visible, set_hidden};
+use scene_editor_types::{ViewModes, ViewOverlays, ViewTools};
 use scene_types::DRAWN_OBJECTS;
 use tools::ToolButtons;
 use viewport::{GameView, SceneView};
@@ -55,9 +53,7 @@ impl EditorPlugin for SceneEditor {
         looks()
             .into_iter()
             .for_each(|look| registrar.component(look));
-        actions()
-            .into_iter()
-            .for_each(|action| registrar.action(action));
+        actions::register(registrar);
     }
 }
 
@@ -124,85 +120,4 @@ fn looks() -> [ComponentLook; 11] {
         ComponentLook::hidden("engine.inactive"),
         ComponentLook::hidden("engine.scene_number"),
     ]
-}
-
-fn actions() -> Vec<Action> {
-    let has_selection: fn(&ActionContext) -> bool = |ctx| ctx.selection.main().is_some();
-    let has_several: fn(&ActionContext) -> bool = |ctx| ctx.selection.entities().len() > 1;
-    let align = |id, label, run| Action {
-        id,
-        label,
-        icon: None,
-        shortcut: None,
-        workspace: None,
-        is_enabled: has_several,
-        run,
-    };
-    vec![
-        Action {
-            id: "scene.add_entity",
-            label: "New object",
-            icon: Some(Icon::Add),
-            shortcut: Some(KeyboardShortcut::new(
-                Modifiers::COMMAND.plus(Modifiers::SHIFT),
-                Key::N,
-            )),
-            workspace: None,
-            is_enabled: |_| true,
-            run: |ctx| edits::add_entity(ctx.commands, None),
-        },
-        Action {
-            id: "scene.duplicate",
-            label: "Duplicate",
-            icon: Some(Icon::Duplicate),
-            shortcut: Some(edits::DUPLICATE),
-            workspace: None,
-            is_enabled: has_selection,
-            run: |ctx| edits::duplicate(ctx.commands, ctx.selection.entities()),
-        },
-        Action {
-            id: "scene.group",
-            label: "Make a group",
-            icon: Some(Icon::Group),
-            shortcut: Some(edits::GROUP),
-            workspace: None,
-            is_enabled: has_selection,
-            run: |ctx| edits::group(ctx.world, ctx.commands, ctx.selection.entities()),
-        },
-        align("scene.align_x", Axis::X.label(), |ctx| {
-            align_to_main(ctx, Axis::X)
-        }),
-        align("scene.align_y", Axis::Y.label(), |ctx| {
-            align_to_main(ctx, Axis::Y)
-        }),
-        align("scene.align_z", Axis::Z.label(), |ctx| {
-            align_to_main(ctx, Axis::Z)
-        }),
-        Action {
-            id: "scene.hide",
-            label: "Hide or show",
-            icon: Some(Icon::Hidden),
-            shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::H)),
-            workspace: None,
-            is_enabled: has_selection,
-            run: |ctx| {
-                let entities = ctx.selection.entities();
-                let hides = is_any_visible(ctx.world, entities);
-                set_hidden(ctx.world, ctx.commands, entities, hides);
-            },
-        },
-        Action {
-            id: "scene.delete",
-            label: "Delete",
-            icon: Some(Icon::Delete),
-            shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::Delete)),
-            workspace: None,
-            is_enabled: has_selection,
-            run: |ctx| edits::delete(ctx.commands, ctx.selection.entities()),
-        },
-    ]
-}
-
-fn align_to_main(ctx: &mut ActionContext, axis: Axis) {
-    edits::align(ctx.world, ctx.commands, ctx.selection.entities(), axis);
 }

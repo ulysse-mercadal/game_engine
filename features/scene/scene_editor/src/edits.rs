@@ -1,6 +1,6 @@
 //! What the user can do to the tree of entities.
 
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
+use bevy_reflect::Reflect;
 use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ChildOf, Entity};
@@ -12,12 +12,10 @@ use scene_editor_types::{ancestors, parent_of};
 use scene_types::{GlobalTransform, Name, Transform};
 use std::collections::HashSet;
 
-pub const DUPLICATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
-pub const GROUP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
-
-pub fn add_entity(commands: &mut Commands, parent: Option<Entity>) {
-    let name = Name(tr("Object").to_owned());
-    let mut spawn = Spawn::default().with(&name).with(&Transform::default());
+pub fn add_entity(commands: &mut Commands, name: String, parent: Option<Entity>) {
+    let mut spawn = Spawn::default()
+        .with(&Name(name))
+        .with(&Transform::default());
     if let Some(parent) = parent {
         spawn = spawn.with(&ChildOf(parent));
     }
@@ -73,8 +71,10 @@ fn shared_parent(world: WorldView, entities: &[Entity]) -> Option<Entity> {
     parents.all(|parent| parent == Some(first)).then_some(first)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One of the axes of the world.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Axis {
+    #[default]
     X,
     Y,
     Z,
