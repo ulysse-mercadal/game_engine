@@ -13,11 +13,16 @@ use gamepads::Gamepads;
 use glam::Vec2;
 
 impl Editor {
-    /// Keys do not reach the shortcuts of the editor while the user plays. Escape gives
-    /// them back, and the game gets it too.
+    /// Gives a game what the user does while they play. Keys do not reach the shortcuts
+    /// of the editor meanwhile. Escape gives them back, and the game gets it too.
+    ///
+    /// What is for one game is not seen by the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub(crate) fn read_game_input(&mut self, ctx: &Context) {
         let player = self.player(ctx);
-        // The others do not see what is for one game.
         let played = player.and_then(|player| played(&self.engine, &self.party, &player));
         for engine in std::iter::once(&self.engine).chain(self.party.engines()) {
             if !played.is_some_and(|played| std::ptr::eq(played, engine)) {
@@ -45,6 +50,10 @@ impl Editor {
     }
 
     /// Where the user plays. `None` if the keyboard is for the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     fn player(&self, ctx: &Context) -> Option<PlayerView> {
         let is_here = ctx.input(|input| input.focused);
         let focused = ctx.memory(|memory| memory.focused()).filter(|_| is_here)?;
@@ -58,6 +67,13 @@ impl Editor {
     }
 
     /// Hides the cursor if the game asks for it, and only while the user plays.
+    ///
+    /// Some systems only know one way to do it. The one that lets the cursor stay still
+    /// is better.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub(crate) fn capture_cursor(&mut self, ctx: &Context) {
         let is_asked = |player: &PlayerView| {
             let world = played(&self.engine, &self.party, player).map(Engine::world);
@@ -72,7 +88,6 @@ impl Editor {
             return;
         }
         let grabs = match is_captured {
-            // Some systems only know the first one. The second one is better.
             true => &[CursorGrab::Confined, CursorGrab::Locked][..],
             false => &[CursorGrab::None],
         };
@@ -82,8 +97,12 @@ impl Editor {
         ctx.send_viewport_cmd(ViewportCommand::CursorVisible(!is_captured));
     }
 
-    /// Call it with what the window receives, before egui does. A captured cursor stays over
-    /// the game, or it would click on what it cannot be seen to go over.
+    /// Keeps a captured cursor over the game, or it would click on the panels that it
+    /// goes over unseen. To call with what the window receives, before egui does.
+    ///
+    /// # Arguments
+    ///
+    /// * `events` - What the window receives.
     pub fn hold_cursor(&self, events: &mut [Event]) {
         let Some(area) = self.captured else {
             return;
@@ -97,6 +116,12 @@ impl Editor {
 }
 
 /// The game that a player is in, next to the one of the scene or not.
+///
+/// # Arguments
+///
+/// * `engine` - The game of the scene.
+/// * `party` - The games next to it.
+/// * `player` - The player.
 fn played<'a>(
     engine: &'a Engine,
     party: &'a RunningParty,
@@ -108,12 +133,26 @@ fn played<'a>(
     }
 }
 
+/// Whether something comes from the keyboard.
+///
+/// # Arguments
+///
+/// * `event` - What happened.
 fn is_from_keyboard(event: &Event) -> bool {
     use Event::{Copy, Cut, Ime, Key, Paste, Text};
     matches!(event, Key { .. } | Text(_) | Copy | Cut | Paste(_) | Ime(_))
 }
 
-/// Puts what happened in the input of a game shown in `area`.
+/// Puts what happened in the input of a game.
+///
+/// The system makes the events to copy, cut and paste from the control key with C, X
+/// and V: they are these keys again.
+///
+/// # Arguments
+///
+/// * `event` - What happened.
+/// * `area` - Where the game is in the window.
+/// * `input` - The input of the game.
 fn read(event: &Event, area: Rect, input: &mut Input) {
     match *event {
         Event::Key {
@@ -129,7 +168,6 @@ fn read(event: &Event, area: Rect, input: &mut Input) {
                 None => {}
             }
         }
-        // What the system makes of the control key with C, X and V.
         Event::Copy => tap(Key::C, input),
         Event::Cut => tap(Key::X, input),
         Event::Paste(_) => tap(Key::V, input),
@@ -162,17 +200,34 @@ fn read(event: &Event, area: Rect, input: &mut Input) {
     }
 }
 
+/// A key that is pressed and released at once.
+///
+/// # Arguments
+///
+/// * `key` - The key.
+/// * `input` - The input of the game.
 fn tap(key: Key, input: &mut Input) {
     input.keys.press(key);
     input.keys.release(key);
 }
 
+/// A place in the image of the game, from 0 to 1 on each side. `None` out of it.
+///
+/// # Arguments
+///
+/// * `position` - The place in the window.
+/// * `area` - Where the game is in the window.
 fn place(position: Pos2, area: Rect) -> Option<Vec2> {
     let place = (position - area.min) / area.size();
     let place = area.contains(position).then_some(place)?;
     Some(Vec2::new(place.x, place.y))
 }
 
+/// The button of the mouse, as games call it.
+///
+/// # Arguments
+///
+/// * `button` - The button, as egui calls it.
 fn mouse_button(button: PointerButton) -> MouseButton {
     match button {
         PointerButton::Primary => MouseButton::Left,
@@ -184,6 +239,10 @@ fn mouse_button(button: PointerButton) -> MouseButton {
 }
 
 /// `None` for a key that games cannot use.
+///
+/// # Arguments
+///
+/// * `key` - The key, as egui calls it.
 fn find_key(key: egui::Key) -> Option<Key> {
     /// The names that are the same on both sides, then the others.
     macro_rules! table {

@@ -38,7 +38,11 @@ pub struct Look {
 /// Where a picture is kept.
 pub struct Kept(PathBuf);
 
-/// Changes with these files. `None` if one of them cannot be read.
+/// A text that changes with some files. `None` if one of them cannot be read.
+///
+/// # Arguments
+///
+/// * `files` - The files.
 pub fn stamp(files: &[PathBuf]) -> Option<String> {
     let mut state = Sha256::new();
     for path in files {
@@ -50,12 +54,18 @@ pub fn stamp(files: &[PathBuf]) -> Option<String> {
     Some(to_hex(state))
 }
 
+/// What was computed, as a text.
+///
+/// # Arguments
+///
+/// * `state` - What was computed.
 fn to_hex(state: Sha256) -> String {
     let bytes = state.finalize();
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 impl Folder {
+    /// Removes the pictures that were not used for a long time.
     pub fn remove_old(&self) {
         let files = std::fs::read_dir(&self.path).into_iter().flatten();
         for file in files.flatten().filter(|file| is_picture(&file.path())) {
@@ -81,13 +91,24 @@ impl Folder {
     }
 }
 
-/// Whatever else is in the folder is not touched.
+/// Whether a file is one of the pictures. Whatever else is in the folder is not
+/// touched.
+///
+/// # Arguments
+///
+/// * `path` - The file.
 fn is_picture(path: &Path) -> bool {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     name.len() == NAME_LENGTH && name.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 impl Look {
+    /// What makes the pictures look as they do.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Where the pictures are.
+    /// * `pipeline` - The text of the pipeline that draws them.
     pub fn new(folder: Folder, pipeline: String) -> Self {
         Self {
             folder,
@@ -97,6 +118,10 @@ impl Look {
     }
 
     /// The place of the picture of files that have this stamp.
+    ///
+    /// # Arguments
+    ///
+    /// * `stamp` - The stamp.
     pub fn place(&self, stamp: &str) -> Kept {
         let read = || stamp_of_code(&self.folder);
         let code = self.code.get_or_init(read);
@@ -106,20 +131,30 @@ impl Look {
     }
 }
 
+/// A text that changes with the code that draws.
+///
+/// # Arguments
+///
+/// * `folder` - Where the pictures are.
 fn stamp_of_code(folder: &Folder) -> String {
     stamp(&folder.code()).unwrap_or_default()
 }
 
 impl Kept {
+    /// The picture, if there is one. It counts as used today, so it is kept longer.
     pub fn read(&self) -> Option<RgbaImage> {
         let image = image::open(&self.0).ok()?.into_rgba8();
-        // It was used today.
         let file = File::options().append(true).open(&self.0);
         _ = file.and_then(|file| file.set_modified(SystemTime::now()));
         Some(image).filter(|image| image.dimensions() == (SIDE, SIDE))
     }
 
-    /// Without room on the disk, it is only drawn again the next time.
+    /// Writes the picture. Without room on the disk, it is only drawn again the next
+    /// time.
+    ///
+    /// # Arguments
+    ///
+    /// * `image` - The picture.
     pub fn write(&self, image: &RgbaImage) {
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);

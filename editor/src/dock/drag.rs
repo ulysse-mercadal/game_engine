@@ -23,16 +23,33 @@ fn dragged_id() -> Id {
     Id::unique("dragged panel")
 }
 
+/// The id of the panel that the user drags.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
 fn dragged(ui: &Ui) -> Option<String> {
     ui.data(|data| data.get_temp(dragged_id()))
 }
 
 /// Forgets the dragged panel, once every stack had a chance to take it.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
 pub fn end(ui: &Ui) {
     ui.data_mut(|data| data.remove::<String>(dragged_id()));
 }
 
 /// Starts, shows and ends the move of a tab.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `response` - The tab, with what the mouse does on it.
+/// * `panel` - The id of its panel.
+/// * `tab` - What the tab shows.
+/// * `changes` - What gets the panel that is dropped.
 pub fn follow(ui: &Ui, response: &Response, panel: &str, tab: &Tab, changes: &mut Changes) {
     if response.drag_started_by(PointerButton::Primary) {
         ui.data_mut(|data| data.insert_temp(dragged_id(), panel.to_owned()));
@@ -51,6 +68,12 @@ pub fn follow(ui: &Ui, response: &Response, panel: &str, tab: &Tab, changes: &mu
 }
 
 /// A copy of the tab next to the pointer.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `pointer` - Where the mouse is.
+/// * `tab` - What the tab shows.
 fn ghost(ui: &Ui, pointer: Pos2, tab: &Tab) {
     let theme = Theme::of(ui);
     let above = above(ui, Order::Tooltip);
@@ -80,6 +103,13 @@ fn ghost(ui: &Ui, pointer: Pos2, tab: &Tab) {
 
 /// Shows where the dragged panel can go in a stack that is under the pointer. Returns
 /// where it would go now.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - Where the stack is.
+/// * `bar` - Where its tabs are.
+/// * `stack` - The stack.
 pub fn targets(ui: &Ui, area: Rect, bar: Rect, stack: &Stack) -> Option<Target> {
     let panel = dragged(ui)?;
     let pointer = ui.ctx().pointer_latest_pos()?;
@@ -103,6 +133,17 @@ pub fn targets(ui: &Ui, area: Rect, bar: Rect, stack: &Stack) -> Option<Target> 
     chosen
 }
 
+/// Draws a place where the panel can go.
+///
+/// There is no icon for the top, so it is drawn here.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `place` - Where to draw it.
+/// * `target` - The place.
+/// * `icon` - Its icon.
+/// * `is_chosen` - Whether the panel would go there now.
 fn show_target(ui: &Ui, place: Rect, target: Target, icon: Icon, is_chosen: bool) {
     let theme = Theme::of(ui);
     let (fill, ink, line) = match is_chosen {
@@ -112,7 +153,6 @@ fn show_target(ui: &Ui, place: Rect, target: Target, icon: Icon, is_chosen: bool
     let painter = ui.painter();
     painter.rect(place, 9.0, fill, (1.0, line), StrokeKind::Inside);
     if target == Target::Top {
-        // There is no icon for this direction.
         let (center, half) = (place.center(), 3.5);
         let points = [
             center + vec2(-half, half / 2.0),
@@ -126,6 +166,11 @@ fn show_target(ui: &Ui, place: Rect, target: Target, icon: Icon, is_chosen: bool
 }
 
 /// The part of a stack that a panel would take.
+///
+/// # Arguments
+///
+/// * `area` - Where the stack is.
+/// * `target` - The place.
 fn landing(area: Rect, target: Target) -> Rect {
     let center = area.center();
     match target {
@@ -137,6 +182,12 @@ fn landing(area: Rect, target: Target) -> Rect {
     }
 }
 
+/// Shows the room that the panel would take.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - This room.
 fn preview(ui: &Ui, area: Rect) {
     let theme = Theme::of(ui);
     let radius = f32::from(size::PANEL_RADIUS);
@@ -146,6 +197,11 @@ fn preview(ui: &Ui, area: Rect) {
 }
 
 /// To draw over everything else, anywhere in the window.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `order` - What it is drawn over.
 fn above(ui: &Ui, order: Order) -> Ui {
     let layer = LayerId::new(order, Id::unique(("dock", order)));
     let builder = UiBuilder::new().layer_id(layer);

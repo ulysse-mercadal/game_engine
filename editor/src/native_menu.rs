@@ -19,11 +19,16 @@ pub struct NativeMenu {
 }
 
 impl NativeMenu {
+    /// A bar that is still empty. The window is drawn again when the user chooses
+    /// something in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub fn new(ctx: &Context) -> Self {
         let (sender, chosen) = channel();
         let ctx = ctx.clone();
         MenuEvent::set_event_handler(Some(Arc::new(move |event| {
-            // The window may be closing.
             let _ = sender.send(event);
             ctx.request_repaint();
         })));
@@ -35,6 +40,14 @@ impl NativeMenu {
     }
 
     /// Does what the user chose since the last frame, and shows what changed.
+    ///
+    /// The system checks and unchecks items by itself, so they are made again after a
+    /// choice.
+    ///
+    /// # Arguments
+    ///
+    /// * `editor` - The editor.
+    /// * `ctx` - The window.
     pub fn update(&mut self, editor: &mut Editor, ctx: &Context) {
         let mut has_events = false;
         for event in self.chosen.try_iter() {
@@ -48,7 +61,6 @@ impl NativeMenu {
             }
         }
         if has_events {
-            // The system checks and unchecks items by itself.
             self.content.clear();
         }
         let content = editor.menus();
@@ -69,9 +81,15 @@ impl NativeMenu {
     }
 }
 
+/// Makes the bar of the system. The id of an item is its position among all of them.
+///
+/// The first menu gets the name of the program from the system.
+///
+/// # Arguments
+///
+/// * `content` - The menus.
 fn build(content: &[Content]) -> muda::Result<Menu> {
     let bar = Menu::new();
-    // The system gives the first one the name of the program.
     let program = Submenu::with_items(
         "game_engine",
         true,
@@ -82,7 +100,6 @@ fn build(content: &[Content]) -> muda::Result<Menu> {
         ],
     )?;
     bar.append(&program)?;
-    // The position of an item, among all of them, is its id.
     let mut next = 0;
     for menu in content {
         let submenu = Submenu::new(menu.title, true);
@@ -94,6 +111,12 @@ fn build(content: &[Content]) -> muda::Result<Menu> {
     Ok(bar)
 }
 
+/// An item as the system wants it.
+///
+/// # Arguments
+///
+/// * `line` - The item, or a separator.
+/// * `next` - The next id, which goes up by one for each item.
 fn native(line: &Line, next: &mut usize) -> Box<dyn IsMenuItem> {
     let Line::Item(item) = line else {
         return Box::new(PredefinedMenuItem::separator());
@@ -119,7 +142,12 @@ fn native(line: &Line, next: &mut usize) -> Box<dyn IsMenuItem> {
     }
 }
 
-/// A key alone is left to the window, or the user could not write with it.
+/// A shortcut as the system wants it. A key alone is left to the window, or the user
+/// could not write with it.
+///
+/// # Arguments
+///
+/// * `shortcut` - The shortcut.
 fn accelerator(shortcut: &KeyboardShortcut) -> Option<Accelerator> {
     let modifiers = shortcut.modifiers;
     if modifiers.is_none() {

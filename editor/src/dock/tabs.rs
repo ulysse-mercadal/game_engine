@@ -23,6 +23,18 @@ const TITLE: f32 = PADDING + SMALL + 5.0;
 const BUTTON_SPACE: f32 = 32.0;
 pub const MORE_SPACE: f32 = 34.0;
 
+/// Draws a stack: its tabs, and the panel that is in front.
+///
+/// The panel keeps its state when it moves to another stack.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - Where the stack is.
+/// * `id` - What tells the stack from the others.
+/// * `stack` - The stack.
+/// * `contents` - What draws the panels and tells their titles.
+/// * `changes` - What the user does with the panels.
 pub(super) fn ui(
     ui: &mut Ui,
     area: Rect,
@@ -44,7 +56,6 @@ pub(super) fn ui(
     );
     let content = area.with_min_y(bar.bottom());
     if let Some(panel) = stack.panels.get(stack.active) {
-        // The same wherever the panel is, so that it keeps its state when it moves.
         let id = Id::unique(("panel", panel));
         (contents.draw)(panel, &mut inside(ui, id, content));
     }
@@ -53,6 +64,15 @@ pub(super) fn ui(
     }
 }
 
+/// Draws the tabs of a stack. Those that do not fit are in a menu.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `bar` - Where the tabs go.
+/// * `stack` - The stack.
+/// * `contents` - What draws the panels and tells their titles.
+/// * `changes` - What the user does with the panels.
 fn show_bar(ui: &mut Ui, bar: Rect, stack: &mut Stack, contents: &Contents, changes: &mut Changes) {
     let tabs: Vec<_> = stack
         .panels
@@ -84,6 +104,12 @@ fn show_bar(ui: &mut Ui, bar: Rect, stack: &mut Stack, contents: &Contents, chan
     stack.active = activated.unwrap_or(stack.active);
 }
 
+/// What the tab of a panel shows. A panel that is not there anymore only has its id.
+///
+/// # Arguments
+///
+/// * `panel` - The id of the panel.
+/// * `contents` - What draws the panels and tells their titles.
 fn tab(panel: &str, contents: &Contents) -> Tab {
     (contents.tab)(panel).unwrap_or_else(|| Tab {
         title: panel.to_owned(),
@@ -95,6 +121,12 @@ fn tab(panel: &str, contents: &Contents) -> Tab {
 }
 
 /// Which tabs fit. The active one always does.
+///
+/// # Arguments
+///
+/// * `widths` - The width of each tab.
+/// * `active` - The position of the active one.
+/// * `room` - The width that they have together.
 pub fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
     let gaps = 2.0 * widths.len().saturating_sub(1) as f32;
     if widths.iter().sum::<f32>() + gaps <= room {
@@ -113,6 +145,12 @@ pub fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
     visible
 }
 
+/// The width of a title.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `text` - The title.
 pub fn title_width(ui: &Ui, text: &str) -> f32 {
     let galley = ui
         .painter()
@@ -121,6 +159,10 @@ pub fn title_width(ui: &Ui, text: &str) -> f32 {
 }
 
 /// Texts of the badges of a tab, with whether they are about errors.
+///
+/// # Arguments
+///
+/// * `tab` - What the tab shows.
 fn badges(tab: &Tab) -> impl Iterator<Item = (String, bool)> {
     let failed = tab.has_failed.then(|| ("!".to_owned(), true));
     let errors = (tab.errors > 0).then(|| (tab.errors.to_string(), true));
@@ -128,13 +170,28 @@ fn badges(tab: &Tab) -> impl Iterator<Item = (String, bool)> {
     failed.into_iter().chain(errors).chain(warnings)
 }
 
+/// The width that a tab needs.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `tab` - What the tab shows.
 fn width(ui: &Ui, tab: &Tab) -> f32 {
     let badges = badges(tab).map(|(text, _)| 5.0 + (title_width(ui, &text) + 12.0).max(18.0));
     let title = TITLE + title_width(ui, &tab.title);
     (title + badges.sum::<f32>() + PADDING).ceil()
 }
 
-/// Returns whether it was clicked.
+/// Draws a tab, that the user can click, drag or close. Returns whether it was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - Where the tab is.
+/// * `panel` - The id of its panel.
+/// * `tab` - What the tab shows.
+/// * `is_active` - Whether its panel is in front.
+/// * `changes` - What the user does with the panels.
 fn show_tab(
     ui: &mut Ui,
     area: Rect,
@@ -177,6 +234,13 @@ fn show_tab(
 }
 
 /// Draws the icon, the title and the badges of a tab.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - Where the tab is.
+/// * `tab` - What the tab shows.
+/// * `ink` - The color of its text.
 pub fn draw(ui: &Ui, area: Rect, tab: &Tab, ink: Color32) {
     let theme = Theme::of(ui);
     let middle = area.center().y;
@@ -199,6 +263,14 @@ pub fn draw(ui: &Ui, area: Rect, tab: &Tab, ink: Color32) {
 }
 
 /// A cross over the end of a tab, which does not get wider for it.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - Where the tab is.
+/// * `id` - What tells the tab from the others.
+/// * `title` - The title of its panel.
+/// * `fill` - The color behind it.
 fn close(ui: &Ui, area: Rect, id: Id, title: &str, fill: Color32) -> bool {
     let theme = Theme::of(ui);
     let place = square(area.right_center() - vec2(12.0, 0.0), 18.0);
@@ -215,6 +287,12 @@ fn close(ui: &Ui, area: Rect, id: Id, title: &str, fill: Color32) -> bool {
 }
 
 /// A menu with the tabs that do not fit. Returns the one that was chosen.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - Where its button is.
+/// * `hidden` - The tabs that do not fit, with their positions.
 pub fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<usize> {
     let theme = Theme::of(ui);
     let id = ui.scope_id().with("more");
@@ -242,7 +320,15 @@ pub fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<us
     chosen
 }
 
-/// The button at the end of the bar.
+/// The menu of the panel that is in front, at the end of the bar.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `bar` - Where the tabs are.
+/// * `stack` - The stack.
+/// * `tabs` - What each tab shows.
+/// * `changes` - What the user does with the panels.
 fn options(ui: &mut Ui, bar: Rect, stack: &Stack, tabs: &[Tab], changes: &mut Changes) {
     let (Some(panel), Some(tab)) = (stack.panels.get(stack.active), tabs.get(stack.active)) else {
         return;
