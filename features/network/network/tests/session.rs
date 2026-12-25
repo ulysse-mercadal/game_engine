@@ -210,6 +210,15 @@ fn a_client_with_another_protocol_is_refused() {
 fn change_script(party: &mut Party, script: &str) {
     std::fs::write(party.folder.path().join("game.lua"), script).unwrap();
     party.run(80);
+    // Coming back takes longer on some systems.
+    let is_out = |game: &Engine| status(game).state == LinkState::Connecting;
+    for _ in 0..500 {
+        if !party.games.iter().any(is_out) {
+            break;
+        }
+        party.run(1);
+    }
+    party.run(10);
 }
 
 #[test]
