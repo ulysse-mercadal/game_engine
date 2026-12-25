@@ -1,0 +1,108 @@
+use crate::elements::{fills, lines, points};
+use bytemuck::{Pod, Zeroable};
+use edit_mesh_types::{Domain, EditableMesh, StoredMesh};
+use engine_api::Assets;
+use engine_api::ecs::{Definition, Resource};
+use glam::Mat4;
+use mesh_tools_types::Selection;
+use modeling_types::EditedMesh;
+use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
+use render_api::wgpu::{Buffer, BufferUsages, Device};
+use render_api::{ExtractContext, Extractor, RenderError};
+use scene_types::GlobalTransform;
+
+/// The mesh that is edited, on the GPU. `None` if there is none.
+#[derive(Resource, Default)]
+#[resource(id = "modeling_view.cage")]
+pub struct Cage(pub Option<CageBuffers>);
+
+pub struct CageBuffers {
+    /// Revision of the mesh, and what the user selects.
+    source: (u64, Domain),
+    /// Holds a [`CageUniform`].
+    pub uniform: Buffer,
+    pub fills: Option<Elements>,
+    pub lines: Option<Elements>,
+    pub points: Option<Elements>,
+}
+
+pub struct Elements {
+    pub buffer: Buffer,
+    pub count: u32,
+}
+
+/// The same as `Cage` in the shader.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct CageUniform {
+    place: [[f32; 4]; 4],
+    scale: f32,
+    /// How much of what is behind the surface is shown.
+    behind: f32,
+    padding: [f32; 2],
+}
+
+pub struct ExtractCage;
+
+impl Extractor for ExtractCage {
+    fn provides(&self) -> Definition {
+        Definition::resource::<Cage>()
+    }
+
+    fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
+        let old = ctx.inputs.remove::<Cage>().and_then(|cage| cage.0);
+        let cage = update(ctx, old);
+        ctx.inputs.insert(Cage(cage));
+        Ok(())
+    }
+}
+
+fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers> {
+    let edited = ctx.settings.get::<EditedMesh>()?;
+    let mesh = ctx.world.get::<EditableMesh>(edited.object)?;
+    let place = ctx.world.get::<GlobalTransform>(edited.object)?;
+    let assets = ctx.world.resource::<Assets>()?;
+    let (mesh, revision) = assets.get_with_revision::<StoredMesh>(&mesh.path)?;
+    let uniform = CageUniform {
+        place: Mat4::from(place.affine).to_cols_array_2d(),
+        scale: edited.scale,
+        behind: if edited.sees_through { 0.4 } else { 0.0 },
+        padding: [0.0; 2],
+    };
+    let source = (revision, edited.selects);
+    if let Some(old) = old.filter(|old| old.source == source) {
+        let bytes = bytemuck::bytes_of(&uniform);
+        ctx.queue.write_buffer(&old.uniform, 0, bytes);
+        return Some(old);
+    }
+    let selection = Selection::of(&mesh.0);
+    let device = ctx.device;
+    Some(CageBuffers {
+        source,
+        uniform: device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("cage"),
+            contents: bytemuck::bytes_of(&uniform),
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        }),
+        fills: upload(device, &fills(&mesh.0, &selection)),
+        lines: upload(device, &lines(&mesh.0, &selection, edited.selects)),
+        points: upload(device, &points(&mesh.0, &selection, edited.selects)),
+    })
+}
+
+/// `None` if there is nothing to draw, or too much for the card.
+fn upload<T: Pod>(device: &Device, elements: &[T]) -> Option<Elements> {
+    let contents: &[u8] = bytemuck::cast_slice(elements);
+    let largest = device.limits().max_buffer_size;
+    if contents.is_empty() || contents.len() as u64 > largest {
+        return None;
+    }
+    Some(Elements {
+        buffer: device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("cage"),
+            contents,
+            usage: BufferUsages::VERTEX,
+        }),
+        count: elements.len() as u32,
+    })
+}

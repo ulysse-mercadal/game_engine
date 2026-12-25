@@ -1,5 +1,5 @@
 use bevy_reflect::Reflect;
-use engine_api::ecs::{Component, Entity, Query, With};
+use engine_api::ecs::{Component, Entity, Query, With, World};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Quat, Vec3};
 use std::collections::HashSet;
@@ -79,6 +79,41 @@ impl Transform {
     }
 }
 
+/// An animation shows the object somewhere for a moment, in the editor. This is where it really
+/// is: what is saved, and what comes back afterwards.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
+#[component(id = "scene.previewed", always_active, transient)]
+pub struct Previewed {
+    pub place: Transform,
+    /// Where the animation put it. The user can move it from there.
+    pub shown: Transform,
+}
+
+impl Previewed {
+    /// Where the object is, with what the user moved since it is shown.
+    pub fn real_place(&self, current: &Transform) -> Transform {
+        fn pick<T: PartialEq>(real: T, shown: T, current: T) -> T {
+            if shown == current { real } else { current }
+        }
+        let (place, shown) = (&self.place, &self.shown);
+        Transform {
+            translation: pick(place.translation, shown.translation, current.translation),
+            rotation: pick(place.rotation, shown.rotation, current.rotation),
+            scale: pick(place.scale, shown.scale, current.scale),
+        }
+    }
+
+    /// Puts an object back where it really is.
+    pub fn take_back(world: &mut World, entity: Entity) {
+        let Some(previewed) = world.remove::<Self>(entity) else {
+            return;
+        };
+        if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+            *transform = previewed.real_place(&transform);
+        }
+    }
+}
+
 /// Where an entity ends up in the world. Each update computes it from [`Transform`]
 /// and the parents. Entities get it when they get a transform, and lose it when the
 /// transform is removed or disabled: from then on they do not move their children.
@@ -120,6 +155,12 @@ pub struct MeshInstance {
     /// Without it, or if it does not exist, the mesh is plain white.
     pub material: String,
 }
+
+/// What draws an object whose mesh is computed, along with its [`MeshInstance`] if it has one.
+/// Each update can compute it again, so it is not saved.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "scene.drawn_meshes", transient)]
+pub struct DrawnMeshes(pub Vec<MeshInstance>);
 
 /// Point of view of the image.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]

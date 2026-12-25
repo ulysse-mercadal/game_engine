@@ -4,6 +4,9 @@ use crate::surface::to_screen;
 use glam::Vec3;
 use material_editor_types::{MaterialSlot, SlotPart};
 
+/// The color of a relief that does not go out of the surface.
+const FLAT_RELIEF: [u8; 4] = [128, 128, 255, 255];
+
 pub const ALL: [MaterialSlot; 5] = [
     MaterialSlot {
         id: "material.color",
@@ -57,8 +60,7 @@ pub const ALL: [MaterialSlot; 5] = [
         }],
         suffix: "relief",
         image: |images| &mut images.normal,
-        // Out of the surface: it is flat.
-        blank: |_| [128, 128, 255, 255],
+        blank: |_| FLAT_RELIEF,
         prepare: |_| {},
     },
     MaterialSlot {
@@ -99,6 +101,11 @@ pub const ALL: [MaterialSlot; 5] = [
     },
 ];
 
+/// The byte of a level.
+///
+/// # Arguments
+///
+/// * `value` - From 0 to 1.
 fn level(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
 }

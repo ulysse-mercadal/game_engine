@@ -1,10 +1,12 @@
 //! Materials read from the files of a project.
 
+use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use engine::Engine;
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, Command, Tasks};
 use material_types::{FileState, MaterialFiles, PutMaterial, encode_image};
 use scene_types::{Image, Material, MeshInstance, Wrap};
+use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 
@@ -36,11 +38,22 @@ impl Game {
         (Self { engine, folder }, object)
     }
 
+    /// Changes a file, as another program would.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
+    /// * `content` - The new content of the file.
     fn write(&self, path: &str, content: &[u8]) {
         std::fs::write(self.folder.path().join(path), content).unwrap();
         self.assets(Assets::files_changed);
     }
 
+    /// Changes the image, as another program would.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The level of every pixel.
     fn write_image(&self, value: u8) {
         let image = Image::filled([2, 2], [value; 4]).unwrap();
         self.write(IMAGE, &encode_image(IMAGE, &image).unwrap());
@@ -58,6 +71,11 @@ impl Game {
         self.engine.world()
     }
 
+    /// Looks at the assets, or changes them.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - Gets the assets.
     fn assets<R>(&self, change: impl FnOnce(&mut Assets) -> R) -> R {
         change(&mut self.world().resource_mut::<Assets>().unwrap())
     }
@@ -71,6 +89,11 @@ impl Game {
     }
 }
 
+/// The file of a material with an image.
+///
+/// # Arguments
+///
+/// * `roughness` - From 0 to 1.
 fn paint(roughness: f32) -> String {
     let image = r#"{"path": "textures/Paint.png", "wrap": ["clamp", "mirror"]}"#;
     format!(r#"{{"roughness": {roughness}, "images": {{"color": {image}}}}}"#)
@@ -114,6 +137,7 @@ fn a_file_that_did_not_change_is_not_replaced() {
     assert_eq!(game.assets(origins), old);
 }
 
+/// It is only read again once the user gives it up.
 #[test]
 fn what_the_user_changed_wins_over_the_disk() {
     let (mut game, _) = Game::new();
@@ -130,7 +154,6 @@ fn what_the_user_changed_wins_over_the_disk() {
     game.write(MATERIAL, paint(0.75).as_bytes());
     game.update();
     assert_eq!(game.roughness(), 0.5);
-    // Unless the user gives it up.
     let world = game.world();
     let mut files = world.resource_mut::<MaterialFiles>().unwrap();
     files.forget_changes(&mut world.resource_mut::<Assets>().unwrap());
@@ -155,4 +178,24 @@ fn a_file_that_cannot_be_read_is_tried_again() {
     game.update();
     assert!(!is_failed(&game));
     assert_eq!(game.roughness(), 0.25);
+}
+
+/// The user gives a material to a mesh before choosing its faces.
+#[test]
+fn the_materials_of_a_mesh_are_read_even_if_no_face_has_them() {
+    let (mut game, object) = Game::new();
+    assert!(game.engine.world_mut().despawn(object));
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.write_image(50);
+    let mut mesh = EditMesh::default();
+    mesh.set_materials(vec![MATERIAL.to_owned()]);
+    let path = "meshes/Cube.mesh";
+    game.assets(|assets| assets.insert(path, StoredMesh(Arc::new(mesh))));
+    let object = EditableMesh {
+        path: path.to_owned(),
+    };
+    game.engine.world_mut().spawn(object).unwrap();
+    game.update();
+    assert_eq!(game.roughness(), 0.25);
+    assert_eq!(game.first_byte(), 50);
 }

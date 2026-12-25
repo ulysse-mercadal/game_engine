@@ -111,5 +111,6 @@ jobs:
         run: MIRIFLAGS="$MIRIFLAGS -Zmiri-tree-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --lib --test query --test world --test migration --test robustness --test groups --test relations
       # rayon::in_place_scope itself breaks the experimental aliasing rules when
       # a worker is slow to leave its last job. Races are still detected.
+      # So every test that runs systems is in this one.
       - name: Check the scheduler for data races
         run: MIRIFLAGS="$MIRIFLAGS -Zmiri-disable-stacked-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --test schedule

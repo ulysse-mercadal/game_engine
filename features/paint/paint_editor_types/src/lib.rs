@@ -79,6 +79,11 @@ pub struct FalloffShape {
     pub falloff: Falloff,
 }
 
+/// Every brush, in order.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
 pub fn brushes(extensions: &Extensions) -> Vec<BrushKind> {
     let all = extensions.get::<Brushes>();
     let mut all: Vec<_> = all.filter_map(|brush| brush.call(|it| *it)).collect();
@@ -86,6 +91,11 @@ pub fn brushes(extensions: &Extensions) -> Vec<BrushKind> {
     all
 }
 
+/// Every way to mix colors, in order.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
 pub fn blend_modes(extensions: &Extensions) -> Vec<BlendMode> {
     let all = extensions.get::<BlendModes>();
     let mut all: Vec<_> = all.filter_map(|mode| mode.call(|it| *it)).collect();
@@ -93,6 +103,11 @@ pub fn blend_modes(extensions: &Extensions) -> Vec<BlendMode> {
     all
 }
 
+/// Every curve from the center to the border of a brush, in order.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
 pub fn falloffs(extensions: &Extensions) -> Vec<FalloffShape> {
     let all = extensions.get::<Falloffs>();
     let mut all: Vec<_> = all.filter_map(|shape| shape.call(|it| *it)).collect();

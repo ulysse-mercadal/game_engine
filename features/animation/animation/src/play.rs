@@ -44,7 +44,7 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
             if !it.is_playing {
                 return None;
             }
-            let frame = timeline.frame_at(it.seconds, it.repeats);
+            let frame = timeline.frame_at(&it);
             it.seconds += delta * it.speed;
             Some((entity, curves, frame))
         });

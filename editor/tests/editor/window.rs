@@ -32,6 +32,21 @@ pub fn editor(project: &Project) -> Editor {
         &overlay::ENGINE_PLUGIN,
         &debug_view::ENGINE_PLUGIN,
         &shadow::ENGINE_PLUGIN,
+        &modeling::ENGINE_PLUGIN,
+        &modeling_view::ENGINE_PLUGIN,
+        &mesh_operations::ENGINE_PLUGIN,
+        &array_modifier::ENGINE_PLUGIN,
+        &bevel_modifier::ENGINE_PLUGIN,
+        &cast_modifier::ENGINE_PLUGIN,
+        &deform_modifier::ENGINE_PLUGIN,
+        &mirror_modifier::ENGINE_PLUGIN,
+        &screw_modifier::ENGINE_PLUGIN,
+        &smooth_modifier::ENGINE_PLUGIN,
+        &solidify_modifier::ENGINE_PLUGIN,
+        &subdivision_modifier::ENGINE_PLUGIN,
+        &triangulate_modifier::ENGINE_PLUGIN,
+        &weld_modifier::ENGINE_PLUGIN,
+        &wireframe_modifier::ENGINE_PLUGIN,
         &network::ENGINE_PLUGIN,
         &network_effects::ENGINE_PLUGIN,
         &network_library::ENGINE_PLUGIN,
@@ -39,6 +54,7 @@ pub fn editor(project: &Project) -> Editor {
         &animation::ENGINE_PLUGIN,
         &easing::ENGINE_PLUGIN,
         &curve_modifiers::ENGINE_PLUGIN,
+        &skeleton::ENGINE_PLUGIN,
         &material::ENGINE_PLUGIN,
     ];
     let panels = [
@@ -51,8 +67,23 @@ pub fn editor(project: &Project) -> Editor {
         &asset_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
         &import_editor::EDITOR_PLUGIN,
+        &modeling_editor::EDITOR_PLUGIN,
+        &mesh_operations_editor::EDITOR_PLUGIN,
+        &array_modifier_editor::EDITOR_PLUGIN,
+        &bevel_modifier_editor::EDITOR_PLUGIN,
+        &cast_modifier_editor::EDITOR_PLUGIN,
+        &deform_modifier_editor::EDITOR_PLUGIN,
+        &mirror_modifier_editor::EDITOR_PLUGIN,
+        &screw_modifier_editor::EDITOR_PLUGIN,
+        &smooth_modifier_editor::EDITOR_PLUGIN,
+        &solidify_modifier_editor::EDITOR_PLUGIN,
+        &subdivision_modifier_editor::EDITOR_PLUGIN,
+        &triangulate_modifier_editor::EDITOR_PLUGIN,
+        &weld_modifier_editor::EDITOR_PLUGIN,
+        &wireframe_modifier_editor::EDITOR_PLUGIN,
         &network_editor::EDITOR_PLUGIN,
         &animation_editor::EDITOR_PLUGIN,
+        &skeleton_editor::EDITOR_PLUGIN,
         &material_editor::EDITOR_PLUGIN,
         &brushes_editor::EDITOR_PLUGIN,
         &paint_editor::EDITOR_PLUGIN,
@@ -290,6 +321,19 @@ pub fn write_number(window: &mut Window, field: &str, text: &str) {
     press(window, Modifiers::COMMAND, Key::A);
     type_text(window, text);
     press(window, Modifiers::NONE, Key::Enter);
+}
+
+/// Waits for what is done in the background, then lets the panels use it.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+pub fn finish_tasks(window: &mut Window) {
+    for _ in 0..2 {
+        let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
+        tasks.wait();
+        window.run_steps(3);
+    }
 }
 
 /// Drags the last number that starts with this text to the right.

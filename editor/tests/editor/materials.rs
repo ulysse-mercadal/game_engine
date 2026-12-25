@@ -8,6 +8,10 @@ use engine_api::ecs::Entity;
 use scene_types::{Image, Material, MeshInstance};
 
 /// Selects an object of the model that comes with the project.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
 fn select_crate(window: &mut Window) -> Entity {
     let object = {
         let objects = window.state().world().query::<(Entity, &MeshInstance)>();
@@ -19,6 +23,12 @@ fn select_crate(window: &mut Window) -> Entity {
     object
 }
 
+/// The name of the material of an object, and what it is.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+/// * `object` - The object to look at.
 fn material_of(window: &Window, object: Entity) -> (String, Material) {
     let world = window.state().world();
     let path = world.get::<MeshInstance>(object).unwrap().material.clone();

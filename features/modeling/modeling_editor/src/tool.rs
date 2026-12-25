@@ -1,0 +1,199 @@
+//! What the mouse and the keys do in the view of the workspace.
+
+use crate::drag::Followed;
+use crate::edit_mode::{DOMAINS, edit};
+use crate::hint::show_motion;
+use crate::keys::{self, is_pressed};
+use crate::object_drag::Kind;
+use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
+use crate::objects;
+use crate::pick::Picker;
+use crate::state::Modeling;
+use editor_api::egui::{Area, Id, Key, KeyboardShortcut, Modifiers, Order, Sense, Ui};
+use editor_api::ui_kit::Icon;
+use editor_api::{Commands, WorldView};
+use engine_api::ResourceMap;
+use engine_api::ecs::Entity;
+use modeling_editor_types::MODELING;
+use modeling_types::{EditedMesh, MeshInEdit};
+use scene_editor_types::{Snap, ToolContext, ToolSettings, ToolView, ViewTool};
+
+/// Turns the edition of the mesh on and off.
+pub const TOGGLE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Tab);
+pub struct ModelingTool;
+
+impl ViewTool for ModelingTool {
+    fn id(&self) -> &'static str {
+        "modeling.tool"
+    }
+
+    fn label(&self) -> &'static str {
+        "Modeling"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Mesh
+    }
+
+    fn key(&self) -> Option<Key> {
+        None
+    }
+
+    fn order(&self) -> i32 {
+        0
+    }
+
+    fn workspace(&self) -> Option<&str> {
+        Some(MODELING)
+    }
+
+    fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
+        // The numbers choose what is selected, and F fills holes: another key shows the
+        // selection.
+        let is_editing = session.get::<Modeling>().is_some_and(|it| it.is_editing);
+        is_editing && (key == Key::F || DOMAINS.iter().any(|(used, _)| *used == key))
+    }
+
+    fn is_busy(&self, session: &ResourceMap) -> bool {
+        session.get::<Modeling>().is_some_and(Modeling::is_busy)
+    }
+
+    fn view_settings(&self, ctx: &ToolView, settings: &mut ResourceMap) {
+        let Some(state) = ctx.session.get::<Modeling>() else {
+            return;
+        };
+        if let Some(edited) = state.edited(ctx.world, ctx.selection.main()) {
+            settings.insert(EditedMesh {
+                object: edited.object,
+                selects: state.selects,
+                sees_through: state.sees_through,
+                scale: state.scale,
+            });
+        }
+    }
+
+    fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
+        // It is put back at the end, so that the context can be used with it.
+        let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
+        state.scale = ui.pixels_per_point();
+        let is_taken = update(ui, ctx, &mut state);
+        if state.is_busy() {
+            ctx.commands.hold_shortcuts();
+            shield(ui);
+        }
+        let edited = state.edited(ctx.world, ctx.selection.main());
+        show_as_edited(ctx, edited.map(|edited| edited.path));
+        if let Some(last) = state.last.take() {
+            ctx.session.insert(last);
+        }
+        ctx.session.insert(state);
+        is_taken
+    }
+}
+
+/// The click that ends a gesture may be anywhere: it must not press a button too.
+fn shield(ui: &Ui) {
+    let window = ui.ctx().content_rect();
+    let area = Area::new(Id::unique("modeling shield")).order(Order::Foreground);
+    area.fixed_pos(window.min).show(ui.ctx(), |ui| {
+        ui.allocate_rect(window, Sense::click_and_drag());
+    });
+}
+
+/// Tells the engine which mesh is edited, to not draw what the user hid.
+fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
+    let new = MeshInEdit(path);
+    let known = ctx.world.resource::<MeshInEdit>();
+    if known.is_some_and(|known| *known != new) {
+        ctx.commands.preview(new);
+    }
+}
+
+/// Returns whether the mouse is for the tool.
+fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
+    let ends_nothing = !std::mem::take(&mut state.ignores_mouse);
+    if go_on(ui, ctx, state) {
+        return true;
+    }
+    if !ends_nothing {
+        // The click that ended an operation does nothing else.
+        state.ignores_mouse = ui.input(|input| input.pointer.any_down());
+        return true;
+    }
+    if std::mem::take(&mut state.moves_copies) {
+        let action = ObjectAction::Follow(Kind::Move);
+        run_on_objects(ui, ctx, state, action, "Duplicate");
+    }
+    let is_over = ctx.view.contains_pointer() && keys::are_free(ui);
+    let main = ctx.selection.main();
+    if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {
+        toggle_editing(state, ctx.world, ctx.commands, main);
+    }
+    if ctx.view.contains_pointer() && is_pressed(ui, &[TOGGLE]) {
+        keys::leave_controls(ui);
+    }
+    match state.edited(ctx.world, main) {
+        Some(edited) => {
+            edit(ui, ctx, state, &edited, is_over);
+            true
+        }
+        None => {
+            change_objects(ui, ctx, state, is_over);
+            false
+        }
+    }
+}
+
+/// Goes from the objects to the mesh of one, or back.
+pub fn toggle_editing(
+    state: &mut Modeling,
+    world: WorldView,
+    commands: &mut Commands,
+    main: Entity,
+) {
+    let is_editing = state.edited(world, Some(main)).is_some();
+    state.is_editing = !is_editing && objects::can_edit(world, main);
+    if state.is_editing {
+        objects::make_editable(world, commands, main);
+    }
+}
+
+/// Follows what already started. Returns whether there was something.
+fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
+    if !state.is_busy() {
+        return false;
+    }
+    let settings = ctx.session.get_or_default::<ToolSettings>().clone();
+    let steps = steps(ui, &settings);
+    if let Some(drag) = state.object_drag.take() {
+        show_motion(ui, ctx, drag.motion(), drag.label(), drag.place(), None);
+        state.object_drag = drag.follow(ui, ctx, steps, settings.is_local);
+    }
+    if let Some(drag) = state.drag.take() {
+        let (motion, label) = (drag.motion(), drag.label());
+        show_motion(ui, ctx, motion, label, drag.place(), drag.error());
+        let (cage, sees_through) = (&mut state.cage, state.sees_through);
+        let is_local = settings.is_local;
+        match drag.follow(ui, ctx, cage, sees_through, steps, is_local) {
+            Followed::GoesOn(drag) => state.drag = Some(drag),
+            Followed::Ended(Some(last)) => state.last = Some(last),
+            Followed::Ended(None) => {}
+        }
+    }
+    if let Some(area) = state.area.take()
+        && let Some(edited) = state.edited(ctx.world, ctx.selection.main())
+    {
+        let picker = Picker::new(&mut state.cage, &edited, ctx.projection, state.sees_through);
+        let (view, domain) = (ctx.view.rect, state.selects);
+        state.area = area.follow(ui, view, &picker, &edited, domain, ctx.commands);
+    }
+    state.ignores_mouse = !state.is_busy();
+    ui.request_repaint();
+    true
+}
+
+/// The steps to follow. A key does the opposite of the setting.
+fn steps(ui: &Ui, settings: &ToolSettings) -> Option<Snap> {
+    let is_opposite = ui.input(|input| input.modifiers.command);
+    (settings.is_snapping != is_opposite).then_some(settings.snap)
+}

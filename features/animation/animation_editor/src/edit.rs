@@ -167,7 +167,7 @@ impl Edit {
     }
 
     /// The commands that write what is different.
-    fn write(&self, world: WorldView) -> Vec<Box<dyn Command>> {
+    pub fn write(&self, world: WorldView) -> Vec<Box<dyn Command>> {
         let mut commands: Vec<Box<dyn Command>> = Vec::new();
         for (entity, curves) in &self.curves {
             if !world.is_alive(*entity) || self.is_done(world, *entity, curves) {

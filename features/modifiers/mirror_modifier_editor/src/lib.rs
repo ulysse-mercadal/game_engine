@@ -1,0 +1,46 @@
+//! Shows the settings of the modifier "Mirror".
+
+use editor_api::ui_kit::{Icon, Language};
+use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
+use engine_api::Manifest;
+use modeling_editor_types::{ModifierLook, ModifierLooks};
+
+const COMPONENT: &str = "modifier.mirror";
+
+#[derive(Default)]
+struct MirrorEditor;
+
+export_editor_plugin!(MirrorEditor);
+
+impl EditorPlugin for MirrorEditor {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("mirror_modifier_editor", env!("CARGO_PKG_VERSION"))
+            .depends_on("mirror_modifier")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        registrar.component(look());
+        registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
+            component: COMPONENT,
+            label: "Mirror",
+            group: ModifierLook::GENERATE,
+        }));
+    }
+}
+
+fn look() -> ComponentLook {
+    ComponentLook::new(COMPONENT, Icon::Detach)
+        .added_elsewhere()
+        .field(FieldLook::new("x", "Across X"))
+        .field(FieldLook::new("y", "Across Y"))
+        .field(FieldLook::new("z", "Across Z"))
+        .field(FieldLook::new("object", "Center"))
+        .field(
+            FieldLook::new("merge_distance", "Merge closer than")
+                .unit("m")
+                .at_least(0.0)
+                .decimals(4)
+                .starts_at(0.001),
+        )
+}

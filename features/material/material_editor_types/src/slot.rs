@@ -39,6 +39,10 @@ pub struct SlotPart {
 
 impl MaterialSlot {
     /// Name of the image that a material has there.
+    ///
+    /// # Arguments
+    ///
+    /// * `material` - The material.
     pub fn image_of(&self, material: &Material) -> Option<String> {
         let mut images = material.images.clone();
         (self.image)(&mut images).take()
@@ -46,6 +50,10 @@ impl MaterialSlot {
 }
 
 /// Every slot, in order.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
 pub fn slots(extensions: &Extensions) -> Vec<MaterialSlot> {
     let slots = extensions.get::<MaterialSlots>();
     let mut slots: Vec<_> = slots.filter_map(|slot| slot.call(|it| *it)).collect();
@@ -55,6 +63,14 @@ pub fn slots(extensions: &Extensions) -> Vec<MaterialSlot> {
 
 /// Gives a new image to a material that is a file. Returns the name of the image. `None` if
 /// images cannot have this size.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `path` - The file, from the folder of the project.
+/// * `material` - The material.
+/// * `slot` - Which image of the material it is.
+/// * `size` - In pixels.
 pub fn add_image(
     assets: &Assets,
     path: &str,

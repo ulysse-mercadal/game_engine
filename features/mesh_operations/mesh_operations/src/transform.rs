@@ -1,0 +1,263 @@
+//! Changes that only move vertices.
+
+use crate::common::selected;
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use engine_api::ecs::Component;
+use glam::{Mat3, Quat, Vec3};
+use mesh_tools_types::{Nearest, smooth, thickness_directions};
+use modeling_types::{Gesture, Operation, OperationError};
+use std::collections::BinaryHeap;
+
+/// Changes the vertices close to those that are selected too, less and less with the distance.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spread {
+    /// How far it goes. Nothing else moves when it is 0.
+    pub radius: f32,
+    /// Counts the distance along the edges, so that other parts of the mesh do not move.
+    pub follows_edges: bool,
+}
+
+impl Spread {
+    /// For each vertex, how much it follows the selected ones, from 0 to 1.
+    fn weights(self, mesh: &EditMesh, selected: &[bool]) -> Vec<f32> {
+        if self.radius <= 0.0 {
+            return selected.iter().map(|it| f32::from(*it)).collect();
+        }
+        let distances = match self.follows_edges {
+            true => distances_along_edges(mesh, selected, self.radius),
+            false => distances(mesh, selected, self.radius),
+        };
+        let hidden = mesh.values::<bool>(Domain::Vertex, names::HIDDEN);
+        let weights = distances.into_iter().enumerate().map(|(vertex, distance)| {
+            if hidden.is_some_and(|hidden| hidden[vertex]) {
+                return 0.0;
+            }
+            let near = (1.0 - distance / self.radius).clamp(0.0, 1.0);
+            near * near * (3.0 - 2.0 * near)
+        });
+        weights.collect()
+    }
+
+    /// The wheel changes the radius.
+    fn follow(self, gesture: &Gesture) -> Self {
+        let radius = self.radius * 1.1_f32.powi(gesture.scrolled);
+        Self { radius, ..self }
+    }
+}
+
+fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
+    let positions = mesh.positions().iter().zip(selected);
+    let sources = positions.clone().filter(|(_, is_selected)| **is_selected);
+    let sources = Nearest::new(sources.map(|(position, _)| *position).collect());
+    let distances = positions.map(|(position, is_selected)| match is_selected {
+        true => 0.0,
+        false => sources.distance(*position, longest),
+    });
+    distances.collect()
+}
+
+fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
+    /// The closest one comes out of the heap first.
+    #[derive(PartialEq)]
+    struct Reached(f32, u32);
+    impl Eq for Reached {}
+    impl PartialOrd for Reached {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for Reached {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            other.0.total_cmp(&self.0).then(self.1.cmp(&other.1))
+        }
+    }
+    let topology = Topology::new(mesh);
+    let mut distances = vec![f32::INFINITY; selected.len()];
+    let mut waiting = BinaryHeap::new();
+    for (vertex, _) in (0..).zip(selected).filter(|(_, is_selected)| **is_selected) {
+        distances[vertex as usize] = 0.0;
+        waiting.push(Reached(0.0, vertex));
+    }
+    while let Some(Reached(distance, vertex)) = waiting.pop() {
+        if distance > distances[vertex as usize] || distance > longest {
+            continue;
+        }
+        for edge in topology.vertex_edges(vertex) {
+            let [a, b] = mesh.edges()[*edge as usize];
+            let other = if a == vertex { b } else { a };
+            let distance = distance + mesh.position(a).distance(mesh.position(b));
+            if distance < distances[other as usize] {
+                distances[other as usize] = distance;
+                waiting.push(Reached(distance, other));
+            }
+        }
+    }
+    distances
+}
+
+/// Moves the selected vertices with `change`, and those around them as much as they follow.
+fn move_vertices(
+    mesh: &EditMesh,
+    spread: Spread,
+    change: impl Fn(Vec3) -> Vec3,
+) -> Result<EditMesh, OperationError> {
+    let selection = selected(mesh)?;
+    let weights = spread.weights(mesh, &selection.vertices);
+    let mut mesh = mesh.clone();
+    for (position, weight) in mesh.positions_mut().iter_mut().zip(weights) {
+        if weight > 0.0 {
+            *position = position.lerp(change(*position), weight);
+        }
+    }
+    Ok(mesh)
+}
+
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "mesh.move")]
+pub struct Move {
+    pub offset: Vec3,
+    pub spread: Spread,
+}
+
+impl Operation for Move {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            offset: gesture.offset(None),
+            spread: self.spread.follow(gesture),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        move_vertices(mesh, self.spread, |position| position + self.offset)
+    }
+}
+
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.rotate")]
+pub struct Rotate {
+    /// In radians.
+    pub angle: f32,
+    pub axis: Vec3,
+    pub center: Vec3,
+    pub spread: Spread,
+}
+
+impl Default for Rotate {
+    fn default() -> Self {
+        Self {
+            angle: 0.0,
+            axis: Vec3::Y,
+            center: Vec3::ZERO,
+            spread: Spread::default(),
+        }
+    }
+}
+
+impl Operation for Rotate {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        let (axis, angle) = gesture.turn();
+        Self {
+            angle,
+            axis,
+            center: gesture.center,
+            spread: self.spread.follow(gesture),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let axis = self.axis.normalize_or(Vec3::Y);
+        let turn = Quat::from_axis_angle(axis, self.angle);
+        move_vertices(mesh, self.spread, |position| {
+            self.center + turn * (position - self.center)
+        })
+    }
+}
+
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.resize")]
+pub struct Resize {
+    /// How much it grows along each axis: each line is where one of them goes.
+    pub factors: Mat3,
+    pub center: Vec3,
+    pub spread: Spread,
+}
+
+impl Default for Resize {
+    fn default() -> Self {
+        Self {
+            factors: Mat3::IDENTITY,
+            center: Vec3::ZERO,
+            spread: Spread::default(),
+        }
+    }
+}
+
+impl Operation for Resize {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            factors: gesture.factors(),
+            center: gesture.center,
+            spread: self.spread.follow(gesture),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        move_vertices(mesh, self.spread, |position| {
+            self.center + self.factors * (position - self.center)
+        })
+    }
+}
+
+/// Moves each vertex along the direction that the surface looks to.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "mesh.push_along_normals")]
+pub struct PushAlongNormals {
+    pub distance: f32,
+}
+
+impl Operation for PushAlongNormals {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            distance: gesture.typed.unwrap_or(gesture.away),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        let directions = thickness_directions(mesh, &Topology::new(mesh));
+        let mut mesh = mesh.clone();
+        let positions = mesh.positions_mut();
+        for vertex in selection.elements(Domain::Vertex) {
+            positions[vertex as usize] += directions[vertex as usize] * self.distance;
+        }
+        Ok(mesh)
+    }
+}
+
+/// Moves each vertex towards the middle of its neighbors.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.smooth")]
+pub struct SmoothVertices {
+    pub factor: f32,
+    pub repeat: u32,
+}
+
+impl Default for SmoothVertices {
+    fn default() -> Self {
+        Self {
+            factor: 0.5,
+            repeat: 1,
+        }
+    }
+}
+
+impl Operation for SmoothVertices {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        let amount = |vertex| f32::from(selection.vertices[vertex as usize]) * self.factor;
+        let mut mesh = mesh.clone();
+        smooth(&mut mesh, amount, self.repeat.min(1000));
+        Ok(mesh)
+    }
+}

@@ -104,12 +104,28 @@ impl Assets {
         self.get_with_revision(name).map(|(asset, _)| asset)
     }
 
+    /// Every asset of a type with its name, in no order.
+    pub fn all<A: Asset>(&self) -> impl Iterator<Item = (&str, &A)> {
+        let entries = self.entries.get(A::KIND).into_iter().flatten();
+        let current = entries.filter(|(_, entry)| entry.schema == A::SCHEMA);
+        current.filter_map(|(name, entry)| Some((name.as_str(), entry.value.downcast_ref()?)))
+    }
+
     /// Also gives a number that changes each time the asset is replaced. No other
     /// asset ever has the same, even in another world.
     pub fn get_with_revision<A: Asset>(&self, name: &str) -> Option<(&A, u64)> {
         let entry = self.entries.get(A::KIND)?.get(name)?;
         let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;
         Some((current.value.downcast_ref()?, current.revision))
+    }
+
+    /// The names of every asset of a type, sorted.
+    pub fn names<A: Asset>(&self) -> Vec<&str> {
+        let assets = self.entries.get(A::KIND).into_iter().flatten();
+        let current = assets.filter(|(_, entry)| entry.schema == A::SCHEMA);
+        let mut names: Vec<_> = current.map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        names
     }
 
     /// Tells that files of the folder changed, so what was read from them is old.

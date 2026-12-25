@@ -3,8 +3,10 @@
 use engine_api::ecs::{Added, Changed, ChildOf, Component, Entity, Moment, Resource, World};
 use glam::Affine3A;
 use render_api::ExtractContext;
-use scene_render_types::{GpuMesh, InstanceData, Sphere, visible_layers};
-use scene_types::{GlobalTransform, Hidden, Layer, Layers, MeshInstance};
+use scene_render_types::{
+    DeformedMesh, DeformedMeshes, GpuMesh, InstanceData, Sphere, visible_layers,
+};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Layer, Layers, MeshInstance};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -19,9 +21,11 @@ pub struct Objects {
     layers: Option<Layers>,
     /// Bits of the layers that the camera sees.
     visible: u32,
+    /// Those that have a mesh of their own, and whether it is inside out.
+    deformed: HashMap<Entity, bool>,
     pub groups: Vec<Group>,
-    /// Group and row of each object. The rows are those of the vectors below.
-    rows: HashMap<Entity, (usize, usize)>,
+    /// Group and row of each mesh of each object. The rows are those of the vectors below.
+    rows: HashMap<Entity, Vec<(usize, usize)>>,
     pub instances: Vec<InstanceData>,
     pub entities: Arc<Vec<Entity>>,
     pub bounds: Arc<Vec<Sphere>>,
@@ -33,17 +37,24 @@ pub struct Group {
     mesh: String,
     pub material: String,
     pub mirrored: bool,
+    /// The only object of the group, if its mesh is its own.
+    deformed: Option<Entity>,
     pub instances: Range<u32>,
     /// `None` if there is no such mesh. The group is then empty.
     pub uploaded: Option<Arc<GpuMesh>>,
 }
 
-type Key<'a> = (&'a str, &'a str, bool);
+type Key<'a> = (&'a str, &'a str, bool, Option<Entity>);
 
 struct Object<'a> {
     entity: Entity,
     place: &'a Affine3A,
 }
+
+/// Finds a mesh by name, or the one of the object that it belongs to.
+trait FindMesh: FnMut(&str, Option<Entity>) -> Option<Arc<GpuMesh>> {}
+
+impl<F: FnMut(&str, Option<Entity>) -> Option<Arc<GpuMesh>>> FindMesh for F {}
 
 impl Objects {
     /// Reads what changed in the world. `mesh` gives those that exist, by name. Returns the
@@ -51,13 +62,23 @@ impl Objects {
     pub fn update(
         &mut self,
         ctx: &ExtractContext,
-        mut mesh: impl FnMut(&str) -> Option<Arc<GpuMesh>>,
+        deformed: &DeformedMeshes,
+        mut named: impl FnMut(&str) -> Option<Arc<GpuMesh>>,
     ) -> Range<usize> {
+        let mut mesh = |name: &str, owner: Option<Entity>| match owner {
+            Some(owner) => deformed.get(&owner).map(|it| it.mesh.clone()),
+            None => named(name),
+        };
         let since = std::mem::replace(&mut self.moment, ctx.world.moment());
-        let is_same = self.has_same_objects(ctx, since) && self.has_same_meshes(&mut mesh);
+        let is_same = self.has_same_objects(ctx, since)
+            && self.has_same_owners(deformed)
+            && self.has_same_meshes(&mut mesh);
         let moved = is_same.then(|| self.follow(ctx.world, since)).flatten();
+        if moved.is_some() {
+            self.bend(ctx.world, deformed);
+        }
         moved.unwrap_or_else(|| {
-            self.read_all(ctx, mesh);
+            self.read_all(ctx, deformed, mesh);
             0..self.instances.len()
         })
     }
@@ -69,6 +90,7 @@ impl Objects {
             return false;
         };
         let is_changed = is_changed::<MeshInstance>(world, since)
+            || is_changed::<DrawnMeshes>(world, since)
             || is_changed::<Layer>(world, since)
             || is_changed::<Hidden>(world, since)
             || is_changed::<ChildOf>(world, since)
@@ -78,10 +100,18 @@ impl Objects {
         world.knows(since) && !is_changed && visible_layers(ctx, layers) == self.visible
     }
 
-    fn has_same_meshes(&self, mut mesh: impl FnMut(&str) -> Option<Arc<GpuMesh>>) -> bool {
+    fn has_same_owners(&self, deformed: &DeformedMeshes) -> bool {
+        let is_known = |(owner, it): (&Entity, &DeformedMesh)| {
+            self.deformed.get(owner) == Some(&it.is_mirrored)
+        };
+        self.deformed.len() == deformed.len() && deformed.iter().all(is_known)
+    }
+
+    fn has_same_meshes(&self, mut mesh: impl FindMesh) -> bool {
         let revision = |mesh: &Option<Arc<GpuMesh>>| mesh.as_ref().map(|mesh| mesh.revision);
         let mut groups = self.groups.iter();
-        groups.all(|group| revision(&group.uploaded) == revision(&mesh(&group.mesh)))
+        groups
+            .all(|group| revision(&group.uploaded) == revision(&mesh(&group.mesh, group.deformed)))
     }
 
     /// Moves the objects that changed place. `None` if one has to go to another group.
@@ -90,43 +120,70 @@ impl Objects {
             world.query_since::<(Entity, &GlobalTransform, Changed<GlobalTransform>)>(since);
         let mut rows = Rows::default();
         for (entity, place, ()) in moved.iter() {
-            let Some((group, row)) = self.rows.get(&entity) else {
-                continue;
-            };
-            let (group, row) = (&self.groups[*group], *row);
-            if is_mirrored(&place.affine) != group.mirrored {
-                return None;
+            let is_bent_over = self.deformed.get(&entity) == Some(&true);
+            for (group, row) in self.rows.get(&entity).into_iter().flatten() {
+                let (group, row) = (&self.groups[*group], *row);
+                if is_mirrored(&place.affine) ^ is_bent_over != group.mirrored {
+                    return None;
+                }
+                self.instances[row].rows = instance_rows(&place.affine);
+                if let Some(mesh) = &group.uploaded {
+                    Arc::make_mut(&mut self.bounds)[row] = moved_sphere(mesh.bounds, &place.affine);
+                }
+                rows.add(row);
             }
-            self.instances[row].rows = instance_rows(&place.affine);
-            if let Some(mesh) = &group.uploaded {
-                Arc::make_mut(&mut self.bounds)[row] = moved_sphere(mesh.bounds, &place.affine);
-            }
-            rows.add(row);
         }
         Some(rows.0.unwrap_or_default())
+    }
+
+    /// Takes the new shape of the meshes that bend.
+    fn bend(&mut self, world: &World, deformed: &DeformedMeshes) {
+        for group in &mut self.groups {
+            let mesh = group.deformed.and_then(|owner| deformed.get(&owner));
+            let place = group
+                .deformed
+                .and_then(|owner| world.get::<GlobalTransform>(owner));
+            if let (Some(mesh), Some(place)) = (mesh, place) {
+                let mesh = &mesh.mesh;
+                let row = group.instances.start as usize;
+                Arc::make_mut(&mut self.bounds)[row] = moved_sphere(mesh.bounds, &place.affine);
+                group.uploaded = Some(mesh.clone());
+            }
+        }
     }
 
     fn read_all(
         &mut self,
         ctx: &ExtractContext,
-        mut mesh: impl FnMut(&str) -> Option<Arc<GpuMesh>>,
+        deformed: &DeformedMeshes,
+        mut mesh: impl FindMesh,
     ) {
         let world = ctx.world;
         let children = |it| world.sources::<ChildOf>(it);
         let hidden = Hidden::spread(&world.query(), children);
         let layers = Layers::new(&world.query(), children);
         let visible = visible_layers(ctx, &layers);
-        let query = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+        let instances = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+        let computed = world.query::<(Entity, &DrawnMeshes, &GlobalTransform)>();
+        let computed = computed.iter().flat_map(|(entity, meshes, place)| {
+            let meshes = meshes.0.iter();
+            meshes.map(move |mesh| (entity, mesh, place))
+        });
         let is_drawn = |it| !hidden.contains(&it) && layers.of(it) & visible != 0;
-        let drawn = query.iter().filter(|(entity, ..)| is_drawn(*entity));
+        let drawn = instances.iter().chain(computed);
+        let drawn = drawn.filter(|(entity, ..)| is_drawn(*entity));
 
         let mut all = Self {
             moment: self.moment,
             visible,
+            deformed: deformed
+                .iter()
+                .map(|(owner, it)| (*owner, it.is_mirrored))
+                .collect(),
             ..Self::default()
         };
-        for (key, objects) in group(drawn) {
-            all.add_group(key, &objects, &layers, mesh(key.0));
+        for (key, objects) in group(drawn, deformed) {
+            all.add_group(key, &objects, &layers, mesh(key.0, key.3));
         }
         all.layers = Some(layers);
         *self = all;
@@ -134,7 +191,7 @@ impl Objects {
 
     fn add_group(
         &mut self,
-        (name, material, mirrored): Key,
+        (name, material, mirrored, deformed): Key,
         objects: &[Object],
         layers: &Layers,
         mesh: Option<Arc<GpuMesh>>,
@@ -143,7 +200,7 @@ impl Objects {
         if let Some(mesh) = &mesh {
             for object in objects {
                 let place = (self.groups.len(), self.instances.len());
-                self.rows.insert(object.entity, place);
+                self.rows.entry(object.entity).or_default().push(place);
                 self.instances.push(InstanceData {
                     rows: instance_rows(object.place),
                     layer: layers.of(object.entity),
@@ -158,6 +215,7 @@ impl Objects {
             mesh: name.to_owned(),
             material: material.to_owned(),
             mirrored,
+            deformed,
             instances: first as u32..self.instances.len() as u32,
             uploaded: mesh,
         });
@@ -187,13 +245,18 @@ fn is_any(mut items: impl Iterator) -> bool {
 /// Sorted, so that a scene is always drawn in the same order.
 fn group<'a>(
     objects: impl Iterator<Item = (Entity, &'a MeshInstance, &'a GlobalTransform)>,
+    deformed: &DeformedMeshes,
 ) -> Vec<(Key<'a>, Vec<Object<'a>>)> {
     let mut groups: Vec<(Key, Vec<Object>)> = Vec::new();
     let mut places: HashMap<Key, usize> = HashMap::new();
     let mut last = 0;
     for (entity, object, place) in objects {
         let place = &place.affine;
-        let key = (&*object.mesh, &*object.material, is_mirrored(place));
+        let own = deformed.get(&entity);
+        let is_bent_over = own.is_some_and(|it| it.is_mirrored);
+        let mirrored = is_mirrored(place) ^ is_bent_over;
+        let owner = own.map(|_| entity);
+        let key = (&*object.mesh, &*object.material, mirrored, owner);
         // Neighbors are often alike, and comparing is faster than looking for.
         if groups.get(last).is_none_or(|(other, _)| *other != key) {
             last = *places.entry(key).or_insert(groups.len());

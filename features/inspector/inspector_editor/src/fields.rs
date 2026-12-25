@@ -1,9 +1,10 @@
 //! Controls for the value of any type.
 
 use crate::file::{FileChoices, file_field};
-use crate::first_value::{first_value, first_variant, is_option};
+use crate::first_value::{first_item, first_value, first_variant, is_option};
 use crate::list_change::ListChange;
 use crate::numbers::{self, Angle};
+use crate::objects::ObjectChoices;
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
@@ -11,9 +12,9 @@ use editor_api::ui_kit::{
     ItemAction, ListAction, ListItems, Property, Theme, check_box, check_row, choice, link_toggle,
     list_buttons, next_line, section, size, text, tr,
 };
-use editor_api::{ComponentLook, FieldKind, FieldLook};
+use editor_api::{ComponentLook, FieldKind, FieldLook, PanelContext, WorldView};
 use engine_api::ecs::Value;
-use scene_editor_types::layer_label;
+use scene_editor_types::{ToolSettings, layer_label, layer_names};
 use serde_json::Map;
 use serde_json::value::Index;
 use std::cell::Cell;
@@ -46,7 +47,7 @@ pub enum Change {
 }
 
 /// What the user chose for every value.
-pub struct Options {
+pub struct Options<'a> {
     /// What angles are multiples of, in degrees.
     pub angle_step: Option<f64>,
     /// Whether the axes of a scale keep their proportions. The user can change it.
@@ -54,6 +55,62 @@ pub struct Options {
     /// Names of the layers that can be chosen.
     pub layers: Vec<String>,
     pub files: FileChoices,
+    pub objects: ObjectChoices<'a>,
+    /// For each field that has some.
+    pub choices: Vec<FieldChoices>,
+}
+
+impl<'a> Options<'a> {
+    /// What the fields of a value need.
+    pub fn read(
+        ui: &Ui,
+        ctx: &mut PanelContext<'a>,
+        look: Option<&ComponentLook>,
+        value: &Value,
+    ) -> Self {
+        let files = FileChoices::read(ui, ctx, look, value);
+        let settings = ctx.session.get_or_default::<ToolSettings>();
+        Self {
+            angle_step: settings.steps().map(|steps| f64::from(steps.angle)),
+            links_scale: Cell::new(settings.links_scale),
+            layers: layer_names(ctx.world),
+            objects: ObjectChoices::new(ctx.world),
+            files,
+            choices: FieldChoices::read(ctx.world, look),
+        }
+    }
+}
+
+/// What the user can choose in the fields with this name and this label.
+pub struct FieldChoices {
+    pub name: &'static str,
+    pub label: &'static str,
+    /// The value, and what the user reads.
+    pub all: Vec<(String, String)>,
+}
+
+impl FieldChoices {
+    /// What the texts of a component can be, even those inside of a structure.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - where to look
+    /// * `look` - the one of the component
+    pub fn read(world: WorldView, look: Option<&ComponentLook>) -> Vec<Self> {
+        let mut found = Vec::new();
+        let mut waiting: Vec<_> = look.into_iter().flat_map(|look| &look.fields).collect();
+        while let Some(field) = waiting.pop() {
+            waiting.extend(&field.fields);
+            if let Some(choices) = field.choices {
+                found.push(Self {
+                    name: field.name,
+                    label: field.label,
+                    all: choices(world),
+                });
+            }
+        }
+        found
+    }
 }
 
 impl Edit {
@@ -76,7 +133,7 @@ struct Field<'a> {
     /// What differs between the values that this one stands for, see [`differences`].
     mixed: &'a Value,
     indent: f32,
-    options: &'a Options,
+    options: &'a Options<'a>,
 }
 
 /// Shows the value of a component, whose type may be unknown, and lets the user change
@@ -182,6 +239,7 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         }
         Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),
         Value::String(layer) if is_layer(field) => edit_layer(ui, layer, field),
+        Value::String(chosen) if choices(field).is_some() => edit_choice(ui, chosen, field),
         Value::String(path) if file_kind(field).is_some() => {
             let shown = (!is_mixed).then_some(&**path);
             let kind = file_kind(field).unwrap_or_default();
@@ -193,6 +251,8 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
             *written = text(ui, label, shown, |_| None)?;
             Some(Edit::default())
         }
+        // Only the text of an entity is left.
+        Value::String(_) => edit_object(ui, value, field, false),
         Value::Array(items) if path(info) == "glam::Quat" => {
             numbers::edit_rotation(ui, label, items, is_mixed, field.options.angle_step)
         }
@@ -202,10 +262,15 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
             let is_mixed = |index: usize| !part(field.mixed, index).is_null();
             numbers::edit_vector(ui, label, items, is_mixed, kind, field.look)
         }
-        // The text of an entity means nothing to edit by hand.
-        Value::String(text) => note(ui, text),
         Value::Null | Value::Object(_) => note(ui, tr("No value")),
     }
+}
+
+fn edit_object(ui: &mut Ui, value: &mut Value, field: Field, optional: bool) -> Option<Edit> {
+    let shown = (!field.is_mixed()).then_some(&*value);
+    let objects = &field.options.objects;
+    *value = objects.field(ui, field.label, shown, optional)?;
+    Some(Edit::default())
 }
 
 /// Chooses among the layers that objects are in.
@@ -216,6 +281,29 @@ fn edit_layer(ui: &mut Ui, layer: &mut String, field: Field) -> Option<Edit> {
     let chosen = choice(ui, field.label, shown, &labels)?;
     layer.clone_from(&names[chosen]);
     Some(Edit::default())
+}
+
+/// Chooses among what a plugin allows. The current value may not exist anymore.
+fn edit_choice(ui: &mut Ui, chosen: &mut String, field: Field) -> Option<Edit> {
+    let all = choices(field)?;
+    let labels: Vec<_> = all.iter().map(|(_, label)| label.as_str()).collect();
+    let known = all.iter().find(|(value, _)| value == chosen);
+    let current = match known {
+        Some((_, label)) => label.as_str(),
+        None if chosen.is_empty() => field.absent(tr("None")),
+        None => chosen.as_str(),
+    };
+    let current = (!field.is_mixed()).then_some(current);
+    let index = choice(ui, field.label, current, &labels)?;
+    chosen.clone_from(&all[index].0);
+    Some(Edit::default())
+}
+
+fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
+    let look = field.look.filter(|look| look.choices.is_some())?;
+    let mut all = field.options.choices.iter();
+    let found = all.find(|it| it.name == look.name && it.label == look.label)?;
+    Some(&found.all)
 }
 
 fn note(ui: &mut Ui, text: &str) -> Option<Edit> {
@@ -470,7 +558,7 @@ fn edit_list(ui: &mut Ui, items: &mut Vec<Value>, field: Field) -> Option<Edit> 
     let label = format!("{} ({})", field.label, items.len());
     let content = |ui: &mut Ui| edit_list_items(ui, items, field);
     let edit = group(ui, &label, field.indent, content);
-    let first = item_type(field.info, 0).and_then(first_value);
+    let first = item_type(field.info, 0).and_then(|info| first_item(info, field.look));
     let first = first.filter(|_| items.len() < MAX_ITEMS);
     let default = field.default.and_then(Value::as_array);
     let is_changed = default.is_some_and(|default| field.is_mixed() || default != items);
@@ -549,6 +637,11 @@ fn edit_option(
         Some(VariantInfo::Tuple(some)) => some.field_at(0).and_then(UnnamedField::type_info),
         _ => None,
     };
+    if is_handle(info) {
+        return edit_line(ui, value, field, |ui, value| {
+            edit_object(ui, value, field, true)
+        });
+    }
     let start = field.look.and_then(|look| numbers::start(look, path(info)));
     let first = start.or_else(|| info.and_then(first_value));
     let default = field.default.filter(|default| !default.is_null());

@@ -34,6 +34,11 @@ pub fn transport(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) -> 
         if all.on_hover_text(label).clicked() {
             session.shows_all = !session.shows_all;
         }
+        let label = tr("Record what changes as keys");
+        let record = tool_toggle(ui, Icon::Record, label, session.records);
+        if record.on_hover_text(label).clicked() {
+            session.records = !session.records;
+        }
         let button = Button::new(tr("Animate a property")).icon(Icon::Add);
         make_room(ui, button.width(ui));
         ui.add_enabled_ui(!ctx.selection.entities().is_empty(), |ui| {

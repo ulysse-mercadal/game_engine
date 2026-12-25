@@ -1,0 +1,26 @@
+[package]
+name = "modeling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+edit_mesh_types.workspace = true
+engine_api.workspace = true
+import_types.workspace = true
+modeling_types.workspace = true
+scene_types.workspace = true
+
+[dev-dependencies]
+bevy_reflect.workspace = true
+engine.workspace = true
+glam.workspace = true
+scene.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,379 @@
+//! Meshes made in the workspace "Modeling".
+
+use crate::scenes::Copy;
+use crate::window::*;
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use egui_kittest::kittest::Queryable;
+use engine_api::ecs::{ChildOf, Entity};
+use engine_api::{Assets, Tasks};
+use glam::Vec3;
+use mesh_tools_types::Selection;
+use modeling_types::{ModifiedMeshes, StackedModifier};
+use scene_types::{Hidden, MeshInstance, Transform};
+use std::sync::Arc;
+
+const MODELING: &str = "Espace de travail Modélisation";
+/// Over the view, away from what is drawn over the image.
+const OVER: Pos2 = pos2(700.0, 420.0);
+/// The closest corner of a cube that is looked at.
+const CORNER: Pos2 = pos2(780.0, 382.0);
+
+fn open_modeling() -> Window {
+    let mut window = open();
+    open_tab(&mut window, MODELING);
+    window.hover_at(OVER);
+    window.run_steps(2);
+    window
+}
+
+/// A new cube of a meter at the origin, whose mesh is edited. It is drawn first: the view goes
+/// around what is drawn.
+fn edit_cube() -> Window {
+    let mut window = open_modeling();
+    press(&mut window, Modifiers::SHIFT, Key::A);
+    click(&mut window, "Cube");
+    wait(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Period);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    window
+}
+
+fn main_object(window: &mut Window) -> Entity {
+    window
+        .state_mut()
+        .selection()
+        .main()
+        .expect("it is selected")
+}
+
+fn mesh(window: &mut Window) -> Arc<EditMesh> {
+    let object = main_object(window);
+    let world = window.state().world();
+    let path = world.get::<EditableMesh>(object).unwrap().path.clone();
+    let assets = world.resource::<Assets>().unwrap();
+    assets.get::<StoredMesh>(&path).unwrap().0.clone()
+}
+
+/// How many vertices, edges and faces the mesh has.
+fn counts(window: &mut Window) -> [usize; 3] {
+    let mesh = mesh(window);
+    [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| mesh.count(domain))
+}
+
+fn selected(window: &mut Window, domain: Domain) -> usize {
+    let mesh = mesh(window);
+    Selection::of(&mesh).elements(domain).count()
+}
+
+fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
+    let points = mesh.positions().iter().copied();
+    [
+        points.clone().reduce(Vec3::min).unwrap(),
+        points.reduce(Vec3::max).unwrap(),
+    ]
+}
+
+fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
+    window.hover_at(from);
+    window.run_steps(1);
+    window.drag_at(from);
+    window.run_steps(1);
+    for step in 1..=5 {
+        window.hover_at(from + moved * step as f32 / 5.0);
+        window.run_steps(1);
+    }
+    window.drop_at(from + moved);
+    window.run_steps(3);
+}
+
+/// Lets what is computed in the background end.
+fn wait(window: &mut Window) {
+    for _ in 0..3 {
+        window.run_steps(1);
+        window.state().world().resource::<Tasks>().unwrap().wait();
+    }
+    window.run_steps(2);
+}
+
+#[test]
+fn a_shape_is_added_then_moved_with_the_keys_of_a_mesh_editor() {
+    let mut window = edit_cube();
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    let before = bounds(&mesh(&mut window));
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::G);
+    press(&mut window, Modifiers::NONE, Key::X);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let after = bounds(&mesh(&mut window));
+    assert_eq!(after, before.map(|corner| corner + Vec3::X * 3.0));
+    undo(&mut window);
+    assert_eq!(bounds(&mesh(&mut window)), before);
+    redo(&mut window);
+    assert_eq!(bounds(&mesh(&mut window)), after);
+    no_message(&window);
+}
+
+#[test]
+fn escape_and_the_right_button_take_everything_back() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = mesh(&mut window);
+    press(&mut window, Modifiers::NONE, Key::S);
+    window.hover_at(OVER + vec2(80.0, 30.0));
+    window.run_steps(2);
+    assert_ne!(bounds(&mesh(&mut window)), bounds(&before));
+    // Nothing is undone in the middle of it.
+    undo(&mut window);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+
+    press(&mut window, Modifiers::NONE, Key::R);
+    window.hover_at(OVER + vec2(-80.0, 90.0));
+    window.run_steps(2);
+    assert_ne!(bounds(&mesh(&mut window)), bounds(&before));
+    let place = OVER + vec2(-80.0, 90.0);
+    window.event(egui_button(place, PointerButton::Secondary, true));
+    window.run_steps(1);
+    window.event(egui_button(place, PointerButton::Secondary, false));
+    window.run_steps(3);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    // No menu was opened by this click.
+    assert!(window.query_by_label("Lisser les sommets").is_none());
+}
+
+fn egui_button(pos: Pos2, button: PointerButton, pressed: bool) -> editor_api::egui::Event {
+    editor_api::egui::Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn faces_are_clicked_then_extruded() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    let center = window.get_by_role_and_label(Role::Tab, "Scène").rect();
+    let center = pos2(center.left() + 395.0, OVER.y);
+    click_at(&mut window, center);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    window.hover_at(center);
+    press(&mut window, Modifiers::NONE, Key::E);
+    press(&mut window, Modifiers::NONE, Key::Num1);
+    // A click accepts too, and selects nothing else.
+    click_at(&mut window, center);
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    let [low, high] = bounds(&mesh(&mut window));
+    assert!(((high - low).element_sum() - 4.0).abs() < 1e-4);
+    // Its settings are still there to be changed.
+    assert!(window.query_by_label("Extruder").is_some());
+    // The next click is a new one.
+    click_at(&mut window, pos2(1080.0, 780.0));
+    assert_eq!(selected(&mut window, Domain::Face), 0);
+    no_message(&window);
+}
+
+#[test]
+fn a_box_selects_what_is_seen_or_everything() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    assert_eq!(selected(&mut window, Domain::Vertex), 0);
+    let (from, moved) = (pos2(300.0, 220.0), vec2(800.0, 662.0));
+    drag(&mut window, from, moved);
+    let seen = selected(&mut window, Domain::Vertex);
+    assert!((4..8).contains(&seen), "{seen}");
+    click(&mut window, "Voir à travers le maillage");
+    drag(&mut window, from, moved);
+    assert_eq!(selected(&mut window, Domain::Vertex), 8);
+    undo(&mut window);
+    assert_eq!(selected(&mut window, Domain::Vertex), seen);
+}
+
+#[test]
+fn a_loop_is_cut_under_the_mouse_then_slides() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::COMMAND, Key::R);
+    window.hover_at(OVER + vec2(3.0, 0.0));
+    window.run_steps(2);
+    // It is only shown.
+    let shown = counts(&mut window);
+    window.hover_at(OVER);
+    if shown != [12, 20, 10] {
+        // The middle of a face is far from every edge.
+        for step in 1..12 {
+            window.hover_at(OVER + vec2(step as f32 * 15.0, 0.0));
+            window.run_steps(2);
+            if counts(&mut window) == [12, 20, 10] {
+                break;
+            }
+        }
+    }
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    undo(&mut window);
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    no_message(&window);
+}
+
+#[test]
+fn the_settings_of_the_last_operation_do_it_again() {
+    let mut window = edit_cube();
+    // The shape that was just added is the last operation.
+    write_number(&mut window, "Taille", "6");
+    finish_tasks(&mut window);
+    let [low, high] = bounds(&mesh(&mut window));
+    assert_eq!(high - low, Vec3::splat(6.0));
+    undo(&mut window);
+    let [low, high] = bounds(&mesh(&mut window));
+    assert_eq!(high - low, Vec3::ONE);
+    no_message(&window);
+}
+
+#[test]
+fn modifiers_are_stacked_then_applied() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    let drawn = |window: &mut Window| {
+        wait(window);
+        let modified = window.state().world().resource::<ModifiedMeshes>().unwrap();
+        modified.0[&object].mesh.count(Domain::Face)
+    };
+    assert_eq!(drawn(&mut window), 6);
+    for name in ["Subdivision", "Répétition"] {
+        click(&mut window, "Ajouter un modificateur");
+        click(&mut window, name);
+        assert_eq!(main_object(&mut window), object);
+    }
+    let subdivided = drawn(&mut window);
+    assert_eq!(subdivided, 48);
+    // The mesh that is edited stays the same.
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    let modifiers = |window: &Window| {
+        let world = window.state().world();
+        let modifiers = world.query::<(Entity, &StackedModifier, &ChildOf)>();
+        modifiers.iter().count()
+    };
+    assert_eq!(modifiers(&window), 2);
+    click(&mut window, "Options de Subdivision");
+    click(&mut window, "Appliquer");
+    assert_eq!(modifiers(&window), 1);
+    assert_eq!(counts(&mut window)[2], 24);
+    assert_eq!(drawn(&mut window), 48);
+    undo(&mut window);
+    assert_eq!(modifiers(&window), 2);
+    assert_eq!(counts(&mut window)[2], 6);
+    no_message(&window);
+}
+
+#[test]
+fn objects_follow_the_same_keys() {
+    let mut window = open_modeling();
+    press(&mut window, Modifiers::SHIFT, Key::A);
+    click(&mut window, "Cube");
+    let object = main_object(&mut window);
+    window.hover_at(OVER);
+    for key in [Key::G, Key::Y, Key::Num2, Key::Enter] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    let place = |window: &Window, object| {
+        let world = window.state().world();
+        world.get::<Transform>(object).unwrap().translation
+    };
+    assert_eq!(place(&window, object), Vec3::Y * 2.0);
+    press(&mut window, Modifiers::SHIFT, Key::D);
+    let copy = main_object(&mut window);
+    assert_ne!(copy, object);
+    for key in [Key::X, Key::Num4, Key::Enter] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    assert_eq!(place(&window, copy), Vec3::new(4.0, 2.0, 0.0));
+    assert_eq!(place(&window, object), Vec3::Y * 2.0);
+    press(&mut window, Modifiers::NONE, Key::X);
+    assert!(!window.state().world().is_alive(copy));
+    no_message(&window);
+}
+
+#[test]
+fn the_mesh_of_a_model_becomes_editable_and_is_saved() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    let object = {
+        let objects = window.state().world().query::<(Entity, &MeshInstance)>();
+        objects.iter().next().expect("the model has objects").0
+    };
+    window.state_mut().selection().select(object);
+    open_tab(&mut window, MODELING);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let edited = mesh(&mut window);
+    assert!(edited.count(Domain::Face) > 0);
+    assert!(!edited.materials().is_empty());
+    let world = window.state().world();
+    assert!(world.get::<MeshInstance>(object).is_none());
+    let path = world.get::<EditableMesh>(object).unwrap().path.clone();
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let file = std::fs::read(copy.0.path().join(&path)).expect("the mesh is saved");
+    assert_eq!(EditMesh::from_bytes(&file).unwrap(), *edited);
+    no_message(&window);
+
+    let mut window = copy.open();
+    wait(&mut window);
+    let assets = window.state().world().resource::<Assets>().unwrap();
+    let read = assets.get::<StoredMesh>(&path).expect("the mesh is read");
+    assert_eq!(*read.0, *edited);
+    drop(assets);
+    undo(&mut window);
+    no_message(&window);
+}
+
+#[test]
+fn keys_are_for_the_mesh_that_is_edited() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(window.query_by_label("Dissoudre les faces").is_some());
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    press(&mut window, Modifiers::NONE, Key::H);
+    let world = window.state().world();
+    assert!(world.is_alive(object) && world.get::<Hidden>(object).is_none());
+    let mesh = mesh(&mut window);
+    assert!(
+        Selection::of(&mesh)
+            .elements(Domain::Vertex)
+            .next()
+            .is_none()
+    );
+    undo(&mut window);
+    assert_eq!(selected(&mut window, Domain::Vertex), 8);
+}
+
+#[test]
+fn the_selection_grows_without_a_larger_interface() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    click_at(&mut window, CORNER);
+    window.hover_at(OVER);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    press(&mut window, Modifiers::COMMAND, Key::Plus);
+    assert!(selected(&mut window, Domain::Vertex) > 1);
+    assert_eq!(window.ctx.zoom_factor(), 1.0);
+}
+
+#[test]
+fn objects_are_deleted_from_the_hierarchy_too() {
+    let mut window = open_modeling();
+    let count = |window: &Window| window.state().world().entity_count();
+    let before = count(&window);
+    click(&mut window, "Crates");
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(count(&window) < before);
+}
