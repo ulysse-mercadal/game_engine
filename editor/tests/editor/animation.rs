@@ -10,7 +10,7 @@ use engine_api::Assets;
 use engine_api::ecs::Entity;
 use glam::Vec3;
 use scene_types::Transform;
-use skeleton_types::{Bone, Clip, ClipPlayer, Moves, Track, Values};
+use skeleton_types::{Bone, Clip, ClipLayer, ClipPlayer, Moves, Track, Values};
 
 const WORKSPACE: &str = "Espace de travail Animation";
 
@@ -485,6 +485,12 @@ fn the_clips_of_a_model_are_chosen_in_a_list() {
     go_to(&mut window, 13.0);
     assert_eq!(ruler_place, ruler(&window));
     assert!((translation(&window, crates).y - 4.5).abs() < 0.2);
+    click(&mut window, "Ajouter à Calques");
+    window.run_steps(2);
+    let player = window.state().world().get::<ClipPlayer>(crates).unwrap();
+    assert_eq!(player.layers, [ClipLayer::default()]);
+    drop(player);
+    undo(&mut window);
     // The file has the real place, still shown elsewhere.
     press(&mut window, Modifiers::COMMAND, Key::S);
     assert!((translation(&window, crates).y - 4.5).abs() < 0.2);
