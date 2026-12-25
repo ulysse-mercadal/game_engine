@@ -6,7 +6,9 @@ mod change;
 mod clean;
 mod elements;
 mod faces;
+mod groups;
 mod marks;
+mod open;
 mod remove;
 mod select;
 mod select_by;
@@ -41,7 +43,9 @@ impl EditorPlugin for MeshOperationsEditor {
             change::looks(),
             sweep::looks(),
             faces::looks(),
+            open::looks(),
             marks::looks(),
+            groups::looks(),
             remove::looks(),
             clean::looks(),
         ];
