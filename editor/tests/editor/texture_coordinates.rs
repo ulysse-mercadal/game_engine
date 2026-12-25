@@ -6,8 +6,8 @@ use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::Queryable;
-use engine_api::Assets;
 use engine_api::ecs::Entity;
+use engine_api::{Assets, Tasks};
 use glam::Vec2;
 use mesh_tools_types::Selection;
 use scene_types::Transform;
@@ -199,6 +199,7 @@ fn the_menu_has_what_plugins_do_to_the_faces() {
     window.get_by_role_and_label(Role::Button, "UV").click();
     window.run_steps(3);
     click(&mut window, "Image entière sur chaque face");
+    finish_tasks(&mut window);
     let places = places(&window);
     let corners = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]];
     for face in places.chunks(4) {
@@ -210,4 +211,90 @@ fn the_menu_has_what_plugins_do_to_the_faces() {
         0
     );
     no_message(&window);
+}
+
+/// Operations are done in the background.
+fn finish_tasks(window: &mut Window) {
+    window.state().world().resource::<Tasks>().unwrap().wait();
+    window.run_steps(3);
+}
+
+/// Everything is selected and follows the mouse.
+fn open_moving() -> (Window, Vec<Vec2>) {
+    let mut window = open_mesh(squares());
+    let before = places(&window);
+    window.hover_at(on_screen([0.6, 0.6]));
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(on_screen([0.7, 0.7]));
+    window.run_steps(2);
+    assert_ne!(places(&window), before);
+    (window, before)
+}
+
+#[test]
+fn a_gesture_that_is_interrupted_leaves_nothing() {
+    // The object goes away, then comes back.
+    let (mut window, before) = open_moving();
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert_eq!(places(&window), before);
+    undo(&mut window);
+    assert_eq!(places(&window), before);
+
+    // What is undone is the selection, then it is made again.
+    let (mut window, before) = open_moving();
+    undo(&mut window);
+    assert_eq!(places(&window), before);
+    assert!(selected(&window).is_empty());
+    redo(&mut window);
+    assert_eq!(places(&window), before);
+    assert_eq!(selected(&window).len(), 9);
+
+    let (mut window, before) = open_moving();
+    press(&mut window, Modifiers::COMMAND, Key::PageDown);
+    assert_eq!(places(&window), before);
+    no_message(&window);
+}
+
+/// The view of the scene is beside the panel, and has its own keys.
+#[test]
+fn a_gesture_keeps_the_mouse_and_the_keys() {
+    let (mut window, before) = open_moving();
+    let object = window.state_mut().selection().main();
+    let outside = pos2(840.0, 420.0);
+    window.hover_at(outside);
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Num2);
+    let menu = window.get_by_role_and_label(Role::ComboBox, "Mode de rendu");
+    assert_eq!(menu.value().unwrap(), "Éclairé");
+    click_at(&mut window, outside);
+    assert_ne!(places(&window), before);
+    assert_eq!(window.state_mut().selection().main(), object);
+    // The next click is for the view again.
+    click_at(&mut window, outside);
+    assert_ne!(window.state_mut().selection().main(), object);
+    no_message(&window);
+}
+
+#[test]
+fn a_mesh_without_faces_can_be_shown() {
+    let positions = vec![glam::Vec3::ZERO];
+    let mut empty = EditMesh::new(positions, &[], &[]).unwrap();
+    empty
+        .set_values::<i32>(Domain::Face, names::MATERIAL, Vec::new())
+        .unwrap();
+    let mut window = open_mesh(empty);
+    window.run_steps(2);
+    no_message(&window);
+}
+
+#[test]
+fn selecting_everything_twice_is_a_single_change() {
+    let mut window = open_mesh(squares());
+    window.hover_at(on_screen([0.6, 0.6]));
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::L);
+    undo(&mut window);
+    assert!(selected(&window).is_empty());
 }

@@ -1,6 +1,8 @@
 //! Shows and changes the texture coordinates of the mesh that is edited, over its image.
 
 mod changes;
+mod draw;
+mod gesture;
 mod looks;
 mod motion;
 mod operations;

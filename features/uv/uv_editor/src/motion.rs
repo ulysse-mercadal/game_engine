@@ -4,6 +4,9 @@ use glam::Vec2;
 /// of the size.
 const STEPS: [f32; 3] = [1.0 / 16.0, 5.0, 0.1];
 
+/// Of the numbers that the user can write.
+const LARGEST: f32 = 1e4;
+
 /// What the user does to the selected points with the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionKind {
@@ -30,7 +33,7 @@ pub struct Motion {
 
 /// Where points go.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Change {
+pub struct Moved {
     pub offset: Vec2,
     /// In radians.
     pub angle: f32,
@@ -69,14 +72,16 @@ impl Motion {
     }
 
     /// What the mouse asks for, at these texture coordinates.
-    pub fn change(&self, mouse: Vec2, by_steps: bool) -> Change {
+    pub fn change(&self, mouse: Vec2, by_steps: bool) -> Moved {
         let mouse = mouse * self.size;
+        // More digits than that are a mistake.
         let typed = self.typed.parse::<f32>().ok();
+        let typed = typed.map(|it| it.clamp(-LARGEST, LARGEST));
         let step = |value: f32, step: f32| match by_steps {
             true => (value / step).round() * step,
             false => value,
         };
-        let mut change = Change {
+        let mut change = Moved {
             offset: Vec2::ZERO,
             angle: 0.0,
             scale: Vec2::ONE,
@@ -108,7 +113,7 @@ impl Motion {
     }
 
     /// Texture coordinates of a point once it is changed.
-    pub fn apply(&self, change: &Change, uv: Vec2) -> Vec2 {
+    pub fn apply(&self, change: &Moved, uv: Vec2) -> Vec2 {
         let from_center = (uv * self.size - self.center) * change.scale;
         let turned = Vec2::from_angle(change.angle).rotate(from_center);
         (self.center + turned) / self.size + change.offset
