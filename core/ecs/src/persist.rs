@@ -3,6 +3,7 @@
 use crate::component::{Component, Value};
 use crate::entity::Entity;
 use crate::panic::catch_panic;
+use crate::shorten::shorten_lists;
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::serde::{
     ReflectDeserializerProcessor, ReflectSerializerProcessor, TypedReflectDeserializer,
@@ -96,6 +97,7 @@ fn read_value<T: Component>(
 
     catch_panic(|| {
         let mut component = T::default();
+        shorten_lists(component.as_partial_reflect_mut(), &*saved);
         let applied = component.try_apply(&*saved);
         applied
             .map(|()| component)
@@ -569,6 +571,52 @@ mod tests {
             to_value(&light, &registry_of::<Light>()).unwrap()
         };
         assert_eq!(save(&[1, 2, 3, 4, 5]), save(&[5, 4, 3, 2, 1]));
+    }
+
+    #[test]
+    fn what_was_taken_out_of_a_list_does_not_come_back() {
+        #[derive(Reflect, Clone, Debug, PartialEq)]
+        #[reflect(Default)]
+        struct Shelf {
+            sizes: Vec<u32>,
+        }
+
+        impl Default for Shelf {
+            fn default() -> Self {
+                Self {
+                    sizes: vec![1, 2, 3],
+                }
+            }
+        }
+
+        #[derive(ecs::Component, Reflect, Clone, Debug, PartialEq)]
+        #[component(id = "test.shop")]
+        struct Shop {
+            shelves: Vec<Shelf>,
+            best: Option<Shelf>,
+        }
+
+        impl Default for Shop {
+            fn default() -> Self {
+                Self {
+                    shelves: vec![Shelf::default(); 2],
+                    best: Some(Shelf::default()),
+                }
+            }
+        }
+
+        let shelf = |sizes: &[u32]| Shelf {
+            sizes: sizes.to_vec(),
+        };
+        let registry = registry_of::<Shop>();
+        for shelves in [vec![], vec![shelf(&[7])], vec![shelf(&[]); 3]] {
+            let shop = Shop {
+                shelves,
+                best: Some(shelf(&[4])),
+            };
+            let value = to_value(&shop, &registry).unwrap();
+            assert_eq!(from_value(value, &registry), Ok(shop));
+        }
     }
 
     #[test]

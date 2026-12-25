@@ -49,6 +49,15 @@ impl SavesFiles for SavedMeshes {
         }
     }
 
+    fn lend(&self, world: WorldView, game: &mut World) {
+        let Some(mut assets) = game.resource_mut::<Assets>() else {
+            return;
+        };
+        for (path, mesh) in changed(world) {
+            assets.insert(path, StoredMesh(mesh));
+        }
+    }
+
     /// They are read again.
     fn forget_changes(&self, world: &mut World) {
         let resources = (

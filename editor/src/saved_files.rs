@@ -56,7 +56,8 @@ impl Editor {
         }
     }
 
-    fn savers(&self) -> Vec<SharedExtension<dyn SavesFiles>> {
+    /// What plugins save.
+    pub(crate) fn savers(&self) -> Vec<SharedExtension<dyn SavesFiles>> {
         let savers = self.panels.extensions().get::<SavedFiles>();
         savers.map(|saver| saver.share()).collect()
     }
