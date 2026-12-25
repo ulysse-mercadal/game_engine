@@ -1,9 +1,11 @@
-use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use crate::borders::{borders, shared_corners};
+use edit_mesh_types::{EditMesh, Topology};
 use glam::Vec3;
 use mesh_tools_types::FaceMerger;
 
 /// Makes one face of those that are almost in the same plane, then removes the vertices that
-/// are left on straight lines. Marked edges and those between materials stay.
+/// are left on straight lines. Marked edges stay, and those where the material or the texture
+/// coordinates change.
 ///
 /// # Arguments
 ///
@@ -13,7 +15,8 @@ pub fn flatten(mesh: &EditMesh, angle: f32) -> EditMesh {
     let topology = Topology::new(mesh);
     let mut areas = areas(mesh);
     let mut merger = FaceMerger::new(mesh, &topology);
-    let stays = is_marked(mesh, &topology);
+    let (_, corner_of) = shared_corners(mesh, &topology);
+    let stays = borders(mesh, &topology, &corner_of);
     let may_go = |edge: u32| !stays[edge as usize];
     for (_, edge) in flattest(&topology, &areas, stays.len() as u32) {
         let faces = topology.edge_faces(edge).map(|face| merger.owner(face));
@@ -65,26 +68,4 @@ fn flattest(topology: &Topology, areas: &[Vec3], count: u32) -> Vec<(f32, u32)> 
     let mut edges: Vec<_> = edges.collect();
     edges.sort_by(|one, other| one.0.total_cmp(&other.0).then(one.1.cmp(&other.1)));
     edges
-}
-
-/// Whether each edge means something to the user: they marked it, or the materials change there.
-///
-/// # Arguments
-///
-/// * `mesh` - The one with the edges.
-/// * `topology` - The one of this mesh.
-fn is_marked(mesh: &EditMesh, topology: &Topology) -> Vec<bool> {
-    let marks = [names::SEAM, names::SHARP];
-    let marks = marks.map(|name| mesh.values::<bool>(Domain::Edge, name));
-    let is_marked = |edge: u32| {
-        let mut marks = marks.iter().flatten();
-        let mut materials = topology
-            .edge_faces(edge)
-            .map(|face| mesh.face_material(face));
-        let first = materials.next();
-        marks.any(|marks| marks[edge as usize]) || materials.any(|other| Some(other) != first)
-    };
-    (0..mesh.count(Domain::Edge) as u32)
-        .map(is_marked)
-        .collect()
 }
