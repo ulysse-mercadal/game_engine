@@ -88,6 +88,16 @@ function(cargo_workspace_tests name)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endfunction()
 
+# Builds what `cargo_workspace_tests` runs, without running it.
+function(cargo_workspace_build_tests target)
+    add_custom_target(${target}
+        COMMAND ${CARGO_COMMAND} test ${CARGO_COMMON_ARGS} --no-run --target-dir "${CARGO_TEST_TARGET_DIR}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Building the tests of the Cargo workspace (${CARGO_PROFILE})"
+        USES_TERMINAL
+        VERBATIM)
+endfunction()
+
 # Runs a program of the workspace, already built, as a test.
 function(cargo_workspace_program_test name program)
     add_test(NAME ${name}
