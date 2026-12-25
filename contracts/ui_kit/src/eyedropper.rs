@@ -6,7 +6,8 @@ use egui::{
     Align2, Area, Color32, ColorImage, Context, CursorIcon, FontId, Id, Key, Modifiers, Order,
     Painter, Pos2, Rect, Sense, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 /// Pixels of the window that the magnifier shows on each side of the one in the middle.
 const AROUND: f32 = 5.0;
@@ -15,6 +16,10 @@ const ZOOM: f32 = 10.0;
 /// Between the pointer and the magnifier.
 const DISTANCE: f32 = 16.0;
 const CODE_HEIGHT: f32 = 24.0;
+/// How many pictures of the window are asked for before giving up. A busy graphics card can miss one.
+const TRIES: u32 = 3;
+/// Between two looks at whether the picture is there. Nothing tells when it will never be.
+const WAIT: Duration = Duration::from_millis(50);
 
 /// What the window looked like when the eyedropper was taken.
 type Picture = Arc<Mutex<Option<Arc<ColorImage>>>>;
@@ -25,6 +30,12 @@ struct Search {
     /// The field that gets the color.
     field: Id,
     picture: Picture,
+    /// Dies with the request, once the picture is there or cannot be taken.
+    request: Weak<()>,
+    /// How many times the picture was asked for.
+    tries: u32,
+    /// Where the user clicked before the picture was there.
+    click: Option<Pos2>,
     texture: Option<TextureHandle>,
     /// The last time the field was there.
     frame: u64,
@@ -69,16 +80,32 @@ fn start(ctx: &Context, field: Id) {
     let picture = Picture::default();
     let search = Search {
         field,
-        picture: picture.clone(),
+        request: ask(ctx, &picture),
+        picture,
+        tries: 1,
+        click: None,
         texture: None,
         frame: ctx.cumulative_frame_nr(),
     };
     ctx.data_mut(|data| data.insert_temp(search_id(), search));
-    let window = ctx.clone();
+}
+
+/// Asks for a picture of the window. It can come several frames later, or never.
+///
+/// # Arguments
+///
+/// * `ctx` - The window.
+/// * `picture` - Where to put it.
+fn ask(ctx: &Context, picture: &Picture) -> Weak<()> {
+    let alive = Arc::new(());
+    let request = Arc::downgrade(&alive);
+    let (picture, window) = (picture.clone(), ctx.clone());
     ctx.request_screenshot(move |image| {
         *picture.lock() = Some(image);
         window.request_repaint();
+        drop(alive);
     });
+    request
 }
 
 /// Returns the color once it is found.
@@ -96,9 +123,7 @@ fn continue_search(ui: &Ui, field: Id) -> Option<Color32> {
         return None;
     }
     search.frame = now;
-    let picture = search.picture.lock().clone();
-    let found = picture.and_then(|picture| look(ui, &mut search, &picture));
-    match found {
+    match look(ui, &mut search) {
         Some(Look::Found(color)) => {
             stop(ctx);
             Some(color)
@@ -124,13 +149,27 @@ enum Look {
     GivenUp,
 }
 
-/// Covers the window with its own picture, so that nothing moves under the pointer.
-fn look(ui: &Ui, search: &mut Search, picture: &Arc<ColorImage>) -> Option<Look> {
+/// Covers the window with its own picture, so that nothing moves under the pointer. Until the
+/// picture is there the cover shows nothing, but a click already counts. The request is read before
+/// the picture, which can come in between.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `search` - What the user looks for.
+fn look(ui: &Ui, search: &mut Search) -> Option<Look> {
     let ctx = ui.ctx();
-    let texture = search.texture.get_or_insert_with(|| {
-        let options = TextureOptions::NEAREST;
-        ctx.load_texture("eyedropper", picture.clone(), options)
-    });
+    let is_asked = search.request.strong_count() > 0;
+    let picture = search.picture.lock().clone();
+    let is_missing = picture.is_none() && !is_asked;
+    if is_missing && search.tries < TRIES {
+        search.request = ask(ctx, &search.picture);
+        search.tries += 1;
+    }
+    let is_failed = is_missing && search.request.strong_count() == 0;
+    if picture.is_none() && !is_failed {
+        ctx.request_repaint_after(WAIT);
+    }
     let window = ctx.viewport_rect();
     let cover = Area::new(search_id())
         .order(Order::Foreground)
@@ -139,23 +178,40 @@ fn look(ui: &Ui, search: &mut Search, picture: &Arc<ColorImage>) -> Option<Look>
         .fade_in(false);
     let cover = cover.show(ctx, |ui| {
         let (_, response) = ui.allocate_exact_size(window.size(), Sense::click());
-        let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        let painter = ui.painter();
-        painter.image(texture.id(), window, whole, Color32::WHITE);
-        if let Some(pointer) = response.hover_pos() {
-            let pixel = pixel_at(picture, window, pointer);
-            magnifier(ui, texture, window, pointer, pixel);
+        if let Some(picture) = &picture {
+            let texture = search.texture.get_or_insert_with(|| {
+                let options = TextureOptions::NEAREST;
+                ctx.load_texture("eyedropper", picture.clone(), options)
+            });
+            let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+            let painter = ui.painter();
+            painter.image(texture.id(), window, whole, Color32::WHITE);
+            if let Some(pointer) = response.hover_pos() {
+                let pixel = pixel_at(picture, window, pointer);
+                magnifier(ui, texture, window, pointer, pixel);
+            }
         }
-        response.on_hover_cursor(CursorIcon::Crosshair)
+        let cursor = match (&picture, is_failed) {
+            (Some(_), _) => CursorIcon::Crosshair,
+            (None, false) => CursorIcon::Progress,
+            (None, true) => CursorIcon::NotAllowed,
+        };
+        let response = response.on_hover_cursor(cursor);
+        match is_failed {
+            true => response.on_hover_text_at_pointer(tr("The window could not be read")),
+            false => response,
+        }
     });
     ctx.move_to_top(cover.response.layer_id);
     let response = cover.inner;
-    if response.secondary_clicked() {
+    if response.secondary_clicked() || (is_failed && response.clicked()) {
         return Some(Look::GivenUp);
     }
-    let pointer = response.interact_pointer_pos()?;
-    let color = pixel_at(picture, window, pointer).1;
-    response.clicked().then_some(Look::Found(color))
+    if response.clicked() {
+        search.click = search.click.or(response.interact_pointer_pos());
+    }
+    let (picture, click) = (picture?, search.click?);
+    Some(Look::Found(pixel_at(&picture, window, click).1))
 }
 
 /// The pixel of the picture under a point of the window, and its color.

@@ -6,6 +6,7 @@ mod assets;
 mod assistant;
 mod bones;
 mod extensions;
+mod eyedropper;
 mod game;
 mod materials;
 mod modeling;
