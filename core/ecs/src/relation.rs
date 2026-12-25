@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 /// be edited in place: insert it again to change it. A mutable query on a relation
 /// passes `cargo check`, but does not build.
 pub trait Relation: Component {
+    /// The entity that this one aims at.
     fn target(&self) -> Entity;
 }
 
@@ -48,11 +49,21 @@ pub(crate) struct Links {
 }
 
 impl Links {
+    /// Entities that aim at a target, in the order they were linked.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The entity that they aim at.
     pub fn sources(&self, target: Entity) -> &[Entity] {
         self.sources.get(&target).map_or(&[], Vec::as_slice)
     }
 
-    /// Changes the target of `source`. It keeps its place if the target is the same.
+    /// Changes the target of an entity. It keeps its place if the target is the same.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - The entity that has the relation.
+    /// * `target` - The entity that it aims at.
     pub fn link(&mut self, source: Entity, target: Entity) {
         if self.targets.get(&source) == Some(&target) {
             return;
@@ -62,6 +73,12 @@ impl Links {
         self.sources.entry(target).or_default().push(source);
     }
 
+    /// Removes the link of an entity, if it has one. The latest ones are the most
+    /// likely to go, so the search starts from the end.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - The entity that has the relation.
     pub fn unlink(&mut self, source: Entity) {
         let Some(target) = self.targets.remove(&source) else {
             return;
@@ -69,7 +86,6 @@ impl Links {
         let Some(sources) = self.sources.get_mut(&target) else {
             return;
         };
-        // The latest ones are the most likely to go.
         if let Some(position) = sources.iter().rposition(|other| *other == source) {
             sources.remove(position);
         }
@@ -78,36 +94,59 @@ impl Links {
         }
     }
 
-    /// Whether a link from `source` to `target` would close a cycle.
+    /// Whether a new link would close a cycle.
+    ///
+    /// Nothing leads to a new leaf, which is checked first to keep long chains fast to build.
+    /// Only call it for relations without cycles, or it could never end.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - The entity that has the relation.
+    /// * `target` - The entity that it aims at.
     pub fn would_loop(&self, source: Entity, target: Entity) -> bool {
-        // Nothing leads to a new leaf. This keeps long chains fast to build.
         if self.sources(source).is_empty() {
             return source == target;
         }
-        // Only asked for relations without cycles, so this ends.
         let mut path =
             std::iter::successors(Some(target), |entity| self.targets.get(entity).copied());
         path.any(|entity| entity == source)
     }
 
     /// One source of each cycle. Without their links, there are no cycles left.
+    ///
+    /// # Arguments
+    ///
+    /// * `sources` - The entities to start from.
     pub fn loops(&self, sources: &[Entity]) -> Vec<Entity> {
-        let mut found = Vec::new();
-        // Which walk went through each entity.
         let mut walks = HashMap::new();
-        for (walk, source) in sources.iter().enumerate() {
-            let mut entity = *source;
-            while let Some(target) = self.targets.get(&entity) {
-                if let Some(earlier) = walks.insert(entity, walk) {
-                    if earlier == walk {
-                        found.push(entity);
-                    }
-                    break;
-                }
-                entity = *target;
+        let numbered = sources.iter().enumerate();
+        numbered
+            .filter_map(|(walk, source)| self.find_loop(*source, walk, &mut walks))
+            .collect()
+    }
+
+    /// Goes from target to target, up to an entity that a walk already went through. Returns
+    /// this entity if it was the same walk, which means that it is in a cycle.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - Where to start.
+    /// * `walk` - Number of this walk.
+    /// * `walks` - The latest walk that went through each entity.
+    fn find_loop(
+        &self,
+        source: Entity,
+        walk: usize,
+        walks: &mut HashMap<Entity, usize>,
+    ) -> Option<Entity> {
+        let mut entity = source;
+        while let Some(target) = self.targets.get(&entity) {
+            if let Some(earlier) = walks.insert(entity, walk) {
+                return (earlier == walk).then_some(entity);
             }
+            entity = *target;
         }
-        found
+        None
     }
 
     /// Every source. Those of a same target are in order.
@@ -115,6 +154,7 @@ impl Links {
         self.sources.into_values().flatten()
     }
 
+    /// Memory that the links take.
     pub fn memory_bytes(&self) -> usize {
         let lists = self.sources.values();
         let listed: usize = lists.map(Vec::capacity).sum();
@@ -124,9 +164,14 @@ impl Links {
     }
 }
 
-/// Entities that die with `root`, without itself. Each one comes before those it
-/// depends on. `sources` calls its second argument with the entities that depend
-/// directly on the first one.
+/// Entities that die with another one, without itself. Each one comes before those it
+/// depends on. Several relations together can lead to the same entity twice, or loop, so
+/// each one is only entered once.
+///
+/// # Arguments
+///
+/// * `root` - The entity that dies.
+/// * `sources` - Calls its second argument with the entities that depend directly on the first one.
 pub(crate) fn dependents(
     root: Entity,
     sources: impl Fn(Entity, &mut dyn FnMut(Entity)),
@@ -137,7 +182,6 @@ pub(crate) fn dependents(
     }
 
     let mut found = Vec::new();
-    // Several relations together can lead to the same entity twice, or loop.
     let mut seen = HashSet::new();
     let mut steps = vec![Step::Enter(root)];
     while let Some(step) = steps.pop() {
