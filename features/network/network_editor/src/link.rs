@@ -1,10 +1,10 @@
 //! Starts the games, and simulates the network between them.
 
 use crate::file::SceneScript;
-use editor_api::egui::{Id, Rect, RichText, ScrollArea, Sense, Ui};
+use editor_api::egui::{Color32, Id, Rect, ScrollArea, Sense, Ui};
 use editor_api::ui_kit::{
-    Button, ButtonKind, Icon, Number, Property, Theme, caption, choice, icon_button, number,
-    section, size, tr, tr_with,
+    Block, Button, ButtonKind, Fold, Icon, Number, Property, Reading, Theme, caption, choice,
+    icon_button, number, readings, size, tr, tr_with,
 };
 use editor_api::{GameState, Panel, PanelContext, PartyGame, PartyMember, WorldView};
 use engine_api::ecs::{SceneNumber, World};
@@ -72,7 +72,8 @@ impl Panel for LinkPanel {
             let running = ctx.party.games().len();
             if let Some(server) = ctx.party.games().first() {
                 let id = Id::unique("network.server");
-                section(ui, id, server.name, 0.0, |ui| show_status(ui, server, None));
+                Block::new(id, Icon::World, server.name).show(ui, |ui| show_server(ui, server));
+                ui.add_space(6.0);
             }
             let count = match running {
                 0 => self.players,
@@ -80,12 +81,20 @@ impl Panel for LinkPanel {
             };
             for player in 0..count {
                 let id = Id::unique("network.player").with(player);
-                section(ui, id, &player_name(player), 0.0, |ui| {
+                let name = player_name(player);
+                let mut block = Block::new(id, Icon::StartPoint, &name);
+                let game = ctx.party.games().get(player + 1);
+                let status = game.and_then(|game| game.world.resource::<NetworkStatus>());
+                if let Some((text, color)) = status.map(|status| state_of(ui, &status)) {
+                    block = block.status(text, color);
+                }
+                block.show(ui, |ui| {
                     if let Some(game) = ctx.party.games().get(player + 1) {
-                        show_status(ui, game, ctx.party.games().first());
+                        show_player(ui, game, ctx.party.games().first());
                     }
                     ui.push_id(player, |ui| self.conditions(ui, player, &effects, ctx));
                 });
+                ui.add_space(6.0);
             }
         });
     }
@@ -214,34 +223,69 @@ impl LinkPanel {
         if let Some(chosen) = chosen {
             conditions.amounts.clone_from(&presets[chosen].1);
         }
-        for effect in effects {
-            let amount = conditions.amounts.get(effect.id).copied().unwrap_or(0.0);
-            let options = Number {
-                unit: effect.unit,
-                decimals: 0,
-                speed: f64::from(effect.largest) / 400.0,
-                step: None,
-                range: 0.0..=f64::from(effect.largest),
-                has_gauge: true,
-            };
-            let property = Property::new(&effect.label).changed(amount > 0.0);
-            let line = ui.scope(|ui| {
-                let amount = f64::from(amount);
-                property.show(ui, |ui| number(ui, &effect.label, amount, &options))
-            });
-            show_help(ui, line.response.rect, effect);
-            let (edited, is_reset) = line.inner;
-            if is_reset {
-                conditions.amounts.remove(effect.id);
-            } else if let Some(edited) = edited {
-                let amount = edited.value as f32;
-                conditions.amounts.insert(effect.id.to_owned(), amount);
-                conditions.amounts.retain(|_, amount| *amount > 0.0);
-            }
-        }
+        let summary = defects_summary(effects, conditions);
+        let group = Fold::new(ui.scope_id().with("defects"), tr("Simulated defects"));
+        group.closed(&summary).show(ui, |ui| {
+            effects
+                .iter()
+                .for_each(|effect| defect(ui, effect, conditions));
+        });
         if *conditions != before && !ctx.party.games().is_empty() {
             self.apply(player, ctx);
         }
+    }
+}
+
+/// The line of a defect.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `effect` - The defect.
+/// * `conditions` - How strong each one is. The user can change it.
+fn defect(ui: &mut Ui, effect: &Effect, conditions: &mut LinkConditions) {
+    let amount = conditions.amounts.get(effect.id).copied().unwrap_or(0.0);
+    let options = Number {
+        unit: effect.unit,
+        decimals: 0,
+        speed: f64::from(effect.largest) / 400.0,
+        step: None,
+        range: 0.0..=f64::from(effect.largest),
+        has_gauge: true,
+    };
+    let property = Property::new(&effect.label)
+        .changed(amount > 0.0)
+        .indent(size::INDENT);
+    let line = ui.scope(|ui| {
+        let amount = f64::from(amount);
+        property.show(ui, |ui| number(ui, &effect.label, amount, &options))
+    });
+    show_help(ui, line.response.rect, effect);
+    let (edited, is_reset) = line.inner;
+    if is_reset {
+        conditions.amounts.remove(effect.id);
+    } else if let Some(edited) = edited {
+        let amount = edited.value as f32;
+        conditions.amounts.insert(effect.id.to_owned(), amount);
+        conditions.amounts.retain(|_, amount| *amount > 0.0);
+    }
+}
+
+/// The defects that a link has, for when they are not shown.
+///
+/// # Arguments
+///
+/// * `effects` - Every defect, in order.
+/// * `conditions` - How strong each one is.
+fn defects_summary(effects: &[Effect], conditions: &LinkConditions) -> String {
+    let texts = effects.iter().filter_map(|effect| {
+        let amount = conditions.amounts.get(effect.id)?;
+        (*amount > 0.0).then(|| format!("{amount:.0} {}", effect.unit))
+    });
+    let texts: Vec<_> = texts.collect();
+    match texts.is_empty() {
+        true => tr("None").to_owned(),
+        false => texts.join(" · "),
     }
 }
 
@@ -297,37 +341,33 @@ impl Command for SetConditions {
     }
 }
 
-/// How a game is doing. `server` is the one that it should look like.
-fn show_status(ui: &mut Ui, game: &PartyGame, server: Option<&PartyGame>) {
+/// How the link of a game is doing, in a few words, and the color that goes with it.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `status` - What the game says about its link.
+fn state_of(ui: &Ui, status: &NetworkStatus) -> (&'static str, Color32) {
     let theme = Theme::of(ui);
-    let Some(status) = game.world.resource::<NetworkStatus>() else {
-        return;
-    };
-    let (text, color) = match &status.state {
+    match &status.state {
         LinkState::Off => (tr("Starting…"), theme.muted),
         LinkState::Connecting => (tr("Connecting…"), theme.warning),
         LinkState::Connected => (tr("Connected"), theme.green_text),
-        LinkState::Listening => (tr("Waits for players and answers them"), theme.green_text),
-        LinkState::Failed(reason) => (&**reason, theme.error),
-    };
-    line(ui, tr("State"), RichText::new(text).color(color));
-    match server {
-        Some(server) => {
-            if let Some(peer) = status.peers.values().next() {
-                show_link(ui, peer);
-            }
-            if status.state == LinkState::Connected {
-                show_gap(ui, game.world, server.world);
-            }
-        }
-        None => {
-            line(ui, tr("Address"), RichText::new(&status.address));
-            line(
-                ui,
-                tr("Players"),
-                RichText::new(status.peers.len().to_string()),
-            );
-        }
+        LinkState::Listening => (tr("Waits and answers"), theme.green_text),
+        LinkState::Failed(_) => (tr("Failed"), theme.error),
+    }
+}
+
+/// What went wrong, below the readings of a game.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `status` - What the game says about its link.
+fn show_problems(ui: &mut Ui, status: &NetworkStatus) {
+    let theme = Theme::of(ui);
+    if let LinkState::Failed(reason) = &status.state {
+        ui.colored_label(theme.error, &**reason);
     }
     for problem in status.problems.iter().rev().take(4) {
         let color = if problem.is_error {
@@ -339,28 +379,77 @@ fn show_status(ui: &mut Ui, game: &PartyGame, server: Option<&PartyGame>) {
     }
 }
 
-fn line(ui: &mut Ui, label: &str, text: RichText) {
-    Property::new(label).show(ui, |ui| {
-        ui.centered_and_justified(|ui| ui.label(text));
-    });
+/// How the game that the others join is doing.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `game` - The game.
+fn show_server(ui: &mut Ui, game: &PartyGame) {
+    let Some(status) = game.world.resource::<NetworkStatus>() else {
+        return;
+    };
+    let all = [
+        Reading::new(tr("Address"), &*status.address),
+        Reading::new(tr("Players"), status.peers.len().to_string()),
+        Reading::new(tr("State"), state_of(ui, &status).0),
+    ];
+    readings(ui, &all);
+    show_problems(ui, &status);
 }
 
-fn show_link(ui: &mut Ui, peer: &PeerStatus) {
+/// How the game of a player is doing.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `game` - The game.
+/// * `server` - The one that it should look like.
+fn show_player(ui: &mut Ui, game: &PartyGame, server: Option<&PartyGame>) {
+    let Some(status) = game.world.resource::<NetworkStatus>() else {
+        return;
+    };
+    let mut all = Vec::new();
+    if let Some(peer) = status.peers.values().next() {
+        all.extend(link_readings(peer));
+    }
+    if let Some(server) = server
+        && status.state == LinkState::Connected
+    {
+        all.push(gap(game.world, server.world));
+    }
+    if !all.is_empty() {
+        readings(ui, &all);
+    }
+    show_problems(ui, &status);
+}
+
+/// How good a link is, and how much goes through it.
+///
+/// # Arguments
+///
+/// * `peer` - What the game knows about the other end.
+fn link_readings(peer: &PeerStatus) -> [Reading<'static>; 3] {
     let ping = peer.ping.map_or("—".to_owned(), |ping| {
         format!("{:.0} ms", ping.as_secs_f64() * 1000.0)
     });
-    line(ui, tr("Ping"), RichText::new(ping));
-    if let Some(loss) = peer.loss {
-        let loss = format!("{:.0} %", loss * 100.0);
-        line(ui, tr("Lost"), RichText::new(loss));
-    }
+    let loss = peer.loss;
+    let loss = loss.map_or("—".to_owned(), |loss| format!("{:.0} %", loss * 100.0));
     let rates = [peer.sent.rate, peer.received.rate].map(|rate| format!("{:.1}", rate / 1024.0));
-    let rates = format!("↑ {} ↓ {} {}", rates[0], rates[1], tr("KB/s"));
-    line(ui, tr("Traffic"), RichText::new(rates));
+    [
+        Reading::new(tr("Ping"), ping),
+        Reading::new(tr("Lost"), loss),
+        Reading::new(tr("Traffic, KB/s"), format!("↑{} ↓{}", rates[0], rates[1])),
+    ]
 }
 
-/// Tells which object is the farthest from where the server says.
-fn show_gap(ui: &mut Ui, game: WorldView, server: WorldView) {
+/// How far an object is from where the server says, for the farthest one.
+///
+/// # Arguments
+///
+/// * `game` - The game of a player.
+/// * `server` - The one that it should look like.
+fn gap(game: WorldView, server: WorldView) -> Reading<'static> {
     let objects = server.query::<(&SceneNumber, &Transform)>();
     let there: HashMap<_, _> = objects
         .iter()
@@ -373,9 +462,10 @@ fn show_gap(ui: &mut Ui, game: WorldView, server: WorldView) {
         Some((gap, name.0.clone()))
     });
     let widest = gaps.max_by(|a, b| a.0.total_cmp(&b.0));
-    let text = match widest {
-        Some((gap, name)) if gap > 0.0005 => format!("{gap:.3} m ({name})"),
-        _ => tr("None").to_owned(),
-    };
-    line(ui, tr("Gap"), RichText::new(text));
+    match widest {
+        Some((gap, name)) if gap > 0.0005 => {
+            Reading::new(tr("Gap"), format!("{gap:.3} m")).help(name)
+        }
+        _ => Reading::new(tr("Gap"), tr("None")),
+    }
 }

@@ -2,9 +2,12 @@
 
 use crate::scenes::Copy;
 use crate::window::*;
+use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers};
+use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
+use glam::Vec3;
 use scene_types::{Image, Material, MeshInstance};
 
 /// Selects an object of the model that comes with the project.
@@ -53,6 +56,11 @@ fn a_material_of_a_model_is_copied_then_changed_and_saved() {
     let (_, material) = material_of(&window, object);
     assert_eq!(material.roughness, 0.25);
     let image = material.images.color.expect("it was added");
+    let kept = |window: &Window| material_of(window, object).1.images.color;
+    choose_in(&mut window, "Couleur", "Retirer l’image");
+    assert_eq!(kept(&window), None);
+    undo(&mut window);
+    assert_eq!(kept(&window).as_ref(), Some(&image));
     assert!(!copy.0.path().join(&path).exists(), "it is not saved yet");
     press(&mut window, Modifiers::COMMAND, Key::S);
     assert!(copy.0.path().join(&image).exists());
@@ -78,6 +86,27 @@ fn what_is_not_saved_is_given_up_with_the_scene() {
     let assets = window.state().world().resource::<Assets>().unwrap();
     assert!(assets.get::<Material>(&path).is_none());
     assert!(!copy.0.path().join(&path).exists());
+}
+
+#[test]
+fn what_is_rarely_used_is_in_closed_blocks() {
+    let mut window = open();
+    let object = select_crate(&mut window);
+    choose_in(&mut window, "Matériau", "Nouveau matériau");
+    let is_shown = |window: &Window| {
+        let field = window.query_by_role_and_label(Role::SpinButton, "Éclat");
+        field.is_some()
+    };
+    assert!(!is_shown(&window));
+    click(&mut window, "Émission");
+    assert!(is_shown(&window));
+    write_number(&mut window, "Éclat", "3");
+    assert_eq!(material_of(&window, object).1.emission, Vec3::splat(3.0));
+    // Roughness and metallic share an image.
+    choose_in(&mut window, "Métallique", "Nouvelle image, 1024 pixels");
+    let (_, material) = material_of(&window, object);
+    assert!(material.images.roughness_metallic.is_some());
+    no_message(&window);
 }
 
 #[test]
