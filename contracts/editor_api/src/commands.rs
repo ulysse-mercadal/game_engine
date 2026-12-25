@@ -42,6 +42,8 @@ pub struct ActionRequest {
     pub settings: Result<Value, String>,
     /// See [`Commands::act_during`].
     pub gesture: Option<Id>,
+    /// See [`Commands::act_as`].
+    pub label: Option<String>,
 }
 
 impl ActionRequest {
@@ -56,6 +58,7 @@ impl ActionRequest {
             id: A::ID,
             settings: value_of(action),
             gesture,
+            label: None,
         }
     }
 }
@@ -69,6 +72,20 @@ impl Commands {
     /// * `action` - What to do, with its settings.
     pub fn act<A: Action>(&mut self, action: &A) {
         self.actions.push(ActionRequest::new(action, None));
+    }
+
+    /// The same with another name in the list of changes, when the user knows it as something more
+    /// precise.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads, already translated.
+    /// * `action` - What to do, with its settings.
+    pub fn act_as<A: Action>(&mut self, label: impl Into<String>, action: &A) {
+        self.actions.push(ActionRequest {
+            label: Some(label.into()),
+            ..ActionRequest::new(action, None)
+        });
     }
 
     /// The same for as long as the mouse is held, see [`Commands::drag`]. Each one is done on what
