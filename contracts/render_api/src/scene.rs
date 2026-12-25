@@ -24,13 +24,17 @@ pub trait Extractor: Send + Sync {
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError>;
 }
 
+/// How close to an eye things can be drawn in perspective. All depths are the same without it.
+const CLOSEST: f32 = 1e-4;
+
 /// Where an image is seen from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewpoint {
     /// Place of the eye in the world. It looks towards -Z, and Y is up.
     pub place: Affine3A,
     pub lens: Lens,
-    /// Nothing is drawn closer than that.
+    /// Nothing is drawn closer than that. In perspective, it is at least a tenth of a
+    /// millimeter.
     pub near: f32,
 }
 
@@ -67,7 +71,7 @@ impl Viewpoint {
     pub fn projection(&self, ratio: f32) -> Mat4 {
         let lens = match self.lens {
             Lens::Perspective { field_of_view } => {
-                perspective_infinite_reverse(field_of_view, ratio, self.near)
+                perspective_infinite_reverse(field_of_view, ratio, self.near.max(CLOSEST))
             }
             Lens::Orthographic { height, far } => {
                 let [x, y] = [height * ratio / 2.0, height / 2.0];

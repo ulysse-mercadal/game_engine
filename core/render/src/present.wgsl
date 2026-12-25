@@ -1,9 +1,18 @@
 @group(0) @binding(0) var image: texture_2d<f32>;
 
+struct Corner {
+    @builtin(position) position: vec4f,
+    // In the image, from the top left corner.
+    @location(0) place: vec2f,
+}
+
 @vertex
-fn cover_screen(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+fn cover_screen(@builtin(vertex_index) index: u32) -> Corner {
     let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
-    return vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
+    var out: Corner;
+    out.position = vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
+    out.place = vec2f(corner.x, 1.0 - corner.y);
+    return out;
 }
 
 /// Linear light to sRGB.
@@ -14,7 +23,9 @@ fn encode(color: vec3f) -> vec3f {
 }
 
 @fragment
-fn present(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let color = textureLoad(image, vec2u(position.xy), 0);
+fn present(in: Corner) -> @location(0) vec4f {
+    let size = textureDimensions(image);
+    let pixel = min(vec2u(in.place * vec2f(size)), size - 1u);
+    let color = textureLoad(image, pixel, 0);
     return vec4f(encode(clamp(color.rgb, vec3f(0.0), vec3f(1.0))), 1.0);
 }

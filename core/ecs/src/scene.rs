@@ -72,8 +72,7 @@ impl World {
         }
         for (entity, components) in entities.iter().zip(scene.entities.values()) {
             for (id, saved) in components {
-                self.check_saved(id, saved, &references)?;
-                if let Some(saved) = self.convert_references(id, saved.clone(), &references)? {
+                if let Some(saved) = self.read_saved(id, saved.clone(), &references)? {
                     self.insert_value(*entity, id, saved.value)?;
                     self.set_enabled_by_id(*entity, id, saved.enabled);
                 }
@@ -82,14 +81,24 @@ impl World {
         Ok(())
     }
 
-    /// Refuses what would be lost without a word: data from a newer version, and links to
-    /// entities that are not in the file.
-    fn check_saved(
+    /// The same as [`World::convert_references`], for what comes from a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the component.
+    /// * `saved` - The saved component.
+    /// * `references` - Entity that takes the place of each entity of the scene.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it comes from a newer version of the component, or points to an entity that is
+    /// not in the scene.
+    fn read_saved(
         &self,
         id: &str,
-        saved: &SavedComponent,
+        saved: SavedComponent,
         references: &HashMap<Entity, Entity>,
-    ) -> Result<(), EcsError> {
+    ) -> Result<Option<SavedComponent>, EcsError> {
         let known = self.descriptor(id)?.version;
         if saved.version > known {
             let message = format!("version {} is newer than {known}", saved.version);
@@ -97,18 +106,19 @@ impl World {
         }
         let missing = Cell::new(None);
         let find = |entity| {
-            if entity != Entity::default() && !references.contains_key(&entity) {
+            let found = references.get(&entity).copied();
+            if found.is_none() && entity != Entity::default() {
                 missing.set(Some(entity));
             }
-            entity
+            found.unwrap_or_default()
         };
-        self.convert(id, saved.value.clone(), saved.version, &find)?;
+        let converted = self.convert_with(id, saved, &find)?;
         match missing.get() {
             Some(entity) => Err(invalid_value(
                 id,
                 format!("entity {} is not in the scene", entity.index()),
             )),
-            None => Ok(()),
+            None => Ok(converted),
         }
     }
 
@@ -126,7 +136,23 @@ impl World {
                 .copied()
                 .unwrap_or(Entity::default())
         };
-        let converted = self.convert(id, saved.value, saved.version, &replace)?;
+        self.convert_with(id, saved, &replace)
+    }
+
+    /// Replaces the entities of a component. `None` if it is a relation that lost its target.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the component.
+    /// * `saved` - The saved component.
+    /// * `replace` - Gives what to write for each entity.
+    fn convert_with(
+        &self,
+        id: &str,
+        saved: SavedComponent,
+        replace: &dyn Fn(Entity) -> Entity,
+    ) -> Result<Option<SavedComponent>, EcsError> {
+        let converted = self.convert(id, saved.value, saved.version, replace)?;
         let is_lost = converted.target == Some(Entity::default());
         Ok((!is_lost).then_some(SavedComponent {
             version: self.descriptor(id)?.version,
