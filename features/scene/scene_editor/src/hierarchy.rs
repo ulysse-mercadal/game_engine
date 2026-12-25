@@ -1,5 +1,9 @@
+use crate::actions::{
+    self, ActivateObjects, AddObject, Align as AlignObjects, DeleteObjects, DuplicateObjects,
+    MakeGroup, MoveObjects, RenameObject, ShowObjects,
+};
 use crate::drop::{self, drop_below};
-use crate::edits::{self, Axis, add_entity, move_to};
+use crate::edits::Axis;
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{
     Align, Id, Key, KeyboardShortcut, Label, Rect, RichText, ScrollArea, Sense, Ui,
@@ -9,11 +13,8 @@ use editor_api::ui_kit::{
     write_over,
 };
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
-use engine_api::SetComponent;
 use engine_api::ecs::{ChildOf, Entity, SceneNumber};
-use scene_editor_types::{
-    ancestors, is_any_active, is_any_visible, is_hidden, parent_of, set_active, set_hidden,
-};
+use scene_editor_types::{ancestors, is_any_active, is_any_visible, is_hidden, parent_of};
 use scene_types::{Hidden, Name};
 use std::collections::HashSet;
 
@@ -88,7 +89,7 @@ impl Hierarchy {
                 editor_api::egui::Layout::right_to_left(Align::Center),
                 |ui| {
                     if icon_button(ui, Icon::Add, tr("New object")).clicked() {
-                        add_entity(ctx.commands, None);
+                        ctx.commands.act(&AddObject::default());
                     }
                 },
             );
@@ -157,7 +158,7 @@ impl Tree<'_> {
         let dropped = below.dnd_release_payload::<Dragged>();
         let dropped = dropped.or_else(|| response.row.dnd_release_payload::<Dragged>());
         if let Some(dropped) = dropped {
-            move_to(ctx.world, ctx.commands, &dropped, None);
+            move_to(ctx, &dropped, None);
         }
     }
 
@@ -253,7 +254,7 @@ impl Tree<'_> {
         };
         if response.is_eye_clicked {
             let hides = !is_hidden(ctx.world, entity);
-            set_hidden(ctx.world, ctx.commands, &concerned, hides);
+            show(ctx, &concerned, !hides);
         }
         row.dnd_set_drag_payload::<Dragged>(concerned.clone());
         let dragged = row.dnd_hover_payload::<Dragged>();
@@ -262,26 +263,34 @@ impl Tree<'_> {
         drop_below(row, ctx, Some(entity));
         remember_target(ui, row_id(entity), is_target);
         if let Some(dropped) = row.dnd_release_payload::<Dragged>() {
-            move_to(ctx.world, ctx.commands, &dropped, Some(entity));
+            move_to(ctx, &dropped, Some(entity));
         }
         let mut choice = None;
         context_menu(row, |ui| {
             choice = menu(ui, ctx.world, &concerned);
         });
         match choice {
-            Some(Choice::AddChild) => add_entity(ctx.commands, Some(entity)),
+            Some(Choice::AddChild) => ctx.commands.act(&AddObject {
+                parent: Some(entity),
+                ..AddObject::default()
+            }),
             Some(Choice::Rename) => self.start_renaming(entity),
-            Some(Choice::MoveToRoot) => move_to(ctx.world, ctx.commands, &concerned, None),
-            Some(Choice::Duplicate) => edits::duplicate(ctx.commands, &concerned),
-            Some(Choice::Group) => edits::group(ctx.world, ctx.commands, &concerned),
-            Some(Choice::Align(axis)) => edits::align(ctx.world, ctx.commands, &concerned, axis),
-            Some(Choice::Hide(hides)) => {
-                set_hidden(ctx.world, ctx.commands, &concerned, hides);
+            Some(Choice::MoveToRoot) => move_to(ctx, &concerned, None),
+            Some(Choice::Duplicate) => {
+                let objects = concerned;
+                ctx.commands.act(&DuplicateObjects { objects });
             }
-            Some(Choice::Activate(active)) => {
-                set_active(ctx.world, ctx.commands, &concerned, active);
+            Some(Choice::Group) => ctx.commands.act(&MakeGroup { objects: concerned }),
+            Some(Choice::Align(axis)) => {
+                let objects = concerned;
+                ctx.commands.act(&AlignObjects { objects, axis });
             }
-            Some(Choice::Delete) => edits::delete(ctx.commands, &concerned),
+            Some(Choice::Hide(hides)) => show(ctx, &concerned, !hides),
+            Some(Choice::Activate(is_active)) => {
+                let objects = concerned;
+                ctx.commands.act(&ActivateObjects { objects, is_active });
+            }
+            Some(Choice::Delete) => ctx.commands.act(&DeleteObjects { objects: concerned }),
             None => {}
         }
     }
@@ -337,10 +346,26 @@ impl Tree<'_> {
             && new != name
             && !new.trim().is_empty()
         {
-            let command = SetComponent::new(entity, &Name(new));
-            ctx.commands.run(tr("Rename"), command);
+            let object = Some(entity);
+            ctx.commands.act(&RenameObject { object, name: new });
         }
     }
+}
+
+/// Puts objects below another one, or at the root. One that is dropped on itself stays there.
+fn move_to(ctx: &mut PanelContext, objects: &[Entity], parent: Option<Entity>) {
+    let objects = objects.iter().copied();
+    let objects: Vec<_> = objects.filter(|object| Some(*object) != parent).collect();
+    if !objects.is_empty() {
+        ctx.commands.act(&MoveObjects { objects, parent });
+    }
+}
+
+fn show(ctx: &mut PanelContext, objects: &[Entity], is_visible: bool) {
+    ctx.commands.act(&ShowObjects {
+        objects: objects.to_vec(),
+        is_visible: Some(is_visible),
+    });
 }
 
 enum Choice {
@@ -366,10 +391,10 @@ fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
     entry(ui, add, Choice::AddChild);
     entry(ui, Entry::new(tr("Rename")).shortcut("F2"), Choice::Rename);
     let duplicate = Entry::new(tr("Duplicate")).icon(Icon::Duplicate);
-    let duplicate = duplicate.shortcut(keys(ui, &edits::DUPLICATE));
+    let duplicate = duplicate.shortcut(keys(ui, &actions::DUPLICATE));
     entry(ui, duplicate, Choice::Duplicate);
     let group = Entry::new(tr("Make a group")).icon(Icon::Group);
-    let group = group.shortcut(keys(ui, &edits::GROUP));
+    let group = group.shortcut(keys(ui, &actions::GROUP));
     entry(ui, group, Choice::Group);
     if entities.len() > 1 {
         Entry::separator(ui);

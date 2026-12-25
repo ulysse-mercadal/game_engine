@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 edit_mesh_types.workspace = true
+bevy_reflect.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
 modeling_editor_types.workspace = true

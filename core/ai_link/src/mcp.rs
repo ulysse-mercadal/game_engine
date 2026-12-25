@@ -13,10 +13,12 @@ use std::thread;
 const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "This server drives the editor of a 3D game engine, on the computer of \
-    the user, who sees everything you do. Start with describe_editor. Prefer change_scene to \
-    build, since it is precise and can be undone, and take a screenshot to check the result. \
-    The window can be used like a person does: read_window tells what is there, then click, \
-    drag, type_text and press_keys. Look at read_messages when something does not work. The \
+    the user, who sees everything you do. Start with describe_editor. To do something, \
+    find it with search_actions, read its settings with describe_actions, then use run_actions \
+    with several actions at once. change_scene sets the components of objects directly. Both are \
+    precise and can be undone. Take a screenshot to check the result. Only when no action does \
+    it, use the window like a person does: read_window tells what is there, then click, drag, \
+    type_text and press_keys. Look at read_messages when something does not work. The \
     logic of a game is in Rust plugins, that the editor reloads when they are built again.";
 
 // Codes of JSON-RPC.
