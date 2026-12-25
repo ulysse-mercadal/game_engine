@@ -1,3 +1,4 @@
+use engine_api::Launch;
 use render_api::wgpu::Backends;
 use std::path::PathBuf;
 
@@ -12,6 +13,8 @@ pub struct Arguments {
     pub backends: Backends,
     /// Only loads the project, without a window.
     pub check: bool,
+    /// With whom to play.
+    pub launch: Launch,
 }
 
 impl Arguments {
@@ -19,16 +22,22 @@ impl Arguments {
     pub fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Self, String> {
         let program = arguments.next().unwrap_or_default();
         let usage = || {
-            format!("usage: {program} [--backend vulkan|metal|dx12|gl] [--check] [project folder]")
+            format!(
+                "usage: {program} [--backend vulkan|metal|dx12|gl] [--check] \
+                 [--host address | --join address] [project folder]"
+            )
         };
         let mut parsed = Self {
             project: DEFAULT_PROJECT.into(),
             backends: Backends::PRIMARY | Backends::GL,
             check: false,
+            launch: Launch::Alone,
         };
         while let Some(argument) = arguments.next() {
             match &*argument {
                 "--check" => parsed.check = true,
+                "--host" => parsed.launch = Launch::Host(arguments.next().ok_or_else(usage)?),
+                "--join" => parsed.launch = Launch::Join(arguments.next().ok_or_else(usage)?),
                 "--backend" => {
                     let names = arguments.next().ok_or_else(usage)?;
                     parsed.backends = Backends::from_comma_list(&names);
@@ -58,10 +67,14 @@ mod tests {
             project: "games/one".into(),
             backends: Backends::GL,
             check: true,
+            launch: Launch::Join("10.0.0.2:7777".into()),
         };
-        let parsed = parse("player games/one --backend gl --check");
+        let parsed = parse("player games/one --backend gl --check --join 10.0.0.2:7777");
         assert_eq!(parsed.as_ref(), Ok(&expected));
-        assert_eq!(parse("player --check --backend gl games/one"), parsed);
+        assert_eq!(
+            parse("player --join 10.0.0.2:7777 --check --backend gl games/one"),
+            parsed
+        );
     }
 
     #[test]
@@ -69,6 +82,7 @@ mod tests {
         for line in [
             "player --chek",
             "player --backend",
+            "player --host",
             "player --backend opengl9",
         ] {
             assert!(parse(line).unwrap_err().starts_with("usage: player"));

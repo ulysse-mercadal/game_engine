@@ -179,7 +179,8 @@ impl<'a> FaceMerger<'a> {
         }
         let [stays, goes] = [faces[0].min(faces[1]), faces[0].max(faces[1])];
         self.owners[goes as usize].set(stays);
-        self.sizes[stays as usize] += self.sizes[goes as usize] - 2 * border.length;
+        let sides = self.sizes[stays as usize] + self.sizes[goes as usize];
+        self.sizes[stays as usize] = sides - 2 * border.length;
         self.starts[stays as usize] = after[0];
         [stays, goes]
     }

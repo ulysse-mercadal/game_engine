@@ -28,6 +28,8 @@ impl EditorPlugin for Paint {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.workspace(
             Workspace::new("test.paint", "Painting", Icon::Texture)
+                // Right after the scene.
+                .order(10)
                 .panel("scene.viewport", Place::Center)
                 .wide_panel("test.brushes", Place::Left, 400.0)
                 .with_own_tools(),
@@ -139,13 +141,15 @@ fn each_workspace_keeps_its_own_arrangement() {
     open_tab(&mut window, SCENE);
     choose(&mut window, "Panneaux", "Hiérarchie");
     assert!(!has_tab(&window, "Hiérarchie"));
-    // Modeling comes first.
-    press(&mut window, Modifiers::COMMAND, Key::PageDown);
-    press(&mut window, Modifiers::COMMAND, Key::PageDown);
+    open_tab(&mut window, PAINT);
     assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
     choose(&mut window, "Panneaux", "Rétablir la disposition");
     assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Brushes"));
+    open_tab(&mut window, SCENE);
+    assert!(!has_tab(&window, "Hiérarchie"));
     press(&mut window, Modifiers::COMMAND, Key::PageDown);
+    assert!(has_tab(&window, "Hiérarchie"));
+    press(&mut window, Modifiers::COMMAND, Key::PageUp);
     assert!(!has_tab(&window, "Hiérarchie"));
 }
 
@@ -200,7 +204,8 @@ fn the_current_workspace_is_shown_even_in_a_small_window() {
     window.set_size(Vec2::new(620.0, 560.0));
     window.run_steps(3);
     assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
-    click(&mut window, "2 autres onglets");
+    window.get_by_label_contains("autres onglets").click();
+    window.run_steps(3);
     // There is a menu with the same name.
     let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
     entries.last().expect("it is in the list").click();

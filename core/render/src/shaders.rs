@@ -6,6 +6,11 @@ use std::path::{Component, Path, PathBuf};
 pub struct ShaderFolder(PathBuf);
 
 impl ShaderFolder {
+    /// Reads the shaders of a folder.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Path of the folder.
     pub fn new(folder: impl Into<PathBuf>) -> Self {
         Self(folder.into())
     }

@@ -1,11 +1,13 @@
 //! Gives the keyboard, the mouse and the gamepads to the game while the user plays.
 
 use crate::Editor;
+use crate::party::RunningParty;
 use editor_api::egui::viewport::CursorGrab;
 use editor_api::egui::{
     self, Context, Event, MouseWheelUnit, PointerButton, Pos2, Rect, ViewportCommand,
 };
 use editor_api::{GameState, PlayerView};
+use engine::Engine;
 use engine_api::{Cursor, Input, Key, Mouse, MouseButton};
 use gamepads::Gamepads;
 use glam::Vec2;
@@ -15,12 +17,19 @@ impl Editor {
     /// them back, and the game gets it too.
     pub(crate) fn read_game_input(&mut self, ctx: &Context) {
         let player = self.player(ctx);
-        let mut input = self.engine.input();
-        let input = &mut *input;
-        let Some(player) = player else {
+        // The others do not see what is for one game.
+        let played = player.and_then(|player| played(&self.engine, &self.party, &player));
+        for engine in std::iter::once(&self.engine).chain(self.party.engines()) {
+            if !played.is_some_and(|played| std::ptr::eq(played, engine)) {
+                engine.input().release_all();
+            }
+        }
+        let Some((player, engine)) = player.zip(played) else {
             self.gamepads.iter_mut().for_each(Gamepads::skip);
-            return input.release_all();
+            return;
         };
+        let mut input = engine.input();
+        let input = &mut *input;
         if let Some(gamepads) = &mut self.gamepads {
             gamepads.read(input);
         }
@@ -37,18 +46,25 @@ impl Editor {
 
     /// Where the user plays. `None` if the keyboard is for the editor.
     fn player(&self, ctx: &Context) -> Option<PlayerView> {
-        let is_running = self.game_state() == GameState::Running;
-        let is_here = is_running && ctx.input(|input| input.focused);
+        let is_here = ctx.input(|input| input.focused);
         let focused = ctx.memory(|memory| memory.focused()).filter(|_| is_here)?;
-        let players = self.panels.iter().filter_map(|panel| panel.view.player());
-        players.into_iter().find(|player| player.focus == focused)
+        let mut players = self.panels.iter().filter_map(|panel| panel.view.player());
+        let player = players.find(|player| player.focus == focused)?;
+        let is_running = match player.game {
+            Some(_) => self.party.is_running(),
+            None => self.game_state() == GameState::Running,
+        };
+        is_running.then_some(player)
     }
 
     /// Hides the cursor if the game asks for it, and only while the user plays.
     pub(crate) fn capture_cursor(&mut self, ctx: &Context) {
-        let cursor = self.world().resource::<Cursor>();
-        let is_asked = cursor.is_some_and(|cursor| cursor.is_captured);
-        let player = self.player(ctx).filter(|_| is_asked);
+        let is_asked = |player: &PlayerView| {
+            let world = played(&self.engine, &self.party, player).map(Engine::world);
+            let cursor = world.and_then(|world| world.resource::<Cursor>());
+            cursor.is_some_and(|cursor| cursor.is_captured)
+        };
+        let player = self.player(ctx).filter(is_asked);
         let is_captured = player.is_some();
         let was_captured = self.captured.is_some();
         self.captured = player.map(|player| player.area);
@@ -77,6 +93,18 @@ impl Editor {
                 *pos = area.center();
             }
         }
+    }
+}
+
+/// The game that a player is in, next to the one of the scene or not.
+fn played<'a>(
+    engine: &'a Engine,
+    party: &'a RunningParty,
+    player: &PlayerView,
+) -> Option<&'a Engine> {
+    match player.game {
+        Some(game) => party.engine(game),
+        None => Some(engine),
     }
 }
 

@@ -2,12 +2,21 @@ use crate::menu::{Entry, menu};
 use crate::paint::{ink, outline, pill, strong, text_width};
 use crate::tr;
 use crate::{CHEVRON, Icon, SEVERAL, SMALL, Theme, semibold, size};
-use egui::{Popup, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
+use egui::{Popup, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, vec2};
+
+/// A longer list scrolls.
+const HIGHEST: f32 = 400.0;
 
 /// A list where one name is chosen. Returns the position of another one.
 pub fn choice(ui: &mut Ui, name: &str, current: Option<&str>, all: &[&str]) -> Option<usize> {
     let space = vec2(ui.available_width(), size::FIELD);
     show(ui, space, None, name, current, all)
+}
+
+/// The same, as wide as its text. For what is in a line with other things.
+pub fn small_choice(ui: &mut Ui, name: &str, current: &str, all: &[&str]) -> Option<usize> {
+    let space = vec2(text_width(ui, current, semibold(12.0)) + 40.0, size::ROW);
+    show(ui, space, None, name, Some(current), all)
 }
 
 /// The same with an icon, as wide as its text. For a toolbar.
@@ -65,13 +74,15 @@ fn show(
     Icon::ChevronDown.paint(ui, chevron, CHEVRON, color);
     let mut chosen = None;
     menu(&response, |ui| {
-        for (index, option) in all.iter().enumerate() {
-            let is_current = Some(*option) == current;
-            let entry = Entry::new(option).checked(is_current).show(ui);
-            if entry.clicked() && !is_current {
-                chosen = Some(index);
+        ScrollArea::vertical().max_height(HIGHEST).show(ui, |ui| {
+            for (index, option) in all.iter().enumerate() {
+                let is_current = Some(*option) == current;
+                let entry = Entry::new(option).checked(is_current).show(ui);
+                if entry.clicked() && !is_current {
+                    chosen = Some(index);
+                }
             }
-        }
+        });
     });
     chosen
 }

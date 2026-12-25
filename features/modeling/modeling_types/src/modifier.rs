@@ -296,3 +296,39 @@ pub fn provide_modifier<T: Modifier>(registrar: &mut LogicRegistrar) {
     registrar.component::<T>();
     registrar.provide::<Modifiers>(Box::new(Kind::<T>(PhantomData)));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Quat, Vec3};
+
+    /// Where an object is from another one, when something moves both of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `parent` - Where both are carried to.
+    /// * `offset` - How far the second one is from where it was put.
+    fn places(parent: Affine3A, offset: f32) -> Places {
+        let mut world = World::new();
+        let one = Affine3A::from_translation(Vec3::new(1.0, 2.0, 3.0));
+        let place = Vec3::new(-2.0 + offset, 0.5, 1.0);
+        let other = Affine3A::from_rotation_translation(Quat::from_rotation_y(0.4), place);
+        let [one, other] = [one, other].map(|place| {
+            let affine = parent * place;
+            world.spawn(GlobalTransform { affine }).unwrap()
+        });
+        Places::new(&world, one, &[other])
+    }
+
+    #[test]
+    fn objects_that_move_together_stay_at_the_same_place() {
+        let start = places(Affine3A::IDENTITY, 0.0);
+        for step in 1..200 {
+            let step = step as f32;
+            let turn = Quat::from_rotation_x(step * 0.1);
+            let parent = Affine3A::from_rotation_translation(turn, Vec3::splat(step * 5.0));
+            assert!(places(parent, 0.0) == start, "step {step}");
+        }
+        assert!(places(Affine3A::IDENTITY, 0.001) != start);
+    }
+}

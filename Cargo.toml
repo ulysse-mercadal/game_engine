@@ -18,6 +18,7 @@ members = [
     "player",
     "tests/architecture",
     "tests/mesh_testing",
+    "tests/coding_style",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",
@@ -46,6 +47,11 @@ render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }
 ui_kit = { path = "contracts/ui_kit" }
 
+animation = { path = "features/animation/animation" }
+animation_editor = { path = "features/animation/animation_editor" }
+animation_types = { path = "features/animation/animation_types" }
+curve_modifiers = { path = "features/animation/curve_modifiers" }
+easing = { path = "features/animation/easing" }
 asset_editor = { path = "features/asset/asset_editor" }
 asset_editor_types = { path = "features/asset/asset_editor_types" }
 edit_mesh_types = { path = "features/edit_mesh/edit_mesh_types" }
@@ -102,6 +108,22 @@ weld_modifier = { path = "features/modifiers/weld_modifier" }
 weld_modifier_editor = { path = "features/modifiers/weld_modifier_editor" }
 wireframe_modifier = { path = "features/modifiers/wireframe_modifier" }
 wireframe_modifier_editor = { path = "features/modifiers/wireframe_modifier_editor" }
+material = { path = "features/material/material" }
+material_editor = { path = "features/material/material_editor" }
+material_editor_types = { path = "features/material/material_editor_types" }
+material_types = { path = "features/material/material_types" }
+brushes_editor = { path = "features/paint/brushes_editor" }
+paint_editor = { path = "features/paint/paint_editor" }
+paint_editor_types = { path = "features/paint/paint_editor_types" }
+paint_types = { path = "features/paint/paint_types" }
+network = { path = "features/network/network" }
+network_editor = { path = "features/network/network_editor" }
+network_editor_types = { path = "features/network/network_editor_types" }
+network_effects = { path = "features/network/network_effects" }
+network_library = { path = "features/network/network_library" }
+network_script_types = { path = "features/network/network_script_types" }
+network_sockets = { path = "features/network/network_sockets" }
+network_types = { path = "features/network/network_types" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 scene = { path = "features/scene/scene" }
@@ -111,6 +133,9 @@ scene_render_types = { path = "features/scene/scene_render_types" }
 scene_types = { path = "features/scene/scene_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
 
+skeleton = { path = "features/skeleton/skeleton" }
+skeleton_editor = { path = "features/skeleton/skeleton_editor" }
+skeleton_types = { path = "features/skeleton/skeleton_types" }
 stats_editor = { path = "features/stats/stats_editor" }
 
 mesh_testing = { path = "tests/mesh_testing" }
@@ -125,6 +150,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }
 gilrs = "0.11"
 getrandom = "0.4"
+full_moon = { version = "3.2", default-features = false, features = ["lua54"] }
 # bevy_reflect decides the version.
 glam = "0.33"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "persistence", "wayland", "wgpu_no_default_features", "x11"] }
@@ -148,6 +174,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
 base64 = "0.22"
 urlencoding = "2"
+mlua = { version = "0.12", default-features = false, features = ["lua54", "send", "vendored"] }
 muda = { version = "0.22", default-features = false }
 png = "0.18"
 pollster = "0.4"
@@ -173,6 +200,13 @@ opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+opt-level = 3
+
+# These two go through all the pixels of large images.
+[profile.dev.package.paint_types]
+opt-level = 3
+
+[profile.dev.package.material_types]
 opt-level = 3
 
 [profile.release]

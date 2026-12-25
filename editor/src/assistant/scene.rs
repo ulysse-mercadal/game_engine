@@ -91,7 +91,7 @@ impl Editor {
             gesture: None,
             command: Box::new(command),
         };
-        let result = self.history.run(self.engine.world_mut(), request);
+        let result = self.make_change(request);
         let shown = result.map_err(|error| error.to_string())?;
         self.finish_change(Ok(shown));
         let created = created.lock().unwrap_or_else(PoisonError::into_inner);

@@ -6,6 +6,11 @@ use std::fmt::Display;
 pub struct RenderError(String);
 
 impl RenderError {
+    /// Creates an error from its text.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What is wrong, and what to do about it if possible.
     pub fn new(message: impl Display) -> Self {
         Self(message.to_string())
     }

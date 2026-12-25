@@ -18,7 +18,7 @@ use import_types::{
 use light_types::{DirectionalLight, PointLight};
 use masks::ReadingMasks;
 use objects::Content;
-use scene_types::{Camera, MeshInstance, Name, Transform};
+use scene_types::{Camera, MeshInstance, Name, Previewed, Transform};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -46,6 +46,7 @@ impl LogicPlugin for ImportPlugin {
         registrar.component::<ChildOf>();
         registrar.component::<Name>();
         registrar.component::<Transform>();
+        registrar.component::<Previewed>();
         registrar.component::<MeshInstance>();
         registrar.component::<Camera>();
         registrar.component::<PointLight>();
@@ -198,6 +199,9 @@ fn take_contents(ctx: &SystemContext<'_>) {
                 add_all(&mut assets, model.images);
                 add_all(&mut assets, model.materials);
                 add_all(&mut assets, model.meshes);
+                for asset in model.assets {
+                    asset.insert(&mut assets);
+                }
                 ImportReport::Imported(model.warnings)
             }
             Err(error) => ImportReport::Failed(error),

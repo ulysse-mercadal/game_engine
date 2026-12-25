@@ -1,11 +1,11 @@
 //! Keeps the entities of a model like its file, without losing what was changed since.
 
 use crate::digest::digest;
-use crate::objects::{Content, Object, give};
+use crate::objects::{Content, Object, give, give_other};
 use engine_api::ecs::{ChildOf, Component, Entity, World};
 use import_types::{GivenComponent, ModelPart, ModelSpawned};
 use light_types::{DirectionalLight, PointLight};
-use scene_types::{Camera, MeshInstance, Name, Transform};
+use scene_types::{Camera, MeshInstance, Name, Previewed, Transform};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
@@ -46,6 +46,9 @@ pub fn fill_model(world: &mut World, model: Entity, path: String, content: &Cont
     spawned.path = path;
     spawned.digest = content.digest;
     let parts = find_parts(world, model);
+    for (entity, _) in &parts {
+        Previewed::take_back(world, *entity);
+    }
     update_objects(world, &parts, content);
     add_objects(world, model, &parts, &mut spawned, content);
     remove_objects(world, &parts, content);
@@ -91,7 +94,8 @@ fn update_components(world: &mut World, entity: Entity, part: &ModelPart, object
         update(world, entity, part, object.point_light.as_ref()),
         update(world, entity, part, object.sun.as_ref()),
     ];
-    let given = given.into_iter().flatten().collect();
+    let mut given: Vec<_> = given.into_iter().flatten().collect();
+    given.extend(update_others(world, entity, part, object));
     let part = part.clone();
     insert(world, entity, ModelPart { given, ..part });
 }
@@ -118,6 +122,60 @@ fn update<C: Component + Clone + Debug>(
         }
     }
     given
+}
+
+/// The components that only the plugin that read the file knows.
+const KNOWN: [&str; 6] = [
+    Name::ID,
+    Transform::ID,
+    MeshInstance::ID,
+    Camera::ID,
+    PointLight::ID,
+    DirectionalLight::ID,
+];
+
+/// Same as [`update`] for the others.
+fn update_others(
+    world: &mut World,
+    entity: Entity,
+    part: &ModelPart,
+    object: &Object,
+) -> Vec<GivenComponent> {
+    let mut given = Vec::new();
+    for former in part.given.iter().filter(|it| is_other(it)) {
+        let is_same = digest_of(world, entity, &former.id) == Some(former.digest);
+        let is_gone = object.others.iter().all(|it| it.id() != former.id);
+        if !is_same {
+            // Changed or removed here.
+            given.push(former.clone());
+        } else if is_gone {
+            world.remove_by_id(entity, &former.id);
+        }
+    }
+    for other in &object.others {
+        let is_kept = given.iter().any(|it: &GivenComponent| it.id == other.id());
+        // One that the user added stays too.
+        let is_new = part.given.iter().all(|it| it.id != other.id());
+        if is_kept || is_new && digest_of(world, entity, other.id()).is_some() {
+            continue;
+        }
+        let new = give_other(other);
+        if digest_of(world, entity, other.id()) != Some(new.digest) {
+            other.insert(world, entity);
+        }
+        given.push(new);
+    }
+    given
+}
+
+fn is_other(given: &GivenComponent) -> bool {
+    !KNOWN.contains(&given.id.as_str())
+}
+
+fn digest_of(world: &World, entity: Entity, id: &str) -> Option<u64> {
+    let mut found = None;
+    world.inspect_by_id(entity, id, |component| found = Some(digest(&component)));
+    found
 }
 
 fn given<C: Component>(part: &ModelPart) -> Option<&GivenComponent> {
@@ -172,6 +230,9 @@ fn spawn(world: &mut World, object: &Object, model: Entity, parent: Entity) -> E
     insert_some(world, entity, object.camera.as_ref());
     insert_some(world, entity, object.point_light.as_ref());
     insert_some(world, entity, object.sun.as_ref());
+    for other in &object.others {
+        other.insert(world, entity);
+    }
     entity
 }
 
@@ -202,6 +263,8 @@ fn is_as_given(world: &World, entity: Entity, part: &ModelPart) -> bool {
     let known: BTreeSet<_> = given.chain([ChildOf::ID, ModelPart::ID]).collect();
     let is_usual =
         |id: &&str| known.contains(id) && world.is_enabled_by_id(entity, id) == Some(true);
+    let has_other =
+        |given: &GivenComponent| digest_of(world, entity, &given.id) == Some(given.digest);
     let parent = world.get::<ChildOf>(entity).map(|link| link.0);
     parent == Some(part.parent)
         && world.lasting_ids(entity).iter().all(is_usual)
@@ -211,6 +274,7 @@ fn is_as_given(world: &World, entity: Entity, part: &ModelPart) -> bool {
         && has_given::<Camera>(world, entity, part)
         && has_given::<PointLight>(world, entity, part)
         && has_given::<DirectionalLight>(world, entity, part)
+        && part.given.iter().filter(|it| is_other(it)).all(has_other)
 }
 
 fn has_given<C: Component + Debug>(world: &World, entity: Entity, part: &ModelPart) -> bool {

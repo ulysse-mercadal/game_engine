@@ -1,0 +1,321 @@
+use crate::{Blend, Canvas, Dab, Effect, Falloff, Pixels, Sample, Seams, Touched};
+use glam::{UVec2, Vec2, Vec4};
+use material_types::Patch;
+use scene_types::Area;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// Side of the squares that changes are gathered in, in pixels.
+const TILE: u32 = 64;
+
+/// What the user holds during a stroke. It may change from a frame to another.
+#[derive(Clone, Copy)]
+pub struct Brush {
+    pub effect: Effect,
+    pub blend: Blend,
+    pub falloff: Falloff,
+    /// See [`Sample::color`].
+    pub color: Vec4,
+    /// On the screen, in points.
+    pub radius: f32,
+    /// From 0 to 1.
+    pub strength: f32,
+    /// Distance between two dabs, as a part of the width of the brush.
+    pub spacing: f32,
+    /// Whether passing twice at the same place paints more. Otherwise the whole stroke is like
+    /// a single dab.
+    pub builds_up: bool,
+    /// Red, green, blue and alpha.
+    pub channels: [bool; 4],
+    /// See [`Sample::source`].
+    pub source: Option<Vec2>,
+}
+
+/// A mark that goes on for as long as the user holds the mouse.
+pub struct Stroke {
+    before: Pixels,
+    pixels: Pixels,
+    seams: Arc<Seams>,
+    /// The strongest that the brush was on each pixel, when it does not build up.
+    strongest: Vec<f32>,
+    /// For the current dab, the position of each pixel in the list of those it touches, plus 1.
+    positions: Vec<u32>,
+    last: Option<Vec2>,
+    /// How far the brush went since the last dab.
+    traveled: f32,
+    /// Squares that changed since [`take_changes`](Self::take_changes), and since the start.
+    recent: BTreeSet<[u32; 2]>,
+    changed: BTreeSet<[u32; 2]>,
+}
+
+/// What a stroke did, to undo it and to do it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finished {
+    pub before: Vec<Patch>,
+    pub after: Vec<Patch>,
+}
+
+impl Stroke {
+    pub fn new(pixels: Pixels, seams: Arc<Seams>) -> Self {
+        let count = pixels.bytes().len() / 4;
+        Self {
+            before: pixels.clone(),
+            pixels,
+            seams,
+            strongest: vec![0.0; count],
+            positions: vec![0; count],
+            last: None,
+            traveled: 0.0,
+            recent: BTreeSet::new(),
+            changed: BTreeSet::new(),
+        }
+    }
+
+    /// Moves the brush to a place of the screen. Each canvas shows the image in its own way,
+    /// such as the other side of a model that is painted along.
+    pub fn go_to(&mut self, place: Vec2, brush: &Brush, canvases: &[&dyn Canvas]) {
+        let Some(last) = self.last else {
+            self.last = Some(place);
+            return self.dab(place, Vec2::ZERO, brush, canvases);
+        };
+        let step = (brush.radius * 2.0 * brush.spacing).max(1.0);
+        let length = last.distance(place);
+        // The brush may have been larger before.
+        let mut next = (step - self.traveled).max(0.0);
+        while next <= length {
+            let motion = (place - last) / length * step;
+            self.dab(
+                last + (place - last) * next / length,
+                motion,
+                brush,
+                canvases,
+            );
+            next += step;
+        }
+        self.traveled = length - (next - step);
+        self.last = Some(place);
+    }
+
+    fn dab(&mut self, center: Vec2, motion: Vec2, brush: &Brush, canvases: &[&dyn Canvas]) {
+        let radius = brush.radius;
+        let mut touched: Vec<(Touched, f32, usize)> = Vec::new();
+        for (number, canvas) in canvases.iter().enumerate() {
+            canvas.touch(&Dab { center, radius }, &mut |it| {
+                let falloff = (brush.falloff)(it.distance).clamp(0.0, 1.0);
+                let amount = brush.strength * falloff * it.visibility;
+                let position = &mut self.positions[it.index as usize];
+                match touched.get_mut((*position as usize).wrapping_sub(1)) {
+                    Some(known) if known.1 >= amount => {}
+                    Some(known) => *known = (it, amount, number),
+                    None => {
+                        touched.push((it, amount, number));
+                        *position = touched.len() as u32;
+                    }
+                }
+            });
+        }
+        for (it, ..) in &touched {
+            self.positions[it.index as usize] = 0;
+        }
+        // Every new color comes from the pixels as they are before the dab.
+        let colors: Vec<_> = touched
+            .iter()
+            .filter_map(|(it, amount, number)| {
+                let sample = Sample {
+                    canvas: canvases[*number],
+                    pixels: &self.pixels,
+                    before: &self.before,
+                    pixel: self.pixels.pixel(it.index),
+                    place: it.place,
+                    color: brush.color,
+                    motion,
+                    source: brush.source,
+                };
+                Some((it.index, *amount, (brush.effect)(&sample)?))
+            })
+            .collect();
+        for (index, amount, color) in colors {
+            self.mix(index, amount, color, brush);
+        }
+    }
+
+    /// Paints everything that goes with what is at a place.
+    pub fn fill(&mut self, place: Vec2, tolerance: f32, brush: &Brush, canvases: &[&dyn Canvas]) {
+        let starts = canvases.iter().filter_map(|it| Some((*it, it.at(place)?)));
+        let areas = starts.map(|(canvas, start)| canvas.area(start, &self.before, tolerance));
+        let pixels: Vec<_> = areas.flatten().collect();
+        for index in pixels {
+            self.mix(index, brush.strength, brush.color, brush);
+        }
+    }
+
+    fn mix(&mut self, index: u32, amount: f32, color: Vec4, brush: &Brush) {
+        let strongest = &mut self.strongest[index as usize];
+        let under = if brush.builds_up {
+            self.pixels.get(index)
+        } else if amount > *strongest {
+            *strongest = amount;
+            self.before.get(index)
+        } else {
+            return;
+        };
+        if amount <= 0.0 {
+            return;
+        }
+        let new = (brush.blend)(under, color, amount);
+        self.pixels.set(index, new, brush.channels);
+        let size = self.pixels.size();
+        let mut mark = |index: u32| {
+            let tile = [index % size.x / TILE, index / size.x / TILE];
+            self.recent.insert(tile);
+        };
+        mark(index);
+        self.seams.spread(&mut self.pixels, index, mark);
+    }
+
+    /// The parts of the image that changed since the last call.
+    pub fn take_changes(&mut self) -> Vec<Patch> {
+        let recent = std::mem::take(&mut self.recent);
+        let patches = patches(&self.pixels, &recent);
+        self.changed.extend(recent);
+        patches
+    }
+
+    pub fn finish(mut self) -> Finished {
+        self.changed.append(&mut self.recent);
+        Finished {
+            before: patches(&self.before, &self.changed),
+            after: patches(&self.pixels, &self.changed),
+        }
+    }
+}
+
+fn patches(pixels: &Pixels, tiles: &BTreeSet<[u32; 2]>) -> Vec<Patch> {
+    let size = pixels.size();
+    let patches = tiles.iter().map(|tile| {
+        let min = UVec2::from(*tile) * TILE;
+        let area = Area {
+            min: min.into(),
+            size: (size - min).min(UVec2::splat(TILE)).into(),
+        };
+        let rows = area.rows(size.into());
+        let pixels = rows.flat_map(|row| &pixels.bytes()[row]).copied().collect();
+        Patch { area, pixels }
+    });
+    patches.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FlatCanvas;
+
+    const CANVAS: FlatCanvas = FlatCanvas {
+        size: UVec2::new(128, 8),
+        origin: Vec2::ZERO,
+        scale: 1.0,
+    };
+
+    fn brush() -> Brush {
+        Brush {
+            effect: |sample| Some(sample.color),
+            blend: |under, over, amount| under.lerp(over, amount),
+            falloff: |_| 1.0,
+            color: Vec4::ONE,
+            radius: 2.0,
+            strength: 0.5,
+            spacing: 0.25,
+            builds_up: false,
+            channels: [true; 4],
+            source: None,
+        }
+    }
+
+    fn stroke() -> Stroke {
+        Stroke::new(Pixels::new([128, 8], vec![0; 128 * 8 * 4]), Arc::default())
+    }
+
+    #[test]
+    fn a_stroke_is_even_unless_it_builds_up() {
+        for builds_up in [false, true] {
+            let brush = Brush {
+                builds_up,
+                ..brush()
+            };
+            let mut stroke = stroke();
+            stroke.go_to(Vec2::new(10.0, 4.0), &brush, &[&CANVAS]);
+            stroke.go_to(Vec2::new(30.0, 4.0), &brush, &[&CANVAS]);
+            stroke.go_to(Vec2::new(10.0, 4.0), &brush, &[&CANVAS]);
+            let middle = stroke.pixels.get(3 * 128 + 20).x;
+            assert_eq!(middle > 0.6, builds_up, "{middle}");
+        }
+    }
+
+    #[test]
+    fn dabs_are_evenly_spread_whatever_the_frames() {
+        let count = |stops: &[f32]| {
+            let mut stroke = stroke();
+            let brush = Brush {
+                builds_up: true,
+                strength: 0.01,
+                spacing: 1.0,
+                blend: |under, over, amount| under + over * amount,
+                ..brush()
+            };
+            for x in stops {
+                stroke.go_to(Vec2::new(*x, 4.0), &brush, &[&CANVAS]);
+            }
+            stroke.finish().after
+        };
+        assert_eq!(count(&[10.0, 60.0]), count(&[10.0, 11.5, 12.0, 37.0, 60.0]));
+        assert_eq!(count(&[10.0, 10.5]), count(&[10.0]));
+    }
+
+    #[test]
+    fn a_stroke_knows_what_it_changed() {
+        let mut stroke = stroke();
+        stroke.go_to(Vec2::new(10.0, 4.0), &brush(), &[&CANVAS]);
+        let changes = stroke.take_changes();
+        let expected = Area {
+            min: [0, 0],
+            size: [64, 8],
+        };
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].area, expected);
+        assert!(stroke.take_changes().is_empty());
+        stroke.go_to(Vec2::new(90.0, 4.0), &brush(), &[&CANVAS]);
+        let finished = stroke.finish();
+        assert_eq!(finished.after.len(), 2);
+        assert!(
+            finished
+                .before
+                .iter()
+                .all(|it| it.pixels.iter().all(|it| *it == 0))
+        );
+    }
+
+    #[test]
+    fn two_canvases_do_not_paint_twice() {
+        let mut stroke = stroke();
+        let brush = Brush {
+            builds_up: true,
+            ..brush()
+        };
+        stroke.go_to(Vec2::new(10.0, 4.0), &brush, &[&CANVAS, &CANVAS]);
+        let color = stroke.pixels.get(4 * 128 + 10).x;
+        assert!((color - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn filling_stops_at_other_colors() {
+        let mut stroke = stroke();
+        stroke.before.set(5, Vec4::ONE, [true; 4]);
+        let whole = Brush {
+            strength: 1.0,
+            ..brush()
+        };
+        stroke.fill(Vec2::new(60.0, 4.0), 0.1, &whole, &[&CANVAS]);
+        assert_eq!(stroke.pixels.get(5), Vec4::ZERO);
+        assert_eq!(stroke.pixels.get(6), Vec4::ONE);
+    }
+}

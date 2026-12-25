@@ -7,7 +7,9 @@ mod layers;
 mod material;
 mod mesh;
 
-pub use components::{Camera, DrawnMeshes, GlobalTransform, Hidden, MeshInstance, Name, Transform};
+pub use components::{
+    Camera, DrawnMeshes, GlobalTransform, Hidden, MeshInstance, Name, Previewed, Transform,
+};
 pub use image::{Area, Filter, Image, ImageError, Wrap};
 pub use layers::{Layer, Layers, MAX_LAYERS};
 pub use material::{Material, MaterialImages, Transparency};

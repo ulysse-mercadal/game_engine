@@ -1,0 +1,16 @@
+[package]
+name = "skeleton_types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy_reflect.workspace = true
+engine_api.workspace = true
+glam.workspace = true
+scene_types.workspace = true
+thiserror.workspace = true

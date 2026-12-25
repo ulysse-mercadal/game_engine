@@ -100,7 +100,7 @@ impl Recipe {
 impl Debug for Recipe {
     fn fmt(&self, text: &mut Formatter<'_>) -> Written {
         let modifiers = self.steps.iter().map(|step| step.modifier);
-        text.debug_struct("Recipe")
+        text.debug_struct(stringify!(Recipe))
             .field("source", &self.source)
             .field("modifiers", &modifiers.collect::<Vec<_>>())
             .finish()
