@@ -16,11 +16,11 @@ pub struct Truncated {
 /// the fonts.
 const HALF_CAPITAL: f32 = 0.36;
 
-/// Where to put the top of a line for its capital letters and digits to be around a
-/// height. Texts side by side are then on the same line, even with different fonts.
+/// Where to put the top of a line for its capital letters and digits to be around a height.
+/// Texts side by side are then on the same line, even with different fonts.
 ///
-/// The two heights are rounded one after the other, or two sizes could be rounded to
-/// different pixels.
+/// `middle` and half of the height of a capital letter are rounded one after the other. If
+/// their sum was rounded, two sizes of text could go to different pixels.
 ///
 /// # Arguments
 ///

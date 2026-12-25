@@ -90,8 +90,9 @@ impl TreeRow<'_> {
         }
     }
 
-    /// Draws the eye that hides something. If it is visible, the eye is only there for
-    /// the row that the user looks at. Returns whether it was clicked.
+    /// Draws the eye that shows or hides something. While the thing is visible, the eye is
+    /// only drawn if the row is selected or under the mouse, or if the eye has the
+    /// keyboard. Returns whether it was clicked.
     ///
     /// # Arguments
     ///
@@ -125,7 +126,8 @@ impl TreeRow<'_> {
         response.on_hover_text(action).clicked()
     }
 
-    /// Draws the arrow that folds the row. Returns whether it was clicked.
+    /// Draws the arrow that folds or unfolds what is below the row. Returns whether it was
+    /// clicked.
     ///
     /// # Arguments
     ///

@@ -34,8 +34,10 @@ impl<'a> ListItems<'a> {
     ///
     /// # Arguments
     ///
-    /// * `name` - What an item is, for screen readers.
-    /// * `indent` - The one of the lines, see [`Property::indent`](crate::Property::indent).
+    /// * `name` - The name of the list. With its position, it names each item for screen
+    ///   readers.
+    /// * `indent` - The one of the lines, see
+    ///   [`Property::indent`](crate::Property::indent).
     /// * `count` - How many items there are.
     pub fn new(name: &'a str, indent: f32, count: usize) -> Self {
         Self {
