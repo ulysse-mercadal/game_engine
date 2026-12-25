@@ -296,6 +296,12 @@ fn the_handles_of_a_key_take_one_line_until_they_differ() {
     choose_in(&mut window, "Poignées", "Une par côté…");
     choose_in(&mut window, "Poignée D", "Libre");
     assert_eq!(kinds(&window), (HandleKind::Vector, HandleKind::Free));
+    choose_in(&mut window, "Poignée D", "Pareil des deux côtés");
+    assert_eq!(kinds(&window), (HandleKind::Free, HandleKind::Free));
+    choose_in(&mut window, "Poignées", "Une par côté…");
+    choose_in(&mut window, "Poignée G", "Pareil des deux côtés");
+    choose_in(&mut window, "Poignées", "Vectorielle");
+    assert_eq!(kinds(&window), (HandleKind::Vector, HandleKind::Vector));
     no_message(&window);
 }
 

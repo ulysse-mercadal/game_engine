@@ -4,7 +4,7 @@ use crate::scenes::Copy;
 use crate::window::*;
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use glam::Vec3;
@@ -106,6 +106,21 @@ fn what_is_rarely_used_is_in_closed_blocks() {
     choose_in(&mut window, "Métallique", "Nouvelle image, 1024 pixels");
     let (_, material) = material_of(&window, object);
     assert!(material.images.roughness_metallic.is_some());
+    no_message(&window);
+}
+
+#[test]
+fn closed_blocks_can_be_read_while_the_game_runs() {
+    let mut window = open();
+    select_crate(&mut window);
+    choose_in(&mut window, "Matériau", "Nouveau matériau");
+    click(&mut window, "Lancer");
+    click(&mut window, "Émission");
+    let field = window.get_by_role_and_label(Role::SpinButton, "Éclat");
+    assert!(field.accesskit_node().is_disabled());
+    click(&mut window, "Émission");
+    let field = window.query_by_role_and_label(Role::SpinButton, "Éclat");
+    assert!(field.is_none());
     no_message(&window);
 }
 

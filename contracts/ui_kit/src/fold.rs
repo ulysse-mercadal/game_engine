@@ -86,8 +86,8 @@ impl<'a> Fold<'a> {
         let mut state = CollapsingState::load_with_default_open(ui.ctx(), self.id, !self.is_closed);
         let space = vec2(ui.available_width(), size::ROW);
         let (_, area) = ui.allocate_space(space);
-        let response = ui.interact(area, self.id, Sense::click());
-        name_fold(ui, &response, self.label, state.is_open());
+        let response = fold_click(ui, area, self.id);
+        name_fold(&response, self.label, state.is_open());
         if response.clicked() {
             state.toggle(ui);
         }
@@ -310,8 +310,8 @@ impl TitleBar {
         let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, starts_open);
         let space = vec2(ui.available_width(), size::HEADER);
         let (_, area) = ui.allocate_space(space);
-        let response = ui.interact(area, id, Sense::click());
-        name_fold(ui, &response, title, state.is_open());
+        let response = fold_click(ui, area, id);
+        name_fold(&response, title, state.is_open());
         if response.clicked() {
             state.toggle(ui);
         }
@@ -346,7 +346,26 @@ impl TitleBar {
     }
 }
 
-/// Writes a text at the end of a title. The mouse shows all of it when there is not enough room.
+/// What the mouse does to a title. It reacts even where nothing can be changed, because the user can
+/// still read what is inside.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - The place of the title.
+/// * `id` - Where it is remembered whether it is open.
+fn fold_click(ui: &Ui, area: Rect, id: Id) -> Response {
+    if ui.is_enabled() {
+        return ui.interact(area, id, Sense::click());
+    }
+    let place = UiBuilder::new().layer_id(ui.layer_id()).max_rect(area);
+    let mut enabled = Ui::new(ui.ctx().clone(), id.with("enabled"), place);
+    enabled.set_clip_rect(ui.clip_rect());
+    enabled.interact(area, id, Sense::click())
+}
+
+/// Writes a text at the end of a title. The mouse shows all of it when there is not enough room,
+/// and screen readers read it as the value of the title.
 ///
 /// # Arguments
 ///
@@ -356,6 +375,8 @@ impl TitleBar {
 /// * `text` - In the language of the user.
 /// * `color` - The one of the text.
 fn note(ui: &Ui, room: Rect, title: Response, text: &str, color: Color32) {
+    ui.ctx()
+        .accesskit_node_builder(title.id, |node| node.set_value(text));
     let font = FontId::proportional(11.5);
     let is_whole = text_width(ui, text, font.clone()) <= room.width();
     let align = match is_whole {
@@ -374,13 +395,11 @@ fn note(ui: &Ui, room: Rect, title: Response, text: &str, color: Color32) {
 ///
 /// # Arguments
 ///
-/// * `ui` - Where it is drawn.
 /// * `response` - The title.
 /// * `label` - Its text.
 /// * `is_open` - Whether what is below shows.
-fn name_fold(ui: &Ui, response: &Response, label: &str, is_open: bool) {
-    let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, is_open, label));
+fn name_fold(response: &Response, label: &str, is_open: bool) {
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_open, label));
 }
 
 /// The arrow of a title.
