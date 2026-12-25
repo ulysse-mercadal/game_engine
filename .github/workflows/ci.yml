@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   # What it writes only helps the next build of the same files, and is large to keep.
   CARGO_INCREMENTAL: 0
@@ -22,6 +18,11 @@ jobs:
   build:
     name: ${{ matrix.os }} ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
+    # For each job, so that dev saves its caches without waiting for the slowest one of the
+    # push before.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.os }}-${{ matrix.preset }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -99,6 +100,9 @@ jobs:
     # On dev itself too, since pull requests can only share the cache made there.
     if: github.base_ref == 'dev' || github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-macos-check
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     env:
       TARGET: aarch64-apple-darwin
@@ -137,6 +141,9 @@ jobs:
   miri:
     name: miri
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-miri
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     env:
       # Miri needs a nightly compiler and cannot load shared libraries.
@@ -145,12 +152,28 @@ jobs:
       MIRIFLAGS: -Zmiri-ignore-leaks -Zmiri-disable-isolation
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The merge of a pull request, and dev before it.
+          fetch-depth: 2
+      # Miri only runs the tests of the ECS. A pull request that leaves alone the ECS, its
+      # dependencies and this file cannot change the result, and dev checks it anyway.
+      - name: Look for changes in the ECS
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            core/ecs core/ecs_derive Cargo.toml Cargo.lock .cargo .github/workflows/ci.yml
+          then echo "ecs=false" >> "$GITHUB_OUTPUT"
+          else echo "ecs=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install Miri
+        if: steps.changes.outputs.ecs == 'true'
         run: rustup toolchain install "$TOOLCHAIN" --profile minimal --component miri,rust-src
       - name: Check the unsafe code of the ECS
+        if: steps.changes.outputs.ecs == 'true'
         run: MIRIFLAGS="$MIRIFLAGS -Zmiri-tree-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --lib --test query --test world --test migration --test robustness --test groups --test relations
       # rayon::in_place_scope itself breaks the experimental aliasing rules when
       # a worker is slow to leave its last job. Races are still detected.
       # So every test that runs systems is in this one.
       - name: Check the scheduler for data races
+        if: steps.changes.outputs.ecs == 'true'
         run: MIRIFLAGS="$MIRIFLAGS -Zmiri-disable-stacked-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --test schedule
