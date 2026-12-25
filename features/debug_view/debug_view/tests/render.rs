@@ -12,11 +12,22 @@ const SIZE: [u32; 2] = [200, 200];
 
 /// The image of a red cube in the dark. The eye is in front of a face of 60 pixels, at 4
 /// meters from it.
+///
+/// # Arguments
+///
+/// * `gpu` - The card to draw with.
+/// * `pipeline` - Text of the pipeline.
 fn draw(gpu: &Gpu, pipeline: &str) -> Image {
     draw_from(gpu, pipeline, None)
 }
 
 /// The same scene, from another place.
+///
+/// # Arguments
+///
+/// * `gpu` - The card to draw with.
+/// * `pipeline` - Text of the pipeline.
+/// * `viewpoint` - Where to look from, instead of the camera.
 fn draw_from(gpu: &Gpu, pipeline: &str, viewpoint: Option<Viewpoint>) -> Image {
     let mut engine = Engine::default();
     let plugins = [&scene::ENGINE_PLUGIN, &debug_view::ENGINE_PLUGIN];
@@ -61,6 +72,12 @@ fn draw_from(gpu: &Gpu, pipeline: &str, viewpoint: Option<Viewpoint>) -> Image {
 struct Image(Vec<u8>);
 
 impl Image {
+    /// Color of a pixel.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Column, from the left.
+    /// * `y` - Row, from the top.
     fn at(&self, [x, y]: [u32; 2]) -> [u8; 3] {
         let start = (y * SIZE[0] + x) as usize * 4;
         self.0[start..start + 3].try_into().unwrap()
@@ -89,11 +106,11 @@ fn a_surface_that_faces_the_eye_has_a_blue_normal() {
     }
 }
 
+/// Half of the light is lost every 10 meters.
 #[test]
 fn what_is_close_is_bright() {
     for gpu in render_testing::all() {
         let image = draw(gpu, include_str!("../../debug_view_editor/src/depth.json"));
-        // Half of the light is lost every 10 meters.
         let expected = 255.0 * 0.5_f32.powf(0.4);
         let [light, ..] = image.at([100, 100]);
         assert!((f32::from(light) - expected).abs() <= 2.0, "{light}");
@@ -101,9 +118,9 @@ fn what_is_close_is_bright() {
     }
 }
 
+/// The front face is at 4 meters, then behind the eye.
 #[test]
 fn a_plan_has_a_depth_too() {
-    // The front face is at 4 meters, then behind the eye.
     for (distance, expected) in [(4.5, 255.0 * 0.5_f32.powf(0.4)), (0.0, 255.0)] {
         let viewpoint = Viewpoint {
             place: Affine3A::from_translation(Vec3::Z * distance),
@@ -121,6 +138,8 @@ fn a_plan_has_a_depth_too() {
     }
 }
 
+/// The lines are the left, the diagonal and the right, of the front face and of the
+/// back one.
 #[test]
 fn only_the_sides_of_triangles_are_drawn() {
     for gpu in render_testing::all() {
@@ -129,7 +148,6 @@ fn only_the_sides_of_triangles_are_drawn() {
         let empty = image.at(CORNER);
         let row = |y| (0..SIZE[0]).filter(move |x| image.at([*x, y]) != empty);
         let lines: Vec<_> = row(115).collect();
-        // The left, the diagonal and the right, of the front face and of the back one.
         assert!((5..=8).contains(&lines.len()), "{lines:?}");
         assert!(lines[0].abs_diff(70) <= 1, "{lines:?}");
         assert!(lines[lines.len() - 1].abs_diff(130) <= 1, "{lines:?}");

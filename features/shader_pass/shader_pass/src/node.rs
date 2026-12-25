@@ -30,6 +30,19 @@ struct GpuObjects {
 }
 
 impl ShaderNode {
+    /// Checks the settings, and declares the outputs.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings of the node.
+    /// * `source` - Text of the shader.
+    /// * `interface` - What the shader asks for and gives.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the settings are about something that the shader does not have, or if
+    /// an output that does not give decimal numbers has neither a format nor an input
+    /// to follow (`like`).
     pub fn new(
         settings: Settings,
         source: String,
@@ -53,6 +66,11 @@ impl ShaderNode {
         fields.filter(|field| !BUILT_IN.contains(&field.name.as_str()))
     }
 
+    /// Compiles the shader.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - The device and the formats.
     fn create_pipeline(&self, context: &PrepareContext) -> RenderPipeline {
         let vertex = context
             .device
@@ -89,6 +107,11 @@ impl ShaderNode {
             })
     }
 
+    /// The samplers of the shader, in the order of its interface.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
     fn create_samplers(&self, device: &Device) -> Vec<wgpu::Sampler> {
         let samplers = self.interface.samplers.iter();
         samplers
@@ -109,6 +132,10 @@ impl ShaderNode {
     }
 
     /// Something for each location. A shader can leave some of them out.
+    ///
+    /// # Arguments
+    ///
+    /// * `get` - What to put at the location of an output.
     fn by_location<T>(&self, get: impl Fn(&ShaderOutput) -> Option<T>) -> Vec<Option<T>> {
         let outputs = &self.interface.outputs;
         let last = outputs.iter().map(|output| output.location).max();
@@ -118,6 +145,11 @@ impl ShaderNode {
             .collect()
     }
 
+    /// The values of this frame, as the shader reads them. Empty if it reads none.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - What the pass knows of this frame.
     fn uniform_bytes(&self, context: &PassContext) -> Vec<u8> {
         let Some(uniform) = &self.interface.uniform else {
             return Vec::new();
@@ -139,6 +171,12 @@ impl ShaderNode {
         bytes
     }
 
+    /// Everything that the shader reads. An input that is not linked is left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - What the node keeps on the card.
+    /// * `context` - What the pass knows of this frame.
     fn bindings<'a>(
         &self,
         gpu: &'a GpuObjects,
@@ -202,6 +240,7 @@ impl RenderNode for ShaderNode {
         Ok(())
     }
 
+    /// A shader without any variable has no group to bind.
     fn record(&self, context: &mut PassContext) {
         let gpu = self.gpu.as_ref().expect("the node was prepared");
         if let Some(uniform) = &gpu.uniform {
@@ -209,7 +248,6 @@ impl RenderNode for ShaderNode {
             context.queue.write_buffer(uniform, 0, &bytes);
         }
         let entries = self.bindings(gpu, context);
-        // A shader without any variable has no group to bind.
         let group = (!entries.is_empty()).then(|| {
             context.device.create_bind_group(&BindGroupDescriptor {
                 label: Some(&self.settings.shader),
@@ -234,6 +272,11 @@ impl RenderNode for ShaderNode {
 }
 
 /// Settings about something that the shader does not have are mistakes.
+///
+/// # Arguments
+///
+/// * `settings` - The settings of the node.
+/// * `interface` - What the shader asks for and gives.
 fn check_names(settings: &Settings, interface: &Interface) -> Result<(), RenderError> {
     let is_output = |name: &String| interface.outputs.iter().any(|it| it.name == *name);
     let is_sampler = |name: &String| interface.samplers.iter().any(|it| it.name == *name);
@@ -262,6 +305,12 @@ fn check_names(settings: &Settings, interface: &Interface) -> Result<(), RenderE
     Ok(())
 }
 
+/// An output of the node.
+///
+/// # Arguments
+///
+/// * `output` - The color that the shader gives.
+/// * `settings` - Its settings, if there are some.
 fn output_port(
     output: &ShaderOutput,
     settings: Option<&OutputSettings>,
@@ -294,6 +343,11 @@ fn output_port(
     })
 }
 
+/// The value of a parameter that the pipeline does not give.
+///
+/// # Arguments
+///
+/// * `kind` - Its type.
 fn zero(kind: ValueType) -> Value {
     match kind {
         ValueType::Bool => Value::Bool(false),
@@ -305,6 +359,11 @@ fn zero(kind: ValueType) -> Value {
 }
 
 /// Writes a value as the shader reads it.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `kind` - The type that the shader reads.
 fn encode(value: &Value, kind: ValueType) -> Vec<u8> {
     match (value, kind) {
         (Value::Bool(value), _) => u32::from(*value).to_le_bytes().to_vec(),
