@@ -62,6 +62,7 @@ jobs:
       - name: Test
         env:
           ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
+          RUST_BACKTRACE: 1
         run: ctest --preset ${{ matrix.preset }}
 
   macos-check:
