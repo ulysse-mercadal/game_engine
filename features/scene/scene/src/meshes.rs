@@ -54,7 +54,12 @@ impl Extractor for ExtractMeshes {
     }
 }
 
-/// The meshes that plugins replace. If several want the same one, the last wins.
+/// The meshes that plugins replace. If several want the same one, the last wins. Fails
+/// if one of the plugins does.
+///
+/// # Arguments
+///
+/// * `ctx` - The world and the card.
 fn deform(ctx: &mut ExtractContext) -> Result<DeformedMeshes, RenderError> {
     let mut all = DeformedMeshes::new();
     let extensions = ctx.world.resource::<Extensions>();
@@ -67,8 +72,16 @@ fn deform(ctx: &mut ExtractContext) -> Result<DeformedMeshes, RenderError> {
     Ok(all)
 }
 
-/// Sends the rows that changed to the buffer of the frame before, or all of them to a new one
-/// if it is too small.
+/// Sends the rows that changed to the buffer of the frame before, or all of them to a
+/// new one if it is too small. A new one has room to grow, so that adding objects one
+/// by one stays cheap.
+///
+/// # Arguments
+///
+/// * `ctx` - The world and the card.
+/// * `old` - The buffer of the frame before.
+/// * `instances` - All the rows.
+/// * `changed` - Those that changed.
 fn write_instances(
     ctx: &ExtractContext,
     old: Option<Buffer>,
@@ -82,7 +95,6 @@ fn write_instances(
         None => 0..instances.len(),
     };
     let buffer = fitting.unwrap_or_else(|| {
-        // Room to grow, so that adding objects one by one stays cheap.
         let size = needed.max(size_of::<InstanceData>() as u64);
         ctx.device.create_buffer(&BufferDescriptor {
             label: Some("scene instances"),

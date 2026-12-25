@@ -19,8 +19,14 @@ pub struct Layers {
 }
 
 impl Layers {
-    /// `children` gives the children of an entity. The bits only depend on the names, so
-    /// that everything that reads the same world agrees on them.
+    /// Reads the layers of a world. The bits only depend on the names, so that
+    /// everything that reads the same world agrees on them. A child has the layer of
+    /// its parent, unless it has its own.
+    ///
+    /// # Arguments
+    ///
+    /// * `layers` - The entities that have a layer.
+    /// * `children` - Gives the children of an entity.
     pub fn new<'a>(
         layers: &Query<(Entity, &Layer)>,
         children: impl Fn(Entity) -> &'a [Entity],
@@ -37,7 +43,6 @@ impl Layers {
         let mut waiting: Vec<_> = entities.iter().map(|(it, bit)| (*it, *bit)).collect();
         while let Some((parent, bit)) = waiting.pop() {
             for child in children(parent) {
-                // The layer of the child itself comes first.
                 entities.entry(*child).or_insert_with(|| {
                     waiting.push((*child, bit));
                     bit
@@ -48,12 +53,20 @@ impl Layers {
     }
 
     /// The bit of the layer of an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn of(&self, entity: Entity) -> u32 {
         let default = self.bits[""];
         self.entities.get(&entity).copied().unwrap_or(default)
     }
 
     /// The bits of these layers, or of all of them if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `names` - Names of the layers.
     pub fn mask(&self, names: &[String]) -> u32 {
         if names.is_empty() {
             return u32::MAX;
@@ -68,10 +81,20 @@ mod tests {
     use super::*;
     use engine_api::ecs::{ChildOf, World};
 
+    /// The layers of a world.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
     fn layers(world: &World) -> Layers {
         Layers::new(&world.query(), |it| world.sources::<ChildOf>(it))
     }
 
+    /// A layer.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Its name.
     fn layer(name: &str) -> Layer {
         Layer(name.to_owned())
     }

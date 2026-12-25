@@ -46,7 +46,10 @@ features/modeling/modeling_types/src/own.rs
 features/network/network_types/src/wanted.rs
 features/paint
 features/rig
+features/scene/scene
 features/scene/scene_editor_types/src/hint.rs
+features/scene/scene_render_types
+features/scene/scene_types
 features/skeleton/skeleton/src/clips.rs
 features/uv
 tests/coding_style
