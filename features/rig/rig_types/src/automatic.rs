@@ -1,6 +1,6 @@
 use crate::heat::Surface;
 use edit_mesh_types::{Domain, EditMesh, EditMeshError, Weight, Weights};
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use std::num::NonZero;
 use std::thread;
 
@@ -40,7 +40,7 @@ const SHORTEST: f32 = 1e-3;
 /// # Arguments
 ///
 /// * `mesh` - the mesh to attach
-/// * `positions` - where its vertices are, in the same space as the bones
+/// * `place` - puts it in the same space as the bones
 /// * `bones` - all of them
 ///
 /// # Errors
@@ -48,17 +48,29 @@ const SHORTEST: f32 = 1e-3;
 /// If the mesh refuses the weights.
 pub fn automatic_weights(
     mesh: &EditMesh,
-    positions: &[Vec3],
+    place: &Affine3A,
     bones: &[BoneShape],
 ) -> Result<Weights, EditMeshError> {
-    let surface = Surface::new(mesh, positions);
-    let normals = normals(mesh, positions);
+    let positions = mesh
+        .positions()
+        .iter()
+        .map(|it| place.transform_point3(*it));
+    let positions: Vec<_> = positions.collect();
+    let surface = Surface::new(mesh, &positions);
+    let outside = if place.matrix3.determinant() < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let normals = normals(mesh, &positions)
+        .into_iter()
+        .map(|normal| normal * outside);
     let closest = positions.iter().zip(normals);
     let mut closest: Vec<_> = closest
         .map(|(it, normal)| nearest(*it, normal, bones))
         .collect();
     warm_every_part(&surface, &mut closest);
-    let least = size(positions) * SHORTEST;
+    let least = size(&positions) * SHORTEST;
     let pulls = closest.iter().map(|near| match near.first() {
         Some(first) if first.is_inside => f64::from(first.distance.max(least)).powi(-2),
         _ => 0.0,
@@ -219,7 +231,7 @@ fn closest(point: Vec3, start: Vec3, end: Vec3) -> Vec3 {
     start + along * ratio
 }
 
-/// The direction of the outside at each vertex.
+/// The direction of the outside at each vertex, unless the mesh is mirrored.
 ///
 /// # Arguments
 ///
@@ -316,7 +328,7 @@ mod tests {
     #[test]
     fn the_joint_follows_both_bones() {
         let tube = mesh(&tube(Vec3::ZERO));
-        let weights = automatic_weights(&tube, tube.positions(), &arm()).unwrap();
+        let weights = automatic_weights(&tube, &Affine3A::IDENTITY, &arm()).unwrap();
         let mut last = 1.0;
         for row in 0..=HEIGHT as u32 {
             let [low, high] = [0, 1].map(|group| weights.value(row * 4, group));
@@ -346,11 +358,23 @@ mod tests {
             bone("left", Vec3::ZERO, up),
             bone("right", Vec3::X * 0.45, Vec3::X * 0.45 + up),
         ];
-        let weights = automatic_weights(&mesh, mesh.positions(), &bones).unwrap();
+        let weights = automatic_weights(&mesh, &Affine3A::IDENTITY, &bones).unwrap();
         for vertex in 0..count {
             assert!(weights.value(vertex, 0) > 0.98 && weights.value(vertex, 1) < 0.02);
             assert!(weights.value(vertex + count, 1) > 0.98);
         }
+        let mirror = Affine3A::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let bones = bones.map(|bone| BoneShape {
+            start: mirror.transform_point3(bone.start),
+            ends: bone
+                .ends
+                .iter()
+                .map(|end| mirror.transform_point3(*end))
+                .collect(),
+            ..bone
+        });
+        let mirrored = automatic_weights(&mesh, &mirror, &bones).unwrap();
+        assert!((mirrored.value(0, 0) - weights.value(0, 0)).abs() < 1e-3);
     }
 
     #[test]
@@ -360,7 +384,7 @@ mod tests {
             bone("close", Vec3::Y * 2.0, Vec3::Y * 3.0),
             bone("far", Vec3::Y * 9.0, Vec3::Y * 10.0),
         ];
-        let weights = automatic_weights(&mesh, mesh.positions(), &bones).unwrap();
+        let weights = automatic_weights(&mesh, &Affine3A::IDENTITY, &bones).unwrap();
         assert!((0..8).all(|vertex| weights.value(vertex, 0) > 0.99));
     }
 
@@ -372,7 +396,7 @@ mod tests {
         let vertices = vec![vertex; tube.count(Domain::Vertex)];
         tube.set_weights(Weights::new(groups, vertices).unwrap())
             .unwrap();
-        let weights = automatic_weights(&tube, tube.positions(), &arm()).unwrap();
+        let weights = automatic_weights(&tube, &Affine3A::IDENTITY, &arm()).unwrap();
         assert_eq!(weights.groups(), ["wind", "low", "high"]);
         assert_eq!(weights.value(0, 0), 0.25);
         assert!(weights.value(0, 1) > 0.95);
@@ -382,8 +406,8 @@ mod tests {
     fn nothing_breaks_without_faces_or_bones() {
         let points = vec![Vec3::ZERO, Vec3::X];
         let mesh = EditMesh::new(points, &[], &[]).unwrap();
-        let weights = automatic_weights(&mesh, mesh.positions(), &arm()).unwrap();
+        let weights = automatic_weights(&mesh, &Affine3A::IDENTITY, &arm()).unwrap();
         assert_eq!(weights.value(1, 0), 1.0);
-        assert!(automatic_weights(&mesh, mesh.positions(), &[]).is_ok());
+        assert!(automatic_weights(&mesh, &Affine3A::IDENTITY, &[]).is_ok());
     }
 }

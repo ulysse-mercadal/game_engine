@@ -42,4 +42,5 @@ fn look() -> ComponentLook {
                 .decimals(4)
                 .starts_at(0.001),
         )
+        .field(FieldLook::new("swaps_sides", "Swap left and right bones"))
 }

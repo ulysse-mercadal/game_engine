@@ -18,7 +18,8 @@ const ADD: Key = Key::E;
 
 pub struct BoneTool;
 
-/// The bone that follows the mouse. It is in the session.
+/// The bone that follows the mouse. It is in the session, and it is given up when the view is
+/// hidden.
 #[derive(Resource, Clone, Debug, PartialEq)]
 #[resource(id = "rig.new_bone")]
 struct NewBone {
@@ -26,6 +27,8 @@ struct NewBone {
     parent: Option<Entity>,
     /// Where that one starts, or a point as far from the eye as the new one must be.
     start: Vec3,
+    /// The last one of the window where it was drawn. `None` if it just started.
+    frame: Option<u64>,
 }
 
 /// Starts to add a bone after the selected one, or a new skeleton as far as what is selected.
@@ -41,6 +44,7 @@ pub fn start(world: WorldView, selection: &Selection, session: &mut ResourceMap)
     session.insert(NewBone {
         parent: main.filter(|entity| world.get::<Bone>(*entity).is_some()),
         start: place.map(|place| place.position()).unwrap_or_default(),
+        frame: None,
     });
 }
 
@@ -79,7 +83,10 @@ impl ViewTool for BoneTool {
         if is_asked && !is_typing && !self.is_busy(ctx.session) {
             start(ctx.world, ctx.selection, ctx.session);
         }
-        let Some(new) = ctx.session.remove::<NewBone>() else {
+        let new = ctx.session.remove::<NewBone>();
+        let frame = ui.ctx().cumulative_frame_nr();
+        let is_recent = |new: &NewBone| new.frame.is_none_or(|it| it + 1 >= frame);
+        let Some(new) = new.filter(is_recent) else {
             let help = tr("E adds a bone after the selected one");
             view_hint(
                 ui,
@@ -122,7 +129,10 @@ fn follow_mouse(ui: &mut Ui, ctx: &mut ToolContext, new: NewBone) {
     let Some(place) = place.filter(|_| is_accepted) else {
         let help = tr("Click to place it, right click to cancel");
         view_hint(ui, ctx.view.rect, tr("New bone"), help, Theme::of(ui).muted);
-        ctx.session.insert(new);
+        ctx.session.insert(NewBone {
+            frame: Some(ui.ctx().cumulative_frame_nr()),
+            ..new
+        });
         return;
     };
     let bone = AddBone {

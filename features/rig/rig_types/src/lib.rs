@@ -4,6 +4,7 @@ mod attach;
 mod automatic;
 mod change;
 mod heat;
+mod place;
 
 pub use attach::{AttachToBones, DetachFromBones, KeepPose};
 pub use automatic::{BoneShape, automatic_weights};

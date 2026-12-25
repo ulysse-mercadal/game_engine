@@ -19,5 +19,5 @@ pub use modifier::{
 pub use operation::{
     Gesture, Limit, Operation, OperationError, OperationKind, Operations, provide_operation,
 };
-pub use own::{MakeEditable, WeightSource, WeightSources, free_path};
+pub use own::{MakeEditable, OwnMeshes, WeightSource, WeightSources, free_path, is_shared};
 pub use step::ModifierStep;

@@ -25,7 +25,7 @@ impl EditMesh {
     ///
     /// # Errors
     ///
-    /// If the weights are for a mesh with fewer vertices.
+    /// If the mesh refuses the weights.
     pub fn from_weighted_triangles(mesh: &Mesh, weights: &Weights) -> Result<Self, EditMeshError> {
         let (mut result, welded) = Self::weld(mesh);
         let mut vertices = vec![None; result.count(Domain::Vertex)];

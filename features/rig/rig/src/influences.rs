@@ -1,39 +1,98 @@
 use edit_mesh_types::Weights;
-use engine_api::Assets;
+use engine_api::ecs::{Entity, SystemContext};
+use engine_api::{Assets, ecs::Access};
 use modeling_types::{Modified, ModifiedMeshes};
 use scene_types::Mesh;
-use skeleton_types::{Influence, Influences};
-use std::collections::HashMap;
+use skeleton_types::{Binding, Influence, Influences, Skeleton, SkeletonBone, Skin};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// What the influences of each drawn mesh were made from, by the name of the mesh.
 #[derive(Default)]
-pub struct Known(HashMap<String, Arc<Modified>>);
+pub struct Known(HashMap<String, Source>);
+
+/// A mesh, and the bones that pull it.
+#[derive(Clone, Default)]
+struct Source {
+    modified: Arc<Modified>,
+    bones: BTreeSet<String>,
+}
+
+impl Source {
+    /// Whether nothing changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - what it was
+    fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.modified, &other.modified) && self.bones == other.bones
+    }
+}
+
+/// Everything that [`Known::follow`] reads and changes.
+pub fn access() -> Access {
+    Access::new()
+        .query::<(Entity, &Skin, Option<&Binding>)>()
+        .read_resource::<ModifiedMeshes>()
+        .write_resource::<Assets>()
+}
 
 impl Known {
     /// Tells how bones pull the meshes that changed, and forgets those that are gone.
     ///
     /// # Arguments
     ///
-    /// * `modified` - every mesh that the user can edit
-    /// * `assets` - gets the influences
-    pub fn follow(&mut self, modified: &ModifiedMeshes, assets: &mut Assets) {
-        let mut before = std::mem::take(&mut self.0);
-        for modified in modified.0.values() {
+    /// * `ctx` - what the system has access to
+    pub fn follow(&mut self, ctx: &SystemContext) {
+        let resources = (
+            ctx.resource::<ModifiedMeshes>(),
+            ctx.resource_mut::<Assets>(),
+        );
+        let (Some(modified), Some(mut assets)) = resources else {
+            return;
+        };
+        let mut sources: HashMap<&str, Source> = HashMap::new();
+        for (object, skin, binding) in ctx.query::<(Entity, &Skin, Option<&Binding>)>().iter() {
+            let Some(modified) = modified.0.get(&object) else {
+                continue;
+            };
+            let bones = bones(&assets, skin, binding);
             for name in modified.sources.keys() {
-                let old = before.remove(name);
-                let is_same = |old: &Arc<Modified>| Arc::ptr_eq(old, modified);
-                let is_done = old.as_ref().or(self.0.get(name)).is_some_and(is_same);
-                if !is_done {
-                    replace(name, modified, assets);
-                }
-                self.0.insert(name.clone(), modified.clone());
+                let source = sources.entry(name).or_default();
+                source.modified = modified.clone();
+                source
+                    .bones
+                    .extend(bones.iter().map(|bone| bone.name.clone()));
             }
         }
-        for name in before.keys() {
-            assets.remove::<Influences>(name);
+        self.0.retain(|name, _| {
+            let is_kept = sources.contains_key(name.as_str());
+            if !is_kept {
+                assets.remove::<Influences>(name);
+            }
+            is_kept
+        });
+        for (name, source) in sources {
+            if self.0.get(name).is_none_or(|old| !source.is_same(old)) {
+                replace(name, &source, &mut assets);
+                self.0.insert(name.to_owned(), source);
+            }
         }
     }
+}
+
+/// The bones that an object is attached to.
+///
+/// # Arguments
+///
+/// * `assets` - where the skeletons of the files are
+/// * `skin` - the one of the object
+/// * `binding` - the one of the object, if it has one
+fn bones<'a>(assets: &'a Assets, skin: &Skin, binding: Option<&'a Binding>) -> &'a [SkeletonBone] {
+    let skeleton = || assets.get::<Skeleton>(&skin.skeleton);
+    let bones = binding.map(|binding| &binding.bones);
+    let bones = bones.or_else(|| skeleton().map(|skeleton| &skeleton.bones));
+    bones.map_or(&[], Vec::as_slice)
 }
 
 /// Makes the influences of a mesh again, or removes them if nothing pulls it anymore.
@@ -41,15 +100,22 @@ impl Known {
 /// # Arguments
 ///
 /// * `name` - the asset of the drawn mesh
-/// * `modified` - what it was made from
+/// * `source` - what it was made from, and the bones
 /// * `assets` - gets the influences
-fn replace(name: &str, modified: &Modified, assets: &mut Assets) {
-    let weights = modified.mesh.weights();
-    let vertices = modified.sources[name].iter();
-    let influences = vertices.map(|vertex| influence(weights, *vertex)).collect();
-    let mesh = assets
-        .get::<Mesh>(name)
-        .filter(|_| !weights.groups().is_empty());
+fn replace(name: &str, source: &Source, assets: &mut Assets) {
+    let weights = source.modified.mesh.weights();
+    let names = weights.groups().iter();
+    let names: Vec<_> = names
+        .filter(|name| source.bones.contains(*name))
+        .cloned()
+        .collect();
+    let has_bones = !names.is_empty();
+    let weights = weights.moved_to(names, |name| Some(name.to_owned()));
+    let vertices = source.modified.sources[name].iter();
+    let influences = vertices
+        .map(|vertex| influence(&weights, *vertex))
+        .collect();
+    let mesh = assets.get::<Mesh>(name).filter(|_| has_bones);
     let influences = mesh
         .and_then(|mesh| Influences::of_names(mesh, influences, weights.groups().to_vec()).ok());
     match influences {

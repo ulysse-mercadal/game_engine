@@ -1,10 +1,10 @@
-use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
+use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Weight, Weights};
 use engine::Engine;
 use engine_api::ecs::{ChildOf, Entity, World};
 use engine_api::{Assets, Command, CommandError, Tasks};
 use glam::{Affine3A, Quat, Vec3};
-use rig_types::{AttachToBones, DetachFromBones, KeepPose};
-use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance, Transform};
+use rig_types::{AttachToBones, DetachFromBones, KeepPose, RemoveBone};
+use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance, Previewed, Transform};
 use skeleton_types::{
     Binding, Bone, Influence, Influences, Skeleton, SkeletonBone, Skin, find_around,
 };
@@ -106,10 +106,22 @@ impl Fixture {
         corners.reduce(|[low, high], [point, _]| [low.min(point), high.max(point)])
     }
 
+    /// Moves the skeleton 5 meters along X.
+    fn move_low(&mut self) {
+        let moved = Transform::at(Vec3::X * 5.0);
+        self.engine.world_mut().insert(self.low, moved).unwrap();
+        self.update();
+    }
+
+    fn path(&self) -> String {
+        let mesh = self.world().get::<EditableMesh>(self.post);
+        mesh.unwrap().path.clone()
+    }
+
     fn stored(&self) -> EditMesh {
-        let path = &self.world().get::<EditableMesh>(self.post).unwrap().path;
+        let path = self.path();
         let assets = self.world().resource::<Assets>().unwrap();
-        EditMesh::clone(&assets.get::<StoredMesh>(path).unwrap().0)
+        EditMesh::clone(&assets.get::<StoredMesh>(&path).unwrap().0)
     }
 }
 
@@ -238,4 +250,115 @@ fn a_mesh_of_a_file_keeps_its_bones_once_editable() {
         assert_eq!(mesh.weights().value(vertex as u32, group), 1.0);
     }
     assert!(fixture.bounds().is_some());
+}
+
+/// The box of [`UP`] once everything moved 5 meters along X.
+fn moved_box() -> [[f32; 3]; 2] {
+    UP.map(|[x, y, z]| [x + 5.0, y, z])
+}
+
+#[test]
+fn a_removed_bone_gives_its_mesh_to_the_one_before() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let undo = fixture.run(RemoveBone(fixture.high)).unwrap();
+    assert_eq!(fixture.stored().weights().groups(), ["low"]);
+    fixture.move_low();
+    assert!(is_close(fixture.bounds(), moved_box()));
+    undo.apply(fixture.engine.world_mut()).unwrap();
+    fixture.update();
+    assert_eq!(fixture.stored().weights().groups(), ["low", "high"]);
+    assert!(is_close(fixture.bounds(), moved_box()));
+}
+
+#[test]
+fn groups_that_are_not_bones_hold_nothing() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let mut mesh = fixture.stored();
+    let old = mesh.weights().clone();
+    let groups = ["low", "high", "wind"].map(str::to_owned).to_vec();
+    let vertices = (0..mesh.positions().len() as u32).map(|vertex| {
+        let wind = Weight {
+            group: 2,
+            value: 1.0,
+        };
+        old.of(vertex).iter().copied().chain([wind]).collect()
+    });
+    let weights = Weights::new(groups, vertices.collect()).unwrap();
+    mesh.set_weights(weights).unwrap();
+    let path = fixture.path();
+    fixture.run(ReplaceMesh::new(path, mesh)).unwrap();
+    fixture.move_low();
+    assert!(is_close(fixture.bounds(), moved_box()));
+}
+
+#[test]
+fn an_object_that_shares_its_mesh_gets_its_own() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let (path, before) = (fixture.path(), fixture.stored());
+    let same = EditableMesh { path: path.clone() };
+    let twin = (same, Transform::at(Vec3::Y * 0.2));
+    let twin = fixture.engine.world_mut().spawn(twin).unwrap();
+    fixture.update();
+    let attach = AttachToBones {
+        object: twin,
+        bone: fixture.low,
+    };
+    fixture.run(attach).unwrap();
+    let new = fixture.world().get::<EditableMesh>(twin).unwrap();
+    assert_ne!(new.path, path);
+    assert_eq!(fixture.stored().weights(), before.weights());
+}
+
+#[test]
+fn what_an_animation_shows_is_not_kept() {
+    let mut fixture = Fixture::new();
+    let high = fixture.high;
+    let place = *fixture.world().get::<Transform>(high).unwrap();
+    let shown = Transform {
+        rotation: Quat::from_rotation_z(1.5),
+        ..place
+    };
+    let world = fixture.engine.world_mut();
+    let end = Bone {
+        name: "end".to_owned(),
+    };
+    let end = world.spawn((end, Transform::at(Vec3::Y), ChildOf(high)));
+    let end = end.unwrap();
+    world.insert(high, shown).unwrap();
+    world.insert(high, Previewed { place, shown }).unwrap();
+    fixture.update();
+    fixture.attach();
+    Previewed::take_back(fixture.engine.world_mut(), high);
+    fixture.update();
+    assert!(is_close(fixture.bounds(), UP), "{:?}", fixture.bounds());
+
+    let world = fixture.engine.world_mut();
+    world.insert(high, shown).unwrap();
+    world.insert(high, Previewed { place, shown }).unwrap();
+    fixture.run(RemoveBone(high)).unwrap();
+    let place = *fixture.world().get::<Transform>(end).unwrap();
+    assert!(place.translation.abs_diff_eq(Vec3::Y * 2.0, 1e-5));
+}
+
+#[test]
+fn a_mesh_finds_its_own_skeleton_among_others() {
+    let mut fixture = Fixture::new();
+    let world = fixture.engine.world_mut();
+    let bone = |name: &str| Bone {
+        name: name.to_owned(),
+    };
+    let model = world.spawn(Transform::default()).unwrap();
+    let hip = (bone("hip"), Transform::default(), ChildOf(model));
+    let hip = world.spawn(hip).unwrap();
+    let other = (bone("high"), Transform::default(), ChildOf(hip));
+    world.spawn(other).unwrap();
+    world.insert(fixture.post, ChildOf(model)).unwrap();
+    fixture.update();
+    fixture.attach();
+    let names = ["low", "high"].into_iter();
+    let found = find_around(fixture.world(), fixture.post, names);
+    assert_eq!(found, [Some(fixture.low), Some(fixture.high)]);
 }

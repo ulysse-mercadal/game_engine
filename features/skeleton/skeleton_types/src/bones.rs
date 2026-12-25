@@ -98,7 +98,7 @@ pub fn find_around<'a>(
     names: impl Iterator<Item = &'a str> + Clone,
 ) -> Vec<Option<Entity>> {
     let mut found: HashMap<String, Entity> = HashMap::new();
-    let wanted: HashSet<_> = names.clone().collect();
+    let wanted: HashSet<_> = names.clone().filter(|name| !name.is_empty()).collect();
     let mut done = None;
     let mut top = Some(entity);
     while let Some(entity) = top {

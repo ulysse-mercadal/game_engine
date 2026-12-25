@@ -1,5 +1,5 @@
 use edit_mesh_types::{EditMesh, EditableMesh, FILE_EXTENSION, ReplaceMesh, StoredMesh, Weights};
-use engine_api::ecs::{Entity, World};
+use engine_api::ecs::{Entity, Query, World};
 use engine_api::{Assets, Batch, Command, CommandError, Extensions, RemoveComponent, SetComponent};
 use scene_types::{Mesh, MeshInstance, Name};
 
@@ -47,6 +47,51 @@ impl Command for MakeEditable {
 
     fn targets(&self) -> Vec<Entity> {
         vec![self.0]
+    }
+}
+
+/// Whether several objects draw a mesh, and change with it.
+///
+/// # Arguments
+///
+/// * `objects` - all of them
+/// * `path` - the one of the mesh
+pub fn is_shared(objects: &Query<&EditableMesh>, path: &str) -> bool {
+    objects.iter().filter(|user| user.path == path).count() > 1
+}
+
+/// Gives objects a copy of their mesh, that nothing else changes. Those whose mesh is not read
+/// stay as they are.
+pub struct OwnMeshes(pub Vec<Entity>);
+
+impl Command for OwnMeshes {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let mut taken: Vec<String> = Vec::new();
+        let mut changes: Vec<Box<dyn Command>> = Vec::new();
+        for object in self.0 {
+            let assets = world.resource::<Assets>();
+            let old = world.get::<EditableMesh>(object);
+            let stored = old.zip(assets.as_deref()).and_then(|(old, assets)| {
+                let mesh = assets.get::<StoredMesh>(&old.path)?;
+                Some(mesh.0.clone())
+            });
+            let Some(mesh) = stored else {
+                continue;
+            };
+            let name = world.get::<Name>(object).map(|name| name.0.clone());
+            let path = free_path(assets.as_deref(), &name.unwrap_or_default(), &taken);
+            taken.push(path.clone());
+            changes.push(Box::new(ReplaceMesh {
+                path: path.clone(),
+                mesh: Some(mesh),
+            }));
+            changes.push(Box::new(SetComponent::new(object, &EditableMesh { path })));
+        }
+        Box::new(Batch(changes)).apply(world)
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.0.clone()
     }
 }
 
