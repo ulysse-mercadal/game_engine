@@ -62,6 +62,7 @@ shadow = { path = "features/shadow/shadow" }
 debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
+mesh_tools_types = { path = "features/edit_mesh/mesh_tools_types" }
 modeling = { path = "features/modeling/modeling" }
 modeling_types = { path = "features/modeling/modeling_types" }
 overlay = { path = "features/overlay/overlay" }

@@ -871,14 +871,6 @@ fn every_change_shows() {
         |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::splat(0.5)))),
         |studio, _| studio.assets(|assets| _ = assets.remove::<Mesh>("cube")),
         |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::ONE))),
-        |studio, all| {
-            let mut camera = world(studio).get_mut::<Camera>(all[3]).unwrap();
-            camera.layers = vec!["ghosts".to_owned()];
-        },
-        |studio, all| {
-            let layer = Layer("ghosts".to_owned());
-            world(studio).insert(all[0], layer).unwrap();
-        },
         // Two computed meshes instead of one of its own.
         |studio, all| {
             let own = world(studio).remove::<MeshInstance>(all[1]).unwrap();
@@ -891,6 +883,14 @@ fn every_change_shows() {
         },
         |studio, all| move_to(studio, all[1], |place| place.translation.y = 0.5),
         |studio, all| _ = world(studio).remove::<DrawnMeshes>(all[1]).unwrap(),
+        |studio, all| {
+            let mut camera = world(studio).get_mut::<Camera>(all[3]).unwrap();
+            camera.layers = vec!["ghosts".to_owned()];
+        },
+        |studio, all| {
+            let layer = Layer("ghosts".to_owned());
+            world(studio).insert(all[0], layer).unwrap();
+        },
         |studio, all| assert!(world(studio).despawn(all[0])),
     ];
     with_every_api(|studio| {

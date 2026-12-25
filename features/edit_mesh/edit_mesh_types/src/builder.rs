@@ -70,6 +70,11 @@ impl<'a> MeshBuilder<'a> {
         self.positions[vertex as usize]
     }
 
+    /// What a new vertex is made from.
+    pub fn vertex_source(&self, vertex: u32) -> &Mix {
+        &self.vertices[vertex as usize]
+    }
+
     /// Adds the edge between two vertices, or finds it if it is there. `from` has edges of the
     /// source, and only counts if the edge had none before. `None` if both are the same vertex.
     pub fn edge(&mut self, [a, b]: [u32; 2], from: Mix) -> Option<u32> {
