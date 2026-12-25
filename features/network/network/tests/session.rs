@@ -5,7 +5,7 @@ use glam::Vec3;
 use network_types::{
     Direction, LinkConditions, LinkState, NetworkGame, NetworkPlayer, NetworkStatus, WantedPlayer,
 };
-use scene_types::Transform;
+use scene_types::{DrawnMeshes, MeshInstance, Transform};
 use std::path::Path;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -270,7 +270,13 @@ fn a_new_script_can_choose_another_transport() {
 
 #[test]
 fn a_transport_that_cannot_open_does_not_stop_the_games() {
-    let mut party = Party::with_clients(EXAMPLE, 1);
+    // Windows may keep the port of a server away from TCP.
+    let parties = std::iter::repeat_with(|| Party::with_clients(EXAMPLE, 1));
+    let mut parties = parties.take(20).filter(|party| {
+        let address = status(&party.games[0]).address;
+        std::net::TcpListener::bind(address).is_ok()
+    });
+    let mut party = parties.next().expect("a port is free for both transports");
     let is_playing = |party: &Party| {
         status(&party.games[1]).state == LinkState::Connected
             && status(&party.games[0]).peers.len() == 1
@@ -513,6 +519,23 @@ fn noise_does_not_disturb_the_server() {
         (status.state, status.peers.len()),
         (LinkState::Listening, 1)
     );
+}
+
+/// Lua writes an empty list and an empty table in the same way.
+#[test]
+fn a_script_can_empty_a_list() {
+    let script = "on_tick(\"server\", function() set(1, \"scene.drawn_meshes\", nil, {}) end)";
+    let mut party = Party::new(script);
+    let world = party.games[0].world_mut();
+    let entities: Vec<Entity> = world.entities().collect();
+    for entity in &entities {
+        let meshes = DrawnMeshes(vec![MeshInstance::default()]);
+        world.insert(*entity, meshes).unwrap();
+    }
+    party.run(5);
+    let world = party.games[0].world();
+    let count = |entity: &Entity| world.get::<DrawnMeshes>(*entity).map(|it| it.0.len());
+    assert!(entities.iter().filter_map(count).any(|count| count == 0));
 }
 
 #[test]
