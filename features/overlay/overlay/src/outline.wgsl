@@ -2,9 +2,9 @@
 
 /// In pixels.
 const WIDTH: i32 = 2;
-/// Linear color, #2BD96A.
+/// #2BD96A, as the linear color that the image takes.
 const SELECTED: vec3f = vec3f(0.0242, 0.6939, 0.1441);
-/// Linear color, white.
+/// White, as the linear color that the image takes.
 const HOVERED: vec3f = vec3f(1.0);
 
 /// Draws a line around what the mask has, softer at the end so that it has no steps. The mask

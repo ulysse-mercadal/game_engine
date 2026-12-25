@@ -45,12 +45,13 @@ fn bend(@builtin(global_invocation_id) id: vec3u) {
     bent[first + 7u] = vertices[first + 7u];
 }
 
-/// Turns a normal, which stays at a right angle even if the matrix stretches.
+/// Turns a normal, which stays at a right angle even if the matrix stretches. Returns it with a
+/// length of 1, or as it was if the matrix flattens it.
 ///
 /// # Arguments
 ///
 /// * `matrix` - How the surface moves.
-/// * `normal` - The normal, with a length of 1.
+/// * `normal` - The normal, of any length.
 fn turn_normal(matrix: mat4x4f, normal: vec3f) -> vec3f {
     let x = matrix[0].xyz;
     let y = matrix[1].xyz;

@@ -37,7 +37,8 @@ fn vertex(in: Vertex) -> Fragment {
     return Fragment(clip, position, normal, in.uv, in.layer);
 }
 
-/// A normal with a length of 1. A mesh can have vertices without a normal: nothing lights them.
+/// Gives a normal a length of 1. A mesh can have vertices without a normal: it stays 0, and
+/// nothing lights them.
 ///
 /// # Arguments
 ///

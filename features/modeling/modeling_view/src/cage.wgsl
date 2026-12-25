@@ -14,11 +14,11 @@ const SELECTED: u32 = 1u;
 const SEAM: u32 = 2u;
 const SHARP: u32 = 4u;
 
-/// Linear color, #2BD96A.
+/// #2BD96A, as the linear color that the image takes.
 const SELECTED_COLOR: vec3f = vec3f(0.0242, 0.6939, 0.1441);
-/// Linear color, #FF5A4D.
+/// #FF5A4D, as the linear color that the image takes.
 const SEAM_COLOR: vec3f = vec3f(1.0, 0.1022, 0.0742);
-/// Linear color, #4DC3FF.
+/// #4DC3FF, as the linear color that the image takes.
 const SHARP_COLOR: vec3f = vec3f(0.0742, 0.5457, 1.0);
 const EDGE_COLOR: vec3f = vec3f(0.004);
 
@@ -78,8 +78,9 @@ fn from_pixels(pixel: vec2f, clip: vec4f, size: vec2f) -> vec4f {
 
 /// How much of something at a pixel is shown: all of it in front of the surface.
 ///
-/// What is on the surface must not flicker: the depth of a plan changes by the same amount for
-/// each meter, and not with perspective.
+/// A small margin on the depth keeps what is on the surface from flickering. It is added in a
+/// plan, where the depth changes by the same amount for each meter, and multiplied with
+/// perspective, where it does not.
 ///
 /// # Arguments
 ///
@@ -177,7 +178,8 @@ fn line_vertex(
     );
 }
 
-/// The color of an edge, from its marks to what is selected.
+/// The color of an edge: the one of its mark, which turns into the one of the selection towards a
+/// selected end.
 @fragment
 fn line(in: Line) -> @location(0) vec4f {
     var color = EDGE_COLOR;

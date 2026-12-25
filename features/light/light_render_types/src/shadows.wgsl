@@ -74,7 +74,8 @@ fn side_of_cube(offset: vec3f, size: vec3f, largest: f32) -> u32 {
 /// * `index` - The map.
 /// * `position` - The point, in the world.
 /// * `normal` - The one of the surface there, with a length of 1.
-/// * `distance` - From the light to the point, or 1 for the sun.
+/// * `distance` - From the light to the point, along the axis of the map, in meters. 1 for the
+///   sun.
 fn lit_in_map(index: u32, position: vec3f, normal: vec3f, distance: f32) -> f32 {
     let shadow = lights.shadows[index];
     let pixel = 1.0 / vec2f(textureDimensions(shadow_maps));

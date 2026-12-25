@@ -4,7 +4,8 @@ use crate::sections::{difference, has_summary, section};
 use crate::{Problem, comments, nesting};
 use std::ops::Range;
 
-/// What the card calls by itself. It chooses the arguments, so they are not described.
+/// What the pipeline calls. No function of the shader gives the arguments, so they are not
+/// described.
 const STAGES: [&str; 3] = ["@vertex", "@fragment", "@compute"];
 
 /// A function of a shader.
@@ -41,11 +42,11 @@ pub fn check(source: &str) -> Vec<Problem> {
 fn functions<'a>(lines: &[&'a str]) -> Vec<Function<'a>> {
     let mut functions = Vec::new();
     for (start, line) in lines.iter().enumerate() {
-        let Some((name, _)) = line.strip_prefix("fn ").and_then(|it| it.split_once('(')) else {
+        let Some((name, _)) = declaration(line).and_then(|it| it.split_once('(')) else {
             continue;
         };
         let rest = &lines[start..];
-        let end = rest.iter().position(|line| line.starts_with('}'));
+        let end = rest.iter().position(|line| ends_function(line));
         let end = end.map_or(lines.len(), |end| start + end + 1);
         functions.push(Function {
             name,
@@ -54,6 +55,28 @@ fn functions<'a>(lines: &[&'a str]) -> Vec<Function<'a>> {
         });
     }
     functions
+}
+
+/// What follows `fn` on a line that declares a function, which can start with attributes.
+///
+/// # Arguments
+///
+/// * `line` - A line of the file.
+fn declaration(line: &str) -> Option<&str> {
+    match line.split_once(" fn ") {
+        Some((attributes, declaration)) if attributes.starts_with('@') => Some(declaration),
+        _ => line.strip_prefix("fn "),
+    }
+}
+
+/// Whether a line is the last one of a function. A short function can be on a single line.
+///
+/// # Arguments
+///
+/// * `line` - A line of the function.
+fn ends_function(line: &str) -> bool {
+    let is_declaration = declaration(line).is_some() || line.starts_with(')');
+    line.starts_with('}') || (is_declaration && line.trim_end().ends_with('}'))
 }
 
 /// The names of the arguments of a function, in order.
@@ -117,9 +140,9 @@ fn check_documentation(lines: &[&str], function: &Function) -> Vec<Problem> {
     let above = above.take_while(|line| line.starts_with('@') || line.starts_with("///"));
     let mut above: Vec<_> = above.collect();
     above.reverse();
-    let is_stage = above
-        .iter()
-        .any(|line| STAGES.iter().any(|stage| line.starts_with(stage)));
+    let own = &lines[function.lines.start];
+    let mut attributes = above.iter().chain([&own]).filter(|it| it.starts_with('@'));
+    let is_stage = attributes.any(|line| STAGES.iter().any(|stage| line.contains(stage)));
     let documentation = above.iter().filter_map(|line| line.strip_prefix("///"));
     let documentation: Vec<_> = documentation.map(|line| line.trim().to_owned()).collect();
     let documented = arguments::documented(section(&documentation, "# Arguments"));
@@ -137,23 +160,27 @@ fn check_documentation(lines: &[&str], function: &Function) -> Vec<Problem> {
     messages.map(|message| Problem { line, message }).collect()
 }
 
-/// Checks that conditions and loops are not too deep inside each other. Nothing else has braces
-/// in the function of a shader.
+/// Checks that conditions and loops are not too deep inside each other.
 ///
 /// # Arguments
 ///
 /// * `lines` - Lines of the file.
 /// * `function` - The function.
 fn check_nesting(lines: &[&str], function: &Function) -> Option<Problem> {
-    let mut depth = 0;
+    let mut blocks = Vec::new();
+    let mut before = String::new();
     for (index, line) in lines[function.lines.clone()].iter().enumerate() {
         for letter in line.chars() {
             match letter {
-                '{' => depth += 1,
-                '}' => depth -= 1,
-                _ => {}
+                '{' => blocks.push(is_level(&std::mem::take(&mut before))),
+                '}' => {
+                    blocks.pop();
+                    before.clear();
+                }
+                ';' if !is_open(&before) => before.clear(),
+                _ => before.push(letter),
             }
-            if depth > DEEPEST + 1 {
+            if blocks.iter().filter(|is_level| **is_level).count() > DEEPEST {
                 return Some(Problem {
                     line: function.lines.start + index + 1,
                     message: nesting::message(function.name),
@@ -162,4 +189,23 @@ fn check_nesting(lines: &[&str], function: &Function) -> Option<Problem> {
         }
     }
     None
+}
+
+/// Whether some code ends inside parentheses, such as those of a `for`.
+///
+/// # Arguments
+///
+/// * `code` - The code.
+fn is_open(code: &str) -> bool {
+    code.matches('(').count() > code.matches(')').count()
+}
+
+/// Whether a block is the one of a condition or of a loop.
+///
+/// # Arguments
+///
+/// * `before` - The code between the last statement and the block.
+fn is_level(before: &str) -> bool {
+    let word = before.trim().split([' ', '(']).next();
+    word.is_some_and(|word| ["if", "else", "for", "while", "loop", "switch"].contains(&word))
 }

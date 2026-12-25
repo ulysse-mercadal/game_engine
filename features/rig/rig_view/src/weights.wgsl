@@ -48,8 +48,11 @@ fn ramp(weight: f32) -> vec3f {
     return saturate(vec3f(turned - 2.0, 2.0 - abs(turned - 2.0), 2.0 - turned));
 }
 
-/// Colors the surface with its weights, darker on the sides. The surface must not hide itself:
-/// the depth of a plan changes by the same amount for each meter, and not with perspective.
+/// Colors the surface with its weights, darker on the sides.
+///
+/// A small margin on the depth keeps the surface from hiding itself. It is added in a plan, where
+/// the depth changes by the same amount for each meter, and multiplied with perspective, where it
+/// does not.
 @fragment
 fn fragment(in: Fragment) -> @location(0) vec4f {
     let surface = textureLoad(depth, vec2i(in.clip.xy), 0).r;

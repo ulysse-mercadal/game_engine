@@ -1,11 +1,11 @@
 @group(0) @binding(1) var<uniform> view: View;
 @group(0) @binding(2) var depth: texture_2d<f32>;
 
-/// Linear color, #FF6B76.
+/// #FF6B76, as the linear color that the image takes.
 const AXIS_X: vec3f = vec3f(1.0, 0.1470, 0.1812);
-/// Linear color, #D4D84A.
+/// #D4D84A, as the linear color that the image takes.
 const AXIS_Y: vec3f = vec3f(0.6584, 0.6867, 0.0685);
-/// Linear color, #6EA4FF.
+/// #6EA4FF, as the linear color that the image takes.
 const AXIS_Z: vec3f = vec3f(0.1559, 0.3712, 1.0);
 const LINE: vec3f = vec3f(0.35);
 /// Between the stronger lines, in meters.
@@ -18,12 +18,15 @@ struct Ray {
     direction: vec3f,
 }
 
-/// What a pixel of the image looks at. With perspective, the direction is the inverse of a
-/// depth of 0, which is infinitely far: this stays precise anywhere.
+/// What a pixel of the image looks at.
+///
+/// With perspective, a depth of 0 is infinitely far, so the inverse of the projection gives a
+/// direction there and not a point: this stays precise anywhere. The direction can have any
+/// length.
 ///
 /// # Arguments
 ///
-/// * `screen` - Where the pixel is, from -1 to 1 each way.
+/// * `screen` - Where the pixel is, from (-1, -1) at the bottom left to (1, 1).
 fn ray(screen: vec2f) -> Ray {
     if view.is_perspective > 0.0 {
         return Ray(view.position, (view.inverse * vec4f(screen, 0.0, 1.0)).xyz);
@@ -66,19 +69,22 @@ fn axis(distance: f32) -> f32 {
     return saturate(1.25 - abs(distance) / max(fwidth(distance), 1e-6));
 }
 
-/// How fast a ray goes to the grid. Never 0, even when it looks at the horizon.
+/// How fast a ray moves along the axis of the grid: more than 0 towards the positive side. Never
+/// 0, even when it looks at the horizon.
 ///
 /// # Arguments
 ///
 /// * `ray` - The ray.
 /// * `normal` - The axis that the grid is perpendicular to.
-fn steep(ray: Ray, normal: u32) -> f32 {
+fn slope(ray: Ray, normal: u32) -> f32 {
     let speed = ray.direction[normal];
     return select(speed, 1e-20, abs(speed) < 1e-20);
 }
 
-/// Draws the grid over the image, with the colors of its axes. The lines are computed even
-/// where the grid is hidden, because the neighbor pixels need them.
+/// Draws the grid over the image, with the colors of its axes.
+///
+/// The lines are computed before anything returns, even where the grid is hidden: `fwidth`
+/// compares a pixel with its neighbors, so all of them have to run it.
 @fragment
 fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let pixel = place(position);
@@ -86,7 +92,7 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let normal = normal_axis();
     let right = (normal + 1u) % 3u;
     let up = (normal + 2u) % 3u;
-    let along = -ray.origin[normal] / steep(ray, normal);
+    let along = -ray.origin[normal] / slope(ray, normal);
     let hit = ray.origin + ray.direction * along;
     let point = vec2f(hit[right], hit[up]);
     let thin = lines(point, 1.0, 1.0);
@@ -102,10 +108,11 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return over(position, vec4f(color.rgb, color.a * fade(hit)));
 }
 
-/// Whether the eye can see a point of the grid, in front of the objects.
+/// Whether a point of the grid is in front of the eye, and of the objects.
 ///
-/// The objects on the ground hide it, without flickering: the depth of a plan changes by the
-/// same amount for each meter, and not with perspective. What is behind the eye is not seen.
+/// The objects on the ground hide it. A small margin on the depth avoids flickering. It is added
+/// in a plan, where the depth changes by the same amount for each meter, and multiplied with
+/// perspective, where it does not.
 ///
 /// # Arguments
 ///
@@ -118,7 +125,8 @@ fn is_seen(point: vec3f, pixel: vec2f) -> bool {
     return clip.z < clip.w && clip.z >= closest * clip.w;
 }
 
-/// How much of the grid is left at a point, from 0 to 1. Far away, it disappears.
+/// How much of the grid is left at a point, from 0 to 1. With perspective, it disappears far
+/// away. In a plan, it never does.
 ///
 /// # Arguments
 ///
