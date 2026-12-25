@@ -354,7 +354,7 @@ impl UvPoints {
     }
 
     /// Brings islands next to those that they touch on the surface, along the sides whose points
-    /// are in this list, and joins them. The largest island of each group stays in place.
+    /// are in this list, and joins them. A cut inside an island is closed too. The largest island of each group stays in place.
     /// Returns the new places of the corners, or `None` if nothing can be joined.
     /// One of the two sides of an edge is enough, since the user may only see that one as
     /// selected.
@@ -383,7 +383,7 @@ impl UvPoints {
         Some(uvs)
     }
 
-    /// The corners to bring together where islands touch.
+    /// The corners to bring together where the image is cut, between islands or inside one.
     ///
     /// # Arguments
     ///
@@ -415,8 +415,10 @@ impl UvPoints {
             };
             let [one, other] = fold.faces.map(|face| island_of[face as usize]);
             let sides = [0, 1].map(|side| fold.ends.iter().all(|ends| is_chosen(ends[side])));
-            let is_between = one != other && one.max(other) != usize::MAX;
-            if is_between && sides.contains(&true) {
+            let mut ends = fold.ends.iter();
+            let is_cut = ends.any(|[a, b]| self.points[*a as usize] != self.points[*b as usize]);
+            let is_shown = one.max(other) != usize::MAX;
+            if is_cut && is_shown && sides.contains(&true) {
                 let to = links.entry(one).or_default().entry(other).or_default();
                 to.extend(fold.ends);
                 let back = links.entry(other).or_default().entry(one).or_default();

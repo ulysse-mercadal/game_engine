@@ -3199,6 +3199,8 @@ dependencies = [
  "edit_mesh_types",
  "editor_api",
  "engine_api",
+ "mesh_tools_types",
+ "modeling_types",
 ]
 
 [[package]]
@@ -5577,6 +5579,7 @@ dependencies = [
  "bevy_reflect",
  "edit_mesh_types",
  "glam",
+ "mesh_testing",
  "scene_types",
 ]
 
