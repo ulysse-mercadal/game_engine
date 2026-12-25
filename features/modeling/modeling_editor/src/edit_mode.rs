@@ -123,7 +123,8 @@ fn hold_shortcuts(commands: &mut Commands, choices: &[Choice]) {
     }
 }
 
-/// Selects what is under the mouse. With Shift or Ctrl, the rest stays selected.
+/// Selects what is under the mouse, instead of the rest. With Shift or Ctrl, the rest stays
+/// as it is, and what is under the mouse is selected, or not anymore if it was.
 ///
 /// # Arguments
 ///

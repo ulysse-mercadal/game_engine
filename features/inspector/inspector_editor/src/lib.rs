@@ -465,7 +465,7 @@ fn value_ui(
 ///
 /// * `changed` - The value that the user changed.
 /// * `others` - The values that get the change.
-/// * `edit` - What they changed in it.
+/// * `edit` - What the user changed in it.
 fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     let Some(new) = changed.pointer(&edit.path) else {
         return;
@@ -527,15 +527,15 @@ fn keep_proportions(
     }
 }
 
-/// A button with the components that can be added. Those that the entities cannot have
-/// from nothing are left out.
+/// A button with the components that can be added. Links are left out: they need another
+/// entity, so they cannot be made from nothing.
 ///
 /// # Arguments
 ///
 /// * `ui` - Where to draw it.
 /// * `ctx` - What the panel can read and change.
 /// * `entities` - The selected entities. The last one is the main one.
-/// * `present` - The components that they already have.
+/// * `present` - The components that all of them already have.
 fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &[&str]) {
     let button = Button::new(tr("Add a component")).icon(Icon::Add);
     ui.add_space(4.0);

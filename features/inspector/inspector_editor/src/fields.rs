@@ -270,7 +270,8 @@ fn edit_line(
 
 /// The control for a value that fits in a line. Returns what the user changed.
 ///
-/// The last texts that are neither a name nor written by the user are entities.
+/// A text is a layer, a choice, a file or what the user writes, depending on its field. Any
+/// other one is an entity.
 ///
 /// # Arguments
 ///

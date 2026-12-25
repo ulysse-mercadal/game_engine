@@ -62,8 +62,8 @@ impl<'a> ObjectChoices<'a> {
     }
 }
 
-/// The objects that have a name and a place, in alphabetical order. There can be too
-/// many of them: the rest is left out.
+/// The objects that have a name and a place, in alphabetical order. If there are too many,
+/// some are left out.
 ///
 /// # Arguments
 ///

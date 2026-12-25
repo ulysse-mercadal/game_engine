@@ -56,8 +56,8 @@ pub fn first_variant(variant: &'static VariantInfo) -> Option<Value> {
 
 /// The same as [`first_value`], down to a depth.
 ///
-/// A type of glam only gets one if its parts are simple numbers: a matrix full of zeros
-/// is of no use.
+/// A type of glam only gets one if its parts are simple, numbers or booleans: a matrix full
+/// of zeros is of no use.
 ///
 /// # Arguments
 ///

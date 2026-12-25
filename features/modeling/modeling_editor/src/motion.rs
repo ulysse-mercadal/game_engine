@@ -22,7 +22,7 @@ pub struct Motion {
     /// In the world.
     center: Vec3,
     start: Pos2,
-    /// Where the mouse would be if it always went at the same speed.
+    /// Where the mouse would be if it really went slower with Shift.
     pointer: Pos2,
     /// How much it turned around the center.
     angle: f32,
@@ -121,15 +121,15 @@ impl Motion {
         is_accepted.then_some(End::Accept)
     }
 
-    /// Moves the mouse of the movement, and turns the angle as much as it did around
-    /// the center.
+    /// Moves the pointer, and changes the angle by how much it turned around the center.
     ///
-    /// Close to the center, the mouse has no direction, and the angle stays. The screen
-    /// goes down while angles go up, so they turn the other way.
+    /// Close to the center, the pointer has no direction, and the angle stays. On the
+    /// screen, Y goes down, so the angle has the opposite sign.
     ///
     /// # Arguments
     ///
-    /// * `moved` - How much the mouse moved, on the screen.
+    /// * `moved` - How much to move it, on the screen. With Shift, it is less than what the
+    ///   mouse did.
     /// * `projection` - How the view shows the world.
     fn move_by(&mut self, moved: Vec2, projection: &Projection) {
         let before = self.pointer;
@@ -243,7 +243,8 @@ impl Motion {
         }
     }
 
-    /// The gesture of a mouse that did not move. The numbers that the user typed stay.
+    /// The gesture of a mouse that did not move. The number that the user typed and the
+    /// turns of the wheel stay.
     ///
     /// # Arguments
     ///
@@ -258,7 +259,7 @@ impl Motion {
         }
     }
 
-    /// Where the mouse would be if it had not slowed down for Shift.
+    /// Where the mouse would be if it really went slower while the user holds Shift.
     pub fn pointer(&self) -> Pos2 {
         self.pointer
     }
@@ -472,6 +473,7 @@ mod tests {
         assert_eq!(motion.held_axes(&object).len(), 2);
     }
 
+    /// On a French keyboard, the key of the 5 writes "(" without Shift.
     #[test]
     fn a_number_is_written_with_any_keyboard() {
         let text = |text: &str| Event::Text(text.to_owned());
