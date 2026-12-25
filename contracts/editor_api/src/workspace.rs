@@ -29,6 +29,8 @@ pub struct Workspace {
     pub has_common_panels: bool,
     /// See [`Workspace::with_own_tools`].
     pub has_own_tools: bool,
+    /// See [`Workspace::with_tools_of`].
+    pub tools_of: Option<&'static str>,
 }
 
 /// Where a panel is until the user moves it.
@@ -59,6 +61,7 @@ impl Workspace {
             panels: Vec::new(),
             has_common_panels: false,
             has_own_tools: false,
+            tools_of: None,
         }
     }
 
@@ -105,8 +108,17 @@ impl Workspace {
         self
     }
 
+    /// Has the tools and the actions made for another workspace, by id, along with
+    /// [its own](Self::with_own_tools).
+    pub fn with_tools_of(mut self, workspace: &'static str) -> Self {
+        self.tools_of = Some(workspace);
+        self.with_own_tools()
+    }
+
     /// Whether something made for a workspace, or for all of them, can be used in this one.
     pub fn uses(&self, tool_of: Option<&str>) -> bool {
-        tool_of.map_or(!self.has_own_tools, |workspace| workspace == self.id)
+        tool_of.map_or(!self.has_own_tools, |workspace| {
+            workspace == self.id || self.tools_of == Some(workspace)
+        })
     }
 }
