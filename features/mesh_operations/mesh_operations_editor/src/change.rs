@@ -143,6 +143,7 @@ fn bevel_fields(look: OperationLook) -> OperationLook {
                 .decimals(2),
         )
         .field(FieldLook::new("clamps", "Avoid overlaps"))
+        .group("Precision", &["clamps"])
 }
 
 fn bevel_vertices() -> OperationLook {

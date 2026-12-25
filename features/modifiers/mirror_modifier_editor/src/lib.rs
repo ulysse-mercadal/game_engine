@@ -23,7 +23,6 @@ impl EditorPlugin for MirrorEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Mirror",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -31,10 +30,11 @@ impl EditorPlugin for MirrorEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Detach)
+        .named("Mirror")
         .added_elsewhere()
-        .field(FieldLook::new("x", "Across X"))
-        .field(FieldLook::new("y", "Across Y"))
-        .field(FieldLook::new("z", "Across Z"))
+        .field(FieldLook::new("x", "X"))
+        .field(FieldLook::new("y", "Y"))
+        .field(FieldLook::new("z", "Z"))
         .field(FieldLook::new("object", "Center"))
         .field(
             FieldLook::new("merge_distance", "Merge closer than")
@@ -44,4 +44,7 @@ fn look() -> ComponentLook {
                 .starts_at(0.001),
         )
         .field(FieldLook::new("swaps_sides", "Swap left and right bones"))
+        .main(&["x", "y", "z"])
+        .axes("Across", &["x", "y", "z"])
+        .group("Precision", &["merge_distance"])
 }
