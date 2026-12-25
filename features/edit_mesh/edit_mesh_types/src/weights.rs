@@ -59,7 +59,8 @@ impl Weights {
         position.map(|position| position as u32)
     }
 
-    /// The weights of a vertex, sorted by group. None if there is no such vertex.
+    /// The weights of a vertex, sorted by group. Empty if it is in no group, or if
+    /// there is no such vertex.
     ///
     /// # Arguments
     ///

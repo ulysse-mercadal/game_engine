@@ -37,8 +37,9 @@ pub struct Beveled {
     pub first_new_face: u32,
 }
 
-/// Replaces edges, or vertices, by new faces. Edges that do not have two faces stay.
-/// `None` if there would be more than [`LARGEST`] elements.
+/// Replaces edges, or vertices, by new faces. Edges stay if they do not have two faces,
+/// or if these do not turn the same way. `None` if there would be more than about
+/// [`LARGEST`] faces.
 ///
 /// # Arguments
 ///

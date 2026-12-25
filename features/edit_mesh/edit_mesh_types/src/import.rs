@@ -43,7 +43,9 @@ impl EditMesh {
 
     /// Also gives the vertex that each one of the triangles became.
     ///
-    /// Triangles without a surface, as at the poles of a sphere, are left out.
+    ///
+    /// Triangles with two corners at the same place, as at the poles of a sphere, are
+    /// left out.
     ///
     /// # Arguments
     ///

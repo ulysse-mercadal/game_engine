@@ -472,8 +472,8 @@ impl EditMesh {
         maps.map(|it| it.name.as_str())
     }
 
-    /// The texture coordinates to draw with: those that were chosen, or the first ones.
-    /// (0, 0) is the top left of the image.
+    /// The name of the texture coordinates to draw with: those that were chosen, or the
+    /// first ones. `None` if the mesh has none. (0, 0) is the top left of the image.
     pub fn drawn_uv(&self) -> Option<&str> {
         let mut maps = self.uv_maps();
         let chosen = maps.find(|name| *name == self.drawn_uv);
@@ -489,12 +489,17 @@ impl EditMesh {
         self.drawn_uv = name.into();
     }
 
-    /// The material of a face, as a position in [`materials`](Self::materials). It is the last
-    /// one if the face chose one that is not there anymore.
+    /// The material of a face, as a position in [`materials`](Self::materials). It is
+    /// the last one if the face chose one that is not there anymore, and the first one
+    /// for a negative number. 0 if there are no materials.
     ///
     /// # Arguments
     ///
     /// * `face` - The face.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the faces have chosen materials but the mesh does not have this face.
     pub fn face_material(&self, face: u32) -> usize {
         let chosen: i32 = self.value(Domain::Face, names::MATERIAL, face);
         let last = self.materials.len().saturating_sub(1);
@@ -502,7 +507,8 @@ impl EditMesh {
     }
 }
 
-/// Fails if a face has less than three vertices, or one of them twice.
+/// Fails if a face uses a vertex that is not there, has less than three vertices, or
+/// has one of them twice.
 ///
 /// # Arguments
 ///
@@ -521,7 +527,7 @@ pub(crate) fn check_faces(vertices: usize, faces: &[Vec<u32>]) -> Result<(), Edi
     Ok(())
 }
 
-/// Fails if an edge does not have two ends.
+/// Fails if an edge uses a vertex that is not there, or if both its ends are the same.
 ///
 /// # Arguments
 ///

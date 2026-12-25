@@ -288,7 +288,7 @@ fn replacing_a_mesh_can_be_undone() {
     assert!(stored(&world).is_none());
 }
 
-/// The first two points are on each side of the edge of a box.
+/// The first point and the first place to look are on each side of the edge of a box.
 #[test]
 fn points_almost_at_the_same_place_are_found() {
     let mut near = NearPoints::new(0.1);

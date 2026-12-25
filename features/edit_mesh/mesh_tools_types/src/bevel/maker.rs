@@ -66,7 +66,9 @@ impl<'a> Maker<'a> {
         }
     }
 
-    /// A vertex that is cut goes away, unless it has no face: its edges still need it.
+    /// Adds the vertices that stay, then those that replace the corners of faces. A
+    /// vertex that is cut is not copied here, unless it has no face: its edges still
+    /// need it.
     fn add_vertices(&mut self) {
         let plan = self.plan;
         for vertex in 0..plan.is_cut.len() as u32 {
@@ -272,7 +274,8 @@ impl<'a> Maker<'a> {
         point.expect("each corner has one")
     }
 
-    /// Adds the faces that replace an edge. Where both sides have different texture
+    /// Adds the faces that replace an edge. The left face goes along it from `start` to
+    /// `end`, and the right one back. Where both sides have different texture
     /// coordinates, each new face takes those of one side: it cannot go from one part
     /// of a texture to another.
     ///
@@ -433,7 +436,11 @@ impl<'a> Maker<'a> {
     }
 
     /// Fills a ring of curves with a round surface, made of one grid for each of them.
-    /// Grids that touch each other share a line, and all of them the center.
+    ///
+    ///
+    /// With an even number of segments, grids that touch each other share a line, and
+    /// all of them the center. With an odd number they share nothing: a strip of faces
+    /// goes between them, and a last face fills the center.
     ///
     /// # Arguments
     ///

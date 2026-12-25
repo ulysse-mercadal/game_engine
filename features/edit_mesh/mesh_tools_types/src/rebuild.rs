@@ -1,7 +1,9 @@
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 
-/// Adds the edges and the faces of the source on other vertices. Those that lose a
-/// vertex or become flat are gone.
+/// Adds the edges and the faces of the source on other vertices, and returns the
+/// builder. Edges and faces that lose a vertex are gone, and so are edges whose ends
+/// became the same, and faces that have less than three vertices left or touch
+/// themselves.
 ///
 /// # Arguments
 ///
