@@ -45,7 +45,7 @@ impl Editor {
             }
         };
         self.engine.restart();
-        self.history.end_gesture();
+        self.history.end_gesture(self.engine.world());
         self.game = Some(Game {
             scene,
             history: std::mem::take(&mut self.history),

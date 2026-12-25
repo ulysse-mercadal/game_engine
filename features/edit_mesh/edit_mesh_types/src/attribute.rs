@@ -107,6 +107,13 @@ macro_rules! values {
                 }
             }
 
+            /// How much memory they take.
+            pub(crate) fn bytes(&self) -> usize {
+                match self {
+                    $(Self::$name(values) => size_of_val(values.as_slice())),*
+                }
+            }
+
             /// Values of this type for elements that follow each other.
             ///
             /// # Arguments
