@@ -1,16 +1,17 @@
 use crate::choose;
 use crate::scenes::Copy;
 use crate::window::*;
+use bevy_reflect::Reflect;
 use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui, Vec2};
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    Action, ActionContext, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, SavedFile,
-    SavedFiles, SavesFiles, Workspace, WorldView,
+    Action, ActionContext, ActionEntry, ActionError, ActionLook, EditorPlugin, EditorRegistrar,
+    Panel, PanelContext, Place, SavedFile, SavedFiles, SavesFiles, Workspace, WorldView,
 };
 use egui_kittest::kittest::Queryable;
-use engine_api::ecs::{Resource, World};
+use engine_api::ecs::{Component, Resource, World};
 use engine_api::{Manifest, Spawn};
 use scene_types::Name;
 
@@ -36,26 +37,36 @@ impl EditorPlugin for Paint {
         );
         registrar.workspace_panel("test.brushes", Brushes);
         registrar.provide::<SavedFiles>(Box::new(Painting));
+        let mut look = ActionLook::new("Add");
         for (id, modifiers) in [("Paint", Modifiers::NONE), ("Fill", Modifiers::ALT)] {
-            registrar.action(Action {
+            let entry = ActionEntry::new(
                 id,
-                label: id,
-                icon: None,
-                shortcut: Some(KeyboardShortcut::new(modifiers, Key::Delete)),
-                workspace: Some("test.paint"),
-                is_enabled: |_| true,
-                run: match id {
-                    "Paint" => |ctx| add(ctx, "Paint"),
-                    _ => |ctx| add(ctx, "Fill"),
+                Add {
+                    name: id.to_owned(),
                 },
-            });
+            )
+            .only_in("test.paint");
+            let entry = entry.shortcut(KeyboardShortcut::new(modifiers, Key::Delete));
+            look = look.entry(entry);
         }
+        registrar.action(look);
     }
 }
 
-fn add(ctx: &mut ActionContext, name: &str) {
-    let object = Spawn::default().with(&Name(name.to_owned()));
-    ctx.commands.run(name, object);
+/// Adds an object with a name.
+#[derive(Component, Reflect, Clone, Debug, Default)]
+#[component(id = "test.add")]
+struct Add {
+    /// The name.
+    name: String,
+}
+
+impl Action for Add {
+    fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
+        let object = Spawn::default().with(&Name(self.name.clone()));
+        ctx.commands.run(self.name, object);
+        Ok(())
+    }
 }
 
 /// What the file has, as far as the plugin knows.
