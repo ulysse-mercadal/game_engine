@@ -256,6 +256,7 @@ impl Session {
         }
     }
 
+    /// Moves the playhead to a frame, even between two.
     ///
     /// # Arguments
     ///
