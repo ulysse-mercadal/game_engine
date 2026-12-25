@@ -1,6 +1,6 @@
 //! Objects that get a mesh to edit.
 
-use crate::operations::{Choice, LastOperation, apply, refuse, replace};
+use crate::operations::{Choice, apply, refuse, replace};
 use crate::state::stored;
 use edit_mesh_types::{EditMesh, EditableMesh, FILE_EXTENSION};
 use editor_api::ui_kit::tr;
@@ -9,6 +9,7 @@ use engine_api::ecs::{Entity, World};
 use engine_api::{
     Assets, Batch, Command, CommandError, Duplicate, RemoveComponent, SetComponent, Spawn,
 };
+use modeling_editor_types::LastOperation;
 use scene_types::{Mesh, MeshInstance, Name, Transform};
 use std::collections::HashSet;
 use std::sync::Arc;

@@ -21,5 +21,4 @@ mesh_tools_types.workspace = true
 modeling_editor_types.workspace = true
 modeling_types.workspace = true
 scene_types.workspace = true
-serde_json.workspace = true
 uv_types.workspace = true
