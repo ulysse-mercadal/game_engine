@@ -1,12 +1,11 @@
 //! Copies a mesh on the other side of a plane.
 
-mod sides;
-
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::{Affine3A, Vec3};
+use mesh_tools_types::swap_groups;
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -127,7 +126,7 @@ impl Mirror {
         let count = mesh.count(Domain::Vertex) as u32;
         let mut result = builder.finish();
         if self.swaps_sides {
-            sides::swap_groups(&mut result, |vertex| match vertex < count {
+            swap_groups(&mut result, |vertex| match vertex < count {
                 true if is_merged(vertex) => 0.5,
                 true => 0.0,
                 false => 1.0,

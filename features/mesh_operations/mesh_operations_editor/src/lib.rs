@@ -15,6 +15,7 @@ mod select;
 mod select_by;
 mod spread;
 mod sweep;
+mod whole;
 
 use auto_merge::AutoMergeToggle;
 use editor_api::ui_kit::Language;
@@ -50,6 +51,7 @@ impl EditorPlugin for MeshOperationsEditor {
             groups::looks(),
             remove::looks(),
             clean::looks(),
+            whole::looks(),
         ];
         for look in looks.into_iter().flatten() {
             registrar.provide::<OperationLooks>(Box::new(look));

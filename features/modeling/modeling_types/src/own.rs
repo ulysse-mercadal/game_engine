@@ -145,34 +145,57 @@ fn weights(world: &World, object: Entity, mesh: &str) -> Option<Weights> {
 /// * `name` - What the user calls it.
 /// * `taken` - The paths that were just given.
 pub fn free_path(assets: Option<&Assets>, name: &str, taken: &[String]) -> String {
+    let is_free = free(assets, taken);
+    let path = paths(name).find(|path| is_free(path));
+    path.unwrap_or_default()
+}
+
+/// The same for several meshes, that get different paths.
+///
+/// # Arguments
+///
+/// * `assets` - Those of the world.
+/// * `name` - What the user calls them.
+/// * `count` - How many there are.
+pub fn free_paths(assets: Option<&Assets>, name: &str, count: usize) -> Vec<String> {
+    let is_free = free(assets, &[]);
+    let paths = paths(name).filter(|path| is_free(path));
+    paths.take(count).collect()
+}
+
+/// Tells whether no mesh has a path.
+///
+/// # Arguments
+///
+/// * `assets` - Those of the world.
+/// * `taken` - The paths that were just given.
+fn free(assets: Option<&Assets>, taken: &[String]) -> impl Fn(&str) -> bool {
     let known = assets.map(|assets| assets.names::<StoredMesh>());
     let known = known.into_iter().flatten();
     let known = known.chain(taken.iter().map(String::as_str));
     let known: BTreeSet<_> = known.map(str::to_lowercase).collect();
-    let is_on_disk = |path: &str| assets.is_some_and(|it| it.folder.join(path).exists());
-    first_free(name, |path| {
-        !known.contains(&path.to_lowercase()) && !is_on_disk(path)
-    })
+    move |path| {
+        let is_on_disk = assets.is_some_and(|it| it.folder.join(path).exists());
+        !known.contains(&path.to_lowercase()) && !is_on_disk
+    }
 }
 
-/// Names of files leave out what some disks refuse.
+/// The paths that a mesh can have, the best one first. They leave out what some disks refuse.
 ///
 /// # Arguments
 ///
 /// * `name` - What the user calls it.
-/// * `is_free` - Whether nothing has a path.
-fn first_free(name: &str, is_free: impl Fn(&str) -> bool) -> String {
+fn paths(name: &str) -> impl Iterator<Item = String> + use<> {
     let allowed = |it: char| it.is_alphanumeric() || matches!(it, ' ' | '-' | '_');
     let name: String = name.chars().filter(|it| allowed(*it)).collect();
     let name = name.trim();
     let name = match name[..name.floor_char_boundary(LONGEST_NAME)].trim_end() {
-        "" => "mesh",
-        name => name,
+        "" => "mesh".to_owned(),
+        name => name.to_owned(),
     };
     let first = format!("{FOLDER}/{name}.{FILE_EXTENSION}");
-    let others = (2..).map(|number| format!("{FOLDER}/{name} {number}.{FILE_EXTENSION}"));
-    let mut paths = std::iter::once(first).chain(others);
-    paths.find(|path| is_free(path)).unwrap_or_default()
+    let others = (2..).map(move |number| format!("{FOLDER}/{name} {number}.{FILE_EXTENSION}"));
+    std::iter::once(first).chain(others)
 }
 
 #[cfg(test)]
@@ -182,7 +205,8 @@ mod tests {
     #[test]
     fn a_new_file_never_replaces_another_one() {
         let taken = ["meshes/Cube.mesh", "meshes/Cube 2.mesh"];
-        let path = |name| first_free(name, |path| !taken.contains(&path));
+        let path = |name| paths(name).find(|path| !taken.contains(&path.as_str()));
+        let path = |name| path(name).unwrap();
         assert_eq!(path("Cube"), "meshes/Cube 3.mesh");
         assert_eq!(path("Tête/../a:b"), "meshes/Têteab.mesh");
         assert_eq!(path("?"), "meshes/mesh.mesh");

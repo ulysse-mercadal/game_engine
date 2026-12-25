@@ -1,7 +1,7 @@
 //! What the user and AIs can do to the modifiers of objects.
 
 use crate::modifiers_panel::{Shown, known, label, looks, modifiers};
-use crate::objects::{Quiet, is_shared};
+use crate::objects::is_shared;
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditableMesh;
 use editor_api::ui_kit::tr;
@@ -11,6 +11,7 @@ use editor_api::{
 use engine_api::ecs::{ChildOf, Component, Entity, Value};
 use engine_api::{Batch, Command, Despawn, EnableComponent, SetComponent, Spawn};
 use inspector_editor_types::completed;
+use modeling_editor_types::Quiet;
 use modeling_types::{ApplyModifier, StackedModifier};
 use scene_types::Name;
 

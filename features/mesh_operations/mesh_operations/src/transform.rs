@@ -67,7 +67,7 @@ impl Spread {
 fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     let positions = mesh.positions().iter().zip(selected);
     let sources = positions.clone().filter(|(_, is_selected)| **is_selected);
-    let sources = Nearest::new(sources.map(|(position, _)| *position).collect());
+    let sources = Nearest::new(sources.map(|(position, _)| *position).zip(0..).collect());
     let distances = positions.map(|(position, is_selected)| match is_selected {
         true => 0.0,
         false => sources.distance(*position, longest),

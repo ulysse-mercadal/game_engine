@@ -1,10 +1,10 @@
 use super::moved;
-use crate::common::{groups, selected};
+use crate::common::selected;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
 use glam::{Mat3, Vec3};
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Selection, groups};
 use modeling_types::{Operation, OperationError};
 use std::collections::BTreeMap;
 

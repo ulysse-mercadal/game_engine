@@ -2,9 +2,9 @@
 
 use crate::common::{selected, selected_faces};
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use edit_mesh_types::{Domain, EditMesh, names};
 use engine_api::ecs::Component;
-use mesh_tools_types::angle_between;
+use mesh_tools_types::sharp_edges;
 use modeling_types::{Gesture, Operation, OperationError};
 
 /// Gives a value to the selected elements.
@@ -166,19 +166,12 @@ impl Default for MarkSharpByAngle {
 impl Operation for MarkSharpByAngle {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
-        let topology = Topology::new(mesh);
-        let is_sharp = |edge: u32| {
-            let [one, other] = *topology.edge_corners(edge) else {
-                return false;
-            };
-            let normals = [one, other].map(|it| mesh.face_area_normal(topology.corner_face(it)));
-            angle_between(normals[0], normals[1]) > self.angle
-        };
+        let is_sharp = sharp_edges(mesh, self.angle);
         let mut result = mesh.clone();
         let marks = result.values_mut::<bool>(Domain::Edge, names::SHARP);
         for edge in selection.elements(Domain::Edge) {
             let mark = &mut marks[edge as usize];
-            *mark = is_sharp(edge) || (self.keeps_marks && *mark);
+            *mark = is_sharp[edge as usize] || (self.keeps_marks && *mark);
         }
         Ok(result)
     }

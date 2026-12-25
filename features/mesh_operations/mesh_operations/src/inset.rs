@@ -1,10 +1,10 @@
-use crate::common::{groups, region_border, selected_faces, with_selection};
+use crate::common::{region_border, selected_faces, with_selection};
 use crate::extrude::ring_faces;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{Selection, inset_point};
+use mesh_tools_types::{Selection, groups, inset_point};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::HashMap;
 

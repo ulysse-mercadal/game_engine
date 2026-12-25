@@ -389,6 +389,8 @@ pub mod menus {
 
     pub const ADD: OperationMenu =
         OperationMenu::new("modeling.add", "Add", 0).opened_with(&[key(Modifiers::SHIFT, Key::A)]);
+    /// What is done to whole objects.
+    pub const OBJECT: OperationMenu = OperationMenu::new("modeling.object", "Object", 5);
     pub const SELECT: OperationMenu = OperationMenu::new("modeling.select", "Select", 10);
     pub const SELECT_BY: OperationMenu =
         OperationMenu::new("modeling.select_by", "Select by trait", 11).inside(&SELECT);
@@ -398,6 +400,11 @@ pub mod menus {
     pub const MESH: OperationMenu = OperationMenu::new("modeling.mesh", "Mesh", 20);
     pub const CLEAN: OperationMenu =
         OperationMenu::new("modeling.clean", "Clean up", 21).inside(&MESH);
+    pub const MIRROR: OperationMenu = OperationMenu::new("modeling.mirror", "Mirror", 22)
+        .opened_with(&[key(Modifiers::COMMAND, Key::M)])
+        .inside(&MESH);
+    pub const SORT: OperationMenu =
+        OperationMenu::new("modeling.sort", "Sort the elements", 23).inside(&MESH);
     pub const ALIGN: OperationMenu = OperationMenu::new("modeling.align", "Adjust and align", 25)
         .opened_with(&[key(Modifiers::SHIFT, Key::S)]);
     pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
