@@ -8,10 +8,11 @@ use crate::packet::{Data, Packet, Refusal};
 use crate::script::Script;
 use crate::watch::Watch;
 use engine_api::ecs::{Value, World, catch_panic};
-use engine_api::{Extensions, Launch};
+use engine_api::{Extension, Extensions, Launch};
 use network_types::{
-    Direction, LinkConditions, LinkState, LoggedMessage, Moment, NetworkError, NetworkProblem,
-    NetworkStatus, Peer, PeerStatus, Side, Traffic, TransportEvent, Transports,
+    Direction, Endpoint, LinkConditions, LinkState, LoggedMessage, Moment, NetworkError,
+    NetworkProblem, NetworkStatus, Peer, PeerStatus, Side, Traffic, Transport, TransportEvent,
+    Transports,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -45,6 +46,10 @@ pub struct Session {
     refusal: Option<Refusal>,
     /// When to start again, with the script that is now on the disk.
     restart: Option<Duration>,
+    /// Where the next session listens, if it is not with the same transport.
+    next_door: Option<Door>,
+    /// The script on the disk has other messages. A client uses it once the server does.
+    has_other_protocol: bool,
     /// When a client last asked to join.
     asked: Option<Duration>,
     /// `on_start` was called.
@@ -61,6 +66,46 @@ pub struct Opening {
     /// Goes on from one session to the next one.
     time: Duration,
     joining_since: Option<Duration>,
+    door: Option<Door>,
+}
+
+/// A way to talk with others that is open.
+struct Door {
+    /// The id of its transport.
+    transport: String,
+    endpoint: Box<dyn Endpoint>,
+    is_stream: bool,
+    largest_packet: usize,
+}
+
+impl Door {
+    fn open(launch: &Launch, wanted: &str, extensions: &Extensions) -> Result<Self, NetworkError> {
+        let transport = find_transport(wanted, extensions)?;
+        let opened = transport.call(|transport| {
+            let endpoint = match launch {
+                Launch::Host(address) => transport.listen(address)?,
+                Launch::Join(address) => transport.connect(address)?,
+                Launch::Alone => return Err(NetworkError::new("nobody else plays")),
+            };
+            Ok(Self {
+                transport: wanted.to_owned(),
+                endpoint,
+                is_stream: transport.is_stream(),
+                largest_packet: transport.largest_packet(),
+            })
+        });
+        let stopped = || Err(NetworkError::new("the plugin of the transport stopped"));
+        opened.unwrap_or_else(stopped)
+    }
+}
+
+fn find_transport<'a>(
+    wanted: &str,
+    extensions: &'a Extensions,
+) -> Result<Extension<'a, dyn Transport>, NetworkError> {
+    let mut transports = extensions.get::<Transports>();
+    let transport = transports.find(|it| it.call(|it| it.id() == wanted) == Some(true));
+    transport.ok_or_else(|| NetworkError::new(format!("there is no transport `{wanted}`")))
 }
 
 impl Opening {
@@ -69,6 +114,7 @@ impl Opening {
             launch,
             time: Duration::ZERO,
             joining_since: None,
+            door: None,
         }
     }
 }
@@ -159,32 +205,26 @@ impl Session {
             launch,
             time,
             joining_since,
+            door,
         } = opening;
         let (script, protocol) = Script::load(&watch.path, text, extensions)?;
         let codec = Arc::new(Codec::new(protocol, extensions)?);
         let wanted = &codec.protocol.transport;
-        let mut transports = extensions.get::<Transports>();
-        let transport = transports.find(|it| it.call(|it| it.id() == wanted) == Some(true));
-        let unknown = || NetworkError::new(format!("there is no transport `{wanted}`"));
-        let transport = transport.ok_or_else(unknown)?;
-        let opened = transport.call(|transport| {
-            let (side, endpoint) = match &launch {
-                Launch::Host(address) => (Side::Server, transport.listen(address)?),
-                Launch::Join(address) => (Side::Client, transport.connect(address)?),
-                Launch::Alone => return Err(NetworkError::new("nobody else plays")),
-            };
-            let limits = (transport.is_stream(), transport.largest_packet());
-            Ok((side, endpoint, limits))
-        });
-        let stopped = || Err(NetworkError::new("the plugin of the transport stopped"));
-        let (side, endpoint, (is_stream, largest_packet)) = opened.unwrap_or_else(stopped)?;
+        let door = match door.filter(|door| door.transport == *wanted) {
+            Some(door) => door,
+            None => Door::open(&launch, wanted, extensions)?,
+        };
+        let side = match launch {
+            Launch::Join(_) => Side::Client,
+            _ => Side::Server,
+        };
         Ok(Self {
             launch,
             side,
             watch,
-            link: Link::new(endpoint, is_stream, extensions),
-            is_stream,
-            largest_packet,
+            is_stream: door.is_stream,
+            largest_packet: door.largest_packet,
+            link: Link::new(door.endpoint, door.is_stream, extensions),
             codec,
             script,
             time,
@@ -197,6 +237,8 @@ impl Session {
             is_rejoining: joining_since.is_some(),
             refusal: None,
             restart: None,
+            next_door: None,
+            has_other_protocol: false,
             asked: None,
             has_started: false,
             conditions: LinkConditions::default(),
@@ -228,12 +270,12 @@ impl Session {
             Err(error) => return self.complain(error),
         };
         let (new, old) = (&codec.protocol, &self.codec.protocol);
-        if new.transport != old.transport || new.digest() != old.digest() {
+        self.has_other_protocol = new.transport != old.transport || new.digest() != old.digest();
+        if self.has_other_protocol {
             // Messages on their way have another meaning.
-            self.restart = Some(match self.side {
-                Side::Server => self.time + RESTART_TIME,
-                Side::Client => self.time,
-            });
+            if let Err(error) = self.prepare_restart(&new.transport, extensions) {
+                self.complain(error);
+            }
             return;
         }
         self.script = script;
@@ -241,8 +283,34 @@ impl Session {
         self.has_started = false;
     }
 
+    /// Fails if the next session could not start, while this one can still go on.
+    fn prepare_restart(
+        &mut self,
+        transport: &str,
+        extensions: &Extensions,
+    ) -> Result<(), NetworkError> {
+        find_transport(transport, extensions)?;
+        match self.side {
+            Side::Server => {
+                self.next_door = match transport == self.codec.protocol.transport {
+                    // The address is free only once this session is over.
+                    true => None,
+                    false => {
+                        let launch = Launch::Host(self.link.address());
+                        Some(Door::open(&launch, transport, extensions)?)
+                    }
+                };
+                self.restart = Some(self.time + RESTART_TIME);
+            }
+            // The server tells when, if it takes the new script too.
+            Side::Client if self.player.is_some() => {}
+            Side::Client => self.restart = Some(self.time),
+        }
+        Ok(())
+    }
+
     /// How to start the session that takes the place of this one, once it is time.
-    pub fn next_opening(&self) -> Option<Opening> {
+    pub fn next_opening(&mut self) -> Option<Opening> {
         let is_time = self.restart.is_some_and(|time| time <= self.time);
         is_time.then(|| Opening {
             launch: match self.side {
@@ -255,6 +323,7 @@ impl Session {
                 true => self.joining_since,
                 false => self.time,
             }),
+            door: self.next_door.take(),
         })
     }
 
@@ -559,8 +628,9 @@ impl Session {
         self.strangers.remove(&peer);
         self.link.close(peer);
         if self.side == Side::Client {
-            // The server that starts again may not listen yet.
-            if self.is_rejoining && self.player.is_none() {
+            // The server that starts again may not listen yet, or could not tell it.
+            let is_rejoining = self.is_rejoining && self.player.is_none();
+            if is_rejoining || self.has_other_protocol {
                 self.restart = Some(self.time + ASK_PERIOD);
                 return Ok(());
             }

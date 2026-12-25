@@ -260,6 +260,37 @@ fn a_new_script_can_choose_another_transport() {
 }
 
 #[test]
+fn a_transport_that_cannot_open_does_not_stop_the_games() {
+    let mut party = Party::with_clients(EXAMPLE, 1);
+    let is_playing = |party: &Party| {
+        status(&party.games[1]).state == LinkState::Connected
+            && status(&party.games[0]).peers.len() == 1
+    };
+    change_script(&mut party, &EXAMPLE.replace("udp", "tpc"));
+    assert!(is_playing(&party));
+    let problems = texts(&party.games[0]);
+    assert!(problems.last().unwrap().contains("no transport `tpc`"));
+
+    // Another program listens there.
+    let address = status(&party.games[0]).address;
+    let other = std::net::TcpListener::bind(&address).unwrap();
+    change_script(&mut party, &EXAMPLE.replace("udp", "tcp"));
+    assert!(is_playing(&party));
+    assert!(texts(&party.games[0]).last().unwrap().contains(&address));
+
+    // Nobody waits for the server after that.
+    party.run(400);
+    assert!(is_playing(&party));
+    drop(other);
+    change_script(
+        &mut party,
+        &EXAMPLE.replace("udp", "tcp").replace("i8", "i16"),
+    );
+    assert!(is_playing(&party));
+    assert_eq!(status(&party.games[0]).protocol.unwrap().transport, "tcp");
+}
+
+#[test]
 fn those_who_do_not_join_leave_room_for_others() {
     let mut party = Party::new(EXAMPLE);
     let address = status(&party.games[0]).address;
