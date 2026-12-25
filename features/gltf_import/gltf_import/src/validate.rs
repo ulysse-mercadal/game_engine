@@ -6,8 +6,58 @@ use gltf::buffer::View;
 use gltf::{Accessor, Primitive, Semantic};
 use import_types::ImportError;
 
-/// More than enough for a mesh. Without it, a tiny file could ask for all the memory.
+/// More than enough for a file. Without it, a tiny file could ask for all the memory.
 const MAX_COUNT: usize = 1 << 26;
+
+/// What comes before the content of a `.glb` file: `glTF`, the version, and the length of the
+/// file with this.
+const HEADER_LENGTH: usize = 12;
+
+/// Checks the start of a `.glb` file. Any other content is right.
+///
+/// # Arguments
+///
+/// * `file` - The whole file.
+///
+/// # Errors
+///
+/// Fails if the file ends before its header does, or says so.
+pub fn check_header(file: &[u8]) -> Result<(), ImportError> {
+    if !file.starts_with(b"glTF") {
+        return Ok(());
+    }
+    let length = file.get(8..HEADER_LENGTH).and_then(|it| it.try_into().ok());
+    let length = length.map(u32::from_le_bytes);
+    match length.is_some_and(|length| length as usize >= HEADER_LENGTH) {
+        true => Ok(()),
+        false => Err(ImportError::new("the file is cut short")),
+    }
+}
+
+/// Checks that the meshes of a file fit in memory together. Each primitive has its own copy of
+/// what it uses.
+///
+/// # Arguments
+///
+/// * `document` - The whole file.
+///
+/// # Errors
+///
+/// Fails if there are too many vertices. Those of a primitive that is refused do not count.
+pub fn check_vertices(document: &gltf::Document) -> Result<(), ImportError> {
+    let primitives = document.meshes().flat_map(|mesh| mesh.primitives());
+    let counts = primitives.map(|primitive| {
+        let vertices = primitive.get(&Semantic::Positions);
+        let vertices = vertices.map_or(0, |accessor| accessor.count());
+        let corners = primitive.indices().map_or(0, |accessor| accessor.count());
+        vertices.max(corners)
+    });
+    let counts = counts.filter(|count| *count <= MAX_COUNT);
+    match counts.fold(0, usize::saturating_add) <= MAX_COUNT {
+        true => Ok(()),
+        false => Err(ImportError::new("the file has too many vertices")),
+    }
+}
 
 pub fn check_primitive(primitive: &Primitive) -> Result<(), ImportError> {
     let is_float = |accessor: &Accessor| accessor.data_type() == DataType::F32;
