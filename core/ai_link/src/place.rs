@@ -68,11 +68,12 @@ impl Place {
     }
 }
 
-/// Creates a folder. On Unix, only the user can open it.
+/// Creates a folder, if it does not exist yet. On Unix, only the user can open what is
+/// created.
 ///
 /// # Arguments
 ///
-/// * `folder` - The folder to create, with those around it.
+/// * `folder` - The folder to create, with its parents if they are missing.
 fn private_folder(folder: &Path) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true);

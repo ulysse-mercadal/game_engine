@@ -144,7 +144,7 @@ impl RenderNode for CageNode {
 /// * `pass` - The pass to draw in.
 /// * `pipeline` - How to draw the elements.
 /// * `elements` - The elements.
-/// * `vertices` - How many vertices each element has.
+/// * `vertices` - How many vertices the card draws for each element.
 fn draw(pass: &mut RenderPass, pipeline: &RenderPipeline, elements: &Elements, vertices: u32) {
     pass.set_pipeline(pipeline);
     pass.set_vertex_buffer(0, elements.buffer.slice(..));

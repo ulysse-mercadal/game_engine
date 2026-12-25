@@ -57,8 +57,8 @@ impl Extractor for ExtractCage {
     }
 }
 
-/// Prepares the cage of the mesh that is edited. `None` if there is none. If only the
-/// view changed, the elements are kept.
+/// Prepares the cage of the mesh that is edited. `None` if there is none. The elements are
+/// kept if neither the mesh nor the kind of the elements that the user selects has changed.
 ///
 /// # Arguments
 ///

@@ -86,7 +86,7 @@ impl Studio {
         self.gpu.read(&image.texture).unwrap()
     }
 
-    /// Edits the cube.
+    /// What tells the renderer that the cube is edited.
     ///
     /// # Arguments
     ///

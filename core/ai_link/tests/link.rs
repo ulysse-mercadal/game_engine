@@ -179,7 +179,7 @@ fn an_editor_that_is_opened_again_is_found() {
     assert!(is_error(&speak(&mut client, &messages)));
 }
 
-/// The AI can still speak while a call is done.
+/// The AI can still speak while the editor does a call.
 #[test]
 fn a_call_that_is_given_up_is_not_done() {
     let folder = tempfile::tempdir().unwrap();
@@ -206,6 +206,7 @@ fn a_call_that_is_given_up_is_not_done() {
     assert!(answers.next().is_none());
 }
 
+/// The connection can be closed before everything is sent, so errors are ignored.
 #[test]
 fn nobody_gets_in_without_the_token() {
     let folder = tempfile::tempdir().unwrap();

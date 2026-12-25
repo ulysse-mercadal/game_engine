@@ -127,7 +127,7 @@ impl Current {
     ///
     /// # Arguments
     ///
-    /// * `stream` - The connection of the call that starts.
+    /// * `stream` - The connection of the call that starts, or `None` once it is over.
     fn follow(&self, stream: Option<TcpStream>) -> bool {
         let mut state = lock(&self.0);
         state.stream = stream;
@@ -136,11 +136,11 @@ impl Current {
 }
 
 impl Connection {
-    /// Connects to the editor, once it has shown that it knows the token: it may have
-    /// crashed, and another program may have its port.
+    /// Connects to the editor. The token is only sent once the other side has shown that it
+    /// knows it: the editor may have crashed, and another program may have its port.
     ///
-    /// The editor answers in time, unless its program is stopped: this is why reads
-    /// have a limit.
+    /// The editor answers in time, unless its program is stopped: this is why reads have a
+    /// limit.
     ///
     /// # Arguments
     ///

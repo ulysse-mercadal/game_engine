@@ -73,11 +73,13 @@ impl Host {
     /// # Arguments
     ///
     /// * `folder` - Where to write how to connect, see [`Place::folder`].
-    /// * `wake` - Called from another thread when there is a job, or when who is connected changes.
+    /// * `wake` - Called from another thread when there is a job, or when who is connected
+    ///   changes.
     ///
     /// # Errors
     ///
-    /// Fails if no port can be opened, or if the folder cannot be written.
+    /// Fails if no port can be opened, if the folder cannot be written, or if the system
+    /// cannot give a token or a thread.
     pub fn open(folder: &Path, wake: impl Fn() + Send + Sync + 'static) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let place = Place {
@@ -106,10 +108,10 @@ impl Host {
         Ok(host)
     }
 
-    /// Lets AIs find this editor again once another one, that was opened later, is closed or
-    /// has crashed. To call from time to time.
+    /// Lets AIs find this editor again once another one, that was opened later, is closed
+    /// or has crashed. To call from time to time.
     ///
-    /// If it cannot be written, the next time tries again.
+    /// If the file cannot be written, the next call tries again.
     pub fn keep_place(&self) {
         let is_kept = |place: Place| place == self.place || is_open(place.port);
         if !Place::read(&self.folder).is_ok_and(is_kept) {
@@ -145,8 +147,11 @@ impl Drop for Host {
 }
 
 impl Shared {
-    /// Accepts whoever connects, each with its own thread, until the host is closed. An
-    /// error, such as too many open files, can get better, so it then waits a little.
+    /// Accepts whoever connects, each with its own thread, until the host is closed. Those
+    /// that come when too many have not shown the token yet are sent away.
+    ///
+    /// An error, such as too many open files, can get better, so it then waits a little. An
+    /// error while serving someone is ignored: whoever left finds out by itself.
     ///
     /// # Arguments
     ///
