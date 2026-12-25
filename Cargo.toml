@@ -78,8 +78,12 @@ bevel_modifier = { path = "features/modifiers/bevel_modifier" }
 bevel_modifier_editor = { path = "features/modifiers/bevel_modifier_editor" }
 cast_modifier = { path = "features/modifiers/cast_modifier" }
 cast_modifier_editor = { path = "features/modifiers/cast_modifier_editor" }
+decimate_modifier = { path = "features/modifiers/decimate_modifier" }
+decimate_modifier_editor = { path = "features/modifiers/decimate_modifier_editor" }
 deform_modifier = { path = "features/modifiers/deform_modifier" }
 deform_modifier_editor = { path = "features/modifiers/deform_modifier_editor" }
+displace_modifier = { path = "features/modifiers/displace_modifier" }
+displace_modifier_editor = { path = "features/modifiers/displace_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }
 mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
 screw_modifier = { path = "features/modifiers/screw_modifier" }
