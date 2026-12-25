@@ -1,4 +1,5 @@
-use crate::steps::{InSteps, Steps};
+use crate::reset::without;
+use crate::steps::{InSteps, Steps, ancestors, with_mesh};
 use crate::{line, provide, shortcut};
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditableMesh;
@@ -7,7 +8,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, SetComponent};
-use glam::{Affine3A, Quat, Vec3};
+use glam::Affine3A;
 use modeling_editor_types::{OperationMenu, menus};
 use modeling_types::is_shared;
 use scene_types::Transform;
@@ -47,7 +48,8 @@ pub fn register(registrar: &mut EditorRegistrar) {
 }
 
 /// Puts the position, the rotation or the size of objects in their mesh, so that they start again
-/// from nothing. The mesh and what is below the objects stay where they are in the world.
+/// from nothing. The mesh and what is below the objects stay where they are in the world. Only an
+/// object that is turned below one with different scales along its axes can change a bit.
 #[derive(Component, Reflect, Clone, Debug)]
 #[component(id = "mesh.apply_place")]
 pub struct ApplyPlace {
@@ -76,15 +78,17 @@ impl Default for ApplyPlace {
 impl Action for ApplyPlace {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         ctx.check_stopped()?;
-        ctx.objects(&self.objects).map(drop)
+        with_mesh(ctx, &self.objects).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
-        let changed = objects.clone();
+        let changed = with_mesh(ctx, &self.objects)?;
         let change = move |steps: &mut Steps| {
-            let mut objects = changed.into_iter();
+            let mut objects = changed;
+            objects.sort_by_cached_key(|object| ancestors(steps.world, *object).count());
+            let mut objects = objects.into_iter();
             objects.try_for_each(|object| self.apply_to(steps, object))
         };
         ctx.commands.run(tr("Apply"), InSteps { objects, change });
@@ -106,7 +110,7 @@ impl ApplyPlace {
         }
         let old = steps.world.get::<Transform>(object).map(|place| *place);
         let old = old.unwrap_or_default();
-        let new = self.without(old);
+        let new = without(old, [self.position, self.rotation, self.scale]);
         let applied = new.affine().inverse() * old.affine();
         if !applied.is_finite() || applied.matrix3.determinant() == 0.0 {
             return Err(CommandError::new("the object is flat"));
@@ -120,22 +124,5 @@ impl ApplyPlace {
             steps.change_place(child, |place| applied * place)?;
         }
         Ok(())
-    }
-
-    /// What is left of a place.
-    ///
-    /// # Arguments
-    ///
-    /// * `place` - The place.
-    fn without(&self, place: Transform) -> Transform {
-        let left = |is_applied, value, nothing| if is_applied { nothing } else { value };
-        Transform {
-            translation: left(self.position, place.translation, Vec3::ZERO),
-            rotation: match self.rotation {
-                true => Quat::IDENTITY,
-                false => place.rotation,
-            },
-            scale: left(self.scale, place.scale, Vec3::ONE),
-        }
     }
 }

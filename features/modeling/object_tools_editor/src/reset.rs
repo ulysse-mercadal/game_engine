@@ -4,7 +4,6 @@ use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
-use glam::{Quat, Vec3};
 use modeling_editor_types::{OperationMenu, menus};
 use scene_editor_types::place_objects;
 use scene_types::Transform;
@@ -75,22 +74,30 @@ impl Action for ResetPlace {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let objects = ctx.objects(&self.objects)?.into_iter();
         let places = objects.filter_map(|object| {
-            let mut place = *ctx.world.get::<Transform>(object)?;
-            if self.position {
-                place.translation = Vec3::ZERO;
-            }
-            if self.rotation {
-                place.rotation = Quat::IDENTITY;
-            }
-            if self.scale {
-                place.scale = Vec3::ONE;
-            }
-            Some((object, place))
+            let place = *ctx.world.get::<Transform>(object)?;
+            let parts = [self.position, self.rotation, self.scale];
+            Some((object, without(place, parts)))
         });
         let places: Vec<_> = places.collect();
         if let Some(changes) = place_objects(ctx.world, places) {
             ctx.commands.run(tr("Put back to zero"), changes);
         }
         Ok(())
+    }
+}
+
+/// What is left of a place once some of its parts are gone.
+///
+/// # Arguments
+///
+/// * `place` - The place.
+/// * `parts` - Whether its position, its rotation and its scale go.
+pub fn without(place: Transform, parts: [bool; 3]) -> Transform {
+    let nothing = Transform::default();
+    let [position, rotation, scale] = parts.map(|goes| if goes { nothing } else { place });
+    Transform {
+        translation: position.translation,
+        rotation: rotation.rotation,
+        scale: scale.scale,
     }
 }

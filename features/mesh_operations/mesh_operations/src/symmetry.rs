@@ -6,12 +6,13 @@ use crate::common::{agreeing, selected, with_selection};
 use crate::faces::turned;
 use crate::select::Axis;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, NearPoints};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{Kept, Selection, swap_groups};
+use mesh_tools_types::{Kept, Nearest, Selection, swap_groups};
 use modeling_types::{Operation, OperationError};
 use plane::cut_at_origin;
+use std::collections::HashMap;
 
 /// One side of the middle of the object.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,25 +99,19 @@ impl Symmetrize {
             .map(|(face, is_selected)| !is_selected || !is_beyond(&mut face.vertices()))
             .collect();
         let edges = mesh.edges().iter().zip(&selection.edges);
-        let mut edges: Vec<_> = edges
+        let edges: Vec<_> = edges
             .map(|(ends, is_selected)| !is_selected || !is_beyond(&mut ends.iter().copied()))
             .collect();
-        for (face, _) in mesh.faces().zip(&faces).filter(|(_, keeps)| **keeps) {
-            face.edges().for_each(|edge| edges[edge as usize] = true);
-        }
         let vertices = (0..).zip(&selection.vertices);
-        let mut vertices: Vec<_> = vertices
+        let vertices: Vec<_> = vertices
             .map(|(vertex, is_selected)| !is_selected || away(vertex) >= 0.0)
             .collect();
-        for (ends, _) in mesh.edges().iter().zip(&edges).filter(|(_, keeps)| **keeps) {
-            ends.iter().for_each(|end| vertices[*end as usize] = true);
-        }
         let kept = Kept {
             vertices,
             edges,
             faces,
         };
-        kept.of(mesh)
+        kept.with_needs(mesh).of(mesh)
     }
 
     /// The mesh with the reflection of what is selected, on the other side of the mirror.
@@ -179,7 +174,8 @@ pub enum Meeting {
 }
 
 /// Puts each selected vertex at the same place as the reflection of the one across the middle of the
-/// object, when they are almost there. Only those that found no other one stay selected.
+/// object, when they are almost there. Only those that found no other one stay selected. Vertices at
+/// the same place stay together.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.snap_to_symmetry")]
 pub struct SnapToSymmetry {
@@ -209,22 +205,34 @@ impl Operation for SnapToSymmetry {
             place[axis] = -place[axis];
             place
         };
-        let mut known = NearPoints::new(self.closer_than);
-        for vertex in selection.elements(Domain::Vertex) {
-            known.insert(mesh.position(vertex), vertex);
-        }
-        let across = |vertex: u32| known.find(reflected(mesh.position(vertex)));
+        let mut first_at = HashMap::new();
+        let firsts = selection.elements(Domain::Vertex).map(|vertex| {
+            let key = (mesh.position(vertex) + 0.0).to_array().map(f32::to_bits);
+            (vertex, *first_at.entry(key).or_insert(vertex))
+        });
+        let firsts: Vec<_> = firsts.collect();
+        let points = first_at.into_values();
+        let points: Vec<_> = points
+            .map(|vertex| (mesh.position(vertex), vertex))
+            .collect();
+        let near = Nearest::new(points.clone());
+        let across = points.into_iter().filter_map(|(place, vertex)| {
+            let other = near.find(reflected(place), self.closer_than)?;
+            Some((vertex, other))
+        });
+        let across: HashMap<_, _> = across.collect();
         let mut moved = mesh.clone();
         let mut is_alone = selection.vertices.clone();
-        for vertex in selection.elements(Domain::Vertex) {
-            let Some(other) = across(vertex).filter(|it| across(*it) == Some(vertex)) else {
+        for (vertex, first) in firsts {
+            let other = across.get(&first).copied();
+            let Some(other) = other.filter(|it| across.get(it) == Some(&first)) else {
                 continue;
             };
             let own = mesh.position(vertex);
             let wanted = reflected(mesh.position(other));
             let place = match self.follows {
                 Meeting::Middle => own.midpoint(wanted),
-                _ if vertex == other => own.midpoint(wanted),
+                _ if first == other => own.midpoint(wanted),
                 Meeting::Below if own[axis] > 0.0 => wanted,
                 Meeting::Above if own[axis] < 0.0 => wanted,
                 _ => own,

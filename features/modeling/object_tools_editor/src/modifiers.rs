@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps};
+use crate::steps::{InSteps, Steps, several_with_mesh};
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use editor_api::ui_kit::tr;
@@ -31,16 +31,13 @@ pub struct CopyModifiers {
 impl Action for CopyModifiers {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         ctx.check_stopped()?;
-        match ctx.objects(&self.objects)?.len() {
-            1 => Err(ActionError::new(tr("Select several objects first"))),
-            _ => Ok(()),
-        }
+        several_with_mesh(ctx, &self.objects).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
-        let changed = objects.clone();
+        let changed = several_with_mesh(ctx, &self.objects)?;
         let change = move |steps: &mut Steps| copy(steps, &changed);
         let change = InSteps { objects, change };
         ctx.commands.run(tr("Copy the modifiers"), change);
@@ -59,7 +56,7 @@ fn copy(steps: &mut Steps, objects: &[Entity]) -> Result<(), CommandError> {
         return Ok(());
     };
     let modifiers = modifiers_of(steps.world, *last);
-    for object in others.iter().filter(|object| *object != last) {
+    for object in others {
         steps.mesh(*object)?;
         steps.run(DespawnAll(modifiers_of(steps.world, *object)))?;
         for copy in steps.run(Duplicate(modifiers.clone()))? {

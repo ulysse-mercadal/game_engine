@@ -360,3 +360,31 @@ fn a_face_with_many_sides_is_cut_quickly() {
     assert!((sum - whole).abs() < 1e-2, "{sum} is not {whole}");
     assert!(triangles.iter().all(|it| area(it) > -1e-4));
 }
+
+#[test]
+fn no_texture_coordinates_are_lost_once_joined() {
+    let mut first = cube();
+    let mut second = cube();
+    let drawn = first.drawn_uv().unwrap().to_owned();
+    first
+        .values_mut::<Vec2>(Domain::Corner, &drawn)
+        .fill(Vec2::X);
+    let values = second.values::<Vec2>(Domain::Corner, &drawn).unwrap();
+    let values = values.to_vec();
+    second.remove_values(Domain::Corner, &drawn);
+    second
+        .values_mut::<Vec2>(Domain::Corner, "other")
+        .copy_from_slice(&values);
+    second
+        .values_mut::<Vec2>(Domain::Corner, &drawn)
+        .fill(Vec2::Y);
+    second.set_drawn_uv("other");
+    let joined = first.joined(&second, glam::Affine3A::IDENTITY);
+    let count = values.len();
+    let part = |name: &str| {
+        let all = joined.values::<Vec2>(Domain::Corner, name).unwrap();
+        all[count..].to_vec()
+    };
+    assert_eq!(part(&drawn), values);
+    assert_eq!(part("other"), vec![Vec2::Y; count]);
+}

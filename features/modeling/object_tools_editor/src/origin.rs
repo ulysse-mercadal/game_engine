@@ -1,14 +1,15 @@
-use crate::steps::{InSteps, Steps};
+use crate::steps::{InSteps, Steps, with_mesh};
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
-use engine_api::CommandError;
 use engine_api::ecs::{Component, Entity, World};
-use glam::{Affine3A, DVec3, Vec3};
+use engine_api::{CommandError, SetComponent};
+use glam::{DVec3, Vec3};
 use modeling_editor_types::{Cursor, OperationMenu, menus};
+use scene_types::Transform;
 use std::collections::HashSet;
 
 const MENU: OperationMenu =
@@ -44,7 +45,8 @@ pub enum OriginTo {
     /// In the middle of the vertices.
     #[default]
     Middle,
-    /// Where the shape would stay level on a point, if it was full.
+    /// Where the shape would stay level on a point, if it was full. If it is open, only its surface
+    /// has a weight.
     Mass,
     /// On the 3D cursor, that `modeling.place_cursor` moves.
     Cursor,
@@ -66,14 +68,14 @@ pub struct SetOrigin {
 impl Action for SetOrigin {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         ctx.check_stopped()?;
-        ctx.objects(&self.objects).map(drop)
+        with_mesh(ctx, &self.objects).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
         let cursor = ctx.session.get_or_default::<Cursor>().0;
-        let (changed, to) = (objects.clone(), self.to);
+        let (changed, to) = (with_mesh(ctx, &self.objects)?, self.to);
         let change = move |steps: &mut Steps| {
             let mut done = HashSet::new();
             for object in changed {
@@ -120,14 +122,33 @@ fn set_origin(
     if to == OriginTo::MeshToOrigin {
         return Ok(());
     }
-    let moved = Affine3A::from_translation(origin);
     for user in users(steps.world, &stored.path) {
-        steps.change_place(user, |place| place * moved)?;
+        shift(steps, user, |place| place.rotation * (place.scale * origin))?;
         for child in steps.children(user) {
-            steps.change_place(child, |place| moved.inverse() * place)?;
+            shift(steps, child, |_| -origin)?;
         }
     }
     Ok(())
+}
+
+/// Moves an object from its parent. It keeps its rotation and its scale.
+///
+/// # Arguments
+///
+/// * `steps` - What makes the changes.
+/// * `object` - The object. Nothing happens if it has no place.
+/// * `by` - How far it goes, from its place.
+fn shift(
+    steps: &mut Steps,
+    object: Entity,
+    by: impl FnOnce(&Transform) -> Vec3,
+) -> Result<(), CommandError> {
+    let place = steps.world.get::<Transform>(object).map(|place| *place);
+    let Some(mut place) = place else {
+        return Ok(());
+    };
+    place.translation += by(&place);
+    steps.run(SetComponent::new(object, &place)).map(drop)
 }
 
 /// The objects that have a mesh.
@@ -152,35 +173,50 @@ fn middle(mesh: &EditMesh) -> Vec3 {
     (places.sum::<DVec3>() / mesh.positions().len().max(1) as f64).as_vec3()
 }
 
-/// Where a full shape would stay level on a point. The middle of the vertices for a mesh that is
-/// not around anything.
+/// Where a shape would stay level on a point. A closed one is full, only the surface of an open one
+/// has a weight, and only the vertices of one without faces.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 fn center_of_mass(mesh: &EditMesh) -> Vec3 {
     let from = middle(mesh);
-    let (mut sum, mut volume, mut size) = (DVec3::ZERO, 0.0, 0.0);
+    let is_closed = is_closed(mesh);
+    let (mut sum, mut weight) = (DVec3::ZERO, 0.0);
     for face in 0..mesh.count(Domain::Face) as u32 {
         let corners: Vec<_> = mesh.face(face).vertices().collect();
         for triangle in mesh.face_triangles(face) {
             let corners = triangle.map(|corner| mesh.position(corners[corner]) - from);
             let [a, b, c] = corners.map(|corner| corner.as_dvec3());
-            let part = a.dot(b.cross(c));
-            sum += (a + b + c) * part;
-            volume += part;
-            size += part.abs();
+            let (middle, part) = match is_closed {
+                true => ((a + b + c) / 4.0, a.dot(b.cross(c))),
+                false => ((a + b + c) / 3.0, (b - a).cross(c - a).length()),
+            };
+            sum += middle * part;
+            weight += part;
         }
     }
-    match volume.abs() > size * 1e-6 {
-        true => from + (sum / (4.0 * volume)).as_vec3(),
-        false => from,
+    let center = from + (sum / weight).as_vec3();
+    if center.is_finite() { center } else { from }
+}
+
+/// Whether each edge of a mesh is between two faces.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn is_closed(mesh: &EditMesh) -> bool {
+    let mut faces = vec![0; mesh.count(Domain::Edge)];
+    for face in mesh.faces() {
+        face.edges().for_each(|edge| faces[edge as usize] += 1);
     }
+    faces.iter().all(|count| *count == 2)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Affine3A;
     use mesh_testing::{cube, grid};
 
     #[test]
@@ -195,7 +231,11 @@ mod tests {
         let two = two.joined(&cube(), far);
         assert!((middle(&two).x - 3.0).abs() < 1e-5);
         assert!((center_of_mass(&two).x - 6.0 / 9.0).abs() < 1e-5);
-        assert_eq!(center_of_mass(&grid(2)), middle(&grid(2)));
+        assert!(center_of_mass(&grid(2)).distance(middle(&grid(2))) < 1e-5);
+        let mut hill = grid(20);
+        let heights = hill.positions_mut().iter_mut().enumerate();
+        heights.for_each(|(index, place)| place.y = (index * 577 % 101) as f32 / 101.0);
+        assert!(center_of_mass(&hill).distance(middle(&hill)) < 1.0);
         assert_eq!(center_of_mass(&EditMesh::default()), Vec3::ZERO);
     }
 }

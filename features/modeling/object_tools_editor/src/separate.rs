@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps};
+use crate::steps::{InSteps, Steps, with_mesh};
 use crate::{line, provide, shortcut};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
@@ -8,9 +8,9 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{Assets, CommandError, SetComponent};
-use mesh_tools_types::{Kept, Selection, parts};
+use mesh_tools_types::{Kept, Selection, parts, split};
 use modeling_editor_types::{MenuAction, OperationMenu, WorkOn, menus};
-use modeling_types::free_path;
+use modeling_types::free_paths;
 use scene_types::Name;
 use std::collections::BTreeSet;
 
@@ -56,7 +56,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[reflect(Default)]
 pub enum SeparateBy {
-    /// The selected vertices, edges and faces go in a new object.
+    /// The selected vertices, edges and faces go in a new object. Only for the last object.
     #[default]
     Selection,
     /// The faces of each material go in another one.
@@ -65,7 +65,8 @@ pub enum SeparateBy {
     LooseParts,
 }
 
-/// Divides the mesh of objects in several ones, at the same place and with the same modifiers.
+/// Divides the mesh of objects in several ones, at the same place and with the same modifiers. An
+/// object that shares its mesh gets its own first.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "mesh.separate")]
 pub struct Separate {
@@ -78,16 +79,16 @@ pub struct Separate {
 impl Action for Separate {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         ctx.check_stopped()?;
-        ctx.objects(&self.objects).map(drop)
+        with_mesh(ctx, &self.objects).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
-        let divided = match self.by {
-            SeparateBy::Selection => objects[objects.len() - 1..].to_vec(),
-            _ => objects.clone(),
-        };
+        let mut divided = with_mesh(ctx, &self.objects)?;
+        if self.by == SeparateBy::Selection {
+            divided.drain(..divided.len() - 1);
+        }
         let by = self.by;
         let change = move |steps: &mut Steps| {
             let mut divided = divided.into_iter();
@@ -107,11 +108,11 @@ impl Action for Separate {
 /// * `object` - The object.
 /// * `by` - What goes in another one.
 fn separate(steps: &mut Steps, object: Entity, by: SeparateBy) -> Result<(), CommandError> {
-    let stored = steps.mesh(object)?;
+    let stored = steps.own_mesh(object)?;
     let pieces = match by {
         SeparateBy::Selection => by_selection(&stored.mesh)?,
         SeparateBy::Material => by_material(&stored.mesh),
-        SeparateBy::LooseParts => by_part(&stored.mesh),
+        SeparateBy::LooseParts => split(&stored.mesh, &parts(&stored.mesh)),
     };
     let mut pieces = pieces.into_iter();
     let Some(first) = pieces.next().filter(|_| pieces.len() > 0) else {
@@ -120,9 +121,11 @@ fn separate(steps: &mut Steps, object: Entity, by: SeparateBy) -> Result<(), Com
     steps.replace(&stored.path, first)?;
     let name = steps.world.get::<Name>(object).map(|name| name.0.clone());
     let name = name.unwrap_or_default();
-    for piece in pieces {
+    let assets = steps.world.resource::<Assets>();
+    let paths = free_paths(assets.as_deref(), &name, pieces.len());
+    drop(assets);
+    for (piece, path) in pieces.zip(paths) {
         let copy = steps.copy_alone(object)?;
-        let path = free_path(steps.world.resource::<Assets>().as_deref(), &name, &[]);
         steps.replace(&path, piece)?;
         steps.run(SetComponent::new(copy, &EditableMesh { path }))?;
     }
@@ -137,24 +140,28 @@ fn separate(steps: &mut Steps, object: Entity, by: SeparateBy) -> Result<(), Com
 ///
 /// # Errors
 ///
-/// Fails if nothing is selected.
+/// Fails if nothing is selected, or if everything is.
 fn by_selection(mesh: &EditMesh) -> Result<Vec<EditMesh>, CommandError> {
     let selection = Selection::of(mesh);
     if selection.is_empty() {
         return Err(CommandError::new("nothing is selected"));
     }
     if !selection.vertices.contains(&false) && !selection.faces.contains(&false) {
-        return Ok(vec![mesh.clone()]);
+        return Err(CommandError::new("nothing would stay in the object"));
     }
     let others = |list: &[bool]| list.iter().map(|it| !it).collect();
-    let rest = needed(
-        mesh,
-        others(&selection.vertices),
-        others(&selection.edges),
-        others(&selection.faces),
-    );
-    let chosen = needed(mesh, selection.vertices, selection.edges, selection.faces);
-    Ok(vec![rest.of(mesh), chosen.of(mesh)])
+    let rest = Kept {
+        vertices: others(&selection.vertices),
+        edges: others(&selection.edges),
+        faces: others(&selection.faces),
+    };
+    let chosen = Kept {
+        vertices: selection.vertices,
+        edges: selection.edges,
+        faces: selection.faces,
+    };
+    let pieces = [rest, chosen].map(|kept| kept.with_needs(mesh).of(mesh));
+    Ok(pieces.into())
 }
 
 /// The faces of each material, in the order of the materials. Vertices and edges without a face are
@@ -178,7 +185,12 @@ fn by_material(mesh: &EditMesh) -> Vec<EditMesh> {
         let is_loose = |list: &[bool]| list.iter().map(|it| index == 0 && !it).collect();
         let faces = materials.iter().map(|it| it == material).collect();
         let [vertices, edges] = has_face.each_ref().map(|list| is_loose(list));
-        let mut piece = needed(mesh, vertices, edges, faces).of(mesh);
+        let kept = Kept {
+            vertices,
+            edges,
+            faces,
+        };
+        let mut piece = kept.with_needs(mesh).of(mesh);
         if let Some(name) = mesh.materials().get(*material) {
             piece.set_materials(vec![name.clone()]);
             piece.remove_values(Domain::Face, names::MATERIAL);
@@ -186,53 +198,4 @@ fn by_material(mesh: &EditMesh) -> Vec<EditMesh> {
         piece
     });
     pieces.collect()
-}
-
-/// Each part that no edge links to the others.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn by_part(mesh: &EditMesh) -> Vec<EditMesh> {
-    let parts = parts(mesh);
-    let known: BTreeSet<_> = parts.iter().copied().collect();
-    let pieces = known.into_iter().map(|part| {
-        let is_in = |vertex: u32| parts[vertex as usize] == part;
-        let faces = mesh.faces();
-        let faces = faces.map(|face| face.vertices().next().is_some_and(is_in));
-        let kept = Kept {
-            vertices: parts.iter().map(|it| *it == part).collect(),
-            edges: mesh.edges().iter().map(|[end, _]| is_in(*end)).collect(),
-            faces: faces.collect(),
-        };
-        kept.of(mesh)
-    });
-    pieces.collect()
-}
-
-/// Some faces, edges and vertices, with what they need.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `vertices` - Whether to have each vertex.
-/// * `edges` - Whether to have each edge.
-/// * `faces` - Whether to have each face.
-fn needed(
-    mesh: &EditMesh,
-    mut vertices: Vec<bool>,
-    mut edges: Vec<bool>,
-    faces: Vec<bool>,
-) -> Kept {
-    for (face, _) in mesh.faces().zip(&faces).filter(|(_, keeps)| **keeps) {
-        face.edges().for_each(|edge| edges[edge as usize] = true);
-    }
-    for (ends, _) in mesh.edges().iter().zip(&edges).filter(|(_, keeps)| **keeps) {
-        ends.iter().for_each(|end| vertices[*end as usize] = true);
-    }
-    Kept {
-        vertices,
-        edges,
-        faces,
-    }
 }

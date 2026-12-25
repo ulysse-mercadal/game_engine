@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps};
+use crate::steps::{InSteps, Steps, with_mesh};
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
@@ -51,7 +51,7 @@ pub enum Shading {
     Flat,
 }
 
-/// Changes how light goes over the whole mesh of objects.
+/// Changes how light goes over the whole mesh of objects, and of the others that have the same mesh.
 #[derive(Component, Reflect, Clone, Debug)]
 #[component(id = "mesh.shade_objects")]
 pub struct ShadeObjects {
@@ -76,13 +76,13 @@ impl Default for ShadeObjects {
 impl Action for ShadeObjects {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         ctx.check_stopped()?;
-        ctx.objects(&self.objects).map(drop)
+        with_mesh(ctx, &self.objects).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
-        let changed = objects.clone();
+        let changed = with_mesh(ctx, &self.objects)?;
         let change = move |steps: &mut Steps| {
             let mut objects = changed.into_iter();
             objects.try_for_each(|object| {

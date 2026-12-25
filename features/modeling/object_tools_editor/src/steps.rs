@@ -1,6 +1,8 @@
 //! Changes that need to see what the ones before them did.
 
 use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
+use editor_api::ui_kit::tr;
+use editor_api::{ActionContext, ActionError};
 use engine_api::ecs::{ChildOf, Entity, World};
 use engine_api::{
     Assets, Batch, Command, CommandError, DespawnAll, Duplicate, RemoveComponent, SetComponent,
@@ -8,8 +10,70 @@ use engine_api::{
 use glam::Affine3A;
 use modeling_editor_types::Quiet;
 use modeling_types::{MakeEditable, OwnMeshes, StackedModifier, is_shared};
-use scene_types::{GlobalTransform, Transform};
+use scene_types::{MeshInstance, Transform};
+use std::collections::HashSet;
 use std::sync::Arc;
+
+/// The objects that an action is for, without those that have no mesh. Each one is there once.
+///
+/// # Arguments
+///
+/// * `ctx` - What the action knows.
+/// * `given` - Those of its settings. The selected ones if there is none.
+///
+/// # Errors
+///
+/// Fails if none has a mesh, or if one is gone.
+pub fn with_mesh(ctx: &ActionContext, given: &[Entity]) -> Result<Vec<Entity>, ActionError> {
+    let mut objects = ctx.objects(given)?;
+    let mut known = HashSet::new();
+    objects.reverse();
+    objects.retain(|object| {
+        let is_edited = ctx.world.get::<EditableMesh>(*object).is_some();
+        let has_mesh = is_edited || ctx.world.get::<MeshInstance>(*object).is_some();
+        has_mesh && known.insert(*object)
+    });
+    objects.reverse();
+    match objects.is_empty() {
+        true => Err(ActionError::new(tr("The object has no mesh"))),
+        false => Ok(objects),
+    }
+}
+
+/// The same for an action between the last object and the others.
+///
+/// # Arguments
+///
+/// * `ctx` - What the action knows.
+/// * `given` - Those of its settings. The selected ones if there is none.
+///
+/// # Errors
+///
+/// Fails if the last one has no mesh, if it is alone, or if one is gone.
+pub fn several_with_mesh(
+    ctx: &ActionContext,
+    given: &[Entity],
+) -> Result<Vec<Entity>, ActionError> {
+    let objects = with_mesh(ctx, given)?;
+    if ctx.objects(given)?.last() != objects.last() {
+        return Err(ActionError::new(tr("The object has no mesh")));
+    }
+    match objects.len() {
+        1 => Err(ActionError::new(tr("Select several objects first"))),
+        _ => Ok(objects),
+    }
+}
+
+/// The objects above another one, the closest first.
+///
+/// # Arguments
+///
+/// * `world` - Where they are.
+/// * `object` - The object.
+pub fn ancestors(world: &World, object: Entity) -> impl Iterator<Item = Entity> {
+    let parent = |object: Entity| world.get::<ChildOf>(object).map(|parent| parent.0);
+    std::iter::successors(parent(object), move |object| parent(*object))
+}
 
 /// Runs commands one after the other. They are undone together.
 pub struct Steps<'a> {
@@ -155,8 +219,8 @@ impl Steps<'_> {
         Ok(copy)
     }
 
-    /// Puts an object below another one, without moving it in the world. Returns where it is then,
-    /// which is not quite the same place if it was slanted.
+    /// Puts an object below another one, without moving it in the world. A slanted place, which a
+    /// position, a rotation and a scale cannot tell, becomes the closest one that is not.
     ///
     /// # Arguments
     ///
@@ -170,30 +234,29 @@ impl Steps<'_> {
         &mut self,
         object: Entity,
         parent: Option<Entity>,
-    ) -> Result<Affine3A, CommandError> {
-        let mut place = self.place(object);
+    ) -> Result<(), CommandError> {
         if self.world.get::<Transform>(object).is_some() {
             let above = parent.map(|parent| self.place(parent)).unwrap_or_default();
-            let transform = Transform::from_affine(&(above.inverse() * place));
+            let transform = Transform::from_affine(&(above.inverse() * self.place(object)));
             let transform = transform.ok_or_else(|| CommandError::new("the object is flat"))?;
             self.run(SetComponent::new(object, &transform))?;
-            place = above * transform.affine();
         }
         match parent {
             Some(parent) => self.run(SetComponent::new(object, &ChildOf(parent)))?,
             None => self.run(RemoveComponent::new::<ChildOf>(object))?,
         };
-        Ok(place)
+        Ok(())
     }
 
-    /// Where an object is in the world.
+    /// Where an object is in the world, with what the steps before changed.
     ///
     /// # Arguments
     ///
     /// * `object` - The object.
     pub fn place(&self, object: Entity) -> Affine3A {
-        let place = self.world.get::<GlobalTransform>(object);
-        place.map(|place| place.affine).unwrap_or_default()
+        let line = std::iter::once(object).chain(ancestors(self.world, object));
+        let places = line.map_while(|it| Some(self.world.get::<Transform>(it)?.affine()));
+        places.fold(Affine3A::IDENTITY, |below, place| place * below)
     }
 
     /// Changes the place of an object from its parent.
