@@ -25,7 +25,6 @@ impl EditorPlugin for ScrewEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Screw",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -33,6 +32,7 @@ impl EditorPlugin for ScrewEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Rotate)
+        .named("Screw")
         .added_elsewhere()
         .field(FieldLook::new("axis", "Axis").variants(&[("X", "X"), ("Y", "Y"), ("Z", "Z")]))
         .field(
@@ -44,4 +44,5 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("steps", "Segments").limits(1.0, 1_000.0))
         .field(FieldLook::new("height", "Height").unit("m").decimals(3))
         .field(FieldLook::new("flips", "Flip the faces"))
+        .main(&["angle", "height"])
 }

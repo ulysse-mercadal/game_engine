@@ -1,9 +1,11 @@
 {
-  "Across X": "Selon X",
-  "Across Y": "Selon Y",
-  "Across Z": "Selon Z",
+  "Across": "Selon",
   "Center": "Centre",
   "Merge closer than": "Fusionner à moins de",
   "Mirror": "Miroir",
-  "Swap left and right bones": "Échanger les os de gauche et de droite"
+  "Precision": "Précision",
+  "Swap left and right bones": "Échanger les os de gauche et de droite",
+  "X": "X",
+  "Y": "Y",
+  "Z": "Z"
 }

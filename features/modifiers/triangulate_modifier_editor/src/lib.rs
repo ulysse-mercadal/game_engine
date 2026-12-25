@@ -23,7 +23,6 @@ impl EditorPlugin for TriangulateEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Triangulate",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -31,6 +30,7 @@ impl EditorPlugin for TriangulateEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Mesh)
+        .named("Triangulate")
         .added_elsewhere()
         .field(FieldLook::new("least_vertices", "From this many sides").at_least(4.0))
 }

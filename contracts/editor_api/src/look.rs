@@ -26,6 +26,9 @@ pub struct ComponentLook {
     pub fields: Vec<FieldLook>,
     /// Those that are rarely needed, out of the way.
     pub groups: Vec<FieldGroup>,
+    /// The names of the fields that tell the most, in the code. Their values are written after the
+    /// title of the component while it is closed, where the panel does that.
+    pub main: &'static [&'static str],
     pub outline: Option<Outline>,
 }
 
@@ -36,14 +39,23 @@ pub type Outline = fn(WorldView, Entity) -> Vec<Vec<[f32; 3]>>;
 /// or all the settings of an action, for choices that depend on another field. Some can be missing.
 pub type Choices = fn(WorldView, &Value) -> Vec<(String, String)>;
 
-/// Fields of a component that show together below a title. It starts closed, with a summary of
-/// their values. This changes nothing in how the component is saved.
+/// Fields of a component that show together. This changes nothing in how the component is saved.
 #[derive(Clone, Copy, Debug)]
 pub struct FieldGroup {
     /// What the user reads.
     pub label: &'static str,
     /// The names of the fields, in the code.
     pub fields: &'static [&'static str],
+    pub kind: GroupKind,
+}
+
+/// How the fields of a [`FieldGroup`] are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupKind {
+    /// Below a title that starts closed, with a summary of their values.
+    Fold,
+    /// In a single field with a letter for each axis. They are the three switches of X, Y and Z.
+    Axes,
 }
 
 #[derive(Clone, Debug)]
@@ -102,6 +114,7 @@ impl ComponentLook {
             is_in_menu: true,
             fields: Vec::new(),
             groups: Vec::new(),
+            main: &[],
             outline: None,
         }
     }
@@ -156,7 +169,36 @@ impl ComponentLook {
     /// * `label` - Its title, in English.
     /// * `fields` - The names of the fields, in the code.
     pub fn group(mut self, label: &'static str, fields: &'static [&'static str]) -> Self {
-        self.groups.push(FieldGroup { label, fields });
+        self.groups.push(FieldGroup {
+            label,
+            fields,
+            kind: GroupKind::Fold,
+        });
+        self
+    }
+
+    /// Puts three switches in a single field, one for each axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads before the field, in English.
+    /// * `fields` - The names of the switches in the code, for X, Y and Z.
+    pub fn axes(mut self, label: &'static str, fields: &'static [&'static str; 3]) -> Self {
+        self.groups.push(FieldGroup {
+            label,
+            fields,
+            kind: GroupKind::Axes,
+        });
+        self
+    }
+
+    /// See [`main`](Self::main).
+    ///
+    /// # Arguments
+    ///
+    /// * `fields` - The names of the fields, in the code.
+    pub fn main(mut self, fields: &'static [&'static str]) -> Self {
+        self.main = fields;
         self
     }
 

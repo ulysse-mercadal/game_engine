@@ -242,7 +242,7 @@ pub struct Header {
     pub options: Response,
 }
 
-/// Title of a component.
+/// Title of a component that starts open, see [`Heading`].
 ///
 /// # Arguments
 ///
@@ -252,40 +252,114 @@ pub struct Header {
 /// * `title` - In the language of the user.
 /// * `enabled` - Whether the component is on. `None` for those that always are.
 pub fn header(ui: &mut Ui, id: Id, icon: Icon, title: &str, enabled: Option<bool>) -> Header {
-    let bar = TitleBar::new(ui, id, title, true);
-    let theme = Theme::of(ui);
-    let is_on = enabled != Some(false);
-    let ink = if is_on { theme.text } else { theme.disabled };
-    icon.paint(ui, bar.icon(), SMALL, ink);
-    let layout = Layout::right_to_left(Align::Center);
-    let right = bar.area.with_max_x(bar.area.right() - 4.0);
-    let mut buttons = ui.new_child(UiBuilder::new().max_rect(right).layout(layout));
-    let options = icon_button(
-        &mut buttons,
-        Icon::Options,
-        &tr_with("Options of {title}", &[("title", &title)]),
-    );
-    let mut is_toggled = false;
-    if let Some(is_on) = enabled {
-        let action = if is_on { tr("Disable") } else { tr("Enable") };
-        is_toggled = check_box(&mut buttons, &format!("{action} {title}"), is_on);
+    Heading::new(id, icon, title).enabled(enabled).show(ui)
+}
+
+/// Title of a component, with its menu and the box that turns it on and off.
+pub struct Heading<'a> {
+    id: Id,
+    icon: Icon,
+    title: &'a str,
+    enabled: Option<bool>,
+    summary: &'a str,
+    starts_open: bool,
+}
+
+impl<'a> Heading<'a> {
+    /// The title of a component that is always on, and that starts open.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Where it is remembered whether it is open.
+    /// * `icon` - Before the title.
+    /// * `title` - In the language of the user.
+    pub fn new(id: Id, icon: Icon, title: &'a str) -> Self {
+        Self {
+            id,
+            icon,
+            title,
+            enabled: None,
+            summary: "",
+            starts_open: true,
+        }
     }
-    let mut left = bar.line(buttons.min_rect().left() - 6.0);
-    if !is_on {
-        let font = FontId::proportional(11.0);
-        let align = Align2::RIGHT_CENTER;
-        let note = line_text(ui, left, tr("Disabled"), font, theme.muted, align);
-        left.max.x = note.area.left() - 6.0;
+
+    /// Adds the box that turns the component on and off.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_on` - Whether it is on. `None` for a component that always is.
+    pub fn enabled(mut self, is_on: Option<bool>) -> Self {
+        self.enabled = is_on;
+        self
     }
-    let font = fonts::bold(12.0);
-    let shown = line_text(ui, left, title, font, ink, Align2::LEFT_CENTER);
-    if shown.is_cut {
-        bar.response.on_hover_text(title);
+
+    /// Writes what the values are while the component is closed.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - In the language of the user.
+    pub fn summary(mut self, text: &'a str) -> Self {
+        self.summary = text;
+        self
     }
-    Header {
-        is_open: bar.is_open,
-        is_toggled,
-        options,
+
+    /// Chooses whether the component is open until the user opens or closes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_open` - Whether it is.
+    pub fn starts_open(mut self, is_open: bool) -> Self {
+        self.starts_open = is_open;
+        self
+    }
+
+    /// Draws it, and tells what the user did.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    pub fn show(self, ui: &mut Ui) -> Header {
+        let title = self.title;
+        let bar = TitleBar::new(ui, self.id, title, self.starts_open);
+        let theme = Theme::of(ui);
+        let is_on = self.enabled != Some(false);
+        let ink = if is_on { theme.text } else { theme.disabled };
+        self.icon.paint(ui, bar.icon(), SMALL, ink);
+        let layout = Layout::right_to_left(Align::Center);
+        let right = bar.area.with_max_x(bar.area.right() - 4.0);
+        let mut buttons = ui.new_child(UiBuilder::new().max_rect(right).layout(layout));
+        let options = icon_button(
+            &mut buttons,
+            Icon::Options,
+            &tr_with("Options of {title}", &[("title", &title)]),
+        );
+        let mut is_toggled = false;
+        if let Some(is_on) = self.enabled {
+            let action = if is_on { tr("Disable") } else { tr("Enable") };
+            is_toggled = check_box(&mut buttons, &format!("{action} {title}"), is_on);
+        }
+        let mut left = bar.line(buttons.min_rect().left() - 6.0);
+        if !is_on {
+            let font = FontId::proportional(11.0);
+            let align = Align2::RIGHT_CENTER;
+            let note = line_text(ui, left, tr("Disabled"), font, theme.muted, align);
+            left.max.x = note.area.left() - 6.0;
+        }
+        let font = fonts::bold(12.0);
+        let shown = line_text(ui, left, title, font, ink, Align2::LEFT_CENTER);
+        let is_open = bar.is_open;
+        if shown.is_cut {
+            bar.response.on_hover_text(title);
+        } else if is_on && !is_open && !self.summary.is_empty() {
+            let room = left.with_min_x(shown.area.right() + NOTE_GAP);
+            note(ui, room, bar.response, self.summary, theme.muted);
+        }
+        Header {
+            is_open,
+            is_toggled,
+            options,
+        }
     }
 }
 

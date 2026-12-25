@@ -10,10 +10,12 @@ use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
 use editor_api::ui_kit::{
-    Fold, ItemAction, ListAction, ListItems, Property, SEPARATOR, Theme, check_box, check_row,
-    choice, link_toggle, list_buttons, next_line, size, text, tr, unfold,
+    Fold, ItemAction, ListAction, ListItems, Property, SEPARATOR, Theme, axis_toggles, check_box,
+    check_row, choice, link_toggle, list_buttons, next_line, size, text, tr, unfold,
 };
-use editor_api::{ComponentLook, FieldGroup, FieldKind, FieldLook, PanelContext, WorldView};
+use editor_api::{
+    ComponentLook, FieldGroup, FieldKind, FieldLook, GroupKind, PanelContext, WorldView,
+};
 use engine_api::ecs::Value;
 use scene_editor_types::{ToolSettings, layer_label, layer_names};
 use serde_json::Map;
@@ -45,6 +47,8 @@ pub enum Change {
     Angle(Angle),
     /// It is a list, and only this changed.
     List(ListChange),
+    /// It is a structure, and only the fields with these names changed.
+    Fields(Vec<String>),
 }
 
 /// What the user chose for every value.
@@ -558,10 +562,10 @@ fn edit_fields(
     edit_named(ui, parts, owner, looks, type_of)
 }
 
-/// A field, or several of them below a title.
+/// A field, or several of them together.
 enum Part<'a> {
     Field(&'a str, &'a mut Value),
-    Group(&'static str, Vec<(&'a str, &'a mut Value)>),
+    Group(FieldGroup, Vec<(&'a str, &'a mut Value)>),
 }
 
 /// Sorts the fields in the order of the code, then the others. A group is where its last field
@@ -596,7 +600,7 @@ fn named_parts<'a>(
         };
         let last = *last;
         let inside = inside.into_iter().map(|(_, name, value)| (name, value));
-        parts.push((last, Part::Group(group.label, inside.collect())));
+        parts.push((last, Part::Group(*group, inside.collect())));
     }
     parts.sort_by_key(|(place, _)| *place);
     parts.into_iter().map(|(_, part)| part).collect()
@@ -629,7 +633,14 @@ fn edit_named(
     for part in parts {
         let edit = match part {
             Part::Field(name, value) => edit_one(ui, name, value, owner.indent),
-            Part::Group(title, fields) => {
+            Part::Group(group, mut fields)
+                if group.kind == GroupKind::Axes && has_axes(&fields) =>
+            {
+                let axis = |name: &str| group.fields.iter().position(|field| *field == name);
+                fields.sort_by_key(|(name, _)| axis(name));
+                edit_axes(ui, &mut fields, owner, tr(group.label))
+            }
+            Part::Group(FieldGroup { label: title, .. }, fields) => {
                 let texts = fields.iter().filter_map(|(name, value)| {
                     named_field(name, owner, looks, &type_of, |field| summary(value, field))
                 });
@@ -648,6 +659,73 @@ fn edit_named(
         result = result.or(edit);
     }
     result
+}
+
+/// Whether fields are a switch for each axis.
+///
+/// # Arguments
+///
+/// * `fields` - The values, by name.
+fn has_axes(fields: &[(&str, &mut Value)]) -> bool {
+    fields.len() == 3 && fields.iter().all(|(_, value)| value.is_boolean())
+}
+
+/// Shows three switches as a single field, with a letter for each axis.
+///
+/// # Arguments
+///
+/// * `ui` - Where they are drawn.
+/// * `fields` - The switches for X, Y and Z, by name.
+/// * `owner` - What is known about the structure that has them.
+/// * `label` - What the user reads before the field.
+fn edit_axes(
+    ui: &mut Ui,
+    fields: &mut [(&str, &mut Value)],
+    owner: Field,
+    label: &str,
+) -> Option<Edit> {
+    let names: Vec<_> = fields.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let before = fields
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (**value).clone()));
+    let mut together = Value::Object(before.collect());
+    let default = owner.default.map(|default| {
+        let usual = names
+            .iter()
+            .map(|name| (name.clone(), part(default, name).clone()));
+        Value::Object(usual.collect())
+    });
+    let is_mixed = names.iter().any(|name| !part(owner.mixed, name).is_null());
+    let field = Field {
+        label,
+        info: None,
+        default: default.as_ref(),
+        look: None,
+        mixed: &if is_mixed {
+            Value::Bool(true)
+        } else {
+            Value::Null
+        },
+        ..owner
+    };
+    edit_line(ui, &mut together, field, |ui, value| {
+        let is_on = |axis: usize| value[&names[axis]] == Value::Bool(true);
+        let axis = axis_toggles(ui, label, std::array::from_fn(is_on))?;
+        value[&names[axis]] = Value::Bool(!is_on(axis));
+        Some(Edit::default())
+    })?;
+    let mut changed = Vec::new();
+    for (name, value) in fields {
+        let new = together[&**name].take();
+        if **value != new || is_mixed {
+            changed.push((*name).to_owned());
+        }
+        **value = new;
+    }
+    Some(Edit {
+        change: Change::Fields(changed),
+        ..Edit::default()
+    })
 }
 
 /// Finds what is known about a field of a structure.
