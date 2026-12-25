@@ -91,13 +91,12 @@ impl Drag {
         }
     }
 
-    /// Follows the mouse. Returns what goes on, until the user accepts it or gives up.
-    /// What cannot be done now cannot be accepted.
+    /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What
+    /// cannot be done now cannot be accepted. It also ends when something else changes the
+    /// mesh, such as an undo.
     ///
-    /// It also ends when something else changes the mesh, such as an undo.
-    ///
-    /// For an operation that starts by choosing a line, giving up once it is chosen
-    /// keeps the line, in the middle.
+    /// Some operations start by choosing an edge. If the user gives up once it is chosen,
+    /// the operation is still done on this edge, as if the mouse had not moved since.
     ///
     /// # Arguments
     ///

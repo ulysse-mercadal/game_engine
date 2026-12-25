@@ -37,12 +37,13 @@ pub fn edit(
     has_changed.then(|| edit_of(edited))
 }
 
-/// What an option of the type `kind` gets when it is turned on, if its look tells it.
+/// The number that a field starts with, if its look tells it: an option that is turned on,
+/// or a field of a new item of a list.
 ///
 /// # Arguments
 ///
-/// * `look` - How the option is shown.
-/// * `kind` - The path of the type inside the option.
+/// * `look` - How the field is shown.
+/// * `kind` - The path of the type of the number.
 pub fn start(look: &FieldLook, kind: &str) -> Option<Value> {
     let start = look.start? / scale(Some(look));
     to_number(start, &Number::from(0), kind).map(Value::Number)
@@ -327,7 +328,8 @@ fn limits(kind: &str, value: &Number) -> Option<[f64; 2]> {
 
 /// The number to save. `None` for what cannot be saved as a number.
 ///
-/// Whole numbers stop at the limits of their type.
+/// Whole numbers stop at the limits of 64 bits. The control keeps those of smaller types in
+/// their range.
 ///
 /// # Arguments
 ///

@@ -18,8 +18,9 @@ pub struct FileChoices {
 }
 
 impl FileChoices {
-    /// Reads what the fields for files need: the files of the project, their kinds and
-    /// their pictures. Reads nothing for a component that has no such field.
+    /// Reads what the fields for files need: the files of the project, their kinds, and the
+    /// pictures of those that the value uses. Reads nothing for a component that has no
+    /// such field.
     ///
     /// # Arguments
     ///
@@ -74,7 +75,8 @@ fn is_file(look: &FieldLook) -> bool {
     matches!(look.kind, FieldKind::File(_)) || look.fields.iter().any(is_file)
 }
 
-/// Lets the user choose a file. Returns the new path.
+/// Lets the user choose a file. Returns the new path, which is empty if they remove the
+/// file.
 ///
 /// # Arguments
 ///

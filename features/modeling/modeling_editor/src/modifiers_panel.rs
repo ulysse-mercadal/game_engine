@@ -180,7 +180,8 @@ pub fn looks(extensions: &Extensions) -> Vec<ModifierLook> {
         .collect()
 }
 
-/// A button with the modifiers that can be added, by group.
+/// A button with the modifiers that can be added, by group. Only those whose plugin runs
+/// are there.
 ///
 /// # Arguments
 ///
