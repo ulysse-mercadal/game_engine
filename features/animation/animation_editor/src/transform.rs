@@ -54,6 +54,14 @@ pub struct Pull {
 }
 
 impl Transform {
+    /// Starts to change some keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the mouse does to them.
+    /// * `original` - The curves before it, with the selected keys.
+    /// * `factors` - How much larger the user reads the values of each curve.
+    /// * `start` - Where the mouse is, as a frame and a value.
     pub fn new(
         kind: Kind,
         original: Edit,
@@ -71,6 +79,11 @@ impl Transform {
         }
     }
 
+    /// Whether there is something to change, that is still there.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     pub fn is_possible(&self, world: WorldView) -> bool {
         let mut entities = self.original.curves.keys();
         !self.original.keys.is_empty() && entities.all(|entity| world.is_alive(*entity))
@@ -95,6 +108,11 @@ impl Transform {
         }
     }
 
+    /// The action that moves the keys, or copies of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `pull` - What the mouse and the keyboard say.
     fn moving(&self, pull: Pull) -> MoveKeys {
         let by = self.moved(pull);
         MoveKeys {
@@ -105,6 +123,12 @@ impl Transform {
         }
     }
 
+    /// The action that scales the keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The point that does not move.
+    /// * `pull` - What the mouse and the keyboard say.
     fn scaling(&self, center: Vec2, pull: Pull) -> ScaleKeys {
         let by = self.scaled(center, pull);
         ScaleKeys {
@@ -115,7 +139,11 @@ impl Transform {
         }
     }
 
-    /// The handle that the user pulls, from where it was.
+    /// The action that moves the handle that the user pulls. `None` if it is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `pull` - What the mouse and the keyboard say.
     fn pulling(&self, pull: Pull) -> Option<MoveHandle> {
         let Kind::Handle(object, target, index, is_right) = &self.kind else {
             return None;
@@ -135,6 +163,12 @@ impl Transform {
         })
     }
 
+    /// How much larger the user reads the values of a curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has it.
+    /// * `target` - The curve.
     fn factor(&self, entity: Entity, target: &Target) -> f32 {
         let factor = self.factors.get(&(entity, target.clone()));
         factor.copied().unwrap_or(1.0)
@@ -146,6 +180,10 @@ impl Transform {
     }
 
     /// What the user reads while it goes on.
+    ///
+    /// # Arguments
+    ///
+    /// * `pull` - What the mouse and the keyboard say.
     pub fn describe(&self, pull: Pull) -> String {
         if let Kind::Scale(pivot) = self.kind {
             let factors = self.scaled(pivot, pull);
@@ -165,6 +203,12 @@ impl Transform {
         }
     }
 
+    /// How far the keys go, as frames and a value. A number that the user wrote
+    /// replaces the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `pull` - What the mouse and the keyboard say.
     fn moved(&self, pull: Pull) -> Vec2 {
         if let Some(number) = self.number() {
             return match self.only {
@@ -183,10 +227,19 @@ impl Transform {
         }
     }
 
+    /// How many times farther the keys go, in time and in value. A number that the user
+    /// wrote replaces the mouse.
+    ///
+    /// With a single direction, going to the other side of the point turns the keys
+    /// around.
+    ///
+    /// # Arguments
+    ///
+    /// * `pivot` - The point that does not move.
+    /// * `pull` - What the mouse and the keyboard say.
     fn scaled(&self, pivot: Vec2, pull: Pull) -> Vec2 {
         let factor = self.number().unwrap_or_else(|| {
             let [from, to] = [self.start, pull.mouse].map(|it| (it - pivot) / pull.units);
-            // Towards the other side of the point, it is turned around.
             match self.only {
                 Some(Direction::Time) => ratio(to.x, from.x),
                 Some(Direction::Value) => ratio(to.y, from.y),
@@ -215,7 +268,13 @@ fn send<A: Action>(ctx: &mut PanelContext, action: &A, is_accepted: bool) {
     }
 }
 
-/// How many times farther. A mouse that starts on the point would make it huge.
+/// How many times farther the mouse is. If it starts on the point, that would be huge,
+/// so it starts a bit farther.
+///
+/// # Arguments
+///
+/// * `to` - How far it is now, in points.
+/// * `from` - How far it was, in points.
 fn ratio(to: f32, from: f32) -> f32 {
     /// In points.
     const CLOSEST: f32 = 10.0;
@@ -235,6 +294,12 @@ mod tests {
 
     /// A transform of the keys at these positions, of a curve with keys at the frames 0, 10
     /// and 20. Its values are read `factor` times larger.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the mouse does.
+    /// * `chosen` - The positions.
+    /// * `factor` - How much larger the user reads the values of the curve.
     fn transform(kind: Kind, chosen: &[usize], factor: f32) -> Transform {
         let entity = World::default().spawn(()).unwrap();
         let target = Target::default();
@@ -253,6 +318,12 @@ mod tests {
         Transform::new(kind, original, factors, Vec2::ZERO)
     }
 
+    /// What the mouse says at a place, when it stops on whole frames.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - The frame.
+    /// * `y` - The value.
     fn pulled(x: f32, y: f32) -> Pull {
         Pull {
             mouse: vec2(x, y),
@@ -261,6 +332,7 @@ mod tests {
         }
     }
 
+    /// What is written is not rounded, unlike what the mouse says.
     #[test]
     fn keys_move_by_whole_frames_and_by_what_the_user_reads() {
         let by = |transform: &Transform| {
@@ -271,7 +343,6 @@ mod tests {
         assert_eq!(by(&moved), (3.0, 8.0));
         moved.only = Some(Direction::Value);
         assert_eq!(by(&moved), (0.0, 8.0));
-        // What is written is not rounded.
         moved.only = None;
         moved.typed = "0.5".to_owned();
         assert_eq!(by(&moved), (0.5, 0.0));

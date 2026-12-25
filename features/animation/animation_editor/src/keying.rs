@@ -26,6 +26,13 @@ pub struct Wanted {
 }
 
 impl Wanted {
+    /// Every channel of a property.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `component` - The id of the component.
+    /// * `property` - The path of the property in the component.
     pub fn whole(object: Entity, component: &str, property: &str) -> Self {
         Self {
             object,
@@ -35,6 +42,12 @@ impl Wanted {
         }
     }
 
+    /// A single curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The object that has it.
+    /// * `target` - The curve.
     pub fn curve(entity: Entity, target: &Target) -> Self {
         Self {
             channel: Some(target.channel),
@@ -55,6 +68,11 @@ impl Wanted {
         check_property(world, self.object, &self.target(0))
     }
 
+    /// The curve of a channel of the property.
+    ///
+    /// # Arguments
+    ///
+    /// * `channel` - The channel.
     pub fn target(&self, channel: u32) -> Target {
         Target {
             component: self.component.clone(),
@@ -64,7 +82,14 @@ impl Wanted {
     }
 }
 
-/// The new keys are the only selected ones.
+/// Adds keys with the current values. The new keys are the only selected ones. Locked
+/// curves stay as they are.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `frame` - Where the keys go.
+/// * `wanted` - The properties.
 pub fn insert(world: WorldView, frame: f32, wanted: &[Wanted]) -> Edit {
     let mut edit = Edit::default();
     let extensions = world.resource::<Extensions>();
@@ -90,7 +115,17 @@ pub fn insert(world: WorldView, frame: f32, wanted: &[Wanted]) -> Edit {
     edit
 }
 
-/// The numbers of a property now.
+/// The numbers of a property now. `None` if the object does not have it.
+///
+/// The curves of a rotation may have gone around several times: the angles are the
+/// closest to theirs.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `evaluator` - What computes the curves.
+/// * `wanted` - The property.
+/// * `frame` - The current frame.
 fn current(
     world: WorldView,
     evaluator: Option<&Evaluator>,
@@ -106,7 +141,6 @@ fn current(
     let (ValueKind::Rotation, Ok(angles)) = (found.kind, angles) else {
         return Some(found.values);
     };
-    // The curves may have gone around several times.
     let curves = world.get::<Curves>(wanted.object);
     let shown = |channel: usize| {
         let curve = curves.as_deref()?.get(&wanted.target(channel as u32))?;

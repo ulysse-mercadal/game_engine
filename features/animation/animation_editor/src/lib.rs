@@ -66,6 +66,11 @@ impl EditorPlugin for AnimationEditor {
     }
 }
 
+/// Adds how the components of the animation are shown.
+///
+/// # Arguments
+///
+/// * `registrar` - What gets them.
 fn register_looks(registrar: &mut EditorRegistrar) {
     registrar.component(ComponentLook::hidden(Curves::ID));
     registrar.component(
