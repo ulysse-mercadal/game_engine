@@ -153,7 +153,7 @@ fn a_loop_is_selected() {
         .position(|ends| *ends == [5, 6])
         .unwrap() as u32;
     let line = SelectLoop {
-        edge: middle,
+        edge: Some(middle),
         ..SelectLoop::default()
     };
     let chosen = line.apply(&mesh).unwrap();

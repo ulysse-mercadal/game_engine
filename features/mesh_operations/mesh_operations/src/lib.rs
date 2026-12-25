@@ -20,7 +20,7 @@ pub use add::{
     AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddPlane, AddRoundCube, AddSphere, AddTorus,
 };
 pub use bevel::{BevelEdges, BevelVertices};
-pub use common::Elements;
+pub use common::{Compare, Elements};
 pub use cut::{LoopCut, Subdivide};
 pub use delete::{Delete, Removed};
 pub use dissolve::Dissolve;
@@ -32,7 +32,12 @@ pub use inset::Inset;
 pub use marks::{Crease, MarkSeam, MarkSharp, Shade};
 pub use merge::{Merge, MergeAt, MergeClose};
 pub use select::{
-    Grow, HideSelected, InvertSelection, SelectAll, SelectLinked, SelectLoop, Shown, Shrink,
+    Alternate, Axis, EdgeTrait, FaceTrait, Grow, HideSelected, InvertSelection, SelectAll,
+    SelectBorder, SelectByAttribute, SelectByEdges, SelectBySides, SelectFlat, SelectHoles,
+    SelectInside, SelectInterior, SelectLinked, SelectLoop, SelectLoose, SelectMirrored,
+    SelectNext, SelectNonManifold, SelectPath, SelectPrevious, SelectRandom, SelectSharp,
+    SelectSide, SelectSimilarEdges, SelectSimilarFaces, SelectSimilarRegions,
+    SelectSimilarVertices, SelectUngrouped, Shown, Shrink, Side, VertexTrait,
 };
 pub use transform::{Move, PushAlongNormals, Resize, Rotate, SmoothVertices, Spread};
 
@@ -67,6 +72,7 @@ impl LogicPlugin for MeshOperations {
             AddRoundCube,
             AddSphere,
             AddTorus,
+            Alternate,
             BevelEdges,
             BevelVertices,
             Bridge,
@@ -93,8 +99,30 @@ impl LogicPlugin for MeshOperations {
             Resize,
             Rotate,
             SelectAll,
+            SelectBorder,
+            SelectByAttribute,
+            SelectByEdges,
+            SelectBySides,
+            SelectFlat,
+            SelectHoles,
+            SelectInside,
+            SelectInterior,
             SelectLinked,
             SelectLoop,
+            SelectLoose,
+            SelectMirrored,
+            SelectNext,
+            SelectNonManifold,
+            SelectPath,
+            SelectPrevious,
+            SelectRandom,
+            SelectSharp,
+            SelectSide,
+            SelectSimilarEdges,
+            SelectSimilarFaces,
+            SelectSimilarRegions,
+            SelectSimilarVertices,
+            SelectUngrouped,
             Shade,
             Shown,
             Shrink,

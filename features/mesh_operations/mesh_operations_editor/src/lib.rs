@@ -6,6 +6,7 @@ mod elements;
 mod marks;
 mod remove;
 mod select;
+mod select_by;
 mod spread;
 
 use editor_api::ui_kit::Language;
@@ -31,6 +32,7 @@ impl EditorPlugin for MeshOperationsEditor {
         let looks = [
             add::looks(),
             select::looks(),
+            select_by::looks(),
             change::looks(),
             marks::looks(),
             remove::looks(),
