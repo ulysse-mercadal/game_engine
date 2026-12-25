@@ -1,0 +1,80 @@
+name: Windows crash
+
+on:
+  push:
+    branches: [test/windows-crash]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-crash
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  ENGINE_TEST_BACKENDS: dx12
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - name: Build
+        run: cargo test --locked -p forward --test render --no-run
+      - name: Keep a dump of programs that crash
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value "$env:RUNNER_TEMP\dumps" -Force | Out-Null
+          New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
+          New-ItemProperty $key -Name DumpCount -PropertyType DWord -Value 5 -Force | Out-Null
+          Get-Service WerSvc | Format-List Name, Status, StartType
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers' -ErrorAction Continue
+      - name: Check that a crash leaves a dump
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'crash'
+          cargo init --name crash_check $folder
+          Set-Content "$folder\src\main.rs" 'fn main() { unsafe { std::ptr::write_volatile(8 as *mut u8, 0) } }'
+          Push-Location $folder
+          cmake -E env cargo run
+          Pop-Location
+          Start-Sleep 5
+          Get-ChildItem "$env:RUNNER_TEMP\dumps" -ErrorAction Continue
+          Remove-Item "$env:RUNNER_TEMP\dumps\*" -ErrorAction Continue
+          exit 0
+      - name: Run the tests many times
+        shell: pwsh
+        run: |
+          $end = (Get-Date).AddMinutes(28)
+          $runs = 0; $crashes = 0
+          while ((Get-Date) -lt $end -and $crashes -lt 3) {
+            $runs++
+            $output = cargo test --locked -p forward --test render 2>&1
+            if ($LASTEXITCODE -ne 0) {
+              $crashes++
+              "Run $runs failed"
+              $output | Select-Object -Last 40
+            }
+          }
+          "$crashes failures in $runs runs"
+      - name: Show the stacks
+        if: always()
+        shell: pwsh
+        run: |
+          $env:_NT_SYMBOL_PATH = "srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols"
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP\dumps\*.dmp" -ErrorAction SilentlyContinue) {
+            "==== $($dump.Name)"
+            & $cdb -z $dump.FullName -lines -c '.ecxr; r; k 60; ~*k 40; lm; q'
+          }
+          exit 0
