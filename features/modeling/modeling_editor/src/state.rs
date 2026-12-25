@@ -7,7 +7,6 @@ use editor_api::WorldView;
 use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
-use modeling_editor_types::LastOperation;
 use scene_types::GlobalTransform;
 use std::sync::Arc;
 
@@ -24,8 +23,6 @@ pub struct Modeling {
     pub drag: Option<Drag>,
     pub object_drag: Option<ObjectDrag>,
     pub area: Option<Area>,
-    /// What was just done, until the session gets it.
-    pub last: Option<LastOperation>,
     /// The copies that were just asked for follow the mouse once they are selected.
     pub moves_copies: bool,
     /// The button of the mouse that ended something is not released yet.
@@ -44,7 +41,6 @@ impl Default for Modeling {
             drag: None,
             object_drag: None,
             area: None,
-            last: None,
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),

@@ -1,4 +1,9 @@
-//! Lets other panels show values as the properties of an object are shown.
+//! Lets other panels show values as the properties of an object are shown, and what can be done to
+//! the components of an object.
+
+mod actions;
+
+pub use actions::{AddComponent, EnableComponents, RemoveComponents, SetComponents, completed};
 
 use editor_api::egui::{Id, Ui};
 use editor_api::{ComponentLook, PanelContext};

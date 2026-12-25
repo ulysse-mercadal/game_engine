@@ -182,12 +182,10 @@ impl<'a> List<'a, '_> {
                     current = read(component, property);
                 });
                 let look = list.looks.get(component);
-                let field = look.and_then(|look| field_look(look, property));
-                let is_angle = field.is_some_and(|field| field.kind == FieldKind::Angle);
                 let part = Part {
                     entity,
                     object: name.clone(),
-                    factor: factor(current.as_ref(), is_angle),
+                    factor: factor(current.as_ref(), look, property),
                     icon: look.map_or(Icon::Plugin, |look| look.icon),
                     label,
                 };
@@ -288,7 +286,26 @@ fn is_alone(current: Option<&Channels>, curves: &[&Curve]) -> bool {
     }
 }
 
-fn factor(current: Option<&Channels>, is_angle: bool) -> f32 {
+/// How much larger the user reads the values of a curve: degrees for an angle.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `looks` - How components are shown.
+/// * `object` - What is animated.
+/// * `target` - What the curve moves.
+pub fn factor_of(world: WorldView, looks: &Looks, object: Entity, target: &Target) -> f32 {
+    let mut current = None;
+    world.inspect(object, &target.component, |component| {
+        current = read(component, &target.property);
+    });
+    let look = looks.get(&target.component);
+    factor(current.as_ref(), look, &target.property)
+}
+
+fn factor(current: Option<&Channels>, look: Option<&ComponentLook>, property: &str) -> f32 {
+    let field = look.and_then(|look| field_look(look, property));
+    let is_angle = field.is_some_and(|field| field.kind == FieldKind::Angle);
     let is_rotation = current.is_some_and(|it| it.kind == ValueKind::Rotation);
     match is_rotation || is_angle {
         true => 1_f32.to_degrees(),

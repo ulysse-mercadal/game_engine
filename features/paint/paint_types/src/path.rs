@@ -35,17 +35,19 @@ impl BrushPath {
         let step = step.max(1.0);
         let length = last.distance(place);
         let direction = (place - last).normalize_or_zero();
-        let mut next = (step - self.traveled).max(0.0);
-        let mut marks = Vec::new();
-        while next <= length {
-            marks.push(Mark {
-                center: last + direction * next,
-                motion: direction * step,
-            });
-            next += step;
+        let first = (step - self.traveled).max(0.0);
+        if first > length {
+            self.traveled = length - (first - step);
+            return Vec::new();
         }
-        self.traveled = length - (next - step);
-        marks
+        let count = ((length - first) / step) as usize + 1;
+        let place = |index: usize| first + index as f32 * step;
+        self.traveled = (length - place(count - 1)).max(0.0);
+        let marks = (0..count).map(|index| Mark {
+            center: last + direction * place(index),
+            motion: direction * step,
+        });
+        marks.collect()
     }
 }
 
@@ -74,6 +76,13 @@ mod tests {
         let all = [0.0, 3.0, 5.0, 7.0, 10.0];
         let all: Vec<_> = all.iter().flat_map(|x| marks(&mut slow, *x, 4.0)).collect();
         assert_eq!(all, [0.0, 4.0, 8.0]);
+    }
+
+    #[test]
+    fn the_marks_of_a_place_that_is_far_away_have_an_end() {
+        let mut path = BrushPath::default();
+        marks(&mut path, 0.0, 1.0);
+        assert_eq!(marks(&mut path, 3e7, 1.0).len(), 30_000_001);
     }
 
     #[test]
