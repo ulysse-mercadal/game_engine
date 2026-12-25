@@ -7,6 +7,7 @@
 //! [`Command`]: engine_api::Command
 
 mod action;
+mod action_look;
 mod commands;
 mod entry;
 mod files;
@@ -16,6 +17,7 @@ mod message;
 mod panel;
 mod party;
 mod plugin;
+mod registered_action;
 mod saving;
 mod scroll;
 mod selection;
@@ -27,8 +29,9 @@ mod view;
 mod workspace;
 mod world;
 
-pub use action::{Action, ActionContext};
-pub use commands::{Commands, HeldShortcuts, Request};
+pub use action::{Action, ActionContext, ActionError, ActionKind, ActionSettings};
+pub use action_look::{ActionEntry, ActionLine, ActionLook};
+pub use commands::{ActionRequest, Commands, HeldShortcuts, Request};
 pub use egui;
 pub use engine_api;
 pub use entry::{BUILD_ID, symbol};
@@ -41,6 +44,7 @@ pub use party::{Party, PartyGame, PartyMember, PartyRequest};
 pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };
+pub use registered_action::{ActionInput, RegisteredAction};
 pub use render_api::{FrameStats, Lens, PassTime, Viewpoint};
 pub use saving::{SavedFile, SavedFiles, SavesFiles};
 pub use scroll::{Scroll, Scrolled};
@@ -53,3 +57,6 @@ pub use ui_kit;
 pub use view::{PlayerView, View, ViewRequest};
 pub use workspace::{PlacedPanel, Size, Workspace};
 pub use world::WorldView;
+
+/// What the user reads from here in French, as [`ui_kit::add_texts`] wants it.
+pub const FRENCH: &str = include_str!("../texts/fr.json");
