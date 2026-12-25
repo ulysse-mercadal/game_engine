@@ -40,6 +40,8 @@ impl Panel for Hierarchy {
         Icon::Scene
     }
 
+    /// If the row that is renamed is hidden, its field is closed, or it would open by
+    /// surprise later.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         self.top(ui, ctx);
         let selected = ctx.selection.main();
@@ -65,7 +67,6 @@ impl Panel for Hierarchy {
             });
         tree.select_range(ctx);
         if !tree.is_renaming {
-            // Its row is hidden, the field would open by surprise later.
             self.renamed = None;
         }
         let wants_rename = ui.ui_contains_pointer() && is_shortcut_pressed(ui, Key::F2);
@@ -78,6 +79,11 @@ impl Panel for Hierarchy {
 
 impl Hierarchy {
     /// The search, and the button to add an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
     fn top(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -118,6 +124,11 @@ type Dragged = Vec<Entity>;
 
 impl Tree<'_> {
     /// The whole scene, below a row with its name.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
     fn scene(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let id = Id::unique("hierarchy scene");
         let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, true);
@@ -162,9 +173,19 @@ impl Tree<'_> {
         }
     }
 
+    /// Draws the row of an object, then those of its children if it is open.
+    ///
+    /// The children are sorted, since the order of the links changes when a child is
+    /// removed and put back.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
+    /// * `entity` - The object.
+    /// * `depth` - How many parents it has.
     fn entity(&mut self, ui: &mut Ui, ctx: &mut PanelContext, entity: Entity, depth: usize) {
         let mut children = ctx.world.sources::<ChildOf>(entity).to_vec();
-        // The order of the links changes when a child is removed and put back.
         children.sort_by_cached_key(|child| rank(ctx.world, *child));
         let id = row_id(entity);
         let is_open = depth < OPEN_DEPTH;
@@ -182,6 +203,12 @@ impl Tree<'_> {
     }
 
     /// The entities whose name has this text, without their parents.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
+    /// * `wanted` - The text.
     fn found(&mut self, ui: &mut Ui, ctx: &mut PanelContext, wanted: &str) {
         let wanted = wanted.to_lowercase();
         let is_found = |entity: &Entity| name(ctx.world, *entity).to_lowercase().contains(&wanted);
@@ -197,7 +224,15 @@ impl Tree<'_> {
         }
     }
 
-    /// Returns whether the chevron was clicked.
+    /// Draws the row of an object. Returns whether the chevron was clicked.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
+    /// * `entity` - The object.
+    /// * `depth` - How far the row is from the left, as a number of parents.
+    /// * `is_open` - Whether its children are shown. `None` if there is nothing to open.
     fn row(
         &mut self,
         ui: &mut Ui,
@@ -232,6 +267,17 @@ impl Tree<'_> {
         response.is_toggled
     }
 
+    /// Does what the user does with the row of an object: selects it, drags it, or uses
+    /// its menu.
+    ///
+    /// What the user does with a selected row is for all the selected ones.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Any part of the window.
+    /// * `ctx` - What the panel can read and change.
+    /// * `entity` - The object.
+    /// * `response` - What they did.
     fn react(&mut self, ui: &Ui, ctx: &mut PanelContext, entity: Entity, response: &RowResponse) {
         let row = &response.row;
         if row.hovered() {
@@ -247,7 +293,6 @@ impl Tree<'_> {
         if row.double_clicked() {
             self.start_renaming(entity);
         }
-        // What the user does with a selected row is for all of them.
         let concerned = |ctx: &PanelContext| match is_selected {
             true => ctx.selection.entities().to_vec(),
             false => vec![entity],
@@ -298,6 +343,13 @@ impl Tree<'_> {
         }
     }
 
+    /// Selects the object that was clicked, with the others if a key is held.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Any part of the window.
+    /// * `ctx` - What the panel can read and change.
+    /// * `entity` - The object.
     fn select(&mut self, ui: &Ui, ctx: &mut PanelContext, entity: Entity) {
         let keys = ui.input(|input| input.modifiers);
         if keys.shift && ctx.selection.main().is_some() {
@@ -311,13 +363,19 @@ impl Tree<'_> {
 
     /// Done once every row is known. The main entity stays the same, to choose another
     /// end after.
+    ///
+    /// If the main one is in a closed parent, or left out by the search, only the last
+    /// one is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
     fn select_range(&self, ctx: &mut PanelContext) {
         let row_of = |entity| self.rows.iter().position(|row| Some(*row) == entity);
         let main = ctx.selection.main();
         let Some(last) = row_of(self.last_of_range) else {
             return;
         };
-        // The main one can be in a closed parent, or left out by the search.
         let Some(first) = row_of(main) else {
             return ctx.selection.select(self.rows[last]);
         };
@@ -326,11 +384,25 @@ impl Tree<'_> {
         ctx.selection.select_all(others.chain(main));
     }
 
+    /// Shows the field for the name of an object, in place of its row.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The object.
     fn start_renaming(&mut self, entity: Entity) {
         *self.renamed = Some(entity);
         self.is_renaming = true;
     }
 
+    /// Shows the field for the name of an object. An empty name changes nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
+    /// * `entity` - The object.
+    /// * `name` - The name that it has.
+    /// * `label` - Where the name is in the row.
     fn rename(
         &mut self,
         ui: &mut Ui,
@@ -356,6 +428,12 @@ impl Tree<'_> {
 }
 
 /// Puts objects below another one, or at the root. One that is dropped on itself stays there.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `objects` - The objects.
+/// * `parent` - What they go below. `None` for the root.
 fn move_to(ctx: &mut PanelContext, objects: &[Entity], parent: Option<Entity>) {
     let objects = objects.iter().copied();
     let objects: Vec<_> = objects.filter(|object| Some(*object) != parent).collect();
@@ -364,6 +442,13 @@ fn move_to(ctx: &mut PanelContext, objects: &[Entity], parent: Option<Entity>) {
     }
 }
 
+/// Shows or hides objects.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `objects` - The objects.
+/// * `is_visible` - Whether they are shown.
 fn show(ctx: &mut PanelContext, objects: &[Entity], is_visible: bool) {
     ctx.commands.act(&ShowObjects {
         objects: objects.to_vec(),
@@ -383,6 +468,13 @@ enum Choice {
     Delete,
 }
 
+/// What is in the menu of a row. Returns what the user chooses.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `world` - The scene.
+/// * `entities` - The objects that it is about.
 fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
     let mut choice = None;
     let mut entry = |ui: &mut Ui, entry: Entry, value| {
@@ -433,34 +525,68 @@ fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
     choice
 }
 
+/// A shortcut, as its keys are called on this system.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `shortcut` - The shortcut.
 fn keys(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
     ui.ctx().format_shortcut(shortcut)
 }
 
 /// Entities are shown as they are in the file, then those that were never saved. The order
 /// is the same once the scene is opened again.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The object.
 fn rank(world: WorldView, entity: Entity) -> (u32, u32) {
     let number = world.get::<SceneNumber>(entity).map(|number| number.0);
     (number.unwrap_or(u32::MAX), entity.index())
 }
 
 /// The same wherever the entity is in the tree.
+///
+/// # Arguments
+///
+/// * `entity` - The object.
 fn row_id(entity: Entity) -> Id {
     Id::unique(("hierarchy", entity))
 }
 
-/// A row is drawn before it knows that something is dragged over it.
+/// Whether something is dragged over a row. It is only known for the next frame, since
+/// the row is drawn before.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `row` - The id of the row.
 fn is_target(ui: &Ui, row: Id) -> bool {
     let id = row.with("target");
     ui.data(|data| data.get_temp(id)).unwrap_or(false)
 }
 
+/// Keeps whether something is dragged over a row, for the next frame.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `row` - The id of the row.
+/// * `is_target` - Whether there is.
 fn remember_target(ui: &Ui, row: Id, is_target: bool) {
     let id = row.with("target");
     ui.data_mut(|data| data.insert_temp(id, is_target));
 }
 
 /// Opens the tree down to an entity.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `world` - The scene.
+/// * `entity` - The object.
 fn open_parents(ui: &Ui, world: WorldView, entity: Entity) {
     for parent in ancestors(world, entity) {
         let mut state = CollapsingState::load_with_default_open(ui.ctx(), row_id(parent), true);
@@ -469,6 +595,12 @@ fn open_parents(ui: &Ui, world: WorldView, entity: Entity) {
     }
 }
 
+/// The name of an object, or its number if it has none.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The object.
 pub fn name(world: WorldView, entity: Entity) -> String {
     let name = world.get::<Name>(entity).map(|name| name.0.clone());
     let name = name.filter(|name| !name.is_empty());

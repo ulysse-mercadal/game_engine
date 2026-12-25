@@ -145,6 +145,11 @@ impl Default for Editor {
 }
 
 impl Editor {
+    /// An editor for a project, without any plugin nor scene yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - The project.
     pub fn new(project: &Project) -> Self {
         add_texts(Language::French, include_str!("../texts/fr.json"));
         add_texts(Language::French, editor_api::FRENCH);
@@ -159,7 +164,16 @@ impl Editor {
         editor
     }
 
-    /// Lets the panels draw the scene with this card, the one that draws the window.
+    /// Lets the panels draw the scene with a graphics card.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - The project.
+    /// * `gpu` - The card, the one that draws the window.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the pipeline of the project cannot be read.
     pub fn use_gpu(&mut self, project: &Project, gpu: RenderState) -> Result<(), ProjectError> {
         self.views = Some(Views::new(gpu, project.pipeline()?, project.shaders()));
         Ok(())
@@ -176,7 +190,16 @@ impl Editor {
         }
     }
 
-    /// For plugins that are a part of the program.
+    /// Adds plugins that are a part of the program.
+    ///
+    /// # Arguments
+    ///
+    /// * `logic` - Those of the engine, that games have too.
+    /// * `panels` - Those that add panels to the editor.
+    ///
+    /// # Errors
+    ///
+    /// Fails if two plugins have the same id, or if what they add cannot be together.
     pub fn install(
         &mut self,
         logic: Vec<Box<dyn LogicPlugin>>,
@@ -186,6 +209,7 @@ impl Editor {
         self.panels.replace(&[], panels)
     }
 
+    /// The scene.
     pub fn world(&self) -> &World {
         self.engine.world()
     }
@@ -195,10 +219,12 @@ impl Editor {
         self.party.view()
     }
 
+    /// The scene, to change it. The user cannot undo what is changed this way.
     pub fn world_mut(&mut self) -> &mut World {
         self.engine.world_mut()
     }
 
+    /// What the user can read in the panel of the messages.
     pub fn messages(&self) -> &Messages {
         &self.messages
     }
@@ -208,6 +234,7 @@ impl Editor {
         &mut self.files
     }
 
+    /// The selected objects, to change them.
     pub fn selection(&mut self) -> &mut Selection {
         &mut self.selection
     }
@@ -227,8 +254,17 @@ impl Editor {
         self.action_run.is_some()
     }
 
-    /// Runs the systems, without letting time go by unless there is a game, draws the window, then makes the
-    /// changes that the panels asked for.
+    /// Runs the systems, draws the window, then makes the changes that the panels asked
+    /// for. Time only goes by while there is a game.
+    ///
+    /// The game reads the keys before the shortcuts, which would take them. Its time is
+    /// counted after what the user undoes, for the systems to run on the result.
+    ///
+    /// Another frame is drawn after a change, since the panels were drawn before it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
     pub fn ui(&mut self, ui: &mut Ui) {
         self.apply_preferences(ui);
         if let Some(choice) = self.waiting.take() {
@@ -237,7 +273,6 @@ impl Editor {
         self.run_assistant(ui.ctx());
         self.go_on_with_user_actions(ui.ctx());
         self.keep_changes(ui.ctx());
-        // Before the shortcuts, which would take its keys.
         self.read_game_input(ui.ctx());
         set_busy(ui.ctx(), self.panels.are_busy());
         self.shortcuts(ui);
@@ -246,7 +281,6 @@ impl Editor {
             .rect_filled(window, 0.0, Theme::of(ui).background);
         let menus = window.with_max_y(window.top() + size::MENU_BAR);
         self.menu_bar(ui, menus);
-        // After what the user undoes, for systems to run on the result.
         let time = self.time_to_run(ui);
         self.follow_tasks(ui);
         self.update(time);
@@ -287,7 +321,6 @@ impl Editor {
         self.show_asked_actions(&mut commands);
         self.follow_requests(ui.ctx(), &mut commands);
         if self.selection.update() || has_requests {
-            // Panels were drawn before the change.
             ui.request_repaint();
         }
         if !ui.input(|input| input.pointer.any_down()) {
@@ -302,18 +335,33 @@ impl Editor {
 
     /// Chooses the language of the window, from the next frame. It is saved with the other
     /// preferences.
+    ///
+    /// # Arguments
+    ///
+    /// * `language` - The language.
     pub fn set_language(&mut self, language: Language) {
         self.preferences.language = Some(language);
     }
 
+    /// Makes the window follow the preferences.
+    ///
+    /// The style of this frame was chosen before, so it is changed too.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
     fn apply_preferences(&mut self, ui: &mut Ui) {
         if self.preferences.apply(ui.ctx()) {
-            // The style of this frame was chosen before.
             ui.set_style(ui.ctx().global_style());
         }
     }
 
-    /// Makes a change that the user does not know about. Returns what takes it back.
+    /// Makes a change that the user does not know about. Returns what takes it back, or
+    /// `None` if it fails.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - The change.
     fn show(&mut self, command: Box<dyn Command>) -> Option<Box<dyn Command>> {
         let result = apply_safely(command, self.engine.world_mut());
         result
@@ -339,6 +387,10 @@ impl Editor {
     }
 
     /// Makes a change that can be undone. Refuses while actions are being run.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The change, with what the user reads for it.
     pub fn run(&mut self, request: Request) {
         if !self.can_change() {
             return;
@@ -348,6 +400,10 @@ impl Editor {
     }
 
     /// Makes a change, and what plugins add to it. Returns the entities to show.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The change, with what the user reads for it.
     pub(crate) fn make_change(&mut self, request: Request) -> Result<Vec<Entity>, CommandError> {
         self.release();
         let targets = catch_panic(|| request.command.targets()).unwrap_or_default();
@@ -374,6 +430,10 @@ impl Editor {
     }
 
     /// Makes changes that the user does not see as such. Returns what takes them back.
+    ///
+    /// # Arguments
+    ///
+    /// * `commands` - The changes, in order.
     pub(crate) fn apply_quietly(
         &mut self,
         commands: Vec<Box<dyn Command>>,
@@ -389,6 +449,12 @@ impl Editor {
         inverses
     }
 
+    /// Tells the plugins that a change will be made. Returns what those that add
+    /// something to it do after.
+    ///
+    /// # Arguments
+    ///
+    /// * `targets` - The objects that change.
     fn watch_change(&self, targets: &[Entity]) -> Vec<Follow> {
         let world = WorldView::new(self.engine.world());
         let followers = self.panels.extensions().get::<ChangeFollowers>();
@@ -424,6 +490,11 @@ impl Editor {
         self.finish_change(result);
     }
 
+    /// Selects what a change made, or tells the user why it failed.
+    ///
+    /// # Arguments
+    ///
+    /// * `result` - The objects to show, or the error.
     pub(crate) fn finish_change(&mut self, result: Result<Vec<Entity>, CommandError>) {
         match result {
             Ok(mut changed) => {
@@ -434,10 +505,21 @@ impl Editor {
         }
     }
 
+    /// Adds an error to the messages.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - Where it comes from, such as `scene`.
+    /// * `error` - What went wrong.
     pub(crate) fn report(&mut self, source: &str, error: String) {
         self.messages.add(Level::Error, source, error);
     }
 
+    /// Runs the systems, then takes away what is gone from the selection.
+    ///
+    /// # Arguments
+    ///
+    /// * `time` - The time that goes by.
     pub(crate) fn update(&mut self, time: Duration) {
         let start = Instant::now();
         let failures = self.engine.update(time);
@@ -451,6 +533,11 @@ impl Editor {
         self.selection.keep(|entity| world.is_alive(entity));
     }
 
+    /// Tells the user which systems failed.
+    ///
+    /// # Arguments
+    ///
+    /// * `failures` - What failed.
     pub(crate) fn report_failures(&mut self, failures: Vec<Failure>) {
         for failure in failures {
             self.report("extension", failure.to_string());
@@ -459,6 +546,10 @@ impl Editor {
 
     /// What is done in the background shows without waiting for the mouse.
     /// Before the frame looks at the results, not to miss one that comes meanwhile.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
     fn follow_tasks(&self, ui: &Ui) {
         let tasks = self.engine.world().resource::<Tasks>();
         if tasks.is_some_and(|tasks| !tasks.is_idle()) {
@@ -489,7 +580,12 @@ impl Editor {
         self.stopped = problems;
     }
 
-    /// Returns what the panels asked for.
+    /// Draws the panels. Returns what they asked for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where they go.
     fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> (Commands, Vec<PartyRequest>) {
         let start = Instant::now();
         let tabs: Vec<_> = self.panels.iter().map(|it| (it.id, self.tab(it))).collect();
@@ -587,6 +683,10 @@ impl Editor {
     }
 
     /// Gives the files dropped on the window to the panel that takes them.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     fn receive_files(&mut self, ctx: &Context) {
         let dropped = ctx.input(|input| input.raw.dropped_files.clone());
         if dropped.is_empty() {
@@ -605,6 +705,11 @@ impl Editor {
         self.files.drop_files(files);
     }
 
+    /// What the tab of a panel shows. The one of the messages counts them.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The panel.
     fn tab(&self, panel: &PanelSlot) -> Tab {
         let count = |level| match panel.id {
             EditorPanels::MESSAGES => self.messages.count(level),
@@ -619,6 +724,12 @@ impl Editor {
         }
     }
 
+    /// Does what the user chose for a panel that stopped.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
+    /// * `repair` - What they chose.
     fn repair(&mut self, panel: &str, repair: Repair) {
         match repair {
             Repair::Restart => {
@@ -631,6 +742,11 @@ impl Editor {
         }
     }
 
+    /// Draws the images that the panels asked for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     fn draw_views(&mut self, ctx: &Context) {
         let start = Instant::now();
         if let Some(views) = &mut self.views {
@@ -647,11 +763,24 @@ impl Editor {
     }
 }
 
+/// Tells why a panel cannot be shown, in its place.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `title` - What is wrong.
+/// * `help` - What the user can do.
 fn panel_problem(ui: &mut Ui, title: &str, help: &str) {
     empty_state(ui, Icon::Plugin, title, help);
 }
 
-/// In place of a panel that stopped.
+/// What is in the place of a panel that stopped. Returns what the user chooses to do.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `title` - The title of the panel.
+/// * `failure` - Why it stopped.
 fn failed_ui(ui: &mut Ui, title: &str, failure: &str) -> Option<Repair> {
     let theme = Theme::of(ui);
     let margin = Margin::symmetric(14, 4);
@@ -686,7 +815,11 @@ fn failed_ui(ui: &mut Ui, title: &str, failure: &str) -> Option<Repair> {
         .inner
 }
 
-/// Why a plugin does not run.
+/// Why a plugin does not run. `None` if it does.
+///
+/// # Arguments
+///
+/// * `plugin` - The plugin, with its state.
 fn problem(plugin: PluginStatus) -> Option<String> {
     let id = plugin.manifest.id;
     match plugin.state {
