@@ -1,12 +1,11 @@
-use crate::steps::{InSteps, Steps};
+use crate::steps::{InSteps, Steps, ancestors, several_with_mesh};
 use crate::{line, provide, shortcut};
 use bevy_reflect::Reflect;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
-use engine_api::ecs::{ChildOf, Component, Entity, World};
+use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, DespawnAll};
-use glam::Affine3A;
 use modeling_editor_types::menus;
 
 /// Adds the tool.
@@ -23,8 +22,10 @@ pub fn register(registrar: &mut EditorRegistrar) {
     );
 }
 
-/// Puts the meshes of several objects in the last one, and removes the others. Nothing moves in the
-/// world. What is below the objects that leave goes below the last one. Their modifiers are lost.
+/// Puts the meshes of several objects in the last one, and removes the others. The meshes stay where
+/// they are in the world, and those without a mesh are left alone. What is below the objects that
+/// leave goes below the last one. Their modifiers are lost. If other objects have the same mesh as
+/// the last one, it gets its own.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "mesh.join")]
 pub struct Join {
@@ -35,19 +36,15 @@ pub struct Join {
 impl Action for Join {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         ctx.check_stopped()?;
-        match ctx.objects(&self.objects)?.len() {
-            1 => Err(ActionError::new(tr("Select several objects first"))),
-            _ => Ok(()),
-        }
+        several_with_mesh(ctx, &self.objects).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
-        let mut objects = ctx.objects(&self.objects)?;
+        let mut objects = several_with_mesh(ctx, &self.objects)?;
         let Some(last) = objects.pop() else {
             return Ok(());
         };
-        objects.retain(|object| *object != last);
         let change = InSteps {
             objects: vec![last],
             change: move |steps: &mut Steps| join(steps, &objects, last),
@@ -65,16 +62,17 @@ impl Action for Join {
 /// * `objects` - Those that leave.
 /// * `last` - The one that stays.
 fn join(steps: &mut Steps, objects: &[Entity], last: Entity) -> Result<(), CommandError> {
+    let old_place = steps.place(last);
+    empty(steps, objects, last)?;
     let place = steps.place(last);
-    let new_place = empty(steps, objects, last)?;
-    let to_last = new_place.inverse();
+    let to_last = place.inverse();
     if !to_last.is_finite() {
         return Err(CommandError::new("the object is flat"));
     }
-    let stored = steps.mesh(last)?;
-    let mut joined = match new_place == place {
+    let stored = steps.own_mesh(last)?;
+    let mut joined = match place == old_place {
         true => stored.mesh.as_ref().clone(),
-        false => stored.mesh.placed(to_last * place),
+        false => stored.mesh.placed(to_last * old_place),
     };
     for object in objects {
         let mesh = steps.mesh(*object)?.mesh;
@@ -84,44 +82,32 @@ fn join(steps: &mut Steps, objects: &[Entity], last: Entity) -> Result<(), Comma
     steps.run(DespawnAll(objects.to_vec())).map(drop)
 }
 
-/// Takes what is below objects that leave, and puts it below the one that stays. Returns where this
-/// one is then: a place that is slanted by those above it cannot be kept without them.
+/// Takes what is below objects that leave, and puts it below the one that stays. This one goes out
+/// first, as its place can change if it was slanted.
 ///
 /// # Arguments
 ///
 /// * `steps` - What makes the changes.
 /// * `objects` - Those that leave.
 /// * `last` - The one that stays.
-fn empty(steps: &mut Steps, objects: &[Entity], last: Entity) -> Result<Affine3A, CommandError> {
-    let mut place = steps.place(last);
+fn empty(steps: &mut Steps, objects: &[Entity], last: Entity) -> Result<(), CommandError> {
+    let is_staying = |entity: &Entity| !objects.contains(entity);
+    let above_last = std::iter::once(last).chain(ancestors(steps.world, last));
+    let above_last: Vec<_> = above_last.collect();
+    let parent = |entity: &Entity| ancestors(steps.world, *entity).next();
+    let is_below_one = |entity: &Entity| parent(entity).is_some_and(|it| !is_staying(&it));
+    let out = above_last.iter().copied();
+    let out: Vec<_> = out
+        .filter(|entity| is_staying(entity) && is_below_one(entity))
+        .collect();
+    for entity in out.into_iter().rev() {
+        let parent = ancestors(steps.world, entity).find(is_staying);
+        steps.move_below(entity, parent)?;
+    }
     for object in objects {
-        let is_staying = |child: &Entity| !objects.contains(child);
         for child in steps.children(*object).into_iter().filter(is_staying) {
-            let is_above_last = std::iter::once(last)
-                .chain(ancestors(steps.world, last))
-                .any(|it| it == child);
-            if !is_above_last {
-                steps.move_below(child, Some(last))?;
-                continue;
-            }
-            let parent = ancestors(steps.world, *object).find(|it| !objects.contains(it));
-            let old = steps.place(child);
-            let new = steps.move_below(child, parent)?;
-            if new != old {
-                place = new * old.inverse() * place;
-            }
+            steps.move_below(child, Some(last))?;
         }
     }
-    Ok(place)
-}
-
-/// The objects above another one, the closest first.
-///
-/// # Arguments
-///
-/// * `world` - Where they are.
-/// * `object` - The object.
-fn ancestors(world: &World, object: Entity) -> impl Iterator<Item = Entity> {
-    let parent = |object: Entity| world.get::<ChildOf>(object).map(|parent| parent.0);
-    std::iter::successors(parent(object), move |object| parent(*object))
+    Ok(())
 }

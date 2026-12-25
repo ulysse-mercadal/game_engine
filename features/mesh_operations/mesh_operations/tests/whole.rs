@@ -362,3 +362,68 @@ fn new_shapes_are_closed() {
         );
     }
 }
+
+/// The faces that were there but are not selected are replaced, not doubled.
+#[test]
+fn a_hull_has_no_face_twice() {
+    for left in 0..6 {
+        let some = select(cube(), Domain::Face, |face| face != left);
+        let hull = ConvexHull::default().apply(&some).unwrap();
+        assert_closed(&hull);
+        assert_eq!(counts(&hull), [8, 12, 6]);
+    }
+}
+
+#[test]
+fn an_almost_flat_hull_is_a_single_face() {
+    let turn = Mat3::from_rotation_x(0.7) * Mat3::from_rotation_z(0.4);
+    let mut thin = grid(3);
+    let places = thin.positions_mut().iter_mut().enumerate();
+    places.for_each(|(index, place)| {
+        place.y = (index % 3) as f32 * 1e-6;
+        *place = turn * *place;
+    });
+    let hull = ConvexHull::default().apply(&all(thin)).unwrap();
+    assert_eq!(hull.count(Domain::Face), 1);
+}
+
+#[test]
+fn known_values_have_a_single_kind() {
+    let cube = all(cube());
+    let set = |name: &str, value| {
+        let set = SetAttribute {
+            what: Elements::Edges,
+            name: name.to_owned(),
+            value,
+        };
+        set.apply(&cube)
+    };
+    assert!(set(names::SHARP, Given::Number(1.0)).is_err());
+    assert!(set(names::CREASE, Given::Mark(true)).is_err());
+    assert!(set(names::MATERIAL, Given::Number(1.0)).is_err());
+    assert!(set(" .hidden", Given::Mark(true)).is_err());
+    assert!(set(names::SHARP, Given::Mark(true)).is_ok());
+    assert!(set(names::CREASE, Given::Number(0.5)).is_ok());
+}
+
+#[test]
+fn vertices_at_the_same_place_are_snapped_together() {
+    let mut half = moved(grid(1), Vec3::X * -0.5);
+    for place in half.positions_mut().iter_mut().filter(|it| it.x < 0.0) {
+        place.x -= 0.02;
+    }
+    let two = all(half.joined(&half, glam::Affine3A::IDENTITY));
+    let snapped = SnapToSymmetry::default().apply(&two).unwrap();
+    let (first, second) = snapped.positions().split_at(4);
+    assert_eq!(first, second);
+    assert_symmetric(&snapped);
+}
+
+#[test]
+fn a_shape_with_an_endless_size_is_refused() {
+    let endless = AddIcosphere {
+        radius: f32::NAN,
+        ..AddIcosphere::default()
+    };
+    assert!(endless.apply(&EditMesh::default()).is_err());
+}

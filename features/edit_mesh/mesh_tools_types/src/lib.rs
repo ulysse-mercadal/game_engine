@@ -27,7 +27,7 @@ pub use bevel::{Bevel, BevelTarget, Beveled, bevel};
 pub use edge_marks::EdgeMarks;
 pub use face_merger::FaceMerger;
 pub use flat_face::FlatFace;
-pub use groups::{groups, parts};
+pub use groups::{groups, parts, split};
 pub use kept::Kept;
 pub use loops::{edge_loop, edge_ring, next_in_loop};
 pub use nearest::Nearest;

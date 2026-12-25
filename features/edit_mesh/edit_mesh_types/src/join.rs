@@ -79,7 +79,7 @@ impl EditMesh {
     }
 
     /// Gives the texture coordinates that are drawn the name that they have in another mesh, so
-    /// that both are drawn once they are joined.
+    /// that both are drawn once they are joined. If others have this name, they get the old one.
     ///
     /// # Arguments
     ///
@@ -92,10 +92,14 @@ impl EditMesh {
         if name == wanted {
             return;
         }
-        self.remove_values(Domain::Corner, &wanted);
-        let mut maps = self.attributes.iter_mut();
-        let map = maps.find(|it| it.domain == Domain::Corner && it.name == name);
-        map.into_iter().for_each(|map| map.name.clone_from(&wanted));
+        let maps = self.attributes.iter_mut();
+        for map in maps.filter(|it| it.domain == Domain::Corner) {
+            if map.name == name {
+                map.name.clone_from(&wanted);
+            } else if map.name == wanted {
+                map.name.clone_from(&name);
+            }
+        }
     }
 
     /// Adds the materials of another mesh that are missing, and makes the faces of both use this

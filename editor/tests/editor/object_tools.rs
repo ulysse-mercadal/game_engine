@@ -406,3 +406,177 @@ fn the_keys_of_objects_open_their_menus() {
     window.run_steps(2);
     assert_eq!(objects(&session).len(), 2);
 }
+
+/// The middle of the mesh of an object, in the world.
+///
+/// # Arguments
+///
+/// * `session` - The editor.
+/// * `object` - The object.
+fn center(session: &Session, object: Entity) -> Vec3 {
+    let seen = seen(session, object);
+    seen.iter().sum::<Vec3>() / seen.len() as f32
+}
+
+/// Puts an object below another one, and leaves it where it is.
+///
+/// # Arguments
+///
+/// * `session` - The editor.
+/// * `child` - The one that goes below.
+/// * `parent` - The other one.
+fn put_below(session: &mut Session, child: Entity, parent: Entity) {
+    let below = json!({ "objects": all([child]), "parent": format!("{parent:?}") });
+    run(session, &[("scene.set_parent", below)]);
+}
+
+#[test]
+fn what_is_below_a_slanted_object_stays() {
+    let mut session = Session::new();
+    let one = add_cube(&mut session, "One", json!({ "scale": [3.0, 1.0, 1.0] }));
+    let two = add_cube(&mut session, "Two", json!({}));
+    put_below(&mut session, two, one);
+    let turn = json!({
+        "objects": all([two]), "axis": [0.0, 1.0, 0.0], "angle": 45.0,
+    });
+    run(&mut session, &[("scene.turn", turn)]);
+    let three = add_cube(
+        &mut session,
+        "Three",
+        json!({ "translation": [0.0, 4.0, 2.0] }),
+    );
+    put_below(&mut session, three, one);
+    let before = center(&session, three);
+    let join = json!({ "objects": all([one, one, two]) });
+    run(&mut session, &[("mesh.join", join)]);
+    run(
+        &mut session,
+        &[("scene.select", json!({ "objects": all([three]) }))],
+    );
+    let world = session.window.state().world();
+    assert_eq!(world.get::<ChildOf>(three).unwrap().0, two);
+    assert!(center(&session, three).distance(before) < 1e-3);
+    assert_eq!(mesh(&session, two).count(Domain::Vertex), 16);
+}
+
+#[test]
+fn objects_with_the_same_mesh_are_divided_and_joined_alone() {
+    let mut session = Session::new();
+    let one = add_cube(&mut session, "One", json!({}));
+    let two = add_cube(
+        &mut session,
+        "Two",
+        json!({ "translation": [3.0, 0.0, 0.0] }),
+    );
+    run(
+        &mut session,
+        &[
+            ("mesh.join", json!({ "objects": all([one, two]) })),
+            ("scene.duplicate", json!({ "objects": all([two]) })),
+        ],
+    );
+    let other = objects(&session).into_iter().find(|it| *it != two).unwrap();
+    let parts = json!({ "objects": all([two]), "by": "LooseParts" });
+    run(&mut session, &[("mesh.separate", parts)]);
+    assert_eq!(mesh(&session, two).count(Domain::Vertex), 8);
+    assert_eq!(mesh(&session, other).count(Domain::Vertex), 16);
+    undo(&mut session.window);
+
+    let both = json!({ "objects": all([two, other]), "by": "LooseParts" });
+    run(&mut session, &[("mesh.separate", both)]);
+    let known = objects(&session);
+    assert_eq!(known.len(), 4);
+    assert!(
+        known
+            .iter()
+            .all(|it| mesh(&session, *it).count(Domain::Vertex) == 8)
+    );
+    undo(&mut session.window);
+
+    let extra = add_cube(&mut session, "Extra", json!({}));
+    run(
+        &mut session,
+        &[("mesh.join", json!({ "objects": all([extra, two]) }))],
+    );
+    assert_eq!(mesh(&session, two).count(Domain::Vertex), 24);
+    assert_eq!(mesh(&session, other).count(Domain::Vertex), 16);
+}
+
+#[test]
+fn a_new_origin_keeps_the_rotation_and_the_scale() {
+    let mut session = Session::new();
+    let one = add_cube(&mut session, "One", unusual());
+    let old = *session
+        .window
+        .state()
+        .world()
+        .get::<Transform>(one)
+        .unwrap();
+    let cursor = json!({ "to": "Point", "point": [4.0, 5.0, 6.0] });
+    let origin = json!({ "objects": all([one]), "to": "Cursor" });
+    run(
+        &mut session,
+        &[
+            ("modeling.place_cursor", cursor),
+            ("mesh.set_origin", origin),
+        ],
+    );
+    let new = *session
+        .window
+        .state()
+        .world()
+        .get::<Transform>(one)
+        .unwrap();
+    assert_eq!((new.rotation, new.scale), (old.rotation, old.scale));
+    assert_ne!(new.translation, old.translation);
+}
+
+/// The order of the selection does not matter, and what has no mesh is left alone.
+#[test]
+fn every_selected_place_is_applied() {
+    let mut session = Session::new();
+    let parent = json!({ "translation": [1.0, 2.0, 3.0], "scale": [2.0, 2.0, 2.0] });
+    let parent = add_cube(&mut session, "Parent", parent);
+    let child = add_cube(
+        &mut session,
+        "Child",
+        json!({ "translation": [5.0, 0.0, 0.0] }),
+    );
+    put_below(&mut session, child, parent);
+    run(
+        &mut session,
+        &[("scene.add_entity", json!({ "name": "Empty" }))],
+    );
+    let empty = find(session.window.state().world(), "Empty");
+    let before = seen(&session, child);
+    let apply = json!({ "objects": all([empty, child, parent]) });
+    run(&mut session, &[("mesh.apply_place", apply)]);
+    let world = session.window.state().world();
+    for object in [parent, child] {
+        let left = *world.get::<Transform>(object).unwrap();
+        assert_eq!(left, Transform::default());
+    }
+    assert_same(&seen(&session, child), &before);
+    let alone = json!([{ "action": "mesh.join", "settings": { "objects": all([child, empty]) } }]);
+    session.refused("run_actions", json!({ "label": "Non", "actions": alone }));
+}
+
+#[test]
+fn a_modifier_that_fails_does_nothing_once_converted() {
+    let mut session = Session::new();
+    let one = add_cube(&mut session, "One", json!({}));
+    let add = |kind| {
+        let settings = json!({ "object": format!("{one:?}"), "kind": kind });
+        ("modifier.add", settings)
+    };
+    run(
+        &mut session,
+        &[add("modifier.boolean"), add("modifier.subdivision")],
+    );
+    run(
+        &mut session,
+        &[("mesh.convert", json!({ "objects": all([one]) }))],
+    );
+    assert!(modifiers_of(session.window.state().world(), one).is_empty());
+    assert_eq!(mesh(&session, one).count(Domain::Face), 24);
+}

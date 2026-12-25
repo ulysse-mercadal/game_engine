@@ -3,6 +3,10 @@
 use glam::{DVec3, Vec3};
 use std::collections::HashMap;
 
+/// A shape is flat if it is not thicker than this many times what cannot be told apart. Both of its
+/// sides would be the same face otherwise.
+const FLAT: f64 = 8.0;
+
 /// A triangle of the hull while it grows.
 struct Side {
     corners: [u32; 3],
@@ -56,7 +60,7 @@ pub fn hull(points: &[Vec3]) -> Around {
     let normal = along.cross(points[c] - points[a]).normalize();
     let from_plane = |point: DVec3| (point - points[a]).dot(normal);
     let d = farthest(&points, |point| from_plane(point).abs());
-    if from_plane(points[d]).abs() <= near {
+    if from_plane(points[d]).abs() <= near * FLAT {
         return Around::Flat(outline(&points, normal, near));
     }
     let [b, c] = match from_plane(points[d]) > 0.0 {

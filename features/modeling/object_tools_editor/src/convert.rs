@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps};
+use crate::steps::{InSteps, Steps, with_mesh};
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use editor_api::ui_kit::tr;
@@ -21,7 +21,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
 }
 
 /// Puts what the modifiers of objects do in their mesh, and removes the modifiers. A mesh that comes
-/// from a file can be changed from then on.
+/// from a file can be changed from then on. A modifier that shows an error does nothing.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "mesh.convert")]
 pub struct ConvertToMesh {
@@ -32,13 +32,13 @@ pub struct ConvertToMesh {
 impl Action for ConvertToMesh {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         ctx.check_stopped()?;
-        ctx.objects(&self.objects).map(drop)
+        with_mesh(ctx, &self.objects).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
-        let changed = objects.clone();
+        let changed = with_mesh(ctx, &self.objects)?;
         let change = move |steps: &mut Steps| {
             let mut objects = changed.into_iter();
             objects.try_for_each(|object| convert(steps, object))
@@ -49,7 +49,8 @@ impl Action for ConvertToMesh {
     }
 }
 
-/// Applies all the modifiers of an object. Those that are off do nothing, as in the view.
+/// Applies all the modifiers of an object. Those that are off or that fail do nothing, as in the
+/// view.
 ///
 /// # Arguments
 ///
@@ -67,8 +68,7 @@ fn convert(steps: &mut Steps, object: Entity) -> Result<(), CommandError> {
     for modifier in &modifiers {
         let step = ModifierStep::read(steps.world, &extensions, object, *modifier);
         if let Some(step) = step {
-            let result = step.apply(&mesh);
-            mesh = result.map_err(|error| CommandError::new(error.to_string()))?;
+            mesh = step.apply(&mesh).unwrap_or(mesh);
         }
     }
     drop(extensions);

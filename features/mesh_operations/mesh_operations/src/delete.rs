@@ -44,17 +44,20 @@ impl Operation for Delete {
             _ => others(&selection.faces),
         };
         let edges = match self.what {
-            Removed::Faces => needed_edges(mesh, &selection, &faces),
+            Removed::Faces => without_edges_of(mesh, &selection),
             Removed::OnlyFaces => vec![true; mesh.count(Domain::Edge)],
             _ => others(&selection.edges),
         };
-        let keeps_all = matches!(self.what, Removed::OnlyFaces | Removed::EdgesAndFaces);
+        let vertices = match self.what {
+            Removed::OnlyFaces | Removed::EdgesAndFaces => vec![true; mesh.count(Domain::Vertex)],
+            _ => others(&selection.vertices),
+        };
         let kept = Kept {
-            vertices: needed_vertices(mesh, &selection, &edges, keeps_all),
+            vertices,
             edges,
             faces,
         };
-        Ok(without_selection(kept.of(mesh)))
+        Ok(without_selection(kept.with_needs(mesh).of(mesh)))
     }
 }
 
@@ -73,53 +76,17 @@ fn without_vertices(mesh: &EditMesh, removed: &[bool]) -> EditMesh {
     rebuild(builder, |vertex| vertices[vertex as usize], |_| true).finish()
 }
 
-/// Every edge, except those that only had faces that go.
+/// Every edge, except those of the selected faces.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 /// * `selection` - What is selected.
-/// * `keeps_face` - Whether each face stays.
-fn needed_edges(mesh: &EditMesh, selection: &Selection, keeps_face: &[bool]) -> Vec<bool> {
-    let mut is_lost = vec![false; mesh.count(Domain::Edge)];
+fn without_edges_of(mesh: &EditMesh, selection: &Selection) -> Vec<bool> {
+    let mut keeps = vec![true; mesh.count(Domain::Edge)];
     for face in selection.elements(Domain::Face) {
-        mesh.face(face)
-            .edges()
-            .for_each(|edge| is_lost[edge as usize] = true);
-    }
-    for (face, _) in mesh.faces().zip(keeps_face).filter(|(_, keeps)| **keeps) {
-        face.edges().for_each(|edge| is_lost[edge as usize] = false);
-    }
-    is_lost.into_iter().map(|is_lost| !is_lost).collect()
-}
-
-/// Whether each vertex stays: all of them, except the selected ones that no edge that
-/// stays uses.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `selection` - What is selected.
-/// * `keeps_edge` - Whether each edge stays.
-/// * `keeps_all` - Whether vertices stay even without an edge.
-fn needed_vertices(
-    mesh: &EditMesh,
-    selection: &Selection,
-    keeps_edge: &[bool],
-    keeps_all: bool,
-) -> Vec<bool> {
-    let mut keeps: Vec<_> = selection
-        .vertices
-        .iter()
-        .map(|it| keeps_all || !it)
-        .collect();
-    for (ends, _) in mesh
-        .edges()
-        .iter()
-        .zip(keeps_edge)
-        .filter(|(_, keeps)| **keeps)
-    {
-        ends.iter().for_each(|end| keeps[*end as usize] = true);
+        let face = mesh.face(face);
+        face.edges().for_each(|edge| keeps[edge as usize] = false);
     }
     keeps
 }

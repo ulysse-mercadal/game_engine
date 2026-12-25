@@ -53,6 +53,9 @@ impl Shape {
     ///
     /// * `mesh` - The mesh.
     fn add_to(self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        if !self.positions.iter().all(|place| place.is_finite()) {
+            return Err(OperationError::new("the size is not a number"));
+        }
         let mut builder = MeshBuilder::new(mesh);
         builder.copy_all(|position| position);
         let first = builder.vertex_count() as u32;

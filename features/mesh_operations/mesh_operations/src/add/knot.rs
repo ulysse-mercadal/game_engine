@@ -16,8 +16,8 @@ pub struct AddKnot {
     pub thickness: f32,
     /// How many times it goes around the center.
     pub turns: u32,
-    /// How many times it goes through the middle. With a number that divides the turns, or the
-    /// other way, it is not a knot anymore.
+    /// How many times it goes through the middle. If a number above 1 divides both this one and the
+    /// turns, the tube goes several times over the same line.
     pub loops: u32,
     /// How many parts there are along the tube.
     pub segments: u32,

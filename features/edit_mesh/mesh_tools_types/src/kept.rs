@@ -14,6 +14,30 @@ impl Kept {
         lists.all(|list| !list.contains(&false))
     }
 
+    /// The same, with the edges of the faces that stay, and the vertices of the edges.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the lists are for another mesh.
+    #[must_use]
+    pub fn with_needs(mut self, mesh: &EditMesh) -> Self {
+        let faces = mesh.faces().zip(&self.faces);
+        for (face, _) in faces.filter(|(_, keeps)| **keeps) {
+            face.edges()
+                .for_each(|edge| self.edges[edge as usize] = true);
+        }
+        let edges = mesh.edges().iter().zip(&self.edges);
+        for (ends, _) in edges.filter(|(_, keeps)| **keeps) {
+            ends.iter()
+                .for_each(|end| self.vertices[*end as usize] = true);
+        }
+        self
+    }
+
     /// The mesh with only what stays.
     ///
     /// # Arguments

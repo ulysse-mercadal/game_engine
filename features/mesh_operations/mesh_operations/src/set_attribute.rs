@@ -24,6 +24,22 @@ pub enum Given {
     Vector(Vec3),
 }
 
+impl Given {
+    /// Whether values with a name can be of this kind. Those that the engine reads have only one.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
+    fn can_be(self, name: &str) -> bool {
+        match name {
+            names::SEAM | names::SHARP | names::SMOOTH => matches!(self, Self::Mark(_)),
+            names::MATERIAL => matches!(self, Self::Whole(_)),
+            names::CREASE | names::BEVEL_WEIGHT => matches!(self, Self::Number(_)),
+            _ => true,
+        }
+    }
+}
+
 /// Gives a value to the selected elements, for modifiers and materials to use it. The others keep
 /// theirs, or get 0 if there was none.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -54,13 +70,18 @@ impl Operation for SetAttribute {
         if !selection.list(domain).contains(&true) {
             return Err(OperationError::new("no such element is selected"));
         }
-        if self.name.trim().is_empty() {
+        let name = self.name.trim();
+        if name.is_empty() {
             return Err(OperationError::new("the values need a name"));
         }
-        if self.name.starts_with(names::FOR_TOOLS) {
+        if name.starts_with(names::FOR_TOOLS) {
             return Err(OperationError::new("this name is for the editor"));
         }
-        let name = self.name.trim();
+        if !self.value.can_be(name) {
+            return Err(OperationError::new(
+                "the values with this name are of another kind",
+            ));
+        }
         match self.value {
             Given::Mark(value) => with_value(mesh, &selection, domain, name, value),
             Given::Whole(value) => with_value(mesh, &selection, domain, name, value),

@@ -119,33 +119,20 @@ impl ConvexHull {
 /// * `mesh` - The mesh. Its first vertices and edges are those that it had before.
 /// * `before` - What was selected.
 fn without_loose(mesh: &EditMesh, before: &Selection) -> EditMesh {
-    let mut edges = vec![true; mesh.count(Domain::Edge)];
-    let mut vertices = vec![true; mesh.count(Domain::Vertex)];
-    before
-        .elements(Domain::Edge)
-        .for_each(|edge| edges[edge as usize] = false);
-    for edge in mesh
-        .faces()
-        .flat_map(|face| face.edges().collect::<Vec<_>>())
-    {
-        edges[edge as usize] = true;
-    }
-    before
-        .elements(Domain::Vertex)
-        .for_each(|vertex| vertices[vertex as usize] = false);
-    for (ends, _) in mesh.edges().iter().zip(&edges).filter(|(_, keeps)| **keeps) {
-        ends.iter().for_each(|end| vertices[*end as usize] = true);
-    }
+    let others = |list: &[bool], count| {
+        let others = list.iter().map(|it| !it).chain(std::iter::repeat(true));
+        others.take(count).collect()
+    };
     let kept = Kept {
-        vertices,
-        edges,
+        vertices: others(&before.vertices, mesh.count(Domain::Vertex)),
+        edges: others(&before.edges, mesh.count(Domain::Edge)),
         faces: vec![true; mesh.count(Domain::Face)],
     };
-    kept.of(mesh)
+    kept.with_needs(mesh).of(mesh)
 }
 
-/// The corners of a new face, made from those of a selected face that has all of its vertices if
-/// there is one, with this face.
+/// The corners of a new face, made from those of a face that has all of its vertices if there is
+/// one, with this face. The new one takes its place, so all its vertices have to be selected.
 ///
 /// # Arguments
 ///
@@ -168,7 +155,9 @@ fn as_before(
     let known = faces.find_map(|face| {
         let corners = vertices.iter().map(|vertex| corner_of(face, *vertex));
         let corners = corners.collect::<Option<Vec<_>>>()?;
-        selection.faces[face as usize].then_some((face, corners))
+        let is_selected = |vertex: u32| selection.vertices[vertex as usize];
+        let is_inside = mesh.face(face).vertices().all(is_selected);
+        is_inside.then_some((face, corners))
     });
     let Some((face, corners)) = known else {
         let corners = vertices.iter().map(|vertex| (*vertex, Mix::nothing()));
