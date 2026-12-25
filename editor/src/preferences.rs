@@ -20,7 +20,7 @@ pub struct Preferences {
     pub typeface: Typeface,
     /// `None` for the one of the system.
     pub language: Option<Language>,
-    /// See [`crate::assistant`].
+    /// Whether an AI may connect to the editor. The user decides in the preferences.
     pub allows_ai: bool,
 }
 

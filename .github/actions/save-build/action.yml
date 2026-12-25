@@ -1,0 +1,28 @@
+name: Save the build
+description: Saves what is built for the next runs, once everything is built
+
+inputs:
+  key:
+    description: The one that `setup` gives
+    required: true
+  folder:
+    description: Where Cargo builds
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Only dev saves its builds. Pull requests read them, and their own would push them out of
+    # the room that GitHub gives.
+    - name: Record what was built
+      if: github.ref == 'refs/heads/dev'
+      shell: bash
+      run: python3 .github/scripts/date_sources.py record "${{ inputs.folder }}/cached-sources"
+    - name: Save the build
+      if: github.ref == 'refs/heads/dev'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          ~/.cargo/registry
+          ${{ inputs.folder }}
+        key: ${{ inputs.key }}
