@@ -248,8 +248,13 @@ Protocol. Open `Extensions > Connect an AI`, allow the connection, and copy the 
 for Claude Code or the settings for another AI. The AI then starts `engine-mcp`, which is
 beside the editor and finds it by itself.
 
-It can read and change objects, use the menus, the mouse and the keyboard, see the window, play
-the game, and read and write the files of the project. What it changes in the scene can be
+It can do what the user does by running the same actions. To keep its context small, it does not
+get a tool for each of them: it searches for an action with a few words, reads the settings of
+those it needs, then runs several at once. They are undone as one change, and nothing is changed
+if one of them fails.
+
+It can also read and change objects, use the menus, the mouse and the keyboard, see the window,
+play the game, and read and write the files of the project. What it changes in the scene can be
 undone, but not the files it writes. Nothing is listened to until you allow it, and then only
 programs of this computer that can read your files can connect. The tools are the variants of
 `Call`, in `core/ai_link`.
@@ -276,8 +281,18 @@ the editor. The names that a plugin registers are in English too, and the editor
 them. Tests fail when a text is missing. To add a language, add it to `Language` and write
 its files.
 
-A plugin also adds actions to the menu `Scene`, with their shortcuts, and tells how its
-components look: their icon, the names and units of their fields, and lines to draw over
+What the user can do is an `Action`: a type whose fields are the settings, with a function that
+sends the commands. `EditorRegistrar::action` gives it a name, and lines in the menu `Scene` with
+their shortcuts. A panel runs it with `Commands::act`. An AI finds it too, and reads the
+documentation of the type and of its fields, so tests fail when it is missing. An action never
+reads the mouse nor the window: a gesture turns them into settings first. One that other plugins
+complete, such as adding a modifier, gives what they bring in `Action::kinds`. See
+`scene_editor/src/actions.rs`.
+
+Some panels still send commands themselves. They are listed in
+`tests/architecture/direct_changes.txt`, and a test refuses new ones.
+
+A plugin also tells how its components look: their icon, the names and units of their fields, and lines to draw over
 the view. `light_editor` does only that. Components need no panel: the inspector builds
 theirs from their type.
 
