@@ -20,6 +20,10 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 /// several threads create pipelines from it on the same device:
 /// <https://github.com/gfx-rs/wgpu/pull/10805>.
 ///
+/// Devices are opened one after the other. The part of Windows that converts shaders,
+/// `dxilconv.dll`, prepares itself during the first conversion, and wgpu converts one when
+/// it opens a device. Two first conversions at the same time make the program crash.
+///
 /// # Panics
 ///
 /// The APIs listed in `ENGINE_TEST_BACKENDS` must work, so that the CI notices when
@@ -46,10 +50,24 @@ struct Loan {
 /// Those that no thread uses.
 static FREE: Mutex<Vec<&'static [Gpu]>> = Mutex::new(Vec::new());
 
+/// Held by the thread that opens devices.
+///
+/// It is not the lock of [`FREE`]. Windows lets a thread that ends give its devices back
+/// while no library can be loaded, and to open a device loads some, so each thread would
+/// wait for the other.
+static OPENING: Mutex<()> = Mutex::new(());
+
+/// Graphics cards that no thread uses, if there are some.
+fn take_free() -> Option<&'static [Gpu]> {
+    FREE.lock().unwrap_or_else(PoisonError::into_inner).pop()
+}
+
 impl Loan {
     fn new() -> Self {
-        let free = FREE.lock().unwrap_or_else(PoisonError::into_inner).pop();
-        let gpus = free.unwrap_or_else(|| Box::leak(open().into_boxed_slice()));
+        let gpus = take_free().unwrap_or_else(|| {
+            let _alone = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+            take_free().unwrap_or_else(|| Box::leak(open().into_boxed_slice()))
+        });
         Self { gpus }
     }
 }
