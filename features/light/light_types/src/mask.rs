@@ -34,7 +34,7 @@ impl LightMask {
     ///
     /// # Arguments
     ///
-    /// * `level` - The level, from 0 for the largest.
+    /// * `level` - The level, from 0 for the largest, less than [`LEVELS`](Self::LEVELS).
     pub fn level_size(level: u32) -> [u32; 2] {
         Self::SIZE.map(|side| side >> level)
     }

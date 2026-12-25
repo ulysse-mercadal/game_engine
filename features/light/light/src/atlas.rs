@@ -18,7 +18,7 @@ impl Atlas {
     ///
     /// # Arguments
     ///
-    /// * `sizes` - Side of each square.
+    /// * `sizes` - Side of each square, a power of 2, in parts of the height of the texture. The areas are in the same order.
     pub fn pack(mut sizes: Vec<u32>) -> Vec<Vec4> {
         shrink(&mut sizes);
         let mut order: Vec<_> = (0..sizes.len()).collect();

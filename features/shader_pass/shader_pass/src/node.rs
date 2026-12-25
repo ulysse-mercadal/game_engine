@@ -41,7 +41,8 @@ impl ShaderNode {
     /// # Errors
     ///
     /// Fails if the settings are about something that the shader does not have, or if
-    /// an output has neither a format nor colors in floating point.
+    /// an output that does not give decimal numbers has neither a format nor an input
+    /// to follow (`like`).
     pub fn new(
         settings: Settings,
         source: String,

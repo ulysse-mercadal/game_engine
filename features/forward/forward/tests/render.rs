@@ -315,9 +315,10 @@ fn two_colors(left: [u8; 4], right: [u8; 4]) -> LightMask {
     LightMask::new(levels.collect()).expect("it has the right size")
 }
 
-/// The colors are on the left and on the right of the image. The lamp is then upside
-/// down, then turned so that the middle of the image is on the right of what it lights.
-/// At the end, another lamp has another mask.
+/// Each check tells which of red, green and blue are bright on the left, then on the
+/// right of the image. The lamp is first straight, then upside down, then turned so
+/// that the middle of its mask is on the right. Upside down again, its mask is
+/// replaced. At the end, a second lamp has another mask.
 #[test]
 fn a_mask_colors_the_light() {
     const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -774,7 +775,8 @@ fn a_replaced_image_shows_at_once() {
     });
 }
 
-/// One corner changes more times than an image remembers, and the other one only once.
+/// The same corner changes once, then many times before the next image. The rest of the
+/// image stays as it was.
 #[test]
 fn a_part_of_an_image_can_change() {
     with_every_api(|studio| {
@@ -956,11 +958,11 @@ fn an_image_tells_what_it_cost() {
     });
 }
 
-/// A renderer only reads what changed since the last image. It must give the same as another
-/// one that has never seen the scene.
+/// A renderer only reads what changed since the last image. It must give the same as
+/// another one that has never seen the scene.
 ///
-/// Among the changes, an object is turned inside out, and another one has two computed
-/// meshes instead of one of its own.
+/// Among the changes, an object is turned inside out, and later the same object has two
+/// computed meshes instead of one of its own.
 #[test]
 fn every_change_shows() {
     type Step = fn(&mut Studio, &[Entity]);
@@ -1051,7 +1053,7 @@ fn every_change_shows() {
     });
 }
 
-/// How many of the three objects of a scene are drawn, from the left.
+/// Which of the three objects of a scene are drawn, from the left.
 ///
 /// # Arguments
 ///

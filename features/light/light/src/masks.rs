@@ -54,7 +54,9 @@ impl<'a> Masks<'a> {
         layer.map_or(0, |layer| layer as u32 + 1)
     }
 
-    /// Only sends the masks that the texture of the frame before does not have.
+    /// The texture with the masks of this frame. If the one of the frame before has as
+    /// many layers, it is kept, and only the masks that it does not have are sent.
+    /// Otherwise a new one is made, and every mask is sent.
     ///
     /// # Arguments
     ///
@@ -90,6 +92,9 @@ fn find<'a>(assets: Option<&'a Assets>, name: &str) -> Option<(u64, &'a LightMas
 
 /// Revision of the mask in each layer, 0 for an empty one. Masks stay where they are,
 /// even when no light uses them for a while, until another one needs the place.
+///
+/// If there are more masks than layers, all of them are placed again, in a number of
+/// layers that is a power of 2.
 ///
 /// # Arguments
 ///

@@ -9,7 +9,7 @@ const LIMITS: [f32; 2] = [1000.0, 15000.0];
 ///
 /// # Arguments
 ///
-/// * `kelvins` - How hot it is: 1900 for a candle, 6500 for the light of the day.
+/// * `kelvins` - How hot it is: 1900 for a candle, 6500 for the light of the day. Below 1000 or above 15000, the color is that of the closest limit.
 pub fn temperature_color(kelvins: f32) -> Vec3 {
     let [lowest, highest] = LIMITS;
     let [x, y] = chromaticity(kelvins.clamp(lowest, highest));

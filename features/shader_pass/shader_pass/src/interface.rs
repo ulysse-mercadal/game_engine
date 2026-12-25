@@ -95,7 +95,8 @@ impl Interface {
     /// # Errors
     ///
     /// Fails if the shader is not valid, does not have exactly one `@fragment`
-    /// function, or uses something that a pass cannot give it.
+    /// function, does not return a color with a `@location`, or uses something that a
+    /// pass cannot give it.
     pub fn read(source: &str, path: &str) -> Result<Self, RenderError> {
         let module = wgsl::parse_str(source)
             .map_err(|error| RenderError::new(error.emit_to_string_with_path(source, path)))?;
@@ -114,8 +115,8 @@ impl Interface {
         Ok(interface)
     }
 
-    /// Variables that the shader never uses are not part of its interface: the GPU
-    /// would refuse them.
+    /// Adds the inputs, the samplers and the uniform that the shader uses. Variables
+    /// that it never uses are not part of its interface: the GPU would refuse them.
     ///
     /// # Arguments
     ///

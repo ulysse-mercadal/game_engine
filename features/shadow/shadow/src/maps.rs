@@ -43,7 +43,7 @@ impl ShadowMaps {
     ///
     /// # Arguments
     ///
-    /// * `size` - Height of the texture.
+    /// * `size` - Height of the texture, in pixels.
     pub fn new(size: u32) -> Self {
         Self { size, gpu: None }
     }
