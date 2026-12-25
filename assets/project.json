@@ -7,6 +7,7 @@
     "shader_pass",
     "import",
     "gltf_import",
+    "skeleton",
     "animation",
     "easing",
     "curve_modifiers"
@@ -22,6 +23,7 @@
     "asset_editor",
     "stats_editor",
     "import_editor",
+    "skeleton_editor",
     "animation_editor"
   ],
   "pipeline": "pipelines/forward.json",
