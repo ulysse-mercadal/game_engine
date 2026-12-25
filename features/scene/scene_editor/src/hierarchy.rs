@@ -183,7 +183,8 @@ impl Tree<'_> {
     /// * `ui` - Where to draw it.
     /// * `ctx` - What the panel can read and change.
     /// * `entity` - The object.
-    /// * `depth` - How many parents it has.
+    /// * `depth` - How far the row is from the left: 1 for an object without a parent,
+    ///   since the row of the scene is at 0.
     fn entity(&mut self, ui: &mut Ui, ctx: &mut PanelContext, entity: Entity, depth: usize) {
         let mut children = ctx.world.sources::<ChildOf>(entity).to_vec();
         children.sort_by_cached_key(|child| rank(ctx.world, *child));
@@ -231,8 +232,10 @@ impl Tree<'_> {
     /// * `ui` - Where to draw it.
     /// * `ctx` - What the panel can read and change.
     /// * `entity` - The object.
-    /// * `depth` - How far the row is from the left, as a number of parents.
-    /// * `is_open` - Whether its children are shown. `None` if there is nothing to open.
+    /// * `depth` - How far the row is from the left, as a number of steps. 0 is the left
+    ///   edge.
+    /// * `is_open` - Whether its children are shown. `None` for a row without a chevron: it
+    ///   has no children, or it was found by the search.
     fn row(
         &mut self,
         ui: &mut Ui,
@@ -267,10 +270,11 @@ impl Tree<'_> {
         response.is_toggled
     }
 
-    /// Does what the user does with the row of an object: selects it, drags it, or uses
-    /// its menu.
+    /// Does what the user does with the row of an object: selects it, drags it, or uses its
+    /// menu.
     ///
-    /// What the user does with a selected row is for all the selected ones.
+    /// Hiding, dragging and most of the menu are for all the selected objects if this one
+    /// is selected. A new child and a new name are only for this one.
     ///
     /// # Arguments
     ///
@@ -343,7 +347,9 @@ impl Tree<'_> {
         }
     }
 
-    /// Selects the object that was clicked, with the others if a key is held.
+    /// Selects the object that was clicked. With Ctrl, or Cmd on macOS, adds it to the
+    /// selection or takes it out. With Shift, notes it as the end of a range, see
+    /// `Tree::select_range`.
     ///
     /// # Arguments
     ///
@@ -361,10 +367,10 @@ impl Tree<'_> {
         }
     }
 
-    /// Done once every row is known. The main entity stays the same, to choose another
-    /// end after.
+    /// Selects the rows from the main one to the one clicked with Shift, once every row is
+    /// known. The main one stays the same, to choose another end after.
     ///
-    /// If the main one is in a closed parent, or left out by the search, only the last
+    /// If the main one is in a closed parent, or left out by the search, only the clicked
     /// one is selected.
     ///
     /// # Arguments
@@ -384,7 +390,8 @@ impl Tree<'_> {
         ctx.selection.select_all(others.chain(main));
     }
 
-    /// Shows the field for the name of an object, in place of its row.
+    /// Shows the field for the name of an object, in place of the name in its row, from the
+    /// next frame.
     ///
     /// # Arguments
     ///
@@ -401,7 +408,7 @@ impl Tree<'_> {
     /// * `ui` - Where to draw it.
     /// * `ctx` - What the panel can read and change.
     /// * `entity` - The object.
-    /// * `name` - The name that it has.
+    /// * `name` - What the row shows: its name, or its number if it has none.
     /// * `label` - Where the name is in the row.
     fn rename(
         &mut self,
@@ -556,8 +563,8 @@ fn row_id(entity: Entity) -> Id {
     Id::unique(("hierarchy", entity))
 }
 
-/// Whether something is dragged over a row. It is only known for the next frame, since
-/// the row is drawn before.
+/// Whether something was dragged over a row in the last frame. The row is drawn before this
+/// frame knows it.
 ///
 /// # Arguments
 ///
@@ -574,7 +581,7 @@ fn is_target(ui: &Ui, row: Id) -> bool {
 ///
 /// * `ui` - Any part of the window.
 /// * `row` - The id of the row.
-/// * `is_target` - Whether there is.
+/// * `is_target` - Whether something is dragged over it.
 fn remember_target(ui: &Ui, row: Id, is_target: bool) {
     let id = row.with("target");
     ui.data_mut(|data| data.insert_temp(id, is_target));

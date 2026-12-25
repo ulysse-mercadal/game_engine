@@ -190,7 +190,7 @@ impl Editor {
         }
     }
 
-    /// Adds plugins that are a part of the program.
+    /// Adds plugins that are a part of the program, or replaces those with the same id.
     ///
     /// # Arguments
     ///
@@ -199,7 +199,9 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// Fails if two plugins have the same id, or if what they add cannot be together.
+    /// Fails if two of the new plugins have the same id, if what they add cannot be
+    /// together, or if one panics while it tells what it brings. If only those of the
+    /// panels fail, those of the engine stay.
     pub fn install(
         &mut self,
         logic: Vec<Box<dyn LogicPlugin>>,
@@ -769,7 +771,7 @@ impl Editor {
 ///
 /// * `ui` - Where to draw it.
 /// * `title` - What is wrong.
-/// * `help` - What the user can do.
+/// * `help` - More about it, such as what is missing.
 fn panel_problem(ui: &mut Ui, title: &str, help: &str) {
     empty_state(ui, Icon::Plugin, title, help);
 }
