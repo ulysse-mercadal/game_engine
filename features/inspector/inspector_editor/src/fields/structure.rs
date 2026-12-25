@@ -268,7 +268,7 @@ pub(super) fn closed_summary(value: &Value, field: Field) -> Option<String> {
 /// # Arguments
 ///
 /// * `name` - The name of the field in the code.
-pub(super) fn label(name: &str) -> String {
+fn label(name: &str) -> String {
     let text = name.replace('_', " ");
     let mut letters = text.chars();
     let first = letters.next().map(char::to_uppercase);

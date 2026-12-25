@@ -146,7 +146,7 @@ fn numbers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
 /// # Arguments
 ///
 /// * `ctx` - What the panel can read and change.
-/// * `gesture` - The drag that the change is a part of.
+/// * `gesture` - The drag that the change is a part of. `None` if it is not a drag.
 /// * `new` - The new length and the new speed.
 fn set_length(ctx: &mut PanelContext, gesture: Option<Id>, new: Timeline) {
     let length = SetLength {

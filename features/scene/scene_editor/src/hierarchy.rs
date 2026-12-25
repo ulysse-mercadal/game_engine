@@ -429,7 +429,8 @@ impl Tree<'_> {
     }
 }
 
-/// What is done to an object is for all the selected ones, if it is one of them.
+/// The objects that a change to one of them is for: all the selected ones if it is selected, or
+/// else only this one.
 ///
 /// # Arguments
 ///

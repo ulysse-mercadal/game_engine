@@ -163,8 +163,8 @@ impl Candidate {
         })
     }
 
-    /// Adds the plugin to the engine, with what it declared. Returns why it failed, if it did: it
-    /// is there all the same, for what it added to be removed.
+    /// Adds the plugin to the engine, with what it declared. Returns its id and why it failed, if
+    /// it did. Even then the plugin is kept, so that what it added can be removed.
     ///
     /// # Arguments
     ///

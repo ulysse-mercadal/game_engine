@@ -222,8 +222,9 @@ impl Finder<'_, '_> {
         None
     }
 
-    /// Selects what is under a circle while the button is pressed. The wheel changes the size of
-    /// the circle. Returns the brush, which goes on until the user leaves it.
+    /// Selects what is under a circle while the button is pressed, or removes it from the selection
+    /// with the shift key or the middle button. The wheel changes the size of the circle. Returns
+    /// the brush, which goes on until the user leaves it.
     ///
     /// # Arguments
     ///

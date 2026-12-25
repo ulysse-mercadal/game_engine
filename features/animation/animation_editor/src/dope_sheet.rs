@@ -195,7 +195,8 @@ impl DopeSheet {
         }
     }
 
-    /// The keys of some curves, on the same line.
+    /// The keys of some curves, on the same line. Only the line of a single curve has bars, see
+    /// [`Self::bars`].
     ///
     /// # Arguments
     ///
