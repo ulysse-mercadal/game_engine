@@ -29,7 +29,7 @@ pub struct Session {
 }
 
 impl Session {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let project = Copy::new();
         let window = project.open();
         Self::of(project, window)
@@ -491,7 +491,7 @@ fn an_ai_places_objects_and_changes_their_components() {
 }
 
 /// Any object of the scene that shows a mesh.
-fn object_with_mesh(window: &Window) -> Entity {
+pub fn object_with_mesh(window: &Window) -> Entity {
     let meshes = window.state().world().query::<(Entity, &MeshInstance)>();
     meshes.iter().next().expect("the scene has a mesh").0
 }
@@ -576,7 +576,7 @@ fn every_action_is_described() {
 ///
 /// * `session` - The AI.
 /// * `actions` - Each one with its settings.
-fn run(session: &mut Session, actions: Value) -> String {
+pub fn run(session: &mut Session, actions: Value) -> String {
     let settings = json!({ "label": "Essai", "actions": actions });
     session.get("run_actions", settings)
 }
@@ -800,6 +800,11 @@ fn an_ai_waits_for_the_user_to_end_a_gesture() {
         ("control_game", json!({ "action": "start" })),
         ("use_menu", json!({ "item": "save_scene" })),
         ("change_scene", create),
+        (
+            "write_file",
+            json!({ "path": "scenes/new.scene", "content": "" }),
+        ),
+        ("select_objects", json!({ "objects": [] })),
     ] {
         let why = session.refused(name, arguments);
         assert!(why.contains("middle of a change"), "{name}: {why}");

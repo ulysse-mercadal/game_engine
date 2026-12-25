@@ -45,7 +45,9 @@ core/render/tests/graph.rs
 editor/src/action_run.rs
 editor/src/actions.rs
 editor/src/assistant/actions.rs
+editor/src/guard.rs
 editor/tests/editor/actions.rs
+editor/tests/editor/assistant_tools.rs
 editor/tests/editor/bones.rs
 editor/tests/editor/weights.rs
 features/animation/animation_editor/src/actions.rs
