@@ -253,9 +253,9 @@ impl Editor {
             ui.request_repaint();
         }
         for command in commands.take_held() {
-            let inverse = self.show(command);
-            self.held.extend(inverse);
+            self.hold(command);
         }
+        self.show_asked_actions(&mut commands);
         self.follow_requests(ui.ctx(), &mut commands);
         if self.selection.update() || has_requests {
             // Panels were drawn before the change.
@@ -285,6 +285,16 @@ impl Editor {
         result
             .inspect_err(|error| self.report("scene", error.to_string()))
             .ok()
+    }
+
+    /// Shows a change until the next frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - The change.
+    pub(crate) fn hold(&mut self, command: Box<dyn Command>) {
+        let inverse = self.show(command);
+        self.held.extend(inverse);
     }
 
     /// Goes back to the scene without what is only shown.

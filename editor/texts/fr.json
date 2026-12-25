@@ -124,5 +124,6 @@
   "Previous workspace": "Espace de travail précédent",
   "Ctrl + Page Down": "Ctrl + Page suivante",
   "Ctrl + Page Up": "Ctrl + Page précédente",
-  "the action `{id}` is not there": "l'action `{id}` n'est pas là"
+  "the action `{id}` is not there": "l'action `{id}` n'est pas là",
+  "Its plugin does not run": "Son extension ne fonctionne pas"
 }
