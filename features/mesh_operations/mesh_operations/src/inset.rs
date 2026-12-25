@@ -56,49 +56,15 @@ impl Inset {
     fn region(&self, mesh: &EditMesh, topology: &Topology, selection: &Selection) -> EditMesh {
         let border = region_border(topology, &selection.faces, mesh.count(Domain::Edge));
         let fan_of = fans(mesh, topology, &selection.faces);
-        let mut inward: HashMap<u32, Vec<Vec3>> = HashMap::new();
-        for corner in &border {
-            let ends = [*corner, topology.next(*corner)];
-            let [start, end] = ends.map(|it| mesh.position(mesh.corner_vertex(it)));
-            let normal = mesh.face_normal(topology.corner_face(*corner));
-            let direction = normal.cross(end - start).normalize_or_zero();
-            for end in ends {
-                let fan = fan_of[end as usize];
-                inward.entry(fan).or_default().push(direction);
-            }
-        }
-        let corners = selection.elements(Domain::Face);
-        let corners = corners.flat_map(|face| mesh.face(face).indices());
-        let corners: Vec<_> = corners.collect();
-        let mut lift: HashMap<u32, Vec3> = HashMap::new();
-        for corner in &corners {
-            let normal = mesh.face_normal(topology.corner_face(*corner));
-            *lift.entry(fan_of[*corner as usize]).or_default() += normal;
-        }
         let mut builder = MeshBuilder::new(mesh);
         for vertex in 0..mesh.count(Domain::Vertex) as u32 {
             builder.copy_vertex(vertex);
         }
-        let mut inside: HashMap<u32, u32> = HashMap::new();
-        for corner in &corners {
-            let fan = fan_of[*corner as usize];
-            if inside.contains_key(&fan) {
-                continue;
-            }
-            let vertex = mesh.corner_vertex(*corner);
-            let place = mesh.position(vertex) + lift[&fan].normalize_or_zero() * self.depth;
-            let new = match inward.get(&fan) {
-                Some(directions) => {
-                    let place = place + meeting(directions) * self.thickness;
-                    builder.vertex(place, Mix::copy(vertex))
-                }
-                None => {
-                    builder.set_position(vertex, place);
-                    vertex
-                }
-            };
-            inside.insert(fan, new);
-        }
+        let inward = inward(mesh, topology, &border, &fan_of);
+        let corners = selection.elements(Domain::Face);
+        let corners = corners.flat_map(|face| mesh.face(face).indices());
+        let corners: Vec<_> = corners.collect();
+        let inside = self.move_inside(mesh, &mut builder, topology, &corners, &fan_of, &inward);
         let inside = |corner: u32| inside[&fan_of[corner as usize]];
         for (edge, ends) in (0..).zip(mesh.edges()) {
             let mut faces = topology.edge_faces(edge).peekable();
@@ -139,6 +105,54 @@ impl Inset {
         let selection = Selection::of_faces(&mesh, is_selected);
         with_selection(mesh, &selection)
     }
+
+    /// Moves the vertices of the selected faces inside. Those of the border are made again there,
+    /// for the old ones to stay. Returns the vertex of each fan.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `builder` - The new mesh, which already has the old vertices.
+    /// * `topology` - The topology of `mesh`.
+    /// * `corners` - The corners of the selected faces.
+    /// * `fan_of` - The fan of each corner.
+    /// * `inward` - Where each fan of the border goes, see [`inward`].
+    fn move_inside(
+        &self,
+        mesh: &EditMesh,
+        builder: &mut MeshBuilder,
+        topology: &Topology,
+        corners: &[u32],
+        fan_of: &[u32],
+        inward: &HashMap<u32, Vec<Vec3>>,
+    ) -> HashMap<u32, u32> {
+        let mut lift: HashMap<u32, Vec3> = HashMap::new();
+        for corner in corners {
+            let normal = mesh.face_normal(topology.corner_face(*corner));
+            *lift.entry(fan_of[*corner as usize]).or_default() += normal;
+        }
+        let mut inside: HashMap<u32, u32> = HashMap::new();
+        for corner in corners {
+            let fan = fan_of[*corner as usize];
+            if inside.contains_key(&fan) {
+                continue;
+            }
+            let vertex = mesh.corner_vertex(*corner);
+            let place = mesh.position(vertex) + lift[&fan].normalize_or_zero() * self.depth;
+            let new = match inward.get(&fan) {
+                Some(directions) => {
+                    let place = place + meeting(directions) * self.thickness;
+                    builder.vertex(place, Mix::copy(vertex))
+                }
+                None => {
+                    builder.set_position(vertex, place);
+                    vertex
+                }
+            };
+            inside.insert(fan, new);
+        }
+        inside
+    }
 }
 
 /// Gives a number to each corner, the same for those of a vertex whose faces are selected and
@@ -166,6 +180,34 @@ fn fans(mesh: &EditMesh, topology: &Topology, faces: &[bool]) -> Vec<u32> {
         })
     });
     groups(mesh.count(Domain::Corner), links)
+}
+
+/// The directions that go inside from the edges of the border, for each fan that has some.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `border` - The corners where the edges of the border start.
+/// * `fan_of` - The fan of each corner.
+fn inward(
+    mesh: &EditMesh,
+    topology: &Topology,
+    border: &[u32],
+    fan_of: &[u32],
+) -> HashMap<u32, Vec<Vec3>> {
+    let mut inward: HashMap<u32, Vec<Vec3>> = HashMap::new();
+    for corner in border {
+        let ends = [*corner, topology.next(*corner)];
+        let [start, end] = ends.map(|it| mesh.position(mesh.corner_vertex(it)));
+        let normal = mesh.face_normal(topology.corner_face(*corner));
+        let direction = normal.cross(end - start).normalize_or_zero();
+        for end in ends {
+            let fan = fan_of[end as usize];
+            inward.entry(fan).or_default().push(direction);
+        }
+    }
+    inward
 }
 
 /// A move that goes one meter along each direction. It is never longer than five
