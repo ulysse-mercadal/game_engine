@@ -143,6 +143,15 @@ impl History {
     }
 
     /// Makes a change. Returns the entities to show.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `request` - The change, with what the user reads for it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the change cannot be made.
     pub fn run(
         &mut self,
         world: &mut World,
@@ -269,6 +278,15 @@ impl History {
     }
 
     /// Makes a change that is undone with the last one.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `command` - The change.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the change cannot be made.
     pub fn extend(
         &mut self,
         world: &mut World,
@@ -300,12 +318,32 @@ impl History {
         }
     }
 
+    /// Takes back the last change. Returns the entities to show, none if there is
+    /// nothing to undo.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be taken back. It is then lost.
     pub fn undo(&mut self, world: &mut World) -> Result<Vec<Entity>, CommandError> {
         self.is_open = false;
         let result = play(&mut self.done, &mut self.undone, world);
         self.check_saved(result)
     }
 
+    /// Makes again the last change that was undone. Returns the entities to show, none
+    /// if there is nothing to redo.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be made again. It is then lost.
     pub fn redo(&mut self, world: &mut World) -> Result<Vec<Entity>, CommandError> {
         self.is_open = false;
         let result = play(&mut self.undone, &mut self.done, world);
@@ -313,6 +351,10 @@ impl History {
     }
 
     /// A change that failed half-way leaves a world that was never saved.
+    ///
+    /// # Arguments
+    ///
+    /// * `result` - How the change went.
     fn check_saved<T>(&mut self, result: Result<T, CommandError>) -> Result<T, CommandError> {
         result.inspect_err(|_| self.saved = None)
     }
@@ -333,13 +375,21 @@ impl History {
         self.done.last().map(|entry| &*entry.label)
     }
 
+    /// What the user reads for the change that would be made again. `None` if there is
+    /// none.
     pub fn next_redo(&self) -> Option<&str> {
         self.undone.last().map(|entry| &*entry.label)
     }
 }
 
-/// Plays the last entry of `from` and puts its inverse in `to`. An entry that fails is
-/// lost: the world changed in a way that no command knows about.
+/// Plays the last entry of a list, and puts its inverse in another one. An entry that
+/// fails is lost: the world changed in a way that no command knows about.
+///
+/// # Arguments
+///
+/// * `from` - The list of the entry.
+/// * `to` - The list of the inverse.
+/// * `world` - The scene.
 fn play(
     from: &mut Vec<Entry>,
     to: &mut Vec<Entry>,
@@ -362,6 +412,10 @@ fn play(
 }
 
 /// Commands come from plugins, so this may panic too.
+///
+/// # Arguments
+///
+/// * `command` - The change.
 fn targets(command: &dyn Command) -> Vec<Entity> {
     catch_panic(|| command.targets()).unwrap_or_default()
 }
@@ -373,6 +427,12 @@ mod tests {
     use glam::Vec3;
     use scene_types::Transform;
 
+    /// Makes a change without a name or a gesture: adds an empty object.
+    ///
+    /// # Arguments
+    ///
+    /// * `history` - The history.
+    /// * `world` - The scene.
     fn change(history: &mut History, world: &mut World) {
         let request = Request {
             label: String::new(),
@@ -382,6 +442,7 @@ mod tests {
         history.run(world, request).unwrap();
     }
 
+    /// The saved state cannot come back after another change.
     #[test]
     fn it_knows_when_the_world_is_as_it_was_saved() {
         let (mut history, mut world) = (History::default(), World::new());
@@ -393,7 +454,6 @@ mod tests {
         assert!(history.is_changed());
         history.redo(&mut world).unwrap();
         assert!(!history.is_changed());
-        // The saved state cannot come back after another change.
         history.undo(&mut world).unwrap();
         change(&mut history, &mut world);
         assert!(history.is_changed());
@@ -498,6 +558,13 @@ mod tests {
     }
 
     /// Moves objects to a place along x, as a part of a gesture.
+    ///
+    /// # Arguments
+    ///
+    /// * `history` - The history.
+    /// * `world` - The scene.
+    /// * `objects` - The objects.
+    /// * `place` - Where they go.
     fn move_to(history: &mut History, world: &mut World, objects: &[Entity], place: f32) {
         let transform = Transform {
             translation: Vec3::X * place,
@@ -514,6 +581,12 @@ mod tests {
         history.run(world, request).unwrap();
     }
 
+    /// Where objects are along x.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `objects` - The objects.
     fn places(world: &World, objects: &[Entity]) -> Vec<f32> {
         let places = objects.iter();
         places

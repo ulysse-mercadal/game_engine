@@ -27,13 +27,17 @@ impl Editor {
         }
     }
 
+    /// Starts the game from the scene as it is, and stops the games of the party. Does
+    /// nothing if there is a game already, or while actions are being run.
+    ///
+    /// The systems settle first: as without the editor, the game starts with everything
+    /// that it needs.
     pub(crate) fn start_game(&mut self) {
         self.release();
         if self.game.is_some() || !self.can_change() {
             return;
         }
         self.stop_party();
-        // As without the editor, the game starts with everything that it needs.
         let failures = self.engine.settle();
         self.report_failures(failures);
         self.hide_previews();
@@ -79,6 +83,11 @@ impl Editor {
         self.engine.restart();
     }
 
+    /// Pauses the game, or lets it go on.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_paused` - Whether it is paused.
     pub(crate) fn pause_game(&mut self, is_paused: bool) {
         if let Some(game) = &mut self.game {
             game.is_paused = is_paused;
@@ -90,6 +99,10 @@ impl Editor {
 
     /// The next view that shows the game gets the keyboard. The same for the games of the
     /// party.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_party` - Whether to forget those of the party, or the one of the game of the scene.
     pub(crate) fn forget_players(&mut self, is_party: bool) {
         for panel in self.panels.iter_mut() {
             let player = panel.view.player();
@@ -108,6 +121,10 @@ impl Editor {
     }
 
     /// Time that goes by during this frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
     pub(crate) fn time_to_run(&mut self, ui: &Ui) -> Duration {
         let Some(game) = &mut self.game else {
             return Duration::ZERO;
