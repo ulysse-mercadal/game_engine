@@ -88,7 +88,8 @@ impl ScriptFile {
     ///
     /// # Errors
     ///
-    /// Fails if the path is empty, or leads out of the folder.
+    /// Fails if the path is empty, contains `:` or `\`, or is not made only of plain
+    /// names: `..`, a leading `.` or `/` are refused.
     pub fn new(folder: &Path, path: &str) -> Result<Self, NetworkError> {
         let relative = Path::new(path);
         let is_plain = |part| matches!(part, Component::Normal(_));

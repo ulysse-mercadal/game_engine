@@ -90,7 +90,7 @@ impl Link {
     ///
     /// * `peer` - The other end.
     /// * `packet` - The packet.
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     /// * `conditions` - The defects of the link.
     pub fn send(
         &mut self,
@@ -108,7 +108,7 @@ impl Link {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     pub fn flush(&mut self, now: Duration) -> Vec<(Peer, NetworkError)> {
         let mut unreachable = Vec::new();
         for event in self.going.take(now) {
@@ -125,7 +125,7 @@ impl Link {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     /// * `conditions` - The defects of the link.
     pub fn receive(&mut self, now: Duration, conditions: &LinkConditions) -> Vec<TransportEvent> {
         for event in self.endpoint.receive() {
@@ -147,7 +147,7 @@ impl Link {
     ///
     /// * `is_going` - Whether the packet leaves. If not, it comes.
     /// * `size` - Size of the packet, in bytes.
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     /// * `conditions` - The defects of the link.
     fn fates(
         &mut self,
@@ -201,7 +201,7 @@ impl Lane {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     fn take(&mut self, now: Duration) -> Vec<TransportEvent> {
         let later = self.waiting.split_off(&(now + Duration::from_nanos(1), 0));
         let ready = std::mem::replace(&mut self.waiting, later);

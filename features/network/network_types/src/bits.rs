@@ -15,6 +15,10 @@ impl BitWriter {
     ///
     /// * `value` - The number.
     /// * `bits` - How many bits, at most 64.
+    ///
+    /// # Panics
+    ///
+    /// Panics in debug builds if `bits` is more than 64.
     pub fn write(&mut self, value: u64, bits: u32) {
         let mut done = 0;
         while done < bits {
@@ -96,7 +100,7 @@ impl<'a> BitReader<'a> {
     ///
     /// # Errors
     ///
-    /// Fails if there are not enough bits left.
+    /// Fails if there are not enough bits left, or if `bits` is more than 64.
     pub fn read(&mut self, bits: u32) -> Result<u64, NetworkError> {
         if bits > 64 || self.remaining() < bits as usize {
             return Err(NetworkError::new("the data ends too early"));
@@ -139,7 +143,7 @@ impl<'a> BitReader<'a> {
     ///
     /// # Errors
     ///
-    /// Fails if the data ends too early.
+    /// Fails if the data ends too early, or if their number has more than 64 bits.
     pub fn read_bytes(&mut self) -> Result<Vec<u8>, NetworkError> {
         let count = self.read_small()? as usize;
         if count > self.remaining() / 8 {

@@ -107,7 +107,7 @@ impl NetworkStatus {
     }
 
     /// Remembers a problem, and forgets the oldest one if there are too many. The same
-    /// error again only changes its time.
+    /// error again takes the place of the one before, as the latest.
     ///
     /// # Arguments
     ///

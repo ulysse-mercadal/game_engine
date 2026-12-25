@@ -102,7 +102,8 @@ pub trait GameHost {
     /// Whether the game is the server or a client.
     fn side(&self) -> Side;
 
-    /// The entity with this number, which is the same in every game. `None` if it is gone.
+    /// The entity with this number, which is the same in every game. `None` if no
+    /// object has this number, or if it is gone.
     ///
     /// # Arguments
     ///
@@ -141,7 +142,9 @@ pub trait GameHost {
     ///
     /// # Errors
     ///
-    /// Fails if this side may not send this message, or if the values do not fit in it.
+    /// Fails if a client chooses a player, if the message does not exist, if this side
+    /// may not send it, if the values do not fit in it, if it is too large for a
+    /// packet, or if too many messages were sent at once.
     fn send(
         &mut self,
         player: Option<u32>,

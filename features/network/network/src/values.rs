@@ -58,7 +58,8 @@ pub fn to_lua(lua: &Lua, value: &Value) -> mlua::Result<LuaValue> {
 /// # Errors
 ///
 /// Fails if it is a function or another thing that only Lua has, a number that is not
-/// finite, or a table that is too large or too deep.
+/// finite, a text that is too large, or a table that is too large, too deep, or has a
+/// key that cannot be a text.
 pub fn from_lua(value: &LuaValue) -> Result<Value, NetworkError> {
     let mut budget = Budget {
         values: MOST_VALUES,
