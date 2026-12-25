@@ -12,12 +12,23 @@ use scene_editor_types::{Projection, Ray};
 const FARTHEST: f32 = 1000.0;
 
 /// Whether a file that can be an object is dragged over a widget.
+///
+/// # Arguments
+///
+/// * `response` - The widget that files are dropped on.
+/// * `ctx` - What the panel can read and change.
 pub fn is_target(response: &Response, ctx: &PanelContext) -> bool {
     let file = response.dnd_hover_payload::<DraggedFile>();
     file.is_some_and(|file| spawn(ctx.extensions, ctx.world, &file.path).is_some())
 }
 
 /// Adds the file that is dropped on a row of the hierarchy, below its entity.
+///
+/// # Arguments
+///
+/// * `response` - The widget that files are dropped on.
+/// * `ctx` - What the panel can read and change.
+/// * `parent` - The entity. `None` for the root of the scene.
 pub fn drop_below(response: &Response, ctx: &mut PanelContext, parent: Option<Entity>) {
     if let Some(path) = take_dropped(response, ctx) {
         ctx.commands.act(&AddAsset {
@@ -28,8 +39,19 @@ pub fn drop_below(response: &Response, ctx: &mut PanelContext, parent: Option<En
     }
 }
 
-/// Adds the file that is dropped on the view, where the mouse is. `distance` finds what
-/// is on the way of a ray, and `ahead` is where to drop if there is nothing, nor the ground.
+/// Adds the file that is dropped on the view, where the mouse is.
+///
+/// With a step, it still stays on what it is dropped on.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the view.
+/// * `response` - The widget that files are dropped on.
+/// * `projection` - How the view shows the world.
+/// * `ctx` - What the panel can read and change.
+/// * `step` - The step of the places. `None` to drop anywhere.
+/// * `ahead` - How far to drop if there is nothing under the mouse, nor the ground.
+/// * `distance` - Finds how far something is on the way of a ray.
 pub fn drop_in_view(
     ui: &Ui,
     response: &Response,
@@ -57,7 +79,6 @@ pub fn drop_in_view(
     if let Some(step) = step.filter(|step| *step > 0.0) {
         let stepped = (translation / step).round() * step;
         translation = match hit {
-            // It stays on what it is dropped on.
             Some(_) => stepped.with_y(translation.y),
             None => stepped,
         };
@@ -69,9 +90,14 @@ pub fn drop_in_view(
     });
 }
 
-/// The path of the file, once it is dropped.
+/// The path of the file, once it is dropped. Those that cannot be an object are left
+/// for others.
+///
+/// # Arguments
+///
+/// * `response` - The widget that files are dropped on.
+/// * `ctx` - What the panel can read and change.
 fn take_dropped(response: &Response, ctx: &PanelContext) -> Option<String> {
-    // Only taken by those that can use it.
     if !is_target(response, ctx) {
         return None;
     }
@@ -79,7 +105,12 @@ fn take_dropped(response: &Response, ctx: &PanelContext) -> Option<String> {
     Some(file.path.clone())
 }
 
-/// Distance to the plane of the grid.
+/// How far the plane of the grid is on the way of a ray. `None` if the ray does not
+/// meet it, or too far.
+///
+/// # Arguments
+///
+/// * `ray` - The ray, from the eye.
 fn to_ground(ray: Ray) -> Option<f32> {
     let distance = -ray.origin.y / ray.direction.dot(Vec3::Y);
     let is_seen = distance.is_finite() && distance > ray.start;

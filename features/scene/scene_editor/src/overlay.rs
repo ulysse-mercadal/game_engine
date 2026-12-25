@@ -20,6 +20,13 @@ use scene_editor_types::Projection;
 const PILL_HEIGHT: f32 = 28.0;
 
 /// A button on the image, that opens a menu. The caller shows the menu.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `icon` - The icon.
+/// * `label` - The current choice, that is written on it.
+/// * `name` - What it chooses, for screen readers.
 pub fn menu_button(ui: &mut Ui, icon: Icon, label: &str, name: &str) -> editor_api::egui::Response {
     let theme = Theme::of(ui);
     let galley = ui
@@ -49,6 +56,13 @@ pub fn menu_button(ui: &mut Ui, icon: Icon, label: &str, name: &str) -> editor_a
 }
 
 /// Turns something on the image on and off.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `icon` - The icon.
+/// * `name` - What it shows, for the user.
+/// * `is_on` - Whether it is on, which a click changes.
 pub fn toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: &mut bool) {
     let theme = Theme::of(ui);
     let (area, response) = ui.allocate_exact_size(vec2(33.0, PILL_HEIGHT), Sense::click());
@@ -76,6 +90,13 @@ pub fn toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: &mut bool) {
     response.on_hover_text(name);
 }
 
+/// A shape with round ends, behind a control.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where to draw it.
+/// * `fill` - Its color.
 fn pill(ui: &Ui, area: Rect, fill: Color32) {
     ui.painter().rect_filled(area, area.height() / 2.0, fill);
 }
@@ -89,8 +110,16 @@ pub enum Turn {
     To(Side),
 }
 
-/// The axes of the world, in the corner of the image. They turn the eye, for those who have
-/// a single button.
+/// The axes of the world, in the corner of the image. They turn the eye, for those who
+/// have a single button. Returns how the user turns it.
+///
+/// The closest axis is drawn last.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `projection` - How the view shows the world.
 pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn> {
     const LENGTH: f32 = 22.0;
     const SIDES: [Side; 3] = [Side::Right, Side::Top, Side::Front];
@@ -106,7 +135,6 @@ pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn>
     }
     let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| projection.direction(axis));
     let mut order = [0, 1, 2];
-    // The closest is drawn last.
     order.sort_by(|a, b| axes[*a].z.total_cmp(&axes[*b].z));
     let mut clicked = None;
     for axis in order {
@@ -132,6 +160,13 @@ pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn>
 }
 
 /// The lines that the components of an entity ask for.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the panel can read and change.
+/// * `projection` - How the view shows the world.
+/// * `entity` - The entity.
 pub fn outlines(ui: &Ui, ctx: &mut PanelContext, projection: &Projection, entity: Entity) {
     let color = view::SELECTION.gamma_multiply(0.7);
     for component in ctx.world.components_of(entity) {
@@ -152,8 +187,15 @@ pub fn outlines(ui: &Ui, ctx: &mut PanelContext, projection: &Projection, entity
     }
 }
 
-/// Calls the code of another plugin. If it fails, it is not called again: that would stop
-/// the whole view.
+/// Calls the code of another plugin, for the lines of an entity. If it fails, it is not
+/// called again: that would stop the whole view.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the panel can read and change.
+/// * `outline` - The code.
+/// * `entity` - The entity.
 fn lines_of(
     ui: &Ui,
     ctx: &mut PanelContext,
@@ -176,7 +218,15 @@ fn lines_of(
     })
 }
 
-/// The name of what is under the mouse, above it.
+/// The name of an entity that is under the mouse, above it.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `ctx` - What the panel can read and change.
+/// * `projection` - How the view shows the world.
+/// * `entity` - The entity.
 pub fn name_tag(ui: &Ui, area: Rect, ctx: &PanelContext, projection: &Projection, entity: Entity) {
     let Some(top) = top_of(ctx, projection, entity) else {
         return;
@@ -200,6 +250,14 @@ pub fn name_tag(ui: &Ui, area: Rect, ctx: &PanelContext, projection: &Projection
     ui.painter().galley(text, galley, theme.text);
 }
 
+/// Where the top of an entity is on the screen. `None` if it has no place, or if it is
+/// behind the eye.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `projection` - How the view shows the world.
+/// * `entity` - The entity.
 fn top_of(ctx: &PanelContext, projection: &Projection, entity: Entity) -> Option<Pos2> {
     let (center, radius) = bounds(ctx.world, ctx.extensions, entity)?;
     projection.point(center + Vec3::Y * radius * 0.6)
@@ -212,7 +270,14 @@ pub enum Repair {
     CopyReport,
 }
 
-/// Over the last image that was drawn. The rest of the editor still works.
+/// Shows why the view cannot be drawn, over the last image. The rest of the editor
+/// still works. Returns what the user asks for.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `errors` - What went wrong.
 pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> {
     let theme = Theme::of(ui);
     ui.painter()
@@ -259,6 +324,11 @@ pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> 
     .inner
 }
 
+/// Tells how to see the game, for a scene without a camera.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
 pub fn no_camera(ui: &mut Ui) {
     let help = tr("Add a Camera component to an object to see the scene as in the game.");
     empty_state(ui, Icon::Camera, tr("No camera"), help);

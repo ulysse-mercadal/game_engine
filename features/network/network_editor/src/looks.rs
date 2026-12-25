@@ -193,6 +193,12 @@ const PRESETS: &[LinkPreset] = &[
     },
 ];
 
+/// Adds what the user reads for the functions, the blocks, the defects and the names of
+/// the network.
+///
+/// # Arguments
+///
+/// * `registrar` - What gets them.
 pub fn register(registrar: &mut EditorRegistrar) {
     for &(name, phrase, category) in FUNCTIONS {
         let examples = EXAMPLES.iter().find(|(it, _)| *it == name);

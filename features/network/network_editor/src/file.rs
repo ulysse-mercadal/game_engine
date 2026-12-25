@@ -51,7 +51,12 @@ impl SceneScript {
         has_script && world.resource::<Assets>().is_some()
     }
 
-    /// Returns whether the scene has one.
+    /// Reads the script of the scene again, if it changed. Returns whether the scene
+    /// has one.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     pub fn refresh(&mut self, world: WorldView) -> bool {
         let games = world.query::<&NetworkGame>();
         let path = games.iter().map(|game| game.script.clone());
@@ -79,7 +84,11 @@ impl SceneScript {
         true
     }
 
-    /// Writes another text, unless the file changed meanwhile.
+    /// What writes another text, unless the file changed meanwhile.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - The new text.
     pub fn write(&self, text: String) -> WriteProtocol {
         WriteProtocol {
             script: Some(self.path.clone()),
@@ -99,7 +108,13 @@ pub struct WriteScript {
 }
 
 impl WriteScript {
-    /// `expected` is what the user saw in the file.
+    /// What writes a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
+    /// * `expected` - What the user saw in it. `None` if it must not exist.
+    /// * `text` - The new text.
     pub fn new(path: String, expected: Option<String>, text: String) -> Self {
         Self {
             path,
@@ -139,7 +154,12 @@ impl Command for WriteScript {
     }
 }
 
-/// Adds a network game to the scene, with a new script. Also returns its path.
+/// What adds a network game to the scene, with a new script. Also returns the path of
+/// the script. `None` if the scene has no folder for its assets.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 pub fn new_game(world: WorldView) -> Option<(String, Batch)> {
     let folder = world.resource::<Assets>()?.folder.clone();
     let numbered = (2..).map(|number| format!("{NEW_PATH}_{number}.lua"));

@@ -64,9 +64,7 @@ features/modifiers/triangulate_modifier
 features/modifiers/weld_modifier
 features/modifiers/wireframe_modifier
 features/network/network
-features/network/network_editor/src/actions.rs
-features/network/network_editor/src/ports.rs
-features/network/network_editor/src/trial.rs
+features/network/network_editor
 features/network/network_effects
 features/network/network_library
 features/network/network_script_types
@@ -77,7 +75,14 @@ features/paint
 features/rig
 features/scene/scene
 features/scene/scene_editor/src/actions.rs
-features/scene/scene_editor_types/src/hint.rs
+features/scene/scene_editor/src/drop.rs
+features/scene/scene_editor/src/lib.rs
+features/scene/scene_editor/src/marks.rs
+features/scene/scene_editor/src/overlay.rs
+features/scene/scene_editor/src/picking.rs
+features/scene/scene_editor/src/tools.rs
+features/scene/scene_editor/src/viewport.rs
+features/scene/scene_editor_types
 features/scene/scene_render_types
 features/scene/scene_types
 features/shader_pass

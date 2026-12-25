@@ -96,12 +96,13 @@ impl Panel for SceneView {
         true
     }
 
+    /// The view does not move while the game has the focus, since the mouse is for it,
+    /// nor while the tool is busy.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let space = ui.available_size();
         let response = ui.allocate_response(space, Sense::click_and_drag());
         let tool = tools::current(ctx.extensions, ctx.session, ctx.workspace);
         let tool = tool.as_ref();
-        // The mouse is for the game while it has the focus.
         let is_played = ctx.game == GameState::Running && response.has_focus();
         let is_busy = tool.and_then(|tool| tool.call(|tool| tool.is_busy(ctx.session)));
         let is_held = is_busy == Some(true) && ctx.game == GameState::Stopped;
@@ -169,8 +170,15 @@ impl Panel for GameView {
 }
 
 impl SceneView {
-    /// Moving the view must not move the camera of the game, so it goes on with the free
-    /// one, from the same place.
+    /// Goes from the camera of the scene to the free one once the user moves the view,
+    /// from the same place. Moving the view must not move the camera of the game.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `response` - The view, with what the mouse does in it.
+    /// * `tool` - The current tool. `None` to select.
+    /// * `ctx` - What the panel can read and change.
     fn leave_scene_camera(
         &mut self,
         ui: &Ui,
@@ -191,6 +199,14 @@ impl SceneView {
         }
     }
 
+    /// Moves the eye with the mouse and the keys, except for what the tool uses.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `response` - The view, with what the mouse does in it.
+    /// * `tool` - The current tool. `None` to select.
+    /// * `ctx` - What the panel can read and change.
     fn navigate(&mut self, ui: &Ui, response: &Response, tool: Option<&Item>, ctx: &PanelContext) {
         let modifiers = ui.input(|input| input.modifiers);
         let (shift, alt) = (modifiers.shift, modifiers.alt);
@@ -233,6 +249,14 @@ impl SceneView {
         }
     }
 
+    /// What to draw: the way to draw, what goes over the image, and what stands out.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is in the window.
+    /// * `viewpoint` - Where the eye is. `None` for the camera of the scene.
+    /// * `ctx` - What the panel can read and change.
     fn request(
         &self,
         ui: &Ui,
@@ -258,7 +282,14 @@ impl SceneView {
         request
     }
 
-    /// One number for each way to draw.
+    /// Changes the way to draw, with one number for each.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `response` - The view, with what the mouse does in it.
+    /// * `tool` - The current tool. `None` to select.
+    /// * `ctx` - What the panel can read and change.
     fn mode_keys(&mut self, ui: &Ui, response: &Response, tool: Option<&Item>, ctx: &PanelContext) {
         if !response.contains_pointer() {
             return;
@@ -277,19 +308,32 @@ impl SceneView {
     }
 
     /// The buttons at the top left of the image.
+    ///
+    /// Those of what goes over the image are only there when the game is stopped, since
+    /// it hides all of it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is in the window.
+    /// * `ctx` - What the panel can read and change.
     fn controls(&mut self, ui: &mut Ui, area: Rect, ctx: &PanelContext) {
         let place = Rect::from_min_size(area.min + vec2(10.0, 10.0), vec2(area.width(), 28.0));
         let layout = Layout::left_to_right(Align::Center);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
         self.mode_menu(&mut ui, ctx);
         self.camera_menu(&mut ui);
-        // The game hides all of them.
         if ctx.game == GameState::Stopped {
             self.overlay_toggles(&mut ui, ctx);
             overlay::toggle(&mut ui, Icon::Gizmo, tr("Gizmos"), &mut self.shows_marks);
         }
     }
 
+    /// The menu of the cameras: the free one, its sides and the one of the game.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
     fn camera_menu(&mut self, ui: &mut Ui) {
         let current = self.camera();
         let button = overlay::menu_button(ui, Icon::Camera, current.label(), tr("Camera"));
@@ -313,6 +357,11 @@ impl SceneView {
         }
     }
 
+    /// Goes to a camera.
+    ///
+    /// # Arguments
+    ///
+    /// * `camera` - The camera.
     fn use_camera(&mut self, camera: Camera) {
         self.uses_scene_camera = camera == Camera::Game;
         match camera {
@@ -323,7 +372,12 @@ impl SceneView {
         }
     }
 
-    /// Absent when there is only one way to draw.
+    /// The menu of the ways to draw. It is absent when there is only one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
     fn mode_menu(&mut self, ui: &mut Ui, ctx: &PanelContext) {
         let modes = ctx.extensions.get::<ViewModes>();
         let modes = modes.filter_map(|mode| mode.call(|mode| (mode.label, mode.key)));
@@ -348,6 +402,13 @@ impl SceneView {
         });
     }
 
+    /// A button for each thing that can go over the image. Several with the same name
+    /// have a single one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
     fn overlay_toggles(&mut self, ui: &mut Ui, ctx: &PanelContext) {
         let mut seen = Vec::new();
         for overlay in ctx.extensions.get::<ViewOverlays>() {
@@ -368,6 +429,17 @@ impl SceneView {
     }
 
     /// Shows what is selected and what is under the mouse, and lets the user select.
+    ///
+    /// A click looks again for what is under the mouse, since the scene may have
+    /// changed while it stayed there.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `response` - The view, with what the mouse does in it.
+    /// * `eye` - What the image is seen from.
+    /// * `tool` - The current tool. `None` to select.
+    /// * `ctx` - What the panel can read and change.
     fn show_marks(
         &mut self,
         ui: &mut Ui,
@@ -395,7 +467,6 @@ impl SceneView {
         let is_clicked = response.clicked() && !is_taken;
         let pointer = response.hover_pos().filter(|_| is_free || is_clicked);
         if is_clicked {
-            // The scene may have changed while the mouse stayed there.
             self.under = None;
         }
         let marks = self.shows_marks.then(|| Marks::read(ctx, &projection));
@@ -445,7 +516,14 @@ impl SceneView {
 }
 
 impl SceneView {
-    /// Looks for it only when the mouse or the eye moved.
+    /// What is under the mouse. It is only looked for when the mouse or the eye moved.
+    ///
+    /// # Arguments
+    ///
+    /// * `eye` - What the image is seen from.
+    /// * `projection` - How the view shows the world.
+    /// * `pointer` - Where the mouse is.
+    /// * `ctx` - What the panel can read and change.
     fn under(
         &mut self,
         eye: &Viewpoint,
@@ -468,11 +546,24 @@ impl SceneView {
 }
 
 /// Whether the user presses a key that is not for the tool.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `session` - What the editor remembers.
+/// * `tool` - The current tool. `None` to select.
+/// * `key` - The key.
 fn is_pressed(ui: &Ui, session: &ResourceMap, tool: Option<&Item>, key: Key) -> bool {
     let is_used = tool.and_then(|tool| tool.call(|tool| tool.uses_key(key, session)));
     !is_used.unwrap_or(false) && is_shortcut_pressed(ui, key)
 }
 
+/// Gives the mouse and the keys to the game, while it runs.
+///
+/// # Arguments
+///
+/// * `response` - The image of the game.
+/// * `ctx` - What the panel can read and change.
 fn play(response: &Response, ctx: &mut PanelContext) {
     if ctx.game == GameState::Running {
         ctx.view.play(response);
@@ -480,6 +571,13 @@ fn play(response: &Response, ctx: &mut PanelContext) {
 }
 
 /// Shows the image of the scene, with round corners, and an outline during the game.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where to draw it.
+/// * `request` - What to draw.
+/// * `ctx` - What the panel can read and change.
 fn draw(ui: &Ui, area: Rect, request: ViewRequest, ctx: &mut PanelContext) {
     let texture = ctx.view.draw(request);
     if let Some(texture) = texture {
@@ -494,6 +592,13 @@ fn draw(ui: &Ui, area: Rect, request: ViewRequest, ctx: &mut PanelContext) {
     }
 }
 
+/// Tells why the view cannot be drawn, and does what the user asks for then.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `ctx` - What the panel can read and change.
 fn show_errors(ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
     if ctx.view.errors().is_empty() {
         return;
@@ -506,11 +611,21 @@ fn show_errors(ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
 }
 
 /// A distance on the screen, as a fraction of the height of the view.
+///
+/// # Arguments
+///
+/// * `moved` - The distance.
+/// * `area` - Where the view is.
 fn in_view(moved: editor_api::egui::Vec2, area: Rect) -> Vec2 {
     Vec2::new(moved.x, moved.y) / area.height().max(1.0)
 }
 
-/// Size of an area of the screen.
+/// The size of an area of the screen, in pixels.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `area` - The area.
 fn pixels(ui: &Ui, area: Rect) -> [u32; 2] {
     let pixels = area.size() * ui.pixels_per_point();
     [pixels.x.round() as u32, pixels.y.round() as u32]
