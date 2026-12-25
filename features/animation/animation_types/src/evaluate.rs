@@ -37,6 +37,12 @@ impl<'a> Evaluator<'a> {
         interpolation.is_some_and(|it| it.call(|it| it.has_handles()).unwrap_or(false))
     }
 
+    /// Whether the easing of a key changes something.
+    pub fn has_easing(&self, key: &Key) -> bool {
+        let interpolation = self.interpolations.get(key.interpolation.as_str());
+        interpolation.is_some_and(|it| it.call(|it| it.has_easing()).unwrap_or(false))
+    }
+
     /// Without the modifiers.
     fn between_keys(&self, curve: &Curve, frame: f32) -> f32 {
         let keys = &curve.keys;
@@ -77,14 +83,11 @@ impl<'a> Evaluator<'a> {
         let (Some(end), Some(next)) = (first, second) else {
             return 0.0;
         };
-        // The segment that touches the end belongs to the key on its left.
-        let (owner, handle) = match is_before {
-            true => (end, end.right),
-            false => (next, end.left),
-        };
-        let offset = match self.has_handles(owner) && handle.offset.x != 0.0 {
+        // The handle that no segment uses.
+        let handle = if is_before { end.left } else { end.right };
+        let offset = match self.has_handles(end) && handle.offset.x != 0.0 {
             true => handle.offset,
-            false if owner.interpolation == LINEAR => next.point() - end.point(),
+            false if end.interpolation == LINEAR => next.point() - end.point(),
             false => return 0.0,
         };
         offset.y / offset.x

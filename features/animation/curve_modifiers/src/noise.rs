@@ -1,4 +1,4 @@
-use crate::{at_least, number, one_of};
+use crate::{at_least, number, one_of, value};
 use animation_types::{CurveModifier, ModifiedCurve, Parameter, ParameterKind};
 
 /// Shakes the value, always in the same way for the same settings.
@@ -23,7 +23,7 @@ impl CurveModifier for Noise {
             &[
                 one_of("blend", "Blend", 0.0, BLENDS),
                 at_least("size", "Size", 10.0, 0.01),
-                number("strength", "Strength", 1.0),
+                value("strength", "Strength", 1.0),
                 number("offset", "Frame offset", 0.0),
                 number("phase", "Variation", 1.0),
                 Parameter {

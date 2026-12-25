@@ -63,7 +63,7 @@ impl Interpolation for Bezier {
     }
 
     fn label(&self) -> &'static str {
-        "Bézier"
+        "Bezier"
     }
 
     fn group(&self) -> &'static str {

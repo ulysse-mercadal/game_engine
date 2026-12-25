@@ -1,4 +1,4 @@
-use crate::{number, one_of, toggle};
+use crate::{number, one_of, toggle, value};
 use animation_types::{CurveModifier, ModifiedCurve, Parameter};
 
 /// A formula of the frame, instead of the keys or added to them.
@@ -27,10 +27,10 @@ impl CurveModifier for Function {
             &[
                 one_of("function", "Function", 0.0, FUNCTIONS),
                 toggle("adds", "Add to the curve"),
-                number("amplitude", "Amplitude", 1.0),
+                value("amplitude", "Amplitude", 1.0),
                 number("speed", "Speed", 1.0),
                 number("phase", "Phase", 0.0),
-                number("offset", "Value offset", 0.0),
+                value("offset", "Value offset", 0.0),
             ]
         }
     }

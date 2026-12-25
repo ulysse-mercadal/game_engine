@@ -5,9 +5,9 @@ use animation_types::{
     Target, Timeline,
 };
 use engine::Engine;
-use engine_api::apply_safely;
 use engine_api::ecs::{Component, Entity};
-use glam::Vec3;
+use engine_api::{SetComponent, apply_safely};
+use glam::{EulerRot, Quat, Vec2, Vec3};
 use light_types::PointLight;
 use scene_types::Transform;
 use std::collections::BTreeSet;
@@ -109,7 +109,9 @@ fn keys_choose_how_to_reach_the_next_one() {
 #[test]
 fn a_curve_can_go_on_after_its_keys() {
     let mut curve = slide();
-    curve.keys[0].interpolation = LINEAR.to_owned();
+    for key in &mut curve.keys {
+        key.interpolation = LINEAR.to_owned();
+    }
     curve.extrapolation = Extrapolation::Linear;
     assert_near(values(curve, [-5.0, 15.0]), [-5.0, 15.0]);
 
@@ -119,7 +121,18 @@ fn a_curve_can_go_on_after_its_keys() {
         (key.left.kind, key.right.kind) = (HandleKind::Vector, HandleKind::Vector);
     }
     curve.update();
-    assert_near(values(curve, [-5.0, 5.0, 15.0]), [-5.0, 5.0, 15.0]);
+    assert_near(values(curve.clone(), [-5.0, 5.0, 15.0]), [-5.0, 5.0, 15.0]);
+
+    // So do smooth keys, which are flat at the ends otherwise.
+    let mut smooth = slide();
+    smooth.extrapolation = Extrapolation::Linear;
+    smooth.update();
+    assert_near(values(smooth, [-5.0, 15.0]), [-5.0, 15.0]);
+
+    // The handle on the outside gives the direction.
+    curve.keys[1].right.kind = HandleKind::Free;
+    curve.keys[1].move_handle(true, Vec2::new(1.0, 3.0));
+    assert_near(values(curve, [5.0, 15.0]), [5.0, 25.0]);
 }
 
 #[test]
@@ -197,6 +210,31 @@ fn any_number_of_any_component_is_animated() {
 }
 
 #[test]
+fn a_single_angle_goes_past_a_quarter_turn() {
+    let mut engine = engine();
+    let mut curve = Curve::new(target("scene.transform", "rotation", 0));
+    curve.insert(0.0, 0.0);
+    curve.insert(200.0, 200_f32.to_radians());
+    curve.keys[0].interpolation = LINEAR.to_owned();
+    let entity = spawn(&mut engine, vec![curve]);
+    // The two others are kept.
+    let [y, z] = [0.3, 0.2];
+    let turned = |x: f32| Quat::from_euler(EulerRot::YXZ, y, x.to_radians(), z);
+    let start = Transform {
+        rotation: turned(0.0),
+        ..Transform::default()
+    };
+    let start = Box::new(SetComponent::new(entity, &start));
+    apply_safely(start, engine.world_mut()).unwrap();
+    for x in [0.0, 45.0, 89.0, 90.0, 91.0, 100.0, 101.0, 180.0, 60.0] {
+        show(&mut engine, x);
+        let rotation = place(&engine, entity).rotation;
+        let distance = rotation.angle_between(turned(x));
+        assert!(distance < 0.01, "{x}: {distance}");
+    }
+}
+
+#[test]
 fn objects_can_be_moved_between_two_frames() {
     let mut engine = engine();
     let entity = spawn(&mut engine, vec![slide()]);
@@ -242,7 +280,6 @@ fn a_game_plays_what_has_a_playback() {
     let mut playback = engine.world_mut().get_mut::<Playback>(playing).unwrap();
     playback.repeats = false;
     playback.seconds = 50.0;
-    drop(playback);
     update(&mut engine, 0.1);
     assert_near([x(&engine, playing)], [9.0]);
 }

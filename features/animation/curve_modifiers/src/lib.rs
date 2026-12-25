@@ -32,6 +32,15 @@ const fn number(name: &'static str, label: &'static str, default: f32) -> Parame
     at_least(name, label, default, f32::NEG_INFINITY)
 }
 
+const fn value(name: &'static str, label: &'static str, default: f32) -> Parameter {
+    Parameter {
+        name,
+        label,
+        default,
+        kind: ParameterKind::Value,
+    }
+}
+
 const fn at_least(name: &'static str, label: &'static str, default: f32, lowest: f32) -> Parameter {
     let highest = f32::INFINITY;
     Parameter {

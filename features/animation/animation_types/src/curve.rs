@@ -196,9 +196,10 @@ impl Curve {
         chosen
     }
 
-    /// Computes the handles again, after keys were changed directly.
+    /// Computes the handles again, after keys or the extrapolation were changed directly.
     pub fn update(&mut self) {
-        handles::update(&mut self.keys);
+        let goes_on = self.extrapolation == Extrapolation::Linear;
+        handles::update(&mut self.keys, goes_on);
     }
 
     /// The first and the last key.
