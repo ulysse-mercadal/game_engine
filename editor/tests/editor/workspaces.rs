@@ -29,7 +29,6 @@ impl EditorPlugin for Paint {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.workspace(
             Workspace::new("test.paint", "Painting", Icon::Texture)
-                // Right after the scene.
                 .order(10)
                 .panel("scene.viewport", Place::Center)
                 .wide_panel("test.brushes", Place::Left, 400.0)
@@ -118,6 +117,11 @@ fn open_with_paint() -> Window {
     open_project(&project())
 }
 
+/// The window of a project, with one more workspace.
+///
+/// # Arguments
+///
+/// * `project` - The project.
 fn open_project(project: &Project) -> Window {
     let mut editor = editor(project);
     let installed = editor.install(Vec::new(), vec![Box::new(Paint)]);
@@ -125,10 +129,17 @@ fn open_project(project: &Project) -> Window {
     window(editor)
 }
 
+/// Whether there is a tab.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `title` - What it says.
 fn has_tab(window: &Window, title: &str) -> bool {
     window.query_by_role_and_label(Role::Tab, title).is_some()
 }
 
+/// A panel can go to another workspace.
 #[test]
 fn a_workspace_only_shows_the_panels_that_it_names() {
     let mut window = open_with_paint();
@@ -137,7 +148,6 @@ fn a_workspace_only_shows_the_panels_that_it_names() {
     assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Brushes"));
     let view = window.get_by_role_and_label(Role::Tab, "Scène");
     assert!(view.rect().left() > 400.0);
-    // A panel can go to another workspace.
     click(&mut window, "test.paint");
     assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
 }
@@ -218,7 +228,6 @@ fn the_current_workspace_is_shown_even_in_a_small_window() {
     assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
     window.get_by_label_contains("autres onglets").click();
     window.run_steps(3);
-    // There is a menu with the same name.
     let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
     entries.last().expect("it is in the list").click();
     window.run_steps(3);
@@ -246,7 +255,6 @@ fn two_plugins_cannot_have_the_same_workspace() {
 #[test]
 fn panels_are_shown_even_if_no_plugin_has_a_workspace() {
     let mut editor = Editor::new(&project());
-    // It is the same for all the tests.
     editor.set_language(Language::French);
     let window = window_without_models(editor);
     assert!(has_tab(&window, "Messages"));

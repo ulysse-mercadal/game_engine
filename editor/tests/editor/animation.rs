@@ -23,36 +23,71 @@ pub fn open_animation() -> (Window, Entity) {
     (window, lamp)
 }
 
+/// Where the ruler of the frames is.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn ruler(window: &Window) -> Rect {
     let rulers = window.get_all_by_role_and_label(Role::Slider, "Image actuelle");
     let found = rulers.map(|ruler| ruler.rect()).next();
     found.expect("the ruler is there")
 }
 
-/// The number of points for a frame, from the default view of 250 frames.
+/// Where a frame is from left to right, in the default view of 250 frames.
+///
+/// # Arguments
+///
+/// * `ruler` - Where the ruler is.
+/// * `frame` - The frame.
 fn x_of(ruler: Rect, frame: f32) -> f32 {
     let scale = ruler.width() / (249.0 * 1.12);
     ruler.center().x + (frame - 125.5) * scale
 }
 
 /// Clicks, and leaves the mouse there.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `place` - Where to click.
 fn choose(window: &mut Window, place: Pos2) {
     click_at(window, place);
     window.hover_at(place);
     window.run_steps(1);
 }
 
+/// Clicks on the ruler to show another frame.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `frame` - The frame.
 fn go_to(window: &mut Window, frame: f32) {
     let ruler = ruler(window);
     click_at(window, Pos2::new(x_of(ruler, frame), ruler.center().y));
 }
 
 /// The place of a key on a line of the list.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `line` - What the line says.
+/// * `frame` - The frame.
 fn key_at(window: &Window, line: &str, frame: f32) -> Pos2 {
     let row = window.get_by_role_and_label(Role::Button, line);
     Pos2::new(x_of(ruler(window), frame), row.rect().center().y)
 }
 
+/// The frames of the keys of a curve. Empty if there is no curve.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `entity` - The object.
+/// * `property` - The property of the place of the object that it changes.
+/// * `channel` - The number that it changes in this property, from 0.
 pub fn frames(window: &Window, entity: Entity, property: &str, channel: u32) -> Vec<f32> {
     let target = Target {
         component: "scene.transform".to_owned(),
@@ -65,12 +100,24 @@ pub fn frames(window: &Window, entity: Entity, property: &str, channel: u32) -> 
     keys.iter().map(|key| key.frame).collect()
 }
 
+/// Where an object is.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `entity` - The object.
 fn translation(window: &Window, entity: Entity) -> Vec3 {
     let transform = window.state().world().get::<Transform>(entity);
     transform.expect("it has a place").translation
 }
 
 /// Moves with the main button held.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `from` - Where the mouse is pressed.
+/// * `by` - How far the mouse goes.
 fn drag(window: &mut Window, from: Pos2, by: Vec2) {
     window.hover_at(from);
     window.run_steps(1);
@@ -98,6 +145,7 @@ fn animated() -> (Window, Entity) {
     (window, lamp)
 }
 
+/// It plays in the game too.
 #[test]
 fn keys_are_added_and_time_moves_the_object() {
     let (mut window, lamp) = animated();
@@ -109,17 +157,16 @@ fn keys_are_added_and_time_moves_the_object() {
     go_to(&mut window, 50.0);
     let middle = translation(&window, lamp).x;
     assert!(middle > end - 2.9 && middle < end - 0.1, "{middle}");
-    // It plays in the game.
     assert!(window.state().world().get::<Playback>(lamp).is_some());
     no_message(&window);
 }
 
+/// The other keys are still selected, and would follow without a click on this one.
 #[test]
 fn keys_are_dragged_and_it_can_be_undone() {
     let (mut window, lamp) = animated();
     let key = key_at(&window, "Position", 100.0);
     let moved = x_of(ruler(&window), 120.0) - key.x;
-    // The others are still selected, and would follow.
     choose(&mut window, key);
     drag(&mut window, key, vec2(moved, 0.0));
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0, 120.0]);
@@ -131,6 +178,7 @@ fn keys_are_dragged_and_it_can_be_undone() {
     no_message(&window);
 }
 
+/// A number can be written, as in Blender.
 #[test]
 fn keys_follow_the_mouse_until_they_are_accepted() {
     let (mut window, lamp) = animated();
@@ -144,7 +192,6 @@ fn keys_follow_the_mouse_until_they_are_accepted() {
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0, 100.0]);
 
-    // The number is written, as in Blender.
     press(&mut window, Modifiers::NONE, Key::G);
     type_text(&mut window, "-20");
     press(&mut window, Modifiers::NONE, Key::Enter);
@@ -154,6 +201,7 @@ fn keys_follow_the_mouse_until_they_are_accepted() {
     no_message(&window);
 }
 
+/// The copies are selected, so they can be deleted, but the object is still there.
 #[test]
 fn keys_are_copied_duplicated_and_deleted() {
     let (mut window, lamp) = animated();
@@ -163,10 +211,8 @@ fn keys_are_copied_duplicated_and_deleted() {
     type_text(&mut window, "30");
     press(&mut window, Modifiers::NONE, Key::Enter);
     assert_eq!(frames(&window, lamp, "translation", 1), [1.0, 31.0, 100.0]);
-    // The copies are the selected ones.
     press(&mut window, Modifiers::NONE, Key::X);
     assert_eq!(frames(&window, lamp, "translation", 1), [1.0, 100.0]);
-    // Something else than an object, which is still there.
     assert!(window.state().world().is_alive(lamp));
 
     choose(&mut window, place);
@@ -236,11 +282,11 @@ fn space_plays_and_the_length_is_saved_in_the_scene() {
     no_message(&window);
 }
 
+/// Every key is in view, so they can all be moved up.
 #[test]
 fn a_curve_is_changed_in_the_graph() {
     let (mut window, lamp) = animated();
     open_tab(&mut window, "Courbes");
-    // The first one is for the position.
     let line = window.get_all_by_role_and_label(Role::Button, "X").next();
     line.expect("the curve is listed").click();
     window.run_steps(3);
@@ -255,7 +301,6 @@ fn a_curve_is_changed_in_the_graph() {
     undo(&mut window);
     assert_eq!(has_cycles(&window), 0);
 
-    // Every key is in view, so they can all be moved up.
     let above = ruler(&window).center_bottom() + vec2(0.0, 60.0);
     window.hover_at(above);
     press(&mut window, Modifiers::NONE, Key::A);
@@ -354,6 +399,11 @@ fn the_view_moves_without_changing_anything() {
     no_message(&window);
 }
 
+/// The key to delete corrects the number, and deletes nothing.
+///
+/// Undoing or saving in the middle would mix what was accepted and what was not.
+///
+/// The click that accepts does not select something else.
 #[test]
 fn the_keyboard_is_for_the_keys_that_move() {
     let (mut window, lamp) = animated();
@@ -362,9 +412,7 @@ fn the_keyboard_is_for_the_keys_that_move() {
     choose(&mut window, place);
     press(&mut window, Modifiers::NONE, Key::G);
     type_text(&mut window, "20");
-    // It corrects the number, and deletes nothing.
     press(&mut window, Modifiers::NONE, Key::Backspace);
-    // Undoing or saving would mix what was accepted and what was not.
     undo(&mut window);
     press(&mut window, Modifiers::NONE, Key::S);
     press(&mut window, Modifiers::NONE, Key::X);
@@ -372,7 +420,6 @@ fn the_keyboard_is_for_the_keys_that_move() {
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert_eq!(frames(&window, lamp, "translation", 0), both);
 
-    // The click that accepts does not select something else.
     press(&mut window, Modifiers::NONE, Key::G);
     let goal = place + vec2(60.0, 20.0);
     choose(&mut window, goal);
@@ -417,7 +464,6 @@ fn undoing_a_move_keeps_the_same_key() {
     press(&mut window, Modifiers::NONE, Key::I);
     let first = key_at(&window, "Position", 1.0);
     choose(&mut window, first);
-    // Past the key at 100.
     let step = x_of(ruler(&window), 151.0) - x_of(ruler(&window), 1.0);
     drag(&mut window, first, vec2(step, 0.0));
     assert_eq!(
@@ -431,6 +477,11 @@ fn undoing_a_move_keeps_the_same_key() {
     assert_eq!(frames(&window, lamp, "translation", 0), [100.0, 200.0]);
 }
 
+/// Only what changed gets a key, which goes away along with the change.
+///
+/// Nothing is recorded in a workspace that does not show the button.
+///
+/// It stops with the same button.
 #[test]
 fn what_changes_is_recorded_as_keys() {
     let (mut window, lamp) = open_animation();
@@ -445,12 +496,10 @@ fn what_changes_is_recorded_as_keys() {
     go_to(&mut window, 100.0);
     write_number(&mut window, "Position X", "5");
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0, 100.0]);
-    // Only what changed.
     assert!(frames(&window, lamp, "rotation", 0).is_empty());
     go_to(&mut window, 1.0);
     assert!((translation(&window, lamp).x - 2.0).abs() < 1e-3);
 
-    // The key goes away along with the change.
     undo(&mut window);
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
     undo(&mut window);
@@ -459,20 +508,22 @@ fn what_changes_is_recorded_as_keys() {
     redo(&mut window);
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
 
-    // Nor in a workspace that does not show the button.
     open_tab(&mut window, "Espace de travail Scène");
     write_number(&mut window, "Position X", "4");
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
     undo(&mut window);
     open_tab(&mut window, WORKSPACE);
 
-    // It stops with the same button.
     click(&mut window, record);
     write_number(&mut window, "Position X", "3");
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
     no_message(&window);
 }
 
+/// The editor shows the clip at the current frame.
+///
+/// The file has the real place, and the game starts and stops without what the preview
+/// shows. Without a clip, the object is back.
 #[test]
 fn the_clips_of_a_model_are_chosen_in_a_list() {
     let copy = Copy::new();
@@ -511,7 +562,6 @@ fn the_clips_of_a_model_are_chosen_in_a_list() {
     click(&mut window, "Walk (robot.glb)");
     let player = window.state().world().get::<ClipPlayer>(crates);
     assert_eq!(player.unwrap().clip, "robot.glb#animation/Walk");
-    // The editor shows it at the current frame.
     let ruler_place = ruler(&window);
     go_to(&mut window, 13.0);
     assert_eq!(ruler_place, ruler(&window));
@@ -522,18 +572,15 @@ fn the_clips_of_a_model_are_chosen_in_a_list() {
     assert_eq!(player.layers, [ClipLayer::default()]);
     drop(player);
     undo(&mut window);
-    // The file has the real place, still shown elsewhere.
     press(&mut window, Modifiers::COMMAND, Key::S);
     assert!((translation(&window, crates).y - 4.5).abs() < 0.2);
     let again = copy.open();
     let saved = find(again.state().world(), "Crates");
     assert_eq!(translation(&again, saved), before);
-    // The game starts, and stops, without what the preview shows.
     click(&mut window, "Lancer");
     click(&mut window, "Arrêter");
     window.run_steps(2);
     assert!((translation(&window, crates).y - 4.5).abs() < 0.2);
-    // Without a clip, it is back.
     let player = window.state_mut().world_mut().get_mut::<ClipPlayer>(crates);
     player.unwrap().clip.clear();
     window.run_steps(2);
