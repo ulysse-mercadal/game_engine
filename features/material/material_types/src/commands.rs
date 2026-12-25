@@ -1,4 +1,5 @@
 use crate::MaterialFiles;
+use crate::files::bytes_hash;
 use engine_api::ecs::{Resource, World};
 use engine_api::{Asset, Assets, Command, CommandError};
 use scene_types::{Area, Image, Material};
@@ -91,19 +92,48 @@ pub struct Patch {
 /// Changes parts of an image. They must not overlap.
 pub struct ReplacePixels {
     /// Name of the image.
-    pub image: String,
-    pub patches: Vec<Patch>,
+    image: String,
+    patches: Vec<Patch>,
+    /// The [`pixels_hash`] of what the image must have there. `None` if it does not matter.
+    expected: Option<u64>,
+}
+
+impl ReplacePixels {
+    /// Changes the image, whatever it has.
+    ///
+    /// # Arguments
+    ///
+    /// * `image` - Its name.
+    /// * `patches` - What to put in it.
+    pub fn new(image: impl Into<String>, patches: Vec<Patch>) -> Self {
+        Self {
+            image: image.into(),
+            patches,
+            expected: None,
+        }
+    }
 }
 
 impl Command for ReplacePixels {
     fn apply(mut self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let mut assets = resource::<Assets>(world)?;
         let name = &self.image;
-        let changed = assets.edit(name, |image: &mut Image| {
-            swap_pixels(image, &mut self.patches)
-        });
+        let given = pixels_hash(&self.patches);
         let missing = || CommandError::new(format!("the image `{name}` is not there anymore"));
-        changed.ok_or_else(missing)??;
+        let mut swap = |patches: &mut [Patch]| {
+            let changed = assets.edit(name, |image: &mut Image| swap_pixels(image, patches));
+            changed.ok_or_else(missing)?
+        };
+        swap(&mut self.patches)?;
+        if self
+            .expected
+            .is_some_and(|it| it != pixels_hash(&self.patches))
+        {
+            swap(&mut self.patches)?;
+            let error = format!("the image `{name}` is not the one that was painted");
+            return Err(CommandError::new(error));
+        }
+        self.expected = Some(given);
         drop(assets);
         Ok(self)
     }
@@ -111,6 +141,16 @@ impl Command for ReplacePixels {
     fn bytes(&self) -> usize {
         self.patches.iter().map(|patch| patch.pixels.len()).sum()
     }
+}
+
+/// Tells whether patches have the same pixels.
+///
+/// # Arguments
+///
+/// * `patches` - Those to look at, in order.
+fn pixels_hash(patches: &[Patch]) -> u64 {
+    let hashes = patches.iter().map(|patch| bytes_hash(&patch.pixels));
+    hashes.fold(0, |hash: u64, other| hash.rotate_left(7) ^ other)
 }
 
 /// Puts the patches in the image, and what was there in the patches. Nothing changes on
@@ -184,10 +224,7 @@ mod tests {
             image: Some(Image::filled([2, 1], [0; 4]).unwrap()),
         });
         let remove = add.apply(&mut world).unwrap();
-        let paint = Box::new(ReplacePixels {
-            image: "a.png".to_owned(),
-            patches: vec![patch([1, 0], 5)],
-        });
+        let paint = Box::new(ReplacePixels::new("a.png", vec![patch([1, 0], 5)]));
         let clean = paint.apply(&mut world).unwrap();
         assert_eq!(pixels(&world).unwrap(), [0, 0, 0, 0, 5, 5, 5, 5]);
         let paint = clean.apply(&mut world).unwrap();
@@ -195,6 +232,23 @@ mod tests {
         remove.apply(&mut world).unwrap();
         assert_eq!(pixels(&world), None);
         assert!(paint.apply(&mut world).is_err());
+    }
+
+    /// Another program may have written the file since.
+    #[test]
+    fn old_pixels_do_not_go_in_a_new_image() {
+        let mut world = world();
+        let put = |world: &mut World, value| {
+            let image = Image::filled([2, 1], [value; 4]).unwrap();
+            let mut assets = world.resource_mut::<Assets>().unwrap();
+            assets.insert("a.png", image);
+        };
+        put(&mut world, 0);
+        let paint = Box::new(ReplacePixels::new("a.png", vec![patch([1, 0], 5)]));
+        let clean = paint.apply(&mut world).unwrap();
+        put(&mut world, 9);
+        assert!(clean.apply(&mut world).is_err());
+        assert_eq!(pixels(&world).unwrap(), [9; 8]);
     }
 
     #[test]
