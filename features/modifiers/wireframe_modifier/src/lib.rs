@@ -1,7 +1,7 @@
 //! Turns the edges of a mesh into bars.
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use mesh_tools_types::{inset_point, thickness_directions};
@@ -40,8 +40,14 @@ impl Default for Wireframe {
     }
 }
 
+/// How many faces a bar has for each corner of the mesh, away from its borders.
+const BAR_FACES: usize = 3;
+
 impl Modifier for Wireframe {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
+        if mesh.count(Domain::Corner) * BAR_FACES > LARGEST {
+            return Err(ModifierError::too_large());
+        }
         let topology = Topology::new(mesh);
         let directions = thickness_directions(mesh, &topology);
         let half = self.thickness.abs() / 2.0;

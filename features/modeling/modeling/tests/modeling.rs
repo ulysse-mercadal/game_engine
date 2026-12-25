@@ -590,3 +590,19 @@ fn a_file_that_comes_back_is_followed_again() {
     assert_eq!(it.x(object), 3.0);
     assert_eq!(it.changed(), 0);
 }
+
+/// A file with it could not be opened again.
+#[test]
+fn a_modifier_cannot_put_vertices_infinitely_far() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.push(object, 0, 999.0);
+    let mut assets = it.world().resource_mut::<Assets>().unwrap();
+    let far = Arc::new(triangle(f32::MAX));
+    assets.insert(PATH, StoredMesh(far.clone()));
+    drop(assets);
+    it.update();
+    let modified = it.modified(object);
+    assert!(modified.mesh.positions().iter().all(|it| it.is_finite()));
+    assert_eq!(modified.errors.len(), 1);
+}

@@ -164,9 +164,15 @@ impl ModifierStep {
     ///
     /// # Errors
     ///
-    /// Fails if the modifier refuses the mesh, or if it panics.
+    /// Fails if the modifier refuses the mesh, if it panics, or if it puts a vertex too far to
+    /// be counted: a file with it could not be opened again.
     pub fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
         let result = self.kind.call(|_| self.settings.apply(mesh, &self.places));
-        result.unwrap_or_else(|| Err(ModifierError::new("the modifier stopped working")))
+        let stopped = || Err(ModifierError::new("the modifier stopped working"));
+        let mesh = result.unwrap_or_else(stopped)?;
+        match mesh.positions().iter().all(|place| place.is_finite()) {
+            true => Ok(mesh),
+            false => Err(ModifierError::too_large()),
+        }
     }
 }
