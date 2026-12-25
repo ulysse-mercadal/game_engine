@@ -20,6 +20,7 @@ use crate::resource::{Resource, Resources};
 use crate::storage::{AnyColumn, ComponentMasks};
 use crate::tick::{Moment, Tick, Ticks, WorldId};
 use atomic_refcell::{AtomicRef, AtomicRefMut};
+use bevy_reflect::PartialReflect;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -310,6 +311,58 @@ impl World {
     ) -> Result<(), EcsError> {
         let insert = self.descriptor(component)?.insert_value;
         insert(self, entity, value)
+    }
+
+    /// Reads a component without knowing its type, much faster than [`World::value`]. Returns
+    /// `false` if the entity does not have it.
+    pub fn inspect_by_id(
+        &self,
+        entity: Entity,
+        component: &str,
+        mut look: impl FnMut(&dyn PartialReflect),
+    ) -> bool {
+        let descriptor = self.descriptor(component);
+        descriptor.is_ok_and(|it| (it.inspect)(self, entity, &mut look))
+    }
+
+    /// Changes a component in place without knowing its type. `change` tells whether it did
+    /// something: otherwise, the component does not count as changed. Returns the same, and
+    /// `false` if the entity does not have it or if it is a relation.
+    pub fn edit_by_id(
+        &mut self,
+        entity: Entity,
+        component: &str,
+        mut change: impl FnMut(&mut dyn PartialReflect) -> bool,
+    ) -> bool {
+        let Ok(edit) = self.descriptor(component).map(|it| it.edit) else {
+            return false;
+        };
+        edit(self, entity, &mut change)
+    }
+
+    /// See [`World::edit_by_id`].
+    pub(crate) fn edit<T: Component>(
+        &mut self,
+        entity: Entity,
+        change: &mut dyn FnMut(&mut dyn PartialReflect) -> bool,
+    ) -> bool {
+        // Links are kept on both sides.
+        if T::RELATION.is_some() {
+            return false;
+        }
+        let Some(component) = self.components.index_of::<T>() else {
+            return false;
+        };
+        let tick = self.advance_tick();
+        let column = self.components.typed_mut::<T>(component);
+        let Some((value, changed)) = column.get_mut(entity) else {
+            return false;
+        };
+        let is_changed = change(value);
+        if is_changed {
+            *changed = tick;
+        }
+        is_changed
     }
 
     /// Everything known about a registered component.

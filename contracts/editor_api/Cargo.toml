@@ -13,10 +13,8 @@ crate-type = ["dylib", "rlib"]
 workspace = true
 
 [dependencies]
+bevy_reflect.workspace = true
 egui.workspace = true
 engine_api.workspace = true
 render_api.workspace = true
 ui_kit.workspace = true
-
-[dev-dependencies]
-bevy_reflect.workspace = true
