@@ -126,6 +126,11 @@ the window needs the library `xkbcommon-x11` under X11.
   window, except under Wayland.
 - Go from one workspace to another with the tabs at the top, or with Ctrl+Page Up and
   Ctrl+Page Down. Each one has the panels that its task needs, arranged as you left them.
+- Give a material to an object in the panel `Material`. A material that comes with a model is
+  copied in a file of the project to be changed.
+- Paint textures in the workspace `Texture`, on the model or on the image beside it. Select an
+  object, choose what to paint, such as its color or its roughness, and hold the left button.
+  See [Painting](#painting) for the keys.
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
   theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
@@ -135,6 +140,29 @@ The other shortcuts are in the menu `Help`. On macOS, the menus are in the bar o
 Scenes are files `.scene` of the project. They keep every entity with its components, by
 id, except what a component marks `#[reflect(ignore)]` and those that are `transient`. A
 file only changes where the scene did, so versions of it can be compared.
+
+### Painting
+
+| Key | What it does |
+| --- | --- |
+| F, then move and click | Size of the brush |
+| Shift+F, then move and click | Strength of the brush |
+| `[` and `]` | Smaller and larger brush |
+| X | Swap the two colors |
+| Shift+X | Take the color under the mouse |
+| Ctrl while painting | Paint with the other color. With the clone brush, choose what to copy |
+| Shift while painting | Blur |
+| Escape while painting | Take the stroke back |
+| Alt and the left button, middle or right button | Turn around the model, or slide the image |
+| Home over the image | Show the whole image |
+
+A stroke is a single change to undo. The brush can copy what it does on the other side of the
+model, and spare what is hidden. Colors go past the borders of what the model shows, by the
+number of pixels of `Margin`, for seams not to be seen.
+
+Materials are files `.material`, and textures are images of the project. What was painted is
+written when the scene is saved. A file that another program changes meanwhile is read again,
+unless it was also changed here.
 
 ### Use it with an AI
 
@@ -185,6 +213,12 @@ Plugins of the editor complete each other as those of the engine do, with extens
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
 view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
 user chooses for several panels, such as the current tool, is in `PanelContext::session`.
+
+`paint_editor_types` has those of painting: brushes, blend modes and falloffs. All of the ones
+that come with the editor are in `brushes_editor`, so another plugin can bring its own in the
+same way. `MaterialSlots`, in `material_editor_types`, lists what a material can have an image
+for. A plugin that keeps files with the scene implements `SavesFiles`, which tells what to
+write when the user saves.
 
 ## Playing
 
