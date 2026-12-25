@@ -19,7 +19,7 @@ struct Written {
 }
 
 impl Angles {
-    /// Same as [`write`], for a rotation whose angles are not all written: it remembers
+    /// Same as [`write()`], for a rotation whose angles are not all written: it remembers
     /// those of the last time, because several angles can make the same rotation.
     /// Returns whether that changed something.
     ///
