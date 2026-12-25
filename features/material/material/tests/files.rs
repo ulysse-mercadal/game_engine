@@ -38,11 +38,22 @@ impl Game {
         (Self { engine, folder }, object)
     }
 
+    /// Changes a file, as another program would.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
+    /// * `content` - The new content of the file.
     fn write(&self, path: &str, content: &[u8]) {
         std::fs::write(self.folder.path().join(path), content).unwrap();
         self.assets(Assets::files_changed);
     }
 
+    /// Changes the image, as another program would.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The level of every pixel.
     fn write_image(&self, value: u8) {
         let image = Image::filled([2, 2], [value; 4]).unwrap();
         self.write(IMAGE, &encode_image(IMAGE, &image).unwrap());
@@ -60,6 +71,11 @@ impl Game {
         self.engine.world()
     }
 
+    /// Looks at the assets, or changes them.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - Gets the assets.
     fn assets<R>(&self, change: impl FnOnce(&mut Assets) -> R) -> R {
         change(&mut self.world().resource_mut::<Assets>().unwrap())
     }
@@ -73,6 +89,11 @@ impl Game {
     }
 }
 
+/// The file of a material with an image.
+///
+/// # Arguments
+///
+/// * `roughness` - From 0 to 1.
 fn paint(roughness: f32) -> String {
     let image = r#"{"path": "textures/Paint.png", "wrap": ["clamp", "mirror"]}"#;
     format!(r#"{{"roughness": {roughness}, "images": {{"color": {image}}}}}"#)
@@ -116,6 +137,7 @@ fn a_file_that_did_not_change_is_not_replaced() {
     assert_eq!(game.assets(origins), old);
 }
 
+/// It is only read again once the user gives it up.
 #[test]
 fn what_the_user_changed_wins_over_the_disk() {
     let (mut game, _) = Game::new();
@@ -132,7 +154,6 @@ fn what_the_user_changed_wins_over_the_disk() {
     game.write(MATERIAL, paint(0.75).as_bytes());
     game.update();
     assert_eq!(game.roughness(), 0.5);
-    // Unless the user gives it up.
     let world = game.world();
     let mut files = world.resource_mut::<MaterialFiles>().unwrap();
     files.forget_changes(&mut world.resource_mut::<Assets>().unwrap());

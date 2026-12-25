@@ -17,6 +17,10 @@ pub struct UvLines {
 
 impl UvLines {
     /// Computes them again if a mesh changed. Each one comes with its revision.
+    ///
+    /// # Arguments
+    ///
+    /// * `meshes` - What is painted.
     pub fn follow(&mut self, meshes: &[(&Mesh, u64)]) {
         if !meshes.iter().map(|(_, revision)| revision).eq(&self.meshes) {
             self.meshes = meshes.iter().map(|(_, revision)| *revision).collect();
@@ -24,12 +28,17 @@ impl UvLines {
         }
     }
 
+    /// The sides of the triangles, in texture coordinates.
     pub fn lines(&self) -> &[[Vec2; 2]] {
         &self.lines
     }
 }
 
-/// Each one once, even if two triangles have it.
+/// The sides of the triangles, each one once even if two triangles have it.
+///
+/// # Arguments
+///
+/// * `meshes` - What is painted.
 fn lines<'a>(meshes: impl Iterator<Item = &'a Mesh>) -> Vec<[Vec2; 2]> {
     let mut known = HashSet::new();
     let triangles = meshes.flat_map(uv_triangles);

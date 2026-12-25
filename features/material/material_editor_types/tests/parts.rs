@@ -31,6 +31,12 @@ fn world() -> (World, [Entity; 3]) {
     (world, objects)
 }
 
+/// The materials of the parts of an object.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - What has the material.
 fn materials(world: &World, object: Entity) -> Vec<String> {
     let parts = parts_of(WorldView::new(world), object).into_iter();
     parts.map(|part| part.material).collect()

@@ -35,12 +35,23 @@ pub struct ChosenPart {
 }
 
 impl ChosenPart {
+    /// Remembers which part of an object the user works on.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - What has the material.
+    /// * `index` - The position of the part.
     pub fn choose(&mut self, object: Entity, index: usize) {
         self.object = Some(object);
         self.index = index;
     }
 
-    /// The first one until the user chooses, among this many.
+    /// Which part of an object the user works on: the first one until they choose.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - What has the material.
+    /// * `count` - How many parts the object has.
     pub fn of(&self, object: Entity, count: usize) -> usize {
         let is_known = self.object == Some(object) && self.index < count;
         if is_known { self.index } else { 0 }
@@ -58,6 +69,11 @@ impl MaterialPart {
 }
 
 /// The parts of an object that can have a material of their own.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - What has the material.
 pub fn parts_of(world: WorldView, object: Entity) -> Vec<MaterialPart> {
     let instance = world.get::<MeshInstance>(object);
     let mut parts: Vec<_> = instance
@@ -70,6 +86,10 @@ pub fn parts_of(world: WorldView, object: Entity) -> Vec<MaterialPart> {
 }
 
 /// What to show to choose one of them: two may have the same material, or none.
+///
+/// # Arguments
+///
+/// * `parts` - Those of an object.
 pub fn part_names(parts: &[MaterialPart]) -> Vec<String> {
     let names = parts.iter().zip(1..).map(|(part, number)| {
         let name = part.material.rsplit(['/', '#']).next().unwrap_or_default();
@@ -80,6 +100,11 @@ pub fn part_names(parts: &[MaterialPart]) -> Vec<String> {
 }
 
 /// The parts of all the objects that have a material.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `material` - The path of the material.
 pub fn parts_with(world: WorldView, material: &str) -> Vec<MaterialPart> {
     let objects = world.query::<(Entity, &MeshInstance)>();
     let objects = objects
@@ -94,10 +119,14 @@ pub fn parts_with(world: WorldView, material: &str) -> Vec<MaterialPart> {
     parts.filter(|part| part.material == material).collect()
 }
 
-/// Gives a material to these parts.
+/// Gives a material to these parts. Each mesh is replaced once, whatever the number of its parts.
+///
+/// # Arguments
+///
+/// * `parts` - What gets the material.
+/// * `material` - The path of the material.
 pub fn assign(parts: &[MaterialPart], material: &str) -> Vec<Box<dyn Command>> {
     let mut changes: Vec<Box<dyn Command>> = Vec::new();
-    // Each mesh is replaced once, whatever the number of its parts.
     let mut meshes = BTreeMap::new();
     for part in parts {
         match &part.owner {
@@ -127,6 +156,11 @@ pub fn assign(parts: &[MaterialPart], material: &str) -> Vec<Box<dyn Command>> {
 }
 
 /// What draws an object: its meshes, with their materials.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - What is drawn.
 pub fn drawn(world: WorldView, object: Entity) -> Vec<MeshInstance> {
     let own = world.get::<MeshInstance>(object);
     let computed = world.get::<DrawnMeshes>(object);
@@ -135,6 +169,12 @@ pub fn drawn(world: WorldView, object: Entity) -> Vec<MeshInstance> {
         .collect()
 }
 
+/// The part of an object whose mesh cannot be edited.
+///
+/// # Arguments
+///
+/// * `object` - What has the material.
+/// * `instance` - Its mesh and its material.
 fn of_object(object: Entity, instance: &MeshInstance) -> MaterialPart {
     MaterialPart {
         owner: Owner::Object(object, instance.clone()),
@@ -142,14 +182,19 @@ fn of_object(object: Entity, instance: &MeshInstance) -> MaterialPart {
     }
 }
 
-/// Nothing until the mesh is read.
+/// The parts of a mesh that can be edited. There are none until it is read. Without any material,
+/// there is a place for the first one.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `path` - The file, from the folder of the project.
 fn of_mesh(world: WorldView, path: &str) -> Vec<MaterialPart> {
     let assets = world.resource::<Assets>();
     let mesh = assets.and_then(|assets| Some(assets.get::<StoredMesh>(path)?.0.clone()));
     let Some(mesh) = mesh else {
         return Vec::new();
     };
-    // Without any, there is a place for the first one.
     let count = mesh.materials().len().max(1);
     let parts = (0..count).map(|index| MaterialPart {
         material: mesh.materials().get(index).cloned().unwrap_or_default(),

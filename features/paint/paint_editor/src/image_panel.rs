@@ -55,6 +55,14 @@ impl Panel for ImagePanel {
 }
 
 impl ImagePanel {
+    /// The image, that the user can paint.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `settings` - What the user chose to paint with.
+    /// * `target` - What is painted.
     fn image(
         &mut self,
         ui: &mut Ui,
@@ -103,6 +111,14 @@ impl ImagePanel {
         self.controls(ui, area);
     }
 
+    /// Draws the sides of the faces of the model over the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `place` - Where the image is on the screen.
+    /// * `target` - What is painted.
+    /// * `assets` - The files of the project that are loaded.
     fn draw_uvs(&mut self, ui: &Ui, place: &ImagePlace, target: &Target, assets: &Assets) {
         let meshes = target.meshes.iter();
         let meshes = meshes.filter_map(|name| assets.get_with_revision::<Mesh>(name));
@@ -118,6 +134,11 @@ impl ImagePanel {
     }
 
     /// The buttons at the top left of the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `area` - The place of the panel.
     fn controls(&mut self, ui: &mut Ui, area: Rect) {
         let place = Rect::from_min_size(area.min + vec2(10.0, 10.0), vec2(area.width(), 28.0));
         let layout = Layout::left_to_right(Align::Center);

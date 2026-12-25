@@ -9,6 +9,13 @@ use material_editor_types::{ChosenPart, MaterialPart, part_names};
 use mesh_tools_types::Selection;
 
 /// The place for a material to work on, among those of the object. Returns its position.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `object` - What has the material.
+/// * `parts` - What can have a material.
 pub fn choose_part(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -55,16 +62,25 @@ pub fn choose_part(
     current
 }
 
+/// The mesh with one more place for a material. The place for the first one is there before it.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn add(mesh: &EditMesh) -> EditMesh {
     let mut new = mesh.clone();
     let mut materials = mesh.materials().to_vec();
-    // The place for the first one is there before it.
     materials.resize(materials.len().max(1) + 1, String::new());
     new.set_materials(materials);
     new
 }
 
-/// The faces that had it get the one before.
+/// The mesh without a place for a material. The faces that had it get the one before.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `index` - The position of the place.
 fn remove(mesh: &EditMesh, index: usize) -> EditMesh {
     let mut new = mesh.clone();
     let mut materials = mesh.materials().to_vec();
@@ -81,7 +97,12 @@ fn remove(mesh: &EditMesh, index: usize) -> EditMesh {
     new
 }
 
-/// `None` if it changes nothing.
+/// The mesh with a material on its selected faces. `None` if it changes nothing.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `index` - The position of the material.
 fn give(mesh: &EditMesh, index: usize) -> Option<EditMesh> {
     let selected = Selection::of(mesh);
     let mut faces = selected.elements(Domain::Face);
@@ -109,6 +130,11 @@ mod tests {
         mesh
     }
 
+    /// The material of each face.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     fn materials_of_faces(mesh: &EditMesh) -> [&str; 4] {
         [0, 1, 2, 3].map(|face| mesh.materials()[mesh.face_material(face)].as_str())
     }
