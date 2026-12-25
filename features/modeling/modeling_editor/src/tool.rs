@@ -1,6 +1,7 @@
 //! What the mouse and the keys do in the view of the workspace.
 
 use crate::area::Mode;
+use crate::cursor::{self, is_for_cursor};
 use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit};
 use crate::hint::show_motion;
@@ -64,8 +65,11 @@ impl ViewTool for ModelingTool {
         modifiers: Modifiers,
         session: &ResourceMap,
     ) -> bool {
-        let is_editing = session.get::<Modeling>().is_some_and(|it| it.is_editing);
-        is_editing && button == PointerButton::Secondary && Mode::of_lasso(modifiers).is_some()
+        let Some(state) = session.get::<Modeling>() else {
+            return false;
+        };
+        let is_lasso = button == PointerButton::Secondary && Mode::of_lasso(modifiers).is_some();
+        state.is_editing && is_lasso || is_for_cursor(button, modifiers, state)
     }
 
     fn is_busy(&self, session: &ResourceMap) -> bool {
@@ -153,6 +157,8 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let action = ObjectAction::Follow(Kind::Move);
         run_on_objects(ui, ctx, state, action, "Duplicate");
     }
+    cursor::follow_mouse(ui, ctx, state);
+    cursor::draw(ui, ctx);
     let is_over = ctx.view.contains_pointer() && keys::are_free(ui);
     let main = ctx.selection.main();
     if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {
@@ -168,7 +174,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         }
         None => {
             change_objects(ui, ctx, state, is_over);
-            false
+            state.is_placing_cursor
         }
     }
 }

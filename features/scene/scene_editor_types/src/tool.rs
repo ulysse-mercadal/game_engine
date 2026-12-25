@@ -4,6 +4,7 @@ use editor_api::ui_kit::Icon;
 use editor_api::{Commands, Selection, WorldView};
 use engine_api::ecs::{Entity, Resource};
 use engine_api::{Extensions, ResourceMap};
+use glam::Vec3;
 
 engine_api::extension_point! {
     /// Tools of the view, in the toolbar.
@@ -117,6 +118,9 @@ pub struct ToolContext<'a> {
     pub view: &'a Response,
     /// Finds the closest object at a place of the screen. It goes through the whole scene.
     pub pick: &'a dyn Fn(Pos2) -> Option<Entity>,
+    /// Finds the closest point of an object at a place of the screen, in the world. It goes through
+    /// the whole scene too.
+    pub surface: &'a dyn Fn(Pos2) -> Option<Vec3>,
 }
 
 /// Id of the tool that only selects.

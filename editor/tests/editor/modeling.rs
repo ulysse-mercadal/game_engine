@@ -11,6 +11,7 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
 use glam::Vec3;
 use mesh_tools_types::{Selection, active};
+use modeling_editor_types::Cursor;
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
@@ -780,4 +781,108 @@ fn a_closed_modifier_tells_its_error() {
     let meshes = world.resource::<ModifiedMeshes>().unwrap();
     let error = meshes.0[&object].errors[&modifier].clone();
     assert_eq!(told(&window, "Booléen").unwrap(), error);
+}
+
+/// Where the 3D cursor is.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn cursor(window: &mut Window) -> Vec3 {
+    let session = window.state_mut().session();
+    session.get_or_default::<Cursor>().0
+}
+
+/// Clicks a line of the menu that aligns.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `line` - What it says.
+fn align(window: &mut Window, line: &str) {
+    window.hover_at(OVER);
+    press(window, Modifiers::SHIFT, Key::S);
+    click(window, line);
+    wait(window);
+}
+
+#[test]
+fn the_cursor_is_placed_with_the_mouse_and_gathers_the_selection() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    window.hover_at(CORNER);
+    let shift = editor_api::egui::Event::ModifiersChanged(Modifiers::SHIFT);
+    window.event(shift);
+    window.run_steps(1);
+    for pressed in [true, false] {
+        window.event(editor_api::egui::Event::PointerButton {
+            pos: CORNER,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::SHIFT,
+        });
+        window.run_steps(2);
+    }
+    window.event(editor_api::egui::Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(1);
+    let on_cube = cursor(&mut window);
+    assert!(on_cube.abs().max_element() < 1.001, "{on_cube}");
+    assert!((on_cube.abs().max_element() - 0.5).abs() < 0.51);
+    assert_ne!(on_cube, Vec3::ZERO);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    assert!(window.query_by_label("Lisser les sommets").is_none());
+
+    align(&mut window, "Curseur au centre du monde");
+    assert_eq!(cursor(&mut window), Vec3::ZERO);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    align(&mut window, "Aligner sur le curseur");
+    let gathered = mesh(&mut window);
+    assert!(
+        gathered
+            .positions()
+            .iter()
+            .all(|place| *place == Vec3::ZERO)
+    );
+    undo(&mut window);
+    assert_eq!(bounds(&mesh(&mut window)), bounds(&before));
+}
+
+#[test]
+fn objects_go_to_the_cursor_and_the_cursor_to_objects() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let object = main_object(&mut window);
+    window
+        .state_mut()
+        .session()
+        .insert(Cursor(Vec3::new(1.1, 2.0, 3.0)));
+    let place = |window: &mut Window| {
+        let world = window.state().world();
+        world.get::<Transform>(object).unwrap().translation
+    };
+    align(&mut window, "Aligner sur le curseur");
+    assert!(place(&mut window).distance(Vec3::new(1.1, 2.0, 3.0)) < 1e-5);
+    align(&mut window, "Aligner sur la grille");
+    assert!(place(&mut window).distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-5);
+    align(&mut window, "Curseur sur la sélection");
+    assert!(cursor(&mut window).distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-5);
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(place(&mut window), Vec3::ZERO);
+}
+
+#[test]
+fn the_tool_of_the_cursor_takes_the_left_button() {
+    let mut window = edit_cube();
+    click(&mut window, "Curseur 3D");
+    let before = mesh(&mut window);
+    click_at(&mut window, CORNER);
+    assert_ne!(cursor(&mut window), Vec3::ZERO);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    click(&mut window, "Curseur 3D");
+    let known = cursor(&mut window);
+    click_at(&mut window, CORNER);
+    assert_eq!(cursor(&mut window), known);
 }
