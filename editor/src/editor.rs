@@ -8,7 +8,7 @@ use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
 use crate::party::RunningParty;
 use crate::preferences::Preferences;
-use crate::scenes::{Next, SceneFile, UNTITLED};
+use crate::scenes::{SceneFile, UNTITLED};
 use crate::thumbnails::Artist;
 use crate::views::Views;
 use crate::workspaces::Workspaces;
@@ -134,6 +134,7 @@ impl Default for Editor {
 impl Editor {
     pub fn new(project: &Project) -> Self {
         add_texts(Language::French, include_str!("../texts/fr.json"));
+        add_texts(Language::French, editor_api::FRENCH);
         let editor = Self {
             project: project.name(),
             file: SceneFile::new(project),
@@ -242,29 +243,20 @@ impl Editor {
             ui.request_repaint();
         }
         let requests = commands.take();
-        let has_requests = !requests.is_empty();
+        let has_requests = !requests.is_empty() || commands.has_actions();
         for request in requests {
             self.run(request);
         }
+        self.run_asked_actions(ui.ctx(), &mut commands);
         if !party_requests.is_empty() {
             self.run_party_requests(party_requests);
             ui.request_repaint();
         }
         for command in commands.take_held() {
-            let inverse = self.show(command);
-            self.held.extend(inverse);
+            self.hold(command);
         }
-        if let Some(scene) = commands.take_scene() {
-            self.leave_scene(ui.ctx(), Next::OpenFile(scene));
-        }
-        if let Some(workspace) = commands.take_workspace() {
-            self.open_workspace(workspace);
-            ui.request_repaint();
-        }
-        let files = commands.take_changed_files();
-        if !files.is_empty() {
-            self.files_changed(ui.ctx(), &files);
-        }
+        self.show_asked_actions(&mut commands);
+        self.follow_requests(ui.ctx(), &mut commands);
         if self.selection.update() || has_requests {
             // Panels were drawn before the change.
             ui.request_repaint();
@@ -293,6 +285,16 @@ impl Editor {
         result
             .inspect_err(|error| self.report("scene", error.to_string()))
             .ok()
+    }
+
+    /// Shows a change until the next frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - The change.
+    pub(crate) fn hold(&mut self, command: Box<dyn Command>) {
+        let inverse = self.show(command);
+        self.held.extend(inverse);
     }
 
     /// Goes back to the scene without what is only shown.
@@ -391,7 +393,7 @@ impl Editor {
         self.messages.add(Level::Error, source, error);
     }
 
-    fn update(&mut self, time: Duration) {
+    pub(crate) fn update(&mut self, time: Duration) {
         let start = Instant::now();
         let failures = self.engine.update(time);
         self.stats.update = start.elapsed();

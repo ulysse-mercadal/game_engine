@@ -25,10 +25,13 @@ pub fn thickness_directions(mesh: &EditMesh, topology: &Topology) -> Vec<Vec3> {
     vertices.map(direction).collect()
 }
 
-/// Between the two sides of a face that meet at a corner, in radians.
+/// Between the two sides of a face that meet at a corner, in radians. 0 if one has no length.
 pub fn corner_angle(mesh: &EditMesh, topology: &Topology, corner: u32) -> f32 {
     let [before, after] = sides(mesh, topology, corner);
-    before.angle_between(after)
+    match before.length_squared() * after.length_squared() > 0.0 {
+        true => before.angle_between(after),
+        false => 0.0,
+    }
 }
 
 /// The place of a corner once every side of its face moved inside by a distance. Sides never go

@@ -16,6 +16,7 @@ use import_types::{ImportError, ImportedModel, Importer, Importers, SourceFile};
 
 use names::Names;
 use std::path::Path;
+use validate::check_header;
 
 #[derive(Default)]
 struct GltfPlugin;
@@ -81,6 +82,7 @@ fn is_unknown(extension: &&str) -> bool {
 /// Returns the document, and the data that a `.glb` file has at its end.
 fn parse(file: &[u8]) -> Result<(Document, Option<Vec<u8>>), ImportError> {
     let invalid = |error| ImportError::new(format!("this is not a valid glTF file: {error}"));
+    check_header(file)?;
     let Gltf { document, blob } = Gltf::from_slice_without_validation(file).map_err(invalid)?;
     if let Some(name) = document.extensions_required().find(is_unknown) {
         let message = format!("the file needs `{name}`, which is not supported");

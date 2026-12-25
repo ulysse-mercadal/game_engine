@@ -76,7 +76,7 @@ impl Default for Timeline {
 impl Timeline {
     /// In frames. The last one lasts as long as the others.
     pub fn length(&self) -> f32 {
-        (self.end - self.start + 1).max(1) as f32
+        (i64::from(self.end) - i64::from(self.start) + 1).max(1) as f32
     }
 
     /// The moment that the curves of an entity are at.
@@ -108,5 +108,20 @@ impl Command for ShowFrame {
         let mut playhead = playhead.ok_or_else(|| CommandError::new("nothing plays animations"))?;
         let old = std::mem::replace(&mut *playhead, Playhead(self.0));
         Ok(Box::new(Self(old.0)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timeline_can_have_every_frame() {
+        let timeline = Timeline {
+            start: i32::MIN,
+            end: i32::MAX,
+            ..Timeline::default()
+        };
+        assert_eq!(timeline.length(), 2.0_f32.powi(32));
     }
 }
