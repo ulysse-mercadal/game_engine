@@ -1,4 +1,4 @@
-//! What plugins keep outside of the scene, see [`SavesFiles`].
+//! What plugins keep outside of the scene, see [`SavesFiles`](editor_api::SavesFiles).
 
 use crate::Editor;
 use crate::project_files::{inside, write_whole};
