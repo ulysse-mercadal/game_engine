@@ -136,7 +136,7 @@ impl Panel for Previewer {
 fn a_panel_takes_the_keys_under_the_mouse_and_shows_previews() {
     let mut window = open();
     let previewer = Extending("test.previewer", |registrar| {
-        registrar.panel("test.previewer", Place::Right, Previewer);
+        registrar.panel("test.previewer", Place::Left, Previewer);
     });
     let editor = window.state_mut();
     let plugins = editor.install(vec![Box::new(TestPlugin)], vec![Box::new(previewer)]);

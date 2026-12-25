@@ -5,6 +5,8 @@ mod assets;
 mod assistant;
 mod extensions;
 mod game;
+mod materials;
+mod painting;
 mod properties;
 mod scenes;
 mod selection;
