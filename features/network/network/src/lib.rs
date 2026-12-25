@@ -100,7 +100,7 @@ fn step(world: &mut World, delta: Duration) {
 }
 
 /// Runs a frame, with the latest version of the script. When the session has to start
-/// again, it is closed first, so that its address is free.
+/// again, the next one takes what it left open.
 ///
 /// # Arguments
 ///
