@@ -256,6 +256,9 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   puts the selection or the cursor on something, makes circles, flattens, and evens or bends lines
   of edges.
 - O makes what is around the selection follow it.
+- With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
+  the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
+  object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.
 - The panel `Last operation` changes what was just done.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.

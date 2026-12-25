@@ -1,5 +1,11 @@
 //! Simple shapes to start from. Each one is added to the mesh, in its center, and selected.
 
+mod icosphere;
+mod knot;
+
+pub use icosphere::AddIcosphere;
+pub use knot::AddKnot;
+
 use crate::common::with_selection;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, names};
@@ -47,6 +53,9 @@ impl Shape {
     ///
     /// * `mesh` - The mesh.
     fn add_to(self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        if !self.positions.iter().all(|place| place.is_finite()) {
+            return Err(OperationError::new("the size is not a number"));
+        }
         let mut builder = MeshBuilder::new(mesh);
         builder.copy_all(|position| position);
         let first = builder.vertex_count() as u32;

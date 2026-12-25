@@ -79,6 +79,7 @@ modeling = { path = "features/modeling/modeling" }
 modeling_editor = { path = "features/modeling/modeling_editor" }
 modeling_editor_types = { path = "features/modeling/modeling_editor_types" }
 modeling_view = { path = "features/modeling/modeling_view" }
+object_tools_editor = { path = "features/modeling/object_tools_editor" }
 modeling_types = { path = "features/modeling/modeling_types" }
 array_modifier = { path = "features/modifiers/array_modifier" }
 array_modifier_editor = { path = "features/modifiers/array_modifier_editor" }

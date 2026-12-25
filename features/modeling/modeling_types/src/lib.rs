@@ -22,7 +22,9 @@ pub use modifier::{
 pub use operation::{
     Gesture, Limit, Operation, OperationError, OperationKind, Operations, provide_operation,
 };
-pub use own::{MakeEditable, OwnMeshes, WeightSource, WeightSources, free_path, is_shared};
+pub use own::{
+    MakeEditable, OwnMeshes, WeightSource, WeightSources, free_path, free_paths, is_shared,
+};
 pub use ready::{Description, ReadyFile, ReadyKey, ReadyMesh, ReadyMeshes, describe, ready_path};
 pub use recipe::{Recipe, StepResult, steps_of};
 pub use space::ObjectSpace;

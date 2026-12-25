@@ -16,6 +16,9 @@ pub fn looks() -> Vec<OperationLook> {
             .field(radius("radius", "Radius"))
             .field(sides("segments", "Segments"))
             .field(FieldLook::new("rings", "Rings").limits(2.0, 1000.0)),
+        shape("mesh.add_icosphere", "Icosphere")
+            .field(radius("radius", "Radius"))
+            .field(FieldLook::new("cuts", "Cuts").limits(0.0, 7.0)),
         shape("mesh.add_round_cube", "Round cube")
             .field(radius("radius", "Radius"))
             .field(FieldLook::new("segments", "Segments").limits(1.0, 200.0)),
@@ -31,6 +34,13 @@ pub fn looks() -> Vec<OperationLook> {
         shape("mesh.add_torus", "Torus")
             .field(radius("radius", "Radius"))
             .field(radius("thickness", "Thickness"))
+            .field(sides("segments", "Segments"))
+            .field(sides("sides", "Sides")),
+        shape("mesh.add_knot", "Knot")
+            .field(radius("radius", "Radius"))
+            .field(radius("thickness", "Thickness"))
+            .field(FieldLook::new("turns", "Turns").limits(1.0, 20.0))
+            .field(FieldLook::new("loops", "Loops").limits(1.0, 20.0))
             .field(sides("segments", "Segments"))
             .field(sides("sides", "Sides")),
         shape("mesh.add_grid", "Grid")

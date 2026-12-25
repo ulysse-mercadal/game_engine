@@ -24,7 +24,7 @@ pub use thicken::{SolidifyFaces, WireframeFaces};
 pub use unsubdivide::Unsubdivide;
 pub use uvs::{ReverseUvs, RotateUvs};
 
-use crate::common::{groups, selected_faces};
+use crate::common::selected_faces;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, newell_normal};
 use engine_api::ecs::Component;
@@ -49,7 +49,7 @@ impl Operation for Flip {
 ///
 /// * `mesh` - The mesh.
 /// * `faces` - Whether to turn each face.
-fn turned(mesh: &EditMesh, faces: &[bool]) -> EditMesh {
+pub(crate) fn turned(mesh: &EditMesh, faces: &[bool]) -> EditMesh {
     let mut builder = MeshBuilder::new(mesh);
     for vertex in 0..mesh.count(Domain::Vertex) as u32 {
         builder.copy_vertex(vertex);
@@ -174,13 +174,4 @@ impl Operation for Triangulate {
             selection.faces[face as usize]
         }))
     }
-}
-
-/// For each vertex, the part of the mesh that it belongs to.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-pub fn parts(mesh: &EditMesh) -> Vec<u32> {
-    groups(mesh.count(Domain::Vertex), mesh.edges().iter().copied())
 }

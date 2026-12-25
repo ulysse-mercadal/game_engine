@@ -1756,6 +1756,7 @@ dependencies = [
  "network_library",
  "network_sockets",
  "network_types",
+ "object_tools_editor",
  "overlay",
  "overlay_editor",
  "paint_editor",
@@ -4230,6 +4231,23 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-core-location",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "object_tools_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_editor_types",
+ "modeling_types",
+ "scene_editor_types",
+ "scene_types",
 ]
 
 [[package]]

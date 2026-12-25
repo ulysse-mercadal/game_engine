@@ -9,6 +9,7 @@ mod traits;
 
 pub use border::{SelectBorder, SelectHoles, SelectInside};
 pub use path::{SelectNext, SelectPath, SelectPrevious};
+pub(crate) use pattern::random;
 pub use pattern::{Alternate, SelectFlat, SelectMirrored, SelectRandom};
 pub use regions::SelectSimilarRegions;
 pub use similar::{
@@ -21,11 +22,10 @@ pub use traits::{
 };
 
 use crate::common::{Elements, selected, with_found, with_selection, without_selection};
-use crate::faces::parts;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
-use mesh_tools_types::{Selection, edge_loop, edge_ring};
+use mesh_tools_types::{Selection, edge_loop, edge_ring, parts};
 use modeling_types::{Operation, OperationError};
 
 /// Selects everything, or nothing.

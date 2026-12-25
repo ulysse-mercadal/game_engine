@@ -1,0 +1,286 @@
+//! Changes that need to see what the ones before them did.
+
+use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
+use editor_api::ui_kit::tr;
+use editor_api::{ActionContext, ActionError};
+use engine_api::ecs::{ChildOf, Entity, World};
+use engine_api::{
+    Assets, Batch, Command, CommandError, DespawnAll, Duplicate, RemoveComponent, SetComponent,
+};
+use glam::Affine3A;
+use modeling_editor_types::Quiet;
+use modeling_types::{MakeEditable, OwnMeshes, StackedModifier, is_shared};
+use scene_types::{MeshInstance, Transform};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// The objects that an action is for, without those that have no mesh. Each one is there once.
+///
+/// # Arguments
+///
+/// * `ctx` - What the action knows.
+/// * `given` - Those of its settings. The selected ones if there is none.
+///
+/// # Errors
+///
+/// Fails if none has a mesh, or if one is gone.
+pub fn with_mesh(ctx: &ActionContext, given: &[Entity]) -> Result<Vec<Entity>, ActionError> {
+    let mut objects = ctx.objects(given)?;
+    let mut known = HashSet::new();
+    objects.reverse();
+    objects.retain(|object| {
+        let is_edited = ctx.world.get::<EditableMesh>(*object).is_some();
+        let has_mesh = is_edited || ctx.world.get::<MeshInstance>(*object).is_some();
+        has_mesh && known.insert(*object)
+    });
+    objects.reverse();
+    match objects.is_empty() {
+        true => Err(ActionError::new(tr("The object has no mesh"))),
+        false => Ok(objects),
+    }
+}
+
+/// The same for an action between the last object and the others.
+///
+/// # Arguments
+///
+/// * `ctx` - What the action knows.
+/// * `given` - Those of its settings. The selected ones if there is none.
+///
+/// # Errors
+///
+/// Fails if the last one has no mesh, if it is alone, or if one is gone.
+pub fn several_with_mesh(
+    ctx: &ActionContext,
+    given: &[Entity],
+) -> Result<Vec<Entity>, ActionError> {
+    let objects = with_mesh(ctx, given)?;
+    if ctx.objects(given)?.last() != objects.last() {
+        return Err(ActionError::new(tr("The object has no mesh")));
+    }
+    match objects.len() {
+        1 => Err(ActionError::new(tr("Select several objects first"))),
+        _ => Ok(objects),
+    }
+}
+
+/// The objects above another one, the closest first.
+///
+/// # Arguments
+///
+/// * `world` - Where they are.
+/// * `object` - The object.
+pub fn ancestors(world: &World, object: Entity) -> impl Iterator<Item = Entity> {
+    let parent = |object: Entity| world.get::<ChildOf>(object).map(|parent| parent.0);
+    std::iter::successors(parent(object), move |object| parent(*object))
+}
+
+/// Runs commands one after the other. They are undone together.
+pub struct Steps<'a> {
+    pub world: &'a mut World,
+    /// What undoes each command, the first one first.
+    done: Vec<Box<dyn Command>>,
+}
+
+/// A change made of steps. If one fails, those before it are undone.
+pub struct InSteps<F> {
+    /// What the user has selected once it is done.
+    pub objects: Vec<Entity>,
+    pub change: F,
+}
+
+impl<F> Command for InSteps<F>
+where
+    F: FnOnce(&mut Steps) -> Result<(), CommandError> + Send + 'static,
+{
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let Self { objects, change } = *self;
+        let mut steps = Steps {
+            world,
+            done: Vec::new(),
+        };
+        let result = change(&mut steps);
+        let Steps { world, mut done } = steps;
+        done.reverse();
+        let undo = Box::new(Batch(done));
+        match result {
+            Ok(()) => Ok(Box::new(Quiet(undo, objects))),
+            Err(error) => {
+                undo.apply(world)?;
+                Err(error)
+            }
+        }
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.objects.clone()
+    }
+}
+
+/// The mesh of an object, with the path where it is saved.
+pub struct Stored {
+    pub path: String,
+    pub mesh: Arc<EditMesh>,
+}
+
+impl Steps<'_> {
+    /// Makes a change, and returns what it was for: the new entities if it makes some.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - The change.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the command does.
+    pub fn run(&mut self, command: impl Command + 'static) -> Result<Vec<Entity>, CommandError> {
+        let undo = Box::new(command).apply(self.world)?;
+        let targets = undo.targets();
+        self.done.push(undo);
+        Ok(targets)
+    }
+
+    /// The mesh of an object, that can be changed from now on.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - What has it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it has none, or if its mesh is not read yet.
+    pub fn mesh(&mut self, object: Entity) -> Result<Stored, CommandError> {
+        self.run(MakeEditable(object))?;
+        let path = self.world.get::<EditableMesh>(object);
+        let path = path.map(|mesh| mesh.path.clone()).unwrap_or_default();
+        let assets = self.world.resource::<Assets>();
+        let mesh = assets.and_then(|assets| Some(assets.get::<StoredMesh>(&path)?.0.clone()));
+        let mesh = mesh.ok_or_else(|| CommandError::new("the mesh is not read yet"))?;
+        Ok(Stored { path, mesh })
+    }
+
+    /// The same, for a mesh that no other object has.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - What has it. It gets a copy if others use its mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it has none, or if its mesh is not read yet.
+    pub fn own_mesh(&mut self, object: Entity) -> Result<Stored, CommandError> {
+        let stored = self.mesh(object)?;
+        if !is_shared(&self.world.query::<&EditableMesh>(), &stored.path) {
+            return Ok(stored);
+        }
+        self.run(OwnMeshes(vec![object]))?;
+        self.mesh(object)
+    }
+
+    /// Puts another mesh in the place of one.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Where it is saved.
+    /// * `mesh` - The new one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the mesh cannot be kept.
+    pub fn replace(&mut self, path: &str, mesh: EditMesh) -> Result<(), CommandError> {
+        self.run(ReplaceMesh::new(path, mesh)).map(drop)
+    }
+
+    /// What is directly below an object, apart from its modifiers.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    pub fn children(&self, object: Entity) -> Vec<Entity> {
+        let children = self.world.sources::<ChildOf>(object).iter().copied();
+        let is_modifier = |child: &Entity| self.world.get::<StackedModifier>(*child).is_some();
+        children.filter(|child| !is_modifier(child)).collect()
+    }
+
+    /// Copies an object with its modifiers, but without what is below it.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be copied.
+    pub fn copy_alone(&mut self, object: Entity) -> Result<Entity, CommandError> {
+        let copies = self.run(Duplicate(vec![object]))?;
+        let no_copy = || CommandError::new("the object cannot be copied");
+        let copy = *copies.first().ok_or_else(no_copy)?;
+        self.run(DespawnAll(self.children(copy)))?;
+        Ok(copy)
+    }
+
+    /// Puts an object below another one, without moving it in the world. A slanted place, which a
+    /// position, a rotation and a scale cannot tell, becomes the closest one that is not.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `parent` - The other one, or none for the root of the scene.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the other one is flat: nothing below it could be at the same place.
+    pub fn move_below(
+        &mut self,
+        object: Entity,
+        parent: Option<Entity>,
+    ) -> Result<(), CommandError> {
+        if self.world.get::<Transform>(object).is_some() {
+            let above = parent.map(|parent| self.place(parent)).unwrap_or_default();
+            let transform = Transform::from_affine(&(above.inverse() * self.place(object)));
+            let transform = transform.ok_or_else(|| CommandError::new("the object is flat"))?;
+            self.run(SetComponent::new(object, &transform))?;
+        }
+        match parent {
+            Some(parent) => self.run(SetComponent::new(object, &ChildOf(parent)))?,
+            None => self.run(RemoveComponent::new::<ChildOf>(object))?,
+        };
+        Ok(())
+    }
+
+    /// Where an object is in the world, with what the steps before changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    pub fn place(&self, object: Entity) -> Affine3A {
+        let line = std::iter::once(object).chain(ancestors(self.world, object));
+        let places = line.map_while(|it| Some(self.world.get::<Transform>(it)?.affine()));
+        places.fold(Affine3A::IDENTITY, |below, place| place * below)
+    }
+
+    /// Changes the place of an object from its parent.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object. Nothing happens if it has no place.
+    /// * `change` - Gives the new place from the one before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the new place is endless.
+    pub fn change_place(
+        &mut self,
+        object: Entity,
+        change: impl FnOnce(Affine3A) -> Affine3A,
+    ) -> Result<(), CommandError> {
+        let old = self.world.get::<Transform>(object).map(|place| *place);
+        let Some(old) = old else {
+            return Ok(());
+        };
+        let place = change(old.affine());
+        let endless = || CommandError::new("the object would be too far");
+        let new = Transform::from_affine(&place).ok_or_else(endless)?;
+        self.run(SetComponent::new(object, &new)).map(drop)
+    }
+}

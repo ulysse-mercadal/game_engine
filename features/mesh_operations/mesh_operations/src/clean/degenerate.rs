@@ -1,11 +1,11 @@
 //! Removes the edges without length and the faces without area.
 
-use crate::common::{agreeing, groups, selected};
+use crate::common::{agreeing, selected};
 use crate::merge::{gather, middle};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::Component;
-use mesh_tools_types::{EdgeMarks, Selection, merge};
+use mesh_tools_types::{EdgeMarks, Selection, groups, merge};
 use modeling_types::{Operation, OperationError};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
