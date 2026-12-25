@@ -34,6 +34,11 @@ impl OperationError {
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
+
+    /// For a result with more than [`LARGEST`](edit_mesh_types::LARGEST) elements.
+    pub fn too_large() -> Self {
+        Self::new("the result would be too large")
+    }
 }
 
 /// What the user did with the mouse since the start of an operation. Places and distances are
@@ -111,6 +116,18 @@ impl Gesture {
     /// For settings that are a size, such as the width of a bevel: moving away makes it larger.
     pub fn size(&self) -> f32 {
         self.typed.unwrap_or(self.away).max(0.0)
+    }
+
+    /// The axis to turn around, and the angle in radians.
+    pub fn turn(&self) -> (Vec3, f32) {
+        let axis = match self.limit {
+            Some(Limit::Axis(axis) | Limit::Plane(axis)) => axis,
+            None => self.view,
+        };
+        // The mouse turns the way it is seen, even around an axis that goes away.
+        let side = if axis.dot(self.view) < 0.0 { -1.0 } else { 1.0 };
+        let typed = self.typed.map(f32::to_radians);
+        (axis, typed.unwrap_or(self.angle * side))
     }
 
     /// How much to grow along each axis.

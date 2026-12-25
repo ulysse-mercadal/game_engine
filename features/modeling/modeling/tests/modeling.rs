@@ -1,12 +1,12 @@
 use bevy_reflect::Reflect;
-use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, names};
 use engine::Engine;
 use engine_api::ecs::{ChildOf, Component, Entity, World};
 use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::Vec3;
 use modeling_types::{
-    ApplyModifier, MeshFile, MeshFiles, Modified, ModifiedMeshes, Modifier, ModifierError, Places,
-    StackedModifier, provide_modifier,
+    ApplyModifier, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
+    ModifierError, Places, StackedModifier, provide_modifier,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -377,4 +377,24 @@ fn a_modifier_that_panics_is_stopped_alone() {
     }
     assert_eq!(it.x(object), 0.0, "the mesh stays");
     assert!(it.modified(object).errors.is_empty(), "it is gone");
+}
+
+#[test]
+fn hidden_faces_are_only_left_out_while_the_mesh_is_edited() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    let mut mesh = triangle(0.0);
+    mesh.values_mut::<bool>(Domain::Face, names::HIDDEN)[0] = true;
+    let hide = ReplaceMesh::new(PATH, mesh);
+    Box::new(hide).apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.drawn(object).len(), 1);
+    let edited = MeshInEdit(Some(PATH.to_owned()));
+    let undo = Box::new(edited).apply(it.world()).unwrap();
+    it.update();
+    assert!(it.drawn(object).is_empty());
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.drawn(object).len(), 1);
 }

@@ -9,7 +9,9 @@ use edit_mesh_types::EditableMesh;
 use engine_api::ecs::{Access, ChildOf, FnSystem, Phase};
 use engine_api::{Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, Tasks, export_plugin};
 use files::Reading;
-use modeling_types::{MeshFiles, ModifiedMeshes, Modifiers, Operations, StackedModifier};
+use modeling_types::{
+    MeshFiles, MeshInEdit, ModifiedMeshes, Modifiers, Operations, StackedModifier,
+};
 use scene_types::{DrawnMeshes, GlobalTransform};
 use shapes::Shapes;
 
@@ -33,6 +35,7 @@ impl LogicPlugin for ModelingPlugin {
         registrar.extension_point::<Operations>();
         registrar.resource(MeshFiles::default());
         registrar.resource(ModifiedMeshes::default());
+        registrar.resource(MeshInEdit::default());
         registrar.resource(Reading::default());
         registrar.resource(Shapes::default());
         registrar.shared_resource::<Assets>();

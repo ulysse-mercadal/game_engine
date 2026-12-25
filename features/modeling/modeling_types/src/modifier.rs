@@ -36,6 +36,11 @@ impl ModifierError {
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
+
+    /// For a result with more than [`LARGEST`](edit_mesh_types::LARGEST) elements.
+    pub fn too_large() -> Self {
+        Self::new("the result would be too large")
+    }
 }
 
 /// Where other objects are, from the one that has the modifier.
