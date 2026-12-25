@@ -18,6 +18,7 @@ members = [
     "player",
     "tests/architecture",
     "tests/mesh_testing",
+    "tests/coding_style",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",

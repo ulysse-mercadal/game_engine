@@ -8,21 +8,48 @@ pub trait Target {
     const BUILD_ID: u64;
 
     /// Name of the symbol that a library exports, a [`PluginEntry`].
+    ///
+    /// # Arguments
+    ///
+    /// * `crate_name` - Name of the crate that the library is built from.
     fn symbol(crate_name: &str) -> String;
 
+    /// What a plugin says about itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugin` - The plugin to describe.
     fn manifest(plugin: &Self::Plugin) -> Manifest;
 
     /// Uninstalls the plugins `removed` and installs `added`, or replaces those with
     /// the same id. Nothing changes on error.
+    ///
+    /// # Arguments
+    ///
+    /// * `removed` - Ids of the plugins to uninstall.
+    /// * `added` - The plugins to install.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the target refuses one of the plugins.
     fn replace(
         &mut self,
         removed: &[&str],
         added: Vec<Box<Self::Plugin>>,
     ) -> Result<(), PluginError>;
 
-    /// Returns whether it was there.
+    /// Uninstalls a plugin, and returns whether it was there.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the plugin.
     fn uninstall(&mut self, id: &str) -> bool;
 
+    /// Whether a plugin is there, active or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the plugin.
     fn is_installed(&self, id: &str) -> bool;
 }
 
