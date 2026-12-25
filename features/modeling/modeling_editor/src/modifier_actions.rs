@@ -1,6 +1,6 @@
 //! What the user and AIs can do to the modifiers of objects.
 
-use crate::modifiers_panel::{Shown, known, looks, modifiers};
+use crate::modifiers_panel::{Shown, known, label, looks, modifiers};
 use crate::objects::{Quiet, is_shared};
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditableMesh;
@@ -77,7 +77,7 @@ impl Action for AddModifier {
             false => position as i32,
         };
         let mut modifier = Spawn::default()
-            .with(&Name(tr(look.label).to_owned()))
+            .with(&Name(label(ctx.looks, look.component).to_owned()))
             .with(&ChildOf(object))
             .with(&StackedModifier { order });
         modifier.0.push((look.component.to_owned(), settings));
@@ -98,10 +98,11 @@ impl Action for AddModifier {
         let looks = looks(ctx.extensions).into_iter();
         let looks = looks.filter(|look| known.contains(&look.component));
         let kinds = looks.filter_map(|look| {
+            let shown = ctx.looks.get(look.component);
             Some(ActionKind {
-                label: look.label,
+                label: shown.map_or(look.component, |shown| shown.label),
                 settings: *ctx.world.component(look.component)?,
-                look: ctx.looks.get(look.component).cloned(),
+                look: shown.cloned(),
             })
         });
         kinds.collect()

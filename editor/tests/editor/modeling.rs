@@ -5,6 +5,7 @@ use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use egui_kittest::Node;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
@@ -538,4 +539,70 @@ fn what_cannot_be_done_is_not_accepted() {
     let hidden = mesh(&mut window);
     let left = Selection::of(&hidden).elements(Domain::Face).count();
     assert_eq!(left, 0);
+}
+
+/// The title of a modifier or of a group in the panel, which comes after the hierarchy.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+/// * `label` - What is written on it.
+fn title<'a>(window: &'a Window, label: &'a str) -> Node<'a> {
+    let titles = window.get_all_by_role_and_label(Role::Button, label);
+    titles.last().expect("it is in the panel")
+}
+
+/// What a title says while it is closed.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+/// * `label` - What is written on it.
+fn told(window: &Window, label: &str) -> Option<String> {
+    title(window, label).value()
+}
+
+#[test]
+fn a_closed_modifier_tells_what_it_does() {
+    let mut window = edit_cube();
+    for name in ["Subdivision", "Biseau"] {
+        click(&mut window, "Ajouter un modificateur");
+        click(&mut window, name);
+    }
+    assert_eq!(told(&window, "Biseau"), None);
+    assert_eq!(
+        told(&window, "Précision").unwrap(),
+        "Éviter les chevauchements"
+    );
+    assert!(told(&window, "Où l'appliquer").is_some());
+    title(&window, "Subdivision").click();
+    window.run_steps(2);
+    assert_eq!(told(&window, "Subdivision").unwrap(), "Niveaux 1");
+    no_message(&window);
+}
+
+#[test]
+fn the_axes_of_a_mirror_are_in_one_field() {
+    let mut window = edit_cube();
+    click(&mut window, "Ajouter un modificateur");
+    click(&mut window, "Miroir");
+    let axes = |window: &Window| {
+        let world = window.state().world();
+        let all = world.query::<(Entity, &StackedModifier)>();
+        let (modifier, _) = all.iter().next().unwrap();
+        let value = world.value(modifier, "modifier.mirror").unwrap().unwrap();
+        ["x", "y", "z"].map(|axis| value[axis].as_bool().unwrap())
+    };
+    assert_eq!(axes(&window), [true, false, false]);
+    for axis in ["Selon Z", "Selon X"] {
+        window.get_by_role_and_label(Role::CheckBox, axis).click();
+        window.run_steps(3);
+    }
+    assert_eq!(axes(&window), [false, false, true]);
+    undo(&mut window);
+    assert_eq!(axes(&window), [true, false, true]);
+    title(&window, "Miroir").click();
+    window.run_steps(3);
+    assert_eq!(told(&window, "Miroir").unwrap(), "X · Z");
+    no_message(&window);
 }
