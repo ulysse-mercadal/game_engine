@@ -123,5 +123,6 @@
   "Next workspace": "Espace de travail suivant",
   "Previous workspace": "Espace de travail précédent",
   "Ctrl + Page Down": "Ctrl + Page suivante",
-  "Ctrl + Page Up": "Ctrl + Page précédente"
+  "Ctrl + Page Up": "Ctrl + Page précédente",
+  "the action `{id}` is not there": "l'action `{id}` n'est pas là"
 }

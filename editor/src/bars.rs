@@ -161,7 +161,8 @@ impl Editor {
     fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) {
         let mut row = row(ui, area, Align::Min);
         let workspace = self.workspace();
-        let result = self.with_actions(|ctx| {
+        let window = ui.ctx().clone();
+        let result = self.with_actions(&window, |ctx| {
             let parts = ctx.extensions.get::<ToolbarParts>();
             let is_here = |part: &dyn ToolbarPart| workspace.uses(part.workspace());
             let parts = parts.filter(|part| part.call(is_here) == Some(true));

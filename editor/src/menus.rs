@@ -1,12 +1,12 @@
 //! What is in the menus, however they are drawn.
 
 use crate::Editor;
+use crate::panels::ReadyAction;
 use crate::scenes::Next;
 use crate::workspaces::{NEXT, PREVIOUS};
 use editor_api::egui::{Context, Event, InputState, Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, Language, Typeface, tr, tr_with};
-use editor_api::{Action, ActionContext, Commands, WorldView};
-use engine_api::ecs::catch_panic;
+use editor_api::{ActionInput, ActionLine};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Menu {
@@ -45,8 +45,8 @@ pub enum Choice {
     PauseGame(bool),
     /// Runs one frame of the game.
     StepGame,
-    /// An action of a plugin, by id.
-    Action(&'static str),
+    /// An action of a plugin, by id, with the number of its line.
+    Action(&'static str, usize),
     DarkTheme(bool),
     Language(Language),
     Typeface(Typeface),
@@ -75,7 +75,8 @@ impl Choice {
             Self::PauseGame(true) => "pause_game",
             Self::PauseGame(false) => "resume_game",
             Self::StepGame => "step_game",
-            Self::Action(id) => id,
+            Self::Action(id, 0) => id,
+            Self::Action(id, line) => return format!("{id}.{}", line + 1),
             Self::DarkTheme(true) => "dark_theme",
             Self::DarkTheme(false) => "light_theme",
             Self::Language(language) => return format!("language.{}", language.code()),
@@ -222,19 +223,20 @@ impl Editor {
 
     fn scene_menu(&mut self) -> Menu {
         let workspace = self.workspace();
-        let mut actions = self.panels.actions(&self.engine);
+        let actions = self.panels.actions(&self.engine);
+        let mut lines: Vec<_> = actions.iter().flat_map(ReadyAction::lines).collect();
         let is_elsewhere =
-            |action: &Action| action.workspace.is_some() && !workspace.uses(action.workspace);
-        actions.retain(|(action, _)| !is_elsewhere(action));
+            |line: &ActionLine| line.workspace.is_some() && !workspace.uses(line.workspace);
+        lines.retain(|(_, _, line)| !is_elsewhere(line));
         // For their shortcuts to come first.
-        actions.sort_by_key(|(action, _)| action.workspace.is_none());
-        let items = actions.into_iter().map(|(action, is_ready)| {
-            let is_here = workspace.uses_action(action.workspace);
-            let is_enabled = is_ready && is_here && self.is_action_enabled(&action);
+        lines.sort_by_key(|(_, _, line)| line.workspace.is_none());
+        let items = lines.into_iter().map(|(ready, index, line)| {
+            let is_here = workspace.uses_action(line.workspace);
+            let is_enabled = is_here && self.can_act(ready, index);
             Item {
-                icon: action.icon,
-                shortcut: action.shortcut,
-                ..Item::new(tr(action.label), Choice::Action(action.id)).enabled(is_enabled)
+                icon: line.icon,
+                shortcut: line.shortcut,
+                ..Item::new(tr(line.label), Choice::Action(ready.id, index)).enabled(is_enabled)
             }
         });
         menu(tr("Scene"), items.collect::<Vec<_>>())
@@ -298,7 +300,7 @@ impl Editor {
             Choice::StopGame => self.stop_game(),
             Choice::PauseGame(is_paused) => self.pause_game(is_paused),
             Choice::StepGame => self.step_game(),
-            Choice::Action(id) => self.act(id),
+            Choice::Action(id, line) => self.act(ctx, id, Ok(ActionInput::Line(line)), None),
             Choice::DarkTheme(is_dark) => self.preferences.is_dark = is_dark,
             Choice::Language(language) => {
                 self.set_language(language);
@@ -391,62 +393,6 @@ impl Editor {
         });
         self.waiting = Some(choice);
         ctx.request_repaint();
-    }
-
-    fn act(&mut self, id: &str) {
-        let actions = self.panels.actions(&self.engine);
-        let Some((action, true)) = actions.into_iter().find(|(it, _)| it.id == id) else {
-            return;
-        };
-        if let Err(error) = self.with_actions(|ctx| (action.run)(ctx)) {
-            self.report_action(&action, &error);
-        }
-    }
-
-    /// An action that cannot even tell is not used again until its plugin is reloaded.
-    fn is_action_enabled(&mut self, action: &Action) -> bool {
-        let is_enabled = self.with_actions(|ctx| (action.is_enabled)(ctx));
-        is_enabled.unwrap_or_else(|error| {
-            self.panels.stop_action(action.id);
-            self.report_action(action, &error);
-            false
-        })
-    }
-
-    fn report_action(&mut self, action: &Action, error: &str) {
-        let text = tr_with(
-            "“{action}” failed: {error}",
-            &[("action", &tr(action.label)), ("error", &error)],
-        );
-        self.report("extension", text);
-    }
-
-    /// Calls the code of a plugin, then makes what it asks for.
-    pub(crate) fn with_actions<R>(
-        &mut self,
-        call: impl FnOnce(&mut ActionContext) -> R,
-    ) -> Result<R, String> {
-        let mut commands = Commands::default();
-        let workspace = self.workspace();
-        let result = catch_panic(|| {
-            call(&mut ActionContext {
-                world: WorldView::new(self.engine.world()),
-                commands: &mut commands,
-                selection: &mut self.selection,
-                extensions: self.panels.extensions(),
-                session: &mut self.session,
-                workspace: &workspace,
-            })
-        });
-        if result.is_ok() {
-            for request in commands.take() {
-                self.run(request);
-            }
-            if let Some(workspace) = commands.take_workspace() {
-                self.open_workspace(workspace);
-            }
-        }
-        result
     }
 }
 
