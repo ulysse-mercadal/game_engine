@@ -47,22 +47,29 @@ pub fn draw(gpu: &Gpu, model: &Path, size: [u32; 2]) -> Result<Snapshot, Box<dyn
     drawn.map_err(|errors| join(&errors))?;
     let image = renderer.image().ok_or("the image is empty")?;
     let pixels = gpu.read(&image.texture)?;
-    let objects = |pixels: &[u8]| {
-        let first = &pixels[..4];
-        pixels.chunks_exact(4).filter(|it| *it != first).count()
+    let again = gpu.read(&image.texture)?;
+    let stats = renderer.stats().clone();
+    let drawn = renderer.render(engine.world(), size);
+    drawn.map_err(|errors| join(&errors))?;
+    let image = renderer.image().ok_or("the image is empty")?;
+    let next = gpu.read(&image.texture)?;
+    let differ = |a: &[u8], b: &[u8]| {
+        let pairs = a.chunks_exact(4).zip(b.chunks_exact(4));
+        pairs.filter(|(a, b)| a != b).count()
     };
-    if objects(&pixels) < 15000 || objects(&pixels) > 24000 {
-        eprintln!("WRONG {:?} seen {}", gpu.info().backend, objects(&pixels));
-        eprintln!("WRONG stats {:?}", renderer.stats());
-        let places = engine.world().query::<(&Camera, &GlobalTransform)>();
-        places.iter().for_each(|it| eprintln!("WRONG camera {it:?}"));
-        eprintln!("WRONG read again {}", objects(&gpu.read(&image.texture)?));
-        for _ in 0..3 {
-            let drawn = renderer.render(engine.world(), size);
-            drawn.map_err(|errors| join(&errors))?;
-            let image = renderer.image().ok_or("the image is empty")?;
-            eprintln!("WRONG next frame {}", objects(&gpu.read(&image.texture)?));
+    if differ(&pixels, &next) > 0 || differ(&pixels, &again) > 0 {
+        eprintln!("WRONG {:?} {:?}", gpu.info().backend, stats);
+        eprintln!("WRONG first and again {}", differ(&pixels, &again));
+        eprintln!("WRONG first and next {}", differ(&pixels, &next));
+        eprintln!("WRONG again and next {}", differ(&again, &next));
+        let mut colors = std::collections::BTreeMap::new();
+        for (a, b) in pixels.chunks_exact(4).zip(next.chunks_exact(4)) {
+            *colors.entry((a.to_vec(), b.to_vec())).or_insert(0) += 1;
         }
+        let mut colors: Vec<_> = colors.into_iter().filter(|it| it.1 > 50).collect();
+        colors.sort_by_key(|it| std::cmp::Reverse(it.1));
+        colors.truncate(12);
+        eprintln!("WRONG colors {colors:?}");
     }
     Ok(Snapshot { pixels, warnings })
 }
