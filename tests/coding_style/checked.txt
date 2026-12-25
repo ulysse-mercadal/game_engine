@@ -64,6 +64,7 @@ features/modeling/modeling_editor_types/src/operate.rs
 features/modeling/modeling_editor_types/src/running.rs
 features/modeling/modeling_types/src/own.rs
 features/network/network_editor/src/actions.rs
+features/network/network_editor/src/trial.rs
 features/network/network_types/src/wanted.rs
 features/paint
 features/paint/paint_editor/src/actions.rs
