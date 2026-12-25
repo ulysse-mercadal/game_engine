@@ -4,6 +4,10 @@ use mesh_testing::cube;
 use mesh_tools_types::MeshRays;
 
 /// A sheet of squares of one meter, in the plane of X and Z, that goes up and down.
+///
+/// # Arguments
+///
+/// * `side` - How many squares it has along each side.
 fn sheet(side: u32) -> EditMesh {
     let place = |x: u32, z: u32| Vec3::new(x as f32, ((x * 7 + z * 3) % 5) as f32 * 0.1, z as f32);
     let rows = (0..=side).flat_map(|z| (0..=side).map(move |x| place(x, z)));
@@ -29,6 +33,7 @@ fn every_face_is_found_from_above() {
     }
 }
 
+/// What the user hid is not in the way.
 #[test]
 fn the_closest_face_hides_the_others() {
     let mut cube = cube();
@@ -39,7 +44,6 @@ fn the_closest_face_hides_the_others() {
     let first = hit(&cube, 0.0).unwrap();
     assert!((first.distance - 4.0).abs() < 1e-5);
     assert_eq!(cube.face_normal(first.face), Vec3::Z);
-    // What the user hid is not in the way.
     let behind = hit(&cube, 5.0).unwrap();
     cube.values_mut::<bool>(Domain::Face, names::HIDDEN)[first.face as usize] = true;
     assert_eq!(hit(&cube, 0.0), Some(behind));

@@ -34,6 +34,7 @@ mod rebuilt {
     pub struct Brightness;
 }
 
+/// Sends the brightness of the sun, and counts as a scene with two large objects.
 struct ExtractBrightness {
     provided: Definition,
     calls: Arc<AtomicU32>,
@@ -46,7 +47,6 @@ impl Extractor for ExtractBrightness {
 
     fn extract(&self, context: &mut ExtractContext) -> Result<(), RenderError> {
         self.calls.fetch_add(1, Relaxed);
-        // Like a scene with two large objects.
         context.sending.allows(1);
         context.sending.allows(1);
         let sun = context.world.resource::<Sun>();
@@ -113,6 +113,10 @@ struct Studio {
 }
 
 /// A world with a node that needs a brightness, and something that provides it.
+///
+/// # Arguments
+///
+/// * `provided` - What the plugin says it provides, if there is one.
 fn studio(provided: Option<Definition>) -> Studio {
     let calls = Arc::new(AtomicU32::new(0));
     let mut extensions = Extensions::default();
@@ -135,6 +139,11 @@ fn studio(provided: Option<Definition>) -> Studio {
 }
 
 impl Studio {
+    /// Loads a pipeline, and returns the first problem.
+    ///
+    /// # Arguments
+    ///
+    /// * `pipeline` - The pipeline, as in a file.
     fn load(&mut self, pipeline: serde_json::Value) -> Result<(), Problem> {
         let pipeline = Pipeline::from_text(&pipeline.to_string()).expect("a valid file");
         let no_shader = ShaderFolder::new("nothing");
@@ -163,6 +172,7 @@ fn each_frame_shows_the_world_as_it_is() {
     assert_eq!(studio.render().unwrap(), 51);
 }
 
+/// It is extracted once to check the pipeline, and once for the frame.
 #[test]
 fn only_what_active_passes_need_is_extracted_and_once() {
     let mut studio = studio(Some(Definition::resource::<Brightness>()));
@@ -178,7 +188,6 @@ fn only_what_active_passes_need_is_extracted_and_once() {
     });
     studio.load(pipeline).unwrap();
     studio.render().unwrap();
-    // Once to check the pipeline, once for the frame.
     assert_eq!(studio.calls.load(Relaxed), 2);
 }
 

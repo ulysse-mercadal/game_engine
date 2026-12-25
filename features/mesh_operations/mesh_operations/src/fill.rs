@@ -13,6 +13,9 @@ use std::collections::{HashMap, HashSet};
 pub struct Fill;
 
 impl Operation for Fill {
+    /// If the selected edges make no closed line, a new face goes through all the
+    /// selected vertices, unless a face is already selected: the surface goes through
+    /// them already.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
@@ -25,7 +28,6 @@ impl Operation for Fill {
             _ => {
                 let rings = rings(mesh, &topology, &selection);
                 let rings = match rings.is_empty() {
-                    // The surface goes through these vertices already.
                     true if selection.faces.contains(&true) => Vec::new(),
                     true => vec![around_center(mesh, &selection, &vertices)],
                     false => rings,
@@ -55,8 +57,15 @@ impl Operation for Fill {
     }
 }
 
-/// The closed lines of selected edges. Edges with a face on both sides are left out: nothing
-/// can be filled there.
+/// The closed lines of selected edges. Edges with a face on both sides are left out:
+/// nothing can be filled there. So are lines that do not close, and those with a vertex
+/// that has more than two of these edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `selection` - What is selected.
 fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec<u32>> {
     let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
     let edges = selection.elements(Domain::Edge);
@@ -72,7 +81,6 @@ fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec
         let mut ring = vec![start];
         while let Some(others) = next.remove(&ring[ring.len() - 1]) {
             let before = ring.len().checked_sub(2).map(|index| ring[index]);
-            // More than two edges make no line.
             let [a, b] = others[..] else { break };
             let next = if Some(a) == before { b } else { a };
             if next == start {
@@ -86,6 +94,12 @@ fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec
 }
 
 /// Whether a face already has these vertices, and no other.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `ring` - The vertices, at least one.
 fn is_face(mesh: &EditMesh, topology: &Topology, ring: &[u32]) -> bool {
     let vertices: HashSet<_> = ring.iter().copied().collect();
     topology.vertex_faces(ring[0]).any(|face| {
@@ -95,6 +109,12 @@ fn is_face(mesh: &EditMesh, topology: &Topology, ring: &[u32]) -> bool {
 }
 
 /// Vertices that no line links, in the order that they have around their middle.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected. Its middle is the one of the vertices.
+/// * `vertices` - The vertices.
 fn around_center(mesh: &EditMesh, selection: &Selection, vertices: &[u32]) -> Vec<u32> {
     let center = selection.center(mesh);
     let places: Vec<_> = vertices
@@ -118,7 +138,17 @@ fn around_center(mesh: &EditMesh, selection: &Selection, vertices: &[u32]) -> Ve
     vertices
 }
 
-/// A new face goes along each edge in the other way than the face that is there.
+/// Turns a new face like those around it, and returns its vertices in the right order:
+/// it goes along each edge in the other way than the face that is there.
+///
+/// Without a neighbor, or if as many of them ask for each way, the sum of the
+/// coordinates of its normal is not below zero. A flat face then looks up.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `ring` - The vertices around the new face.
 fn turned_like_neighbors(mesh: &EditMesh, topology: &Topology, mut ring: Vec<u32>) -> Vec<u32> {
     let sides = ring.iter().zip(ring.iter().cycle().skip(1));
     let votes = sides.map(|(a, b)| {
@@ -130,7 +160,6 @@ fn turned_like_neighbors(mesh: &EditMesh, topology: &Topology, mut ring: Vec<u32
     });
     let votes: i32 = votes.sum();
     let points: Vec<_> = ring.iter().map(|vertex| mesh.position(*vertex)).collect();
-    // Without a neighbor, it looks up.
     let normal = newell_normal(points.iter().copied());
     let looks_down = normal.to_array().into_iter().rev().sum::<f32>() < 0.0;
     if votes < 0 || (votes == 0 && looks_down) {
@@ -148,10 +177,10 @@ pub struct Bridge {
 }
 
 impl Operation for Bridge {
+    /// The selected faces, at the ends of the tunnel, are removed.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
-        // The faces at the ends of the tunnel leave.
         let mut open = mesh.clone();
         if selection.faces.contains(&true) {
             open = mesh_tools_types::keep_faces(mesh, |face| !selection.faces[face as usize]);
@@ -193,12 +222,19 @@ impl Operation for Bridge {
 }
 
 impl Bridge {
-    /// The second line, in the order that makes the shortest links.
+    /// The second line, in the order that makes the shortest links, then turned by
+    /// `twist` vertices. The distance between both lines does not count, so that two of
+    /// them around the same axis are easy to match.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `first` - The vertices of the first line.
+    /// * `second` - The vertices of the second line. There are as many.
     fn facing(&self, mesh: &EditMesh, first: &[u32], second: &[u32]) -> Vec<u32> {
         let count = second.len();
         let mut reversed = second.to_vec();
         reversed.reverse();
-        // Lines that go around the same axis are closer to each other without their distance.
         let middle = |ring: &[u32]| {
             let sum: Vec3 = ring.iter().map(|vertex| mesh.position(*vertex)).sum();
             sum / ring.len() as f32

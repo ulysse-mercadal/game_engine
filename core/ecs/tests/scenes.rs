@@ -21,6 +21,12 @@ fn world() -> World {
     world
 }
 
+/// The entity that has a name.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `name` - The name.
 fn named(world: &World, name: &str) -> Entity {
     let names = world.query::<(Entity, &Name)>();
     names.iter().find(|(_, other)| other.0 == name).unwrap().0
@@ -37,6 +43,7 @@ fn sample() -> World {
     world
 }
 
+/// The entities do not get the same handles.
 #[test]
 fn a_scene_comes_back_through_a_file() {
     let scene = sample().save_scene().unwrap();
@@ -44,7 +51,6 @@ fn a_scene_comes_back_through_a_file() {
     let read: Scene = serde_json::from_str(&text).unwrap();
     assert_eq!(read, scene);
 
-    // The entities do not get the same handles.
     let mut world = world();
     world.spawn(()).unwrap();
     let entities = world.load_scene(&read).unwrap();

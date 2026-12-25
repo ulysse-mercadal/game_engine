@@ -14,6 +14,7 @@ pub struct Dissolve {
 }
 
 impl Operation for Dissolve {
+    /// A vertex between two edges leaves without merging the faces around it.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
@@ -22,7 +23,6 @@ impl Operation for Dissolve {
             let has_two_faces = topology.edge_corners(edge).len() == 2;
             has_two_faces
                 && match self.what {
-                    // A vertex between two edges leaves without changing any face.
                     Elements::Vertices => [a, b]
                         .into_iter()
                         .zip(mesh.edges()[edge as usize])
@@ -55,6 +55,13 @@ impl Operation for Dissolve {
 
 /// Makes a single face of those on both sides of the edges that go. Vertices that are gone, and
 /// those without an edge anymore, are left out.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `removed` - Whether each edge goes.
+/// * `is_gone` - Whether each vertex goes.
 fn merge_faces(
     mesh: &EditMesh,
     topology: &Topology,
@@ -67,7 +74,6 @@ fn merge_faces(
         Some([faces.next()?, faces.next()?])
     });
     let group = groups(mesh.count(Domain::Face), links);
-    // The corners that stay around each group, by the vertex where they start.
     let mut around: HashMap<u32, HashMap<u32, u32>> = HashMap::new();
     let mut sizes = vec![0; group.len()];
     for corner in 0..mesh.count(Domain::Corner) as u32 {
@@ -129,6 +135,14 @@ fn merge_faces(
 
 /// The ends of an edge once the vertices that are gone do not cut it anymore. `None` if nothing
 /// is left of its line.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `edge` - The edge.
+/// * `removed` - Whether each edge goes.
+/// * `is_gone` - Whether each vertex goes.
 fn straightened(
     mesh: &EditMesh,
     topology: &Topology,

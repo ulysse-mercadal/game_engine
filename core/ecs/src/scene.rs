@@ -27,6 +27,10 @@ pub struct SceneNumber(pub u32);
 impl World {
     /// Copies every entity. References to entities that died are not kept, nor are
     /// components made with `#[component(id = "...", transient)]`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a component cannot be saved.
     pub fn save_scene(&mut self) -> Result<Scene, EcsError> {
         let numbers = self.number_entities()?;
         let references: HashMap<_, _> = numbers
@@ -50,6 +54,15 @@ impl World {
     }
 
     /// Adds the entities of a scene to the world. Returns them. Nothing changes on error.
+    ///
+    /// # Arguments
+    ///
+    /// * `scene` - The scene.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a component is unknown, comes from a newer version, cannot be read, or
+    /// points to an entity that is not in the scene, or if a relation closes a cycle.
     pub fn load_scene(&mut self, scene: &Scene) -> Result<Vec<Entity>, EcsError> {
         let mut entities = Vec::with_capacity(scene.entities.len());
         let result = self.fill_scene(scene, &mut entities);
@@ -62,6 +75,12 @@ impl World {
         Ok(entities)
     }
 
+    /// Spawns the entities of a scene, then adds their components.
+    ///
+    /// # Arguments
+    ///
+    /// * `scene` - The scene.
+    /// * `entities` - Receives the entities, even on error.
     fn fill_scene(&mut self, scene: &Scene, entities: &mut Vec<Entity>) -> Result<(), EcsError> {
         self.components.register_builtin::<SceneNumber>()?;
         let mut references = HashMap::new();
@@ -81,7 +100,9 @@ impl World {
         Ok(())
     }
 
-    /// The same as [`World::convert_references`], for what comes from a file.
+    /// The same as [`World::convert_references`], for what comes from a file. Refuses what would
+    /// be lost without a word: data from a newer version, and links to entities that are not in
+    /// the file.
     ///
     /// # Arguments
     ///
@@ -124,6 +145,12 @@ impl World {
 
     /// Replaces the entities in a component. `None` for a relation whose target is not
     /// among them.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the component.
+    /// * `saved` - The saved component.
+    /// * `references` - What to write in place of each entity that the component holds.
     fn convert_references(
         &self,
         id: &str,

@@ -40,6 +40,7 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// The reason, for the player.
     pub fn text(self) -> &'static str {
         match self {
             Self::OtherProtocol => "the server has another version of the protocol",
@@ -88,6 +89,11 @@ impl Packet {
         }
     }
 
+    /// Writes the packet.
+    ///
+    /// # Arguments
+    ///
+    /// * `token` - The token of the link, which proves who sends it.
     pub fn write(&self, token: u64) -> Vec<u8> {
         let mut writer = BitWriter::default();
         writer.write(self.kind(), 8);
@@ -110,7 +116,15 @@ impl Packet {
         writer.finish()
     }
 
-    /// Also gives the token. The bytes can come from anyone.
+    /// Reads a packet, and returns it after its token. The bytes can come from anyone.
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - What arrived.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the bytes are not a packet, or if some are left after it.
     pub fn read(bytes: &[u8]) -> Result<(u64, Self), NetworkError> {
         let wrong = || NetworkError::new("a packet makes no sense");
         let mut reader = BitReader::new(bytes);
@@ -140,6 +154,11 @@ impl Packet {
 }
 
 impl Data {
+    /// Writes the content of the packet.
+    ///
+    /// # Arguments
+    ///
+    /// * `writer` - Where to write.
     fn write(&self, writer: &mut BitWriter) {
         writer.write_small(u64::from(self.number));
         writer.write(u64::from(self.answer.is_some()), 8);
@@ -155,6 +174,11 @@ impl Data {
         }
     }
 
+    /// Reads what [`Self::write`] wrote.
+    ///
+    /// # Arguments
+    ///
+    /// * `reader` - Where to read.
     fn read(reader: &mut BitReader) -> Result<Self, NetworkError> {
         let number = small(reader)?;
         let answer = match reader.read(8)? {
@@ -181,6 +205,11 @@ impl Data {
     }
 }
 
+/// A number of at most 32 bits.
+///
+/// # Arguments
+///
+/// * `reader` - Where to read.
 fn small(reader: &mut BitReader) -> Result<u32, NetworkError> {
     let number = reader.read_small()?.try_into();
     number.map_err(|_| NetworkError::new("a number is too large"))

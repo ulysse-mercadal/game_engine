@@ -35,6 +35,10 @@ pub const VERTEX_BUFFERS: [VertexBufferLayout<'static>; 2] = [
 
 /// Keeps what is closest. Clear the depth with 0, which is far away: closer things have a
 /// greater depth.
+///
+/// # Arguments
+///
+/// * `format` - Format of the depth.
 pub fn closest_depth(format: TextureFormat) -> DepthStencilState {
     DepthStencilState {
         format,
@@ -69,6 +73,12 @@ struct BySide {
 }
 
 impl MeshPipelines {
+    /// Compiles the shader, for each side that a mesh can show.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
+    /// * `pass` - The shader, and where it draws.
     pub fn new(device: &Device, pass: &MeshPass) -> Self {
         let by_side = |front| BySide {
             single: create(device, pass, front, Some(Face::Back)),
@@ -82,6 +92,12 @@ impl MeshPipelines {
 
     /// Draws everything that the eye may see. The pass must have the layout of the materials at the
     /// group 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `pass` - The pass.
+    /// * `meshes` - The meshes of the scene.
+    /// * `counts` - Where to count what is drawn.
     pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
         for batch in &meshes.batches {
             for instances in &batch.visible {
@@ -90,7 +106,16 @@ impl MeshPipelines {
         }
     }
 
-    /// Draws some instances of a batch, like [`draw_all`](Self::draw_all).
+    /// Draws some instances of a batch, like [`draw_all`](Self::draw_all). An empty
+    /// mesh is left out, because its buffer cannot be bound.
+    ///
+    /// # Arguments
+    ///
+    /// * `pass` - The pass.
+    /// * `meshes` - The meshes of the scene.
+    /// * `batch` - The batch.
+    /// * `instances` - The instances, among those of the batch.
+    /// * `counts` - Where to count what is drawn.
     pub fn draw(
         &self,
         pass: &mut RenderPass,
@@ -99,7 +124,6 @@ impl MeshPipelines {
         instances: Range<u32>,
         counts: &DrawCounts,
     ) {
-        // An empty buffer cannot be bound.
         if batch.mesh.index_count == 0 {
             return;
         }
@@ -112,6 +136,11 @@ impl MeshPipelines {
         pass.draw_indexed(0..batch.mesh.index_count, 0, instances);
     }
 
+    /// The pipeline for a batch.
+    ///
+    /// # Arguments
+    ///
+    /// * `batch` - The batch.
     fn get(&self, batch: &Batch) -> &RenderPipeline {
         let sides = if batch.mirrored {
             &self.mirrored
@@ -126,6 +155,14 @@ impl MeshPipelines {
     }
 }
 
+/// Compiles the shader for one side.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `pass` - The shader, and where it draws.
+/// * `front_face` - Which way the corners of a triangle turn when it is seen from the front.
+/// * `cull_mode` - The side that is not drawn, if there is one.
 fn create(
     device: &Device,
     pass: &MeshPass,

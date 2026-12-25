@@ -5,6 +5,13 @@ use mesh_testing::{cube, volume};
 use modeling_types::{Modifier, Places};
 use std::f32::consts::{FRAC_PI_2, PI};
 
+/// A cube once it is deformed.
+///
+/// # Arguments
+///
+/// * `kind` - What to do.
+/// * `axis` - The axis to do it along.
+/// * `angle` - The angle, in radians.
 fn deformed(kind: Kind, axis: Axis, angle: f32) -> EditMesh {
     let deform = Deform {
         kind,

@@ -25,17 +25,36 @@ fn engine() -> Engine {
     engine
 }
 
+/// Runs one frame of the engine.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `seconds` - The time that went by.
 fn update(engine: &mut Engine, seconds: f32) {
     let failures = engine.update(Duration::from_secs_f32(seconds));
     assert!(failures.is_empty(), "{failures:?}");
 }
 
+/// Shows a frame as the editor does.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `frame` - The frame.
 fn show(engine: &mut Engine, frame: f32) {
     let shown = apply_safely(Box::new(ShowFrame(Some(frame))), engine.world_mut());
     assert!(shown.is_ok());
     update(engine, 0.0);
 }
 
+/// A number to animate.
+///
+/// # Arguments
+///
+/// * `component` - The id of the component.
+/// * `property` - The path of the field.
+/// * `channel` - Which number of the field.
 fn target(component: &str, property: &str, channel: u32) -> Target {
     Target {
         component: component.to_owned(),
@@ -52,17 +71,34 @@ fn slide() -> Curve {
     curve
 }
 
+/// Adds a light with curves, 5 meters above the origin.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `curves` - The curves.
 fn spawn(engine: &mut Engine, curves: Vec<Curve>) -> Entity {
     let place = Transform::at(Vec3::new(0.0, 5.0, 0.0));
     let entity = (place, PointLight::default(), Curves(curves));
     engine.world_mut().spawn(entity).unwrap()
 }
 
+/// Where an entity is.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `entity` - The entity.
 fn place(engine: &Engine, entity: Entity) -> Transform {
     *engine.world().get::<Transform>(entity).unwrap()
 }
 
 /// The value of a curve at some frames.
+///
+/// # Arguments
+///
+/// * `curve` - The curve. It moves an object along X.
+/// * `frames` - The frames.
 fn values<const N: usize>(curve: Curve, frames: [f32; N]) -> [f32; N] {
     let mut engine = engine();
     let entity = spawn(&mut engine, vec![curve]);
@@ -72,6 +108,12 @@ fn values<const N: usize>(curve: Curve, frames: [f32; N]) -> [f32; N] {
     })
 }
 
+/// Checks that numbers are almost the expected ones.
+///
+/// # Arguments
+///
+/// * `values` - The numbers to check.
+/// * `expected` - The numbers that they should be.
 #[track_caller]
 fn assert_near<const N: usize>(values: [f32; N], expected: [f32; N]) {
     let pairs = values.iter().zip(expected);
@@ -90,6 +132,7 @@ fn a_new_curve_is_smooth_and_stays_between_its_keys() {
     assert!(quarter > 0.5 && quarter < 2.0, "{quarter}");
 }
 
+/// The plugin of an interpolation may be gone: the curve is then a straight line.
 #[test]
 fn keys_choose_how_to_reach_the_next_one() {
     let with = |interpolation: &str, easing| {
@@ -102,10 +145,11 @@ fn keys_choose_how_to_reach_the_next_one() {
     assert_near(with(LINEAR, Easing::Auto), [5.0, 10.0]);
     assert_near(with("quadratic", Easing::Auto), [2.5, 10.0]);
     assert_near(with("quadratic", Easing::Out), [7.5, 10.0]);
-    // Its plugin may be gone.
     assert_near(with("unknown", Easing::Auto), [5.0, 10.0]);
 }
 
+/// A straight curve goes on in the same direction. So do smooth keys, which are flat at
+/// the ends otherwise. The handle on the outside gives the direction.
 #[test]
 fn a_curve_can_go_on_after_its_keys() {
     let mut curve = slide();
@@ -123,18 +167,17 @@ fn a_curve_can_go_on_after_its_keys() {
     curve.update();
     assert_near(values(curve.clone(), [-5.0, 5.0, 15.0]), [-5.0, 5.0, 15.0]);
 
-    // So do smooth keys, which are flat at the ends otherwise.
     let mut smooth = slide();
     smooth.extrapolation = Extrapolation::Linear;
     smooth.update();
     assert_near(values(smooth, [-5.0, 15.0]), [-5.0, 15.0]);
 
-    // The handle on the outside gives the direction.
     curve.keys[1].right.kind = HandleKind::Free;
     curve.keys[1].move_handle(true, Vec2::new(1.0, 3.0));
     assert_near(values(curve, [5.0, 15.0]), [5.0, 25.0]);
 }
 
+/// The last modifier sees what the others did.
 #[test]
 fn modifiers_change_the_whole_curve() {
     let with = |settings: &[(&str, &[(&str, f32)])]| {
@@ -164,7 +207,6 @@ fn modifiers_change_the_whole_curve() {
     let once = with(&[("cycles", &[("after_count", 1.0)])]);
     assert_near(values(once, [12.0, 20.0, 25.0]), [2.0, 10.0, 10.0]);
 
-    // The last one sees what the others did.
     let limited = with(&[
         ("cycles", &[]),
         ("limits", &[("has_highest", 1.0), ("highest", 4.0)]),
@@ -180,6 +222,7 @@ fn modifiers_change_the_whole_curve() {
     assert_near(values(off, [3.0]), [3.0]);
 }
 
+/// Curves can also be for a field or a component that does not exist.
 #[test]
 fn any_number_of_any_component_is_animated() {
     let mut engine = engine();
@@ -189,7 +232,6 @@ fn any_number_of_any_component_is_animated() {
         (target(light, "shadows.softness", 0), 0.75),
         (target(light, "shadows.is_on", 0), 1.0),
         (target(Transform::ID, "rotation", 1), 3.0),
-        // These do not exist.
         (target(light, "nothing", 0), 1.0),
         (target("test.nothing", "x", 0), 1.0),
     ];
@@ -209,6 +251,7 @@ fn any_number_of_any_component_is_animated() {
     assert_eq!(place.translation.y, 5.0);
 }
 
+/// The two other angles are kept.
 #[test]
 fn a_single_angle_goes_past_a_quarter_turn() {
     let mut engine = engine();
@@ -217,7 +260,6 @@ fn a_single_angle_goes_past_a_quarter_turn() {
     curve.insert(200.0, 200_f32.to_radians());
     curve.keys[0].interpolation = LINEAR.to_owned();
     let entity = spawn(&mut engine, vec![curve]);
-    // The two others are kept.
     let [y, z] = [0.3, 0.2];
     let turned = |x: f32| Quat::from_euler(EulerRot::YXZ, y, x.to_radians(), z);
     let start = Transform {
@@ -234,6 +276,7 @@ fn a_single_angle_goes_past_a_quarter_turn() {
     }
 }
 
+/// A change of the curve shows at once.
 #[test]
 fn objects_can_be_moved_between_two_frames() {
     let mut engine = engine();
@@ -245,7 +288,6 @@ fn objects_can_be_moved_between_two_frames() {
     *engine.world_mut().get_mut::<Transform>(entity).unwrap() = moved;
     update(&mut engine, 0.0);
     assert_eq!(place(&engine, entity), moved);
-    // A change of the curve shows at once.
     let mut curves = Curves(vec![slide()]);
     curves.0[0].insert(10.0, 4.0);
     engine.world_mut().insert(entity, curves).unwrap();
@@ -253,6 +295,8 @@ fn objects_can_be_moved_between_two_frames() {
     assert_eq!(place(&engine, entity).translation.x, 4.0);
 }
 
+/// Each frame shows the time that went by before it. The last frame of the timeline
+/// lasts as long as the others, then it starts again.
 #[test]
 fn a_game_plays_what_has_a_playback() {
     let mut engine = engine();
@@ -269,11 +313,9 @@ fn a_game_plays_what_has_a_playback() {
     };
     world.spawn(timeline).unwrap();
     let x = |engine: &Engine, entity| place(engine, entity).translation.x;
-    // Each frame shows the time that went by before it.
     (0..6).for_each(|_| update(&mut engine, 0.1));
     assert_near([x(&engine, playing)], [5.0]);
     assert_eq!(x(&engine, still), 0.0);
-    // The last frame lasts as long as the others, then it starts again.
     (0..5).for_each(|_| update(&mut engine, 0.1));
     assert_near([x(&engine, playing)], [0.0]);
 

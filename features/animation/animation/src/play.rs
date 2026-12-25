@@ -54,6 +54,11 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
 
 /// Writes what the curves say. Any component can be written, so this waits for the other
 /// systems to be done.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
+/// * `entities` - The entities with their curves and the frame that they are at.
 fn show<'a>(
     ctx: &mut SystemContext<'_>,
     entities: impl Iterator<Item = (Entity, &'a Curves, f32)>,
@@ -94,6 +99,13 @@ fn show<'a>(
     });
 }
 
+/// What the curves of an entity say, without those that are muted.
+///
+/// # Arguments
+///
+/// * `evaluator` - What reads the curves.
+/// * `curves` - The curves.
+/// * `frame` - The frame.
 fn evaluate(evaluator: &Evaluator, curves: &Curves, frame: f32) -> Values {
     let mut values = Values::new();
     for curve in curves.0.iter().filter(|curve| !curve.is_muted) {

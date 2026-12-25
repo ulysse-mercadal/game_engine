@@ -85,7 +85,12 @@ impl Interpolation for Bezier {
     }
 }
 
-/// Handles that overlap are made shorter, or there would be several values at a frame.
+/// The four points of the curve between two keys. Handles that overlap are made
+/// shorter, or there would be several values at a frame.
+///
+/// # Arguments
+///
+/// * `segment` - What is between the two keys.
 fn control_points(segment: &Segment) -> [Vec2; 4] {
     let start = segment.start_handle - segment.start;
     let end = segment.end_handle - segment.end;
@@ -104,6 +109,12 @@ fn control_points(segment: &Segment) -> [Vec2; 4] {
     ]
 }
 
+/// A point of a curve.
+///
+/// # Arguments
+///
+/// * `points` - Its start, both handles and its end.
+/// * `at` - Where to look, from 0 to 1.
 fn bezier(points: [Vec2; 4], at: f32) -> Vec2 {
     let [a, b, c, d] = points;
     let [ab, bc, cd] = [a.lerp(b, at), b.lerp(c, at), c.lerp(d, at)];
@@ -114,6 +125,11 @@ fn bezier(points: [Vec2; 4], at: f32) -> Vec2 {
 const HALVINGS: usize = 24;
 
 /// Where the curve is at a frame, from 0 to 1. The frames only go up along it.
+///
+/// # Arguments
+///
+/// * `frames` - The frames of the start, both handles and the end.
+/// * `frame` - The frame to find.
 fn moment_of(frames: [f32; 4], frame: f32) -> f32 {
     let (mut low, mut high) = (0.0, 1.0);
     for _ in 0..HALVINGS {

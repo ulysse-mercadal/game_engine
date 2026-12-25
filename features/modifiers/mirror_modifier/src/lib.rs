@@ -80,6 +80,10 @@ impl Modifier for Mirror {
 impl Mirror {
     /// The mesh with its reflection.
     ///
+    /// A face whose vertices all become one with their reflection is in the plane. It
+    /// is not copied, or it would be there twice. Without `merge_distance`, every face
+    /// is copied.
+    ///
     /// # Arguments
     ///
     /// * `mesh` - the first half
@@ -110,7 +114,6 @@ impl Mirror {
         }
         for (index, face) in (0..).zip(mesh.faces()) {
             builder.copy_face(index, |vertex| vertex);
-            // One that is in the plane would be there twice.
             if face.vertices().all(is_merged) {
                 continue;
             }

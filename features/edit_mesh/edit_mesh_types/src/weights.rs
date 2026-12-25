@@ -20,8 +20,16 @@ pub struct Weight {
 }
 
 impl Weights {
-    /// `vertices` has the weights of each vertex, in any order. The last one wins if a group is
-    /// there twice.
+    /// Weights for the vertices of a mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `groups` - The name of each group.
+    /// * `vertices` - The weights of each vertex, in any order. The last one wins if a group is there twice.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a vertex uses a group that is not there.
     pub fn new(groups: Vec<String>, vertices: Vec<Vec<Weight>>) -> Result<Self, EditMeshError> {
         let mut weights = Self { groups, vertices };
         for (index, vertex) in weights.vertices.iter_mut().enumerate() {
@@ -36,16 +44,27 @@ impl Weights {
         Ok(weights)
     }
 
+    /// The name of each group.
     pub fn groups(&self) -> &[String] {
         &self.groups
     }
 
+    /// The number of the group that has this name, if there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the group.
     pub fn group(&self, name: &str) -> Option<u32> {
         let position = self.groups.iter().position(|group| group == name);
         position.map(|position| position as u32)
     }
 
-    /// Those of a vertex, sorted by group.
+    /// The weights of a vertex, sorted by group. Empty if it is in no group, or if
+    /// there is no such vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
     pub fn of(&self, vertex: u32) -> &[Weight] {
         let weights = self.vertices.get(vertex as usize);
         weights.map_or(&[], Vec::as_slice)
@@ -58,7 +77,12 @@ impl Weights {
         vertices.sum()
     }
 
-    /// Zero for a vertex that is not in the group.
+    /// How much a group pulls a vertex. Zero if the vertex is not in the group.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    /// * `group` - The number of the group.
     pub fn value(&self, vertex: u32, group: u32) -> f32 {
         let weights = self.of(vertex);
         let position = weights.binary_search_by_key(&group, |it| it.group);
@@ -94,6 +118,11 @@ impl Weights {
         Self { groups, vertices }
     }
 
+    /// The weights of new vertices. The groups stay the same.
+    ///
+    /// # Arguments
+    ///
+    /// * `mixes` - The vertices that each new one is made from.
     pub(crate) fn mixed(&self, mixes: &[Mix]) -> Self {
         let vertices = match self.vertices.is_empty() {
             true => Vec::new(),
@@ -105,6 +134,11 @@ impl Weights {
         }
     }
 
+    /// The weights of one new vertex, sorted by group.
+    ///
+    /// # Arguments
+    ///
+    /// * `mix` - The vertices that it is made from.
     fn mix(&self, mix: &Mix) -> Vec<Weight> {
         let mut mixed: Vec<Weight> = Vec::new();
         for (vertex, amount) in mix.parts() {

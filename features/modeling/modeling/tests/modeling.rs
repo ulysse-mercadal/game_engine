@@ -118,6 +118,13 @@ impl Fixture {
         self.world().spawn(object).unwrap()
     }
 
+    /// Adds a modifier that moves the mesh along X.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object that gets it.
+    /// * `order` - Its place among the modifiers.
+    /// * `offset` - How far it moves the mesh.
     fn push(&mut self, object: Entity, order: i32, offset: f32) -> Entity {
         let push = Push {
             offset,
@@ -127,16 +134,30 @@ impl Fixture {
         self.world().spawn(modifier).unwrap()
     }
 
+    /// What the modifiers made of the mesh of an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
     fn modified(&self, object: Entity) -> Arc<Modified> {
         let modified = self.engine.world().resource::<ModifiedMeshes>().unwrap();
         modified.0[&object].clone()
     }
 
-    /// Where the first vertex is once the modifiers are applied.
+    /// Where the first vertex is along X once the modifiers are applied.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
     fn x(&self, object: Entity) -> f32 {
         self.modified(object).mesh.position(0).x
     }
 
+    /// The paths of the meshes that are drawn for an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
     fn drawn(&self, object: Entity) -> Vec<String> {
         let drawn = self.engine.world().get::<DrawnMeshes>(object).unwrap();
         drawn.0.iter().map(|it| it.mesh.clone()).collect()
@@ -155,10 +176,21 @@ impl Fixture {
     }
 }
 
+/// Writes a mesh in the file that the tests use.
+///
+/// # Arguments
+///
+/// * `folder` - The folder of the file.
+/// * `mesh` - The mesh.
 fn write(folder: &Path, mesh: &EditMesh) {
     std::fs::write(folder.join(PATH), mesh.to_bytes()).unwrap();
 }
 
+/// A mesh with a single triangle.
+///
+/// # Arguments
+///
+/// * `x` - Where it starts along X.
 fn triangle(x: f32) -> EditMesh {
     let positions = [Vec3::ZERO, Vec3::X, Vec3::Y].map(|it| it + Vec3::X * x);
     EditMesh::new(positions.to_vec(), &[vec![0, 1, 2]], &[]).unwrap()
@@ -536,6 +568,10 @@ fn objects_that_need_each_other_are_refused() {
 }
 
 /// Starts to read the file again, without using what it has yet.
+///
+/// # Arguments
+///
+/// * `it` - The game that has the file.
 fn start_reading(it: &mut Fixture) {
     it.world().resource_mut::<Assets>().unwrap().files_changed();
     it.engine.update(Duration::ZERO);

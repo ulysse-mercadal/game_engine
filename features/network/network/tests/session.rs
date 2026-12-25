@@ -6,6 +6,7 @@ use network_types::{
     Direction, LinkConditions, LinkState, NetworkGame, NetworkPlayer, NetworkStatus, WantedPlayer,
 };
 use scene_types::Transform;
+use std::net::TcpListener;
 use std::path::Path;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -21,10 +22,21 @@ struct Party {
     folder: TempDir,
 }
 
+/// What a game tells about its network.
+///
+/// # Arguments
+///
+/// * `game` - The game.
 fn status(game: &Engine) -> NetworkStatus {
     game.world().resource::<NetworkStatus>().unwrap().clone()
 }
 
+/// Where a player is, in one of the games.
+///
+/// # Arguments
+///
+/// * `game` - The game.
+/// * `player` - Its number.
 fn position(game: &Engine, player: u32) -> Vec3 {
     let players = game.world().query::<(&NetworkPlayer, &Transform)>();
     let mut players = players.iter();
@@ -32,12 +44,24 @@ fn position(game: &Engine, player: u32) -> Vec3 {
     transform.translation
 }
 
+/// Content of the messages that a game remembers.
+///
+/// # Arguments
+///
+/// * `game` - The game.
+/// * `name` - Name of the message.
+/// * `direction` - Whether they came or went.
 fn messages(game: &Engine, name: &str, direction: Direction) -> Vec<Value> {
     let messages = status(game).messages.into_iter();
     let wanted = messages.filter(|it| it.name == name && it.direction == direction);
     wanted.map(|it| it.values).collect()
 }
 
+/// What a game told to who makes it.
+///
+/// # Arguments
+///
+/// * `game` - The game.
 fn texts(game: &Engine) -> Vec<String> {
     status(game)
         .problems
@@ -47,6 +71,11 @@ fn texts(game: &Engine) -> Vec<String> {
 }
 
 impl Party {
+    /// A server alone, with a script.
+    ///
+    /// # Arguments
+    ///
+    /// * `script` - Text of the script.
     fn new(script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("game.lua"), script).unwrap();
@@ -59,6 +88,12 @@ impl Party {
         party
     }
 
+    /// A server and those who join it.
+    ///
+    /// # Arguments
+    ///
+    /// * `script` - Text of the script.
+    /// * `count` - How many join.
     fn with_clients(script: &str, count: usize) -> Self {
         let mut party = Self::new(script);
         for _ in 0..count {
@@ -67,6 +102,11 @@ impl Party {
         party
     }
 
+    /// Adds a game.
+    ///
+    /// # Arguments
+    ///
+    /// * `launch` - How it is played.
     fn add(&mut self, launch: Launch) {
         self.games.push(game(self.folder.path(), launch));
     }
@@ -83,16 +123,26 @@ impl Party {
         panic!("{:?}", self.games.iter().map(status).collect::<Vec<_>>());
     }
 
+    /// Runs all the games. They wait a bit after each frame, because the system may
+    /// take a moment to give packets, even on the same computer.
+    ///
+    /// # Arguments
+    ///
+    /// * `frames` - How many frames.
     fn run(&mut self, frames: usize) {
         for _ in 0..frames {
             for game in &mut self.games {
                 assert!(game.update(FRAME).is_empty());
             }
-            // The system may take a moment to give packets, even on the same computer.
             std::thread::sleep(Duration::from_millis(1));
         }
     }
 
+    /// Gives defects to the links of the clients.
+    ///
+    /// # Arguments
+    ///
+    /// * `amounts` - Id and amount of each effect.
     fn simulate(&mut self, amounts: &[(&str, f32)]) {
         for game in &self.games[1..] {
             let mut conditions = game.world().resource_mut::<LinkConditions>().unwrap();
@@ -104,6 +154,13 @@ impl Party {
     }
 }
 
+/// A game with two players and a script. Its scene is saved, which gives the same
+/// numbers in all games.
+///
+/// # Arguments
+///
+/// * `folder` - Folder of the assets.
+/// * `launch` - How it is played.
 fn game(folder: &Path, launch: Launch) -> Engine {
     let mut game = Engine::default();
     let plugins = [
@@ -126,7 +183,6 @@ fn game(folder: &Path, launch: Launch) -> Engine {
         let player = (NetworkPlayer { number }, Transform::default());
         world.spawn(player).unwrap();
     }
-    // Gives the same numbers in all games.
     world.save_scene().unwrap();
     game
 }
@@ -206,11 +262,16 @@ fn a_client_with_another_protocol_is_refused() {
     assert_eq!(status(&party.games[0]).peers.len(), 0);
 }
 
-/// Changes the script of games that run.
+/// Changes the script of games that run, and waits until everyone is back, which takes
+/// longer on some systems.
+///
+/// # Arguments
+///
+/// * `party` - The games.
+/// * `script` - Text of the script.
 fn change_script(party: &mut Party, script: &str) {
     std::fs::write(party.folder.path().join("game.lua"), script).unwrap();
     party.run(80);
-    // Coming back takes longer on some systems.
     let is_out = |game: &Engine| status(game).state == LinkState::Connecting;
     for _ in 0..500 {
         if !party.games.iter().any(is_out) {
@@ -221,6 +282,8 @@ fn change_script(party: &mut Party, script: &str) {
     party.run(10);
 }
 
+/// With the same messages, everyone stays. A script that is wrong changes nothing. With
+/// other messages, they join again.
 #[test]
 fn a_new_script_is_used_while_the_games_run() {
     let script = r#"
@@ -237,17 +300,14 @@ fn a_new_script_is_used_while_the_games_run() {
         party.run(10);
         assert_eq!(texts(&party.games[0]), ["start", "in 1", "old"]);
 
-        // The same messages: everyone stays.
         let new = script.replace("old", "new");
         change_script(&mut party, &new);
         assert_eq!(texts(&party.games[0])[3..], ["start", "in 1", "new"]);
 
-        // One that is wrong changes nothing.
         change_script(&mut party, "on_start(");
         assert!(texts(&party.games[0])[6].starts_with("game.lua:1: "));
         assert_eq!(status(&party.games[1]).state, LinkState::Connected);
 
-        // Other messages: they join again.
         let other = new.replace("hello", "good_morning").replace("new", "other");
         change_script(&mut party, &other);
         assert_eq!(status(&party.games[1]).state, LinkState::Connected);
@@ -268,9 +328,23 @@ fn a_new_script_can_choose_another_transport() {
     assert_eq!(status(&party.games[0]).peers.len(), 2);
 }
 
+/// A party that plays over UDP, and another program that listens over TCP at the address of
+/// the server. Windows keeps some TCP ports for itself, even if they are free over UDP, so
+/// several parties may be needed.
+fn party_and_listener() -> (Party, TcpListener) {
+    let parties = (0..20).map(|_| Party::with_clients(EXAMPLE, 1));
+    let mut found = parties.filter_map(|party| {
+        let listener = TcpListener::bind(status(&party.games[0]).address).ok()?;
+        Some((party, listener))
+    });
+    found.next().expect("some port is free over TCP")
+}
+
+/// Another program listens at the address that the new transport needs. Nobody waits
+/// for the server after that.
 #[test]
 fn a_transport_that_cannot_open_does_not_stop_the_games() {
-    let mut party = Party::with_clients(EXAMPLE, 1);
+    let (mut party, other) = party_and_listener();
     let is_playing = |party: &Party| {
         status(&party.games[1]).state == LinkState::Connected
             && status(&party.games[0]).peers.len() == 1
@@ -280,14 +354,11 @@ fn a_transport_that_cannot_open_does_not_stop_the_games() {
     let problems = texts(&party.games[0]);
     assert!(problems.last().unwrap().contains("no transport `tpc`"));
 
-    // Another program listens there.
     let address = status(&party.games[0]).address;
-    let other = std::net::TcpListener::bind(&address).unwrap();
     change_script(&mut party, &EXAMPLE.replace("udp", "tcp"));
     assert!(is_playing(&party));
     assert!(texts(&party.games[0]).last().unwrap().contains(&address));
 
-    // Nobody waits for the server after that.
     party.run(400);
     assert!(is_playing(&party));
     drop(other);
@@ -299,11 +370,12 @@ fn a_transport_that_cannot_open_does_not_stop_the_games() {
     assert_eq!(status(&party.games[0]).protocol.unwrap().transport, "tcp");
 }
 
+/// They send the beginning of a packet that asks to join, without the right token. They
+/// get an answer, but do not play.
 #[test]
 fn those_who_do_not_join_leave_room_for_others() {
     let mut party = Party::new(EXAMPLE);
     let address = status(&party.games[0]).address;
-    // The beginning of a packet that asks to join, without the right token.
     let mut hello = vec![0; 9];
     hello.extend(0x6e65_7403_u32.to_le_bytes());
     hello.extend([1; 9]);
@@ -317,7 +389,6 @@ fn those_who_do_not_join_leave_room_for_others() {
         }
     }
     party.run(2);
-    // They got an answer, but do not play.
     let mut answer = [0; 100];
     sockets[0].set_nonblocking(true).unwrap();
     let size = sockets[0].recv(&mut answer).unwrap();
@@ -327,6 +398,7 @@ fn those_who_do_not_join_leave_room_for_others() {
     party.join();
 }
 
+/// When the server stops, the others know it at once.
 #[test]
 fn a_player_who_leaves_gives_its_number_back() {
     let script = r#"
@@ -338,7 +410,6 @@ fn a_player_who_leaves_gives_its_number_back() {
     party.run(20);
     party.join();
     assert_eq!(texts(&party.games[0]), ["in 1", "in 2", "out 1", "in 1"]);
-    // When the server stops, the others know it at once.
     party.games.remove(0);
     party.run(20);
     for game in &party.games {
@@ -347,11 +418,12 @@ fn a_player_who_leaves_gives_its_number_back() {
     }
 }
 
+/// The second one who asks for 3 gets another number, and nobody can have the largest
+/// one. They keep it with another protocol, even if the first ones come back last.
 #[test]
 fn players_get_the_number_that_they_ask_for() {
     let mut party = Party::new(EXAMPLE);
     let address = status(&party.games[0]).address;
-    // Someone else has the last one, and nobody can have the one before.
     for wanted in [3, 1, 3, u32::MAX, 0] {
         party.add(Launch::Join(address.clone()));
         let game = party.games.last_mut().unwrap();
@@ -366,7 +438,6 @@ fn players_get_the_number_that_they_ask_for() {
     };
     assert_eq!(numbers(&party), [3, 1, 2, 4, 5]);
 
-    // They keep it with another protocol, even if the first ones come back last.
     for (index, game) in party.games[1..].iter().enumerate() {
         let delay = 200.0 - 40.0 * index as f32;
         let mut conditions = game.world().resource_mut::<LinkConditions>().unwrap();
@@ -396,6 +467,10 @@ fn a_game_played_alone_opens_nothing() {
 }
 
 /// Starts a server with a script. Gives why it stopped, or what went wrong.
+///
+/// # Arguments
+///
+/// * `script` - Text of the script.
 fn problem_of(script: &str) -> String {
     let mut party = Party::new(script);
     party.run(3);
