@@ -316,6 +316,10 @@ impl Shown for Flat {
             Source::World(_) => None,
         }
     }
+
+    fn selects_at(&self, _: Pos2) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
