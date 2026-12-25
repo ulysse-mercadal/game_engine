@@ -14,9 +14,9 @@ type Parameters = BTreeMap<String, Value>;
 ///
 /// # Arguments
 ///
-/// * `pipeline` - pipeline to check
-/// * `nodes` - description of every node of the pipeline
-/// * `parameters` - current value of each parameter
+/// * `pipeline` - Pipeline to check.
+/// * `nodes` - Description of every node of the pipeline.
+/// * `parameters` - Current value of each parameter.
 ///
 /// # Errors
 ///
@@ -53,10 +53,10 @@ pub fn check(
 ///
 /// # Arguments
 ///
-/// * `node` - node to check, as the pipeline writes it
-/// * `desc` - what the node says about itself
-/// * `nodes` - description of every node of the pipeline
-/// * `problems` - list where what is wrong is added
+/// * `node` - Node to check, as the pipeline writes it.
+/// * `desc` - What the node says about itself.
+/// * `nodes` - Description of every node of the pipeline.
+/// * `problems` - List where what is wrong is added.
 fn check_inputs(node: &PipelineNode, desc: &NodeDesc, nodes: &Nodes, problems: &mut Vec<Problem>) {
     for (input, link) in &node.inputs {
         let Some(port) = desc.input(input) else {
@@ -82,10 +82,10 @@ fn check_inputs(node: &PipelineNode, desc: &NodeDesc, nodes: &Nodes, problems: &
 ///
 /// # Arguments
 ///
-/// * `node` - node to check, as the pipeline writes it
-/// * `desc` - what the node says about itself
-/// * `parameters` - current value of each parameter
-/// * `problems` - list where what is wrong is added
+/// * `node` - Node to check, as the pipeline writes it.
+/// * `desc` - What the node says about itself.
+/// * `parameters` - Current value of each parameter.
+/// * `problems` - List where what is wrong is added.
 fn check_values(
     node: &PipelineNode,
     desc: &NodeDesc,
@@ -120,10 +120,10 @@ fn check_values(
 ///
 /// # Arguments
 ///
-/// * `node` - node to check, as the pipeline writes it
-/// * `desc` - what the node says about itself
-/// * `parameters` - current value of each parameter
-/// * `problems` - list where what is wrong is added
+/// * `node` - Node to check, as the pipeline writes it.
+/// * `desc` - What the node says about itself.
+/// * `parameters` - Current value of each parameter.
+/// * `problems` - List where what is wrong is added.
 fn check_switch(
     node: &PipelineNode,
     desc: &NodeDesc,
@@ -146,9 +146,9 @@ fn check_switch(
 ///
 /// # Arguments
 ///
-/// * `repeat` - how the node is repeated
-/// * `desc` - what the node says about itself
-/// * `problems` - list where what is wrong is added
+/// * `repeat` - How the node is repeated.
+/// * `desc` - What the node says about itself.
+/// * `problems` - List where what is wrong is added.
 fn check_repeat(repeat: &Repeat, desc: &NodeDesc, problems: &mut Vec<Problem>) {
     if !(1..=MAX_REPEAT).contains(&repeat.times) {
         problems.push(Problem::WrongRepeat {
@@ -162,10 +162,10 @@ fn check_repeat(repeat: &Repeat, desc: &NodeDesc, problems: &mut Vec<Problem>) {
 ///
 /// # Arguments
 ///
-/// * `desc` - what the node says about itself
-/// * `output` - name of the output
-/// * `input` - name of the input
-/// * `problems` - list where what is wrong is added
+/// * `desc` - What the node says about itself.
+/// * `output` - Name of the output.
+/// * `input` - Name of the input.
+/// * `problems` - List where what is wrong is added.
 fn check_replacement(desc: &NodeDesc, output: &str, input: &str, problems: &mut Vec<Problem>) {
     let input_is_texture = desc.input(input).map(|port| port.kind != InputKind::Buffer);
     let output_is_texture = is_texture(desc, output);
@@ -186,8 +186,8 @@ fn check_replacement(desc: &NodeDesc, output: &str, input: &str, problems: &mut 
 ///
 /// # Arguments
 ///
-/// * `input` - name of the input
-/// * `output` - what the input is linked to
+/// * `input` - Name of the input.
+/// * `output` - What the input is linked to, or the output that it replaces.
 fn wrong_type(input: &str, output: &str) -> Problem {
     Problem::WrongType {
         input: input.to_owned(),
@@ -195,22 +195,23 @@ fn wrong_type(input: &str, output: &str) -> Problem {
     }
 }
 
-/// Whether a link gives a texture or a buffer. `None` if it leads nowhere.
+/// Whether a link gives a texture, and not a buffer. `None` if it leads nowhere.
 ///
 /// # Arguments
 ///
-/// * `nodes` - description of every node of the pipeline
-/// * `link` - link to follow
+/// * `nodes` - Description of every node of the pipeline.
+/// * `link` - Link to follow.
 fn output_type(nodes: &Nodes, link: &Link) -> Option<bool> {
     is_texture(nodes.get(&link.node)?, &link.output)
 }
 
-/// Whether an output is a texture or a buffer. `None` if the node does not have it.
+/// Whether an output is a texture, and not a buffer. `None` if the node does not have
+/// it.
 ///
 /// # Arguments
 ///
-/// * `desc` - what the node says about itself
-/// * `output` - name of the output
+/// * `desc` - What the node says about itself.
+/// * `output` - Name of the output.
 fn is_texture(desc: &NodeDesc, output: &str) -> Option<bool> {
     match &desc.output(output)?.content {
         Output::Texture(_) => Some(true),

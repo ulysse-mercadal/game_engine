@@ -10,7 +10,7 @@ impl ShaderFolder {
     ///
     /// # Arguments
     ///
-    /// * `folder` - path of the folder
+    /// * `folder` - Path of the folder.
     pub fn new(folder: impl Into<PathBuf>) -> Self {
         Self(folder.into())
     }

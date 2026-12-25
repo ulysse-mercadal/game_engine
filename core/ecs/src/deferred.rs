@@ -130,6 +130,9 @@ impl<'a> Deferred<'a> {
     /// Creates an entity, and returns its handle, which can be used right away in other
     /// deferred changes.
     ///
+    /// Systems running at the same time get their handles in any order, so the same frame
+    /// may number its entities differently from one run to the next.
+    ///
     /// # Arguments
     ///
     /// * `bundle` - Its components.

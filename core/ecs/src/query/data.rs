@@ -28,7 +28,7 @@ pub unsafe trait QueryData {
     ///
     /// # Arguments
     ///
-    /// * `access` - Access of the system.
+    /// * `access` - Receives what the query needs.
     fn declare(access: &mut Access);
 
     /// Borrows the storages that the query needs.
@@ -39,7 +39,8 @@ pub unsafe trait QueryData {
     ///
     /// # Panics
     ///
-    /// Panics if one of the components is already borrowed in a way that conflicts.
+    /// Panics if one of the components is already borrowed in a way that conflicts, or
+    /// changed since this code was compiled.
     fn borrow(world: &World) -> Self::Guard<'_>;
 
     /// Prepares the pointers that the iteration uses.

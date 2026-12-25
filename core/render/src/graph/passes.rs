@@ -35,7 +35,7 @@ impl Passes<'_> {
     ///
     /// # Arguments
     ///
-    /// * `source` - output to name
+    /// * `source` - Output to name.
     pub fn link(&self, source: Source) -> Link {
         let pass = &self.all[source.pass];
         let output = &pass.desc.outputs[source.output].name;
@@ -47,9 +47,9 @@ impl Passes<'_> {
 ///
 /// # Arguments
 ///
-/// * `pipeline` - pipeline to unroll, already checked
-/// * `nodes` - description of each node
-/// * `parameters` - current value of each parameter
+/// * `pipeline` - Pipeline to unroll, already checked.
+/// * `nodes` - Description of each node.
+/// * `parameters` - Current value of each parameter.
 ///
 /// # Errors
 ///
@@ -139,9 +139,9 @@ impl<'a> Links<'a> {
     ///
     /// # Arguments
     ///
-    /// * `pipeline` - pipeline to unroll, already checked
-    /// * `nodes` - description of each node
-    /// * `parameters` - current value of each parameter
+    /// * `pipeline` - Pipeline to unroll, already checked.
+    /// * `nodes` - Description of each node.
+    /// * `parameters` - Current value of each parameter.
     fn new(
         pipeline: &'a Pipeline,
         nodes: &'a BTreeMap<String, NodeDesc>,
@@ -172,7 +172,7 @@ impl<'a> Links<'a> {
     ///
     /// # Arguments
     ///
-    /// * `link` - link to follow
+    /// * `link` - Link to follow.
     fn follow(&self, link: &Link) -> Result<Option<Source>, Problem> {
         let mut link = link;
         let mut previous = link.previous;
@@ -204,8 +204,8 @@ impl<'a> Links<'a> {
 ///
 /// # Arguments
 ///
-/// * `ports` - ports of a node
-/// * `is_it` - tells whether a port is the right one
+/// * `ports` - Ports of a node.
+/// * `is_it` - Tells whether a port is the right one.
 fn position<T>(ports: &[T], is_it: impl FnMut(&T) -> bool) -> usize {
     ports
         .iter()

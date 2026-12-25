@@ -230,7 +230,7 @@ impl Components {
     ///
     /// # Errors
     ///
-    /// Fails if it clashes with a known one.
+    /// Fails if it clashes with a known one, or if its definition changed.
     pub fn register_builtin<T: Component>(&mut self) -> Result<usize, EcsError> {
         let closed = std::mem::replace(&mut self.closed, false);
         let index = self.register_type::<T>();
@@ -324,13 +324,15 @@ impl Components {
             .get_mut()
     }
 
-    /// `None` if the component is not registered. Panics if it is being written.
+    /// `None` if the component is not registered. Panics if it is being written, or
+    /// if it changed since this code was compiled.
     pub fn borrow<T: Component>(&self) -> Option<AtomicRef<'_, Column<T>>> {
         let guard = self.cell::<T>()?.try_borrow();
         Some(guard.unwrap_or_else(|_| already_borrowed(T::ID)))
     }
 
-    /// `None` if the component is not registered. Panics if it is borrowed.
+    /// `None` if the component is not registered. Panics if it is borrowed, or if
+    /// it changed since this code was compiled.
     pub fn borrow_mut<T: Component>(&self) -> Option<AtomicRefMut<'_, Column<T>>> {
         let guard = self.cell::<T>()?.try_borrow_mut();
         Some(guard.unwrap_or_else(|_| already_borrowed(T::ID)))

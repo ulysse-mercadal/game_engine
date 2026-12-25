@@ -36,8 +36,8 @@ impl Capabilities {
     ///
     /// # Arguments
     ///
-    /// * `adapter` - GPU that was chosen
-    /// * `device` - connection to it, which may allow less than the GPU does
+    /// * `adapter` - GPU that was chosen.
+    /// * `device` - Connection to it, which may allow less than the GPU does.
     pub fn new(adapter: &Adapter, device: &Device) -> Self {
         let features = device.features();
         let follows_adapter = features.contains(Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
@@ -53,8 +53,8 @@ impl Capabilities {
     ///
     /// # Arguments
     ///
-    /// * `format` - format of the texture
-    /// * `usage` - what the texture is used for
+    /// * `format` - Format of the texture.
+    /// * `usage` - What the texture is used for.
     pub fn supports(&self, format: TextureFormat, usage: TextureUsages) -> bool {
         let supported = match &self.adapter {
             Some(adapter) => adapter.get_texture_format_features(format),
@@ -68,7 +68,7 @@ impl Capabilities {
     ///
     /// # Arguments
     ///
-    /// * `node` - what the node says about itself
+    /// * `node` - What the node says about itself.
     pub fn missing(&self, node: &NodeDesc) -> Option<Problem> {
         let features = node.features - self.features;
         if !features.is_empty() {
@@ -88,7 +88,7 @@ impl Capabilities {
     ///
     /// # Arguments
     ///
-    /// * `node` - what the node says about itself
+    /// * `node` - What the node says about itself.
     fn missing_format(&self, node: &NodeDesc) -> Option<Problem> {
         node.outputs.iter().find_map(|port| match &port.content {
             Output::Texture(TextureDesc {
@@ -108,15 +108,16 @@ impl Capabilities {
 ///
 /// # Arguments
 ///
-/// * `pipeline` - pipeline to run
-/// * `nodes` - description of each node
-/// * `parameters` - current value of each parameter
-/// * `capabilities` - what the GPU can do
-/// * `size` - size of the image, in pixels
+/// * `pipeline` - Pipeline to run.
+/// * `nodes` - Description of each node.
+/// * `parameters` - Current value of each parameter.
+/// * `capabilities` - What the GPU can do.
+/// * `size` - Size of the image, in pixels.
 ///
 /// # Errors
 ///
-/// Every error found by the first check that fails, not only the first one.
+/// The errors of the first step that fails. Most steps report all of theirs, but only
+/// the first conflict between passes is given.
 pub fn compile(
     pipeline: &Pipeline,
     nodes: &BTreeMap<String, NodeDesc>,
@@ -135,9 +136,9 @@ pub fn compile(
 ///
 /// # Arguments
 ///
-/// * `node` - node that has the output
-/// * `output` - name of the output
-/// * `previous` - whether the link reads the previous frame
+/// * `node` - Node that has the output.
+/// * `output` - Name of the output.
+/// * `previous` - Whether the link reads the previous frame.
 fn link(node: &str, output: &str, previous: bool) -> Link {
     Link {
         previous,
@@ -149,7 +150,7 @@ fn link(node: &str, output: &str, previous: bool) -> Link {
 ///
 /// # Arguments
 ///
-/// * `format` - format of the texture
+/// * `format` - Format of the texture.
 fn is_color(format: TextureFormat) -> bool {
     !format.is_depth_stencil_format()
 }

@@ -60,10 +60,10 @@ impl DerefMut for SafeNode {
 ///
 /// # Arguments
 ///
-/// * `pipeline` - pipeline to load
-/// * `extensions` - what the plugins provide
-/// * `shaders` - where the nodes read their shaders
-/// * `capabilities` - what the GPU can do
+/// * `pipeline` - Pipeline to load.
+/// * `extensions` - What the plugins provide.
+/// * `shaders` - Where the nodes read their shaders.
+/// * `capabilities` - What the GPU can do.
 ///
 /// # Errors
 ///
@@ -100,10 +100,10 @@ pub fn create_nodes(
 ///
 /// # Arguments
 ///
-/// * `node` - node to create, as the pipeline writes it
-/// * `extensions` - what the plugins provide
-/// * `shaders` - where the nodes read their shaders
-/// * `capabilities` - what the GPU can do
+/// * `node` - Node to create, as the pipeline writes it.
+/// * `extensions` - What the plugins provide.
+/// * `shaders` - Where the nodes read their shaders.
+/// * `capabilities` - What the GPU can do.
 fn create_node(
     node: &PipelineNode,
     extensions: &Extensions,
@@ -143,8 +143,8 @@ type NamedKind<'a> = (&'a str, Extension<'a, dyn NodeKind>);
 ///
 /// # Arguments
 ///
-/// * `kind` - name of the kind of node
-/// * `extensions` - what the plugins provide
+/// * `kind` - Name of the kind of node.
+/// * `extensions` - What the plugins provide.
 fn find_kind<'a>(kind: &'a str, extensions: &'a Extensions) -> Result<NamedKind<'a>, Problem> {
     let providers = extensions.get::<RenderNodes>();
     let mut matching: Vec<_> = providers
@@ -167,9 +167,9 @@ fn find_kind<'a>(kind: &'a str, extensions: &'a Extensions) -> Result<NamedKind<
 ///
 /// # Arguments
 ///
-/// * `kind` - name of the kind of node
-/// * `provider` - plugin that provides it
-/// * `context` - what the node is created from
+/// * `kind` - Name of the kind of node.
+/// * `provider` - Plugin that provides it.
+/// * `context` - What the node is created from.
 fn create_pass(
     (kind, provider): &NamedKind,
     context: &CreateContext,
@@ -192,7 +192,7 @@ fn create_pass(
 ///
 /// # Arguments
 ///
-/// * `run` - code to run
+/// * `run` - Code to run.
 ///
 /// # Errors
 ///

@@ -16,7 +16,7 @@ const COLOR: TextureFormat = TextureFormat::Rgba16Float;
 ///
 /// # Arguments
 ///
-/// * `kind` - kind of the node
+/// * `kind` - Kind of the node.
 fn describe(kind: &str) -> NodeDesc {
     match kind {
         "draw" => node(
@@ -53,8 +53,8 @@ fn describe(kind: &str) -> NodeDesc {
 ///
 /// # Arguments
 ///
-/// * `inputs` - name of each input
-/// * `outputs` - name and content of each output
+/// * `inputs` - Name of each input.
+/// * `outputs` - Name and content of each output.
 fn node(inputs: &[&str], outputs: &[(&str, Output)]) -> NodeDesc {
     let input = |name: &&str| InputPort {
         name: (*name).into(),
@@ -76,8 +76,8 @@ fn node(inputs: &[&str], outputs: &[(&str, Output)]) -> NodeDesc {
 ///
 /// # Arguments
 ///
-/// * `format` - format of the texture
-/// * `size` - size of the texture
+/// * `format` - Format of the texture.
+/// * `size` - Size of the texture.
 fn texture(format: Format, size: Size) -> Output {
     Output::Texture(TextureDesc {
         format,
@@ -90,7 +90,7 @@ fn texture(format: Format, size: Size) -> Output {
 ///
 /// # Arguments
 ///
-/// * `format` - format of the texture
+/// * `format` - Format of the texture.
 fn new(format: TextureFormat) -> Output {
     texture(Format::Exact(format), Size::Viewport { scale: 1.0 })
 }
@@ -99,8 +99,8 @@ fn new(format: TextureFormat) -> Output {
 ///
 /// # Arguments
 ///
-/// * `width` - width in pixels
-/// * `height` - height in pixels
+/// * `width` - Width in pixels.
+/// * `height` - Height in pixels.
 fn exact([width, height]: [u32; 2]) -> Output {
     texture(Format::Exact(COLOR), Size::Exact { width, height })
 }
@@ -109,7 +109,7 @@ fn exact([width, height]: [u32; 2]) -> Output {
 ///
 /// # Arguments
 ///
-/// * `scale` - size, compared to the input
+/// * `scale` - Size, compared to the input.
 fn like_source(scale: f32) -> Output {
     let input = "source".to_owned();
     texture(Format::Input(input.clone()), Size::Input { input, scale })
@@ -119,7 +119,7 @@ fn like_source(scale: f32) -> Output {
 ///
 /// # Arguments
 ///
-/// * `input` - name of the input
+/// * `input` - Name of the input.
 fn updated(input: &str) -> Output {
     Output::Updated {
         input: input.into(),
@@ -131,8 +131,8 @@ fn updated(input: &str) -> Output {
 ///
 /// # Arguments
 ///
-/// * `nodes` - nodes, as in a pipeline file
-/// * `output` - link to the final image
+/// * `nodes` - Nodes, as in a pipeline file.
+/// * `output` - Link to the final image.
 fn pipeline(nodes: serde_json::Value, output: &str) -> Pipeline {
     pipeline_with(json!({}), nodes, output)
 }
@@ -141,9 +141,9 @@ fn pipeline(nodes: serde_json::Value, output: &str) -> Pipeline {
 ///
 /// # Arguments
 ///
-/// * `parameters` - parameters, as in a pipeline file
-/// * `nodes` - nodes, as in a pipeline file
-/// * `output` - link to the final image
+/// * `parameters` - Parameters, as in a pipeline file.
+/// * `nodes` - Nodes, as in a pipeline file.
+/// * `output` - Link to the final image.
 fn pipeline_with(
     parameters: serde_json::Value,
     nodes: serde_json::Value,
@@ -157,7 +157,7 @@ fn pipeline_with(
 ///
 /// # Arguments
 ///
-/// * `pipeline` - pipeline to compile
+/// * `pipeline` - Pipeline to compile.
 fn plan(pipeline: &Pipeline) -> Result<Plan, Vec<(Option<String>, Problem)>> {
     let nodes: BTreeMap<_, _> = pipeline
         .nodes
@@ -186,7 +186,7 @@ fn plan(pipeline: &Pipeline) -> Result<Plan, Vec<(Option<String>, Problem)>> {
 ///
 /// # Arguments
 ///
-/// * `plan` - plan to look at
+/// * `plan` - Plan to look at.
 fn names(plan: &Plan) -> Vec<String> {
     let name = |step: &render::graph::Step| match step.id.iteration {
         0 => step.id.node.clone(),
@@ -199,8 +199,8 @@ fn names(plan: &Plan) -> Vec<String> {
 ///
 /// # Arguments
 ///
-/// * `node` - name of the node
-/// * `problem` - what is wrong with it
+/// * `node` - Name of the node.
+/// * `problem` - What is wrong with it.
 fn on(node: &str, problem: Problem) -> Vec<(Option<String>, Problem)> {
     vec![(Some(node.into()), problem)]
 }
@@ -209,8 +209,8 @@ fn on(node: &str, problem: Problem) -> Vec<(Option<String>, Problem)> {
 ///
 /// # Arguments
 ///
-/// * `plan` - plan to look at
-/// * `resource` - index of the texture
+/// * `plan` - Plan to look at.
+/// * `resource` - Index of the texture.
 fn size_of(plan: &Plan, resource: usize) -> [u32; 2] {
     match plan.resources[resource].desc {
         render::graph::ResourceDesc::Texture(texture) => texture.size,
@@ -365,7 +365,7 @@ fn a_node_nobody_uses_cannot_stop_the_pipeline() {
 ///
 /// # Arguments
 ///
-/// * `output` - link to the final image
+/// * `output` - Link to the final image.
 fn replaced_by_the_past(output: &str) -> Result<Plan, Vec<(Option<String>, Problem)>> {
     plan(&pipeline_with(
         json!({ "on": false }),
@@ -717,7 +717,7 @@ fn random_pipelines_give_valid_plans() {
 ///
 /// # Arguments
 ///
-/// * `plan` - plan to look at
+/// * `plan` - Plan to look at.
 fn check_contents(plan: &Plan) {
     let mut slots: BTreeMap<usize, usize> = BTreeMap::new();
     let mut written = vec![false; plan.resources.len()];

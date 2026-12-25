@@ -133,7 +133,7 @@ impl Access {
         })
     }
 
-    /// Remembers the definition of a resource, once.
+    /// Remembers the definition of a component or a resource, once.
     ///
     /// # Arguments
     ///

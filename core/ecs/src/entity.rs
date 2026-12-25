@@ -34,7 +34,7 @@ impl Entity {
     /// # Arguments
     ///
     /// * `index` - Place of the entity.
-    /// * `generation` - How many entities had this index before it.
+    /// * `generation` - Tells it apart from the other entities that had the same index.
     pub const fn new(index: u32, generation: u32) -> Self {
         Self { index, generation }
     }
@@ -279,7 +279,8 @@ impl Entities {
         self.free.push(index);
     }
 
-    /// Takes an index out of the free list, unless its generations ran out.
+    /// Takes an index out of the free list, unless it is not there: its generations ran
+    /// out, or it is kept.
     ///
     /// # Arguments
     ///

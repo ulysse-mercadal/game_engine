@@ -154,9 +154,9 @@ impl Update<'_> {
         Ok(())
     }
 
-    /// Updates the components of a node. One that was added, changed or removed by hand
-    /// stays as it is, but a relation that had no target in the instance was not
-    /// removed by hand.
+    /// Updates the components of a node. One that was added or removed by hand stays so.
+    /// One that was changed by hand only keeps those changes, and stays when the prefab
+    /// loses it. A relation that had no target in the instance was not removed by hand.
     ///
     /// # Arguments
     ///

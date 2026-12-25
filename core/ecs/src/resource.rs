@@ -58,7 +58,7 @@ pub(crate) struct Resources {
 }
 
 impl Resources {
-    /// Allows a resource, once only declared ones are.
+    /// Allows a resource to be added even when only declared ones are accepted.
     ///
     /// # Arguments
     ///
@@ -67,7 +67,8 @@ impl Resources {
         self.declared.insert(id);
     }
 
-    /// Adds a resource, and returns the one that it replaces.
+    /// Adds a resource, and returns the one that it replaces. `None` if there was none, or
+    /// if it was left by another version of its type.
     ///
     /// # Arguments
     ///
@@ -81,7 +82,8 @@ impl Resources {
         self.values.insert(R::ID, Entry::new(value))?.into_inner()
     }
 
-    /// Takes a resource out.
+    /// Takes a resource out. `None` if it is not there, or was left by another version of
+    /// its type.
     ///
     /// # Panics
     ///
@@ -131,7 +133,8 @@ impl Resources {
         );
     }
 
-    /// Borrows a resource. `None` if it is not there.
+    /// Borrows a resource. `None` if it is not there, or was left by another version of
+    /// its type.
     ///
     /// # Panics
     ///
@@ -144,7 +147,8 @@ impl Resources {
         )
     }
 
-    /// Borrows a resource, to change it. `None` if it is not there.
+    /// Borrows a resource, to change it. `None` if it is not there, or was left by another
+    /// version of its type.
     ///
     /// # Panics
     ///

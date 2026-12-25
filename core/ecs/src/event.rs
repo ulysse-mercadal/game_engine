@@ -55,6 +55,11 @@ pub(crate) struct Subscriber {
 
 impl Events {
     /// Gets ready for this version of the event.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn declare<E: Event>(&mut self) {
         self.channel_mut::<E>();
     }
@@ -64,6 +69,11 @@ impl Events {
     /// # Arguments
     ///
     /// * `event` - The event.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn emit<E: Event>(&mut self, event: E) {
         self.append(&mut vec![event]);
     }
@@ -73,6 +83,11 @@ impl Events {
     /// # Arguments
     ///
     /// * `events` - The events, which are taken out of the list.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn append<E: Event>(&mut self, events: &mut Vec<E>) {
         let channel = self.channel_mut::<E>();
         let queue = channel
@@ -115,6 +130,11 @@ impl Events {
     ///
     /// * `id` - What identifies the subscriber.
     /// * `callback` - The function. It queues its changes to the world.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn subscribe<E: Event>(
         &mut self,
         id: SubscriptionId,
