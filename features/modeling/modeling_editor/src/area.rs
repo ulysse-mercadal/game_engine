@@ -1,21 +1,27 @@
-//! Selects everything in a part of the screen: a box, or a brush.
+//! Selects everything in a part of the screen: a box, a lasso, or a brush.
 
 use crate::operations::replace;
 use crate::pick::{Picker, Zone};
 use crate::state::Edited;
 use edit_mesh_types::Domain;
 use editor_api::Commands;
-use editor_api::egui::{Color32, Event, Id, InputState, Key, Pos2, Rect, Stroke, StrokeKind, Ui};
+use editor_api::egui::{
+    Color32, Event, Id, InputState, Key, Modifiers, Pos2, Rect, Shape, Stroke, StrokeKind, Ui,
+};
 use editor_api::ui_kit::{tr, view};
 use mesh_tools_types::Selection;
 use std::sync::Arc;
 
 const SMALLEST_BRUSH: f32 = 4.0;
+/// How far the mouse goes before the lasso has another point.
+const LASSO_STEP: f32 = 3.0;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Area {
     /// `None` until the user presses the button of the mouse.
     Box { start: Option<Pos2>, mode: Mode },
+    /// `line` is where the mouse went.
+    Lasso { line: Vec<Pos2>, mode: Mode },
     /// `stroke` is what is painted now: it is undone at once.
     Brush { radius: f32, stroke: Option<Id> },
 }
@@ -39,6 +45,19 @@ impl Mode {
             (false, true) => Self::Add,
             (false, false) => Self::Replace,
         }
+    }
+
+    /// For a drag with the right button and these keys. `None` if it is not a lasso.
+    ///
+    /// # Arguments
+    ///
+    /// * `modifiers` - The keys that are held.
+    pub fn of_lasso(modifiers: Modifiers) -> Option<Self> {
+        let mode = match modifiers.shift {
+            true => Self::Remove,
+            false => Self::Add,
+        };
+        (modifiers.command && !modifiers.alt).then_some(mode)
     }
 }
 
@@ -74,7 +93,7 @@ impl Area {
                 }));
                 let Some(start) = start else {
                     draw_cross(ui, area, pointer);
-                    return Some(self);
+                    return Some(Self::Box { start, mode });
                 };
                 let shape = Rect::from_two_pos(start, pointer);
                 if ui.input(|input| input.pointer.primary_down()) {
@@ -85,6 +104,21 @@ impl Area {
                     return Some(Self::Box { start, mode });
                 }
                 let found = picker.inside(domain, Zone::Box(shape));
+                if let Some(selection) = selected(edited, domain, &found, mode) {
+                    write(commands, edited, &selection, None);
+                }
+                None
+            }
+            Self::Lasso { mut line, mode } => {
+                let last = line.last();
+                if last.is_none_or(|last| last.distance(pointer) >= LASSO_STEP) {
+                    line.push(pointer);
+                }
+                if ui.input(|input| input.pointer.secondary_down()) {
+                    draw_loop(ui, area, &line);
+                    return Some(Self::Lasso { line, mode });
+                }
+                let found = picker.inside(domain, Zone::Lasso(&line));
                 if let Some(selection) = selected(edited, domain, &found, mode) {
                     write(commands, edited, &selection, None);
                 }
@@ -134,6 +168,18 @@ fn draw_cross(ui: &Ui, area: Rect, pointer: Pos2) {
     let line = Stroke::new(1.0, Color32::GRAY);
     painter.hline(area.x_range(), pointer.y, line);
     painter.vline(pointer.x, area.y_range(), line);
+}
+
+/// Draws the line of a lasso, joined to its start.
+///
+/// # Arguments
+///
+/// * `ui` - The one of the view.
+/// * `area` - Where the image is.
+/// * `points` - The points of the line.
+fn draw_loop(ui: &Ui, area: Rect, points: &[Pos2]) {
+    let shape = Shape::closed_line(points.to_vec(), line());
+    ui.painter_at(area).add(shape);
 }
 
 /// The selection once these elements are found. `None` if it stays the same.

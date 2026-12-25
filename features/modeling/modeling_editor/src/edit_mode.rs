@@ -82,6 +82,13 @@ pub fn edit(
         let mode = ui.input(Mode::of_box);
         state.area = Some(Area::Box { start, mode });
     }
+    if ctx.view.drag_started_by(PointerButton::Secondary)
+        && let Some(mode) = Mode::of_lasso(modifiers)
+    {
+        let ends = ui.input(|input| [input.pointer.press_origin(), input.pointer.latest_pos()]);
+        let line = ends.into_iter().flatten().collect();
+        state.area = Some(Area::Lasso { line, mode });
+    }
     if let Some(choice) = chosen {
         leave_controls(ui);
         start(ui, ctx, state, edited, choice);
