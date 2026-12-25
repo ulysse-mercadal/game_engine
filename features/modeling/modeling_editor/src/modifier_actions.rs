@@ -77,7 +77,7 @@ impl Action for AddModifier {
             false => position as i32,
         };
         let mut modifier = Spawn::default()
-            .with(&Name(label(ctx.looks, look.component).to_owned()))
+            .with(&Name(tr(label(ctx.looks, look.component)).to_owned()))
             .with(&ChildOf(object))
             .with(&StackedModifier { order });
         modifier.0.push((look.component.to_owned(), settings));
@@ -100,7 +100,7 @@ impl Action for AddModifier {
         let kinds = looks.filter_map(|look| {
             let shown = ctx.looks.get(look.component);
             Some(ActionKind {
-                label: shown.map_or(look.component, |shown| shown.label),
+                label: label(ctx.looks, look.component),
                 settings: *ctx.world.component(look.component)?,
                 look: shown.cloned(),
             })

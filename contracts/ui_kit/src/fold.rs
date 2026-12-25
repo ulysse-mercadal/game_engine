@@ -255,13 +255,16 @@ pub fn header(ui: &mut Ui, id: Id, icon: Icon, title: &str, enabled: Option<bool
     Heading::new(id, icon, title).enabled(enabled).show(ui)
 }
 
+/// What a title says while what is below is closed: a text, and its color.
+type Summary<'a> = Box<dyn FnOnce(&Ui) -> (String, Color32) + 'a>;
+
 /// Title of a component, with its menu and the box that turns it on and off.
 pub struct Heading<'a> {
     id: Id,
     icon: Icon,
     title: &'a str,
     enabled: Option<bool>,
-    summary: &'a str,
+    summary: Option<Summary<'a>>,
     starts_open: bool,
 }
 
@@ -279,7 +282,7 @@ impl<'a> Heading<'a> {
             icon,
             title,
             enabled: None,
-            summary: "",
+            summary: None,
             starts_open: true,
         }
     }
@@ -294,17 +297,20 @@ impl<'a> Heading<'a> {
         self
     }
 
-    /// Writes what the values are while the component is closed.
+    /// Writes something after the title while the component is on and closed, such as its main
+    /// values or what is wrong with it.
     ///
     /// # Arguments
     ///
-    /// * `text` - In the language of the user.
-    pub fn summary(mut self, text: &'a str) -> Self {
-        self.summary = text;
+    /// * `text` - Gives the text in the language of the user, and its color. It is only called when
+    ///   the text shows.
+    pub fn summary(mut self, text: impl FnOnce(&Ui) -> (String, Color32) + 'a) -> Self {
+        self.summary = Some(Box::new(text));
         self
     }
 
-    /// Chooses whether the component is open until the user opens or closes it.
+    /// Chooses whether the component is open the first time that it shows. It then stays as it is
+    /// until the user opens or closes it.
     ///
     /// # Arguments
     ///
@@ -351,9 +357,12 @@ impl<'a> Heading<'a> {
         let is_open = bar.is_open;
         if shown.is_cut {
             bar.response.on_hover_text(title);
-        } else if is_on && !is_open && !self.summary.is_empty() {
+        } else if let Some(summary) = self.summary.filter(|_| is_on && !is_open) {
+            let (text, color) = summary(ui);
             let room = left.with_min_x(shown.area.right() + NOTE_GAP);
-            note(ui, room, bar.response, self.summary, theme.muted);
+            if !text.is_empty() {
+                note(ui, room, bar.response, &text, color);
+            }
         }
         Header {
             is_open,

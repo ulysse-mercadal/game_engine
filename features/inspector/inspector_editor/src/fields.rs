@@ -670,7 +670,8 @@ fn has_axes(fields: &[(&str, &mut Value)]) -> bool {
     fields.len() == 3 && fields.iter().all(|(_, value)| value.is_boolean())
 }
 
-/// Shows three switches as a single field, with a letter for each axis.
+/// Shows three switches as a single field, with a letter for each axis. A click only changes one of
+/// them, and the arrow resets the three together.
 ///
 /// # Arguments
 ///
@@ -690,38 +691,43 @@ fn edit_axes(
         .map(|(name, value)| ((*name).to_owned(), (**value).clone()));
     let mut together = Value::Object(before.collect());
     let default = owner.default.map(|default| {
-        let usual = names
-            .iter()
-            .map(|name| (name.clone(), part(default, name).clone()));
+        let usual = names.iter();
+        let usual = usual.map(|name| (name.clone(), part(default, name).clone()));
         Value::Object(usual.collect())
     });
-    let is_mixed = names.iter().any(|name| !part(owner.mixed, name).is_null());
+    let is_mixed = |axis: usize| !part(owner.mixed, &names[axis]).is_null();
+    let mixed = (0..names.len()).any(is_mixed);
+    let mixed = if mixed {
+        Value::Bool(true)
+    } else {
+        Value::Null
+    };
     let field = Field {
         label,
         info: None,
         default: default.as_ref(),
         look: None,
-        mixed: &if is_mixed {
-            Value::Bool(true)
-        } else {
-            Value::Null
-        },
+        mixed: &mixed,
         ..owner
     };
+    let mut clicked = None;
     edit_line(ui, &mut together, field, |ui, value| {
-        let is_on = |axis: usize| value[&names[axis]] == Value::Bool(true);
+        let is_on = |axis: usize| {
+            let is_on = value[&names[axis]] == Value::Bool(true);
+            (!is_mixed(axis)).then_some(is_on)
+        };
         let axis = axis_toggles(ui, label, std::array::from_fn(is_on))?;
-        value[&names[axis]] = Value::Bool(!is_on(axis));
+        value[&names[axis]] = Value::Bool(is_on(axis) != Some(true));
+        clicked = Some(axis);
         Some(Edit::default())
     })?;
-    let mut changed = Vec::new();
     for (name, value) in fields {
-        let new = together[&**name].take();
-        if **value != new || is_mixed {
-            changed.push((*name).to_owned());
-        }
-        **value = new;
+        **value = together[&**name].take();
     }
+    let changed = match clicked {
+        Some(axis) => vec![names[axis].clone()],
+        None => names,
+    };
     Some(Edit {
         change: Change::Fields(changed),
         ..Edit::default()

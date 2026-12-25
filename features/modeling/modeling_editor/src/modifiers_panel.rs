@@ -18,7 +18,8 @@ use modeling_types::{MeshFile, MeshFiles, ModifiedMeshes, Modifiers, StackedModi
 /// The height of what a plugin says about an error.
 const ERROR_ROOM: f32 = 80.0;
 
-/// The changes to the mesh that stay changeable, from the first one that is applied.
+/// The changes to the mesh that stay changeable, from the first one that is applied. It is about a
+/// single object: the main one, when several are selected.
 pub struct ModifiersPanel;
 
 /// A modifier of the object that is shown.
@@ -152,15 +153,16 @@ pub fn modifiers(world: WorldView, extensions: &Extensions, object: Entity) -> V
     shown
 }
 
-/// What the user reads for a modifier.
+/// What the user reads for a modifier, in English.
 ///
 /// # Arguments
 ///
 /// * `looks` - how the components are shown
 /// * `component` - the one of the modifier
 pub fn label(looks: &Looks, component: &'static str) -> &'static str {
-    let look = looks.get(component);
-    look.map_or(component, |look| tr(look.label))
+    let label = looks.get(component).map(|look| look.label);
+    let label = label.filter(|label| !label.is_empty());
+    label.unwrap_or(component)
 }
 
 /// How the modifiers are listed.
@@ -197,7 +199,7 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
             for look in looks.iter().filter(|look| look.group == group) {
                 let icon = ctx.looks.get(look.component);
                 let icon = icon.map_or(Icon::Modifier, |look| look.icon);
-                let label = label(ctx.looks, look.component);
+                let label = tr(label(ctx.looks, look.component));
                 if Entry::new(label).icon(icon).show(ui).clicked() {
                     ctx.commands.act(&AddModifier {
                         object: Some(object),
@@ -225,8 +227,8 @@ pub fn known(world: WorldView) -> Vec<&'static str> {
         .collect()
 }
 
-/// Shows a modifier, and returns what the user chose in its menu. Only the last one starts open:
-/// it is the one that was just added.
+/// Shows a modifier, and returns what the user chose in its menu. The first time that they show,
+/// only the last one is open. While one is closed, its title says its main values, or its error.
 ///
 /// # Arguments
 ///
@@ -250,9 +252,15 @@ fn modifier_ui(
     let icon = settings_look.map_or(Icon::Modifier, |look| look.icon);
     let is_enabled = ctx.world.is_enabled(*entity, component) == Some(true);
     let id = ui.scope_id().with("modifier");
-    let summary = summary(ui, ctx, *entity, component);
-    let title = Heading::new(id, icon, label(ctx.looks, component));
-    let title = title.enabled(Some(is_enabled)).summary(&summary);
+    let error = error_of(ctx.world, object, *entity);
+    let title = Heading::new(id, icon, tr(label(ctx.looks, component)));
+    let title = title.enabled(Some(is_enabled)).summary(|ui| match &error {
+        Some(error) => (error.clone(), Theme::of(ui).error),
+        None => {
+            let text = summary(ui, ctx, *entity, component);
+            (text, Theme::of(ui).muted)
+        }
+    });
     let title = title.starts_open(index + 1 == count).show(ui);
     if title.is_toggled {
         ctx.commands.act(&EnableModifier {
@@ -285,7 +293,7 @@ fn modifier_ui(
     });
     if title.is_open {
         ui.add_space(2.0);
-        if let Some(error) = error_of(ctx.world, object, *entity) {
+        if let Some(error) = error {
             error_details(ui, &error, ERROR_ROOM);
             ui.add_space(2.0);
         }

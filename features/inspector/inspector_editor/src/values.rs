@@ -29,6 +29,7 @@ impl ValueEditor for ValueFields {
             gesture: edit.gesture,
         })
     }
+
     fn summary(
         &self,
         ui: &Ui,
@@ -36,17 +37,13 @@ impl ValueEditor for ValueFields {
         value: &Value,
         About { component, look }: About,
     ) -> String {
+        let Some(shown) = look.filter(|look| !look.main.is_empty()) else {
+            return String::new();
+        };
         let id = ui.scope_id().with(("inspector.value", component.id));
         let options = Options::read(ui, ctx, id, look, value);
-        let look = look.filter(|look| !look.main.is_empty());
-        let text = look.map(|look| {
-            let info = Some((component.type_info)());
-            main_values(
-                value,
-                Field::whole(info, None, &Value::Null, &options),
-                look,
-            )
-        });
-        text.unwrap_or_default()
+        let info = Some((component.type_info)());
+        let owner = Field::whole(info, None, &Value::Null, &options);
+        main_values(value, owner, shown)
     }
 }

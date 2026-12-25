@@ -27,7 +27,8 @@ pub struct ComponentLook {
     /// Those that are rarely needed, out of the way.
     pub groups: Vec<FieldGroup>,
     /// The names of the fields that tell the most, in the code. Their values are written after the
-    /// title of the component while it is closed, where the panel does that.
+    /// title of the component while it is closed, where the panel does that. A number without unit
+    /// comes after its label, and a switch is only named when it is on.
     pub main: &'static [&'static str],
     pub outline: Option<Outline>,
 }
@@ -54,7 +55,8 @@ pub struct FieldGroup {
 pub enum GroupKind {
     /// Below a title that starts closed, with a summary of their values.
     Fold,
-    /// In a single field with a letter for each axis. They are the three switches of X, Y and Z.
+    /// In a single field with a letter for each axis. They are the three switches of X, Y and Z:
+    /// anything else shows as a [`Fold`](Self::Fold).
     Axes,
 }
 
