@@ -158,6 +158,8 @@ fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, 
         };
         set(&mut settings, name, found.into());
     }
+    let kept = ctx.session.get_or_default::<KeptSettings>();
+    kept.keep(&settings, &choice.look.kept);
     ctx.commands.act(&Operate {
         object: Some(edited.object),
         kind: choice.look.id().to_owned(),

@@ -15,7 +15,7 @@ use editor_api::{GameState, Level, Panel, PanelContext};
 use engine_api::Assets;
 use glam::UVec2;
 use material_editor_types::{ImagePlace, ImageView};
-use modeling_editor_types::ReadyOperation;
+use modeling_editor_types::{KeptSettings, ReadyOperation};
 use scene_types::Image;
 use std::sync::Arc;
 use uv_types::Element;
@@ -357,6 +357,8 @@ impl UvPanel {
         match result {
             Ok(mesh) if operation.is_current(ctx.world) => {
                 let action = running.action.clone();
+                let kept = ctx.session.get_or_default::<KeptSettings>();
+                kept.keep(&action.settings.0, &operation.look.kept);
                 ctx.session.insert(ReadyOperation {
                     action: action.clone(),
                     mesh: operation.result.clone(),

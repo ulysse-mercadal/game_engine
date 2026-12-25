@@ -10,7 +10,7 @@ use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::Affine3A;
 use mesh_tools_types::Selection;
-use modeling_editor_types::{Operate, ReadyOperation, Target};
+use modeling_editor_types::{KeptSettings, Operate, ReadyOperation, Target};
 use modeling_types::Gesture;
 use scene_editor_types::{Snap, ToolContext};
 use std::sync::Arc;
@@ -82,7 +82,8 @@ impl Drag {
         }
     }
 
-    /// Follows the mouse. Returns what goes on, until the user accepts it or gives up.
+    /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What cannot
+    /// be done now cannot be accepted.
     pub fn follow(
         mut self,
         ui: &Ui,
@@ -100,6 +101,7 @@ impl Drag {
         };
         self.edited.place = current.place;
         let mut end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
+        let gives_up = end == Some(End::Cancel);
         if let Aim::Choosing { setting, edge } = &mut self.aim {
             let picker = Picker::new(cage, &self.edited, ctx.projection, sees_through);
             let found = picker.at(Domain::Edge, self.motion.pointer());
@@ -136,11 +138,12 @@ impl Drag {
         }
         match end {
             None => Followed::GoesOn(self),
-            Some(End::Cancel) => {
+            Some(End::Accept) if self.error.is_some() && !gives_up => Followed::GoesOn(self),
+            Some(_) if self.error.is_some() || end == Some(End::Cancel) => {
                 self.take_back(ctx);
                 Followed::Ended
             }
-            Some(End::Accept) => {
+            Some(_) => {
                 self.accept(ctx);
                 Followed::Ended
             }
@@ -191,14 +194,14 @@ impl Drag {
     fn accept(mut self, ctx: &mut ToolContext) {
         let result = self.shown.clone();
         self.take_back(ctx);
-        if self.error.is_none() {
-            ctx.session.insert(ReadyOperation {
-                action: self.action(),
-                mesh: self.edited.mesh.clone(),
-                base: self.edited.mesh.clone(),
-                result: Ok(result),
-            });
-        }
+        let kept = ctx.session.get_or_default::<KeptSettings>();
+        kept.keep(&self.settings, &self.choice.look.kept);
+        ctx.session.insert(ReadyOperation {
+            action: self.action(),
+            mesh: self.edited.mesh.clone(),
+            base: self.edited.mesh.clone(),
+            result: Ok(result),
+        });
         self.act(ctx);
     }
 

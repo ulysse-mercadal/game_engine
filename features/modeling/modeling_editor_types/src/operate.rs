@@ -2,8 +2,8 @@
 
 use crate::running::missing;
 use crate::{
-    KeptSettings, LastOperation, MeshToChange, OperationLook, OperationLooks, apply_operation,
-    find_operation, menus,
+    LastOperation, MeshToChange, OperationLook, OperationLooks, apply_operation, find_operation,
+    menus,
 };
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh};
@@ -13,7 +13,7 @@ use editor_api::{
     check_values,
 };
 use engine_api::ecs::{ChildOf, Component, ComponentDescriptor, Entity, Resource, Value};
-use engine_api::{Assets, Batch, Extensions, Spawn, Task, Tasks};
+use engine_api::{Assets, Batch, Extensions, Spawn, Task};
 use mesh_tools_types::Selection;
 use modeling_types::{Operations, free_path};
 use scene_types::{Name, Transform};
@@ -60,7 +60,7 @@ impl Action for Operate {
             base: base_of(&target.mesh, self.faces.as_deref()).ok()?,
             mesh: target.mesh,
         };
-        ready.compute(ctx.world, settings, before)
+        ready.compute(ctx, settings, before)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
@@ -122,7 +122,7 @@ impl Action for AddMesh {
     fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
         let (_, settings) = described(ctx, &self.kind, &self.settings.0).ok()?;
         let ready = Unready::again(&self.kind, &settings, &Arc::default());
-        ready.compute(ctx.world, settings, None)
+        ready.compute(ctx, settings, None)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
@@ -204,7 +204,7 @@ impl Action for ChangeLast {
             return None;
         }
         let ready = Unready::again(kind, &settings, &last.base);
-        ready.compute(ctx.world, settings, last.before.clone())
+        ready.compute(ctx, settings, last.before.clone())
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
@@ -313,16 +313,16 @@ impl Unready {
     ///
     /// # Arguments
     ///
-    /// * `world` - Where the operations are.
+    /// * `ctx` - Where the operations are.
     /// * `settings` - All of the settings of the operation.
     /// * `before` - The mesh whose selection stays, if any.
     fn compute(
         self,
-        world: WorldView,
+        ctx: &ActionContext,
         settings: Value,
         before: Option<Arc<EditMesh>>,
     ) -> Option<Task<Prepared>> {
-        let kind = find_operation(world, &self.action.kind)?;
+        let kind = find_operation(ctx.world, &self.action.kind)?;
         let compute = move || -> Prepared {
             let result = apply_operation(&kind, &settings, &self.base, before.as_deref());
             let ready = ReadyOperation {
@@ -333,7 +333,7 @@ impl Unready {
             };
             Box::new(move |session| session.insert(ready))
         };
-        Some(world.resource::<Tasks>()?.start(compute))
+        Some(ctx.tasks.start(compute))
     }
 }
 
@@ -344,8 +344,6 @@ impl Unready {
 /// * `ctx` - What runs the action.
 /// * `last` - What was done.
 fn done(ctx: &mut ActionContext, last: LastOperation) {
-    let kept = ctx.session.get_or_default::<KeptSettings>();
-    kept.keep(&last.settings, &last.look.kept);
     let change = ReplaceMesh {
         path: last.path.clone(),
         mesh: Some(last.result.clone()),
