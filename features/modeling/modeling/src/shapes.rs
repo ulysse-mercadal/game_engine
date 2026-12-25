@@ -24,6 +24,8 @@ pub(crate) struct Shapes {
     seen: Moment,
     /// See [`Extensions::revision`].
     kinds: u64,
+    /// Whether the last update changed [`ModifiedMeshes`].
+    has_new_meshes: bool,
     /// What was computed ahead of time, when a game runs.
     ready: Option<Ready>,
 }
@@ -74,17 +76,29 @@ pub(crate) fn follow(world: &mut World) {
     else {
         return;
     };
-    shapes.read_steps(world);
-    let objects = shapes.objects(world);
     shapes.find_ready(world);
-    shapes.compute(world);
-    shapes.show(world, &objects);
+    shapes.update(world);
+    if shapes.has_new_meshes && shapes.uses(ModifierStep::follows_meshes) {
+        shapes.update(world);
+    }
     if let Some(mut place) = world.resource_mut::<Shapes>() {
         *place = shapes;
     }
 }
 
 impl Shapes {
+    /// Looks at what changed, starts to compute it, and shows what is ready.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The one with the objects.
+    fn update(&mut self, world: &mut World) {
+        self.read_steps(world);
+        let objects = self.objects(world);
+        self.compute(world);
+        self.has_new_meshes = self.show(world, &objects);
+    }
+
     /// Reads the modifiers again if something they depend on changed.
     ///
     /// # Arguments
@@ -102,7 +116,9 @@ impl Shapes {
             || is_changed::<ChildOf>(world, since)
             || is_changed::<EditableMesh>(world, since)
             || items.any(|kind| kind.call(|kind| kind.changed(world, since)) == Some(true))
-            || self.follows_objects() && is_changed::<GlobalTransform>(world, since);
+            || self.has_new_meshes && self.uses(ModifierStep::follows_meshes)
+            || self.uses(ModifierStep::follows_objects)
+                && is_changed::<GlobalTransform>(world, since);
         if !is_changed {
             return;
         }
@@ -116,9 +132,14 @@ impl Shapes {
         self.steps = steps.collect();
     }
 
-    fn follows_objects(&self) -> bool {
+    /// Whether some modifier needs something.
+    ///
+    /// # Arguments
+    ///
+    /// * `needs` - Whether a modifier needs it.
+    fn uses(&self, needs: impl Fn(&ModifierStep) -> bool) -> bool {
         let mut steps = self.steps.values().flat_map(|steps| steps.iter());
-        steps.any(ModifierStep::follows_objects)
+        steps.any(needs)
     }
 
     /// The objects whose mesh is read, with the name of their shape. It also says what the
@@ -217,13 +238,14 @@ impl Shapes {
         }
     }
 
-    /// Gives to each object what is drawn for it.
+    /// Gives to each object what is drawn for it. Returns whether the mesh of some object is
+    /// another one.
     ///
     /// # Arguments
     ///
     /// * `world` - The one with the objects.
     /// * `objects` - Each object, with the name of the shape that it should have.
-    fn show(&mut self, world: &mut World, objects: &[(Entity, String)]) {
+    fn show(&mut self, world: &mut World, objects: &[(Entity, String)]) -> bool {
         let mut modified = HashMap::new();
         let mut before = std::mem::take(&mut self.shown);
         for (object, name) in objects {
@@ -244,14 +266,23 @@ impl Shapes {
             }
             modified.insert(*object, done.modified.clone());
         }
-        let before = world.resource_mut::<ModifiedMeshes>();
-        let before = before.map(|mut it| std::mem::replace(&mut it.0, modified));
+        let Some(mut place) = world.resource_mut::<ModifiedMeshes>() else {
+            return false;
+        };
+        let is_same = |(object, new): (&Entity, &Arc<Modified>)| {
+            let old = place.0.get(object);
+            old.is_some_and(|old| Arc::ptr_eq(&old.mesh, &new.mesh))
+        };
+        let has_new = place.0.len() != modified.len() || !modified.iter().all(is_same);
+        let before = std::mem::replace(&mut place.0, modified);
+        drop(place);
         let with_mesh: HashSet<_> = objects.iter().map(|(object, _)| *object).collect();
-        for object in before.into_iter().flat_map(HashMap::into_keys) {
+        for object in before.into_keys() {
             if !with_mesh.contains(&object) {
                 _ = world.remove::<DrawnMeshes>(object);
             }
         }
+        has_new
     }
 }
 

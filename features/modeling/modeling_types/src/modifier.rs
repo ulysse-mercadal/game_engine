@@ -7,6 +7,7 @@ use scene_types::GlobalTransform;
 use std::any::Any;
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 engine_api::extension_point! {
     /// The modifiers that an object can have. Add one with [`provide_modifier`].
@@ -23,7 +24,22 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
         Vec::new()
     }
 
-    /// It is called on another thread.
+    /// Those of [`Modifier::objects`] whose mesh matters too, once their own modifiers are
+    /// applied.
+    fn meshes(&self) -> Vec<Entity> {
+        Vec::new()
+    }
+
+    /// Gives the new mesh. It is called on another thread.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    /// * `places` - What it asked for with [`Modifier::objects`] and [`Modifier::meshes`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh. The modifier is then skipped.
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError>;
 }
 
@@ -33,6 +49,11 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
 pub struct ModifierError(String);
 
 impl ModifierError {
+    /// An error with a message.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What the user reads, without a capital.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
@@ -43,28 +64,86 @@ impl ModifierError {
     }
 }
 
-/// Where other objects are, from the one that has the modifier.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Places(HashMap<Entity, Affine3A>);
+/// Where other objects are, from the one that has the modifier, and their meshes.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    places: HashMap<Entity, Affine3A>,
+    meshes: HashMap<Entity, Arc<EditMesh>>,
+}
+
+impl PartialEq for Places {
+    /// Meshes that are not the same one in memory count as different, without looking at them.
+    fn eq(&self, other: &Self) -> bool {
+        let is_same = |(object, mesh): (&Entity, &Arc<EditMesh>)| {
+            let other = other.meshes.get(object);
+            other.is_some_and(|other| Arc::ptr_eq(mesh, other))
+        };
+        self.places == other.places
+            && self.meshes.len() == other.meshes.len()
+            && self.meshes.iter().all(is_same)
+    }
+}
 
 impl Places {
-    /// `object` is the one that has the modifier. Those that are gone have no place.
+    /// Those of some objects. The ones that are gone have no place.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the objects are.
+    /// * `object` - The one that has the modifier.
+    /// * `others` - The objects to look at.
     pub fn new(world: &World, object: Entity, others: &[Entity]) -> Self {
         let place = |entity| Some(world.get::<GlobalTransform>(entity)?.affine);
         let from_world = place(object).unwrap_or_default().inverse();
         let found = others
             .iter()
             .filter_map(|other| Some((*other, from_world * place(*other)?)));
-        Self(found.filter(|(_, place)| place.is_finite()).collect())
+        Self {
+            places: found.filter(|(_, place)| place.is_finite()).collect(),
+            meshes: HashMap::new(),
+        }
     }
 
+    /// Where an object is. `None` if it is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::objects`].
     pub fn get(&self, object: Entity) -> Option<Affine3A> {
-        self.0.get(&object).copied()
+        self.places.get(&object).copied()
     }
 
+    /// The mesh of an object. `None` if it has none that can be edited, or if it needs the one
+    /// that has the modifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::meshes`].
+    pub fn mesh(&self, object: Entity) -> Option<&Arc<EditMesh>> {
+        self.meshes.get(&object)
+    }
+
+    /// The same with another object.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `place` - Where it is, from the one that has the modifier.
     #[must_use]
     pub fn with(mut self, object: Entity, place: Affine3A) -> Self {
-        self.0.insert(object, place);
+        self.places.insert(object, place);
+        self
+    }
+
+    /// The same with the mesh of an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `mesh` - Its mesh, once its modifiers are applied.
+    #[must_use]
+    pub fn with_mesh(mut self, object: Entity, mesh: Arc<EditMesh>) -> Self {
+        self.meshes.insert(object, mesh);
         self
     }
 }
@@ -84,20 +163,47 @@ pub trait ModifierKind: Send + Sync {
     fn component(&self) -> &'static str;
 
     /// `None` if the entity does not have this modifier, or if it is disabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifier is.
+    /// * `entity` - The one that may have it.
     fn settings(&self, world: &World, entity: Entity) -> Option<Box<dyn ModifierSettings>>;
 
     /// Whether the settings of some entity changed since then.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifiers are.
+    /// * `since` - When it was looked at before.
     fn changed(&self, world: &World, since: Moment) -> bool;
 }
 
 /// What a [`Modifier`] has to do, as it was at some point.
 pub trait ModifierSettings: Any + Send + Sync {
+    /// Whether both are the same modifier with the same settings.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The one to compare with.
     fn is_same(&self, other: &dyn ModifierSettings) -> bool;
 
     /// See [`Modifier::objects`].
     fn objects(&self) -> Vec<Entity>;
 
+    /// See [`Modifier::meshes`].
+    fn meshes(&self) -> Vec<Entity>;
+
     /// See [`Modifier::apply`].
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    /// * `places` - What it asked for.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh.
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError>;
 }
 
@@ -109,6 +215,10 @@ impl<T: Modifier> ModifierSettings for T {
 
     fn objects(&self) -> Vec<Entity> {
         Modifier::objects(self)
+    }
+
+    fn meshes(&self) -> Vec<Entity> {
+        Modifier::meshes(self)
     }
 
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
@@ -137,6 +247,10 @@ impl<T: Modifier> ModifierKind for Kind<T> {
 }
 
 /// Everything that a plugin has to declare to bring a modifier.
+///
+/// # Arguments
+///
+/// * `registrar` - The one of the plugin.
 pub fn provide_modifier<T: Modifier>(registrar: &mut LogicRegistrar) {
     registrar.component::<T>();
     registrar.provide::<Modifiers>(Box::new(Kind::<T>(PhantomData)));

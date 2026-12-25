@@ -11,6 +11,7 @@ mod component;
 mod error;
 mod file;
 mod import;
+mod join;
 mod mesh;
 mod mix;
 mod near;
