@@ -220,7 +220,11 @@ impl SceneView {
             PointerButton::Secondary,
         ];
         let started = started.into_iter();
-        for button in started.filter(|button| response.drag_started_by(*button)) {
+        let is_started = |button: &PointerButton| {
+            ui.input(|input| input.pointer.button_pressed(*button))
+                && response.is_pointer_button_down_on()
+        };
+        for button in started.filter(is_started) {
             self.is_tool_dragged = tool.is_some_and(|tool| is_used(tool, button));
         }
         let is_held = |button| response.dragged_by(button) && !self.is_tool_dragged;
@@ -609,6 +613,11 @@ fn use_tool(
         projection,
         view: response,
         pick: &|place| pick(world, extensions, layers, projection.ray(place)),
+        surface: &|place| {
+            let ray = projection.ray(place);
+            let (_, distance) = hit(world, extensions, layers, ray)?;
+            Some(ray.origin + ray.direction * distance)
+        },
     };
     let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
     is_taken.unwrap_or(false)

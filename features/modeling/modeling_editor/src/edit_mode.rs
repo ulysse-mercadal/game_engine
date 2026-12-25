@@ -3,18 +3,17 @@
 use crate::area::{Area, Mode, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls};
-use crate::menus::{bar, buttons, context_menu_id, entries};
+use crate::menus::{Line, bar, buttons, context_menu_id, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
-use crate::operations::{Choice, choices, menus, set};
+use crate::operations::{Choice, choices, given, set};
 use crate::pick::Picker;
 use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::Domain;
-
-use editor_api::egui::{Id, Key, Modifiers, PointerButton, Pos2, Ui};
-use editor_api::ui_kit::{context_menu, menu_at_pointer};
-use editor_api::{ActionSettings, Commands};
+use editor_api::ActionSettings;
+use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Ui};
+use editor_api::ui_kit::context_menu;
 use mesh_tools_types::active;
-use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target};
+use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target, WorkOn};
 use scene_editor_types::ToolContext;
 
 /// What each key selects.
@@ -47,42 +46,67 @@ pub fn edit(
         .into_iter()
         .filter(|choice| choice.is_for(state.selects))
         .collect();
-    let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &choices);
+    let lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
+    let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &lines);
     if is_over {
-        hold_shortcuts(ctx.commands, &choices);
-        chosen = chosen.or(keys(ui, ctx, state, &choices));
+        shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
+        chosen = chosen.or(keys(ui, ctx, state, &lines));
     }
-    for menu in menus(&choices) {
-        let opens = is_over && is_pressed(ui, menu.shortcuts);
-        let id = Id::unique(("modeling menu", menu.id));
-        menu_at_pointer(ui, id, opens, |ui| {
-            chosen = entries(ui, &choices, menu.id).or(chosen.take());
+    chosen = menus_at_pointer(ui, &lines, is_over).or(chosen);
+    if state.cursor_button.is_none() {
+        context_menu(ctx.view, |ui| {
+            chosen = entries(ui, &lines, context_menu_id(state.selects)).or(chosen.take());
         });
+        pointer(ui, ctx, state, edited, &lines, &mut chosen);
     }
-    context_menu(ctx.view, |ui| {
-        chosen = entries(ui, &choices, context_menu_id(state.selects)).or(chosen.take());
-    });
+    match chosen {
+        Some(Line::Operation(choice)) => {
+            leave_controls(ui);
+            start(ui, ctx, state, edited, *choice);
+        }
+        Some(Line::Action(action)) => ctx.commands.request(action.request),
+        None => {}
+    }
+}
+
+/// Selects with the mouse, or starts the operation of a click.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+/// * `lines` - The operations that can be done.
+/// * `chosen` - Gets the operation of the click, if there is one.
+fn pointer(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    lines: &[Line],
+    chosen: &mut Option<Line>,
+) {
     let modifiers = ui.input(|input| input.modifiers);
     if ctx.view.clicked()
         && let Some(pointer) = ctx.view.interact_pointer_pos()
     {
-        let is_clicked = |choice: &&Choice| {
-            let click = choice.entry.click;
-            click.is_some_and(|click| modifiers.matches_exact(click))
+        let is_clicked = |line: &&Line| match line {
+            Line::Operation(choice) => {
+                let click = choice.entry.click;
+                click.is_some_and(|click| modifiers.matches_exact(click))
+            }
+            Line::Action(_) => false,
         };
-        match choices.iter().find(is_clicked) {
-            Some(choice) => chosen = Some(choice.clone()),
+        match lines.iter().find(is_clicked) {
+            Some(line) => *chosen = Some(line.clone()),
             None => click(ctx, state, edited, pointer, modifiers),
         }
     }
     start_area(ui, ctx, state, modifiers);
-    if let Some(choice) = chosen {
-        leave_controls(ui);
-        start(ui, ctx, state, edited, choice);
-    }
 }
 
-/// Follows the keys that choose what is selected, or start an area. Returns the operation of the
+/// Follows the keys that choose what is selected, or start an area. Returns the line of the
 /// key that is pressed, if there is one.
 ///
 /// # Arguments
@@ -90,13 +114,8 @@ pub fn edit(
 /// * `ui` - The view.
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
-/// * `choices` - The operations that can be done.
-fn keys(
-    ui: &Ui,
-    ctx: &mut ToolContext,
-    state: &mut Modeling,
-    choices: &[Choice],
-) -> Option<Choice> {
+/// * `lines` - What can be done.
+fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) -> Option<Line> {
     for (key, domain) in DOMAINS {
         if is_key_pressed(ui, key) {
             ctx.commands.act(&SetMode {
@@ -112,8 +131,8 @@ fn keys(
     if is_key_pressed(ui, Key::C) {
         state.area = Some(Area::BRUSH);
     }
-    let by_key = choices.iter();
-    let mut by_key = by_key.filter(|choice| is_pressed(ui, &choice.entry.shortcuts));
+    let by_key = lines.iter();
+    let mut by_key = by_key.filter(|line| is_pressed(ui, line.shortcuts()));
     by_key.next().cloned()
 }
 
@@ -138,21 +157,6 @@ fn start_area(ui: &Ui, ctx: &ToolContext, state: &mut Modeling, modifiers: Modif
         let ends = ui.input(|input| [input.pointer.press_origin(), input.pointer.latest_pos()]);
         let line = ends.into_iter().flatten().collect();
         state.area = Some(Area::Lasso { line, mode });
-    }
-}
-
-/// Keeps the keys of the operations for the mesh while the mouse is over the view, so
-/// that they do nothing to its object.
-///
-/// # Arguments
-///
-/// * `commands` - What tells the editor to leave them.
-/// * `choices` - The operations.
-fn hold_shortcuts(commands: &mut Commands, choices: &[Choice]) {
-    let of_menus = menus(choices).into_iter().flat_map(|menu| menu.shortcuts);
-    let of_choices = choices.iter().flat_map(|choice| &choice.entry.shortcuts);
-    for shortcut in of_menus.chain(of_choices) {
-        commands.hold_shortcut(*shortcut);
     }
 }
 
@@ -207,6 +211,9 @@ fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, 
     let Some(mut settings) = choice.settings(ctx.world, Some(kept)) else {
         return;
     };
+    for (name, wanted) in &choice.entry.given {
+        set(&mut settings, name, given(*wanted, ctx, &edited.place));
+    }
     let pointer = ui.input(|input| input.pointer.latest_pos());
     let pointer = pointer.unwrap_or(ctx.view.rect.center());
     if choice.entry.follows_mouse {

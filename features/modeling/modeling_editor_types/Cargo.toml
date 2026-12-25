@@ -13,6 +13,7 @@ bevy_reflect.workspace = true
 edit_mesh_types.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
+glam.workspace = true
 mesh_tools_types.workspace = true
 modeling_types.workspace = true
 scene_types.workspace = true

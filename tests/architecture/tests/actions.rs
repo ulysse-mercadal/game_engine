@@ -11,11 +11,12 @@ const LEFT: &str = include_str!("../direct_changes.txt");
 const CONTEXTS: [&str; 2] = ["PanelContext", "ToolContext"];
 /// What they can ask for besides an action. It changes nothing that the user has to undo. Giving
 /// the commands to something else counts as a change, since it can then do anything.
-const ALLOWED: [&str; 13] = [
+const ALLOWED: [&str; 14] = [
     ".act(",
     ".act_as(",
     ".act_during(",
     ".act_late(",
+    ".request(",
     ".preview_act(",
     ".preview(",
     ".hold(",

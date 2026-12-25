@@ -1,6 +1,7 @@
 //! Puts the operations on meshes in the menus and on the keys of the workspace of modeling.
 
 mod add;
+mod align;
 mod auto_merge;
 mod change;
 mod clean;
@@ -41,6 +42,7 @@ impl EditorPlugin for MeshOperationsEditor {
             select::looks(),
             select_by::looks(),
             change::looks(),
+            align::looks(),
             sweep::looks(),
             faces::looks(),
             open::looks(),

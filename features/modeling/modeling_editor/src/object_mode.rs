@@ -1,15 +1,15 @@
 //! What the user does to the objects without leaving the workspace.
 
 use crate::keys::{self, is_pressed};
-use crate::menus::{bar, button, buttons, entries};
+use crate::menus::{Line, bar, button, buttons, menus_at_pointer, shortcuts};
 use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::operations::choices;
 use crate::state::Modeling;
 use editor_api::ActionSettings;
-use editor_api::egui::{Id, Key, KeyboardShortcut, Modifiers, Ui};
-use editor_api::ui_kit::{Entry, Icon, menu, menu_at_pointer, tr};
-use modeling_editor_types::{AddMesh, menus};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
+use editor_api::ui_kit::{Entry, Icon, menu, tr};
+use modeling_editor_types::{AddMesh, WorkOn, menus};
 use scene_editor_types::{DeleteObjects, ToolContext};
 
 /// What the user can do to objects without leaving the workspace.
@@ -82,8 +82,9 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
     let mut choices = choices(ctx.world, ctx.extensions);
     let add = menus::ADD;
     choices.retain(|choice| choice.entry.menu.is_some_and(|menu| menu.id == add.id));
+    let lines = Line::all(choices, ctx.extensions, WorkOn::Objects);
     let mut bar = bar(ui, ctx.view.rect);
-    let mut chosen = buttons(&mut bar, &choices);
+    let chosen = buttons(&mut bar, &lines);
     let mut asked = None;
     if !ctx.selection.entities().is_empty() {
         menu(&button(&mut bar, "Object"), |ui| {
@@ -96,17 +97,29 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
             }
         });
     }
-    let opens = is_over && is_pressed(ui, add.shortcuts);
-    menu_at_pointer(ui, Id::unique("modeling add"), opens, |ui| {
-        chosen = entries(ui, &choices, add.id).or(chosen.take());
-    });
-    if let Some(choice) = chosen {
-        let settings = choice.settings(ctx.world, None);
-        ctx.commands.act(&AddMesh {
-            kind: choice.look.id().to_owned(),
-            settings: ActionSettings(settings.unwrap_or_default()),
-            ..AddMesh::default()
-        });
+    if is_over {
+        shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
+    }
+    let by_key = || {
+        let mut by_key = lines.iter().filter(|_| is_over);
+        by_key
+            .find(|line| is_pressed(ui, line.shortcuts()))
+            .cloned()
+    };
+    let chosen = menus_at_pointer(ui, &lines, is_over)
+        .or(chosen)
+        .or_else(by_key);
+    match chosen {
+        Some(Line::Operation(choice)) => {
+            let settings = choice.settings(ctx.world, None);
+            ctx.commands.act(&AddMesh {
+                kind: choice.look.id().to_owned(),
+                settings: ActionSettings(settings.unwrap_or_default()),
+                ..AddMesh::default()
+            });
+        }
+        Some(Line::Action(action)) => ctx.commands.request(action.request),
+        None => {}
     }
     let by_key = OBJECT_ENTRIES.iter();
     let mut by_key = by_key.filter(|entry| is_over && is_pressed(ui, entry.shortcuts));

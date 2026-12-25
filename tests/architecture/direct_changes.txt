@@ -1,4 +1,3 @@
-1 features/modeling/modeling_editor/src/edit_mode.rs
 2 features/modeling/modeling_editor/src/tool.rs
 1 features/paint/paint_editor/src/image_panel.rs
 1 features/paint/paint_editor/src/tool.rs
