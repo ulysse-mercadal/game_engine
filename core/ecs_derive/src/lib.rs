@@ -45,7 +45,7 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 ///
 /// # Arguments
 ///
-/// * `input` - The type that has the attribute.
+/// * `input` - The type that derives `Event`.
 #[proc_macro_derive(Event)]
 pub fn derive_event(input: TokenStream) -> TokenStream {
     expand(input, expand_event)
@@ -217,7 +217,7 @@ fn expand_resource(input: &DeriveInput) -> syn::Result<Tokens> {
 ///
 /// # Arguments
 ///
-/// * `input` - The type that has the attribute.
+/// * `input` - The type that derives `Event`.
 fn expand_event(input: &DeriveInput) -> syn::Result<Tokens> {
     let ecs = ecs_path();
     let name = &input.ident;

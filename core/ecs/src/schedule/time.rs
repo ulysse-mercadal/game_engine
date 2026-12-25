@@ -15,7 +15,7 @@ pub struct Time {
 }
 
 impl Time {
-    /// Time since the previous run, in seconds.
+    /// Time to simulate, in seconds, see [`Time::delta`].
     pub fn delta_seconds(&self) -> f32 {
         self.delta.as_secs_f32()
     }

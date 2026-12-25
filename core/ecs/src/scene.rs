@@ -62,7 +62,7 @@ impl World {
     /// # Errors
     ///
     /// Fails if a component is unknown, comes from a newer version, cannot be read, or
-    /// points to an entity that is not in the scene.
+    /// points to an entity that is not in the scene, or if a relation closes a cycle.
     pub fn load_scene(&mut self, scene: &Scene) -> Result<Vec<Entity>, EcsError> {
         let mut entities = Vec::with_capacity(scene.entities.len());
         let result = self.fill_scene(scene, &mut entities);
@@ -144,7 +144,7 @@ impl World {
     ///
     /// * `id` - Id of the component.
     /// * `saved` - The saved component.
-    /// * `references` - The entity that replaces each other one.
+    /// * `references` - What to write in place of each entity that the component holds.
     fn convert_references(
         &self,
         id: &str,

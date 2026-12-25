@@ -362,7 +362,7 @@ fn a_system_of_the_game_stands_still_with_time() {
     assert_eq!(*log.lock().unwrap(), ["always", "always", "game"]);
 }
 
-/// Half a step is left when the game starts again.
+/// The first game stops with half a step left, which the next one must not get.
 #[test]
 fn another_game_starts_from_zero() {
     let (mut world, mut schedule) = (World::new(), schedule());

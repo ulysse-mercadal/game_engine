@@ -283,6 +283,10 @@ impl World {
     /// # Arguments
     ///
     /// * `entity` - The entity.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query is writing this component.
     pub fn has<T: Component>(&self, entity: Entity) -> bool {
         self.get::<T>(entity).is_some()
     }
@@ -292,6 +296,10 @@ impl World {
     /// # Arguments
     ///
     /// * `entity` - The entity.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query is writing this component.
     pub fn get<T: Component>(&self, entity: Entity) -> Option<AtomicRef<'_, T>> {
         AtomicRef::filter_map(self.components.borrow::<T>()?, |column| column.get(entity))
     }
@@ -387,16 +395,24 @@ impl World {
     ///
     /// * `entity` - The entity.
     /// * `component` - Id of the component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query is writing this component.
     pub fn value(&self, entity: Entity, component: &str) -> Option<Result<Value, String>> {
         self.components.column(component)?.value(entity)
     }
 
-    /// Whether the component itself is enabled. Queries do not see it if its entity is
-    /// not active, see [`World::is_active`].
+    /// Whether the component itself is enabled. `None` if the entity does not have it.
+    /// Queries do not see it if its entity is not active, see [`World::is_active`].
     ///
     /// # Arguments
     ///
     /// * `entity` - The entity.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query is writing this component.
     pub fn is_enabled<T: Component>(&self, entity: Entity) -> Option<bool> {
         self.components.borrow::<T>()?.is_enabled(entity)
     }
@@ -561,6 +577,10 @@ impl World {
     ///
     /// * `entity` - The entity.
     /// * `id` - Id of the component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query is writing this component.
     pub fn is_enabled_by_id(&self, entity: Entity, id: &str) -> Option<bool> {
         self.components.column(id)?.is_enabled(entity)
     }
@@ -601,6 +621,10 @@ impl World {
     ///
     /// * `entity` - The entity.
     /// * `id` - Id of the component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query is writing this component.
     pub fn save_component(
         &self,
         entity: Entity,
@@ -891,7 +915,8 @@ impl World {
         self.resources.insert(resource)
     }
 
-    /// Takes a resource out. `None` if it is not there.
+    /// Takes a resource out. `None` if it is not there, or if it was left by another
+    /// version of its type: it then stays.
     ///
     /// # Panics
     ///
@@ -930,7 +955,8 @@ impl World {
     ///
     /// # Panics
     ///
-    /// Panics if the world is closed and the event was not declared.
+    /// Panics if the world is closed and the event was not declared, or if it has
+    /// subscribers built against another version of it.
     pub fn emit<E: Event>(&mut self, event: E) {
         self.events.emit(event);
     }

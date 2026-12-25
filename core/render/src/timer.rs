@@ -58,7 +58,7 @@ impl Timer {
     /// # Arguments
     ///
     /// * `adapter` - The card.
-    /// * `device` - What was opened from it.
+    /// * `device` - The device, which must have been opened from `adapter`.
     /// * `queue` - Where to send the commands.
     pub fn new(adapter: &Adapter, device: &Device, queue: &Queue) -> Option<Self> {
         let needed = Features::TIMESTAMP_QUERY | Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
@@ -74,7 +74,7 @@ impl Timer {
         })
     }
 
-    /// Time that a node takes, with all its iterations.
+    /// Time that a node takes, with all its iterations. `None` if it was not measured.
     ///
     /// # Arguments
     ///
@@ -83,8 +83,8 @@ impl Timer {
         self.times.get(node).copied()
     }
 
-    /// Starts to measure a frame whose passes belong to `nodes`. `None` if the card is too
-    /// late, the frame is then not measured.
+    /// Starts to measure a frame. `None` if the card is too late, or if there is no
+    /// pass or too many: the frame is then not measured.
     ///
     /// # Arguments
     ///
