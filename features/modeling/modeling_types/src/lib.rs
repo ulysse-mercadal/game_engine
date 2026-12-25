@@ -6,6 +6,7 @@ mod files;
 mod modified;
 mod modifier;
 mod operation;
+mod own;
 mod step;
 
 pub use edited::{EditedMesh, MeshInEdit};
@@ -18,4 +19,5 @@ pub use modifier::{
 pub use operation::{
     Gesture, Limit, Operation, OperationError, OperationKind, Operations, provide_operation,
 };
+pub use own::{MakeEditable, WeightSource, WeightSources, free_path};
 pub use step::ModifierStep;

@@ -129,7 +129,8 @@ impl Influence {
         influence
     }
 
-    fn pulls(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
+    /// The bones that pull, and how much.
+    pub fn pulls(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
         let pulls = self.bones.into_iter().zip(self.weights);
         pulls.filter(|(_, weight)| *weight > 0.0)
     }
@@ -196,6 +197,11 @@ impl Influences {
 
     pub fn all(&self) -> &[Influence] {
         &self.all
+    }
+
+    /// The bones that they are about, if they are not simply those of the [`Skeleton`].
+    pub fn names(&self) -> Option<&[String]> {
+        self.names.as_deref()
     }
 
     /// Whether it was made for this mesh, which may have been replaced since.

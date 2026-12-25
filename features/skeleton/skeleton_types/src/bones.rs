@@ -1,6 +1,7 @@
 use crate::PartialPlace;
 use bevy_reflect::Reflect;
 use engine_api::ecs::{ChildOf, Component, Entity, World};
+use glam::Vec3;
 use scene_types::Transform;
 use std::collections::{HashMap, HashSet};
 
@@ -129,6 +130,51 @@ fn collect(
             found.entry(name).or_insert(entity);
         }
     }
+}
+
+/// Every bone of the skeleton that a bone is in, the highest one first.
+///
+/// # Arguments
+///
+/// * `links` - how entities are linked
+/// * `bone` - any bone of it
+pub fn whole_skeleton(links: &impl Links, bone: Entity) -> Vec<Entity> {
+    let mut top = bone;
+    let mut next = Some(bone).filter(|it| links.bone(*it).is_some());
+    while let Some(bone) = next {
+        top = bone;
+        next = links.parent(bone).filter(|it| links.bone(*it).is_some());
+    }
+    all_below(links, top)
+}
+
+/// Where a bone ends: where the next ones start. The last one goes on in the same direction.
+///
+/// # Arguments
+///
+/// * `links` - how entities are linked
+/// * `place` - where an entity is in the world
+/// * `bone` - the one to look at
+pub fn bone_ends(
+    links: &impl Links,
+    place: impl Fn(Entity) -> Option<Vec3>,
+    bone: Entity,
+) -> Vec<Vec3> {
+    /// The length of the last one, compared to the one before, or alone.
+    const LAST: f32 = 0.5;
+    const ALONE: f32 = 0.1;
+    let Some(start) = place(bone) else {
+        return Vec::new();
+    };
+    let is_bone = |entity: &&Entity| links.bone(**entity).is_some();
+    let children = links.children(bone).iter().filter(is_bone);
+    let ends: Vec<_> = children.filter_map(|child| place(*child)).collect();
+    if !ends.is_empty() {
+        return ends;
+    }
+    let parent = links.parent(bone).filter(|it| is_bone(&it));
+    let before = parent.and_then(place).map(|before| start - before);
+    vec![start + before.map_or(Vec3::Y * ALONE, |it| it * LAST)]
 }
 
 /// Every bone below an entity, itself included, even those with the same name.
