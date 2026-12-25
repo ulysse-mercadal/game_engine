@@ -270,7 +270,13 @@ fn a_new_script_can_choose_another_transport() {
 
 #[test]
 fn a_transport_that_cannot_open_does_not_stop_the_games() {
-    let mut party = Party::with_clients(EXAMPLE, 1);
+    // Windows may keep the port of a server away from TCP.
+    let parties = std::iter::repeat_with(|| Party::with_clients(EXAMPLE, 1));
+    let mut parties = parties.take(20).filter(|party| {
+        let address = status(&party.games[0]).address;
+        std::net::TcpListener::bind(address).is_ok()
+    });
+    let mut party = parties.next().expect("a port is free for both transports");
     let is_playing = |party: &Party| {
         status(&party.games[1]).state == LinkState::Connected
             && status(&party.games[0]).peers.len() == 1

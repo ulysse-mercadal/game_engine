@@ -1,0 +1,50 @@
+name: Windows network
+
+on:
+  push:
+    branches: [test/windows-ports]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  ENGINE_TEST_BACKENDS: dx12
+
+jobs:
+  network:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            build/dev/cargo
+            build/dev/cargo-test
+          key: windows-latest-dev-none
+          restore-keys: windows-latest-dev-
+      - name: Build
+        run: cargo test --locked --target-dir build/dev/cargo-test -p editor --test editor --no-run
+      - name: Run the tests many times
+        shell: pwsh
+        run: |
+          netsh int ipv4 show excludedportrange protocol=tcp
+          netsh int ipv4 show excludedportrange protocol=udp
+          $end = (Get-Date).AddMinutes(12); $runs = 0; $fails = 0
+          while ((Get-Date) -lt $end -and $fails -lt 3) {
+            $runs++
+            $filter = if ($runs % 5 -eq 1) { '' } else { 'network' }
+            $output = cargo test --locked --target-dir build/dev/cargo-test -p editor --test editor $filter 2>&1
+            if ($LASTEXITCODE -ne 0) { $fails++; "RUN $runs '$filter' failed"; $output | Select-String -Pattern 'panicked at' -Context 0,60 | Select-Object -First 3 }
+            else { "RUN $runs '$filter' $($output | Select-String 'test result')" }
+          }
+          netsh int ipv4 show excludedportrange protocol=udp
+          "RESULT: $fails failures in $runs runs"
+          exit 0
