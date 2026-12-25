@@ -205,7 +205,8 @@ impl Shape {
             // The columns that the margin reaches count too.
             let first = ((from.x - margin) / column).floor().max(0.0) as usize;
             let last = ((to.x + margin) / column).floor() as usize;
-            for index in first..=last.min(count - 1) {
+            let reached = rows.iter_mut().enumerate().take(last + 1).skip(first);
+            for (index, row) in reached {
                 let left = index as f32 * column - margin;
                 let ends = [left, left + column + 2.0 * margin].map(|x| {
                     let part = (x - from.x) / (to.x - from.x).max(f32::MIN_POSITIVE);
@@ -214,7 +215,6 @@ impl Shape {
                 // A side that is upright is in a single column.
                 let is_upright = to.x - from.x <= f32::MIN_POSITIVE;
                 let ends = if is_upright { [from.y, to.y] } else { ends };
-                let row = &mut rows[index];
                 row[0] = row[0].min(ends[0].min(ends[1]) - margin);
                 row[1] = row[1].max(ends[0].max(ends[1]) + margin);
             }
