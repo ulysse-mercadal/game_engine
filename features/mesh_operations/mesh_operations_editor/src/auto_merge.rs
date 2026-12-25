@@ -38,7 +38,7 @@ impl Action for ToggleAutoMerge {
 pub fn action() -> ActionLook<ToggleAutoMerge> {
     let entry = ActionEntry::new(LABEL, ToggleAutoMerge::default());
     let distance = FieldLook::new("distance", "Merge closer than").unit("m");
-    let look = ActionLook::new(LABEL).field(distance.at_least(0.0).decimals(4));
+    let look = ActionLook::new(LABEL).field(distance.limits(0.0, 1.0).decimals(4));
     look.entry(entry.icon(Icon::Merge).only_in(MODELING))
 }
 

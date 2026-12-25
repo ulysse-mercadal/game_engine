@@ -1,6 +1,6 @@
 //! Operations that repair a mesh, or make it lighter.
 
-use edit_mesh_types::{Domain, EditMesh, newell_normal};
+use edit_mesh_types::{Domain, EditMesh, names, newell_normal};
 use glam::Vec3;
 use mesh_operations::*;
 use mesh_testing::{assert_ball, assert_closed, ball, cube, grid, volume};
@@ -292,4 +292,207 @@ fn edges_leave_without_their_vertices() {
     let what = Removed::EdgesAndFaces;
     let left = Delete { what }.apply(&mesh).unwrap();
     assert_eq!(counts(&left), [9, 11, 2]);
+}
+
+/// A shape with two flat ends of many sides, and squares around it.
+///
+/// # Arguments
+///
+/// * `sides` - How many sides the ends have.
+fn prism(sides: u32) -> EditMesh {
+    let turn = std::f32::consts::TAU / sides as f32;
+    let points = (0..2 * sides).map(|index| {
+        let (z, x) = ((index % sides) as f32 * turn).sin_cos();
+        Vec3::new(x, (index / sides) as f32, z)
+    });
+    let mut faces: Vec<Vec<u32>> = vec![(0..sides).collect(), (sides..2 * sides).rev().collect()];
+    faces.extend((0..sides).map(|side| {
+        let next = (side + 1) % sides;
+        vec![side, side + sides, next + sides, next]
+    }));
+    EditMesh::new(points.collect(), &faces, &[]).unwrap()
+}
+
+/// How many edges are seams.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn seams(mesh: &EditMesh) -> usize {
+    let seams = mesh.values::<bool>(Domain::Edge, names::SEAM);
+    seams.unwrap_or_default().iter().filter(|it| **it).count()
+}
+
+/// The mesh with a seam on the edge between two vertices.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `ends` - The vertices, the lowest one first.
+fn with_seam(mut mesh: EditMesh, ends: [u32; 2]) -> EditMesh {
+    let edge = mesh.edges().iter().position(|it| *it == ends).unwrap();
+    mesh.values_mut::<bool>(Domain::Edge, names::SEAM)[edge] = true;
+    mesh
+}
+
+#[test]
+fn a_face_whose_corners_merge_is_cut_there() {
+    let prism = prism(5);
+    assert_closed(&prism);
+    let mut mesh = select(prism.clone(), Domain::Vertex, |vertex| vertex == 0);
+    let step = Move {
+        offset: mesh.position(2) - mesh.position(0),
+        merge_closer_than: 0.001,
+        ..Move::default()
+    };
+    let moved = step.apply(&mesh).unwrap();
+    assert_closed(&moved);
+    assert_eq!(moved.count(Domain::Vertex), 9);
+    mesh = select(prism, Domain::Vertex, |vertex| [0, 2].contains(&vertex));
+    pick(&mut mesh, Domain::Vertex, &[0, 2]);
+    let place = MergeAt::Last;
+    assert_closed(&Merge { place }.apply(&mesh).unwrap());
+}
+
+#[test]
+fn holes_that_touch_are_all_filled() {
+    let mesh = select(grid(4), Domain::Face, |face| [5, 10].contains(&face));
+    let what = Removed::Faces;
+    let open = all(Delete { what }.apply(&mesh).unwrap());
+    let filled = FillHoles::default().apply(&open).unwrap();
+    assert_eq!(counts(&filled), counts(&grid(4)));
+}
+
+#[test]
+fn a_hole_is_filled_next_to_a_face_that_is_turned_over() {
+    let mesh = select(cube(), Domain::Face, |face| face == 0);
+    let what = Removed::Faces;
+    let open = Delete { what }.apply(&mesh).unwrap();
+    let turned = select(open, Domain::Face, |face| face == 1);
+    let turned = all(Flip.apply(&turned).unwrap());
+    let filled = FillHoles::default().apply(&turned).unwrap();
+    assert_eq!(filled.count(Domain::Face), 6);
+    assert_eq!(filled.count(Domain::Edge), 12);
+}
+
+#[test]
+fn a_face_alone_is_not_covered_by_another() {
+    let points = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let mesh = all(mesh(&points, &[&[0, 1, 2]], &[]));
+    assert!(FillHoles::default().apply(&mesh).is_err());
+}
+
+#[test]
+fn seams_stay_on_the_edges_that_replace_theirs() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [1.0, -1.0, 0.0],
+        [1.0, 0.0, 0.0],
+    ];
+    let faces: [&[u32]; 4] = [&[0, 4, 2], &[4, 1, 2], &[0, 1, 4], &[1, 0, 3]];
+    let thin = with_seam(all(mesh(&points, &faces, &[])), [0, 1]);
+    let clean = DissolveDegenerate::default().apply(&thin).unwrap();
+    assert_eq!(seams(&clean), 2);
+    let grid = Triangulate.apply(&all(grid(2))).unwrap();
+    let both = grid.edges().iter().filter(|ends| {
+        let others = [[4, 1], [1, 4], [5, 1], [1, 5]];
+        others.contains(ends)
+    });
+    for ends in both.copied().collect::<Vec<_>>() {
+        let mesh = with_seam(grid.clone(), ends);
+        let mesh = select(mesh, Domain::Vertex, |vertex| vertex == 4);
+        let step = Move {
+            offset: Vec3::X,
+            merge_closer_than: 0.001,
+            ..Move::default()
+        };
+        assert_eq!(seams(&step.apply(&mesh).unwrap()), 1, "{ends:?}");
+    }
+}
+
+#[test]
+fn a_line_is_not_straightened_where_a_seam_stops() {
+    let half = Subdivide { cuts: 1 }.apply(&all(cube())).unwrap();
+    let middle = half.edges().iter().find(|ends| ends[0] == 0).copied();
+    let mesh = with_seam(all(half.clone()), middle.unwrap());
+    let flat = DissolveFlat::default().apply(&mesh).unwrap();
+    assert_eq!(counts(&flat), [9, 13, 6]);
+    assert_eq!(seams(&flat), 1);
+    let flat = DissolveFlat::default().apply(&all(half)).unwrap();
+    assert_eq!(counts(&flat), counts(&cube()));
+}
+
+#[test]
+fn corners_on_a_straight_side_are_not_hollow_far_away() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [0.25, 0.0, 0.0],
+        [0.5, 0.0, 0.0],
+        [0.5, 0.25, 0.0],
+        [0.5, 0.5, 0.0],
+        [0.25, 0.5, 0.0],
+        [0.0, 0.5, 0.0],
+        [0.0, 0.25, 0.0],
+    ];
+    let square = all(mesh(&points, &[&[0, 1, 2, 3, 4, 5, 6, 7]], &[]));
+    for turn in 0..200 {
+        let turn = turn as f32 * 0.37;
+        let turned = glam::Quat::from_euler(glam::EulerRot::XYZ, turn, turn * 1.7, turn * 0.3);
+        let mut far = square.clone();
+        for point in far.positions_mut() {
+            *point = turned * *point + Vec3::splat(100.0);
+        }
+        assert!(SplitConcave.apply(&far).is_err(), "{turn}");
+    }
+}
+
+/// Faces that are not selected keep their vertices, even with selected ones all around.
+#[test]
+fn a_face_that_is_not_selected_is_not_decimated() {
+    let ball = ball(8);
+    let mesh = select(ball.clone(), Domain::Face, |face| face != 40);
+    let lighter = DecimateSelected { ratio: 0.2 }.apply(&mesh).unwrap();
+    assert_ball(&lighter);
+    assert!(lighter.count(Domain::Face) < ball.count(Domain::Face) / 2);
+    for vertex in ball.face(40).vertices() {
+        assert!(lighter.positions().contains(&ball.position(vertex)));
+    }
+}
+
+#[test]
+fn odd_settings_do_not_break_the_mesh() {
+    let mesh = select(grid(3), Domain::Face, |face| face == 0);
+    for factor in [f32::NAN, f32::INFINITY, -1.0] {
+        let flat = MakePlanar { factor, repeat: 2 }.apply(&mesh).unwrap();
+        assert_eq!(flat.positions(), mesh.positions());
+    }
+    let angle = f32::NAN;
+    assert!(SplitNonPlanar { angle }.apply(&all(cube())).is_err());
+}
+
+/// Two faces without area on the same three vertices, which nothing else uses.
+#[test]
+fn a_flat_pocket_leaves() {
+    let points = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+    let mesh = all(mesh(&points, &[&[0, 1, 2], &[1, 0, 2]], &[]));
+    let clean = DissolveDegenerate::default().apply(&mesh).unwrap();
+    assert_eq!(clean.count(Domain::Face), 0);
+}
+
+#[test]
+fn long_lines_are_straightened_at_once() {
+    let count = 40_000_u32;
+    let points = (0..2 * (count + 1)).map(|index| {
+        let (row, column) = (index % 2, index / 2);
+        Vec3::new(column as f32, 0.0, row as f32)
+    });
+    let faces = (0..count).map(|it| [0, 1, 3, 2].map(|corner| it * 2 + corner).to_vec());
+    let faces: Vec<_> = faces.collect();
+    let strip = all(EditMesh::new(points.collect(), &faces, &[]).unwrap());
+    let start = std::time::Instant::now();
+    let flat = DissolveFlat::default().apply(&strip).unwrap();
+    assert_eq!(counts(&flat), [4, 4, 1]);
+    assert!(start.elapsed().as_secs() < 10);
 }

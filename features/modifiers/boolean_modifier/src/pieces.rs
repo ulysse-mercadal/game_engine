@@ -79,5 +79,5 @@ fn join(triangles: &EditMesh, faces: &[u32]) -> EditMesh {
             merger.merge(edge, is_inside);
         }
     }
-    merger.finish(|_, _| false)
+    merger.finish(|_, _, _| false)
 }

@@ -5,6 +5,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, newell_normal, triangulate};
 use engine_api::ecs::Component;
 use glam::Vec3;
+use mesh_tools_types::angle_between;
 use modeling_types::{Operation, OperationError};
 
 /// How far a corner can go inside of a face that is not hollow: the sine of its angle.
@@ -28,7 +29,7 @@ impl Default for SplitNonPlanar {
 
 impl Operation for SplitNonPlanar {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        split(mesh, |points| is_flat(points, self.angle))
+        split(mesh, |points| is_flat(points, self.angle.max(0.0)))
     }
 }
 
@@ -50,31 +51,39 @@ impl Operation for SplitConcave {
 /// * `points` - The points around the face.
 /// * `angle` - The largest angle between two triangles, in radians.
 fn is_flat(points: &[Vec3], angle: f32) -> bool {
-    let middle = newell_normal(points.iter().copied());
-    let mut triangles = triangulate(points).into_iter();
-    triangles.all(|triangle| {
-        let normal = newell_normal(triangle.map(|side| points[side]).into_iter());
-        let is_nothing = normal == Vec3::ZERO || middle == Vec3::ZERO;
-        is_nothing || normal.angle_between(middle) * 2.0 <= angle
-    })
+    let normals = triangulate(points).into_iter();
+    let normals = normals.map(|sides| newell_normal(sides.map(|side| points[side]).into_iter()));
+    let normals: Vec<_> = normals.collect();
+    let farthest = |from: Vec3| {
+        let angles = normals
+            .iter()
+            .map(|normal| (angle_between(from, *normal), *normal));
+        angles.max_by(|one, other| one.0.total_cmp(&other.0))
+    };
+    let first = farthest(newell_normal(points.iter().copied()));
+    let across = first.and_then(|(_, normal)| farthest(normal));
+    across.is_none_or(|(widest, _)| widest <= angle)
 }
 
-/// Whether no corner of a face goes inside.
+/// Whether no corner of a face goes inside, further than what numbers can tell where it is.
 ///
 /// # Arguments
 ///
 /// * `points` - The points around the face.
 fn is_convex(points: &[Vec3]) -> bool {
     let normal = newell_normal(points.iter().copied()).normalize_or_zero();
+    let farthest = points.iter().map(|point| point.abs().max_element());
+    let blur = farthest.fold(0.0, f32::max) * f32::EPSILON * 4.0;
     let count = points.len();
     (0..count).all(|corner| {
         let after = points[(corner + 1) % count] - points[corner];
         let before = points[corner] - points[(corner + count - 1) % count];
-        before.cross(after).dot(normal) >= -HOLLOW * before.length() * after.length()
+        let [a, b] = [before.length(), after.length()];
+        before.cross(after).dot(normal) >= -(HOLLOW * a * b + blur * (a + b))
     })
 }
 
-/// Cuts the selected faces that are not good into as few parts that are.
+/// Cuts the selected faces that are not good into a few parts that are.
 ///
 /// # Arguments
 ///

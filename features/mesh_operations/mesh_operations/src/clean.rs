@@ -18,6 +18,9 @@ use glam::Vec3;
 use mesh_tools_types::{Selection, collapse, flatten};
 use modeling_types::{Operation, OperationError};
 
+/// How far from its plane a vertex can be for a face to be flat, in meters.
+const FLAT: f32 = 1e-6;
+
 /// Removes what is alone among what is selected.
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "mesh.delete_loose")]
@@ -89,7 +92,8 @@ impl Operation for DeleteLoose {
     }
 }
 
-/// Removes the selected triangles that matter the least for the shape.
+/// Removes the triangles of the selected faces that matter the least for the shape. The border of
+/// the selection stays.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.decimate")]
 pub struct DecimateSelected {
@@ -107,7 +111,7 @@ impl Operation for DecimateSelected {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected_faces(mesh)?;
         let ratio = self.ratio.clamp(0.0, 1.0);
-        let takes = |vertex: u32| selection.vertices[vertex as usize];
+        let takes = |face: u32| selection.faces[face as usize];
         Ok(agreeing(collapse(mesh, ratio, false, takes)))
     }
 }
@@ -175,22 +179,29 @@ impl Operation for MakePlanar {
         let selection = selected_faces(mesh)?;
         let faces = selection.elements(Domain::Face);
         let faces: Vec<_> = faces.filter(|face| mesh.face(*face).len() > 3).collect();
+        let factor = match self.factor.is_nan() {
+            true => 0.0,
+            false => self.factor.clamp(0.0, 1.0),
+        };
         let mut mesh = mesh.clone();
         for _ in 0..self.repeat.min(1000) {
-            flatten_once(&mut mesh, &faces, self.factor);
+            if flatten_once(&mut mesh, &faces, factor) < FLAT {
+                break;
+            }
         }
         Ok(mesh)
     }
 }
 
-/// Moves the vertices of faces towards the planes of these faces.
+/// Moves the vertices of faces towards the planes of these faces. Returns how far the one that went
+/// the farthest was from there.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 /// * `faces` - The faces.
 /// * `factor` - How far they go, from 0 to 1.
-fn flatten_once(mesh: &mut EditMesh, faces: &[u32], factor: f32) {
+fn flatten_once(mesh: &mut EditMesh, faces: &[u32], factor: f32) -> f32 {
     let mut moves = vec![(Vec3::ZERO, 0.0_f32); mesh.count(Domain::Vertex)];
     for face in faces {
         let corners = mesh.face(*face);
@@ -205,7 +216,11 @@ fn flatten_once(mesh: &mut EditMesh, faces: &[u32], factor: f32) {
             *count += 1.0;
         }
     }
-    for (position, (sum, count)) in mesh.positions_mut().iter_mut().zip(moves) {
-        *position += sum * factor / count.max(1.0);
+    let mut farthest = 0.0_f32;
+    let moves = mesh.positions_mut().iter_mut().zip(moves);
+    for (position, (sum, count)) in moves.filter(|(_, (_, count))| *count > 0.0) {
+        *position += sum * factor / count;
+        farthest = farthest.max(sum.length() / count);
     }
+    farthest
 }
