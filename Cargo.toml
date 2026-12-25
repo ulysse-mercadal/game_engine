@@ -82,10 +82,16 @@ array_modifier = { path = "features/modifiers/array_modifier" }
 array_modifier_editor = { path = "features/modifiers/array_modifier_editor" }
 bevel_modifier = { path = "features/modifiers/bevel_modifier" }
 bevel_modifier_editor = { path = "features/modifiers/bevel_modifier_editor" }
+boolean_modifier = { path = "features/modifiers/boolean_modifier" }
+boolean_modifier_editor = { path = "features/modifiers/boolean_modifier_editor" }
 cast_modifier = { path = "features/modifiers/cast_modifier" }
 cast_modifier_editor = { path = "features/modifiers/cast_modifier_editor" }
+decimate_modifier = { path = "features/modifiers/decimate_modifier" }
+decimate_modifier_editor = { path = "features/modifiers/decimate_modifier_editor" }
 deform_modifier = { path = "features/modifiers/deform_modifier" }
 deform_modifier_editor = { path = "features/modifiers/deform_modifier_editor" }
+displace_modifier = { path = "features/modifiers/displace_modifier" }
+displace_modifier_editor = { path = "features/modifiers/displace_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }
 mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
 screw_modifier = { path = "features/modifiers/screw_modifier" }
@@ -159,6 +165,7 @@ gltf = { version = "1.4", default-features = false, features = ["utils", "names"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libloading = "0.9.1"
+manifold-rust = "0.19"
 rayon = "1.12"
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
