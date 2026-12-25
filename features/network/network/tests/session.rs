@@ -206,6 +206,87 @@ fn a_client_with_another_protocol_is_refused() {
     assert_eq!(status(&party.games[0]).peers.len(), 0);
 }
 
+/// Changes the script of games that run.
+fn change_script(party: &mut Party, script: &str) {
+    std::fs::write(party.folder.path().join("game.lua"), script).unwrap();
+    party.run(80);
+}
+
+#[test]
+fn a_new_script_is_used_while_the_games_run() {
+    let script = r#"
+        message("hello", { from = "client", reliable = true })
+        on_start("server", function() log("start") end)
+        on_join(function(player) log("in " .. player) end)
+        on_leave(function(player) log("out " .. player) end)
+        on_receive("hello", function() log("old") end)
+        on_start("client", function() send("hello", {}) end)
+    "#;
+    for transport in ["udp", "tcp"] {
+        let script = format!("transport \"{transport}\"\n{script}");
+        let mut party = Party::with_clients(&script, 1);
+        party.run(10);
+        assert_eq!(texts(&party.games[0]), ["start", "in 1", "old"]);
+
+        // The same messages: everyone stays.
+        let new = script.replace("old", "new");
+        change_script(&mut party, &new);
+        assert_eq!(texts(&party.games[0])[3..], ["start", "in 1", "new"]);
+
+        // One that is wrong changes nothing.
+        change_script(&mut party, "on_start(");
+        assert!(texts(&party.games[0])[6].starts_with("game.lua:1: "));
+        assert_eq!(status(&party.games[1]).state, LinkState::Connected);
+
+        // Other messages: they join again.
+        let other = new.replace("hello", "good_morning").replace("new", "other");
+        change_script(&mut party, &other);
+        assert_eq!(status(&party.games[1]).state, LinkState::Connected);
+        assert_eq!(texts(&party.games[0])[7..], ["start", "in 1", "other"]);
+        let protocol = status(&party.games[0]).protocol.unwrap();
+        assert!(protocol.message("good_morning").is_some());
+    }
+}
+
+#[test]
+fn a_new_script_can_choose_another_transport() {
+    let mut party = Party::with_clients(EXAMPLE, 2);
+    change_script(&mut party, &EXAMPLE.replace("udp", "tcp"));
+    for client in &party.games[1..] {
+        assert_eq!(status(client).state, LinkState::Connected);
+    }
+    change_script(&mut party, EXAMPLE);
+    assert_eq!(status(&party.games[0]).peers.len(), 2);
+}
+
+#[test]
+fn those_who_do_not_join_leave_room_for_others() {
+    let mut party = Party::new(EXAMPLE);
+    let address = status(&party.games[0]).address;
+    // The beginning of a packet that asks to join, without the right token.
+    let mut hello = vec![0; 9];
+    hello.extend(0x6e65_7402_u32.to_le_bytes());
+    hello.extend([1; 8]);
+    let sockets: Vec<_> = (0..1100)
+        .map_while(|_| std::net::UdpSocket::bind(ANY_PORT).ok())
+        .collect();
+    for (index, socket) in sockets.iter().enumerate() {
+        socket.send_to(&hello, &address).unwrap();
+        if index % 100 == 0 {
+            party.run(1);
+        }
+    }
+    party.run(2);
+    // They got an answer, but do not play.
+    let mut answer = [0; 100];
+    sockets[0].set_nonblocking(true).unwrap();
+    let size = sockets[0].recv(&mut answer).unwrap();
+    assert!(size <= hello.len());
+    assert_eq!(status(&party.games[0]).peers.len(), 0);
+    party.run(520);
+    party.join();
+}
+
 #[test]
 fn a_player_who_leaves_gives_its_number_back() {
     let script = r#"
@@ -299,6 +380,16 @@ fn problems_tell_where_they_are() {
         ),
         ("while true do end".to_owned(), "the script never ends"),
         (start("local t = {} t.t = t log(t)"), "too deep"),
+        (
+            start("local t = {} for _ = 1, 12 do t = { t, t, t, t, t, t, t, t } end log(t)"),
+            "too large",
+        ),
+        (start("log((\"a\"):rep(9000000))"), "too large"),
+        (start("setmetatable({}, { __gc = log })"), "`__gc`"),
+        (
+            "message(\"a\", { fields = { { \"x\", \"fixed\", min = 0/0 } } })".to_owned(),
+            "`min` is not a number",
+        ),
         (
             start("local s = \"x\" while true do s = s .. s end"),
             "memory",

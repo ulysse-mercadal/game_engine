@@ -6,6 +6,7 @@ use crate::host::{Host, Outgoing};
 use crate::link::Link;
 use crate::packet::{Data, Packet, Refusal};
 use crate::script::Script;
+use crate::watch::Watch;
 use engine_api::ecs::{Value, World, catch_panic};
 use engine_api::{Extensions, Launch};
 use network_types::{
@@ -13,11 +14,14 @@ use network_types::{
     NetworkStatus, Peer, PeerStatus, Side, Traffic, TransportEvent, Transports,
 };
 use std::collections::{BTreeMap, VecDeque};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::Arc;
 use std::time::Duration;
 
 pub struct Session {
+    launch: Launch,
     side: Side,
+    watch: Watch,
     link: Link,
     is_stream: bool,
     largest_packet: usize,
@@ -27,8 +31,20 @@ pub struct Session {
     time: Duration,
     next_tick: Duration,
     others: BTreeMap<Peer, Other>,
+    /// Those who do not play yet, for a server.
+    strangers: BTreeMap<Peer, Stranger>,
     /// Of this game.
     player: Option<u32>,
+    /// The one that the server gave to this client, or 0. See [`Packet`].
+    token: u64,
+    /// Since when a client tries to join.
+    joining_since: Duration,
+    /// It was connected before, with another version of the script.
+    is_rejoining: bool,
+    /// Why the server refused, if it may still change its mind.
+    refusal: Option<Refusal>,
+    /// When to start again, with the script that is now on the disk.
+    restart: Option<Duration>,
     /// When a client last asked to join.
     asked: Option<Duration>,
     /// `on_start` was called.
@@ -39,9 +55,35 @@ pub struct Session {
     problems: Vec<NetworkProblem>,
 }
 
+/// How a session starts.
+pub struct Opening {
+    launch: Launch,
+    /// Goes on from one session to the next one.
+    time: Duration,
+    joining_since: Option<Duration>,
+}
+
+impl Opening {
+    pub fn new(launch: Launch) -> Self {
+        Self {
+            launch,
+            time: Duration::ZERO,
+            joining_since: None,
+        }
+    }
+}
+
+struct Stranger {
+    since: Duration,
+    token: u64,
+}
+
 /// Someone who plays, or the server.
 struct Other {
     player: Option<u32>,
+    token: u64,
+    /// How many messages came since this time.
+    messages: (Duration, usize),
     connection: Connection,
     sent: Meter,
     received: Meter,
@@ -57,6 +99,10 @@ struct Meter {
 /// How often a client asks to join, until it is answered.
 const ASK_PERIOD: Duration = Duration::from_millis(250);
 const MOST_PLAYERS: usize = 64;
+/// How many messages a client may send in a second. It must not be able to stop the server.
+const MOST_MESSAGES: usize = 10_000;
+/// How long a server tells its clients that it starts again, before it does.
+const RESTART_TIME: Duration = Duration::from_millis(100);
 /// More ticks than that in a frame would make the next one even later.
 const MOST_TICKS: u32 = 8;
 
@@ -82,15 +128,39 @@ impl Meter {
     }
 }
 
+impl Other {
+    /// Returns how many came during this second.
+    fn count_messages(&mut self, now: Duration, more: usize) -> usize {
+        let (since, count) = &mut self.messages;
+        if now.saturating_sub(*since) > Meter::PERIOD {
+            (*since, *count) = (now, 0);
+        }
+        *count += more;
+        *count
+    }
+}
+
+/// Nobody can guess it.
+fn random_token() -> u64 {
+    // The standard library asks the system for random keys.
+    let hasher = RandomState::new().build_hasher();
+    hasher.finish().max(1)
+}
+
 impl Session {
-    /// `name` is the path of the script.
+    /// `text` is what is in the script.
     pub fn start(
-        launch: &Launch,
-        name: &str,
+        opening: Opening,
+        watch: Watch,
         text: &str,
         extensions: &Extensions,
     ) -> Result<Self, NetworkError> {
-        let (script, protocol) = Script::load(name, text, extensions)?;
+        let Opening {
+            launch,
+            time,
+            joining_since,
+        } = opening;
+        let (script, protocol) = Script::load(&watch.path, text, extensions)?;
         let codec = Arc::new(Codec::new(protocol, extensions)?);
         let wanted = &codec.protocol.transport;
         let mut transports = extensions.get::<Transports>();
@@ -98,7 +168,7 @@ impl Session {
         let unknown = || NetworkError::new(format!("there is no transport `{wanted}`"));
         let transport = transport.ok_or_else(unknown)?;
         let opened = transport.call(|transport| {
-            let (side, endpoint) = match launch {
+            let (side, endpoint) = match &launch {
                 Launch::Host(address) => (Side::Server, transport.listen(address)?),
                 Launch::Join(address) => (Side::Client, transport.connect(address)?),
                 Launch::Alone => return Err(NetworkError::new("nobody else plays")),
@@ -109,21 +179,82 @@ impl Session {
         let stopped = || Err(NetworkError::new("the plugin of the transport stopped"));
         let (side, endpoint, (is_stream, largest_packet)) = opened.unwrap_or_else(stopped)?;
         Ok(Self {
+            launch,
             side,
+            watch,
             link: Link::new(endpoint, is_stream, extensions),
             is_stream,
             largest_packet,
             codec,
             script,
-            time: Duration::ZERO,
-            next_tick: Duration::ZERO,
+            time,
+            next_tick: time,
             others: BTreeMap::new(),
+            strangers: BTreeMap::new(),
             player: None,
+            token: 0,
+            joining_since: joining_since.unwrap_or(time),
+            is_rejoining: joining_since.is_some(),
+            refusal: None,
+            restart: None,
             asked: None,
             has_started: false,
             conditions: LinkConditions::default(),
             messages: Vec::new(),
             problems: Vec::new(),
+        })
+    }
+
+    /// What is in the script, if it changed.
+    pub fn changed_script(&mut self) -> Option<String> {
+        match self.watch.read(self.time)? {
+            Ok(text) => Some(text),
+            Err(error) => {
+                self.complain(error);
+                None
+            }
+        }
+    }
+
+    /// Goes on with another version of the script. One that is wrong changes nothing.
+    pub fn reload(&mut self, text: String, extensions: &Extensions) {
+        let loaded = Script::load(&self.watch.path, &text, extensions);
+        let loaded = loaded.and_then(|(script, protocol)| {
+            let codec = Codec::new(protocol, extensions)?;
+            Ok((script, codec))
+        });
+        let (script, codec) = match loaded {
+            Ok(loaded) => loaded,
+            Err(error) => return self.complain(error),
+        };
+        let (new, old) = (&codec.protocol, &self.codec.protocol);
+        if new.transport != old.transport || new.digest() != old.digest() {
+            // Messages on their way have another meaning.
+            self.restart = Some(match self.side {
+                Side::Server => self.time + RESTART_TIME,
+                Side::Client => self.time,
+            });
+            return;
+        }
+        self.script = script;
+        self.codec = Arc::new(codec);
+        self.has_started = false;
+    }
+
+    /// How to start the session that takes the place of this one, once it is time.
+    pub fn next_opening(&self) -> Option<Opening> {
+        let is_time = self.restart.is_some_and(|time| time <= self.time);
+        is_time.then(|| Opening {
+            launch: match self.side {
+                // The system may have chosen the port.
+                Side::Server => Launch::Host(self.link.address()),
+                Side::Client => self.launch.clone(),
+            },
+            time: self.time,
+            joining_since: Some(match self.is_rejoining && self.player.is_none() {
+                true => self.joining_since,
+                false => self.time,
+            }),
         })
     }
 
@@ -170,7 +301,18 @@ impl Session {
     }
 
     fn run_frame(&mut self, delta: Duration) -> Result<(), NetworkError> {
-        for event in self.link.receive(self.time, &self.conditions) {
+        let events = self.link.receive(self.time, &self.conditions);
+        if self.restart.is_some() {
+            self.announce_restart();
+            return Ok(());
+        }
+        if self.side == Side::Server {
+            self.start_script();
+        }
+        for event in events {
+            if self.restart.is_some() {
+                return Ok(());
+            }
             match event {
                 TransportEvent::Packet(peer, bytes) => self.receive(peer, &bytes)?,
                 TransportEvent::Closed(peer) => self.lose(peer, "the connection was closed")?,
@@ -183,11 +325,9 @@ impl Session {
         for peer in gone {
             self.lose(peer, "the server does not answer anymore")?;
         }
+        self.forget_strangers();
         if self.is_ready() {
-            if !std::mem::replace(&mut self.has_started, true) {
-                self.next_tick = self.time;
-                self.run_script(Moment::Start, Some(self.side.name()), &[]);
-            }
+            self.start_script();
             self.run_script(Moment::Frame, Some(self.side.name()), &[]);
             self.run_ticks();
             self.script.host(|host| host.delta = delta);
@@ -198,6 +338,44 @@ impl Session {
             self.lose(peer, &error.to_string())?;
         }
         Ok(())
+    }
+
+    /// Tells the script that the game starts, once. A new version of the script does not know
+    /// who is there.
+    fn start_script(&mut self) {
+        if std::mem::replace(&mut self.has_started, true) {
+            return;
+        }
+        self.next_tick = self.time;
+        self.run_script(Moment::Start, Some(self.side.name()), &[]);
+        if self.side == Side::Server {
+            for player in self.players() {
+                self.run_script(Moment::Join, None, &[player.into()]);
+            }
+        }
+    }
+
+    /// The clients leave, and come back with the new script.
+    fn announce_restart(&mut self) {
+        if self.side == Side::Server {
+            for (peer, other) in &self.others {
+                let packet = Packet::Restart.write(other.token);
+                self.link.send_now(*peer, &packet);
+            }
+        }
+    }
+
+    /// Someone who does not join takes the place of others.
+    fn forget_strangers(&mut self) {
+        let now = self.time;
+        let (link, strangers) = (&mut self.link, &mut self.strangers);
+        strangers.retain(|peer, stranger| {
+            let is_kept = now.saturating_sub(stranger.since) <= TIMEOUT;
+            if !is_kept {
+                link.close(*peer);
+            }
+            is_kept
+        });
     }
 
     fn run_ticks(&mut self) {
@@ -216,19 +394,30 @@ impl Session {
 
     /// Asks the server to join.
     fn ask(&mut self) -> Result<(), NetworkError> {
-        if self.time > TIMEOUT {
-            return Err(NetworkError::new("the server does not answer"));
+        if self.time.saturating_sub(self.joining_since) > TIMEOUT {
+            let refusal = self.refusal.map(Refusal::text);
+            let reason = refusal.unwrap_or("the server does not answer");
+            return Err(NetworkError::new(reason));
         }
         let is_late = |asked| self.time.saturating_sub(asked) >= ASK_PERIOD;
         if self.asked.is_none_or(is_late) {
-            self.asked = Some(self.time);
-            self.send(Peer::SERVER, &Packet::Hello(self.codec.protocol.digest()));
+            self.say_hello();
         }
         Ok(())
     }
 
+    fn say_hello(&mut self) {
+        self.asked = Some(self.time);
+        self.send(Peer::SERVER, &Packet::Hello(self.codec.protocol.digest()));
+    }
+
     fn send(&mut self, peer: Peer, packet: &Packet) {
-        let bytes = packet.write();
+        let stranger = self.strangers.get(&peer);
+        let mut token = stranger.map_or(self.token, |stranger| stranger.token);
+        if let Some(other) = self.others.get(&peer) {
+            token = other.token;
+        }
+        let bytes = packet.write(token);
         if let Some(other) = self.others.get_mut(&peer) {
             other.sent.add(self.time, bytes.len());
         }
@@ -251,38 +440,82 @@ impl Session {
         if let Some(other) = self.others.get_mut(&peer) {
             other.received.add(self.time, bytes.len());
         }
-        let is_known = self.others.contains_key(&peer);
-        match (self.side, Packet::read(bytes)) {
-            (Side::Server, Ok(Packet::Hello(digest))) => self.welcome(peer, digest),
-            (Side::Client, Ok(Packet::Welcome(player))) if !is_known => {
-                self.add(peer, None);
+        let known = self.others.get(&peer).map(|other| other.token);
+        let (token, packet) = match Packet::read(bytes) {
+            Ok((token, packet)) => (token, Some(packet)),
+            Err(_) => (0, None),
+        };
+        // Someone else speaks in its place.
+        if known.is_some_and(|known| known != token) {
+            return Ok(());
+        }
+        let is_known = known.is_some();
+        let is_mine = token != 0 && token == self.token;
+        match (self.side, packet) {
+            (Side::Server, Some(Packet::Hello(digest))) => self.answer_hello(peer, token, digest),
+            (Side::Client, Some(Packet::Token)) if !is_known => {
+                // A first answer, which gives it more time.
+                if self.token == 0 {
+                    self.joining_since = self.time;
+                }
+                self.token = token;
+                self.say_hello();
+            }
+            (Side::Client, Some(Packet::Welcome(player))) if !is_known && is_mine => {
+                self.add(peer, None, token);
                 self.player = Some(player);
                 self.script.host(|host| host.player = Some(player));
             }
-            (Side::Client, Ok(Packet::Refused(refusal))) if !is_known => {
-                return Err(NetworkError::new(refusal.text()));
+            (Side::Client, Some(Packet::Refused(refusal))) if !is_known && is_mine => {
+                // The server may not have the new script yet.
+                if !self.is_rejoining {
+                    return Err(NetworkError::new(refusal.text()));
+                }
+                self.refusal = Some(refusal);
             }
-            (_, Ok(Packet::Data(data))) if is_known => self.receive_data(peer, data)?,
-            (_, Ok(Packet::Goodbye)) if is_known => self.lose(peer, "the server stopped")?,
+            (Side::Client, Some(Packet::Restart)) if is_known => self.restart = Some(self.time),
+            (_, Some(Packet::Data(data))) if is_known => self.receive_data(peer, data)?,
+            (_, Some(Packet::Goodbye)) if is_known => self.lose(peer, "the server stopped")?,
             // Comes from another program.
-            (Side::Server, _) if !is_known => self.link.close(peer),
+            (Side::Server, _) if !is_known => {
+                self.strangers.remove(&peer);
+                self.link.close(peer);
+            }
             _ => {}
         }
         Ok(())
     }
 
-    fn add(&mut self, peer: Peer, player: Option<u32>) {
+    fn add(&mut self, peer: Peer, player: Option<u32>, token: u64) {
         let protocol = &self.codec.protocol;
         let connection = Connection::new(protocol, self.is_stream, self.largest_packet, self.time);
         self.others.insert(
             peer,
             Other {
                 player,
+                token,
+                messages: (self.time, 0),
                 connection,
                 sent: Meter::default(),
                 received: Meter::default(),
             },
         );
+    }
+
+    /// Someone wants to play. Nothing happens in the game until it proved where it is.
+    fn answer_hello(&mut self, peer: Peer, token: u64, digest: u64) {
+        let is_known = self.others.contains_key(&peer);
+        let stranger = self.strangers.entry(peer).or_insert_with(|| Stranger {
+            since: self.time,
+            token: random_token(),
+        });
+        match is_known || stranger.token == token {
+            true => self.welcome(peer, digest),
+            false => self.send(peer, &Packet::Token),
+        }
+        if self.others.contains_key(&peer) {
+            self.strangers.remove(&peer);
+        }
     }
 
     fn welcome(&mut self, peer: Peer, digest: u64) {
@@ -302,13 +535,14 @@ impl Session {
             None
         };
         if let Some(refusal) = refusal {
-            // It is not closed, for this to arrive. The client leaves by itself.
+            // It is not closed at once, for this to arrive.
             return self.send(peer, &Packet::Refused(refusal));
         }
         let players = self.players();
         let free = (1..).find(|number| !players.contains(number));
         let player = free.unwrap_or(1);
-        self.add(peer, Some(player));
+        let token = self.strangers.get(&peer).map_or(0, |it| it.token);
+        self.add(peer, Some(player), token);
         self.send(peer, &Packet::Welcome(player));
         self.update_players();
         self.run_script(Moment::Join, None, &[player.into()]);
@@ -322,8 +556,14 @@ impl Session {
     /// Someone is gone. For a client it is the server, and the game is over.
     fn lose(&mut self, peer: Peer, reason: &str) -> Result<(), NetworkError> {
         let other = self.others.remove(&peer);
+        self.strangers.remove(&peer);
         self.link.close(peer);
         if self.side == Side::Client {
+            // The server that starts again may not listen yet.
+            if self.is_rejoining && self.player.is_none() {
+                self.restart = Some(self.time + ASK_PERIOD);
+                return Ok(());
+            }
             return Err(NetworkError::new(match self.player {
                 Some(_) => reason,
                 None => "nobody answers at this address",
@@ -341,7 +581,18 @@ impl Session {
             return Ok(());
         };
         let player = other.player;
-        let messages = match other.connection.receive(data, self.time) {
+        let received = other.connection.receive(data, self.time);
+        let answer = other.connection.urgent_answer(self.time);
+        let count = received.as_ref().map_or(0, Vec::len);
+        if self.side == Side::Server && other.count_messages(self.time, count) > MOST_MESSAGES {
+            let text = format!("player {} sends too much", player.unwrap_or(0));
+            self.complain(NetworkError::new(text));
+            return self.lose(peer, "");
+        }
+        if let Some(answer) = answer {
+            self.send(peer, &Packet::Data(answer));
+        }
+        let messages = match received {
             Ok(messages) => messages,
             Err(error) => {
                 self.complain(error);
@@ -456,7 +707,7 @@ impl Session {
             status.address = self.link.address();
         }
         status.player = self.player;
-        if status.protocol.is_none() {
+        if status.protocol.as_ref() != Some(&self.codec.protocol) {
             status.protocol = Some(self.codec.protocol.clone());
         }
         let now = self.time;
@@ -483,8 +734,8 @@ impl Session {
 impl Drop for Session {
     /// The others know it at once, instead of waiting for nothing.
     fn drop(&mut self) {
-        let goodbye = Packet::Goodbye.write();
-        for peer in self.others.keys() {
+        for (peer, other) in &self.others {
+            let goodbye = Packet::Goodbye.write(other.token);
             self.link.send_now(*peer, &goodbye);
         }
     }

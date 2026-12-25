@@ -8,6 +8,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// For each time that the engine calls the script. Nothing would be left of the frame after
+/// more than that.
+const MOST_MESSAGES: usize = 10_000;
+/// The list only shows the latest ones.
+const MOST_LOGS: usize = 200;
+const LONGEST_LOG: usize = 1000;
+
 /// Everything that the functions of a script can use. It holds the world itself, for the
 /// time of a step.
 pub struct Host {
@@ -114,6 +121,10 @@ impl GameHost for Host {
             let text = format!("`{message}` takes {size} bytes, and {largest} at most can go");
             return Err(NetworkError::new(text));
         }
+        if self.outbox.len() >= MOST_MESSAGES {
+            let text = format!("only {MOST_MESSAGES} messages can go at once");
+            return Err(NetworkError::new(text));
+        }
         self.outbox.push(Outgoing {
             player,
             message: index,
@@ -124,6 +135,8 @@ impl GameHost for Host {
     }
 
     fn log(&mut self, text: String) {
-        self.logs.push(text);
+        if self.logs.len() < MOST_LOGS {
+            self.logs.push(text.chars().take(LONGEST_LOG).collect());
+        }
     }
 }

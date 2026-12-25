@@ -1,6 +1,6 @@
 //! Fields that hold something else than a number.
 
-use crate::numbers::{check_bits, number, read_single, write_single};
+use crate::numbers::{check_bits, number, read_single, steps_of, write_single};
 use engine_api::LogicRegistrar;
 use engine_api::ecs::Value;
 use network_types::{
@@ -169,7 +169,7 @@ impl FieldKind for Rotation {
 
 fn precision(field: &Field) -> (u32, f64) {
     let bits = field.option(&BITS) as u32;
-    (bits, ((1_u64 << bits) - 1) as f64)
+    (bits, steps_of(bits))
 }
 
 #[cfg(test)]
@@ -241,6 +241,7 @@ mod tests {
             ("i8", Value::from(128)),
             ("bool", Value::from(1)),
             ("f32", Value::from("far")),
+            ("f32", Value::from(1e300)),
             ("vector", Value::from(vec![1.0, 2.0])),
             ("rotation", Value::from(vec![0.0; 4])),
             ("object", Value::Null),
@@ -261,6 +262,18 @@ mod tests {
         assert!((value.as_f64().unwrap() - 3.3).abs() <= 20.0 / 4095.0);
         let (value, _) = exchange("fixed", &options, Value::from(50.0)).unwrap();
         assert_eq!(value, Value::from(10.0));
+    }
+
+    #[test]
+    fn what_does_not_move_stays_in_place() {
+        for bits in 2..=32 {
+            let bits = [("bits", f64::from(bits))];
+            let (value, _) = exchange("fixed", &bits, Value::from(0.0)).unwrap();
+            assert_eq!(value, Value::from(0.0));
+            let still = Value::from(vec![0.0, 0.0, 0.0, 1.0]);
+            let (value, _) = exchange("rotation", &bits, still.clone()).unwrap();
+            assert_eq!(value, still);
+        }
     }
 
     #[test]

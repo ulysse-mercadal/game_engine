@@ -6,6 +6,10 @@ use network_types::NetworkError;
 
 /// A table can contain itself.
 const DEEPEST: usize = 16;
+/// Of the values in a table, and of the bytes of its texts. A small table can hold the same
+/// one many times.
+const MOST_VALUES: usize = 1 << 16;
+const MOST_BYTES: usize = 1 << 20;
 /// Above that, a `f64` does not hold every whole number.
 const LARGEST_WHOLE: f64 = 9_007_199_254_740_992.0;
 
@@ -36,13 +40,36 @@ pub fn to_lua(lua: &Lua, value: &Value) -> mlua::Result<LuaValue> {
 }
 
 pub fn from_lua(value: &LuaValue) -> Result<Value, NetworkError> {
-    read(value, 0)
+    let mut budget = Budget {
+        values: MOST_VALUES,
+        bytes: MOST_BYTES,
+    };
+    read(value, 0, &mut budget)
 }
 
-fn read(value: &LuaValue, depth: usize) -> Result<Value, NetworkError> {
+/// How much more can be read.
+struct Budget {
+    values: usize,
+    bytes: usize,
+}
+
+impl Budget {
+    fn spend(&mut self, bytes: usize) -> Result<(), NetworkError> {
+        let too_large = || NetworkError::new("a value is too large");
+        self.values = self.values.checked_sub(1).ok_or_else(too_large)?;
+        self.bytes = self.bytes.checked_sub(bytes).ok_or_else(too_large)?;
+        Ok(())
+    }
+}
+
+fn read(value: &LuaValue, depth: usize, budget: &mut Budget) -> Result<Value, NetworkError> {
     if depth > DEEPEST {
         return Err(NetworkError::new("a table is too deep"));
     }
+    budget.spend(match value {
+        LuaValue::String(text) => text.as_bytes().len(),
+        _ => 0,
+    })?;
     Ok(match value {
         LuaValue::Nil => Value::Null,
         LuaValue::Boolean(value) => Value::from(*value),
@@ -58,13 +85,13 @@ fn read(value: &LuaValue, depth: usize) -> Result<Value, NetworkError> {
         LuaValue::String(text) => Value::from(text.to_string_lossy()),
         LuaValue::Table(table) if table.raw_len() > 0 => {
             let items = table.sequence_values::<LuaValue>();
-            let items = items.map(|item| read(&item.map_err(problem)?, depth + 1));
+            let items = items.map(|item| read(&item.map_err(problem)?, depth + 1, budget));
             Value::Array(items.collect::<Result<_, _>>()?)
         }
         LuaValue::Table(table) => {
             let fields = table.pairs::<String, LuaValue>().map(|field| {
                 let (name, value) = field.map_err(problem)?;
-                Ok((name, read(&value, depth + 1)?))
+                Ok((name, read(&value, depth + 1, budget)?))
             });
             Value::Object(fields.collect::<Result<_, _>>()?)
         }

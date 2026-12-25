@@ -12,6 +12,7 @@ mod packet;
 mod script;
 mod session;
 mod values;
+mod watch;
 
 use engine_api::ecs::{
     Access, Entity, FnSystem, Phase, Resource, SceneNumber, SystemConfig, World,
@@ -23,8 +24,9 @@ use network_types::{
     FieldKinds, LinkConditions, LinkEffects, LinkState, NetworkError, NetworkGame, NetworkPlayer,
     NetworkStatus, ScriptFile, ScriptFunctions, Transports,
 };
-use session::Session;
+use session::{Opening, Session};
 use std::time::Duration;
+use watch::Watch;
 
 #[derive(Default)]
 struct NetworkPlugin;
@@ -77,11 +79,8 @@ fn step(world: &mut World, delta: Duration) {
     // The status is new each time a game starts.
     let known = running.and_then(|running| running.0);
     let known = known.filter(|_| status != Some(LinkState::Off));
-    let session = known.map_or_else(|| start(world, &launch), Ok);
-    let result = session.and_then(|mut session| {
-        session.step(world, delta)?;
-        Ok(session)
-    });
+    let session = known.map_or_else(|| start(world, Opening::new(launch)), Ok);
+    let result = session.and_then(|session| run(world, session, delta));
     match result {
         Ok(session) => _ = world.insert_resource(Running(Some(session))),
         Err(error) => {
@@ -92,7 +91,25 @@ fn step(world: &mut World, delta: Duration) {
     }
 }
 
-fn start(world: &World, launch: &Launch) -> Result<Session, NetworkError> {
+/// Runs a frame, with the latest version of the script.
+fn run(world: &mut World, mut session: Session, delta: Duration) -> Result<Session, NetworkError> {
+    if let Some(text) = session.changed_script()
+        && let Some(extensions) = world.resource::<Extensions>()
+    {
+        session.reload(text, &extensions);
+    }
+    session.step(world, delta)?;
+    match session.next_opening() {
+        Some(opening) => {
+            // Its address is free again.
+            drop(session);
+            start(world, opening)
+        }
+        None => Ok(session),
+    }
+}
+
+fn start(world: &World, opening: Opening) -> Result<Session, NetworkError> {
     let games = world.query::<(Entity, &NetworkGame)>();
     let game = games.iter().find(|(_, game)| !game.script.is_empty());
     let path = game.map(|(_, game)| game.script.clone());
@@ -105,7 +122,8 @@ fn start(world: &World, launch: &Launch) -> Result<Session, NetworkError> {
         .ok_or_else(missing)?
         .folder
         .clone();
-    let text = ScriptFile::new(&folder, &path)?.read()?;
+    let file = ScriptFile::new(&folder, &path)?;
+    let (watch, text) = Watch::new(path, file)?;
     let extensions = world.resource::<Extensions>().ok_or_else(missing)?;
-    Session::start(launch, &path, &text, &extensions)
+    Session::start(opening, watch, &text, &extensions)
 }

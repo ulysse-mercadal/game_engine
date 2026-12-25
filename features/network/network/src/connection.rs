@@ -21,6 +21,12 @@ pub struct Connection {
     owes_answer: bool,
     last_sent: Option<Duration>,
     last_heard: Duration,
+    /// When the other end last told about new packets.
+    last_answer: Duration,
+    /// Packets that arrived since the last answer.
+    unanswered: u32,
+    /// Something that had to arrive could not be sent.
+    is_broken: bool,
     ping: Option<Duration>,
     /// Whether each of the latest packets arrived.
     arrivals: VecDeque<bool>,
@@ -42,6 +48,8 @@ struct Channel {
 struct Waiting {
     message: SentMessage,
     sent: Option<Duration>,
+    /// How many times it left.
+    tries: u32,
 }
 
 struct SentPacket {
@@ -53,7 +61,7 @@ struct SentPacket {
 
 struct Received {
     last: u32,
-    before: u32,
+    before: u64,
     time: Duration,
 }
 
@@ -64,17 +72,24 @@ pub const TIMEOUT: Duration = Duration::from_secs(5);
 /// Before a reliable message is sent again, while the ping is not known.
 const FIRST_RETRY: Duration = Duration::from_millis(250);
 const SHORTEST_RETRY: Duration = Duration::from_millis(50);
+/// Each retry waits twice as long as the one before, up to this many times.
+const LONGER_RETRIES: u32 = 3;
+/// How much can leave at once, in bytes. Systems lose what comes faster than they read it.
+const MOST_AT_ONCE: usize = 1 << 16;
 /// How many reliable messages of a kind may be on their way. The others wait here.
 const WINDOW: u32 = 1024;
 /// Past that, the other end cannot follow.
-const MOST_WAITING: usize = 1 << 16;
+const MOST_WAITING: usize = 1 << 14;
 /// What an [`Answer`] tells about.
-const ANSWERED: u32 = 32;
+const ANSWERED: u32 = 64;
+/// An answer leaves without waiting for the next tick after that many packets, before some of
+/// them are too old for it.
+const MOST_UNANSWERED: u32 = ANSWERED / 2;
 /// Share of the latest measure in the ping.
 const PING_WEIGHT: f64 = 0.125;
 const MOST_ARRIVALS: usize = 200;
-/// The numbers of a packet and of an answer, and those of a message.
-const PACKET_HEADER: usize = 20;
+/// The token and the numbers of a packet and of an answer, then those of a message.
+const PACKET_HEADER: usize = 34;
 const MESSAGE_HEADER: usize = 15;
 
 impl Connection {
@@ -95,6 +110,9 @@ impl Connection {
             owes_answer: false,
             last_sent: None,
             last_heard: now,
+            last_answer: now,
+            unanswered: 0,
+            is_broken: false,
             ping: None,
             arrivals: VecDeque::new(),
         }
@@ -118,8 +136,11 @@ impl Connection {
         Some(lost as f32 / self.arrivals.len() as f32)
     }
 
+    /// Whether the other end does not speak, does not listen, or cannot follow.
     pub fn is_gone(&self, now: Duration) -> bool {
-        now.saturating_sub(self.last_heard) > TIMEOUT
+        let is_silent = now.saturating_sub(self.last_heard) > TIMEOUT;
+        let is_deaf = now.saturating_sub(self.last_answer) > 2 * TIMEOUT;
+        is_silent || is_deaf || self.is_broken
     }
 
     /// The other end gave a sign of life.
@@ -130,6 +151,8 @@ impl Connection {
     /// It leaves with the next packets.
     pub fn send(&mut self, message: usize, body: Vec<u8>) -> Result<(), NetworkError> {
         if self.waiting.len() >= MOST_WAITING {
+            // A hole in what must arrive would never be seen.
+            self.is_broken |= self.channels[message].is_reliable;
             return Err(NetworkError::new("messages come faster than they can go"));
         }
         let channel = &mut self.channels[message];
@@ -142,8 +165,14 @@ impl Connection {
                 body,
             },
             sent: None,
+            tries: 0,
         });
         Ok(())
+    }
+
+    /// An answer to send at once, if there are many packets to tell about.
+    pub fn urgent_answer(&mut self, now: Duration) -> Option<Data> {
+        (self.unanswered >= MOST_UNANSWERED).then(|| self.packet(Vec::new(), now))
     }
 
     /// The packets to send now.
@@ -174,15 +203,20 @@ impl Connection {
         let retry = retry.max(SHORTEST_RETRY);
         let mut firsts = BTreeMap::new();
         let mut due = Vec::new();
+        let mut size = 0;
         for waiting in &mut self.waiting {
             let message = &waiting.message;
             let first = *firsts.entry(message.message).or_insert(message.number);
-            let is_early = self.channels[message.message].is_reliable
-                && !self.is_stream
-                && message.number - first >= WINDOW;
+            let is_reliable = self.channels[message.message].is_reliable && !self.is_stream;
+            let is_early = is_reliable && message.number - first >= WINDOW;
+            // Those that are not reliable are only useful now.
+            let is_early = is_early || size > MOST_AT_ONCE && is_reliable;
+            let retry = retry * 2_u32.pow(waiting.tries.saturating_sub(1).min(LONGER_RETRIES));
             let is_late = |sent| now.saturating_sub(sent) >= retry;
             if !is_early && waiting.sent.is_none_or(is_late) {
                 waiting.sent = Some(now);
+                waiting.tries += 1;
+                size += message.body.len() + MESSAGE_HEADER;
                 due.push(message.clone());
             }
         }
@@ -209,6 +243,7 @@ impl Connection {
         });
         self.last_sent = Some(now);
         self.owes_answer = false;
+        self.unanswered = 0;
         Data {
             number,
             answer: self.received.as_ref().map(|received| Answer {
@@ -233,7 +268,10 @@ impl Connection {
         if !self.is_new(packet.number, now) {
             return Ok(Vec::new());
         }
-        self.owes_answer |= !packet.messages.is_empty();
+        if !packet.messages.is_empty() {
+            self.owes_answer = true;
+            self.unanswered += 1;
+        }
         let mut ready = Vec::new();
         for message in packet.messages {
             let channel = self.channels.get_mut(message.message);
@@ -261,7 +299,7 @@ impl Connection {
             let gap = number - received.last;
             // The bits move, and the packet that was the last one becomes one of them.
             let moved = received.before.checked_shl(gap).unwrap_or(0);
-            received.before = moved | 1_u32.checked_shl(gap - 1).unwrap_or(0);
+            received.before = moved | 1_u64.checked_shl(gap - 1).unwrap_or(0);
             received.last = number;
             received.time = now;
             return true;
@@ -270,7 +308,7 @@ impl Connection {
         if age == 0 || age > ANSWERED {
             return false;
         }
-        let bit = 1 << (age - 1);
+        let bit = 1_u64 << (age - 1);
         let is_new = received.before & bit == 0;
         received.before |= bit;
         is_new
@@ -288,7 +326,7 @@ impl Connection {
             };
             let has_arrived = match age {
                 0 => true,
-                1..=ANSWERED => answer.before & (1 << (age - 1)) != 0,
+                1..=ANSWERED => answer.before & (1_u64 << (age - 1)) != 0,
                 _ => false,
             };
             if !has_arrived && age <= ANSWERED {
@@ -303,6 +341,7 @@ impl Connection {
                 self.forget(&packet.reliable);
             }
             if age == 0 {
+                self.last_answer = now;
                 let held = Duration::from_millis(u64::from(answer.held));
                 self.measure(now.saturating_sub(packet.time).saturating_sub(held));
             }
@@ -409,7 +448,7 @@ mod tests {
             }
             for (from, end) in ends.iter_mut().enumerate() {
                 for packet in end.packets(now) {
-                    let bytes = Packet::Data(packet).write();
+                    let bytes = Packet::Data(packet).write(0);
                     assert!(bytes.len() <= LARGEST);
                     let copies = [0.7, 0.1].iter().filter(|it| random.draw() < **it).count();
                     for _ in 0..copies {
@@ -424,7 +463,7 @@ mod tests {
                     on_the_way.push((time, to, bytes));
                     continue;
                 }
-                let Ok(Packet::Data(packet)) = Packet::read(&bytes) else {
+                let Ok((_, Packet::Data(packet))) = Packet::read(&bytes) else {
                     panic!("it is not what was sent");
                 };
                 for (_, body) in ends[to].receive(packet, now).unwrap() {
@@ -473,7 +512,7 @@ mod tests {
             ends[0].send(0, vec![1; 10]).unwrap();
         }
         let mut arrived = 0;
-        for tick in 0..20 {
+        for tick in 0..30 {
             for from in [0, 1] {
                 for packet in ends[from].packets(TICK * tick) {
                     let messages = ends[1 - from].receive(packet, TICK * tick).unwrap();
@@ -482,6 +521,47 @@ mod tests {
             }
         }
         assert_eq!(arrived, 5000);
+    }
+
+    #[test]
+    fn a_perfect_link_loses_nothing_even_when_it_is_full() {
+        let protocol = protocol(true, true);
+        let mut ends = [0, 1].map(|_| Connection::new(&protocol, false, 1200, Duration::ZERO));
+        for _ in 0..1000 {
+            ends[0].send(0, vec![1; 1100]).unwrap();
+        }
+        let (mut sent, mut arrived) = (0, 0);
+        for tick in 0..40 {
+            let now = TICK * tick;
+            for packet in ends[0].packets(now) {
+                sent += 1;
+                arrived += ends[1].receive(packet, now).unwrap().len();
+                if let Some(answer) = ends[1].urgent_answer(now) {
+                    ends[0].receive(answer, now).unwrap();
+                }
+            }
+            for packet in ends[1].packets(now) {
+                ends[0].receive(packet, now).unwrap();
+            }
+        }
+        assert_eq!(arrived, 1000);
+        assert!(sent < 1050, "{sent}");
+        assert_eq!(ends[0].loss(), Some(0.0));
+    }
+
+    #[test]
+    fn an_end_that_cannot_follow_is_gone() {
+        let mut end = Connection::new(&protocol(true, true), false, LARGEST, Duration::ZERO);
+        for _ in 0..MOST_WAITING {
+            end.send(0, Vec::new()).unwrap();
+        }
+        assert!(!end.is_gone(Duration::ZERO));
+        assert!(end.send(0, Vec::new()).is_err());
+        assert!(end.is_gone(Duration::ZERO));
+        // It speaks, but never tells what it got.
+        let mut end = Connection::new(&protocol(true, true), false, LARGEST, Duration::ZERO);
+        end.receive(Data::default(), TIMEOUT * 2).unwrap();
+        assert!(end.is_gone(TIMEOUT * 2 + TICK));
     }
 
     #[test]

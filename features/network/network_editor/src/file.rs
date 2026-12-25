@@ -5,10 +5,9 @@ use editor_api::ui_kit::{tr, tr_with};
 use engine_api::ecs::World;
 use engine_api::{Assets, Batch, Command, CommandError, Spawn};
 use network_script_types::Script;
-use network_types::{NetworkError, NetworkGame, ScriptFile};
+use network_types::{NetworkError, NetworkGame, ScriptFile, Stamp};
 use scene_types::Name;
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::path::PathBuf;
 
 /// What a new project starts from.
 const NEW_SCRIPT: &str = include_str!("new.lua");
@@ -19,7 +18,7 @@ pub struct SceneScript {
     /// From the folder of the assets.
     pub path: String,
     folder: PathBuf,
-    stamp: Option<(SystemTime, u64)>,
+    stamp: Option<Stamp>,
     pub text: String,
     /// The same as blocks, or why it is not Lua. With the line, as `2: ...`.
     pub script: Result<Script, String>,
@@ -50,7 +49,7 @@ impl SceneScript {
             return false;
         };
         let file = ScriptFile::new(&assets.folder, &path);
-        let stamp = file.as_ref().ok().and_then(|file| stamp_of(file.path()));
+        let stamp = file.as_ref().ok().and_then(ScriptFile::stamp);
         let is_known = self.path == path && self.folder == assets.folder && self.stamp == stamp;
         if is_known && stamp.is_some() {
             return true;
@@ -80,11 +79,6 @@ impl SceneScript {
             text: Some(text),
         }
     }
-}
-
-fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
-    let file = path.metadata().ok()?;
-    Some((file.modified().ok()?, file.len()))
 }
 
 /// Writes a script, or removes it.

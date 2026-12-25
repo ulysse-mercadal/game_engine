@@ -17,7 +17,7 @@ pub use effect::{Fate, LinkConditions, LinkEffect, LinkEffects, Random};
 pub use field::{FieldKind, FieldKinds, FieldOption};
 pub use function::{GameHost, Parameter, ParameterKind, ScriptFunction, ScriptFunctions, Side};
 pub use protocol::{Field, Message, Protocol, Sender};
-pub use script::{Moment, ScriptFile};
+pub use script::{Moment, ScriptFile, Stamp};
 pub use status::{
     Direction, LinkState, LoggedMessage, NetworkProblem, NetworkStatus, PeerStatus, Traffic,
 };

@@ -1,5 +1,6 @@
 use crate::{NetworkError, ParameterKind};
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 
 /// When a script does something: `on_tick("client", function() ... end)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +69,10 @@ pub struct ScriptFile {
     full: PathBuf,
 }
 
+/// See [`ScriptFile::stamp`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp(SystemTime, u64);
+
 impl ScriptFile {
     /// `path` starts from the folder of the assets, and cannot lead out of it: scenes may come
     /// from someone else.
@@ -90,6 +95,12 @@ impl ScriptFile {
     pub fn read(&self) -> Result<String, NetworkError> {
         let text = std::fs::read_to_string(&self.full);
         text.map_err(|error| self.problem("read", &error))
+    }
+
+    /// Changes when the file does. `None` if it is not there.
+    pub fn stamp(&self) -> Option<Stamp> {
+        let file = self.full.metadata().ok()?;
+        Some(Stamp(file.modified().ok()?, file.len()))
     }
 
     /// Nobody ever sees a file that is only written in part.
