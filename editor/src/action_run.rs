@@ -23,6 +23,8 @@ pub struct ActionRun {
     name: String,
     /// What the user reads to undo them, or none for the one of the first change.
     label: Option<String>,
+    /// The frame where the user asked for them.
+    frame: Option<u64>,
     owner: Owner,
     steps: Vec<RunStep>,
     done: Vec<ActionResult>,
@@ -42,7 +44,7 @@ pub enum Owner {
     Assistant,
 }
 
-/// An action that waits for those that are being run.
+/// An action that waits for those that are being run, see [`Editor::can_wait`].
 pub struct Asked {
     pub id: String,
     pub input: ActionInput,
@@ -111,6 +113,7 @@ impl Editor {
         ActionRun {
             label: (owner == Owner::Assistant).then(|| name.clone()),
             name,
+            frame: None,
             owner,
             steps,
             done: Vec::new(),
@@ -344,6 +347,7 @@ impl Editor {
         let step = RunStep::Known(id.to_owned(), input.clone());
         let mut run = self.begin_actions(Owner::User, name, vec![step]);
         run.label = label;
+        run.frame = Some(ctx.cumulative_frame_nr());
         run.next = Some(ReadyStep {
             input,
             prepared: Some(prepared),
@@ -378,6 +382,19 @@ impl Editor {
     /// What the actions that are being run are called, if some are.
     pub(crate) fn running_actions(&self) -> Option<&str> {
         self.action_run.as_ref().map(|run| &*run.name)
+    }
+
+    /// Whether an action that is asked for now is done after those that are being run. What the user
+    /// asks for in a later frame than theirs is for a scene that they are changing.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `is_late` - See [`Commands::act_late`](editor_api::Commands::act_late).
+    pub(crate) fn can_wait(&self, ctx: &Context, is_late: bool) -> bool {
+        let frame = Some(ctx.cumulative_frame_nr());
+        let run = self.action_run.as_ref();
+        run.is_some_and(|run| is_late || run.frame == frame)
     }
 
     /// What the user can take back now, if there is something.

@@ -44,6 +44,8 @@ pub struct ActionRequest {
     pub gesture: Option<Id>,
     /// See [`Commands::act_as`].
     pub label: Option<String>,
+    /// See [`Commands::act_late`].
+    pub is_late: bool,
 }
 
 impl ActionRequest {
@@ -59,6 +61,7 @@ impl ActionRequest {
             settings: value_of(action),
             gesture,
             label: None,
+            is_late: false,
         }
     }
 }
@@ -72,6 +75,19 @@ impl Commands {
     /// * `action` - What to do, with its settings.
     pub fn act<A: Action>(&mut self, action: &A) {
         self.actions.push(ActionRequest::new(action, None));
+    }
+
+    /// The same for what the user asked for earlier, once it is computed. It waits for the end of the
+    /// actions that are being run, when what the user asks for meanwhile is refused.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What to do, with its settings. It has to fail if what it is for changed.
+    pub fn act_late<A: Action>(&mut self, action: &A) {
+        self.actions.push(ActionRequest {
+            is_late: true,
+            ..ActionRequest::new(action, None)
+        });
     }
 
     /// The same with another name in the list of changes, when the user knows it as something more

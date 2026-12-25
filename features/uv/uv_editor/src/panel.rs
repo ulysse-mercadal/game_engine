@@ -365,7 +365,7 @@ impl UvPanel {
                     base: operation.base.clone(),
                     result: Ok(mesh),
                 });
-                ctx.commands.act(&action);
+                ctx.commands.act_late(&action);
                 return true;
             }
             Ok(_) => {
