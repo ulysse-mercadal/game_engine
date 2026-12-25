@@ -34,7 +34,8 @@ struct Entry {
 }
 
 impl Editor {
-    /// The actions that do something like this, the closest first.
+    /// The actions that do something like this, the closest first. A word that few of them have counts
+    /// more than one that is everywhere.
     ///
     /// # Arguments
     ///
@@ -45,9 +46,29 @@ impl Editor {
         if wanted.is_empty() {
             return overview(&entries);
         }
-        let scored = entries.iter().map(|entry| (entry.score(&wanted), entry));
+        let mut scores = vec![0; entries.len()];
+        for word in &wanted {
+            let of_word: Vec<_> = entries.iter().map(|entry| entry.score(word)).collect();
+            let users = of_word.iter().filter(|score| **score > 0).count();
+            let rarity = 1 + (entries.len() / users.max(1)).max(1).ilog2();
+            let of_word = of_word.into_iter().map(|score| score * rarity);
+            scores
+                .iter_mut()
+                .zip(of_word)
+                .for_each(|(sum, it)| *sum += it);
+        }
+        let scored = scores.into_iter().zip(&entries);
         let mut found: Vec<_> = scored.filter(|(score, _)| *score > 0).collect();
-        found.sort_by_key(|(score, entry)| (std::cmp::Reverse(*score), entry.id, entry.kind));
+        found.sort_by_key(|(score, entry)| {
+            let is_kind = entry.kind.is_some();
+            (
+                std::cmp::Reverse(*score),
+                is_kind,
+                entry.label.len(),
+                entry.id,
+                entry.kind,
+            )
+        });
         let count = found.len();
         found.truncate(MOST_FOUND);
         let mut text = String::new();
@@ -320,31 +341,28 @@ impl Editor {
 }
 
 impl Entry {
-    /// How close it is to what someone looks for. 0 if it has none of the words.
+    /// How much a word is about it. 0 if it does not have the word.
     ///
     /// # Arguments
     ///
-    /// * `wanted` - The words, as [`words_of`] gives them.
-    fn score(&self, wanted: &HashSet<String>) -> u32 {
+    /// * `word` - One of those that [`words_of`] gives.
+    fn score(&self, word: &str) -> u32 {
         let kind = self.kind.unwrap_or_default();
         let names = [self.id, kind, self.label, tr(self.label)].map(words_of);
         let names: HashSet<_> = names.into_iter().flatten().collect();
         let about = words_of(&self.about);
-        let score = |word: &String| {
-            let is_like = |words: &HashSet<String>| words.iter().any(|it| is_like(it, word));
-            let name = match names.contains(word) {
-                true => IN_NAME,
-                false if is_like(&names) => LIKE_NAME,
-                false => 0,
-            };
-            let about = match about.contains(word) {
-                true => IN_ABOUT,
-                false if is_like(&about) => LIKE_ABOUT,
-                false => 0,
-            };
-            name + about
+        let is_like = |words: &HashSet<String>| words.iter().any(|it| is_like(it, word));
+        let name = match names.contains(word) {
+            true => IN_NAME,
+            false if is_like(&names) => LIKE_NAME,
+            false => 0,
         };
-        wanted.iter().map(score).sum()
+        let about = match about.contains(word) {
+            true => IN_ABOUT,
+            false if is_like(&about) => LIKE_ABOUT,
+            false => 0,
+        };
+        name + about
     }
 }
 

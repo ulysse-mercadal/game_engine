@@ -26,11 +26,15 @@ impl LogicPlugin for BevelPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.bevel")]
 pub struct Bevel {
+    /// What is replaced.
     pub target: Target,
+    /// How far the cut goes from the old place, in meters.
     pub width: f32,
+    /// How many faces there are across the cut.
     pub segments: u32,
     /// 0.5 is round, 0.25 flat.
     pub profile: f32,
+    /// Which ones are cut.
     pub limit: Limit,
     /// With [`Limit::Angle`], edges where faces turn less than this stay. In radians.
     pub angle: f32,

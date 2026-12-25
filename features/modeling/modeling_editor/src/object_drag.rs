@@ -2,12 +2,12 @@
 
 use crate::motion::{End, Motion};
 use editor_api::egui::{Pos2, Ui};
-use editor_api::ui_kit::tr;
 use engine_api::ecs::Entity;
-use engine_api::{Batch, SetComponent};
 use glam::{Affine3A, Vec3};
 use modeling_types::Gesture;
-use scene_editor_types::{ObjectBefore, ObjectChange, Snap, ToolContext, place_objects};
+use scene_editor_types::{
+    ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, Snap, ToolContext, place_objects,
+};
 use scene_types::{GlobalTransform, Transform};
 
 /// A size of 0 could not be changed anymore.
@@ -88,10 +88,11 @@ impl ObjectDrag {
         }
         let is_valid = new.iter().all(|(_, place)| place.affine().is_finite());
         if end == End::Accept && is_valid {
-            let new = new
-                .iter()
-                .map(|(entity, new)| SetComponent::new(*entity, new));
-            ctx.commands.run(tr(self.label), Batch::of(new));
+            let places = new.into_iter();
+            let places = places.map(|(object, transform)| ObjectPlace { object, transform });
+            ctx.commands.act(&PlaceObjects {
+                places: places.collect(),
+            });
         }
         None
     }

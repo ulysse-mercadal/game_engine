@@ -30,6 +30,7 @@ pub struct Array {
     pub count: u32,
     /// In sizes of the mesh.
     pub relative_offset: Option<Vec3>,
+    /// In meters.
     pub constant_offset: Option<Vec3>,
     /// Its place, rotation and scale make each copy follow the one before.
     pub object: Option<Entity>,

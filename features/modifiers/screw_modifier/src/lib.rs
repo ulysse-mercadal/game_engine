@@ -30,9 +30,11 @@ impl LogicPlugin for ScrewPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.screw")]
 pub struct Screw {
+    /// The axis of the object to turn around.
     pub axis: Axis,
     /// In radians.
     pub angle: f32,
+    /// How many parts there are from the start to the end.
     pub steps: u32,
     /// How far it goes along the axis.
     pub height: f32,

@@ -3,7 +3,7 @@
 
 mod actions;
 
-pub use actions::{AddComponent, EnableComponents, RemoveComponents, SetComponents};
+pub use actions::{AddComponent, EnableComponents, RemoveComponents, SetComponents, completed};
 
 use editor_api::egui::{Id, Ui};
 use editor_api::{ComponentLook, PanelContext};

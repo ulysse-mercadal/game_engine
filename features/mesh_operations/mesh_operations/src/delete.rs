@@ -9,6 +9,7 @@ use modeling_types::{Operation, OperationError};
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.delete")]
 pub struct Delete {
+    /// What to remove among the selected parts.
     pub what: Removed,
 }
 

@@ -26,6 +26,7 @@ impl LogicPlugin for CastPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.cast")]
 pub struct Cast {
+    /// Where the vertices go.
     pub shape: Shape,
     /// How far they go, from 0 to 1. More goes past the shape.
     pub factor: f32,

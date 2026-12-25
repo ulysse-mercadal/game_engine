@@ -525,9 +525,12 @@ fn every_action_is_described() {
     assert!(names.len() >= 10, "{all}");
     let read = session.get("describe_actions", json!({ "actions": names }));
     let read: Vec<Value> = serde_json::from_str(&read).unwrap();
+    let mut kinds = Vec::new();
     for action in read {
         let id = &action["action"];
         assert!(action["about"] != "", "{id} says nothing");
+        let of_action = action["kinds"].as_object().into_iter().flatten();
+        kinds.extend(of_action.map(|(kind, _)| json!({ "action": id, "kind": kind })));
         for (name, setting) in action["settings"].as_object().unwrap() {
             assert!(
                 setting["about"].is_string(),
@@ -535,6 +538,17 @@ fn every_action_is_described() {
             );
         }
     }
+    let read = session.get("describe_actions", json!({ "actions": kinds }));
+    let read: Vec<Value> = serde_json::from_str(&read).unwrap();
+    let silent = read.iter().flat_map(|action| {
+        let kind = &action["kind"];
+        let settings = kind["settings"].as_object().unwrap().iter();
+        let silent = settings.filter(|(_, setting)| !setting["about"].is_string());
+        let silent = silent.map(move |(name, _)| format!("{}.{name}", kind["kind"]));
+        silent.chain((kind["about"] == "").then(|| kind["kind"].to_string()))
+    });
+    let silent: Vec<_> = silent.collect();
+    assert!(silent.is_empty(), "nothing is said of {silent:#?}");
 }
 
 /// Runs actions together, and returns what they answered.
@@ -812,4 +826,50 @@ fn what_an_ai_changes_is_recorded_as_keys() {
     assert_eq!(frames(&session.window, lamp, "translation", 0).len(), 1);
     undo(&mut session.window);
     assert!(frames(&session.window, lamp, "translation", 0).is_empty());
+}
+
+#[test]
+fn an_ai_models_a_mesh() {
+    let mut session = Session::new();
+    let facing_up = json!({ "object": "$1", "parts": "Faces", "facing": [0, 1, 0] });
+    let extrude = json!({
+        "object": "$1", "kind": "mesh.extrude", "settings": { "offset": [0, 0.5, 0] },
+    });
+    let made = run(
+        &mut session,
+        json!([
+            { "action": "mesh.add", "settings": { "kind": "mesh.add_cube", "name": "Tower" } },
+            { "action": "mesh.select", "settings": facing_up },
+            { "action": "mesh.operate", "settings": extrude },
+            { "action": "mesh.read", "settings": { "object": "$1" } },
+            { "action": "modifier.add", "settings": {
+                "object": "$1", "kind": "modifier.subdivision",
+            } },
+        ]),
+    );
+    assert!(made.contains("\"faces\":10"), "{made}");
+    let world = session.window.state().world();
+    let tower = find(world, "Tower");
+    assert_eq!(world.sources::<ChildOf>(tower).len(), 1);
+    let modifier = world.sources::<ChildOf>(tower)[0];
+
+    let old = json!({ "object": format!("{tower:?}"), "elements": [0], "version": "0" });
+    let old = json!([{ "action": "mesh.select", "settings": old }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": old }));
+    assert!(why.contains("relisez"), "{why}");
+    let again = json!({ "settings": { "offset": [0, 2.0, 0] } });
+    let modifier = json!({ "modifier": format!("{modifier:?}"), "settings": { "levels": 2 } });
+    let changed = run(
+        &mut session,
+        json!([
+            { "action": "modifier.set", "settings": modifier },
+            { "action": "mesh.change_last", "settings": again },
+            { "action": "mesh.read", "settings": { "object": format!("{tower:?}") } },
+        ]),
+    );
+    assert!(changed.contains("2.5"), "{changed}");
+    undo(&mut session.window);
+    undo(&mut session.window);
+    let world = session.window.state().world();
+    assert!(!world.is_alive(tower));
 }

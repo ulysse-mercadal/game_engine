@@ -1,12 +1,6 @@
-3 features/modeling/modeling_editor/src/drag.rs
-5 features/modeling/modeling_editor/src/edit_mode.rs
-7 features/modeling/modeling_editor/src/modifiers_panel.rs
-1 features/modeling/modeling_editor/src/object_drag.rs
-3 features/modeling/modeling_editor/src/object_mode.rs
-1 features/modeling/modeling_editor/src/operation_panel.rs
+1 features/modeling/modeling_editor/src/edit_mode.rs
 2 features/modeling/modeling_editor/src/tool.rs
 1 features/paint/paint_editor/src/image_panel.rs
 1 features/paint/paint_editor/src/tool.rs
 2 features/rig/rig_editor/src/weights/tool.rs
 1 features/scene/scene_editor/src/viewport.rs
-1 features/uv/uv_editor/src/panel.rs

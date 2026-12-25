@@ -3,14 +3,18 @@
 mod actions;
 mod kept;
 mod last;
+mod mesh;
 mod modifier;
+mod operate;
 mod operation;
 mod running;
 
 pub use actions::MakeMeshEditable;
 pub use kept::KeptSettings;
 pub use last::LastOperation;
+pub use mesh::MeshToChange;
 pub use modifier::{ModifierLook, ModifierLooks};
+pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts};
 pub use operation::{OperationEntry, OperationLook, OperationLooks, OperationMenu, Target, menus};
 pub use running::{RunningOperation, apply_operation, find_operation};
 

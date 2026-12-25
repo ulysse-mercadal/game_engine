@@ -3,7 +3,8 @@
 use crate::operations::replace;
 use crate::pick::{Picker, Zone};
 use crate::state::Edited;
-use edit_mesh_types::Domain;
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::Commands;
 use editor_api::egui::{
     Color32, Event, Id, InputState, Key, Modifiers, Pos2, Rect, Shape, Stroke, StrokeKind, Ui,
@@ -27,11 +28,14 @@ pub enum Area {
 }
 
 /// What happens to the elements that are found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     /// They are the only ones selected.
+    #[default]
     Replace,
+    /// The others stay selected.
     Add,
+    /// They are not selected anymore.
     Remove,
     /// The opposite of what they were.
     Toggle,
@@ -104,7 +108,7 @@ impl Area {
                     return Some(Self::Box { start, mode });
                 }
                 let found = picker.inside(domain, Zone::Box(shape));
-                if let Some(selection) = selected(edited, domain, &found, mode) {
+                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
                     write(commands, edited, &selection, None);
                 }
                 None
@@ -119,7 +123,7 @@ impl Area {
                     return Some(Self::Lasso { line, mode });
                 }
                 let found = picker.inside(domain, Zone::Lasso(&line));
-                if let Some(selection) = selected(edited, domain, &found, mode) {
+                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
                     write(commands, edited, &selection, None);
                 }
                 None
@@ -142,7 +146,7 @@ impl Area {
                 let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
                 let mode = if removes { Mode::Remove } else { Mode::Add };
                 let found = picker.inside(domain, Zone::Circle(pointer, radius));
-                if let Some(selection) = selected(edited, domain, &found, mode) {
+                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
                     write(commands, edited, &selection, Some(stroke));
                 }
                 let stroke = Some(stroke);
@@ -183,8 +187,14 @@ fn draw_loop(ui: &Ui, area: Rect, points: &[Pos2]) {
 }
 
 /// The selection once these elements are found. `None` if it stays the same.
-pub fn selected(edited: &Edited, domain: Domain, found: &[u32], mode: Mode) -> Option<Selection> {
-    let mesh = &edited.mesh;
+///
+/// # Arguments
+///
+/// * `mesh` - Where they are, with what is selected now.
+/// * `domain` - What they are.
+/// * `found` - Their numbers.
+/// * `mode` - What to do with them.
+pub fn selected(mesh: &EditMesh, domain: Domain, found: &[u32], mode: Mode) -> Option<Selection> {
     let old = Selection::of(mesh);
     let mut list = match mode {
         Mode::Replace => vec![false; mesh.count(domain)],
@@ -203,7 +213,7 @@ pub fn selected(edited: &Edited, domain: Domain, found: &[u32], mode: Mode) -> O
 }
 
 /// Those with the same `stroke` are undone together.
-pub fn write(commands: &mut Commands, edited: &Edited, selection: &Selection, stroke: Option<Id>) {
+fn write(commands: &mut Commands, edited: &Edited, selection: &Selection, stroke: Option<Id>) {
     let mut mesh = (*edited.mesh).clone();
     selection.write(&mut mesh);
     let change = replace(&edited.path, Arc::new(mesh));
