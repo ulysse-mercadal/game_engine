@@ -82,7 +82,7 @@ fn layers() -> FieldLook {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
+/// * `world` - Where to look.
 fn bone_names(world: WorldView, _: &Value) -> Vec<(String, String)> {
     let bones = world.query::<&Bone>();
     let names: BTreeSet<_> = bones.iter().map(|bone| bone.name.clone()).collect();
@@ -91,17 +91,31 @@ fn bone_names(world: WorldView, _: &Value) -> Vec<(String, String)> {
     std::iter::once(all).chain(names).collect()
 }
 
+/// The animations that the user can choose.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 fn clips(world: WorldView, _: &Value) -> Vec<(String, String)> {
     let assets = world.resource::<Assets>();
     choices(assets.as_deref().map(Assets::names::<Clip>))
 }
 
+/// The skeletons that the user can choose.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 fn skeletons(world: WorldView, _: &Value) -> Vec<(String, String)> {
     let assets = world.resource::<Assets>();
     choices(assets.as_deref().map(Assets::names::<Skeleton>))
 }
 
-/// The user reads the name in the file, then the file.
+/// Each name with what the user reads: the name in the file, then the file.
+///
+/// # Arguments
+///
+/// * `names` - The names of the assets, if there are any.
 fn choices(names: Option<Vec<&str>>) -> Vec<(String, String)> {
     let names = names.unwrap_or_default().into_iter();
     let choices = names.map(|name| {

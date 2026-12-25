@@ -33,6 +33,12 @@ pub struct RowResponse {
 }
 
 impl TreeRow<'_> {
+    /// Draws the row.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `id` - The id of the row.
     pub fn show(&self, ui: &mut Ui, id: Id) -> RowResponse {
         let theme = Theme::of(ui);
         let (_, area) = ui.allocate_space(vec2(ui.available_width(), size::ROW));
@@ -84,7 +90,16 @@ impl TreeRow<'_> {
         }
     }
 
-    /// Open, it is only there for the row that the user looks at.
+    /// Draws the eye that shows or hides something. While the thing is visible, the eye is
+    /// only drawn if the row is selected or under the mouse, or if the eye has the
+    /// keyboard. Returns whether it was clicked.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `id` - The id of the row.
+    /// * `area` - The row.
+    /// * `row` - What the user does with the row.
     fn eye(&self, ui: &Ui, id: Id, area: Rect, row: &Response) -> bool {
         let Some(is_visible) = self.is_visible else {
             return false;
@@ -111,6 +126,14 @@ impl TreeRow<'_> {
         response.on_hover_text(action).clicked()
     }
 
+    /// Draws the arrow that folds or unfolds what is below the row. Returns whether it was
+    /// clicked.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `id` - The id of the row.
+    /// * `center` - The middle of the arrow.
     fn chevron(&self, ui: &Ui, id: Id, center: egui::Pos2) -> bool {
         let Some(is_open) = self.is_open else {
             return false;

@@ -6,8 +6,8 @@ use scene_types::{Previewed, Transform};
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `entity` - the one to look for
+/// * `world` - Where to look.
+/// * `entity` - The one to look for.
 pub fn real_transform(world: &World, entity: Entity) -> Affine3A {
     let Some(now) = world.get::<Transform>(entity) else {
         return Affine3A::IDENTITY;
@@ -22,8 +22,8 @@ pub fn real_transform(world: &World, entity: Entity) -> Affine3A {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `entity` - the one to look for
+/// * `world` - Where to look.
+/// * `entity` - The one to look for.
 pub fn real_place(world: &World, entity: Entity) -> Affine3A {
     let mut place = real_transform(world, entity);
     let mut next = world.get::<ChildOf>(entity).map(|link| link.0);

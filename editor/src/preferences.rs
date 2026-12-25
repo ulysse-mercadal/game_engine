@@ -36,11 +36,16 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    /// The language that the user chose, or the one of the system.
     pub fn language(self) -> Language {
         self.language.unwrap_or_else(system_language)
     }
 
-    /// Returns false if the window already follows them.
+    /// Makes the window follow the preferences. Returns false if it already does.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub fn apply(self, ctx: &Context) -> bool {
         let id = Id::unique("preferences");
         if ctx.data(|data| data.get_temp(id)) == Some(self) {

@@ -64,6 +64,12 @@ impl Panel for TrafficPanel {
     }
 }
 
+/// The line of a message.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `message` - The message.
 fn show_message(ui: &mut Ui, message: &LoggedMessage) {
     let theme = Theme::of(ui);
     let text = |text: String, color| RichText::new(text).monospace().color(color);
@@ -94,6 +100,10 @@ fn show_message(ui: &mut Ui, message: &LoggedMessage) {
 }
 
 /// Values in one line, with short numbers.
+///
+/// # Arguments
+///
+/// * `value` - The values.
 fn short(value: &Value) -> String {
     let join = |parts: Vec<String>| parts.join(" ");
     match value {

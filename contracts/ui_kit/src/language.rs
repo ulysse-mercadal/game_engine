@@ -35,7 +35,11 @@ impl Language {
         }
     }
 
-    /// The one of a locale such as `fr_CA.UTF-8`. English for those that are not there.
+    /// The language of a locale. English for those that are not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `locale` - The locale of the system, such as `fr_CA.UTF-8`.
     pub fn of_locale(locale: &str) -> Self {
         let code = locale.split(['-', '_', '.']).next().unwrap_or_default();
         let mut all = Self::ALL.into_iter();
@@ -59,18 +63,34 @@ struct Texts {
 }
 
 impl Texts {
+    /// Adds texts to a language. A text that is already there with the same translation is
+    /// left alone, since a plugin that is reloaded gives it again. Another translation
+    /// replaces the old one.
+    ///
+    /// # Arguments
+    ///
+    /// * `language` - The language of the texts.
+    /// * `file` - A JSON object from English to the language.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the file is not valid.
     fn add(&mut self, language: Language, file: &str) {
         let texts: HashMap<String, String> =
             serde_json::from_str(file).expect("the file of texts is valid");
         let known = self.known.entry(language).or_default();
         for (english, text) in texts {
-            // A plugin that is reloaded gives them again.
             if known.get(&english).is_none_or(|old| *old != text) {
                 known.insert(english, text.leak());
             }
         }
     }
 
+    /// The text in the language of the user, if there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `english` - The text in English.
     fn find(&self, english: &str) -> Option<&'static str> {
         self.known.get(&self.language)?.get(english).copied()
     }
@@ -80,23 +100,41 @@ fn texts() -> RwLockReadGuard<'static, Texts> {
     TEXTS.read().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The language of the user.
 pub fn language() -> Language {
     texts().language
 }
 
+/// Changes the language of the user.
+///
+/// # Arguments
+///
+/// * `language` - The new one.
 pub fn set_language(language: Language) {
     let mut texts = TEXTS.write().unwrap_or_else(PoisonError::into_inner);
     texts.language = language;
 }
 
-/// Adds the texts of a plugin: a JSON object from English to the language. Panics if the
-/// file is not valid, because it is a part of the plugin.
+/// Adds the texts of a plugin, or of the editor.
+///
+/// # Arguments
+///
+/// * `language` - The language of the texts.
+/// * `file` - A JSON object from English to the language.
+///
+/// # Panics
+///
+/// Panics if the file is not valid, because it is a part of the program.
 pub fn add_texts(language: Language, file: &str) {
     let mut texts = TEXTS.write().unwrap_or_else(PoisonError::into_inner);
     texts.add(language, file);
 }
 
 /// Translates a text. What users wrote must not go through it.
+///
+/// # Arguments
+///
+/// * `english` - The text in English.
 pub fn tr(english: &str) -> &str {
     texts().find(english).unwrap_or(english)
 }
@@ -107,10 +145,16 @@ pub fn tr(english: &str) -> &str {
 /// let text = ui_kit::tr_with("{count} files", &[("count", &3)]);
 /// assert_eq!(text, "3 files");
 /// ```
+///
+/// The names are only looked for once, because a value may have braces.
+///
+/// # Arguments
+///
+/// * `english` - The text in English.
+/// * `values` - The names in the text, each with its value.
 pub fn tr_with(english: &str, values: &[(&str, &dyn Display)]) -> String {
     let mut rest = tr(english);
     let mut text = String::new();
-    // Once, because a value may have braces.
     while let Some((before, after)) = rest.split_once('{') {
         text.push_str(before);
         let (name, after) = after.split_once('}').unwrap_or((after, ""));

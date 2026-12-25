@@ -33,7 +33,13 @@ pub enum Handle {
 }
 
 impl Gizmo {
-    /// On an object. `None` behind the eye.
+    /// The gizmo of an object. `None` behind the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the object is.
+    /// * `is_local` - Whether the axes are those of the object, and not of the world.
+    /// * `projection` - Where things are on the screen.
     pub fn on(place: &Affine3A, is_local: bool, projection: &Projection) -> Option<Self> {
         let center = Vec3::from(place.translation);
         let ray = projection.ray(projection.point(center)?);
@@ -49,11 +55,19 @@ impl Gizmo {
     }
 
     /// The point of the world at some place along the axes, in points of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place, along each axis.
     pub fn at(&self, place: Vec3) -> Vec3 {
         self.center + self.axes * place * self.unit
     }
 
-    /// Axis to turn around.
+    /// The axis to turn around.
+    ///
+    /// # Arguments
+    ///
+    /// * `handle` - The handle.
     pub fn around(&self, handle: Handle) -> Vec3 {
         match handle {
             Handle::Axis(axis) | Handle::Plane(axis) => self.axes.col(axis),
@@ -63,6 +77,11 @@ impl Gizmo {
 
     /// Where the mouse holds an axis or a plane, in meters along each axis. `None` if they
     /// go straight to the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `handle` - The handle.
+    /// * `ray` - What the mouse points to.
     pub fn held(&self, handle: Handle, ray: Ray) -> Option<Vec3> {
         match handle {
             Handle::Axis(axis) => {
@@ -86,7 +105,11 @@ impl Gizmo {
     }
 }
 
-/// Without the scale, even if it is flat.
+/// How an object is turned, without its scale, even if it is flat.
+///
+/// # Arguments
+///
+/// * `place` - Where the object is.
 fn rotation(place: &Affine3A) -> Quat {
     let (_, rotation, _) = place.to_scale_rotation_translation();
     match rotation.is_finite() {
@@ -96,6 +119,12 @@ fn rotation(place: &Affine3A) -> Quat {
 }
 
 /// How far along a line is its closest point to a ray. `None` behind the eye.
+///
+/// # Arguments
+///
+/// * `start` - A point of the line.
+/// * `axis` - The direction of the line, with a length of 1.
+/// * `ray` - What the mouse points to.
 fn along(start: Vec3, axis: Vec3, ray: Ray) -> Option<f32> {
     let direction = ray.direction.normalize();
     let cosine = axis.dot(direction);
@@ -111,6 +140,12 @@ fn along(start: Vec3, axis: Vec3, ray: Ray) -> Option<f32> {
 }
 
 /// Closest point of a line to another point, both on the screen.
+///
+/// # Arguments
+///
+/// * `point` - The other point.
+/// * `start` - The start of the line.
+/// * `end` - Its end.
 pub fn closest_on_line(point: Pos2, [start, end]: [Pos2; 2]) -> Pos2 {
     let line = end - start;
     let length = line.length_sq();
@@ -120,7 +155,11 @@ pub fn closest_on_line(point: Pos2, [start, end]: [Pos2; 2]) -> Pos2 {
     start + line * ((point - start).dot(line) / length).clamp(0.0, 1.0)
 }
 
-/// A quarter turn on the screen.
+/// Turns a direction by a quarter turn on the screen.
+///
+/// # Arguments
+///
+/// * `vector` - The direction.
 pub fn perpendicular(vector: Vec2) -> Vec2 {
     vec2(-vector.y, vector.x)
 }
@@ -136,7 +175,11 @@ mod tests {
         unit: 0.01,
     };
 
-    /// From an eye in front of the center, a bit above.
+    /// The ray to a point, from an eye in front of the center and a bit above.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point that it looks at.
     fn towards(point: Vec3) -> Ray {
         let origin = Vec3::new(0.0, 1.0, 5.0);
         Ray {
@@ -155,15 +198,15 @@ mod tests {
         assert!(on_plane.distance(Vec3::new(1.0, 2.0, 0.0)) < 1e-4);
     }
 
+    /// Neither the ground, straight ahead and above, nor the axis that goes away from
+    /// the eye, at its end and beyond.
     #[test]
     fn nothing_is_held_towards_the_horizon() {
         let eye = towards(Vec3::ZERO).origin;
         let held = |handle, direction| GIZMO.held(handle, towards(eye + direction));
-        // The ground, straight ahead and above.
         for direction in [Vec3::NEG_Z, Vec3::new(0.0, 0.2, -1.0)] {
             assert_eq!(held(Handle::Plane(1), direction), None);
         }
-        // The axis that goes away from the eye, at its end and beyond.
         for direction in [Vec3::NEG_Z, Vec3::new(0.0, 0.2, -1.0)] {
             assert_eq!(held(Handle::Axis(2), direction), None);
         }

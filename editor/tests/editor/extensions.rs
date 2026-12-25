@@ -40,6 +40,11 @@ impl ToolbarPart for Bell {
     }
 }
 
+/// Whether the button that a plugin adds is there.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn has_bell(window: &Window) -> bool {
     let bell = window.query_by_role_and_label(Role::Button, "Ring");
     bell.is_some()
@@ -132,6 +137,9 @@ impl Panel for Previewer {
     }
 }
 
+/// A preview is not a change, so there is nothing to undo.
+///
+/// Over the scene, the key is for the menu.
 #[test]
 fn a_panel_takes_the_keys_under_the_mouse_and_shows_previews() {
     let mut window = open();
@@ -161,12 +169,10 @@ fn a_panel_takes_the_keys_under_the_mouse_and_shows_previews() {
     press(&mut window, Modifiers::NONE, Key::H);
     assert!(!is_hidden(&window));
     assert_eq!(place(&window), Vec3::splat(7.0));
-    // There is nothing to undo.
     undo(&mut window);
     assert_eq!(place(&window), Vec3::splat(7.0));
     assert_ne!(place(&window), before);
 
-    // Over the scene, the key is for the menu.
     window.hover_at(pos2(695.0, 397.0));
     press(&mut window, Modifiers::NONE, Key::H);
     assert!(is_hidden(&window));

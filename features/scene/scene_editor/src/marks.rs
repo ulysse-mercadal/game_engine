@@ -13,6 +13,12 @@ const REACH: f32 = 6.0;
 pub struct Marks(Vec<(Entity, Vec<[Pos2; 2]>)>);
 
 impl Marks {
+    /// Asks the plugins for the marks of the scene, and puts them on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    /// * `projection` - How the view shows the world.
     pub fn read(ctx: &PanelContext, projection: &Projection) -> Self {
         let selected = ctx.selection.entities();
         let marks = ctx.extensions.get::<ViewMarks>();
@@ -25,7 +31,11 @@ impl Marks {
         Self(marks.collect())
     }
 
-    /// The one under the mouse.
+    /// The entity whose mark is under the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `pointer` - Where the mouse is.
     pub fn at(&self, pointer: Pos2) -> Option<Entity> {
         let distances = self.0.iter().map(|(entity, lines)| {
             let distances = lines.iter().map(|ends| distance(pointer, *ends));
@@ -35,6 +45,12 @@ impl Marks {
         closest.filter(|(_, it)| *it <= REACH).map(|(it, _)| it)
     }
 
+    /// Draws the marks. Those of what is selected or under the mouse stand out.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `ctx` - What the panel can read and change.
     pub fn show(&self, ui: &Ui, ctx: &PanelContext) {
         let usual = Theme::of(ui).text.gamma_multiply(0.6);
         for (entity, lines) in &self.0 {
@@ -50,7 +66,13 @@ impl Marks {
     }
 }
 
-/// From a point to a segment.
+/// How far a point is from a segment.
+///
+/// # Arguments
+///
+/// * `point` - The point.
+/// * `start` - An end of the segment.
+/// * `end` - The other one.
 fn distance(point: Pos2, [start, end]: [Pos2; 2]) -> f32 {
     let along = end - start;
     let length = along.length_sq().max(f32::EPSILON);

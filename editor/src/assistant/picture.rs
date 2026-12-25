@@ -11,6 +11,11 @@ use std::sync::{Arc, OnceLock};
 pub struct Picture(Arc<OnceLock<Reply>>);
 
 impl Picture {
+    /// Asks the window for a picture, which is ready some frames later.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub fn take(ctx: &Context) -> Self {
         let made = Arc::new(OnceLock::new());
         let (filled, waiting) = (made.clone(), ctx.clone());
@@ -23,12 +28,18 @@ impl Picture {
         Self(made)
     }
 
+    /// The answer for the AI, once it is ready.
     pub fn reply(&self) -> Option<Reply> {
         self.0.get().cloned()
     }
 }
 
 /// One point of the window is one pixel, for the places in the picture to be those to click.
+///
+/// # Arguments
+///
+/// * `image` - The picture of the window.
+/// * `pixels_per_point` - How many pixels a point of the window has.
 fn encode(image: &ColorImage, pixels_per_point: f32) -> Reply {
     let pixels = image.as_raw().to_vec();
     let [width, height] = image.resolution().map(|size| size as u32);
@@ -52,6 +63,11 @@ fn encode(image: &ColorImage, pixels_per_point: f32) -> Reply {
     }
 }
 
+/// A picture as a PNG file, which is made fast rather than small.
+///
+/// # Arguments
+///
+/// * `picture` - The picture.
 fn to_png(picture: &RgbaImage) -> Result<Vec<u8>, ImageError> {
     let mut png = Vec::new();
     let encoder =

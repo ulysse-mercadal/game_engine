@@ -26,8 +26,14 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// `folder` is the one of `assets` where to put them. `related` tells which files each
-    /// one needs, from its own folder.
+    /// Prepares the import of files.
+    ///
+    /// # Arguments
+    ///
+    /// * `files` - The files that the user chose.
+    /// * `assets` - The folder of the assets, on the disk.
+    /// * `folder` - Where to put the files, from the folder of the assets.
+    /// * `related` - Tells which files each one needs, from its own folder.
     pub fn new(
         files: &[PathBuf],
         assets: &Path,
@@ -45,7 +51,12 @@ impl Plan {
         plan
     }
 
-    /// Leaves out what is there already.
+    /// Adds files to copy, except those that are there already.
+    ///
+    /// # Arguments
+    ///
+    /// * `copies` - The files to copy.
+    /// * `assets` - The folder of the assets, on the disk.
     fn add(&mut self, copies: Vec<FileCopy>, assets: &Path) {
         for copy in copies {
             let places = (
@@ -61,6 +72,13 @@ impl Plan {
 }
 
 /// A file with those it needs, which come first: nobody sees it without them.
+///
+/// # Arguments
+///
+/// * `file` - The file.
+/// * `folder` - Where to put the files, from the folder of the assets.
+/// * `related` - Tells which files it needs, from its own folder.
+/// * `problems` - Gets what is wrong with the files that it needs.
 fn copies(
     file: &Path,
     folder: &Path,
@@ -99,6 +117,10 @@ fn copies(
 }
 
 /// Resolves the `..` of a path. `None` if it leads out of its folder.
+///
+/// # Arguments
+///
+/// * `path` - The path.
 fn simplify(path: &Path) -> Option<PathBuf> {
     let mut simple = PathBuf::new();
     for part in path.components() {
@@ -112,13 +134,21 @@ fn simplify(path: &Path) -> Option<PathBuf> {
     Some(simple)
 }
 
-/// Files of the project that would be lost, since they are replaced by others. Fails if
-/// two copies go to the same place.
+/// Files of the project that would be lost, since they are replaced by others. Upper
+/// and lower case are the same here, because some systems do not see the case.
+///
+/// # Arguments
+///
+/// * `copies` - The files to copy.
+/// * `assets` - The folder of the assets, on the disk.
+///
+/// # Errors
+///
+/// Fails if two different files go to the same place.
 pub fn replaced(copies: &[FileCopy], assets: &Path) -> Result<Vec<String>, String> {
     let mut sources: HashMap<String, &Path> = HashMap::new();
     let mut replaced = Vec::new();
     for FileCopy { from, to } in copies {
-        // Some systems do not see the case.
         let place = to.to_string_lossy().to_lowercase();
         let other = sources.insert(place, from);
         if let Some(other) = other.filter(|other| !has_same_content(other, from)) {
@@ -136,7 +166,12 @@ pub fn replaced(copies: &[FileCopy], assets: &Path) -> Result<Vec<String>, Strin
     Ok(replaced)
 }
 
-/// Files that cannot be read are not the same.
+/// Whether two files have the same content. Those that cannot be read do not.
+///
+/// # Arguments
+///
+/// * `a` - A file.
+/// * `b` - The other one.
 fn has_same_content(a: &Path, b: &Path) -> bool {
     let compare = || -> io::Result<bool> {
         let (a, b) = (File::open(a)?, File::open(b)?);
@@ -156,11 +191,21 @@ fn has_same_content(a: &Path, b: &Path) -> bool {
 }
 
 /// A path as it is written in scenes.
+///
+/// # Arguments
+///
+/// * `path` - The path.
 pub fn shown(path: &Path) -> String {
     let names = path.iter().map(|name| name.to_string_lossy());
     names.collect::<Vec<_>>().join("/")
 }
 
+/// An error about a file, for the user.
+///
+/// # Arguments
+///
+/// * `path` - The file.
+/// * `error` - The error.
 fn about(path: &Path, error: &dyn Display) -> String {
     let values: [(&str, &dyn Display); 2] = [("path", &path.display()), ("error", error)];
     tr_with("{path}: {error}", &values)
@@ -168,6 +213,15 @@ fn about(path: &Path, error: &dyn Display) -> String {
 
 /// Copies every file. The project only changes once all of them are on its disk, so that
 /// nobody sees a file in part.
+///
+/// # Arguments
+///
+/// * `copies` - The files to copy.
+/// * `assets` - The folder of the assets, on the disk.
+///
+/// # Errors
+///
+/// Fails if a file cannot be copied.
 pub fn copy_all(copies: &[FileCopy], assets: &Path) -> Result<(), String> {
     let mut drafts = Vec::new();
     let result = copies.iter().try_for_each(|copy| {
@@ -190,12 +244,24 @@ pub fn copy_all(copies: &[FileCopy], assets: &Path) -> Result<(), String> {
     result
 }
 
-/// Hidden, so that it is not shown with the others.
+/// Where to write a file before it replaces the real one. It is hidden, so that it is
+/// not shown with the others.
+///
+/// # Arguments
+///
+/// * `path` - The real one.
+/// * `number` - A number that no other draft of the same import has.
 fn draft_of(path: &Path, number: usize) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     path.with_file_name(format!(".{name}.{number}.tmp"))
 }
 
+/// Copies a file, and creates the folder that it goes to.
+///
+/// # Arguments
+///
+/// * `from` - The file.
+/// * `draft` - Where to copy it.
 fn write_draft(from: &Path, draft: &Path) -> io::Result<()> {
     if let Some(folder) = draft.parent() {
         std::fs::create_dir_all(folder)?;
@@ -219,6 +285,11 @@ mod tests {
         (root, assets, from)
     }
 
+    /// Every file needs this one.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file that is needed.
     fn needs(path: &'static str) -> impl Fn(&Path) -> Result<Vec<String>, String> {
         move |_| Ok(vec![path.to_owned()])
     }

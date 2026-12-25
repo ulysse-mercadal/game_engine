@@ -26,6 +26,11 @@ pub enum Found {
 }
 
 /// Reads a picture from the disk, or draws it.
+///
+/// # Arguments
+///
+/// * `thumbnail` - What draws it.
+/// * `look` - Where the pictures are kept. `None` to keep nothing.
 pub fn find(thumbnail: &dyn Thumbnail, look: Option<&Look>) -> (Origin, Result<Found, String>) {
     let files = thumbnail.files();
     let stamp = stamp(&files);
@@ -39,6 +44,12 @@ pub fn find(thumbnail: &dyn Thumbnail, look: Option<&Look>) -> (Origin, Result<F
     (origin, found)
 }
 
+/// Draws a picture, or tells which scene shows it.
+///
+/// # Arguments
+///
+/// * `thumbnail` - What draws it.
+/// * `kept` - Where to keep it on the disk. `None` to keep nothing.
 fn draw(thumbnail: &dyn Thumbnail, kept: Option<&Kept>) -> Result<Found, String> {
     match thumbnail.draw()? {
         Drawing::Scene(fill) => Ok(Found::Scene(fill)),
@@ -50,12 +61,27 @@ fn draw(thumbnail: &dyn Thumbnail, kept: Option<&Kept>) -> Result<Found, String>
 }
 
 /// Keeps what the card drew.
+///
+/// # Arguments
+///
+/// * `pixels` - The picture, with the red, the green, the blue and the opacity of each pixel.
+/// * `kept` - Where to keep it on the disk. `None` to keep nothing.
+///
+/// # Errors
+///
+/// Fails if there are too few pixels.
 pub fn finish(pixels: Vec<u8>, kept: Option<&Kept>) -> Result<Found, String> {
     let image = RgbaImage::from_raw(SIDE, SIDE, pixels);
     let image = image.ok_or("the card sent too few pixels")?;
     Ok(Found::Picture(keep(&image, kept)))
 }
 
+/// Keeps a picture on the disk. Returns it for egui.
+///
+/// # Arguments
+///
+/// * `image` - The picture.
+/// * `kept` - Where to keep it on the disk. `None` to keep nothing.
 fn keep(image: &RgbaImage, kept: Option<&Kept>) -> ColorImage {
     if let Some(kept) = kept {
         kept.write(image);
@@ -63,12 +89,23 @@ fn keep(image: &RgbaImage, kept: Option<&Kept>) -> ColorImage {
     to_egui(image)
 }
 
+/// A picture for egui.
+///
+/// # Arguments
+///
+/// * `image` - The picture.
 fn to_egui(image: &RgbaImage) -> ColorImage {
     let size = [image.width(), image.height()].map(|side| side as usize);
     ColorImage::from_rgba_unmultiplied(size, image)
 }
 
-/// Puts the whole picture in the middle of a square.
+/// Puts the whole picture in the middle of a square. A small one is made larger without
+/// a blur, since it is often made of pixels that must stay sharp. `None` if it is
+/// empty.
+///
+/// # Arguments
+///
+/// * `image` - The picture.
 fn fit(image: &ColorImage) -> Option<RgbaImage> {
     let size = image.resolution().map(|side| side as u32);
     if size.contains(&0) {
@@ -80,7 +117,6 @@ fn fit(image: &ColorImage) -> Option<RgbaImage> {
     let largest = size[0].max(size[1]);
     let scaled = |side: u32| u64::from(side) * u64::from(SIDE) / u64::from(largest);
     let [width, height] = size.map(|side| scaled(side).max(1) as u32);
-    // Small pictures are often made of pixels that must stay sharp.
     let image = match largest < SIDE {
         true => imageops::resize(&image, width, height, FilterType::Nearest),
         false => imageops::thumbnail(&image, width, height),

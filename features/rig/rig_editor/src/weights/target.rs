@@ -55,9 +55,9 @@ impl Target {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene
-    /// * `selected` - the last thing that the user selected
-    /// * `settings` - what was painted before
+    /// * `world` - The scene.
+    /// * `selected` - The last thing that the user selected.
+    /// * `settings` - What was painted before.
     ///
     /// # Errors
     ///
@@ -95,7 +95,7 @@ impl Target {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene
+    /// * `world` - The scene.
     pub fn pose(&self, world: WorldView) -> Option<(Affine3A, HashMap<String, Affine3A>)> {
         let place = |entity| Some(world.get::<GlobalTransform>(entity)?.affine);
         let mesh = place(self.object)?;
@@ -113,8 +113,8 @@ impl Target {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene
-    /// * `name` - the one of the bone
+    /// * `world` - The scene.
+    /// * `name` - The one of the bone.
     pub fn entity_of(&self, world: WorldView, name: &str) -> Option<Entity> {
         let found = find_around(&View(world), self.object, std::iter::once(name));
         found.into_iter().next().flatten()
@@ -124,9 +124,9 @@ impl Target {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene
-    /// * `projection` - where points are on the screen
-    /// * `place` - where the mouse is
+    /// * `world` - The scene.
+    /// * `projection` - Where points are on the screen.
+    /// * `place` - Where the mouse is.
     pub fn bone_at(
         &self,
         world: WorldView,
@@ -157,8 +157,8 @@ impl Target {
 ///
 /// # Arguments
 ///
-/// * `line` - its two ends
-/// * `point` - where to measure from
+/// * `line` - Its two ends.
+/// * `point` - Where to measure from.
 fn distance(line: [Pos2; 2], point: Pos2) -> f32 {
     let [a, b] = line;
     let side = b - a;
@@ -170,9 +170,9 @@ fn distance(line: [Pos2; 2], point: Pos2) -> f32 {
 ///
 /// # Arguments
 ///
-/// * `world` - the scene
-/// * `selected` - a mesh, or a bone
-/// * `last` - the one that was painted before, which comes first if several follow the bone
+/// * `world` - The scene.
+/// * `selected` - A mesh, or a bone.
+/// * `last` - The one that was painted before, which comes first if several follow the bone.
 fn attached(world: WorldView, selected: Entity, last: Option<Entity>) -> Option<Entity> {
     if world.get::<Skin>(selected).is_some() {
         return Some(selected);
@@ -193,8 +193,8 @@ fn attached(world: WorldView, selected: Entity, last: Option<Entity>) -> Option<
 ///
 /// # Arguments
 ///
-/// * `world` - the scene
-/// * `object` - what has the mesh
+/// * `world` - The scene.
+/// * `object` - What has the mesh.
 fn bones_of(world: WorldView, object: Entity) -> Option<Vec<SkeletonBone>> {
     let skin = world.get::<Skin>(object)?;
     if let Some(binding) = world.get::<Binding>(object) {

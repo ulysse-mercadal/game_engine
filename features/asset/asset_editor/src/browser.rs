@@ -94,6 +94,15 @@ impl Panel for Browser {
 }
 
 impl Browser {
+    /// Draws the folders beside the files.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the panel can read and change.
+    /// * `listing` - The folders and the files.
+    /// * `kinds` - The kinds of files that are known.
+    /// * `area` - Where to draw.
     fn wide(
         &mut self,
         ui: &mut Ui,
@@ -114,7 +123,13 @@ impl Browser {
         self.files(&mut ui, ctx, listing, kinds);
     }
 
-    /// The path, then what filters the files.
+    /// Draws the path, then what filters the files.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the panel can read and change.
+    /// * `kinds` - The kinds of files that are known.
     fn toolbar(&mut self, ui: &mut Ui, ctx: &mut PanelContext, kinds: &[KindInfo]) {
         let (_, line) = ui.allocate_space(vec2(ui.available_width(), size::SEARCH));
         let layout = Layout::right_to_left(Align::Center);
@@ -133,7 +148,12 @@ impl Browser {
         self.path(&ui, place);
     }
 
-    /// The parents of the folder, then its name.
+    /// Writes the parents of the folder, then its name.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `area` - Where to write.
     fn path(&self, ui: &Ui, area: Rect) {
         let theme = Theme::of(ui);
         let font = FontId::proportional(12.0);
@@ -153,6 +173,12 @@ impl Browser {
         }
     }
 
+    /// Lets the user show only one kind of files.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `kinds` - The kinds of files that are known.
     fn kind_choice(&mut self, ui: &mut Ui, kinds: &[KindInfo]) {
         let labels = std::iter::once(ALL_KINDS)
             .chain(kinds.iter().map(|kind| kind.label))
@@ -165,6 +191,14 @@ impl Browser {
         }
     }
 
+    /// Draws the folders above the files, when there is little room.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the panel can read and change.
+    /// * `listing` - The folders and the files.
+    /// * `kinds` - The kinds of files that are known.
     fn narrow(
         &mut self,
         ui: &mut Ui,
@@ -188,6 +222,11 @@ impl Browser {
     }
 
     /// The files of the folder, or those below that a search finds.
+    ///
+    /// # Arguments
+    ///
+    /// * `listing` - The folders and the files.
+    /// * `kinds` - The kinds of files that are known.
     fn find(&mut self, listing: &Arc<Listing>, kinds: &[KindInfo]) -> Arc<[String]> {
         let kind = kinds.iter().find(|kind| Some(kind.id) == self.kind);
         let found = &self.found;
@@ -208,6 +247,13 @@ impl Browser {
         self.found.files.clone()
     }
 
+    /// Whether a file is in the folder, or below it with a name that the user looks
+    /// for.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
+    /// * `kind` - The kind to show. `None` for all of them.
     fn is_found(&self, path: &str, kind: Option<&KindInfo>) -> bool {
         let wanted = self.wanted.trim().to_lowercase();
         let is_named = if wanted.is_empty() {
@@ -220,6 +266,15 @@ impl Browser {
         is_named && kind.is_none_or(|kind| kind.includes(path))
     }
 
+    /// Draws the files, and only the lines that are seen: a folder can have thousands
+    /// of files.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the panel can read and change.
+    /// * `listing` - The folders and the files.
+    /// * `kinds` - The kinds of files that are known.
     fn files(
         &mut self,
         ui: &mut Ui,
@@ -239,7 +294,6 @@ impl Browser {
         let tile = ((width - gaps) / count as f32).clamp(1.0, TILE);
         let height = Tile::space(tile).y;
         let scroll = ScrollArea::vertical().id_salt("files").auto_shrink(false);
-        // Only the lines that are seen are drawn: a folder can have thousands of files.
         scroll.show_rows(ui, height, files.len().div_ceil(count), |ui, lines| {
             for line in files.chunks(count).take(lines.end).skip(lines.start) {
                 ui.horizontal(|ui| {
@@ -251,6 +305,11 @@ impl Browser {
         });
     }
 
+    /// Tells why there is no file.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
     fn nothing(&self, ui: &mut Ui) {
         if self.wanted.trim().is_empty() && self.kind.is_none() {
             let help = tr("Click Import to copy files here.");
@@ -262,6 +321,15 @@ impl Browser {
         ui.vertical_centered(|ui| ui.label(text));
     }
 
+    /// Draws a file, and does what the user asks for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the panel can read and change.
+    /// * `path` - The file, from the folder of the assets.
+    /// * `kinds` - The kinds of files that are known.
+    /// * `width` - The width of its tile.
     fn file(
         &mut self,
         ui: &mut Ui,
@@ -297,6 +365,13 @@ impl Browser {
     }
 }
 
+/// Draws the menu of a file. Returns what the user chose.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `ctx` - What the panel can read and change.
+/// * `path` - The file, from the folder of the assets.
 fn menu(ui: &mut Ui, ctx: &PanelContext, path: &str) -> Option<Choice> {
     let mut choice = None;
     let use_it = match spawn(ctx.extensions, ctx.world, path) {
@@ -314,6 +389,11 @@ fn menu(ui: &mut Ui, ctx: &PanelContext, path: &str) -> Option<Choice> {
 }
 
 /// Adds the file to the scene in the middle of the world, or opens it.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `path` - The file, from the folder of the assets.
 fn use_file(ctx: &mut PanelContext, path: &str) {
     match spawn(ctx.extensions, ctx.world, path) {
         Some(_) => ctx.commands.act(&AddAsset {
@@ -327,6 +407,13 @@ fn use_file(ctx: &mut PanelContext, path: &str) {
 }
 
 /// Lets the user drag the file, and shows it beside the pointer meanwhile.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `response` - What the user does with the file.
+/// * `path` - The file, from the folder of the assets.
+/// * `icon` - The icon of the file.
 fn drag(ui: &Ui, response: &Response, path: &str, icon: Icon) {
     response.dnd_set_drag_payload(DraggedFile {
         path: path.to_owned(),
@@ -350,7 +437,12 @@ fn drag(ui: &Ui, response: &Response, path: &str, icon: Icon) {
     line_text(ui, inside, name_of(path), font, theme.text, align);
 }
 
-/// While files of another program are over the window.
+/// Draws the panel in another color while files of another program are over the window.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The panel.
 fn show_where_files_are_dropped(ui: &Ui, area: Rect) {
     if ui.input(|input| input.raw.hovered_files.is_empty()) {
         return;

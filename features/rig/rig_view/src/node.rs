@@ -56,7 +56,7 @@ struct Pipelines {
 ///
 /// # Arguments
 ///
-/// * `name` - the one of the port
+/// * `name` - The one of the port.
 fn input(name: &str) -> InputPort {
     InputPort {
         name: name.to_owned(),
@@ -132,11 +132,11 @@ impl RenderNode for WeightsNode {
 ///
 /// # Arguments
 ///
-/// * `pass` - where to draw, with its pipeline
-/// * `meshes` - what has the batch
-/// * `batch` - objects with the same mesh
-/// * `colors` - tells which object it is
-/// * `weights` - one for each vertex of the mesh
+/// * `pass` - Where to draw, with its pipeline.
+/// * `meshes` - What has the batch.
+/// * `batch` - Objects with the same mesh.
+/// * `colors` - Tells which object it is.
+/// * `weights` - One for each vertex of the mesh.
 fn draw(
     pass: &mut RenderPass,
     meshes: &SceneMeshes,
@@ -161,8 +161,8 @@ fn draw(
 ///
 /// # Arguments
 ///
-/// * `context` - what has the inputs
-/// * `name` - the one of the port
+/// * `context` - What has the inputs.
+/// * `name` - The one of the port.
 fn texture<'a>(context: &PassContext<'a>, name: &str) -> &'a TextureView {
     match context.input(name) {
         Some(PortResource::Texture { view, .. }) => view,
@@ -175,8 +175,8 @@ impl Pipelines {
     ///
     /// # Arguments
     ///
-    /// * `device` - the graphics card
-    /// * `format` - the one of the image
+    /// * `device` - The graphics card.
+    /// * `format` - The one of the image.
     fn new(device: &Device, format: TextureFormat) -> Self {
         let source = [VIEW_SHADER, include_str!("weights.wgsl")].concat();
         let shader = device.create_shader_module(ShaderModuleDescriptor {
@@ -230,9 +230,9 @@ impl Pipelines {
     ///
     /// # Arguments
     ///
-    /// * `device` - the graphics card
-    /// * `view` - where the scene is seen from
-    /// * `depth` - the one of the scene
+    /// * `device` - The graphics card.
+    /// * `view` - Where the scene is seen from.
+    /// * `depth` - The one of the scene.
     fn bind(&self, device: &Device, view: &SceneView, depth: &TextureView) -> BindGroup {
         device.create_bind_group(&BindGroupDescriptor {
             label: LABEL,
@@ -255,7 +255,7 @@ impl Pipelines {
 ///
 /// # Arguments
 ///
-/// * `binding` - its number in the shader
+/// * `binding` - Its number in the shader.
 fn depth_entry(binding: u32) -> BindGroupLayoutEntry {
     BindGroupLayoutEntry {
         binding,

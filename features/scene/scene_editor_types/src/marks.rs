@@ -11,6 +11,11 @@ engine_api::extension_point! {
 /// Draws objects with lines, in front of the rest.
 pub trait ViewMark: Send + Sync {
     /// What to show while these objects are selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `selected` - The objects.
     fn marks(&self, world: WorldView, selected: &[Entity]) -> Vec<Mark>;
 }
 
@@ -32,10 +37,10 @@ pub trait MeshShape: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `world` - where to look
-    /// * `entity` - the object
-    /// * `name` - the asset of the mesh, since an object can have several
-    /// * `mesh` - what this asset is
+    /// * `world` - Where to look.
+    /// * `entity` - The object.
+    /// * `name` - The asset of the mesh, since an object can have several.
+    /// * `mesh` - What this asset is.
     fn bounds(
         &self,
         world: WorldView,
@@ -44,6 +49,13 @@ pub trait MeshShape: Send + Sync {
         mesh: &Mesh,
     ) -> Option<[Vec3; 2]>;
 
-    /// The whole mesh, which takes longer. The arguments are the same.
+    /// The whole mesh of an object, which takes longer. `None` if it keeps its shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where to look.
+    /// * `entity` - The object.
+    /// * `name` - The asset of the mesh, since an object can have several.
+    /// * `mesh` - What this asset is.
     fn shape(&self, world: WorldView, entity: Entity, name: &str, mesh: &Mesh) -> Option<Mesh>;
 }

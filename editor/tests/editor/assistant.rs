@@ -29,6 +29,7 @@ pub struct Session {
 }
 
 impl Session {
+    /// A session on a copy of the project.
     pub fn new() -> Self {
         let project = Copy::new();
         let window = project.open();
@@ -57,6 +58,11 @@ impl Session {
     }
 
     /// Asks for something, and draws the window until there is an answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the tool.
+    /// * `arguments` - What it needs.
     fn ask(&mut self, name: &str, arguments: Value) -> Reply {
         let asked = self.begin(name, arguments);
         self.finish(asked)
@@ -94,13 +100,24 @@ impl Session {
         reply
     }
 
-    /// The same, for what must work.
+    /// Asks for something that must work. Returns the text of the answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the tool.
+    /// * `arguments` - What it needs.
     pub fn get(&mut self, name: &str, arguments: Value) -> String {
         let reply = self.ask(name, arguments);
         assert!(!reply.is_error, "{name}: {}", text(&reply));
         text(&reply)
     }
 
+    /// Asks for something that must fail. Returns why it did.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the tool.
+    /// * `arguments` - What it needs.
     pub fn refused(&mut self, name: &str, arguments: Value) -> String {
         let reply = self.ask(name, arguments.clone());
         assert!(reply.is_error, "{name} {arguments}: {}", text(&reply));
@@ -108,6 +125,10 @@ impl Session {
     }
 
     /// Clicks on what has this name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     fn click(&mut self, name: &str) {
         let found = self.get("read_window", json!({ "search": name }));
         let line = found
@@ -119,6 +140,11 @@ impl Session {
     }
 }
 
+/// The text of an answer, with the type of the images.
+///
+/// # Arguments
+///
+/// * `reply` - The answer.
 pub fn text(reply: &Reply) -> String {
     let texts = reply.content.iter().map(|content| match content {
         Content::Text { text } => &**text,
@@ -213,6 +239,7 @@ fn an_ai_uses_the_window() {
     session.refused("click", json!({ "target": { "x": -5, "y": 400 } }));
 }
 
+/// The button is at the bottom of the properties.
 #[test]
 fn an_ai_does_not_click_on_what_is_out_of_sight() {
     let mut session = Session::new();
@@ -224,7 +251,6 @@ fn an_ai_does_not_click_on_what_is_out_of_sight() {
         }],
     }));
     let found = session.get("read_window", json!({}));
-    // The bottom of the properties.
     let line = found
         .lines()
         .find(|line| line.contains("Ajouter un composant"));
@@ -283,6 +309,7 @@ fn an_ai_plays_the_game() {
     assert!(!input.keys.is_held(engine_api::Key::W));
 }
 
+/// Changes are not lost without a word.
 #[test]
 fn files_and_scenes_stay_in_the_project() {
     let mut session = Session::new();
@@ -306,7 +333,6 @@ fn files_and_scenes_stay_in_the_project() {
     session.get("open_scene", open.clone());
     find(session.window.state().world(), "Torch");
 
-    // Changes are not lost without a word.
     let changed = json!({ "label": "Essai", "changes": [{ "do": "create", "name": "New" }] });
     session.get("change_scene", changed);
     session.refused("open_scene", open);
@@ -346,13 +372,13 @@ fn the_user_decides_who_connects() {
     assert!(why.contains("Connexion d'une IA"), "{why}");
 }
 
+/// The words can be in the language of the user too.
 #[test]
 fn an_ai_finds_an_action_and_learns_its_settings() {
     let mut session = Session::new();
     let found = session.get("search_actions", json!({ "words": "align some objects" }));
     let first = found.lines().next().unwrap();
     assert!(first.starts_with("scene.align \"Align\""), "{found}");
-    // In the language of the user too.
     let found = session.get("search_actions", json!({ "words": "dupliquer" }));
     assert!(found.starts_with("scene.duplicate"), "{found}");
     let all = session.get("search_actions", json!({}));
@@ -371,6 +397,7 @@ fn an_ai_finds_an_action_and_learns_its_settings() {
     session.refused("describe_actions", names);
 }
 
+/// An action without objects is for what the last one selected.
 #[test]
 fn actions_go_one_after_the_other_and_are_undone_as_one() {
     let mut session = Session::new();
@@ -378,7 +405,6 @@ fn actions_go_one_after_the_other_and_are_undone_as_one() {
     let actions = json!([
         { "action": "scene.add_entity", "settings": { "name": "House" } },
         { "action": "scene.add_entity", "settings": { "name": "Door", "parent": "$1" } },
-        // What the last one selected.
         { "action": "scene.duplicate" },
         { "action": "scene.rename", "settings": { "name": "Window" } },
         { "action": "scene.set_parent", "settings": { "objects": ["$2"] } },
@@ -491,6 +517,10 @@ fn an_ai_places_objects_and_changes_their_components() {
 }
 
 /// Any object of the scene that shows a mesh.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 pub fn object_with_mesh(window: &Window) -> Entity {
     let meshes = window.state().world().query::<(Entity, &MeshInstance)>();
     meshes.iter().next().expect("the scene has a mesh").0
@@ -852,10 +882,11 @@ fn what_an_ai_changes_is_recorded_as_keys() {
     assert!(frames(&session.window, lamp, "translation", 0).is_empty());
 }
 
+/// The editor never waits for an operation in the same frame, so the test also checks
+/// actions that take several frames.
 #[test]
 fn an_ai_models_a_mesh() {
     let mut session = Session::new();
-    // Every operation then waits for a later frame.
     session.window.state_mut().set_patience(Duration::ZERO);
     let facing_up = json!({ "object": "$1", "parts": "Faces", "facing": [0, 1, 0] });
     let extrude = json!({

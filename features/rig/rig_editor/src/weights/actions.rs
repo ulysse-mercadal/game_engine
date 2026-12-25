@@ -17,7 +17,7 @@ use scene_types::GlobalTransform;
 ///
 /// # Arguments
 ///
-/// * `registrar` - the one of the plugin
+/// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     let level = |name, label| FieldLook::new(name, label).limits(0.0, 1.0);
     let paint = ActionLook::<PaintWeights>::new("Paint weights")
@@ -78,7 +78,7 @@ impl PaintWeights {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - what runs the action
+    /// * `ctx` - What runs the action.
     fn target(&self, ctx: &ActionContext) -> Result<Target, ActionError> {
         ctx.check_stopped()?;
         let settings = ctx.session.get::<WeightSettings>().cloned();
@@ -181,8 +181,8 @@ impl Action for PaintWeights {
 ///
 /// # Arguments
 ///
-/// * `given` - what the settings have
-/// * `known` - what they can have
+/// * `given` - What the settings have.
+/// * `known` - What they can have.
 fn unknown(given: &str, known: &[&str]) -> ActionError {
     ActionError::new(tr_with(
         "`{given}` does not exist. Choices: {known}",

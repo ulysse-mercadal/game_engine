@@ -86,8 +86,8 @@ impl WeightStroke {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - what is painted, with its weights
-    /// * `target` - what to change
+    /// * `mesh` - What is painted, with its weights.
+    /// * `target` - What to change.
     pub fn new(mesh: &EditMesh, target: &StrokeTarget) -> Self {
         let old = mesh.weights();
         let mut groups = old.groups().to_vec();
@@ -119,8 +119,8 @@ impl WeightStroke {
     ///
     /// # Arguments
     ///
-    /// * `touched` - the vertices below the brush, each one once
-    /// * `brush` - what the user holds
+    /// * `touched` - The vertices below the brush, each one once.
+    /// * `brush` - What the user holds.
     pub fn mark(&mut self, touched: &[Touch], brush: &WeightBrush) {
         let twins = touched.iter().flat_map(|touch| {
             let twins = self.twins.get(touch.vertex as usize);
@@ -168,8 +168,8 @@ impl WeightStroke {
     ///
     /// # Arguments
     ///
-    /// * `old` - those of the mesh before the stroke
-    /// * `vertex` - which one
+    /// * `old` - Those of the mesh before the stroke.
+    /// * `vertex` - Which one.
     fn weights_of(&self, old: &Weights, vertex: u32) -> Vec<Weight> {
         let index = vertex as usize;
         let touched = |it: &&Painted| it.strongest[index] > 0.0;
@@ -196,8 +196,8 @@ impl WeightStroke {
     ///
     /// # Arguments
     ///
-    /// * `painted` - those that the user chose, which change as little as possible
-    /// * `others` - all the others of the vertex, those of groups that are not bones included
+    /// * `painted` - Those that the user chose, which change as little as possible.
+    /// * `others` - All the others of the vertex, those of groups that are not bones included.
     fn keep_sum(&self, painted: &mut [Weight], others: &mut [Weight]) {
         let sum: f32 = painted.iter().map(|weight| weight.value).sum();
         if sum > 1.0 {
@@ -218,8 +218,8 @@ impl Painted {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - what has the weights
-    /// * `group` - its position, that may be past the last group of the mesh
+    /// * `mesh` - What has the weights.
+    /// * `group` - Its position, that may be past the last group of the mesh.
     fn new(mesh: &EditMesh, group: u32) -> Self {
         let vertices = 0..mesh.count(Domain::Vertex) as u32;
         let before = vertices.map(|vertex| mesh.weights().value(vertex, group));
@@ -237,9 +237,9 @@ impl Painted {
     ///
     /// # Arguments
     ///
-    /// * `touched` - the vertices, each one once
-    /// * `brush` - what the user holds
-    /// * `around` - the neighbours of each vertex of the mesh
+    /// * `touched` - The vertices, each one once.
+    /// * `brush` - What the user holds.
+    /// * `around` - The neighbours of each vertex of the mesh.
     fn mark(&mut self, touched: &[Touch], brush: &WeightBrush, around: &[Vec<u32>]) -> bool {
         let from = match brush.builds_up {
             true => &self.weights,
@@ -276,8 +276,8 @@ impl Painted {
 ///
 /// # Arguments
 ///
-/// * `weights` - one for each vertex of the mesh
-/// * `vertices` - which ones, and how much each one counts
+/// * `weights` - One for each vertex of the mesh.
+/// * `vertices` - Which ones, and how much each one counts.
 fn average(weights: &[f32], vertices: impl Iterator<Item = (u32, f32)>) -> Option<f32> {
     let sums = vertices.fold((0.0, 0.0), |(sum, total), (vertex, amount)| {
         (sum + weights[vertex as usize] * amount, total + amount)
@@ -290,7 +290,7 @@ fn average(weights: &[f32], vertices: impl Iterator<Item = (u32, f32)>) -> Optio
 ///
 /// # Arguments
 ///
-/// * `touched` - vertices, that can be there several times
+/// * `touched` - Vertices, that can be there several times.
 fn strongest(touched: impl Iterator<Item = Touch>) -> Vec<Touch> {
     let mut all: BTreeMap<u32, f32> = BTreeMap::new();
     for touch in touched {
@@ -306,8 +306,8 @@ fn strongest(touched: impl Iterator<Item = Touch>) -> Vec<Touch> {
 ///
 /// # Arguments
 ///
-/// * `groups` - all of them
-/// * `name` - the one to find
+/// * `groups` - All of them.
+/// * `name` - The one to find.
 fn group_of(groups: &mut Vec<String>, name: String) -> u32 {
     let known = groups.iter().position(|group| *group == name);
     let position = known.unwrap_or_else(|| {
@@ -321,8 +321,8 @@ fn group_of(groups: &mut Vec<String>, name: String) -> u32 {
 ///
 /// # Arguments
 ///
-/// * `mesh` - what to copy
-/// * `groups` - those of the mesh, then the new ones
+/// * `mesh` - What to copy.
+/// * `groups` - Those of the mesh, then the new ones.
 fn with_groups(mesh: &EditMesh, groups: Vec<String>) -> EditMesh {
     let vertices = 0..mesh.count(Domain::Vertex) as u32;
     let vertices = vertices.map(|vertex| mesh.weights().of(vertex).to_vec());
@@ -338,7 +338,7 @@ fn with_groups(mesh: &EditMesh, groups: Vec<String>) -> EditMesh {
 ///
 /// # Arguments
 ///
-/// * `points` - where the vertices are
+/// * `points` - Where the vertices are.
 fn twins(points: &[Vec3]) -> Vec<Vec<u32>> {
     let largest = points.iter().map(|point| point.abs().max_element());
     let mut near = NearPoints::new(largest.fold(0.0, f32::max) * SAME_PLACE);
@@ -361,7 +361,7 @@ fn twins(points: &[Vec3]) -> Vec<Vec<u32>> {
 ///
 /// # Arguments
 ///
-/// * `mesh` - what has the edges
+/// * `mesh` - What has the edges.
 fn neighbours(mesh: &EditMesh) -> Vec<Vec<u32>> {
     let mut around = vec![Vec::new(); mesh.count(Domain::Vertex)];
     for [a, b] in mesh.edges() {
@@ -398,10 +398,10 @@ mod tests {
     ///
     /// # Arguments
     ///
-    /// * `bone` - the one that is painted
-    /// * `is_symmetric` - whether the other side is painted too
-    /// * `marks` - the vertices of each mark, with how much
-    /// * `brush` - what is held
+    /// * `bone` - The one that is painted.
+    /// * `is_symmetric` - Whether the other side is painted too.
+    /// * `marks` - The vertices of each mark, with how much.
+    /// * `brush` - What is held.
     fn paint(
         bone: &str,
         is_symmetric: bool,
@@ -433,9 +433,9 @@ mod tests {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - what has the weights
-    /// * `vertex` - which one
-    /// * `group` - its name
+    /// * `mesh` - What has the weights.
+    /// * `vertex` - Which one.
+    /// * `group` - Its name.
     fn weight(mesh: &EditMesh, vertex: u32, group: &str) -> f32 {
         let weights = mesh.weights();
         let group = weights.group(group);

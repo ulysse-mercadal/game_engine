@@ -65,16 +65,29 @@ impl Job {
         *lock(&self.deadline) = (Instant::now() + ANSWER_TIME).min(self.end);
     }
 
+    /// Sends the answer, unless whoever asked has left.
+    ///
+    /// # Arguments
+    ///
+    /// * `reply` - The answer.
     pub fn answer(self, reply: Reply) {
-        // It may have left.
         _ = self.reply.send(reply);
     }
 }
 
 impl Host {
-    /// Starts to listen, for programs of this computer only. `folder` is where to write how to
-    /// connect, see [`Place::folder`]. `wake` is called from another thread when there is a
-    /// job or when who is connected changes.
+    /// Starts to listen, for programs of this computer only.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Where to write how to connect, see [`Place::folder`].
+    /// * `wake` - Called from another thread when there is a job, or when who is connected
+    ///   changes.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no port can be opened, if the folder cannot be written, or if the system
+    /// cannot give a token or a thread.
     pub fn open(folder: &Path, wake: impl Fn() + Send + Sync + 'static) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let place = Place {
@@ -103,12 +116,13 @@ impl Host {
         Ok(host)
     }
 
-    /// Lets AIs find this editor again once another one, that was opened later, is closed or
-    /// has crashed. To call from time to time.
+    /// Lets AIs find this editor again once another one, that was opened later, is closed
+    /// or has crashed. To call from time to time.
+    ///
+    /// If the file cannot be written, the next call tries again.
     pub fn keep_place(&self) {
         let is_kept = |place: Place| place == self.place || is_open(place.port);
         if !Place::read(&self.folder).is_ok_and(is_kept) {
-            // It is tried again later.
             _ = self.place.write(&self.folder);
         }
     }
@@ -126,13 +140,13 @@ impl Host {
 }
 
 impl Drop for Host {
+    /// It connects to itself, for the thread that listens to see that it is over.
     fn drop(&mut self) {
         self.place.remove(&self.folder);
         self.shared.is_closed.store(true, Ordering::Release);
         for (_, client) in lock(&self.shared.clients).drain(..) {
             _ = client.shutdown(Shutdown::Both);
         }
-        // For the thread that listens to see that it is over.
         let woken = TcpStream::connect((Ipv4Addr::LOCALHOST, self.place.port));
         if let Some(listening) = self.listening.take().filter(|_| woken.is_ok()) {
             _ = listening.join();
@@ -141,13 +155,21 @@ impl Drop for Host {
 }
 
 impl Shared {
+    /// Accepts whoever connects, each with its own thread, until the host is closed. Those
+    /// that come when too many have not shown the token yet are sent away.
+    ///
+    /// An error, such as too many open files, can get better, so it then waits a little. An
+    /// error while serving someone is ignored: whoever left finds out by itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `listener` - Where they connect.
     fn listen(self: &Arc<Self>, listener: &TcpListener) {
         for stream in listener.incoming() {
             if self.is_closed.load(Ordering::Acquire) {
                 return;
             }
             let Ok(stream) = stream else {
-                // Such as too many open files: it can get better.
                 thread::sleep(Duration::from_millis(100));
                 continue;
             };
@@ -156,7 +178,6 @@ impl Shared {
                 continue;
             }
             let shared = self.clone();
-            // Whoever left finds out by itself.
             let started = start(move || _ = shared.welcome(stream));
             if started.is_err() {
                 self.unknown.fetch_sub(1, Ordering::AcqRel);
@@ -165,6 +186,10 @@ impl Shared {
     }
 
     /// Serves someone until it leaves, if it has the token.
+    ///
+    /// # Arguments
+    ///
+    /// * `stream` - The connection.
     fn welcome(&self, mut stream: TcpStream) -> io::Result<()> {
         let hello = self.greet(&mut stream);
         self.unknown.fetch_sub(1, Ordering::AcqRel);
@@ -189,6 +214,10 @@ impl Shared {
 
     /// Shows that this is the editor, then gives the name of whoever has the token, and what
     /// reads the calls that follow.
+    ///
+    /// # Arguments
+    ///
+    /// * `stream` - The connection.
     fn greet(&self, stream: &mut TcpStream) -> io::Result<Option<(String, BufReader<Listened>)>> {
         let mut reader = BufReader::new(Listened::new(stream.try_clone()?, HELLO_TIME));
         let Some(greeting) = receive::<Greeting>(&mut reader)? else {
@@ -202,6 +231,12 @@ impl Shared {
         Ok(hello.map(|hello| (hello.name, reader)))
     }
 
+    /// Passes on each call, and sends its answer, until the other side leaves.
+    ///
+    /// # Arguments
+    ///
+    /// * `reader` - What reads the calls.
+    /// * `stream` - Where to send the answers.
     fn serve(&self, reader: &mut impl BufRead, mut stream: TcpStream) -> io::Result<()> {
         while let Some(call) = receive::<serde_json::Value>(reader)? {
             let (reply, answer) = channel();
@@ -235,6 +270,11 @@ impl Shared {
     }
 }
 
+/// Whether something listens at a port of this computer.
+///
+/// # Arguments
+///
+/// * `port` - The port.
 fn is_open(port: u16) -> bool {
     let address = (Ipv4Addr::LOCALHOST, port).into();
     TcpStream::connect_timeout(&address, OPEN_TIME).is_ok()
@@ -243,6 +283,10 @@ fn is_open(port: u16) -> bool {
 const NO_ANSWER: &str = "The editor did not answer. Its window may be hidden.";
 
 /// Whether the other side left. It must have nothing to say.
+///
+/// # Arguments
+///
+/// * `stream` - The connection.
 pub(crate) fn has_ended(stream: &TcpStream) -> io::Result<bool> {
     stream.set_nonblocking(true)?;
     let peeked = stream.peek(&mut [0]);
@@ -251,7 +295,12 @@ pub(crate) fn has_ended(stream: &TcpStream) -> io::Result<bool> {
     Ok(!peeked.is_err_and(is_silent))
 }
 
-/// Unlike [`thread::spawn`], does not panic if the system has no room for it.
+/// Runs something in a new thread. Unlike [`thread::spawn`], does not panic if the
+/// system has no room for it.
+///
+/// # Arguments
+///
+/// * `run` - What to run.
 fn start(run: impl FnOnce() + Send + 'static) -> io::Result<JoinHandle<()>> {
     let builder = thread::Builder::new().name("ai link".to_owned());
     builder.spawn(run)
@@ -263,10 +312,20 @@ fn new_token() -> io::Result<String> {
     Ok(to_hex(&bytes))
 }
 
+/// Writes bytes as hexadecimal digits.
+///
+/// # Arguments
+///
+/// * `bytes` - The bytes.
 pub(crate) fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Locks something, even if a thread panicked while it held it.
+///
+/// # Arguments
+///
+/// * `mutex` - What to lock.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

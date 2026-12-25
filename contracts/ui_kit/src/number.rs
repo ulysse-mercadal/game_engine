@@ -45,8 +45,15 @@ pub struct Edited<T> {
     pub gesture: Option<Id>,
 }
 
-/// Drag it to change the value, ten times slower with shift. A double click lets the user
-/// write one, or an operation. Escape takes back what a drag did.
+/// A number to change. Dragging it is ten times slower with shift. A double click lets
+/// the user write a number, or an operation. Escape takes back what a drag did.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What the number is.
+/// * `value` - The number. `None` if several things differ.
+/// * `options` - How to show it.
 pub fn number(
     ui: &mut Ui,
     name: &str,
@@ -66,6 +73,17 @@ pub struct Letter {
     pub color: Color32,
 }
 
+/// Draws a number in an area that is already chosen.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - The field.
+/// * `name` - What the number is.
+/// * `value` - The number. `None` if several things differ.
+/// * `options` - How to show it.
+/// * `letter` - The letter before the number, if any.
 pub fn show(
     ui: &mut Ui,
     id: Id,
@@ -93,6 +111,18 @@ pub fn show(
     edited
 }
 
+/// Lets the user write the number. Returns the new one once it is accepted.
+///
+/// A text that did not change gives nothing, because rounding what was only shown would
+/// change the number.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - The field.
+/// * `value` - The number. `None` if several things differ.
+/// * `options` - How to show it.
 fn edit(
     ui: &mut Ui,
     id: Id,
@@ -122,7 +152,6 @@ fn edit(
     let Written::Done(text) = written else {
         return None;
     };
-    // Rounding what was only shown would change it.
     let result = evaluate(&text).filter(|_| text != initial)?;
     let result = clamp(result, &options.range);
     (Some(result) != value).then_some(Edited {
@@ -131,7 +160,15 @@ fn edit(
     })
 }
 
-/// Below the field, what an operation gives.
+/// Shows what an operation gives, below the field.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - The field.
+/// * `text` - What the user has written so far.
+/// * `options` - How to show it.
 fn show_result(ui: &Ui, id: Id, area: Rect, text: &str, options: &Number) {
     let theme = Theme::of(ui);
     let result = match evaluate(text) {
@@ -150,6 +187,17 @@ fn show_result(ui: &Ui, id: Id, area: Rect, text: &str, options: &Number) {
     });
 }
 
+/// Draws the number while nobody writes it, and follows its drag.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - The field.
+/// * `name` - What the number is.
+/// * `value` - The number. `None` if several things differ.
+/// * `options` - How to show it.
+/// * `letter` - The letter before the number, if any.
 fn rest(
     ui: &mut Ui,
     id: Id,
@@ -207,14 +255,24 @@ fn rest(
     edited
 }
 
+/// Follows the drag of a number. Returns the new one when it changes.
+///
+/// The exact value is kept apart, because the one that is dragged is rounded, here or by
+/// the caller. Escape is looked at first, because egui may already have ended the drag in
+/// the frame where it is pressed.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `response` - What the user does with the field.
+/// * `value` - The number now.
+/// * `options` - How to show it.
 fn drag(ui: &Ui, response: &Response, value: f64, options: &Number) -> Option<Edited<f64>> {
-    // The value being dragged is rounded, or the caller rounds it.
     let exact = response.id.with("exact");
     let first = response.id.with("first");
     if response.drag_started() {
         ui.data_mut(|data| data.insert_temp(first, value));
     }
-    // The drag may already be over in this frame.
     let is_cancelled = ui.input(|input| input.key_pressed(Key::Escape));
     if let Some(value) = ui
         .data(|data| data.get_temp(first))
@@ -250,7 +308,13 @@ fn drag(ui: &Ui, response: &Response, value: f64, options: &Number) -> Option<Ed
     })
 }
 
-/// The closest value that a drag can give. Shift gives one more decimal.
+/// The closest value that a drag can give.
+///
+/// # Arguments
+///
+/// * `value` - The exact one.
+/// * `options` - Its step, or how many decimals it has.
+/// * `is_slow` - Whether shift is held. Without a step, it gives one more decimal.
 fn round(value: f64, options: &Number, is_slow: bool) -> f64 {
     if let Some(step) = options.step {
         return (value / step).round() * step;
@@ -260,11 +324,20 @@ fn round(value: f64, options: &Number, is_slow: bool) -> f64 {
     (value * scale).round() / scale
 }
 
+/// Writes the number and its unit at the end of an area.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - Where to write.
+/// * `value` - The number.
+/// * `options` - How to show it.
+/// * `is_unit_near` - Whether the unit is right after the number, as in a vector, and not
+///   apart.
 fn draw_value(ui: &Ui, area: Rect, value: f64, options: &Number, is_unit_near: bool) {
     let font = FontId::monospace(11.0);
     let mut space = area;
     if is_unit_near {
-        // The unit of an angle belongs to its number.
         let text = fitting(ui, area.width(), value, options, options.unit);
         line_text(ui, space, &text, font, ink(ui), Align2::RIGHT_CENTER);
         return;
@@ -277,6 +350,13 @@ fn draw_value(ui: &Ui, area: Rect, value: f64, options: &Number, is_unit_near: b
     line_text(ui, space, &text, font, ink(ui), Align2::RIGHT_CENTER);
 }
 
+/// Writes a unit at the end of an area.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - Where to write.
+/// * `unit` - The unit.
 fn unit(ui: &Ui, area: Rect, unit: &str) {
     let theme = Theme::of(ui);
     let color = if ui.is_enabled() {
@@ -289,6 +369,14 @@ fn unit(ui: &Ui, area: Rect, unit: &str) {
 }
 
 /// The number with as many decimals as there is room for.
+///
+/// # Arguments
+///
+/// * `ui` - Where it will be written.
+/// * `width` - The room for it.
+/// * `value` - The number.
+/// * `options` - How to show it.
+/// * `unit` - What to write right after the number.
 fn fitting(ui: &Ui, width: f32, value: f64, options: &Number, unit: &str) -> String {
     let decimals = shown_decimals(value, options.decimals);
     let texts = (0..=decimals).rev();
@@ -298,7 +386,12 @@ fn fitting(ui: &Ui, width: f32, value: f64, options: &Number, unit: &str) -> Str
     found.unwrap_or_else(|| format!("{value:.0e}"))
 }
 
-/// A small number gets more decimals, or it would look like zero.
+/// How many decimals to show. A small number gets more, or it would look like zero.
+///
+/// # Arguments
+///
+/// * `value` - The number.
+/// * `wanted` - How many a usual number has.
 fn shown_decimals(value: f64, wanted: usize) -> usize {
     let smallest = 10_f64.powi(-(wanted as i32));
     match value != 0.0 && value.abs() < smallest {
@@ -307,6 +400,12 @@ fn shown_decimals(value: f64, wanted: usize) -> usize {
     }
 }
 
+/// Writes a number. Zero never has a sign.
+///
+/// # Arguments
+///
+/// * `value` - The number.
+/// * `decimals` - How many decimals to write.
 fn format_number(value: f64, decimals: usize) -> String {
     let text = format!("{value:.decimals$}");
     let is_zero = value.is_finite() && !text.contains(|digit: char| ('1'..='9').contains(&digit));
@@ -317,6 +416,11 @@ fn format_number(value: f64, decimals: usize) -> String {
 }
 
 /// The text to edit: every digit that counts, and no more.
+///
+/// # Arguments
+///
+/// * `value` - The number.
+/// * `options` - How the number is shown.
 fn written(value: f64, options: &Number) -> String {
     let scale = 10_f64.powi(options.decimals as i32 + 3);
     let rounded = (value * scale).round() / scale;
@@ -327,6 +431,13 @@ fn written(value: f64, options: &Number) -> String {
 }
 
 /// Fills the field up to where the value is between its limits.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The field.
+/// * `value` - The number.
+/// * `options` - How to show it.
 fn gauge(ui: &Ui, area: Rect, value: f64, options: &Number) {
     let (low, high) = (*options.range.start(), *options.range.end());
     if !options.has_gauge || !ui.is_enabled() {
@@ -339,6 +450,12 @@ fn gauge(ui: &Ui, area: Rect, value: f64, options: &Number) {
     filled.rect_filled(area, radius, Theme::of(ui).gauge);
 }
 
+/// Brings a value back between its limits.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `range` - The limits.
 fn clamp(value: f64, range: &RangeInclusive<f64>) -> f64 {
     value.max(*range.start()).min(*range.end())
 }

@@ -112,9 +112,9 @@ impl FieldChoices {
     ///
     /// # Arguments
     ///
-    /// * `world` - where to look
-    /// * `look` - the one of the component
-    /// * `value` - the component, for the choices that depend on it
+    /// * `world` - Where to look.
+    /// * `look` - The one of the component.
+    /// * `value` - The component, for the choices that depend on it.
     pub fn read(world: WorldView, look: Option<&ComponentLook>, value: &Value) -> Vec<Self> {
         let mut found = Vec::new();
         let mut waiting: Vec<_> = look.into_iter().flat_map(|look| &look.fields).collect();
@@ -134,6 +134,10 @@ impl FieldChoices {
 
 impl Edit {
     /// The same, for the value that holds this one under a name or an index.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name or the index.
     pub fn inside(mut self, name: &str) -> Self {
         let name = name.replace('~', "~0").replace('/', "~1");
         self.path = format!("/{name}{}", self.path);
@@ -158,7 +162,17 @@ pub struct Field<'a> {
 }
 
 /// Shows the value of a component, whose type may be unknown, and lets the user change
-/// it. `mixed` comes from [`differences`].
+/// it. Returns what they changed.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `value` - The value, as it is saved.
+/// * `info` - Its type. `None` if it is unknown.
+/// * `default` - The one of a new component.
+/// * `look` - How to show the component.
+/// * `mixed` - What differs with the other entities, from [`differences`].
+/// * `options` - What the fields need from the editor.
 pub fn edit(
     ui: &mut Ui,
     value: &mut Value,
@@ -180,13 +194,20 @@ pub fn edit(
 }
 
 /// A line for the value, and more below for what it holds.
+///
+/// A type around a single value is saved like the value, so it is shown like it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `value` - The value.
+/// * `field` - What is known about the value.
 fn edit_field(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
     match field.info {
         Some(TypeInfo::Enum(info)) if is_option(info.type_path_table().module_path()) => {
             return edit_option(ui, value, field, info);
         }
         Some(TypeInfo::Enum(info)) => return edit_enum(ui, value, field, info),
-        // A type around a single value is saved like the value.
         Some(TypeInfo::TupleStruct(wrapper)) if wrapper.field_len() == 1 => {
             let info = item_type(field.info, 0);
             return edit_field(ui, value, Field { info, ..field });
@@ -215,6 +236,13 @@ fn edit_field(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
 }
 
 /// The name of a value, a control, and the arrow that resets it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `value` - The value.
+/// * `field` - What is known about the value.
+/// * `control` - Draws the control. Returns what the user changed.
 fn edit_line(
     ui: &mut Ui,
     value: &mut Value,
@@ -244,6 +272,16 @@ fn edit_line(
     }
 }
 
+/// The control for a value that fits in a line. Returns what the user changed.
+///
+/// A text is a layer, a choice, a file or what the user writes, depending on its field. Any
+/// other one is an entity.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `value` - The value.
+/// * `field` - What is known about the value.
 fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
     let Field { label, info, .. } = field;
     let is_mixed = field.is_mixed();
@@ -270,7 +308,6 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
             *written = text(ui, label, shown, |_| None)?;
             Some(Edit::default())
         }
-        // Only the text of an entity is left.
         Value::String(_) => edit_object(ui, value, field, false),
         Value::Array(items) if path(info) == "glam::Quat" => {
             numbers::edit_rotation(ui, label, items, is_mixed, field.options.angle_step)
@@ -285,6 +322,14 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
     }
 }
 
+/// A list to choose an object.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `value` - The object, as it is saved.
+/// * `field` - What is known about the value.
+/// * `optional` - Whether the user can choose none.
 fn edit_object(ui: &mut Ui, value: &mut Value, field: Field, optional: bool) -> Option<Edit> {
     let shown = (!field.is_mixed()).then_some(&*value);
     let objects = &field.options.objects;
@@ -293,6 +338,12 @@ fn edit_object(ui: &mut Ui, value: &mut Value, field: Field, optional: bool) -> 
 }
 
 /// Chooses among the layers that objects are in.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `layer` - The name of the layer.
+/// * `field` - What is known about the value.
 fn edit_layer(ui: &mut Ui, layer: &mut String, field: Field) -> Option<Edit> {
     let names = &field.options.layers;
     let labels: Vec<_> = names.iter().map(|name| layer_label(name)).collect();
@@ -303,6 +354,12 @@ fn edit_layer(ui: &mut Ui, layer: &mut String, field: Field) -> Option<Edit> {
 }
 
 /// Chooses among what a plugin allows. The current value may not exist anymore.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `chosen` - The value, among what the plugin allows.
+/// * `field` - What is known about the value.
 fn edit_choice(ui: &mut Ui, chosen: &mut String, field: Field) -> Option<Edit> {
     let all = choices(field)?;
     let labels: Vec<_> = all.iter().map(|(_, label)| label.as_str()).collect();
@@ -330,18 +387,35 @@ pub fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
     Some(&found.all)
 }
 
+/// Some text in place of a control. Never changes anything.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `text` - What to write, in the language of the user.
 fn note(ui: &mut Ui, text: &str) -> Option<Edit> {
     let color = Theme::of(ui).muted;
     ui.label(RichText::new(text).color(color));
     None
 }
 
-/// Of a value with others, as a value of the same shape: nothing where they are all the
-/// same, `true` where one of them is another value.
+/// What differs between a value and others, as a value of the same shape: nothing where
+/// they are all the same, `true` where one of them is another value.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `others` - Those to compare it with.
 pub fn differences(value: &Value, others: &[Value]) -> Value {
     difference(value, &others.iter().collect::<Vec<_>>())
 }
 
+/// The same as [`differences`], for a part of the values.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `others` - Those to compare it with.
 fn difference(value: &Value, others: &[&Value]) -> Value {
     if others.iter().all(|other| *other == value) {
         return Value::Null;
@@ -380,6 +454,11 @@ fn difference(value: &Value, others: &[&Value]) -> Value {
 }
 
 /// What differs in a part of a value.
+///
+/// # Arguments
+///
+/// * `mixed` - What differs in the whole value.
+/// * `index` - The name or the index of the part.
 fn part(mixed: &Value, index: impl Index) -> &Value {
     match mixed {
         Value::Bool(_) => mixed,
@@ -419,11 +498,16 @@ impl<'a> Field<'a> {
         self.mixed == &Value::Bool(true)
     }
 
+    /// Whether it stands for several values that are not the same.
     pub fn is_mixed(self) -> bool {
         !self.mixed.is_null()
     }
 
     /// Whether it is another value than the one of a new component.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The value.
     fn is_changed(self, value: &Value) -> bool {
         self.default
             .is_some_and(|default| self.is_mixed() || default != value)
@@ -439,12 +523,21 @@ impl<'a> Field<'a> {
     }
 
     /// What to show when there is no value.
+    ///
+    /// # Arguments
+    ///
+    /// * `usual` - What to show if the look of the field tells nothing.
     fn absent(self, usual: &'static str) -> &'static str {
         let own = self.look.map(|look| tr(look.absent));
         own.filter(|text| !text.is_empty()).unwrap_or(usual)
     }
 
     /// An item of a list.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Its place in the list.
+    /// * `label` - Its name for the user.
     fn item(self, index: usize, label: &'a str) -> Self {
         Self {
             label,
@@ -466,6 +559,11 @@ impl<'a> Field<'a> {
     }
 
     /// The same place, for the content of an option or of a variant.
+    ///
+    /// # Arguments
+    ///
+    /// * `info` - The type of the content.
+    /// * `default` - The content in a new component.
     fn content(self, info: Option<&'static TypeInfo>, default: Option<&'a Value>) -> Self {
         Self {
             info,
@@ -475,19 +573,38 @@ impl<'a> Field<'a> {
     }
 }
 
+/// The path of a type, such as `glam::Vec3`. Empty if the type is unknown.
+///
+/// # Arguments
+///
+/// * `info` - The type.
 pub fn path(info: Option<&TypeInfo>) -> &str {
     info.map_or("", |info| info.type_path())
 }
 
+/// Whether a value is an entity.
+///
+/// # Arguments
+///
+/// * `info` - Its type.
 pub fn is_handle(info: Option<&TypeInfo>) -> bool {
     path(info).ends_with("::Entity")
 }
 
+/// Whether a field is shown as a color.
+///
+/// # Arguments
+///
+/// * `field` - The field.
 pub fn is_color(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Color)
 }
 
-/// Of the file that a field refers to.
+/// The kind of the file that a field refers to. `None` if it is not a file.
+///
+/// # Arguments
+///
+/// * `field` - The field.
 pub fn file_kind(field: Field) -> Option<&'static str> {
     match field.look?.kind {
         FieldKind::File(kind) => Some(kind),
@@ -495,24 +612,48 @@ pub fn file_kind(field: Field) -> Option<&'static str> {
     }
 }
 
+/// Whether a field is the name of a layer.
+///
+/// # Arguments
+///
+/// * `field` - The field.
 pub fn is_layer(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Layer)
 }
 
+/// Whether a field is a scale, whose proportions can be kept.
+///
+/// # Arguments
+///
+/// * `field` - The field.
 fn is_scale(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Scale)
 }
 
-/// Whether the user can add and remove items.
+/// Whether the user can add items to a value, and remove them.
+///
+/// # Arguments
+///
+/// * `info` - Its type.
 pub fn is_list(info: Option<&TypeInfo>) -> bool {
     matches!(info, Some(TypeInfo::List(_)))
 }
 
 /// Whether the items fit in a single field.
+///
+/// # Arguments
+///
+/// * `items` - The items.
 fn is_vector(items: &[Value]) -> bool {
     !items.is_empty() && items.len() <= MAX_VECTOR && items.iter().all(Value::is_number)
 }
 
+/// The type of a field of a struct, or of a value of a map.
+///
+/// # Arguments
+///
+/// * `info` - The type of the struct or of the map.
+/// * `name` - The name of the field.
 pub fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'static TypeInfo> {
     match info? {
         TypeInfo::Struct(info) => info.field(name).and_then(NamedField::type_info),
@@ -522,9 +663,15 @@ pub fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'stati
 }
 
 /// Type of an item of a list, or of a number of a vector.
+///
+/// The types of glam are saved as a list of numbers, all of the same type.
+///
+/// # Arguments
+///
+/// * `info` - The type of what holds it.
+/// * `index` - Its place.
 pub fn item_type(info: Option<&'static TypeInfo>, index: usize) -> Option<&'static TypeInfo> {
     match info? {
-        // The types of glam are saved as a list of numbers, all of the same type.
         TypeInfo::Struct(info) => {
             let part = info.field_at(0)?.type_info();
             item_type(part, 0).or(part)
@@ -790,6 +937,10 @@ fn closed_summary(value: &Value, field: Field) -> Option<String> {
 }
 
 /// `field_of_view` becomes "Field of view".
+///
+/// # Arguments
+///
+/// * `name` - The name of the field in the code.
 fn label(name: &str) -> String {
     let text = name.replace('_', " ");
     let mut letters = text.chars();
@@ -797,6 +948,13 @@ fn label(name: &str) -> String {
     first.into_iter().flatten().chain(letters).collect()
 }
 
+/// A field for each item of an array, whose length does not change.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `items` - The items.
+/// * `owner` - What is known about the array.
 fn edit_items(ui: &mut Ui, items: &mut [Value], owner: Field) -> Option<Edit> {
     if items.is_empty() {
         return note(ui, tr("Empty list"));
@@ -853,6 +1011,17 @@ fn edit_list(
     }
 }
 
+/// A line for each item of a list, which the user can move or remove. Returns what they
+/// changed.
+///
+/// Items have no value of their own to go back to, since they move: only the list has
+/// one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `items` - The items.
+/// * `list` - What is known about the list.
 fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<Edit> {
     if items.is_empty() {
         return list_note(ui, list, list.absent(tr("Empty list")));
@@ -860,7 +1029,6 @@ fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<E
     if items.len() > MAX_ITEMS {
         return list_note(ui, list, tr("Too many items to show them"));
     }
-    // Items have no value of their own to go back to: they move.
     let owner = Field {
         default: None,
         look: list.look,
@@ -884,11 +1052,23 @@ fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<E
 }
 
 /// A text where the items would be.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `list` - What is known about the list.
+/// * `text` - What to write.
 fn list_note(ui: &mut Ui, list: Field, text: &str) -> Option<Edit> {
     let line = Property::new("").indent(list.inside().indent);
     line.show(ui, |ui| note(ui, text)).0
 }
 
+/// Changes a list, and tells it as an edit.
+///
+/// # Arguments
+///
+/// * `items` - The items of the list.
+/// * `change` - The change.
 fn change_list(items: &mut Vec<Value>, change: ListChange) -> Edit {
     change.apply(items);
     Edit {
@@ -898,6 +1078,11 @@ fn change_list(items: &mut Vec<Value>, change: ListChange) -> Edit {
 }
 
 /// Height of the line that a value starts with: the title of a group or a field.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `info` - Its type.
 fn first_line(value: &Value, info: Option<&TypeInfo>) -> f32 {
     match info {
         Some(TypeInfo::Enum(_)) => size::FIELD,
@@ -908,6 +1093,15 @@ fn first_line(value: &Value, info: Option<&TypeInfo>) -> f32 {
 
 /// An option is saved as its content, or as nothing. A box tells whether there is
 /// something.
+///
+/// An enum inside an option has a line of its own below, with the list of its variants.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `value` - The option.
+/// * `field` - What is known about the value.
+/// * `info` - The type of the option.
 fn edit_option(
     ui: &mut Ui,
     value: &mut Value,
@@ -939,7 +1133,6 @@ fn edit_option(
             *value = first.filter(|_| !is_some).unwrap_or(Value::Null);
             return Some(Edit::default());
         }
-        // An enum has a line of its own, with the list of its variants.
         match (is_some, is_simple) {
             (true, true) => control(ui, value, content),
             (true, false) => None,
@@ -960,6 +1153,11 @@ fn edit_option(
 }
 
 /// Whether a value takes more than a line.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `info` - Its type.
 fn is_group(value: &Value, info: Option<&TypeInfo>) -> bool {
     match value {
         Value::Object(_) => true,
@@ -969,6 +1167,13 @@ fn is_group(value: &Value, info: Option<&TypeInfo>) -> bool {
 }
 
 /// A variant is saved as its name, or as its name and its content.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `value` - The variant, with its content.
+/// * `field` - What is known about the value.
+/// * `info` - The type of the enum.
 fn edit_enum(
     ui: &mut Ui,
     value: &mut Value,
@@ -1005,6 +1210,14 @@ fn edit_enum(
     })
 }
 
+/// The fields for the content of a variant.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `content` - The content.
+/// * `field` - What is known about the value.
+/// * `variant` - The type of the variant.
 fn edit_variant(
     ui: &mut Ui,
     content: &mut Value,

@@ -129,10 +129,10 @@ fn a_component_is_added_from_the_menu() {
     no_message(&window);
 }
 
+/// The crates are in the middle of the start scene.
 #[test]
 fn a_click_in_the_view_selects_what_is_there() {
     let mut window = open();
-    // The crates are in the middle of the start scene.
     let center = pos2(695.0, 397.0);
     window.hover_at(center);
     window.drag_at(center);
@@ -174,6 +174,7 @@ fn escape_gives_up_what_was_written() {
     no_message(&window);
 }
 
+/// What the user did not do is not undone.
 #[test]
 fn an_import_is_undone_after_a_deleted_entity() {
     let mut window = open();
@@ -189,7 +190,6 @@ fn an_import_is_undone_after_a_deleted_entity() {
         window.run_steps(3);
     };
     run(&mut window, Box::new(Despawn(lamp)));
-    // Something that the user did not do, so that is not undone.
     let other = window.state_mut().world_mut().spawn(()).unwrap();
     let model = Model {
         path: "models/crates.gltf".to_owned(),
@@ -246,6 +246,7 @@ fn every_kind_of_field_can_be_changed() {
     no_message(&window);
 }
 
+/// The other panels still work.
 #[test]
 fn a_panel_that_panics_is_stopped() {
     let panels = TestPanels::default();
@@ -264,7 +265,6 @@ fn a_panel_that_panics_is_stopped() {
     assert!(is_shown(&window, "it is broken"));
     click(&mut window, "Relancer");
     assert!(!is_shown(&window, "it is broken"));
-    // The others still work.
     click(&mut window, "Lamp");
     assert!(window.state_mut().selection().main().is_some());
 }
@@ -293,9 +293,9 @@ fn a_view_recovers_from_a_size_that_is_refused() {
     }
 }
 
+/// Only the view is compared, without the text around it, which changes at each run.
 #[test]
 fn the_window_is_drawn_with_the_scene() {
-    // Without the text around it, which changes at each run.
     let view = [270, 170, 780, 490];
     let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/view.png");
     let _alone = use_gpu_alone();
@@ -308,6 +308,10 @@ fn the_window_is_drawn_with_the_scene() {
     }
 }
 
+/// The color is the one of a plank of a crate, far from the pointer when the eyedropper
+/// is taken.
+///
+/// The click does not reach the view.
 #[test]
 fn a_color_is_taken_from_the_window() {
     let _alone = use_gpu_alone();
@@ -316,7 +320,6 @@ fn a_color_is_taken_from_the_window() {
         click(&mut window, "Lamp");
         let lamp = find(window.state().world(), "Lamp");
         let before = light_of(&window, lamp).color;
-        // A plank of a crate, far from the pointer when the eyedropper is taken.
         let place = pos2(690.0, 300.0);
 
         take_eyedropper(&mut window);
@@ -333,7 +336,6 @@ fn a_color_is_taken_from_the_window() {
         let code = format!("#{red:02X}{green:02X}{blue:02X}");
         let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
         assert_eq!(field.value().as_deref(), Some(&*code));
-        // The click did not reach the view.
         assert!(window.state_mut().selection().contains(lamp));
         undo(&mut window);
         assert_eq!(light_of(&window, lamp).color, before);
@@ -342,6 +344,10 @@ fn a_color_is_taken_from_the_window() {
 }
 
 /// The button is there when the pointer is over the field.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn take_eyedropper(window: &mut Window) {
     let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
     let position = field.rect().center();
@@ -351,14 +357,31 @@ fn take_eyedropper(window: &mut Window) {
 }
 
 /// A window with a picture. Call [`use_gpu_alone`] before.
+///
+/// # Arguments
+///
+/// * `gpu` - The graphics card.
 fn open_with_gpu(gpu: &Gpu) -> Window {
     open_project_with_gpu(&project(), gpu)
 }
 
+/// The window of a project, as the graphics card draws it.
+///
+/// # Arguments
+///
+/// * `project` - The project.
+/// * `gpu` - The graphics card.
 fn open_project_with_gpu(project: &Project, gpu: &Gpu) -> Window {
     draw_with_gpu(editor(project), project, gpu)
 }
 
+/// The window of an editor, as the graphics card draws it.
+///
+/// # Arguments
+///
+/// * `editor` - The editor.
+/// * `project` - Its project.
+/// * `gpu` - The graphics card.
 fn draw_with_gpu(mut editor: Editor, project: &Project, gpu: &Gpu) -> Window {
     let gpu = render_state(gpu);
     editor.use_gpu(project, gpu.clone()).unwrap();
@@ -372,6 +395,11 @@ fn draw_with_gpu(mut editor: Editor, project: &Project, gpu: &Gpu) -> Window {
 }
 
 /// The color in the middle of the tile of a file.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the tile says.
 fn picture_color(window: &mut Window, name: &str) -> [u8; 3] {
     let tile = window.get_by_role_and_label(Role::Button, name).rect();
     let center = tile.center_top() + vec2(0.0, tile.width() / 2.0);
@@ -380,6 +408,9 @@ fn picture_color(window: &mut Window, name: &str) -> [u8; 3] {
     [red, green, blue]
 }
 
+/// The picture of the crates is brown.
+///
+/// The other picture is then changed, as another program does.
 #[test]
 fn files_have_a_picture() {
     let _alone = use_gpu_alone();
@@ -390,7 +421,6 @@ fn files_have_a_picture() {
         let mut window = open_project_with_gpu(&copy.project(), gpu);
         open_models(&mut window);
         let start = Instant::now();
-        // The crates are brown.
         let is_ready = |window: &mut Window| {
             let [red, _, blue] = picture_color(window, "crates.gltf");
             picture_color(window, "red.png") == [255, 0, 0] && red > blue.saturating_add(40)
@@ -400,7 +430,6 @@ fn files_have_a_picture() {
             std::thread::sleep(Duration::from_millis(5));
             window.run_steps(1);
         }
-        // As another program does.
         let blue = RgbaImage::from_pixel(9, 9, Rgba([0, 0, 255, 255]));
         blue.save(copy.0.path().join("models/red.png")).unwrap();
         while picture_color(&mut window, "red.png") != [0, 0, 255] {
@@ -412,6 +441,15 @@ fn files_have_a_picture() {
     }
 }
 
+/// The pixels of a part of a picture.
+///
+/// # Arguments
+///
+/// * `image` - The picture.
+/// * `left` - Where the part starts from the left, in pixels.
+/// * `top` - Where it starts from the top, in pixels.
+/// * `width` - Its width, in pixels.
+/// * `height` - Its height, in pixels.
 fn crop(image: &RgbaImage, [left, top, width, height]: [u32; 4]) -> Vec<u8> {
     let rows = image.rows().skip(top as usize).take(height as usize);
     let pixels = rows.flat_map(|row| row.skip(left as usize).take(width as usize));
@@ -425,6 +463,11 @@ fn use_gpu_alone() -> MutexGuard<'static, ()> {
     GPU.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The graphics card as egui wants it.
+///
+/// # Arguments
+///
+/// * `gpu` - The graphics card.
 fn render_state(gpu: &Gpu) -> egui_wgpu::RenderState {
     let Gpu {
         instance,
@@ -441,6 +484,13 @@ fn render_state(gpu: &Gpu) -> egui_wgpu::RenderState {
     egui_kittest::wgpu::create_render_state(setup.into(), RendererOptions::default())
 }
 
+/// Clicks on an item of a menu.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `menu` - The title of the menu.
+/// * `item` - What the item says.
 fn choose(window: &mut Window, menu: &str, item: &str) {
     click(window, menu);
     click(window, item);
@@ -468,6 +518,7 @@ fn each_way_to_draw_has_a_key() {
     no_message(&window);
 }
 
+/// A wheel, and fingers that slide or get closer, still look from the front.
 #[test]
 fn two_fingers_turn_around_the_scene() {
     let mut window = open();
@@ -484,7 +535,6 @@ fn two_fingers_turn_around_the_scene() {
         window.event_modifiers(wheel, modifiers);
         window.run_steps(3);
     };
-    // A wheel, and fingers that slide or get closer, still look from the front.
     scroll(&mut window, MouseWheelUnit::Line, Modifiers::NONE);
     scroll(&mut window, MouseWheelUnit::Point, Modifiers::SHIFT);
     scroll(&mut window, MouseWheelUnit::Point, Modifiers::COMMAND);
@@ -516,6 +566,7 @@ fn a_drag_with_alt_turns_around_the_scene() {
     assert_eq!(camera(&window), "Orthographique");
 }
 
+/// From the front, X goes to the right.
 #[test]
 fn the_axes_in_the_corner_turn_the_view() {
     let mut window = open();
@@ -524,7 +575,6 @@ fn the_axes_in_the_corner_turn_the_view() {
         axes.rect().center()
     };
     look_from_the_front(&mut window);
-    // From there, X goes to the right.
     let end = axes(&window) + Vec2::new(22.0, 0.0);
     click_at(&mut window, end);
     assert_eq!(camera(&window), "Droite");
@@ -569,11 +619,21 @@ fn moving_the_view_leaves_the_camera_of_the_game() {
     no_message(&window);
 }
 
+/// The name of the camera that the view shows.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn camera(window: &Window) -> String {
     let menu = window.get_by_role_and_label(Role::ComboBox, "Caméra");
     menu.value().expect("the menu shows the camera")
 }
 
+/// Chooses the camera that looks from the front.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn look_from_the_front(window: &mut Window) {
     window
         .get_by_role_and_label(Role::ComboBox, "Caméra")
@@ -583,11 +643,11 @@ fn look_from_the_front(window: &mut Window) {
     assert_eq!(camera(window), "Face");
 }
 
+/// The crates are still in the middle, and can be selected there.
 #[test]
 fn the_scene_is_seen_from_a_side() {
     let mut window = open();
     look_from_the_front(&mut window);
-    // The crates are still in the middle, and can be selected there.
     click_at(&mut window, pos2(695.0, 397.0));
     assert!(window.state_mut().selection().main().is_some());
 

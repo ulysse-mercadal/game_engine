@@ -89,8 +89,8 @@ impl Mirror {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - the first half
-    /// * `reflection` - puts a point on the other side
+    /// * `mesh` - The first half.
+    /// * `reflection` - Puts a point on the other side.
     fn reflect(&self, mesh: &EditMesh, reflection: Affine3A) -> EditMesh {
         let reflected = |vertex| reflection.transform_point3(mesh.position(vertex));
         let is_merged = |vertex| {

@@ -42,7 +42,12 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// For a box that the user draws with these keys.
+    /// What a box does to the selection, from the keys that the user holds when they
+    /// draw it.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - What the user does.
     pub fn of_box(input: &InputState) -> Self {
         match (input.modifiers.command, input.modifiers.shift) {
             (true, _) => Self::Remove,
@@ -72,6 +77,15 @@ impl Area {
     };
 
     /// Follows the mouse. Returns what is left to do, or `None` once it ended.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is in the window.
+    /// * `picker` - What finds the elements in the view.
+    /// * `edited` - The mesh that the user changes.
+    /// * `domain` - The kind of the elements to select.
+    /// * `commands` - What changes the selection.
     pub fn follow(
         self,
         ui: &Ui,
@@ -156,6 +170,11 @@ impl Area {
     }
 }
 
+/// How much the user turned the wheel of the mouse, at most one step at a time.
+///
+/// # Arguments
+///
+/// * `event` - What the user did.
 fn wheel(event: &Event) -> f32 {
     match event {
         Event::MouseWheel { delta, .. } => delta.y.clamp(-1.0, 1.0),
@@ -167,6 +186,13 @@ fn line() -> Stroke {
     Stroke::new(1.0, view::SELECTION)
 }
 
+/// Draws a line across the view each way, to see where a box would start.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `pointer` - Where the mouse is.
 fn draw_cross(ui: &Ui, area: Rect, pointer: Pos2) {
     let painter = ui.painter_at(area);
     let line = Stroke::new(1.0, Color32::GRAY);
@@ -212,7 +238,14 @@ pub fn selected(mesh: &EditMesh, domain: Domain, found: &[u32], mode: Mode) -> O
     (new != old).then_some(new)
 }
 
-/// Those with the same `stroke` are undone together.
+/// Changes the selection of the mesh.
+///
+/// # Arguments
+///
+/// * `commands` - What makes the change.
+/// * `edited` - The mesh.
+/// * `selection` - The new selection.
+/// * `stroke` - The gesture that this is a part of. What has the same one is undone together.
 fn write(commands: &mut Commands, edited: &Edited, selection: &Selection, stroke: Option<Id>) {
     let mut mesh = (*edited.mesh).clone();
     selection.write(&mut mesh);

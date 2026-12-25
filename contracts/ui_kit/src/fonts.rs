@@ -18,6 +18,7 @@ const BOLD: &str = "bold";
 impl Typeface {
     pub const ALL: [Self; 2] = [Self::Figtree, Self::Inter];
 
+    /// The name of the typeface, for the user.
     pub fn name(self) -> &'static str {
         match self {
             Self::Figtree => "Figtree",
@@ -32,13 +33,18 @@ impl Typeface {
         }
     }
 
-    /// Takes effect at the next frame.
+    /// Uses the typeface in a window, from the next frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub fn install(self, ctx: &Context) {
         ctx.set_fonts(self.definitions());
     }
 
+    /// The files of the fonts. Those of egui stay behind, for the characters that these
+    /// do not have.
     fn definitions(self) -> FontDefinitions {
-        // The fonts of egui stay behind, for the characters that these do not have.
         let mut fonts = FontDefinitions::default();
         let fallback = fonts.families[&FontFamily::Proportional].clone();
         for (weight, family) in [
@@ -63,7 +69,12 @@ impl Typeface {
     }
 }
 
-/// Each file holds every weight.
+/// A font with one of its weights. Each file holds every weight.
+///
+/// # Arguments
+///
+/// * `file` - The file of the font.
+/// * `weight` - The weight, such as 400 for a normal text.
 fn weighted(file: &'static [u8], weight: f32) -> Arc<FontData> {
     let tweak = FontTweak {
         coords: VariationCoords::new([(b"wght", weight)]),
@@ -72,10 +83,20 @@ fn weighted(file: &'static [u8], weight: f32) -> Arc<FontData> {
     Arc::new(FontData::from_static(file).tweak(tweak))
 }
 
+/// The font of titles and buttons.
+///
+/// # Arguments
+///
+/// * `size` - The size, in points.
 pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
 }
 
+/// The font of what must stand out the most.
+///
+/// # Arguments
+///
+/// * `size` - The size, in points.
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(BOLD.into()))
 }

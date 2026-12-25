@@ -8,7 +8,16 @@ use editor_api::egui::{Id, Pos2, Ui};
 use editor_api::ui_kit::{Entry, Icon, menu_at, tr};
 use engine_api::Extensions;
 
-/// Returns whether the menu is still open.
+/// Draws a menu of the keys. Returns whether it is still open.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the panel.
+/// * `id` - What tells it from the other menus.
+/// * `place` - Where it opens.
+/// * `menu` - Which one it is.
+/// * `world` - The scene.
+/// * `chosen` - What the user clicks, once they do.
 pub fn show(
     ui: &Ui,
     id: Id,
@@ -52,6 +61,12 @@ pub const EXTRAPOLATIONS: [(&str, Extrapolation); 2] = [
     ("Linear", Extrapolation::Linear),
 ];
 
+/// What can be done with keys. Some lines open another menu.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `chosen` - What the user clicks, once they do.
 fn everything(ui: &mut Ui, chosen: &mut Option<Do>) {
     let open = Do::Open;
     let groups = [
@@ -98,7 +113,13 @@ fn everything(ui: &mut Ui, chosen: &mut Option<Do>) {
     }
 }
 
-/// What plugins brought, those of a group together.
+/// The interpolations that plugins brought, those of a group together.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `world` - The scene.
+/// * `chosen` - What the user clicks, once they do.
 fn interpolation(ui: &mut Ui, world: WorldView, chosen: &mut Option<Do>) {
     let mut last = None;
     for (id, label, group) in interpolations(world) {
@@ -111,7 +132,11 @@ fn interpolation(ui: &mut Ui, world: WorldView, chosen: &mut Option<Do>) {
     }
 }
 
-/// Id, label and group of every interpolation, in the order of the menus.
+/// The id, the label and the group of every interpolation, in the order of the menus.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 pub fn interpolations(world: WorldView) -> Vec<(&'static str, &'static str, &'static str)> {
     let Some(extensions) = world.resource::<Extensions>() else {
         return Vec::new();
@@ -125,6 +150,14 @@ pub fn interpolations(world: WorldView) -> Vec<(&'static str, &'static str, &'st
         .collect()
 }
 
+/// A line for each value.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `all` - The names of the values in English, and the values.
+/// * `action` - What a value does.
+/// * `chosen` - What the user clicks, once they do.
 fn list<T: Copy>(
     ui: &mut Ui,
     all: &[(&str, T)],

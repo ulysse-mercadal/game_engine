@@ -27,6 +27,11 @@ pub struct ObjectEntry {
     pub action: ObjectAction,
 }
 
+/// A shortcut without modifiers.
+///
+/// # Arguments
+///
+/// * `key` - The key.
 const fn key(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
 }
@@ -64,7 +69,15 @@ pub const OBJECT_ENTRIES: [ObjectEntry; 5] = [
     },
 ];
 
-/// The view selects the objects by itself.
+/// Adds and changes objects, from the bar, the keys or a menu. The view selects them by
+/// itself.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `is_over` - Whether the mouse is over the view, and the keys are for it.
 pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, is_over: bool) {
     let mut choices = choices(ctx.world, ctx.extensions);
     let add = menus::ADD;
@@ -104,7 +117,15 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
     }
 }
 
-/// `label` is what the user reads for it.
+/// Does something to the selected objects.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `action` - What to do.
+/// * `label` - What the user reads for it, in English.
 pub fn run_on_objects(
     ui: &Ui,
     ctx: &mut ToolContext,

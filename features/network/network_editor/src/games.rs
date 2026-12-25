@@ -22,6 +22,7 @@ impl GameView {
         }
     }
 
+    /// A panel that shows the second game, next to the first one.
     pub fn second() -> Self {
         Self {
             title: "Second game",
@@ -43,9 +44,10 @@ impl Panel for GameView {
         true
     }
 
+    /// There may be fewer games than the last time, since the user can ask for fewer
+    /// players: the last one is then shown.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let count = ctx.party.games().len();
-        // The user can ask for fewer players.
         let shown = (count > 0).then(|| self.game.min(count - 1));
         let world = shown.map_or(ctx.world, |game| ctx.party.games()[game].world);
         if camera_viewpoint(&world.query()).is_none() {
@@ -74,6 +76,15 @@ impl Panel for GameView {
 }
 
 impl GameView {
+    /// Gives the mouse and the keys to a game while its image has the focus, and lets
+    /// the user choose which game to show.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `area` - Where its image is.
+    /// * `game` - Its position among the games.
+    /// * `ctx` - What the panel can read and change.
     fn play(&mut self, ui: &mut Ui, area: Rect, game: usize, ctx: &mut PanelContext) {
         let response = ui.allocate_rect(area, Sense::click_and_drag());
         if ctx.party.state() == GameState::Running {
@@ -95,7 +106,12 @@ impl GameView {
     }
 }
 
-/// Over the scene, as long as it is not a game.
+/// Tells how to start the games, over the scene, as long as there is none.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `area` - Where the image of the scene is.
 fn show_stopped(ui: &Ui, area: Rect) {
     let theme = Theme::of(ui);
     let text = tr("Start the games in the panel “Connection”");

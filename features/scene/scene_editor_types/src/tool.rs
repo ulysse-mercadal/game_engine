@@ -15,8 +15,10 @@ pub trait ViewTool: Send + Sync {
     /// A stable name, prefixed by the plugin.
     fn id(&self) -> &'static str;
 
+    /// What the user reads for the tool, in English.
     fn label(&self) -> &'static str;
 
+    /// The icon of its button.
     fn icon(&self) -> Icon;
 
     /// Takes the tool, while the user does not write.
@@ -33,6 +35,11 @@ pub trait ViewTool: Send + Sync {
     }
 
     /// Whether the view must leave a key to the tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - The key.
+    /// * `session` - What the editor remembers.
     fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
         _ = (key, session);
         false
@@ -57,12 +64,21 @@ pub trait ViewTool: Send + Sync {
 
     /// Whether the user is in the middle of something that needs the wheel, the keys and every
     /// button of the mouse. The view does not move meanwhile.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - What the editor remembers.
     fn is_busy(&self, session: &ResourceMap) -> bool {
         _ = session;
         false
     }
 
     /// Tells the passes that draw the image what the tool needs, in the settings of the view.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read.
+    /// * `settings` - The settings, which get what it needs.
     fn view_settings(&self, ctx: &ToolView, settings: &mut ResourceMap) {
         _ = (ctx, settings);
     }
@@ -71,6 +87,11 @@ pub trait ViewTool: Send + Sync {
     /// tool. Returns whether the mouse is for the tool: the view then selects nothing.
     ///
     /// What it has to remember goes in the session.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `ctx` - What the tool can read and change.
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool;
 }
 

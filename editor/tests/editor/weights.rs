@@ -38,8 +38,8 @@ fn open_weights() -> (Window, Entity, [Entity; 2]) {
 ///
 /// # Arguments
 ///
-/// * `window` - the window of the editor
-/// * `object` - what has the mesh
+/// * `window` - The window of the editor.
+/// * `object` - What has the mesh.
 fn mesh(window: &Window, object: Entity) -> Arc<EditMesh> {
     let world = window.state().world();
     let path = world.get::<EditableMesh>(object).unwrap().path.clone();
@@ -51,8 +51,8 @@ fn mesh(window: &Window, object: Entity) -> Arc<EditMesh> {
 ///
 /// # Arguments
 ///
-/// * `mesh` - what has the weights
-/// * `bone` - the name of the bone
+/// * `mesh` - What has the weights.
+/// * `bone` - The name of the bone.
 fn total(mesh: &EditMesh, bone: &str) -> f32 {
     let weights = mesh.weights();
     let Some(group) = weights.group(bone) else {
@@ -66,8 +66,8 @@ fn total(mesh: &EditMesh, bone: &str) -> f32 {
 ///
 /// # Arguments
 ///
-/// * `window` - the window of the editor
-/// * `from` - where the button goes down
+/// * `window` - The window of the editor.
+/// * `from` - Where the button goes down.
 fn paint(window: &mut Window, from: Pos2) {
     window.hover_at(from);
     window.run_steps(1);
@@ -85,8 +85,8 @@ fn paint(window: &mut Window, from: Pos2) {
 ///
 /// # Arguments
 ///
-/// * `window` - the window of the editor
-/// * `place` - where to click
+/// * `window` - The window of the editor.
+/// * `place` - Where to click.
 fn click_with_control(window: &mut Window, place: Pos2) {
     window.hover_at(place);
     window.run_steps(1);

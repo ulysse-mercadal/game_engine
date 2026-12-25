@@ -23,8 +23,8 @@ impl Surface {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - what gives the faces
-    /// * `positions` - where its vertices are, in meters
+    /// * `mesh` - What gives the faces.
+    /// * `positions` - Where its vertices are, in meters.
     pub fn new(mesh: &EditMesh, positions: &[Vec3]) -> Self {
         let count = mesh.count(Domain::Vertex);
         let mut links = Vec::new();
@@ -64,7 +64,7 @@ impl Surface {
     ///
     /// # Arguments
     ///
-    /// * `vertex` - its position in the mesh
+    /// * `vertex` - Its position in the mesh.
     pub fn around(&self, vertex: usize) -> &[(u32, f64)] {
         &self.cells[self.rows[vertex]..self.rows[vertex + 1]]
     }
@@ -85,8 +85,8 @@ impl Surface {
     ///
     /// # Arguments
     ///
-    /// * `start` - the first one
-    /// * `is_seen` - for each vertex, whether it is already in a part
+    /// * `start` - The first one.
+    /// * `is_seen` - For each vertex, whether it is already in a part.
     fn part(&self, start: usize, is_seen: &mut [bool]) -> Vec<usize> {
         is_seen[start] = true;
         let mut part = vec![start];
@@ -103,9 +103,9 @@ impl Surface {
     ///
     /// # Arguments
     ///
-    /// * `pulls` - how strongly each vertex takes the heat of its source, 0 for not at all. Each
-    ///   separate part of the mesh needs one that does
-    /// * `sources` - the heat of the source of each vertex
+    /// * `pulls` - How strongly each vertex takes the heat of its source, 0 for not at all. Each
+    ///   separate part of the mesh needs one that does.
+    /// * `sources` - The heat of the source of each vertex.
     pub fn spread(&self, pulls: &[f64], sources: &[f64]) -> Vec<f64> {
         let pulls: Vec<_> = pulls
             .iter()
@@ -150,8 +150,8 @@ impl Surface {
     ///
     /// # Arguments
     ///
-    /// * `pulls` - how strongly each vertex holds to its source
-    /// * `heat` - the one of each vertex
+    /// * `pulls` - How strongly each vertex holds to its source.
+    /// * `heat` - The one of each vertex.
     fn product(&self, pulls: &[f64], heat: &[f64]) -> Vec<f64> {
         let rows = (0..heat.len()).map(|row| {
             let around = self.around(row).iter();
@@ -166,10 +166,10 @@ impl Surface {
 ///
 /// # Arguments
 ///
-/// * `corners` - its vertices
-/// * `points` - where they are
-/// * `links` - gets how well heat goes from a vertex to another, both ways
-/// * `areas` - the surface of each vertex, to complete
+/// * `corners` - Its vertices.
+/// * `points` - Where they are.
+/// * `links` - Gets how well heat goes from a vertex to another, both ways.
+/// * `areas` - The surface of each vertex, to complete.
 fn add_triangle(
     corners: [u32; 3],
     points: [DVec3; 3],
@@ -194,8 +194,8 @@ fn add_triangle(
 ///
 /// # Arguments
 ///
-/// * `a` - the first list
-/// * `b` - another one with the same length
+/// * `a` - The first list.
+/// * `b` - Another one with the same length.
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
@@ -204,9 +204,9 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 ///
 /// # Arguments
 ///
-/// * `to` - the one that changes
-/// * `other` - what to add
-/// * `ratio` - multiplies `other` first
+/// * `to` - The one that changes.
+/// * `other` - What to add.
+/// * `ratio` - Multiplies `other` first.
 fn add(to: &mut [f64], other: &[f64], ratio: f64) {
     to.iter_mut()
         .zip(other)
