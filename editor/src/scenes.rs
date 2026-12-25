@@ -170,7 +170,10 @@ impl Editor {
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
         // First, since the scene may use them.
         self.write_files()?;
-        self.write_scene(&path)?;
+        let previews = self.hide_previews();
+        let written = self.write_scene(&path);
+        self.apply_quietly(previews);
+        written?;
         self.set_path(Some(path));
         self.history.mark_saved();
         Ok(())

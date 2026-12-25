@@ -54,6 +54,8 @@ pub struct Options {
     /// Names of the layers that can be chosen.
     pub layers: Vec<String>,
     pub files: FileChoices,
+    /// For each field that has some.
+    pub choices: Vec<(&'static str, Vec<(String, String)>)>,
 }
 
 impl Edit {
@@ -182,6 +184,7 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         }
         Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),
         Value::String(layer) if is_layer(field) => edit_layer(ui, layer, field),
+        Value::String(chosen) if choices(field).is_some() => edit_choice(ui, chosen, field),
         Value::String(path) if file_kind(field).is_some() => {
             let shown = (!is_mixed).then_some(&**path);
             let kind = file_kind(field).unwrap_or_default();
@@ -216,6 +219,29 @@ fn edit_layer(ui: &mut Ui, layer: &mut String, field: Field) -> Option<Edit> {
     let chosen = choice(ui, field.label, shown, &labels)?;
     layer.clone_from(&names[chosen]);
     Some(Edit::default())
+}
+
+/// Chooses among what a plugin allows. The current value may not exist anymore.
+fn edit_choice(ui: &mut Ui, chosen: &mut String, field: Field) -> Option<Edit> {
+    let all = choices(field)?;
+    let labels: Vec<_> = all.iter().map(|(_, label)| label.as_str()).collect();
+    let known = all.iter().find(|(value, _)| value == chosen);
+    let current = match known {
+        Some((_, label)) => label.as_str(),
+        None if chosen.is_empty() => field.absent(tr("None")),
+        None => chosen.as_str(),
+    };
+    let current = (!field.is_mixed()).then_some(current);
+    let index = choice(ui, field.label, current, &labels)?;
+    chosen.clone_from(&all[index].0);
+    Some(Edit::default())
+}
+
+fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
+    let look = field.look.filter(|look| look.choices.is_some())?;
+    let mut all = field.options.choices.iter();
+    let (_, choices) = all.find(|(name, _)| *name == look.name)?;
+    Some(choices)
 }
 
 fn note(ui: &mut Ui, text: &str) -> Option<Edit> {
