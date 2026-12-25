@@ -27,10 +27,19 @@ pub enum TextureKind {
 impl TextureKind {
     /// Whether an input of this kind can read a texture of another one. A depth can
     /// also be read as a plain number, but not filtered.
+    ///
+    /// # Arguments
+    ///
+    /// * `texture` - Kind of the texture.
     pub fn accepts(self, texture: Self) -> bool {
         self == texture || (self, texture) == (Self::Float, Self::Depth)
     }
 
+    /// What a shader gets when it reads a texture of this format.
+    ///
+    /// # Arguments
+    ///
+    /// * `format` - Format of the texture.
     pub fn of(format: TextureFormat) -> Self {
         if format.has_depth_aspect() {
             return Self::Depth;
@@ -52,6 +61,11 @@ pub struct OutputPort {
 
 impl OutputPort {
     /// A texture as large as the image, that a render pass draws in.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the port.
+    /// * `format` - Format of the texture.
     pub fn attachment(name: &str, format: TextureFormat) -> Self {
         Self {
             name: name.to_owned(),
@@ -115,6 +129,7 @@ pub enum TextureWrite {
 }
 
 impl TextureWrite {
+    /// What wgpu has to know when it creates the texture.
     pub fn usage(self) -> TextureUsages {
         match self {
             Self::Attachment => TextureUsages::RENDER_ATTACHMENT,

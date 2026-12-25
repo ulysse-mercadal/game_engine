@@ -10,7 +10,18 @@ pub struct PluginLibrary<T: Target> {
 }
 
 impl<T: Target> PluginLibrary<T> {
-    /// Loads `copy`, a copy of `original` built from `crate_name`.
+    /// Loads the copy of a library, and checks that it matches this build.
+    ///
+    /// # Arguments
+    ///
+    /// * `original` - Where the build puts the library, for the errors.
+    /// * `copy` - The file to load.
+    /// * `crate_name` - Name of the crate that it is built from.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the system cannot load the file, if it does not export the expected
+    /// symbol, or if it was built against another version of the engine.
     pub fn open(original: &Path, copy: &Path, crate_name: &str) -> Result<Self, HostError> {
         let load_error = |source| HostError::Load {
             path: original.to_owned(),
@@ -39,6 +50,10 @@ impl<T: Target> PluginLibrary<T> {
     }
 
     /// Creates the plugin and asks its id, which runs its code for the first time.
+    ///
+    /// # Errors
+    ///
+    /// Returns the message of the panic if the plugin panics.
     pub fn create_plugin(&self) -> Result<(&'static str, Box<T::Plugin>), String> {
         catch_panic(|| {
             let plugin = (self.entry.create)();
