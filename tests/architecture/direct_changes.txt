@@ -5,11 +5,10 @@
 3 features/modeling/modeling_editor/src/object_mode.rs
 1 features/modeling/modeling_editor/src/operation_panel.rs
 2 features/modeling/modeling_editor/src/tool.rs
-4 features/network/network_editor/src/protocol.rs
 1 features/paint/paint_editor/src/brush_panel.rs
 1 features/paint/paint_editor/src/image_panel.rs
 1 features/paint/paint_editor/src/tool.rs
 1 features/rig/rig_editor/src/weights/panel.rs
 2 features/rig/rig_editor/src/weights/tool.rs
 1 features/scene/scene_editor/src/viewport.rs
-4 features/uv/uv_editor/src/panel.rs
+1 features/uv/uv_editor/src/panel.rs

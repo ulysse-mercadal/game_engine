@@ -1,5 +1,6 @@
 //! The script of the scene, on the disk. Another program can change it at any time.
 
+use crate::actions::WriteProtocol;
 use editor_api::WorldView;
 use editor_api::ui_kit::{tr, tr_with};
 use engine_api::ecs::World;
@@ -67,9 +68,13 @@ impl SceneScript {
         true
     }
 
-    /// The command that writes another text.
-    pub fn write(&self, text: String) -> WriteScript {
-        WriteScript::new(self.path.clone(), self.text.clone(), text)
+    /// Writes another text, unless the file changed meanwhile.
+    pub fn write(&self, text: String) -> WriteProtocol {
+        WriteProtocol {
+            script: Some(self.path.clone()),
+            text,
+            expected: Some(self.text.clone().unwrap_or_default()),
+        }
     }
 }
 
@@ -123,8 +128,8 @@ impl Command for WriteScript {
     }
 }
 
-/// Adds a network game to the scene, with a new script.
-pub fn new_game(world: WorldView) -> Option<Batch> {
+/// Adds a network game to the scene, with a new script. Also returns its path.
+pub fn new_game(world: WorldView) -> Option<(String, Batch)> {
     let folder = world.resource::<Assets>()?.folder.clone();
     let numbered = (2..).map(|number| format!("{NEW_PATH}_{number}.lua"));
     let mut paths = std::iter::once(format!("{NEW_PATH}.lua")).chain(numbered);
@@ -136,6 +141,8 @@ pub fn new_game(world: WorldView) -> Option<Batch> {
     };
     let game = Spawn::default()
         .with(&Name(tr("Network").to_owned()))
-        .with(&NetworkGame { script: path });
-    Some(Batch(vec![Box::new(script), Box::new(game)]))
+        .with(&NetworkGame {
+            script: path.clone(),
+        });
+    Some((path, Batch(vec![Box::new(script), Box::new(game)])))
 }

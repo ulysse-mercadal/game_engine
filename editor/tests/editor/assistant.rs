@@ -642,3 +642,28 @@ fn an_ai_makes_and_changes_a_material() {
     undo(&mut session.window);
     assert_eq!(name(&session), old);
 }
+
+#[test]
+fn an_ai_writes_the_protocol_of_a_network_game() {
+    let mut session = Session::new();
+    let made = run(
+        &mut session,
+        json!([
+            { "action": "network.create" },
+            { "action": "network.write_script", "settings": { "text": "function (" } },
+            { "action": "network.read_script" },
+        ]),
+    );
+    assert!(made.contains("network/game.lua"), "{made}");
+    assert!(made.contains("\"problem\":\"1: "), "{made}");
+    assert!(made.contains("\"text\":\"function (\""), "{made}");
+    let changed = json!([{ "action": "network.write_script", "settings": {
+        "text": "", "expected": "something else",
+    } }]);
+    let changed = json!({ "label": "Non", "actions": changed });
+    let why = session.refused("run_actions", changed);
+    assert!(why.contains("autre programme"), "{why}");
+    undo(&mut session.window);
+    let none = json!([{ "action": "network.read_script" }]);
+    session.refused("run_actions", json!({ "label": "Lire", "actions": none }));
+}
