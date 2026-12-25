@@ -20,7 +20,7 @@ use skeleton_types::{Bone, Skin};
 ///
 /// # Arguments
 ///
-/// * `registrar` - the one of the plugin
+/// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     let place = ActionEntry::new("Add a bone", PlaceBone::default()).icon(Icon::Bone);
     let place = place.shortcut(KeyboardShortcut::new(Modifiers::SHIFT, Key::B));
@@ -144,7 +144,7 @@ impl Attach {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - what has the selection
+    /// * `ctx` - What has the selection.
     fn meshes(&self, ctx: &ActionContext) -> Result<Vec<Entity>, ActionError> {
         let why = tr("Select an object that has a mesh");
         objects(ctx, &self.objects, has_mesh, why)
@@ -197,10 +197,10 @@ impl Action for Detach {
 ///
 /// # Arguments
 ///
-/// * `ctx` - what runs it
-/// * `label` - what the user reads in the menu
-/// * `objects` - those to change
-/// * `change` - what to do with each one
+/// * `ctx` - What runs it.
+/// * `label` - What the user reads in the menu.
+/// * `objects` - Those to change.
+/// * `change` - What to do with each one.
 fn change_all<C: Command + 'static>(
     ctx: &mut ActionContext,
     label: &'static str,
@@ -216,8 +216,8 @@ fn change_all<C: Command + 'static>(
 ///
 /// # Arguments
 ///
-/// * `ctx` - what has the selection
-/// * `given` - the one of the settings
+/// * `ctx` - What has the selection.
+/// * `given` - The one of the settings.
 fn bone(ctx: &ActionContext, given: Option<Entity>) -> Result<Entity, ActionError> {
     let selected = match given {
         Some(given) => ctx.objects(&[given])?,
@@ -234,8 +234,8 @@ fn bone(ctx: &ActionContext, given: Option<Entity>) -> Result<Entity, ActionErro
 ///
 /// # Arguments
 ///
-/// * `ctx` - what has the selection
-/// * `given` - those of the settings
+/// * `ctx` - What has the selection.
+/// * `given` - Those of the settings.
 fn attached(ctx: &ActionContext, given: &[Entity]) -> Result<Vec<Entity>, ActionError> {
     let why = tr("Select an object attached to bones");
     objects(ctx, given, is_attached, why)
@@ -246,10 +246,10 @@ fn attached(ctx: &ActionContext, given: &[Entity]) -> Result<Vec<Entity>, Action
 ///
 /// # Arguments
 ///
-/// * `ctx` - what has the selection
-/// * `given` - those of the settings
-/// * `is_wanted` - which ones fit
-/// * `why` - what the user reads if there is none
+/// * `ctx` - What has the selection.
+/// * `given` - Those of the settings.
+/// * `is_wanted` - Which ones fit.
+/// * `why` - What the user reads if there is none.
 fn objects(
     ctx: &ActionContext,
     given: &[Entity],
@@ -269,8 +269,8 @@ fn objects(
 ///
 /// # Arguments
 ///
-/// * `world` - where it is
-/// * `object` - the one to look at
+/// * `world` - Where it is.
+/// * `object` - The one to look at.
 fn has_mesh(world: WorldView, object: Entity) -> bool {
     world.get::<EditableMesh>(object).is_some() || world.get::<MeshInstance>(object).is_some()
 }
@@ -279,8 +279,8 @@ fn has_mesh(world: WorldView, object: Entity) -> bool {
 ///
 /// # Arguments
 ///
-/// * `world` - where it is
-/// * `object` - the one to look at
+/// * `world` - Where it is.
+/// * `object` - The one to look at.
 fn is_attached(world: WorldView, object: Entity) -> bool {
     world.get::<Skin>(object).is_some()
 }

@@ -148,7 +148,7 @@ impl Track {
     ///
     /// # Arguments
     ///
-    /// * `seconds` - since the start of the clip
+    /// * `seconds` - Since the start of the clip.
     pub fn at(&self, seconds: f32) -> PartialPlace {
         PartialPlace {
             translation: self.translation.as_ref().map(|it| it.at(seconds)),

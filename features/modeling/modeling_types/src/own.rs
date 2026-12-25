@@ -20,9 +20,9 @@ pub trait WeightSource: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `world` - where to look
-    /// * `object` - what draws the mesh
-    /// * `mesh` - the asset of the mesh
+    /// * `world` - Where to look.
+    /// * `object` - What draws the mesh.
+    /// * `mesh` - The asset of the mesh.
     fn weights(&self, world: &World, object: Entity, mesh: &str) -> Option<Weights>;
 }
 
@@ -57,8 +57,8 @@ impl Command for MakeEditable {
 ///
 /// # Arguments
 ///
-/// * `objects` - all of them
-/// * `path` - the one of the mesh
+/// * `objects` - All of them.
+/// * `path` - The one of the mesh.
 pub fn is_shared(objects: &Query<&EditableMesh>, path: &str) -> bool {
     objects.iter().filter(|user| user.path == path).count() > 1
 }
@@ -102,8 +102,8 @@ impl Command for OwnMeshes {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `object` - what draws it
+/// * `world` - Where to look.
+/// * `object` - What draws it.
 ///
 /// # Errors
 ///
@@ -128,9 +128,9 @@ fn read(world: &World, object: Entity) -> Result<EditMesh, CommandError> {
 ///
 /// # Arguments
 ///
-/// * `world` - where the plugins are
-/// * `object` - what draws the mesh
-/// * `mesh` - the asset of the mesh
+/// * `world` - Where the plugins are.
+/// * `object` - What draws the mesh.
+/// * `mesh` - The asset of the mesh.
 fn weights(world: &World, object: Entity, mesh: &str) -> Option<Weights> {
     let extensions = world.resource::<Extensions>()?;
     let mut sources = extensions.get::<WeightSources>();
@@ -141,9 +141,9 @@ fn weights(world: &World, object: Entity, mesh: &str) -> Option<Weights> {
 ///
 /// # Arguments
 ///
-/// * `assets` - those of the world
-/// * `name` - what the user calls it
-/// * `taken` - the paths that were just given
+/// * `assets` - Those of the world.
+/// * `name` - What the user calls it.
+/// * `taken` - The paths that were just given.
 pub fn free_path(assets: Option<&Assets>, name: &str, taken: &[String]) -> String {
     let known = assets.map(|assets| assets.names::<StoredMesh>());
     let known = known.into_iter().flatten();
@@ -159,8 +159,8 @@ pub fn free_path(assets: Option<&Assets>, name: &str, taken: &[String]) -> Strin
 ///
 /// # Arguments
 ///
-/// * `name` - what the user calls it
-/// * `is_free` - whether nothing has a path
+/// * `name` - What the user calls it.
+/// * `is_free` - Whether nothing has a path.
 fn first_free(name: &str, is_free: impl Fn(&str) -> bool) -> String {
     let allowed = |it: char| it.is_alphanumeric() || matches!(it, ' ' | '-' | '_');
     let name: String = name.chars().filter(|it| allowed(*it)).collect();

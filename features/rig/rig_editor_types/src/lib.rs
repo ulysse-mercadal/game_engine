@@ -30,7 +30,7 @@ pub struct WeightBrushKind {
 ///
 /// # Arguments
 ///
-/// * `extensions` - what the plugins provide
+/// * `extensions` - What the plugins provide.
 pub fn weight_brushes(extensions: &Extensions) -> Vec<WeightBrushKind> {
     let all = extensions.get::<WeightBrushes>();
     let mut all: Vec<_> = all.filter_map(|brush| brush.call(|it| *it)).collect();

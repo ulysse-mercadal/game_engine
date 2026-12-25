@@ -107,8 +107,8 @@ impl ClipPlayer {
     ///
     /// # Arguments
     ///
-    /// * `seconds` - since the player started
-    /// * `length` - gives the one of a clip in seconds, or `None` if there is no such clip
+    /// * `seconds` - Since the player started.
+    /// * `length` - Gives the one of a clip in seconds, or `None` if there is no such clip.
     pub fn samples_at(
         &self,
         seconds: f32,
@@ -130,8 +130,8 @@ impl ClipPlayer {
     ///
     /// # Arguments
     ///
-    /// * `delta` - how long until the next frame, in seconds
-    /// * `length` - gives the one of a clip in seconds, or `None` if there is no such clip
+    /// * `delta` - How long until the next frame, in seconds.
+    /// * `length` - Gives the one of a clip in seconds, or `None` if there is no such clip.
     pub fn advance(&mut self, delta: f32, length: impl Fn(&str) -> Option<f32>) -> Vec<ClipSample> {
         let main = |clip: &str| match clip {
             "" => Some(0.0),
@@ -162,7 +162,7 @@ impl ClipPlayer {
     ///
     /// # Arguments
     ///
-    /// * `length` - gives the one of a clip in seconds, or `None` if there is no such clip
+    /// * `length` - Gives the one of a clip in seconds, or `None` if there is no such clip.
     fn follow_clip(&mut self, length: &impl Fn(&str) -> Option<f32>) {
         let Some(length) = length(&self.clip) else {
             return;
@@ -197,8 +197,8 @@ impl Fading {
     ///
     /// # Arguments
     ///
-    /// * `clip` - the one to leave
-    /// * `weight` - how much it took the place of those before
+    /// * `clip` - The one to leave.
+    /// * `weight` - How much it took the place of those before.
     fn leave(&mut self, clip: PlayedClip, weight: f32) {
         self.past.push((clip, weight));
         self.past[0].1 = 1.0;
@@ -227,9 +227,9 @@ impl PlayedClip {
     ///
     /// # Arguments
     ///
-    /// * `delta` - how long until the next frame, in seconds
-    /// * `weight` - from 0 to 1
-    /// * `length` - gives the one of a clip in seconds, or `None` if there is no such clip
+    /// * `delta` - How long until the next frame, in seconds.
+    /// * `weight` - From 0 to 1.
+    /// * `length` - Gives the one of a clip in seconds, or `None` if there is no such clip.
     fn advance(
         &mut self,
         delta: f32,
@@ -248,8 +248,8 @@ impl ClipLayer {
     ///
     /// # Arguments
     ///
-    /// * `delta` - how long until the next frame, in seconds
-    /// * `length` - gives the one of a clip in seconds, or `None` if there is no such clip
+    /// * `delta` - How long until the next frame, in seconds.
+    /// * `length` - Gives the one of a clip in seconds, or `None` if there is no such clip.
     fn advance(&mut self, delta: f32, length: impl Fn(&str) -> Option<f32>) -> Option<ClipSample> {
         let length = length(&self.clip)?;
         if self.playing != self.clip {
@@ -267,7 +267,7 @@ impl ClipLayer {
     ///
     /// # Arguments
     ///
-    /// * `moment` - the one of the clip, in seconds
+    /// * `moment` - The one of the clip, in seconds.
     fn sample(&self, moment: f32) -> ClipSample {
         ClipSample {
             clip: self.clip.clone(),
@@ -283,9 +283,9 @@ impl ClipLayer {
 ///
 /// # Arguments
 ///
-/// * `clip` - its name
-/// * `moment` - in seconds
-/// * `weight` - from 0 to 1
+/// * `clip` - Its name.
+/// * `moment` - In seconds.
+/// * `weight` - From 0 to 1.
 fn sample(clip: &str, moment: f32, weight: f32) -> ClipSample {
     ClipSample {
         clip: clip.to_owned(),
@@ -300,8 +300,8 @@ fn sample(clip: &str, moment: f32, weight: f32) -> ClipSample {
 ///
 /// # Arguments
 ///
-/// * `age` - since when it plays, in seconds
-/// * `fade` - how long it takes
+/// * `age` - Since when it plays, in seconds.
+/// * `fade` - How long it takes.
 fn weight(age: f32, fade: f32) -> f32 {
     match age < fade {
         true => {
@@ -316,9 +316,9 @@ fn weight(age: f32, fade: f32) -> f32 {
 ///
 /// # Arguments
 ///
-/// * `seconds` - the moment
-/// * `repeats` - whether the clip starts again at the end
-/// * `length` - how long it lasts, in seconds
+/// * `seconds` - The moment.
+/// * `repeats` - Whether the clip starts again at the end.
+/// * `length` - How long it lasts, in seconds.
 fn moment(seconds: f32, repeats: bool, length: f32) -> f32 {
     match repeats && length > 0.0 {
         true => seconds.rem_euclid(length),
@@ -330,9 +330,9 @@ fn moment(seconds: f32, repeats: bool, length: f32) -> f32 {
 ///
 /// # Arguments
 ///
-/// * `speed` - below 0 to go backwards
-/// * `repeats` - whether it starts again at the end
-/// * `length` - how long it lasts, in seconds
+/// * `speed` - Below 0 to go backwards.
+/// * `repeats` - Whether it starts again at the end.
+/// * `length` - How long it lasts, in seconds.
 fn first_moment(speed: f32, repeats: bool, length: f32) -> f32 {
     match speed < 0.0 && !repeats {
         true => length,
@@ -344,10 +344,10 @@ fn first_moment(speed: f32, repeats: bool, length: f32) -> f32 {
 ///
 /// # Arguments
 ///
-/// * `seconds` - since the start
-/// * `speed` - below 0 to go backwards
-/// * `repeats` - whether it starts again at the end
-/// * `length` - how long it lasts, in seconds
+/// * `seconds` - Since the start.
+/// * `speed` - Below 0 to go backwards.
+/// * `repeats` - Whether it starts again at the end.
+/// * `length` - How long it lasts, in seconds.
 fn moment_since(seconds: f32, speed: f32, repeats: bool, length: f32) -> f32 {
     let start = first_moment(speed, repeats, length);
     moment(start + seconds * speed, repeats, length)
