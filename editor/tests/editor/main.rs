@@ -3,6 +3,7 @@
 mod animation;
 mod assets;
 mod assistant;
+mod bones;
 mod extensions;
 mod game;
 mod materials;
