@@ -123,27 +123,8 @@ impl Drag {
         self.edited.place = current.place;
         let mut end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
         let gives_up = end == Some(End::Cancel);
-        if let Aim::Choosing { setting, edge } = &mut self.aim {
-            let picker = Picker::new(cage, &self.edited, ctx.projection, sees_through);
-            let found = picker.at(Domain::Edge, self.motion.pointer());
-            let is_new = found != *edge;
-            *edge = found;
-            if let Some(found) = found {
-                set(&mut self.start, setting, found.into());
-            }
-            if end == Some(End::Accept) {
-                end = None;
-                if let Some(center) = found.map(|edge| self.edited.edge_center(edge)) {
-                    self.motion.restart(center);
-                    self.aim = Aim::Chosen;
-                }
-            }
-            match found {
-                Some(_) => {
-                    self.update(ctx, self.motion.still_gesture(ctx.projection), is_new);
-                }
-                None => self.show(ctx, self.edited.mesh.clone()),
-            }
+        if matches!(self.aim, Aim::Choosing { .. }) {
+            end = self.choose_edge(ctx, cage, sees_through, end);
         } else {
             let gesture = match end {
                 Some(End::Cancel) if self.aim == Aim::Chosen => {
@@ -168,6 +149,48 @@ impl Drag {
                 Followed::Ended
             }
         }
+    }
+
+    /// Shows the operation on the edge that is under the mouse, until the user clicks it. Then the
+    /// mouse changes the settings. Returns how the operation ends, if it does.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `cage` - What finds the edges under the mouse.
+    /// * `sees_through` - Whether what is behind the mesh can be chosen.
+    /// * `end` - What the user asks for, if they click or press a key.
+    fn choose_edge(
+        &mut self,
+        ctx: &mut ToolContext,
+        cage: &mut Cage,
+        sees_through: bool,
+        mut end: Option<End>,
+    ) -> Option<End> {
+        let Aim::Choosing { setting, edge } = &mut self.aim else {
+            return end;
+        };
+        let picker = Picker::new(cage, &self.edited, ctx.projection, sees_through);
+        let found = picker.at(Domain::Edge, self.motion.pointer());
+        let is_new = found != *edge;
+        *edge = found;
+        if let Some(found) = found {
+            set(&mut self.start, setting, found.into());
+        }
+        if end == Some(End::Accept) {
+            end = None;
+            if let Some(center) = found.map(|edge| self.edited.edge_center(edge)) {
+                self.motion.restart(center);
+                self.aim = Aim::Chosen;
+            }
+        }
+        match found {
+            Some(_) => {
+                self.update(ctx, self.motion.still_gesture(ctx.projection), is_new);
+            }
+            None => self.show(ctx, self.edited.mesh.clone()),
+        }
+        end
     }
 
     /// Shows what the operation does with a gesture. If it fails, the error is kept,
