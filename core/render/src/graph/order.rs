@@ -6,6 +6,14 @@ use render_api::Output;
 use std::collections::HashMap;
 
 /// Returns the index of the passes to run, in order.
+///
+/// # Arguments
+///
+/// * `passes` - Every pass of the pipeline.
+///
+/// # Errors
+///
+/// The problems of the passes that are used, or the first conflict between them.
 pub fn order(passes: &Passes) -> Result<Vec<usize>, Vec<GraphError>> {
     let used = used(passes);
     let mut errors = Vec::new();
@@ -17,6 +25,13 @@ pub fn order(passes: &Passes) -> Result<Vec<usize>, Vec<GraphError>> {
     order_used(passes, &used).map_err(|error| vec![error])
 }
 
+/// Orders the passes that are used. The pass that changes a texture in place waits for
+/// those that read the texture before the change.
+///
+/// # Arguments
+///
+/// * `passes` - Every pass of the pipeline.
+/// * `used` - Whether each pass contributes to the image.
 fn order_used(passes: &Passes, used: &[bool]) -> Result<Vec<usize>, GraphError> {
     let updates = Updates::new(passes, used)?;
     let mut before = vec![Vec::new(); passes.all.len()];
@@ -25,7 +40,6 @@ fn order_used(passes: &Passes, used: &[bool]) -> Result<Vec<usize>, GraphError> 
             if !source.previous {
                 before[index].push(source.pass);
             }
-            // The pass that changes the texture waits for those that read it.
             if let Some(updater) = updates.check_read(passes, index, *source)? {
                 before[updater].push(index);
             }
@@ -36,6 +50,10 @@ fn order_used(passes: &Passes, used: &[bool]) -> Result<Vec<usize>, GraphError> 
 }
 
 /// The passes that contribute to the final image, this frame or a later one.
+///
+/// # Arguments
+///
+/// * `passes` - Every pass of the pipeline.
 fn used(passes: &Passes) -> Vec<bool> {
     let mut used = vec![false; passes.all.len()];
     let mut waiting = vec![passes.output.pass];
@@ -52,6 +70,12 @@ fn used(passes: &Passes) -> Vec<bool> {
 struct Updates(HashMap<(usize, usize), usize>);
 
 impl Updates {
+    /// Finds which pass changes each output in place.
+    ///
+    /// # Arguments
+    ///
+    /// * `passes` - Every pass of the pipeline.
+    /// * `used` - Whether each pass contributes to the image.
     fn new(passes: &Passes, used: &[bool]) -> Result<Self, GraphError> {
         let mut updates = HashMap::new();
         for (index, pass) in passes.all.iter().enumerate().filter(|(i, _)| used[*i]) {
@@ -74,6 +98,12 @@ impl Updates {
     }
 
     /// Returns the pass that must wait for this read, if any.
+    ///
+    /// # Arguments
+    ///
+    /// * `passes` - Every pass of the pipeline.
+    /// * `reader` - Pass that reads.
+    /// * `source` - Output that is read.
     fn check_read(
         &self,
         passes: &Passes,
@@ -92,6 +122,11 @@ impl Updates {
         Ok((updater != reader).then_some(updater))
     }
 
+    /// Checks that no pass changes the final image after it is made.
+    ///
+    /// # Arguments
+    ///
+    /// * `passes` - Every pass of the pipeline.
     fn check_final(&self, passes: &Passes) -> Result<(), GraphError> {
         let source = passes.output;
         match self.0.get(&(source.pass, source.output)) {
@@ -103,6 +138,13 @@ impl Updates {
         }
     }
 
+    /// Reports an output that is read once its content is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `passes` - Every pass of the pipeline.
+    /// * `source` - Output that is read.
+    /// * `updater` - Pass that changes the output.
     fn read_after_update(&self, passes: &Passes, source: Source, updater: usize) -> Problem {
         Problem::ReadAfterUpdate {
             output: passes.link(source),
@@ -112,6 +154,11 @@ impl Updates {
 }
 
 /// Inputs that a pass changes in place, with what they are linked to.
+///
+/// # Arguments
+///
+/// * `passes` - Every pass of the pipeline.
+/// * `pass` - Pass to look at.
 fn updated_inputs<'a>(
     passes: &'a Passes,
     pass: usize,
@@ -134,14 +181,21 @@ enum Visit {
     Done,
 }
 
-/// Depth-first, so that a texture is read soon after it is written and its memory
-/// can be used again.
+/// Puts each pass after those it needs. Goes depth-first, so that a texture is read
+/// soon after it is written and its memory can be used again.
+///
+/// Every used pass is a starting point, because one that is only linked to the previous
+/// frame cannot be reached from the output. The path holds the passes being visited,
+/// with the number of their dependencies already seen.
+///
+/// # Arguments
+///
+/// * `passes` - Every pass of the pipeline.
+/// * `used` - Whether each pass contributes to the image.
+/// * `before` - Passes that each pass needs.
 fn sort(passes: &Passes, used: &[bool], before: &[Vec<usize>]) -> Result<Vec<usize>, GraphError> {
     let mut visits = vec![Visit::Never; before.len()];
     let mut order = Vec::new();
-    // Passes being visited, with the number of their dependencies already seen. A
-    // pass that is only linked to the previous frame is not reachable from the
-    // output, so every pass is a starting point.
     let starts = std::iter::once(passes.output.pass).chain((0..before.len()).filter(|i| used[*i]));
     for start in starts {
         let mut path = vec![(start, 0)];
@@ -168,6 +222,13 @@ fn sort(passes: &Passes, used: &[bool], before: &[Vec<usize>]) -> Result<Vec<usi
     Ok(order)
 }
 
+/// Reports passes that need each other.
+///
+/// # Arguments
+///
+/// * `passes` - Every pass of the pipeline.
+/// * `path` - Passes being visited, with the number of their dependencies already seen.
+/// * `back_to` - Pass of the path that is needed again.
 fn cycle(passes: &Passes, path: &[(usize, usize)], back_to: usize) -> GraphError {
     let start = path.iter().position(|(pass, _)| *pass == back_to);
     let cycle = &path[start.unwrap_or(0)..];
