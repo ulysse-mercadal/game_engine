@@ -205,11 +205,17 @@ fn vertices_merge_where_the_user_clicked() {
     let mut mesh = select(cube(), Domain::Vertex, |vertex| vertex < 4);
     let nothing = Merge {
         place: MergeAt::First,
+        ..Merge::default()
     };
     assert!(nothing.apply(&mesh).is_err());
     pick(&mut mesh, Domain::Vertex, &[2, 1]);
     for (place, vertex) in [(MergeAt::First, 2), (MergeAt::Last, 1)] {
-        let merged = Merge { place }.apply(&mesh).unwrap();
+        let merged = Merge {
+            place,
+            ..Merge::default()
+        }
+        .apply(&mesh)
+        .unwrap();
         assert_eq!(merged.count(Domain::Vertex), 5);
         assert!(merged.positions().contains(&mesh.position(vertex)));
         assert!(!merged.positions().contains(&mesh.position(0)));
@@ -299,7 +305,14 @@ fn a_face_whose_corners_merge_is_cut_there() {
     mesh = select(prism, Domain::Vertex, |vertex| [0, 2].contains(&vertex));
     pick(&mut mesh, Domain::Vertex, &[0, 2]);
     let place = MergeAt::Last;
-    assert_closed(&Merge { place }.apply(&mesh).unwrap());
+    assert_closed(
+        &Merge {
+            place,
+            ..Merge::default()
+        }
+        .apply(&mesh)
+        .unwrap(),
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use crate::change::length;
 use editor_api::{FieldKind, FieldLook};
-use modeling_editor_types::{OperationEntry, OperationLook, menus};
+use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
 use std::f32::consts::TAU;
 
 /// How to show the operations that extrude the selection several times.
@@ -32,5 +32,8 @@ fn spin() -> OperationLook {
         .field(FieldLook::new("axis", "Axis").decimals(3))
         .field(length("center", "Center"))
         .field(length("height", "Height of a turn"))
-        .entry(entry.with("angle", TAU).with("height", 1.0))
+        .entry({
+            let entry = entry.with("angle", TAU).with("height", 1.0);
+            entry.given("center", Given::Cursor)
+        })
 }
