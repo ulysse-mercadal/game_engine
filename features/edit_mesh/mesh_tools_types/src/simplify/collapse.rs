@@ -1,8 +1,8 @@
-use crate::borders::{borders, shared_corners};
-use crate::quadric::Quadric;
+use super::borders::{borders, shared_corners};
+use super::quadric::Quadric;
+use crate::FaceMerger;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, triangulate};
 use glam::DVec3;
-use mesh_tools_types::FaceMerger;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -24,13 +24,23 @@ const SMALLEST_PART: f32 = 1e-4;
 /// * `mesh` - The one to change.
 /// * `ratio` - How many triangles are left, from 0 to 1.
 /// * `triangulate` - Whether faces with more sides are cut even where nothing changed.
-pub fn collapse(mesh: &EditMesh, ratio: f32, triangulate: bool) -> EditMesh {
+/// * `takes` - Tells whether to work on each face. The others stay as they are, and so do the
+///   vertices between both.
+pub fn collapse(
+    mesh: &EditMesh,
+    ratio: f32,
+    triangulate: bool,
+    takes: impl Fn(u32) -> bool,
+) -> EditMesh {
     if ratio >= 1.0 && !triangulate {
         return mesh.clone();
     }
     let mut surface = Surface::new(mesh);
-    let wanted = (surface.triangles.len() as f64 * f64::from(ratio)).round() as usize;
-    surface.reduce(wanted);
+    surface.fix(&takes);
+    let triangles = surface.triangles.iter();
+    let taken = triangles.filter(|triangle| takes(triangle.face));
+    let gone = (taken.count() as f64 * (1.0 - f64::from(ratio))).round() as usize;
+    surface.reduce(surface.alive - gone);
     surface.finish(triangulate)
 }
 
@@ -66,6 +76,10 @@ struct Surface<'a> {
     is_border: Vec<bool>,
     /// Whether a triangle of each face of the mesh changed.
     is_changed: Vec<bool>,
+    /// Whether each vertex has to stay in place.
+    is_fixed: Vec<bool>,
+    /// Where the attributes of each corner of the mesh are, see [`Surface::corners`].
+    corner_of: Vec<u32>,
     alive: usize,
 }
 
@@ -125,6 +139,8 @@ impl<'a> Surface<'a> {
                 .collect(),
             is_border: borders(mesh, &topology, &corner_of),
             is_changed: vec![false; mesh.count(Domain::Face)],
+            is_fixed: vec![false; vertices],
+            corner_of,
             alive: 0,
         };
         surface.alive = surface.triangles.len();
@@ -132,6 +148,27 @@ impl<'a> Surface<'a> {
             surface.measure(index as u32);
         }
         surface
+    }
+
+    /// Keeps the vertices of some faces where they are.
+    ///
+    /// # Arguments
+    ///
+    /// * `takes` - Tells whether the vertices of a face can move.
+    fn fix(&mut self, takes: impl Fn(u32) -> bool) {
+        let fixed = self.triangles.iter().filter(|it| !takes(it.face));
+        for vertex in fixed.flat_map(|triangle| triangle.vertices) {
+            self.is_fixed[vertex as usize] = true;
+        }
+    }
+
+    /// Whether the vertices of an edge may become one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The vertices.
+    fn is_free(&self, ends: [u32; 2]) -> bool {
+        !ends.iter().all(|end| self.is_fixed[*end as usize])
     }
 
     /// Adds a triangle to those around its vertices, with the plane where it is.
@@ -172,6 +209,7 @@ impl<'a> Surface<'a> {
         let mut edges: Vec<_> = self.triangles.iter().flat_map(sides).collect();
         edges.sort_unstable();
         edges.dedup();
+        edges.retain(|ends| self.is_free(*ends));
         let candidates = edges
             .into_iter()
             .map(|ends| self.candidate(ends, &versions));
@@ -188,8 +226,10 @@ impl<'a> Surface<'a> {
             let [kept, gone] = best.ends;
             versions[kept as usize] += 1;
             versions[gone as usize] += 1;
-            for other in self.neighbors(kept) {
-                candidates.push(self.candidate(sorted([kept, other]), &versions));
+            let others = self.neighbors(kept).into_iter();
+            let edges = others.map(|other| sorted([kept, other]));
+            for ends in edges.filter(|ends| self.is_free(*ends)) {
+                candidates.push(self.candidate(ends, &versions));
             }
         }
     }
@@ -207,6 +247,9 @@ impl<'a> Surface<'a> {
         let best = quadric
             .best()
             .filter(|best| best.distance(middle) <= length);
+        let fixed = [(ends[0], a), (ends[1], b)].into_iter();
+        let mut fixed = fixed.filter(|(end, _)| self.is_fixed[*end as usize]);
+        let best = fixed.next().map(|(_, place)| place).or(best);
         let place = best.unwrap_or_else(|| {
             let places = [middle, a, b].into_iter();
             let by_error =
@@ -325,6 +368,8 @@ impl<'a> Surface<'a> {
         self.vertices[kept as usize] = between(ends, along);
         self.positions[kept as usize] = candidate.place;
         self.owners[gone as usize] = kept;
+        let stays = candidate.ends.map(|end| self.is_fixed[end as usize]);
+        self.is_fixed[kept as usize] |= self.is_fixed[gone as usize];
         let quadric = self.quadrics[gone as usize];
         self.quadrics[kept as usize] += quadric;
         self.move_edges(kept, gone);
@@ -332,8 +377,9 @@ impl<'a> Surface<'a> {
         let moved = std::mem::take(&mut self.around[gone as usize]);
         for index in &moved {
             let triangle = &mut self.triangles[*index as usize];
-            self.is_changed[triangle.face as usize] = true;
-            if triangle.vertices.contains(&kept) {
+            let is_flat = triangle.vertices.contains(&kept);
+            self.is_changed[triangle.face as usize] |= is_flat || !stays[1];
+            if is_flat {
                 triangle.is_alive = false;
                 self.alive -= 1;
                 for vertex in triangle.vertices {
@@ -345,8 +391,10 @@ impl<'a> Surface<'a> {
             place.into_iter().for_each(|it| *it = kept);
             self.around[kept as usize].push(*index);
         }
-        for index in &self.around[kept as usize] {
-            self.is_changed[self.triangles[*index as usize].face as usize] = true;
+        if !stays[0] {
+            for index in &self.around[kept as usize] {
+                self.is_changed[self.triangles[*index as usize].face as usize] = true;
+            }
         }
     }
 
@@ -472,17 +520,28 @@ impl<'a> Surface<'a> {
                 builder.edge([a, b], Mix::copy(edge));
             }
         }
+        let corner = |vertex: u32, corner: u32| {
+            let vertex = vertices[last(&self.owners, vertex) as usize]?;
+            let corner = last(&self.corner_owners, corner);
+            Some((vertex, self.corners[corner as usize].clone()))
+        };
         let mut faces = Vec::with_capacity(self.alive);
-        for triangle in self.triangles.iter().filter(|triangle| triangle.is_alive) {
-            let corners = [0, 1, 2].map(|side| {
-                let vertex = vertices[triangle.vertices[side] as usize];
-                let corner = last(&self.corner_owners, triangle.corners[side]);
-                let corner = self.corners[corner as usize].clone();
-                Some((vertex?, corner))
-            });
-            let corners = corners.into_iter().flatten();
-            if builder.face(corners, Mix::copy(triangle.face)).is_some() {
-                faces.push(triangle.face);
+        let is_kept =
+            |triangle: &Triangle| !triangulate && !self.is_changed[triangle.face as usize];
+        for triangles in self.triangles.chunk_by(|one, other| one.face == other.face) {
+            let face = triangles[0].face;
+            if is_kept(&triangles[0]) {
+                let old = self.mesh.face(face);
+                let corners = old.vertices().zip(old.indices());
+                let corners =
+                    corners.filter_map(|(vertex, it)| corner(vertex, self.corner_of[it as usize]));
+                faces.extend(builder.face(corners, Mix::copy(face)).map(|_| face));
+                continue;
+            }
+            for triangle in triangles.iter().filter(|triangle| triangle.is_alive) {
+                let sides = triangle.vertices.into_iter().zip(triangle.corners);
+                let corners = sides.filter_map(|(vertex, it)| corner(vertex, it));
+                faces.extend(builder.face(corners, Mix::copy(face)).map(|_| face));
             }
         }
         let result = builder.finish();
@@ -492,12 +551,12 @@ impl<'a> Surface<'a> {
         }
     }
 
-    /// Makes faces again from their triangles, if nothing changed or if they are still flat.
+    /// Makes faces again from their triangles, if they are still flat.
     ///
     /// # Arguments
     ///
-    /// * `result` - The triangles.
-    /// * `faces` - The face of the mesh that each triangle comes from.
+    /// * `result` - The triangles, and the faces that did not change.
+    /// * `faces` - The face of the mesh that each of them comes from.
     fn join_triangles(&self, result: &EditMesh, faces: &[u32]) -> EditMesh {
         let topology = Topology::new(result);
         let mut merger = FaceMerger::new(result, &topology);
@@ -506,17 +565,16 @@ impl<'a> Surface<'a> {
             let (Some(one), Some(other)) = (sides.next(), sides.next()) else {
                 return false;
             };
-            let face = faces[one as usize];
             let normals = [one, other].map(|side| result.face_normal(side).as_dvec3());
             let is_flat = normals[0].dot(normals[1]) > FLAT;
-            face == faces[other as usize] && (is_flat || !self.is_changed[face as usize])
+            is_flat && faces[one as usize] == faces[other as usize]
         };
         for edge in 0..result.count(Domain::Edge) as u32 {
             if is_inside(edge) {
                 merger.merge(edge, is_inside);
             }
         }
-        merger.finish(|_, _| false)
+        merger.finish(|_, _, _| false)
     }
 }
 

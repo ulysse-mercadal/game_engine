@@ -9,10 +9,16 @@ use modeling_editor_types::{OperationEntry, OperationLook, Target, menus};
 /// The setting that changes what is around the selection.
 pub const SPREAD: &str = "spread";
 
+/// The setting that merges what is moved with what is there.
+pub const MERGE_CLOSER_THAN: &str = "merge_closer_than";
+
 /// How to show the operations that change the shape of a mesh.
 pub fn looks() -> Vec<OperationLook> {
     let transforms = [move_selected(), rotate(), resize()];
-    let transforms = transforms.map(|look| look.field(spread()).keep(SPREAD));
+    let transforms = transforms.map(|look| {
+        let look = look.field(spread()).keep(SPREAD);
+        look.field(auto_merge()).keep(MERGE_CLOSER_THAN)
+    });
     let mut looks = Vec::from(transforms);
     looks.extend([
         push(),
@@ -73,6 +79,11 @@ fn face(label: &'static str) -> OperationEntry {
 /// * `label` - What the user reads.
 fn length(name: &'static str, label: &'static str) -> FieldLook {
     FieldLook::new(name, label).unit("m").decimals(3)
+}
+
+fn auto_merge() -> FieldLook {
+    let distance = length(MERGE_CLOSER_THAN, "Merge closer than").limits(0.0, 1.0);
+    distance.decimals(4)
 }
 
 fn spread() -> FieldLook {
@@ -137,11 +148,19 @@ fn smooth() -> OperationLook {
 
 fn merge() -> OperationLook {
     let entry = |label| OperationEntry::new(label, &menus::MERGE);
-    let places = &[("Center", "At the center"), ("EachPart", "Each part")];
+    let places = &[
+        ("Center", "At the center"),
+        ("EachPart", "Each part"),
+        ("First", "At the first one"),
+        ("Last", "At the last one"),
+    ];
     OperationLook::new("mesh.merge")
         .field(FieldLook::new("place", "Place").variants(places))
         .entry(entry("At the center"))
+        .entry(entry("At the first one").with("place", "First"))
+        .entry(entry("At the last one").with("place", "Last"))
         .entry(entry("Each part").with("place", "EachPart"))
+        .entry(OperationEntry::new("Collapse the edges", &menus::DELETE).with("place", "EachPart"))
 }
 
 fn merge_close() -> OperationLook {

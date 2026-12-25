@@ -1,17 +1,11 @@
 //! Makes a mesh lighter, with a shape that stays as close as it can.
 
-mod borders;
-mod collapse;
-mod planar;
-mod quadric;
-
 use bevy_reflect::Reflect;
-use collapse::collapse;
 use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use mesh_tools_types::{collapse, flatten};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
-use planar::flatten;
 
 #[derive(Default)]
 struct DecimatePlugin;
@@ -72,8 +66,11 @@ impl Modifier for Decimate {
             return Err(ModifierError::new("the mesh needs more than three faces"));
         }
         Ok(match self.method {
-            Method::Collapse => collapse(mesh, self.ratio.clamp(0.0, 1.0), self.triangulate),
-            Method::Planar => flatten(mesh, self.angle),
+            Method::Collapse => {
+                let ratio = self.ratio.clamp(0.0, 1.0);
+                collapse(mesh, ratio, self.triangulate, |_| true)
+            }
+            Method::Planar => flatten(mesh, self.angle, |_, _| true),
         })
     }
 }

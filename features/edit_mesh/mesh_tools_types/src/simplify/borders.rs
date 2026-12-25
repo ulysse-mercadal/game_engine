@@ -1,4 +1,4 @@
-//! The edges that can be seen on a surface, which the modifier leaves in place.
+//! The edges that can be seen on a surface, which stay in place.
 
 use edit_mesh_types::{Attribute, Domain, EditMesh, Mix, Topology, names};
 
