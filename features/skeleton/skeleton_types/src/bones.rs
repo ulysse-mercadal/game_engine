@@ -3,7 +3,7 @@ use bevy_reflect::Reflect;
 use engine_api::ecs::{ChildOf, Component, Entity, World};
 use glam::Vec3;
 use scene_types::Transform;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// An object that bends skins or that clips move. They look for its name, which is unique in a
 /// model, and stays the same when the user renames the object.
@@ -29,12 +29,22 @@ pub trait Links {
     /// * `entity` - The entity.
     fn children(&self, entity: Entity) -> &[Entity];
 
-    /// The name of a bone. `None` if the entity is not one.
+    /// Reads the name of a bone, which is not copied. `None` if the entity is not one.
     ///
     /// # Arguments
     ///
     /// * `entity` - The entity.
-    fn bone(&self, entity: Entity) -> Option<String>;
+    /// * `read` - Gets the name.
+    fn bone<R>(&self, entity: Entity, read: impl FnOnce(&str) -> R) -> Option<R>;
+
+    /// Whether an entity is a bone.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    fn is_bone(&self, entity: Entity) -> bool {
+        self.bone(entity, |_| ()).is_some()
+    }
 }
 
 impl Links for World {
@@ -46,8 +56,8 @@ impl Links for World {
         self.sources::<ChildOf>(entity)
     }
 
-    fn bone(&self, entity: Entity) -> Option<String> {
-        self.get::<Bone>(entity).map(|bone| bone.name.clone())
+    fn bone<R>(&self, entity: Entity, read: impl FnOnce(&str) -> R) -> Option<R> {
+        self.get::<Bone>(entity).map(|bone| read(&bone.name))
     }
 }
 
@@ -60,7 +70,11 @@ impl Links for World {
 /// * `entity` - The entity.
 pub fn find_below(links: &impl Links, entity: Entity) -> HashMap<String, Entity> {
     let mut found = HashMap::new();
-    collect(links, entity, None, &mut found);
+    for entity in below(links, entity, None) {
+        if let Some(name) = links.bone(entity, str::to_owned) {
+            found.entry(name).or_insert(entity);
+        }
+    }
     found
 }
 
@@ -127,46 +141,35 @@ pub fn find_around<'a>(
     entity: Entity,
     names: impl Iterator<Item = &'a str> + Clone,
 ) -> Vec<Option<Entity>> {
-    let mut found: HashMap<String, Entity> = HashMap::new();
-    let wanted: HashSet<_> = names.clone().filter(|name| !name.is_empty()).collect();
+    let mut found: HashMap<&str, Option<Entity>> = HashMap::new();
+    let wanted = names.clone().filter(|name| !name.is_empty());
+    found.extend(wanted.map(|name| (name, None)));
+    let mut missing = found.len();
     let mut done = None;
     let mut top = Some(entity);
     while let Some(entity) = top {
-        let mut more = HashMap::new();
-        collect(links, entity, done, &mut more);
-        more.retain(|name, _| wanted.contains(name.as_str()));
-        if more.keys().any(|name| found.contains_key(name)) {
+        let more = below(links, entity, done).into_iter().filter_map(|bone| {
+            let name = links.bone(bone, |name| Some(*found.get_key_value(name)?.0))??;
+            Some((name, bone))
+        });
+        let more: Vec<_> = more.collect();
+        if more.iter().any(|(name, _)| found[name].is_some()) {
             break;
         }
-        found.extend(more);
-        if found.len() == wanted.len() {
+        for (name, bone) in more {
+            let place = found.entry(name).or_default();
+            missing -= usize::from(place.is_none());
+            place.get_or_insert(bone);
+        }
+        if missing == 0 {
             break;
         }
         done = Some(entity);
         top = links.parent(entity);
     }
-    names.map(|name| found.get(name).copied()).collect()
-}
-
-/// Adds the bones below an entity, itself included. Those that are already there stay.
-///
-/// # Arguments
-///
-/// * `links` - What the entities contain.
-/// * `top` - The entity.
-/// * `done` - An entity to leave out, with what it contains.
-/// * `found` - The bones, by name.
-fn collect(
-    links: &impl Links,
-    top: Entity,
-    done: Option<Entity>,
-    found: &mut HashMap<String, Entity>,
-) {
-    for entity in below(links, top, done) {
-        if let Some(name) = links.bone(entity) {
-            found.entry(name).or_insert(entity);
-        }
-    }
+    names
+        .map(|name| found.get(name).copied().flatten())
+        .collect()
 }
 
 /// Every bone of the skeleton that a bone is in, the highest one first.
@@ -177,10 +180,10 @@ fn collect(
 /// * `bone` - Any bone of it.
 pub fn whole_skeleton(links: &impl Links, bone: Entity) -> Vec<Entity> {
     let mut top = bone;
-    let mut next = Some(bone).filter(|it| links.bone(*it).is_some());
+    let mut next = Some(bone).filter(|it| links.is_bone(*it));
     while let Some(bone) = next {
         top = bone;
-        next = links.parent(bone).filter(|it| links.bone(*it).is_some());
+        next = links.parent(bone).filter(|it| links.is_bone(*it));
     }
     all_below(links, top)
 }
@@ -203,7 +206,7 @@ pub fn bone_ends(
     let Some(start) = place(bone) else {
         return Vec::new();
     };
-    let is_bone = |entity: &&Entity| links.bone(**entity).is_some();
+    let is_bone = |entity: &&Entity| links.is_bone(**entity);
     let children = links.children(bone).iter().filter(is_bone);
     let ends: Vec<_> = children.filter_map(|child| place(*child)).collect();
     if !ends.is_empty() {
@@ -222,7 +225,7 @@ pub fn bone_ends(
 /// * `entity` - The entity.
 pub fn all_below(links: &impl Links, entity: Entity) -> Vec<Entity> {
     let mut all = below(links, entity, None);
-    all.retain(|entity| links.bone(*entity).is_some());
+    all.retain(|entity| links.is_bone(*entity));
     all
 }
 

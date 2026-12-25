@@ -19,6 +19,7 @@ members = [
     "tests/architecture",
     "tests/mesh_testing",
     "tests/coding_style",
+    "tests/ecs_benchmarks",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",
@@ -220,6 +221,11 @@ opt-level = 3
 # It solves large systems of equations.
 [profile.dev.package.uv_types]
 opt-level = 3
+
+# Without this line, Cargo chooses it from everything that a command builds. The tests would then
+# get their own copy of all the crates.
+[profile.dev.build-override]
+debug = false
 
 [profile.release]
 lto = "off"

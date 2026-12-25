@@ -4,7 +4,7 @@ use engine_api::ecs::{Query, Resource};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// What is on the disk for the mesh of each [`EditableMesh`](edit_mesh_types::EditableMesh), by
+/// What is on the disk for the mesh of each [`EditableMesh`], by
 /// path.
 #[derive(Resource, Debug, Default)]
 #[resource(id = "modeling.files")]

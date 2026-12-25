@@ -163,31 +163,53 @@ pub struct SelectLoop {
     pub adds: bool,
 }
 
-impl Operation for SelectLoop {
-    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        let old = Selection::of(mesh);
+impl SelectLoop {
+    /// The edges to start from.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the mesh does not have the edge, or if none is selected.
+    fn starts(&self, mesh: &EditMesh) -> Result<Vec<u32>, OperationError> {
         let starts: Vec<_> = match self.edge {
             Some(edge) if (edge as usize) < mesh.count(Domain::Edge) => vec![edge],
             Some(_) => return Err(OperationError::new("there is nothing there")),
-            None => old.elements(Domain::Edge).collect(),
+            None => Selection::of(mesh).elements(Domain::Edge).collect(),
         };
-        if starts.is_empty() {
-            return Err(OperationError::new("no edge is selected"));
+        match starts.is_empty() {
+            true => Err(OperationError::new("no edge is selected")),
+            false => Ok(starts),
         }
+    }
+
+    /// The edges that follow one, with it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `topology` - The topology of `mesh`.
+    /// * `edge` - The edge.
+    fn line(&self, mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<u32> {
+        if !self.faces && !self.is_ring {
+            return edge_loop(mesh, topology, edge);
+        }
+        let ring = edge_ring(mesh, topology, edge).into_iter();
+        ring.map(|(edge, _)| edge).collect()
+    }
+}
+
+impl Operation for SelectLoop {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let topology = Topology::new(mesh);
         let mut found = vec![false; mesh.count(Domain::Edge)];
-        for edge in starts {
-            if found[edge as usize] {
-                continue;
+        for edge in self.starts(mesh)? {
+            if !found[edge as usize] {
+                let line = self.line(mesh, &topology, edge).into_iter();
+                line.for_each(|edge| found[edge as usize] = true);
             }
-            let line = match self.faces || self.is_ring {
-                true => {
-                    let ring = edge_ring(mesh, &topology, edge).into_iter();
-                    ring.map(|(edge, _)| edge).collect()
-                }
-                false => edge_loop(mesh, &topology, edge),
-            };
-            line.iter().for_each(|edge| found[*edge as usize] = true);
         }
         if !self.faces {
             let is_found = |edge: u32| found[edge as usize];

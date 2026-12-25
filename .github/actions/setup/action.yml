@@ -1,0 +1,48 @@
+name: Set up
+description: Installs what the engine needs, and gets the last build of dev
+
+inputs:
+  name:
+    description: The name of the cache, one for each job
+    required: true
+  folder:
+    description: Where Cargo builds
+    required: true
+
+outputs:
+  key:
+    description: Where `save-build` saves the build
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    # The runners have no graphics card. macOS and Windows come with a driver that works
+    # without one, and Linux gets the one of Mesa.
+    - name: Install the system libraries
+      shell: bash
+      run: |
+        case "$RUNNER_OS" in
+          Linux)
+            sudo apt-get update
+            sudo apt-get install -y ninja-build libudev-dev mesa-vulkan-drivers libegl1 libgl1-mesa-dri ;;
+          macOS) command -v ninja || brew install ninja ;;
+          Windows) command -v ninja || choco install ninja -y ;;
+        esac
+    - name: Install the pinned Rust toolchain
+      shell: bash
+      run: rustup toolchain install
+    - name: Restore the last build
+      id: cache
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ~/.cargo/registry
+          ${{ inputs.folder }}
+        key: ${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-${{ github.sha }}
+        restore-keys: |
+          ${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-
+          ${{ inputs.name }}-
+    - name: Find what changed since that build
+      shell: bash
+      run: python3 .github/scripts/date_sources.py restore "${{ inputs.folder }}/cached-sources"

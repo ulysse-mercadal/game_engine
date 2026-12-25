@@ -6,9 +6,10 @@ use engine_api::Assets;
 use engine_api::ecs::{Access, Entity, FnSystem, SystemContext, World};
 use scene_types::{Previewed, Transform};
 use skeleton_types::{
-    BlendedPose, Bone, Clip, ClipPlayer, ClipSample, PartialPlace, Rest, all_below, find_below,
+    BlendedPose, Bone, Clip, ClipPlayer, ClipSample, Links, PartialPlace, Rest, all_below,
+    find_below,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -128,6 +129,27 @@ fn length(ctx: &SystemContext<'_>, clip: &str) -> Option<f32> {
     assets.get::<Clip>(clip).map(|clip| clip.seconds)
 }
 
+/// The bones that each player leaves alone: those of the players below it that wait, which stay
+/// where they are.
+///
+/// # Arguments
+///
+/// * `world` - Where the players are.
+/// * `playing` - The players that move bones.
+fn kept_bones(world: &World, playing: &[Playing]) -> HashMap<Entity, HashSet<Entity>> {
+    let mut kept: HashMap<Entity, HashSet<Entity>> = HashMap::new();
+    let playing: HashSet<_> = playing.iter().map(|(entity, _)| *entity).collect();
+    let players = world.query::<(Entity, &ClipPlayer)>();
+    for (still, _) in players.iter().filter(|(_, player)| !player.is_playing) {
+        let parents = std::iter::successors(world.parent(still), |it| world.parent(*it));
+        for parent in parents.filter(|parent| playing.contains(parent)) {
+            let bones = all_below(world, still);
+            kept.entry(parent).or_default().extend(bones);
+        }
+    }
+    kept
+}
+
 /// Moves the bones of a game.
 ///
 /// # Arguments
@@ -140,14 +162,18 @@ fn show(ctx: &mut SystemContext<'_>, playing: Vec<Playing>) {
     }
     ctx.deferred().run(move |world| {
         let mut shown: HashMap<Entity, PartialPlace> = HashMap::new();
+        let kept = kept_bones(world, &playing);
         for (entity, samples) in &playing {
+            let kept = kept.get(entity);
+            let is_kept = |bone: &Entity| kept.is_some_and(|kept| kept.contains(bone));
             let rest = |bone| {
                 let now = world.get::<Transform>(bone)?;
                 let rest = world.get::<Rest>(bone);
                 Some(rest.map_or(*now, |rest| rest.place(&now)))
             };
             let moved = all_below(world, *entity).into_iter();
-            for bone in moved.filter(|bone| world.has::<Rest>(*bone)) {
+            let moved = moved.filter(|bone| world.has::<Rest>(*bone) && !is_kept(bone));
+            for bone in moved {
                 shown.entry(bone).or_default();
             }
             for (bone, place) in places(world, *entity, samples, rest) {

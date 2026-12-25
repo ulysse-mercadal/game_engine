@@ -1,12 +1,12 @@
 use crate::action_run::{ActionRun, Asked, PATIENCE};
 use crate::assistant::Assistant;
 use crate::dialogs::Dialog;
-use crate::dock::{Contents, Tab};
+use crate::disk::Disk;
 use crate::game::Game;
 use crate::history::History;
 use crate::menus::Choice;
 use crate::messages::EditorPanels;
-use crate::panels::{PanelSlot, Panels};
+use crate::panels::Panels;
 use crate::party::RunningParty;
 use crate::preferences::Preferences;
 use crate::scenes::{SceneFile, UNTITLED};
@@ -15,17 +15,12 @@ use crate::views::Views;
 use crate::workspaces::Workspaces;
 use ecs::Host;
 use editor_api::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT};
-use editor_api::egui::{
-    Context, CursorIcon, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
-};
-use editor_api::ui_kit::{
-    Button, ButtonKind, Icon, Language, Theme, add_texts, empty_state, error_details, semibold,
-    size, tr, tr_with,
-};
+use editor_api::egui::{Context, CursorIcon, Rect, Ui};
+use editor_api::ui_kit::{Language, Theme, add_texts, size, tr, tr_with};
 use editor_api::{
     ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, HeldShortcuts, Level, Messages,
-    PanelContext, Party, PartyRequest, Previewers, Request, Selection, Stats, Thumbnails,
-    UserChange, WorldView, set_busy,
+    Party, PartyRequest, Previewers, Request, Selection, Stats, Thumbnails, UserChange, WorldView,
+    set_busy,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
@@ -60,7 +55,7 @@ pub struct Editor {
     pub(crate) messages: Messages,
     pub(crate) workspaces: Workspaces,
     pub(crate) selection: Selection,
-    /// See [`PanelContext::session`].
+    /// See [`PanelContext::session`](editor_api::PanelContext::session).
     pub(crate) session: ResourceMap,
     pub(crate) preferences: Preferences,
     pub(crate) dialog: Option<Dialog>,
@@ -84,7 +79,8 @@ pub struct Editor {
     pub(crate) scene: String,
     /// See [`crate::scenes`].
     pub(crate) file: SceneFile,
-    stats: Stats,
+    pub(crate) disk: Disk,
+    pub(crate) stats: Stats,
     /// Plugins that did not run the last time we looked, and why.
     stopped: Vec<String>,
     /// `None` if there is no graphics card to draw with.
@@ -92,13 +88,6 @@ pub struct Editor {
     pub(crate) thumbnails: Thumbnails,
     /// See [`crate::thumbnails`].
     pub(crate) artist: Artist,
-}
-
-/// What the user asked about a panel that stopped.
-enum Repair {
-    Restart,
-    ShowMessages,
-    Close,
 }
 
 impl Default for Editor {
@@ -135,6 +124,7 @@ impl Default for Editor {
             project: String::new(),
             scene: UNTITLED.to_owned(),
             file: SceneFile::default(),
+            disk: Disk::default(),
             stats: Stats::default(),
             stopped: Vec::new(),
             views: None,
@@ -259,25 +249,13 @@ impl Editor {
     /// Runs the systems, draws the window, then makes the changes that the panels asked
     /// for. Time only goes by while there is a game.
     ///
-    /// The game reads the keys before the shortcuts, which would take them. Its time is
-    /// counted after what the user undoes, for the systems to run on the result.
-    ///
-    /// Another frame is drawn after a change, since the panels were drawn before it.
+    /// Time is counted after what the user undoes, for the systems to run on the result.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
     pub fn ui(&mut self, ui: &mut Ui) {
-        self.apply_preferences(ui);
-        if let Some(choice) = self.waiting.take() {
-            self.choose(ui.ctx(), choice);
-        }
-        self.run_assistant(ui.ctx());
-        self.go_on_with_user_actions(ui.ctx());
-        self.keep_changes(ui.ctx());
-        self.read_game_input(ui.ctx());
-        set_busy(ui.ctx(), self.panels.are_busy());
-        self.shortcuts(ui);
+        self.read_user(ui);
         let window = ui.max_rect();
         ui.painter()
             .rect_filled(window, 0.0, Theme::of(ui).background);
@@ -285,6 +263,7 @@ impl Editor {
         self.menu_bar(ui, menus);
         let time = self.time_to_run(ui);
         self.follow_tasks(ui);
+        self.follow_disk(ui.ctx());
         self.update(time);
         self.update_party(ui);
         self.capture_cursor(ui.ctx());
@@ -298,11 +277,59 @@ impl Editor {
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
         self.release();
+        self.hold_shortcuts(ui.ctx(), &mut commands);
+        self.run_commands(ui, commands, party_requests);
+        self.guard_scene(ui.ctx());
+        if self.is_running_actions() {
+            ui.ctx().set_cursor_icon(CursorIcon::Progress);
+            ui.request_repaint_after(TASKS_PERIOD);
+        }
+    }
+
+    /// Does what the user and the AIs asked for since the last frame, before anything is
+    /// drawn.
+    ///
+    /// The game reads the keys before the shortcuts, which would take them.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    fn read_user(&mut self, ui: &mut Ui) {
+        self.apply_preferences(ui);
+        if let Some(choice) = self.waiting.take() {
+            self.choose(ui.ctx(), choice);
+        }
+        self.run_assistant(ui.ctx());
+        self.go_on_with_user_actions(ui.ctx());
+        self.keep_changes(ui.ctx());
+        self.read_game_input(ui.ctx());
+        set_busy(ui.ctx(), self.panels.are_busy());
+        self.shortcuts(ui);
+    }
+
+    /// Leaves to the panels the shortcuts that they hold, even those that zoom the interface.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `commands` - What the panels asked for.
+    fn hold_shortcuts(&mut self, ctx: &Context, commands: &mut Commands) {
         self.held_shortcuts = commands.take_held_shortcuts();
         let zooms = [ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT];
         let can_zoom = !zooms.iter().any(|it| self.held_shortcuts.has(it));
-        ui.ctx()
-            .options_mut(|options| options.zoom_with_keyboard = can_zoom);
+        ctx.options_mut(|options| options.zoom_with_keyboard = can_zoom);
+    }
+
+    /// Makes the changes that the panels asked for.
+    ///
+    /// Another frame is drawn after a change, since the panels were drawn before it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `commands` - The changes.
+    /// * `party_requests` - What the panels asked for the games of the players.
+    fn run_commands(&mut self, ui: &Ui, mut commands: Commands, party_requests: Vec<PartyRequest>) {
         for preview in commands.take_previews() {
             _ = self.show(preview);
             ui.request_repaint();
@@ -327,11 +354,6 @@ impl Editor {
         }
         if !ui.input(|input| input.pointer.any_down()) {
             self.history.end_gesture(self.engine.world());
-        }
-        self.guard_scene(ui.ctx());
-        if self.is_running_actions() {
-            ui.ctx().set_cursor_icon(CursorIcon::Progress);
-            ui.request_repaint_after(TASKS_PERIOD);
         }
     }
 
@@ -582,108 +604,6 @@ impl Editor {
         self.stopped = problems;
     }
 
-    /// Draws the panels. Returns what they asked for.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The window.
-    /// * `area` - Where they go.
-    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> (Commands, Vec<PartyRequest>) {
-        let start = Instant::now();
-        let tabs: Vec<_> = self.panels.iter().map(|it| (it.id, self.tab(it))).collect();
-        let tab = |id: &str| {
-            let known = tabs.iter().find(|(panel, _)| *panel == id);
-            known.map(|(_, tab)| tab.clone())
-        };
-        let game = self.game_state();
-        let workspace = self.workspace();
-        let scene = self.scene_name().to_owned();
-        let Self {
-            engine,
-            panels,
-            messages,
-            workspaces,
-            selection,
-            session,
-            files,
-            thumbnails,
-            stats,
-            party,
-            ..
-        } = self;
-        panels.forget_areas();
-        let mut commands = Commands::default();
-        let mut party_requests = Vec::new();
-        let mut repairs = Vec::new();
-        let mut draw = |id: &str, ui: &mut Ui| {
-            let missing = panels.missing(id, engine);
-            let Some((panel, looks, extensions)) = panels.get_with_shared(id) else {
-                let help = tr_with("No extension has the panel “{id}”.", &[("id", &id)]);
-                return panel_problem(ui, tr("Missing panel"), &help);
-            };
-            if !missing.is_empty() {
-                let help = tr_with(
-                    "It needs: {extensions}.",
-                    &[("extensions", &missing.join(", "))],
-                );
-                return panel_problem(ui, tr("Extension stopped"), &help);
-            }
-            if let Some(failure) = panel.failure() {
-                let repair = failed_ui(ui, tr(&panel.title), failure);
-                repairs.extend(repair.map(|repair| (panel.id, repair)));
-                return;
-            }
-            let mut view = std::mem::take(&mut panel.view);
-            let mut context = PanelContext {
-                world: WorldView::new(engine.world()),
-                commands: &mut commands,
-                selection,
-                view: &mut view,
-                stats,
-                messages,
-                looks,
-                extensions,
-                session,
-                files,
-                thumbnails,
-                scene: &scene,
-                game,
-                party: party.view(),
-                workspace: &workspace,
-            };
-            let margin = if panel.is_full { 0.0 } else { size::GAP };
-            let area = ui.max_rect();
-            let area = Rect::from_min_max(
-                area.min + vec2(margin, margin / 3.0),
-                area.max - vec2(margin, margin),
-            );
-            let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
-            inside.set_clip_rect(area.intersect(ui.clip_rect()));
-            let failure = panel.ui(&mut inside, &mut context);
-            party_requests.extend(context.party.take_requests());
-            panel.view = view;
-            if let Some(failure) = failure {
-                let text = tr_with(
-                    "{panel} stopped: {error}",
-                    &[("panel", &tr(&panel.title)), ("error", &failure)],
-                );
-                messages.add(Level::Error, "extension", text);
-            }
-        };
-        let mut contents = Contents {
-            tab: &tab,
-            draw: &mut draw,
-        };
-        let layout = workspaces.layout(&workspace);
-        layout.add_missing(&workspace.panels);
-        layout.ui(ui, area, &mut contents);
-        for (panel, repair) in repairs {
-            self.repair(panel, repair);
-        }
-        self.stats.panels = start.elapsed();
-        (commands, party_requests)
-    }
-
     /// Gives the files dropped on the window to the panel that takes them.
     ///
     /// # Arguments
@@ -707,43 +627,6 @@ impl Editor {
         self.files.drop_files(files);
     }
 
-    /// What the tab of a panel shows. The one of the messages counts them.
-    ///
-    /// # Arguments
-    ///
-    /// * `panel` - The panel.
-    fn tab(&self, panel: &PanelSlot) -> Tab {
-        let count = |level| match panel.id {
-            EditorPanels::MESSAGES => self.messages.count(level),
-            _ => 0,
-        };
-        Tab {
-            title: tr(&panel.title).to_owned(),
-            icon: panel.icon,
-            errors: count(Level::Error),
-            warnings: count(Level::Warning),
-            has_failed: panel.failure().is_some(),
-        }
-    }
-
-    /// Does what the user chose for a panel that stopped.
-    ///
-    /// # Arguments
-    ///
-    /// * `panel` - The id of the panel.
-    /// * `repair` - What they chose.
-    fn repair(&mut self, panel: &str, repair: Repair) {
-        match repair {
-            Repair::Restart => {
-                if let Some(panel) = self.panels.get_mut(panel) {
-                    panel.restart();
-                }
-            }
-            Repair::ShowMessages => self.show_panel(EditorPanels::MESSAGES),
-            Repair::Close => self.close_panel(panel),
-        }
-    }
-
     /// Draws the images that the panels asked for.
     ///
     /// # Arguments
@@ -763,58 +646,6 @@ impl Editor {
             }
         }
     }
-}
-
-/// Tells why a panel cannot be shown, in its place.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw it.
-/// * `title` - What is wrong.
-/// * `help` - More about it, such as what is missing.
-fn panel_problem(ui: &mut Ui, title: &str, help: &str) {
-    empty_state(ui, Icon::Plugin, title, help);
-}
-
-/// What is in the place of a panel that stopped. Returns what the user chooses to do.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw it.
-/// * `title` - The title of the panel.
-/// * `failure` - Why it stopped.
-fn failed_ui(ui: &mut Ui, title: &str, failure: &str) -> Option<Repair> {
-    let theme = Theme::of(ui);
-    let margin = Margin::symmetric(14, 4);
-    let content = |ui: &mut Ui| {
-        ui.horizontal(|ui| {
-            let (area, _) = ui.allocate_exact_size(vec2(20.0, 22.0), Sense::hover());
-            Icon::Plugin.paint(ui, area.center(), 18.0, theme.error);
-            let text = RichText::new(tr_with("{title} stopped", &[("title", &title)]));
-            ui.label(text.font(semibold(13.0)));
-        });
-        let help = tr(
-            "Only this panel stopped: the rest of the editor works, and your settings are kept.",
-        );
-        ui.label(RichText::new(help).color(theme.secondary));
-        error_details(ui, failure, f32::INFINITY);
-        ui.horizontal_wrapped(|ui| {
-            let restart = Button::new(tr("Restart")).icon(Icon::Restart);
-            let restart = restart.kind(ButtonKind::Main).show(ui).clicked();
-            let show = Button::new(tr("Show the error")).show(ui).clicked();
-            let close = Button::new(tr("Disable")).kind(ButtonKind::Quiet).show(ui);
-            let restart = restart.then_some(Repair::Restart);
-            let show = show.then_some(Repair::ShowMessages);
-            let close = close.clicked().then_some(Repair::Close);
-            restart.or(show).or(close)
-        })
-        .inner
-    };
-    ScrollArea::vertical()
-        .show(ui, |ui| {
-            Frame::new().inner_margin(margin).show(ui, content).inner
-        })
-        .inner
 }
 
 /// Why a plugin does not run. `None` if it does.

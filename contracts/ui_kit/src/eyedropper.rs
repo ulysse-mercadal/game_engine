@@ -4,7 +4,8 @@ use egui::epaint::RectShape;
 use egui::mutex::Mutex;
 use egui::{
     Align2, Area, Color32, ColorImage, Context, CursorIcon, FontId, Id, Key, Modifiers, Order,
-    Painter, Pos2, Rect, Sense, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
+    Painter, Pos2, Rect, Response, Sense, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2,
+    pos2, vec2,
 };
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -201,6 +202,35 @@ fn look(ui: &Ui, search: &mut Search) -> Option<Look> {
     if picture.is_none() && !is_failed {
         ctx.request_repaint_after(WAIT);
     }
+    let response = cover(ui, search, picture.as_ref(), is_failed);
+    if response.secondary_clicked() || (is_failed && response.clicked()) {
+        return Some(Look::GivenUp);
+    }
+    if response.clicked() {
+        search.click = search.click.or(response.interact_pointer_pos());
+    }
+    let (picture, click) = (picture?, search.click?);
+    Some(Look::Found(
+        pixel_at(&picture, ctx.viewport_rect(), click).1,
+    ))
+}
+
+/// Draws the picture over the whole window, with a magnifier under the pointer. Returns what the
+/// user does on it.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `search` - What the user looks for.
+/// * `picture` - The picture. `None` until it is there.
+/// * `is_failed` - Whether the picture will never be there.
+fn cover(
+    ui: &Ui,
+    search: &mut Search,
+    picture: Option<&Arc<ColorImage>>,
+    is_failed: bool,
+) -> Response {
+    let ctx = ui.ctx();
     let window = ctx.viewport_rect();
     let cover = Area::new(search_id())
         .order(Order::Foreground)
@@ -209,7 +239,7 @@ fn look(ui: &Ui, search: &mut Search) -> Option<Look> {
         .fade_in(false);
     let cover = cover.show(ctx, |ui| {
         let (_, response) = ui.allocate_exact_size(window.size(), Sense::click());
-        if let Some(picture) = &picture {
+        if let Some(picture) = picture {
             let texture = search.texture.get_or_insert_with(|| {
                 let options = TextureOptions::NEAREST;
                 ctx.load_texture("eyedropper", picture.clone(), options)
@@ -222,7 +252,7 @@ fn look(ui: &Ui, search: &mut Search) -> Option<Look> {
                 magnifier(ui, texture, window, pointer, pixel);
             }
         }
-        let cursor = match (&picture, is_failed) {
+        let cursor = match (picture, is_failed) {
             (Some(_), _) => CursorIcon::Crosshair,
             (None, false) => CursorIcon::Progress,
             (None, true) => CursorIcon::NotAllowed,
@@ -234,15 +264,7 @@ fn look(ui: &Ui, search: &mut Search) -> Option<Look> {
         }
     });
     ctx.move_to_top(cover.response.layer_id);
-    let response = cover.inner;
-    if response.secondary_clicked() || (is_failed && response.clicked()) {
-        return Some(Look::GivenUp);
-    }
-    if response.clicked() {
-        search.click = search.click.or(response.interact_pointer_pos());
-    }
-    let (picture, click) = (picture?, search.click?);
-    Some(Look::Found(pixel_at(&picture, window, click).1))
+    cover.inner
 }
 
 /// The pixel of the picture under a point of the window, and its color.

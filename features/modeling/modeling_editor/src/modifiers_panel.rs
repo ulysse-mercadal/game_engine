@@ -4,7 +4,7 @@ use crate::modifier_actions::{
 };
 use crate::objects;
 use edit_mesh_types::EditableMesh;
-use editor_api::egui::{RichText, ScrollArea, Ui};
+use editor_api::egui::{Response, RichText, ScrollArea, Ui};
 use editor_api::ui_kit::{
     Button, Entry, Heading, Icon, Theme, caption, empty_state, error_details, menu, tr,
 };
@@ -304,8 +304,29 @@ fn modifier_ui(
     }
     let can_apply =
         is_enabled && ctx.game == GameState::Stopped && !objects::is_shared(ctx.world, object);
+    let asked = modifier_menu(&title.options, index, count, can_apply);
+    if title.is_open {
+        ui.add_space(2.0);
+        if let Some(error) = error {
+            error_details(ui, &error, ERROR_ROOM);
+            ui.add_space(2.0);
+        }
+        ui.add_enabled_ui(is_enabled, |ui| fields(ui, ctx, *entity, component));
+    }
+    asked
+}
+
+/// The menu of a modifier. Returns what the user asks for.
+///
+/// # Arguments
+///
+/// * `button` - What opens it.
+/// * `index` - The place of the modifier among those of the object.
+/// * `count` - How many of them there are.
+/// * `can_apply` - Whether the modifier can be applied now.
+fn modifier_menu(button: &Response, index: usize, count: usize, can_apply: bool) -> Option<Asked> {
     let mut asked = None;
-    menu(&title.options, |ui| {
+    menu(button, |ui| {
         let lines = [
             (tr("Move up"), Icon::ChevronUp, index > 0, Asked::Up),
             (
@@ -324,14 +345,6 @@ fn modifier_ui(
             }
         }
     });
-    if title.is_open {
-        ui.add_space(2.0);
-        if let Some(error) = error {
-            error_details(ui, &error, ERROR_ROOM);
-            ui.add_space(2.0);
-        }
-        ui.add_enabled_ui(is_enabled, |ui| fields(ui, ctx, *entity, component));
-    }
     asked
 }
 

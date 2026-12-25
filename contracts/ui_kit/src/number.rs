@@ -227,11 +227,7 @@ fn rest(
             gauge(ui, area, shown, options);
         }
         if is_hovered {
-            outline(ui, area, (1.0, Theme::of(ui).outline));
-            let color = Theme::of(ui).secondary;
-            let (left, right) = (area.left_center(), area.right_center());
-            Icon::ChevronLeft.paint(ui, left + vec2(12.0, 0.0), CHEVRON, color);
-            Icon::ChevronRight.paint(ui, right - vec2(12.0, 0.0), CHEVRON, color);
+            arrows(ui, area);
             inside = inside.shrink2(vec2(8.0, 0.0));
         }
     }
@@ -243,16 +239,43 @@ fn rest(
             line_text(ui, inside, SEVERAL_NUMBERS, font, ink(ui), align);
         }
     }
+    describe(ui, &response, name, shown, options);
+    edited
+}
+
+/// Shows that a field can be dragged to both sides.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The field.
+fn arrows(ui: &Ui, area: Rect) {
+    outline(ui, area, (1.0, Theme::of(ui).outline));
+    let color = Theme::of(ui).secondary;
+    let (left, right) = (area.left_center(), area.right_center());
+    Icon::ChevronLeft.paint(ui, left + vec2(12.0, 0.0), CHEVRON, color);
+    Icon::ChevronRight.paint(ui, right - vec2(12.0, 0.0), CHEVRON, color);
+}
+
+/// Tells screen readers about a field.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `response` - The field.
+/// * `name` - What the number is.
+/// * `shown` - The number. `None` if several things differ.
+/// * `options` - How to show it.
+fn describe(ui: &Ui, response: &Response, name: &str, shown: Option<f64>, options: &Number) {
     let known = shown.unwrap_or(f64::NAN);
     response.widget_info(|| WidgetInfo::drag_value(ui.is_enabled(), known));
-    ui.ctx().accesskit_node_builder(id, |node| {
+    ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(name);
         node.set_value(shown.map_or_else(
             || tr(SEVERAL).to_owned(),
             |shown| format_number(shown, options.decimals),
         ));
     });
-    edited
 }
 
 /// Follows the drag of a number. Returns the new one when it changes.

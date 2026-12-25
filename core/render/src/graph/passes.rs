@@ -4,7 +4,7 @@
 use super::link;
 use super::plan::StepId;
 use crate::error::{GraphError, Problem};
-use render_api::{InputPort, Link, NodeDesc, Pipeline, Value};
+use render_api::{InputPort, Link, NodeDesc, Pipeline, PipelineNode, Repeat, Value};
 use std::collections::BTreeMap;
 
 pub struct Passes<'a> {
@@ -66,51 +66,19 @@ pub fn unroll<'a>(
         if !links.last_pass.contains_key(name.as_str()) {
             continue;
         }
-        let desc = &nodes[name];
-        let first = passes.len();
-        let mut problems = Vec::new();
-        let mut read = |port: &InputPort| {
-            let link = node.inputs.get(&port.name)?;
-            let missing = || Problem::SourceOff {
-                input: port.name.clone(),
-                link: link.clone(),
-            };
-            match links.follow(link) {
-                Ok(None) if !port.optional => problems.push(missing()),
-                Ok(source) => return source,
-                Err(problem) => problems.push(problem),
-            }
-            None
-        };
-        let inputs = desc.inputs.iter().map(&mut read).collect();
-        passes.push(Pass {
+        let (inputs, problems) = links.inputs(node, &nodes[name]);
+        let first = Pass {
             id: StepId {
                 node: name.clone(),
                 iteration: 0,
             },
-            desc,
+            desc: &nodes[name],
             inputs,
             problems,
-        });
-        let Some(repeat) = &node.repeat else { continue };
-        let input = position(&desc.inputs, |port| port.name == repeat.input);
-        let output = position(&desc.outputs, |port| port.name == repeat.output);
-        for iteration in 1..repeat.times {
-            let mut inputs = passes[first].inputs.clone();
-            inputs[input] = Some(Source {
-                pass: passes.len() - 1,
-                output,
-                previous: false,
-            });
-            passes.push(Pass {
-                id: StepId {
-                    node: name.clone(),
-                    iteration,
-                },
-                desc,
-                inputs,
-                problems: Vec::new(),
-            });
+        };
+        match &node.repeat {
+            Some(repeat) => add_repeated(&mut passes, first, repeat),
+            None => passes.push(first),
         }
     }
     let global = |problem| vec![GraphError::global(problem)];
@@ -125,6 +93,38 @@ pub fn unroll<'a>(
         all: passes,
         output,
     })
+}
+
+/// Adds the passes of a node that is repeated. Each one reads what the one before it draws.
+///
+/// # Arguments
+///
+/// * `passes` - The passes of the pipeline, where they are added.
+/// * `first` - The first pass of the node.
+/// * `repeat` - How it is repeated.
+fn add_repeated<'a>(passes: &mut Vec<Pass<'a>>, first: Pass<'a>, repeat: &Repeat) {
+    let desc = first.desc;
+    let input = position(&desc.inputs, |port| port.name == repeat.input);
+    let output = position(&desc.outputs, |port| port.name == repeat.output);
+    let node = first.id.node.clone();
+    let mut inputs = first.inputs.clone();
+    passes.push(first);
+    for iteration in 1..repeat.times {
+        inputs[input] = Some(Source {
+            pass: passes.len() - 1,
+            output,
+            previous: false,
+        });
+        passes.push(Pass {
+            id: StepId {
+                node: node.clone(),
+                iteration,
+            },
+            desc,
+            inputs: inputs.clone(),
+            problems: Vec::new(),
+        });
+    }
 }
 
 struct Links<'a> {
@@ -165,6 +165,31 @@ impl<'a> Links<'a> {
             nodes,
             last_pass,
         }
+    }
+
+    /// What each input of a node reads, and the problems of the links that cannot be followed.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - The node.
+    /// * `desc` - Its description.
+    fn inputs(&self, node: &PipelineNode, desc: &NodeDesc) -> (Vec<Option<Source>>, Vec<Problem>) {
+        let mut problems = Vec::new();
+        let mut read = |port: &InputPort| {
+            let link = node.inputs.get(&port.name)?;
+            let missing = || Problem::SourceOff {
+                input: port.name.clone(),
+                link: link.clone(),
+            };
+            match self.follow(link) {
+                Ok(None) if !port.optional => problems.push(missing()),
+                Ok(source) => return source,
+                Err(problem) => problems.push(problem),
+            }
+            None
+        };
+        let inputs = desc.inputs.iter().map(&mut read).collect();
+        (inputs, problems)
     }
 
     /// Finds what a link really reads, going through the nodes that are off. `None` if

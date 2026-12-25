@@ -8,145 +8,71 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the run of the one before. Each push to dev and main is
+# checked to the end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
 env:
   # What it writes only helps the next build of the same files, and is large to keep.
   CARGO_INCREMENTAL: 0
 
-# Only dev saves its caches. Pull requests can read them, and their own ones would push them
-# out of the room that GitHub gives.
 jobs:
-  build:
-    name: ${{ matrix.os }} ${{ matrix.preset }}
-    runs-on: ${{ matrix.os }}
-    # For each job, so that dev saves its caches without waiting for the slowest one of the
-    # push before.
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.os }}-${{ matrix.preset }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        # GitHub has few macOS runners, and cancels the jobs that wait too long for one. The
-        # tests run there once a pull request is in dev, and before anything goes to main.
-        os: ${{ fromJSON(github.base_ref == 'dev' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
-        preset: [dev]
-        include:
-          - os: ubuntu-latest
-            preset: release
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - name: Install Ninja and system libraries
-        shell: bash
-        run: |
-          case "$RUNNER_OS" in
-            Linux) sudo apt-get update && sudo apt-get install -y ninja-build libudev-dev ;;
-            macOS) command -v ninja || brew install ninja ;;
-            Windows) command -v ninja || choco install ninja -y ;;
-          esac
-      # The runners have no graphics card. macOS and Windows come with a driver that
-      # works without one.
-      - name: Install a software graphics driver
-        if: runner.os == 'Linux'
-        run: sudo apt-get install -y mesa-vulkan-drivers libegl1 libgl1-mesa-dri
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-      - name: Restore the cache
-        id: cache
-        uses: actions/cache/restore@v5
+      - uses: ./.github/actions/setup
+        id: setup
         with:
-          path: |
-            ~/.cargo/registry
-            build/${{ matrix.preset }}/cargo
-            build/${{ matrix.preset }}/cargo-test
-          key: ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-
-            ${{ matrix.os }}-${{ matrix.preset }}-
-      - name: Find what changed since the cached build
-        shell: bash
-        run: python3 .github/scripts/date_sources.py restore "build/${{ matrix.preset }}/cargo/cached-sources"
-      - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DENGINE_LOCKED=ON
-      - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}
-      - name: Lint
-        if: runner.os == 'Linux' && matrix.preset == 'dev'
-        run: cmake --build --preset lint
-      - name: Build the tests
-        run: cmake --build --preset ${{ matrix.preset }} --target engine_tests
-      - name: Record what was built
-        if: github.ref == 'refs/heads/dev'
-        shell: bash
-        run: python3 .github/scripts/date_sources.py record "build/${{ matrix.preset }}/cargo/cached-sources"
-      # Before the tests, so that one that fails does not slow down the next runs.
-      - name: Save the cache
-        if: github.ref == 'refs/heads/dev' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+          name: lint
+          folder: build/dev/cargo
+      - name: Check the format, the lints and the documentation
+        run: |
+          cmake --preset dev -DENGINE_LOCKED=ON
+          cmake --build --preset lint
+      - uses: ./.github/actions/save-build
         with:
-          path: |
-            ~/.cargo/registry
-            build/${{ matrix.preset }}/cargo
-            build/${{ matrix.preset }}/cargo-test
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-      # A driver sometimes crashes there, and the output of the tests does not say where.
-      - name: Keep the memory of what crashes
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $dumps = New-Item "$env:RUNNER_TEMP\dumps" -ItemType Directory -Force
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
-          New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value $dumps.FullName -Force | Out-Null
-          New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
-      - name: Test
-        id: test
-        env:
-          ENGINE_KEEP_CRASHES: 1
-          ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
-          # With threads, the software OpenGL of Mesa sometimes gives pixels before they are drawn.
-          LP_NUM_THREADS: 0
-          RUST_BACKTRACE: 1
-        run: ctest --preset ${{ matrix.preset }}
-      - name: Show where it crashed
-        if: runner.os == 'Windows' && failure() && steps.test.outcome == 'failure'
-        shell: pwsh
-        env:
-          _NT_SYMBOL_PATH: ${{ github.workspace }}\build\${{ matrix.preset }}\cargo-test\debug\deps;srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
-        run: |
-          $debugger = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
-          foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP\dumps\*.dmp") {
-            "==== $($dump.Name)"
-            & $debugger -z $dump.FullName -lines -c '.ecxr; r; k 60; ~*k 40; lm; q'
-          }
-          exit 0
+          key: ${{ steps.setup.outputs.key }}
+          folder: build/dev/cargo
+
+  linux:
+    name: Linux
+    uses: ./.github/workflows/test.yml
+    with: { os: ubuntu-latest, backends: "vulkan,gl" }
+
+  linux-release:
+    name: Linux
+    uses: ./.github/workflows/test.yml
+    with: { os: ubuntu-latest, preset: release, backends: "vulkan,gl" }
+
+  windows:
+    name: Windows
+    uses: ./.github/workflows/test.yml
+    with: { os: windows-latest, backends: dx12 }
+
+  # GitHub has few of these machines, and cancels the jobs that wait too long for one. So pull
+  # requests to dev only compile for macOS, and the tests run once they are in dev.
+  macos:
+    name: macOS
+    if: github.base_ref != 'dev'
+    uses: ./.github/workflows/test.yml
+    with: { os: macos-latest, backends: metal }
 
   macos-check:
-    name: macOS compile check
-    # On dev itself too, since pull requests can only share the cache made there.
-    if: github.base_ref == 'dev' || github.ref == 'refs/heads/dev'
+    name: macOS (compile only)
     runs-on: ubuntu-latest
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-macos-check
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
-    env:
-      TARGET: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v5
-      - name: Install the pinned Rust toolchain
-        run: |
-          rustup toolchain install
-          rustup target add "$TARGET"
-      - name: Restore the cache
-        id: cache
-        uses: actions/cache/restore@v5
+      - uses: ./.github/actions/setup
+        id: setup
         with:
-          path: |
-            ~/.cargo/registry
-            build/macos-check
-          key: macos-check-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
-          restore-keys: macos-check-
+          name: macos-check
+          folder: build/macos-check
       # Lua is written in C, which the compiler of Linux cannot build for macOS.
       - name: Install a C compiler for macOS
         run: |
@@ -154,22 +80,17 @@ jobs:
           "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - name: Check
-        run: cargo-zigbuild check --locked --workspace --target "$TARGET" --target-dir build/macos-check
-      - name: Save the cache
-        if: github.ref == 'refs/heads/dev' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo-zigbuild check --locked --workspace --target aarch64-apple-darwin --target-dir build/macos-check
+      - uses: ./.github/actions/save-build
         with:
-          path: |
-            ~/.cargo/registry
-            build/macos-check
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.setup.outputs.key }}
+          folder: build/macos-check
 
   miri:
-    name: miri
+    name: Miri
     runs-on: ubuntu-latest
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-miri
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     env:
       # Miri needs a nightly compiler and cannot load shared libraries.
@@ -203,3 +124,19 @@ jobs:
       - name: Check the scheduler for data races
         if: steps.changes.outputs.ecs == 'true'
         run: MIRIFLAGS="$MIRIFLAGS -Zmiri-disable-stacked-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --test schedule
+
+  # The only one to look at, or to require before a merge.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [lint, linux, linux-release, windows, macos, macos-check, miri]
+    runs-on: ubuntu-latest
+    steps:
+      # GitHub has more words for a job that did not run than `failure` and `cancelled`. One that
+      # never got a machine is `abandoned`.
+      - name: Check that every job passed, or had nothing to do
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [[ "$RESULTS" =~ ^((success|skipped)( |$))+$ ]]

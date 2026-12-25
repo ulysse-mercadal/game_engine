@@ -25,53 +25,8 @@ impl EditorPlugin for LightEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         register_counts(registrar);
-        let color = FieldLook::new("color", "Color").kind(FieldKind::Color);
-        let shadows = shadows();
-        let layers = FieldLook::new("layers", "Lit layers").kind(FieldKind::Layer);
-        let layers = layers.absent("All layers").closed();
-        let temperature = FieldLook::new("temperature", "Temperature")
-            .unit("K")
-            .decimals(0)
-            .limits(1000.0, 15000.0)
-            .starts_at(6500.0)
-            .absent("From the color");
-        registrar.component(
-            ComponentLook::new("light.point", Icon::PointLight)
-                .named("Point light")
-                .group("Source", &["temperature", "radius", "mask"])
-                .field(color.clone())
-                .field(temperature.clone())
-                .field(
-                    FieldLook::new("intensity", "Intensity")
-                        .unit("lm")
-                        .at_least(0.0)
-                        .decimals(0),
-                )
-                .field(FieldLook::new("range", "Range").unit("m").at_least(0.0))
-                .field(FieldLook::new("radius", "Radius").unit("m").at_least(0.0))
-                .field(shadows.clone())
-                .field(FieldLook::new("mask", "Mask").kind(FieldKind::File("asset.image")))
-                .field(layers.clone())
-                .outline(range),
-        );
-        registrar.component(
-            ComponentLook::new("light.directional", Icon::Sun)
-                .named("Sun light")
-                .field(color)
-                .field(temperature)
-                .field(
-                    FieldLook::new("illuminance", "Illuminance")
-                        .unit("lx")
-                        .at_least(0.0),
-                )
-                .field(shadows)
-                .field(
-                    FieldLook::new("shadow_distance", "Range of the shadows")
-                        .unit("m")
-                        .at_least(0.0),
-                )
-                .field(layers),
-        );
+        registrar.component(point_light());
+        registrar.component(sun_light());
     }
 }
 
@@ -87,6 +42,63 @@ fn register_counts(registrar: &mut EditorRegistrar) {
     ] {
         registrar.provide::<CountLabels>(Box::new(CountLabel { count, label }));
     }
+}
+
+fn point_light() -> ComponentLook {
+    ComponentLook::new("light.point", Icon::PointLight)
+        .named("Point light")
+        .group("Source", &["temperature", "radius", "mask"])
+        .field(color())
+        .field(temperature())
+        .field(
+            FieldLook::new("intensity", "Intensity")
+                .unit("lm")
+                .at_least(0.0)
+                .decimals(0),
+        )
+        .field(FieldLook::new("range", "Range").unit("m").at_least(0.0))
+        .field(FieldLook::new("radius", "Radius").unit("m").at_least(0.0))
+        .field(shadows())
+        .field(FieldLook::new("mask", "Mask").kind(FieldKind::File("asset.image")))
+        .field(layers())
+        .outline(range)
+}
+
+fn sun_light() -> ComponentLook {
+    ComponentLook::new("light.directional", Icon::Sun)
+        .named("Sun light")
+        .field(color())
+        .field(temperature())
+        .field(
+            FieldLook::new("illuminance", "Illuminance")
+                .unit("lx")
+                .at_least(0.0),
+        )
+        .field(shadows())
+        .field(
+            FieldLook::new("shadow_distance", "Range of the shadows")
+                .unit("m")
+                .at_least(0.0),
+        )
+        .field(layers())
+}
+
+fn color() -> FieldLook {
+    FieldLook::new("color", "Color").kind(FieldKind::Color)
+}
+
+fn temperature() -> FieldLook {
+    FieldLook::new("temperature", "Temperature")
+        .unit("K")
+        .decimals(0)
+        .limits(1000.0, 15000.0)
+        .starts_at(6500.0)
+        .absent("From the color")
+}
+
+fn layers() -> FieldLook {
+    let layers = FieldLook::new("layers", "Lit layers").kind(FieldKind::Layer);
+    layers.absent("All layers").closed()
 }
 
 fn shadows() -> FieldLook {

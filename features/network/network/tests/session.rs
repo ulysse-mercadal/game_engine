@@ -1,14 +1,16 @@
 use engine::Engine;
 use engine_api::ecs::{Entity, Value};
-use engine_api::{Assets, Key, Launch};
+use engine_api::{Assets, Key, Launch, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
 use network_types::{
-    Direction, LinkConditions, LinkState, NetworkGame, NetworkPlayer, NetworkStatus, WantedPlayer,
+    Direction, Endpoint, LinkConditions, LinkState, NetworkError, NetworkGame, NetworkPlayer,
+    NetworkStatus, Peer, Transport, TransportEvent, Transports, WantedPlayer,
 };
 use scene_types::{DrawnMeshes, MeshInstance, Transform};
 use std::net::TcpListener;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 const FRAME: Duration = Duration::from_millis(10);
@@ -315,6 +317,108 @@ fn a_new_script_is_used_while_the_games_run() {
         let protocol = status(&party.games[0]).protocol.unwrap();
         assert!(protocol.message("good_morning").is_some());
     }
+}
+
+/// A transport where another program takes the address as soon as nobody listens there.
+#[derive(Default)]
+struct Coveted(AtomicBool);
+
+impl Transport for Coveted {
+    fn id(&self) -> &'static str {
+        "coveted"
+    }
+
+    fn is_stream(&self) -> bool {
+        false
+    }
+
+    fn largest_packet(&self) -> usize {
+        1000
+    }
+
+    fn listen(&self, _: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
+        match self.0.swap(true, Ordering::Relaxed) {
+            true => Err(NetworkError::new("the address is taken")),
+            false => Ok(Box::new(Silence)),
+        }
+    }
+
+    fn connect(&self, _: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
+        Err(NetworkError::new("nobody can join"))
+    }
+}
+
+/// An address where nobody comes.
+struct Silence;
+
+impl Endpoint for Silence {
+    fn address(&self) -> String {
+        "somewhere".to_owned()
+    }
+
+    fn send(&mut self, _: Peer, _: &[u8]) -> Result<(), NetworkError> {
+        Ok(())
+    }
+
+    fn receive(&mut self) -> Vec<TransportEvent> {
+        Vec::new()
+    }
+
+    fn close(&mut self, _: Peer) {}
+}
+
+struct CovetedPlugin;
+
+impl LogicPlugin for CovetedPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("coveted", "1.0.0").depends_on("network")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        registrar.provide::<Transports>(Box::new(Coveted::default()));
+    }
+}
+
+#[test]
+fn a_server_keeps_its_address_when_only_messages_change() {
+    let script = "transport \"coveted\"\nmessage(\"old\", { from = \"server\" })";
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("game.lua"), script).unwrap();
+    let mut server = game(folder.path(), Launch::Host(ANY_PORT.to_owned()));
+    server.install(vec![Box::new(CovetedPlugin)]).unwrap();
+    let mut party = Party {
+        games: vec![server],
+        folder,
+    };
+    party.run(1);
+    assert_eq!(status(&party.games[0]).state, LinkState::Listening);
+    change_script(&mut party, &script.replace("old", "new"));
+    assert_eq!(status(&party.games[0]).state, LinkState::Listening);
+    let protocol = status(&party.games[0]).protocol.unwrap();
+    assert!(protocol.message("new").is_some());
+}
+
+/// A client that is slow gets the answer of the server and its first message in the same frame.
+#[test]
+fn a_client_starts_before_its_first_message() {
+    let script = r#"
+        transport "tcp"
+        message("hello", { from = "server", reliable = true })
+        on_join(function() send("hello", {}) end)
+        on_start("client", function() log("start") end)
+        on_receive("hello", function() log("hello") end)
+    "#;
+    let mut party = Party::new(script);
+    let mut client = game(
+        party.folder.path(),
+        Launch::Join(status(&party.games[0]).address),
+    );
+    let start = Instant::now();
+    while texts(&client).len() < 2 && start.elapsed() < Duration::from_secs(20) {
+        assert!(client.update(FRAME).is_empty());
+        party.run(20);
+    }
+    assert_eq!(texts(&client), ["start", "hello"]);
 }
 
 #[test]

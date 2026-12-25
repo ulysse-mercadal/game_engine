@@ -95,6 +95,7 @@ fn rotate() -> OperationLook {
         .field(angle.unit("°").decimals(1))
         .field(FieldLook::new("axis", "Axis").decimals(3))
         .field(length("center", "Center"))
+        .field(FieldLook::new("stretch", "Stretch of the object").closed())
         .entry(entry.follows_mouse())
 }
 
