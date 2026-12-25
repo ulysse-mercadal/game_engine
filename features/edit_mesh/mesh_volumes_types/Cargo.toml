@@ -1,0 +1,18 @@
+[package]
+name = "mesh_volumes_types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy_reflect.workspace = true
+edit_mesh_types.workspace = true
+engine_api.workspace = true
+glam.workspace = true
+manifold-rust.workspace = true
+mesh_tools_types.workspace = true
+thiserror.workspace = true

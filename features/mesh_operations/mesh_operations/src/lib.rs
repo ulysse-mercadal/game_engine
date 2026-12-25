@@ -4,21 +4,27 @@ mod add;
 mod bevel;
 mod clean;
 mod common;
+mod connect_path;
 mod cut;
 mod delete;
 mod dissolve;
+mod drawing;
 mod duplicate;
 mod extrude;
 mod faces;
 mod fill;
 mod inset;
+mod intersect;
 mod marks;
 mod merge;
 mod patchwork;
 mod ring;
+mod rip;
 mod select;
+mod slice;
 mod sweep;
 mod transform;
+mod vertex_groups;
 
 pub use add::{
     AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddPlane, AddRoundCube, AddSphere, AddTorus,
@@ -29,6 +35,7 @@ pub use clean::{
     SplitConcave, SplitNonPlanar,
 };
 pub use common::{Compare, Elements};
+pub use connect_path::ConnectPath;
 pub use cut::{LoopCut, Subdivide};
 pub use delete::{Delete, Removed};
 pub use dissolve::Dissolve;
@@ -41,11 +48,13 @@ pub use faces::{
 };
 pub use fill::{Bridge, Fill};
 pub use inset::Inset;
+pub use intersect::{CombineVolumes, Intersect};
 pub use marks::{
     BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
 };
 pub use merge::{Merge, MergeAt, MergeClose};
 pub use ring::SubdivideRing;
+pub use rip::{Rip, RipExtend};
 pub use select::{
     Alternate, Axis, EdgeTrait, FaceTrait, Grow, HideSelected, InvertSelection, SelectAll,
     SelectBorder, SelectByAttribute, SelectByEdges, SelectBySides, SelectFlat, SelectHoles,
@@ -58,6 +67,7 @@ pub use sweep::{ExtrudeRepeat, Spin};
 pub use transform::{
     Move, PushAlongNormals, Resize, Rotate, SmoothInPlace, SmoothVertices, Spread,
 };
+pub use vertex_groups::{AssignGroup, LeaveGroup};
 
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use modeling_types::provide_operation;
@@ -91,13 +101,16 @@ impl LogicPlugin for MeshOperations {
             AddSphere,
             AddTorus,
             Alternate,
+            AssignGroup,
             Beautify,
             BevelEdges,
             BevelVertices,
             BevelWeight,
             Bridge,
             ChangeDiagonal,
+            CombineVolumes,
             ConnectPairs,
+            ConnectPath,
             Crease,
             CreaseVertices,
             DecimateSelected,
@@ -117,7 +130,9 @@ impl LogicPlugin for MeshOperations {
             Grow,
             HideSelected,
             Inset,
+            Intersect,
             InvertSelection,
+            LeaveGroup,
             LoopCut,
             MakeConsistent,
             MakePlanar,
@@ -131,6 +146,8 @@ impl LogicPlugin for MeshOperations {
             PushAlongNormals,
             Resize,
             ReverseUvs,
+            Rip,
+            RipExtend,
             Rotate,
             RotateEdge,
             RotateUvs,

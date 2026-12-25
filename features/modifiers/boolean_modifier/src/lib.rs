@@ -1,16 +1,12 @@
 //! Adds, removes or keeps the volume of another object.
 
-mod pieces;
-mod solid;
-mod sources;
-
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, LARGEST};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+pub use mesh_volumes_types::Volumes;
+use mesh_volumes_types::combined;
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
-use pieces::assemble;
-use solid::combine;
 
 #[derive(Default)]
 struct BooleanPlugin;
@@ -38,18 +34,6 @@ pub struct Boolean {
     pub object: Option<Entity>,
 }
 
-/// Which part of the two volumes stays.
-#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Volumes {
-    /// The mesh without the volume of the other one.
-    #[default]
-    Difference,
-    /// Both together.
-    Union,
-    /// Where they overlap.
-    Intersection,
-}
-
 impl Modifier for Boolean {
     fn objects(&self) -> Vec<Entity> {
         self.object.into_iter().collect()
@@ -73,7 +57,7 @@ impl Modifier for Boolean {
         }
         let both = mesh.joined(other, place);
         let first = mesh.count(Domain::Face) as u32;
-        let pieces = combine(&both, first, self.operation)?;
-        Ok(assemble(&both, &pieces))
+        let result = combined(&both, first, self.operation);
+        result.map_err(|error| ModifierError::new(error.to_string()))
     }
 }

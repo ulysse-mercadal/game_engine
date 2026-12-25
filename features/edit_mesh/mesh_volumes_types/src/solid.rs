@@ -1,11 +1,10 @@
-use crate::Volumes;
+use crate::{VolumeError, Volumes};
 use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::catch_panic;
 use glam::DVec3;
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::OpType;
 use manifold_rust::types::{BooleanEngine, Error, MeshGL64};
-use modeling_types::ModifierError;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -34,7 +33,7 @@ pub struct Piece {
 /// # Errors
 ///
 /// Fails if one of the volumes is not closed, or if the result cannot be computed.
-pub fn combine(mesh: &EditMesh, first: u32, operation: Volumes) -> Result<Pieces, ModifierError> {
+pub fn combine(mesh: &EditMesh, first: u32, operation: Volumes) -> Result<Pieces, VolumeError> {
     let faces = mesh.count(Domain::Face) as u32;
     let operation = match operation {
         Volumes::Difference => OpType::Subtract,
@@ -47,10 +46,10 @@ pub fn combine(mesh: &EditMesh, first: u32, operation: Volumes) -> Result<Pieces
         let result = one.boolean_with_engine(&other, operation, BooleanEngine::Auto);
         match result.status() {
             Error::NoError => Ok(pieces(&result.get_mesh_gl64(-1), is_inside_out)),
-            error => Err(ModifierError::new(format!("no result: {error:?}"))),
+            error => Err(VolumeError(format!("no result: {error:?}"))),
         }
     });
-    result.unwrap_or_else(|_| Err(ModifierError::new("these meshes cannot be combined")))
+    result.unwrap_or_else(|_| Err(VolumeError("these meshes cannot be combined".into())))
 }
 
 /// Reads the volume inside of some faces, even if they look inside. Also returns whether they
@@ -65,11 +64,7 @@ pub fn combine(mesh: &EditMesh, first: u32, operation: Volumes) -> Result<Pieces
 /// # Errors
 ///
 /// Fails if the faces have a hole.
-fn volume(
-    mesh: &EditMesh,
-    faces: Range<u32>,
-    name: &str,
-) -> Result<(Manifold, bool), ModifierError> {
+fn volume(mesh: &EditMesh, faces: Range<u32>, name: &str) -> Result<(Manifold, bool), VolumeError> {
     let mut content = MeshGL64 {
         num_prop: 3,
         ..MeshGL64::default()
@@ -96,9 +91,7 @@ fn volume(
     let volume = Manifold::from_mesh_gl64_robust(&content);
     match volume.status() {
         Error::NoError => Ok((volume, is_inside_out)),
-        _ => Err(ModifierError::new(format!(
-            "{name} has a hole in its surface"
-        ))),
+        _ => Err(VolumeError(format!("{name} has a hole in its surface"))),
     }
 }
 
