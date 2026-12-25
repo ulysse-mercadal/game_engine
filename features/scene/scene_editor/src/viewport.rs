@@ -3,7 +3,7 @@ use crate::orbit::{Orbit, Side};
 use crate::overlay::{self, Repair, Turn};
 use crate::picking::{bounds_of_all, hit, pick};
 use crate::scroll::Scroll;
-use crate::tools;
+use crate::tools::{self, Item};
 use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, vec2,
@@ -91,22 +91,24 @@ impl Panel for SceneView {
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let space = ui.available_size();
         let response = ui.allocate_response(space, Sense::click_and_drag());
+        let tool = tools::current(ctx.extensions, ctx.session, ctx.workspace);
+        let tool = tool.as_ref();
         // The mouse is for the game while it has the focus.
         let is_played = ctx.game == GameState::Running && response.has_focus();
         if self.uses_scene_camera && ctx.game == GameState::Stopped {
-            self.leave_scene_camera(ui, &response, ctx);
+            self.leave_scene_camera(ui, &response, tool, ctx);
         } else if !self.uses_scene_camera && !is_played {
-            self.navigate(ui, &response, ctx);
+            self.navigate(ui, &response, tool, ctx);
         }
         let area = response.rect;
         let viewpoint = (!self.uses_scene_camera).then(|| self.orbit.viewpoint());
-        self.mode_keys(ui, &response, ctx);
+        self.mode_keys(ui, &response, tool, ctx);
         let request = self.request(ui, area, viewpoint, ctx);
         draw(ui, area, request, ctx);
         let eye = viewpoint.or_else(|| camera_viewpoint(&ctx.world.query()));
         match eye {
             Some(eye) if ctx.game == GameState::Stopped => {
-                self.show_marks(ui, &response, &eye, ctx);
+                self.show_marks(ui, &response, &eye, tool, ctx);
             }
             Some(_) => play(&response, ctx),
             None => overlay::no_camera(&mut ui.new_child(UiBuilder::new().max_rect(area))),
@@ -148,21 +150,27 @@ impl Panel for GameView {
 impl SceneView {
     /// Moving the view must not move the camera of the game, so it goes on with the free
     /// one, from the same place.
-    fn leave_scene_camera(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
+    fn leave_scene_camera(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        tool: Option<&Item>,
+        ctx: &PanelContext,
+    ) {
         let Some(eye) = camera_viewpoint(&ctx.world.query()) else {
             return;
         };
         let free = self.orbit;
         self.orbit.start_from(&eye);
         let start = self.orbit;
-        self.navigate(ui, response, ctx);
+        self.navigate(ui, response, tool, ctx);
         self.uses_scene_camera = self.orbit == start;
         if self.uses_scene_camera {
             self.orbit = free;
         }
     }
 
-    fn navigate(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
+    fn navigate(&mut self, ui: &Ui, response: &Response, tool: Option<&Item>, ctx: &PanelContext) {
         let is_held = |button| response.dragged_by(button);
         let (shift, alt) = ui.input(|input| (input.modifiers.shift, input.modifiers.alt));
         let moved = in_view(response.drag_delta(), response.rect);
@@ -182,7 +190,7 @@ impl SceneView {
                 false => self.orbit.turn(fingers),
             }
             self.orbit.zoom(scrolled.closer);
-            let wants_focus = is_shortcut_pressed(ui, Key::F);
+            let wants_focus = is_pressed(ui, tool, Key::F);
             let around = || bounds_of_all(ctx.world, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
                 self.orbit.focus(center, radius);
@@ -216,17 +224,17 @@ impl SceneView {
     }
 
     /// One number for each way to draw.
-    fn mode_keys(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
+    fn mode_keys(&mut self, ui: &Ui, response: &Response, tool: Option<&Item>, ctx: &PanelContext) {
         if !response.contains_pointer() {
             return;
         }
-        if is_shortcut_pressed(ui, Key::Num1) {
+        if is_pressed(ui, tool, Key::Num1) {
             self.mode = None;
         }
         for mode in ctx.extensions.get::<ViewModes>() {
             let mode = mode.call(|mode| (mode.key, mode.label.to_owned()));
             if let Some((Some(key), label)) = mode
-                && is_shortcut_pressed(ui, key)
+                && is_pressed(ui, tool, key)
             {
                 self.mode = Some(label);
             }
@@ -330,11 +338,12 @@ impl SceneView {
         ui: &mut Ui,
         response: &Response,
         eye: &Viewpoint,
+        tool: Option<&Item>,
         ctx: &mut PanelContext,
     ) {
         let area = response.rect;
         let projection = Projection::new(eye, area);
-        let mut tool = ToolContext {
+        let mut tool_context = ToolContext {
             world: ctx.world,
             commands: ctx.commands,
             selection: ctx.selection,
@@ -342,9 +351,8 @@ impl SceneView {
             projection: &projection,
             view: response,
         };
-        // Otherwise the user could not see which one it is.
-        let has_tools = ctx.workspace.uses(None);
-        let is_taken = has_tools && tools::use_current(ui, ctx.extensions, &mut tool);
+        let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
+        let is_taken = is_taken.unwrap_or(false);
         let is_free = !is_taken && ui.input(|input| !input.pointer.any_down());
         let is_clicked = response.clicked() && !is_taken;
         let pointer = response.hover_pos().filter(|_| is_free || is_clicked);
@@ -415,6 +423,12 @@ impl SceneView {
         });
         entity
     }
+}
+
+/// Whether the user presses a key that is not for the tool.
+fn is_pressed(ui: &Ui, tool: Option<&Item>, key: Key) -> bool {
+    let is_used = tool.and_then(|tool| tool.call(|tool| tool.uses_key(key)));
+    !is_used.unwrap_or(false) && is_shortcut_pressed(ui, key)
 }
 
 fn play(response: &Response, ctx: &mut PanelContext) {
