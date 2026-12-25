@@ -1049,3 +1049,86 @@ fn a_large_scene_comes_over_several_images() {
         assert_eq!((shown[0], shown.last()), (true, Some(&false)));
     });
 }
+
+/// The maps close to the eye do not go as deep as the floor.
+#[test]
+fn the_sun_reaches_the_floor_when_the_eye_looks_along_its_light() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.material("white", matte(Vec3::ONE));
+        let floor = Transform {
+            translation: Vec3::Y * -0.5,
+            scale: Vec3::new(80.0, 1.0, 80.0),
+            ..Transform::default()
+        };
+        studio.object("cube", "white", floor);
+        studio.sun(Vec3::NEG_Y, 3.0);
+        let camera = studio.camera(Vec3::new(0.0, 6.0, 0.1));
+        for height in [6.0, 12.0, 25.0, 50.0] {
+            let place = Transform::at(Vec3::new(0.0, height, 0.1)).looking_at(Vec3::ZERO);
+            studio.engine.world_mut().insert(camera, place).unwrap();
+            assert!(studio.center()[0] > 150, "from {height}");
+        }
+    });
+}
+
+/// The inspector lets the user write 0.
+#[test]
+fn a_camera_that_sees_from_its_own_place_still_draws() {
+    with_every_api(|studio| {
+        studio.darken();
+        let camera = studio.camera(Vec3::Z * 5.0);
+        studio.material("red", glowing(RED));
+        studio.object("cube", "red", Transform::default());
+        for near in [0.0, -1.0] {
+            let world = studio.engine.world_mut();
+            world.get_mut::<Camera>(camera).unwrap().near = near;
+            assert!(studio.center()[0] > 150, "{near}");
+        }
+    });
+}
+
+/// There is only room for the shadows of a few lights.
+#[test]
+fn lights_that_the_eye_does_not_see_leave_the_shadows_to_others() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        let from = Vec3::new(5.0, 5.0, 0.0);
+        let light = PointLight {
+            intensity: PointLight::lumens(100.0),
+            ..PointLight::default()
+        };
+        let world = studio.engine.world_mut();
+        world.spawn((light, Transform::at(from))).unwrap();
+        let small = PointLight {
+            intensity: PointLight::lumens(200.0),
+            range: 1.45,
+            ..PointLight::default()
+        };
+        for _ in 0..6 {
+            let behind = Transform::at(Vec3::new(0.0, 7.0, 7.0));
+            world.spawn((small.clone(), behind)).unwrap();
+        }
+        let place = world.get_mut::<Transform>(cube);
+        place.unwrap().translation = from / 2.0;
+        assert_eq!(studio.center(), [0; 3]);
+    });
+}
+
+#[test]
+fn what_the_eye_does_not_see_is_not_drawn_but_has_a_shadow() {
+    with_every_api(|studio| {
+        shaded_floor(studio);
+        studio.camera(Vec3::new(0.0, 2.0, 2.0));
+        for x in 0..20 {
+            let behind = Transform::at(Vec3::new(x as f32 * 2.0, 2.0, 8.0));
+            studio.object("cube", "white", behind);
+        }
+        studio.sun(Vec3::new(-1.0, -1.0, 0.0), 3.0);
+        assert_eq!(studio.center(), [0; 3]);
+        let stats = studio.renderer.stats();
+        let main = stats.passes.iter().find(|pass| pass.node == "scene");
+        assert_eq!(main.expect("the pipeline has it").triangles, 12);
+        assert_eq!(stats.scene[DRAWN_OBJECTS], 1);
+    });
+}
