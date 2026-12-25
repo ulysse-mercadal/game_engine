@@ -102,7 +102,9 @@ impl Hands {
     ///
     /// # Errors
     ///
-    /// Fails if there is no such element in the window, or if a key is unknown.
+    /// Fails if the place is out of the window, if the element is gone or out of sight, if
+    /// a key is unknown, or if the clicks, the lines or the seconds are out of their
+    /// limits.
     pub fn start(&mut self, call: &Call) -> Result<(), String> {
         let beats = match call {
             Call::Click {

@@ -355,7 +355,9 @@ impl Panels {
     ///
     /// # Errors
     ///
-    /// Fails if two of them have the same id, or add different things under the same name.
+    /// Fails if two of the new plugins have the same id, if two plugins add a panel, an
+    /// action or a workspace with the same id, or if they use different versions of the
+    /// same type.
     fn check(&self, removed: &[&str], added: &[Installed]) -> Result<(), PluginError> {
         for (index, plugin) in added.iter().enumerate() {
             let id = plugin.manifest.id;

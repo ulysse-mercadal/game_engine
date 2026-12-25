@@ -88,7 +88,8 @@ impl Editor {
 
     /// The bar with the tools, the game and the changes.
     ///
-    /// A game that runs can always be stopped.
+    /// The buttons of the game are hidden in a workspace that has its own, unless a game
+    /// runs, so that it can always be stopped.
     ///
     /// # Arguments
     ///

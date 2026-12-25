@@ -218,7 +218,8 @@ impl Artist {
     ///
     /// # Arguments
     ///
-    /// * `world` - The scene.
+    /// * `world` - The scene of the editor, for its plugins that draw. It is not what is
+    ///   drawn.
     /// * `views` - What draws the scenes. `None` without a graphics card.
     fn go_on(
         &mut self,
@@ -302,8 +303,8 @@ fn look_at(task: Task<(Origin, Result<Found, String>)>) -> Step {
 ///
 /// # Arguments
 ///
-/// * `world` - The scene.
-/// * `views` - What draws it.
+/// * `world` - The scene of the editor, for its plugins that draw. It is not what is drawn.
+/// * `views` - What draws it. `None` without a graphics card.
 /// * `fill` - Puts what to show in an empty world.
 /// * `origin` - Where it comes from.
 fn draw_scene(world: &World, views: Option<&mut Views>, fill: Fill, origin: Origin) -> Step {

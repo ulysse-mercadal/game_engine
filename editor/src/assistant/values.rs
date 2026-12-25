@@ -186,7 +186,7 @@ pub fn plain(docs: &str) -> String {
     text.replace(['[', ']'], "")
 }
 
-/// Refuses settings that a type does not have, or that are not of the right type.
+/// Refuses settings that a type does not have. The type of each value is not checked.
 ///
 /// # Arguments
 ///
@@ -195,7 +195,7 @@ pub fn plain(docs: &str) -> String {
 ///
 /// # Errors
 ///
-/// Fails with what is wrong.
+/// Fails if the settings are not an object, or if one of them does not exist.
 pub fn check_settings(settings: &ComponentDescriptor, given: &Value) -> Result<(), String> {
     if !given.is_object() {
         return Err("the settings are an object with their names".to_owned());

@@ -140,7 +140,7 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `ui` - Where to draw it.
+    /// * `ui` - The window.
     /// * `answer` - The answer.
     fn answer(&mut self, ui: &Ui, answer: Answer) {
         match answer {
@@ -179,7 +179,7 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `ui` - Where to draw it.
+    /// * `ui` - Any part of the window, which knows how the keys are called.
     fn shortcut_rows(&mut self, ui: &Ui) -> Vec<(String, String)> {
         let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
         let items = menus.filter_map(Line::item);

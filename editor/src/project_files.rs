@@ -45,7 +45,9 @@ pub fn all(project: &Path) -> Vec<PathBuf> {
 ///
 /// # Errors
 ///
-/// Fails if it leads out of the project, whatever links there are, or to a hidden file.
+/// Fails if the path is empty, has a `:`, a `\` or a null character, leads out of the
+/// project, whatever links there are, or has a name that starts with a dot. Fails too if
+/// the folder of the project, or what a link leads to, does not exist.
 pub fn inside(project: &Path, path: &str) -> Result<PathBuf, String> {
     let is_plain = |part: Component| match part {
         Component::Normal(name) => !name.to_string_lossy().starts_with('.'),

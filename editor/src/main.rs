@@ -32,7 +32,8 @@ fn start() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Opens a project without a window, to find what is wrong in it.
+/// Opens a project without a window, to find what is wrong in it. Fails if there is
+/// anything to tell the user, even a simple message.
 ///
 /// # Arguments
 ///

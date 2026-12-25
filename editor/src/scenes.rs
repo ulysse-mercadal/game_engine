@@ -43,7 +43,8 @@ impl SceneFile {
         }
     }
 
-    /// Where a scene with this name would be saved, next to the open one.
+    /// Where a scene with this name would be saved, from the folder of the project: next to
+    /// the open one, or with the first scene of the project if the open one has no file.
     ///
     /// # Arguments
     ///
@@ -203,7 +204,7 @@ impl Editor {
     /// # Arguments
     ///
     /// * `ctx` - The window.
-    /// * `next` - What to do after that.
+    /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn save_scene(&mut self, ctx: &Context, next: Option<Next>) {
         match self.file.path.clone() {
             Some(path) => self.save_scene_to(ctx, path, next),
@@ -215,7 +216,7 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `next` - What to do after that.
+    /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn ask_name(&mut self, next: Option<Next>) {
         let name = self.scene_name().to_owned();
         self.dialog = Some(Dialog::SaveAs {
@@ -231,7 +232,7 @@ impl Editor {
     ///
     /// * `ctx` - The window.
     /// * `path` - The scene, from the folder of the project.
-    /// * `next` - What to do after that.
+    /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn save_scene_to(&mut self, ctx: &Context, path: PathBuf, next: Option<Next>) {
         if let Err(error) = self.save_to(path.clone()) {
             let name = file_name(&path);
@@ -273,7 +274,8 @@ impl Editor {
         Ok(())
     }
 
-    /// Refuses to replace a scene, or its file, by the one of a game.
+    /// Refuses while a game runs: it changes the scene, which cannot be saved, nor replaced
+    /// by another one, until the game stops.
     ///
     /// # Arguments
     ///

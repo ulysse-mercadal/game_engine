@@ -262,7 +262,8 @@ pub fn draw(ui: &Ui, area: Rect, tab: &Tab, ink: Color32) {
     }
 }
 
-/// A cross over the end of a tab, which does not get wider for it.
+/// Draws a cross over the end of a tab, which does not get wider for it. Returns whether it
+/// was clicked.
 ///
 /// # Arguments
 ///
