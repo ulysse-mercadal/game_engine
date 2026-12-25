@@ -407,6 +407,7 @@ fn vertices_are_merged() {
     let edges = edges.map(|a| edge_between(&mesh, a, Vec3::new(1.0, a.y, a.z)));
     let merge = Merge {
         place: MergeAt::EachPart,
+        ..Merge::default()
     };
     let merged = merge.apply(&select_edges(mesh, &edges)).unwrap();
     assert_eq!(merged.count(Domain::Vertex), 6);

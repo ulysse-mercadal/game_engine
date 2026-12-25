@@ -8,11 +8,13 @@ use modeling_types::{Operation, OperationError};
 use std::collections::BTreeMap;
 
 /// Makes a single vertex of those that are selected.
-#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.merge")]
 pub struct Merge {
     /// Which vertices become one, and where.
     pub place: MergeAt,
+    /// Where they become one, in the mesh, when the place is given.
+    pub point: Vec3,
 }
 
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,9 +27,11 @@ pub enum MergeAt {
     First,
     /// Where the last vertex that the user picked is.
     Last,
+    /// At the point of the settings.
+    Point,
 }
 
-impl MergeAt {
+impl Merge {
     /// Where a single vertex goes. `None` for the middle.
     ///
     /// # Arguments
@@ -37,12 +41,13 @@ impl MergeAt {
     /// # Errors
     ///
     /// Fails if the user picked no vertex, when one is needed.
-    fn place(self, mesh: &EditMesh) -> Result<Option<Vec3>, OperationError> {
+    fn place(&self, mesh: &EditMesh) -> Result<Option<Vec3>, OperationError> {
         let picks = || picks(mesh, Domain::Vertex);
-        let vertex = match self {
-            Self::Center | Self::EachPart => return Ok(None),
-            Self::First => picks().first().copied(),
-            Self::Last => picks().last().copied(),
+        let vertex = match self.place {
+            MergeAt::Center | MergeAt::EachPart => return Ok(None),
+            MergeAt::Point => return Ok(Some(self.point)),
+            MergeAt::First => picks().first().copied(),
+            MergeAt::Last => picks().last().copied(),
         };
         let vertex = vertex.ok_or_else(|| OperationError::new("click a vertex first"))?;
         Ok(Some(mesh.position(vertex)))
@@ -52,7 +57,7 @@ impl MergeAt {
 impl Operation for Merge {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
-        let place = self.place.place(mesh)?;
+        let place = self.place(mesh)?;
         let edges = selection.elements(Domain::Edge);
         let links = edges.map(|edge| mesh.edges()[edge as usize]);
         let part = match self.place {

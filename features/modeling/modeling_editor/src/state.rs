@@ -4,6 +4,7 @@ use crate::object_drag::ObjectDrag;
 use crate::pick::Cage;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::WorldView;
+use editor_api::egui::PointerButton;
 use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
@@ -30,6 +31,10 @@ pub struct Modeling {
     /// The button of the mouse that ended something is not released yet.
     pub ignores_mouse: bool,
     pub cage: Cage,
+    /// The left button of the mouse puts the cursor somewhere, instead of selecting.
+    pub places_cursor: bool,
+    /// The button of the mouse that was pressed for the cursor, until it is released.
+    pub cursor_button: Option<PointerButton>,
     /// What to select once an operation is done.
     pub awaited: Option<Awaited>,
     /// Pixels in a point of the screen.
@@ -48,6 +53,8 @@ impl Default for Modeling {
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
+            places_cursor: false,
+            cursor_button: None,
             awaited: None,
             scale: 1.0,
         }

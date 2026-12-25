@@ -4,17 +4,20 @@ use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::Node;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
-use glam::Vec3;
+use glam::{Mat3, Quat, Vec3};
 use mesh_tools_types::{Selection, active};
+use modeling_editor_types::{Cursor, LastOperation};
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
-use scene_types::{Hidden, MeshInstance, Transform};
+use scene_editor_types::ToolSettings;
+use scene_types::{GlobalTransform, Hidden, MeshInstance, Transform};
+use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -780,4 +783,256 @@ fn a_closed_modifier_tells_its_error() {
     let meshes = world.resource::<ModifiedMeshes>().unwrap();
     let error = meshes.0[&object].errors[&modifier].clone();
     assert_eq!(told(&window, "Booléen").unwrap(), error);
+}
+
+/// Where the 3D cursor is.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn cursor(window: &mut Window) -> Vec3 {
+    let session = window.state_mut().session();
+    session.get_or_default::<Cursor>().0
+}
+
+/// Clicks a line of the menu that aligns.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `line` - What it says.
+fn align(window: &mut Window, line: &str) {
+    window.hover_at(OVER);
+    press(window, Modifiers::SHIFT, Key::S);
+    click(window, line);
+    wait(window);
+}
+
+#[test]
+fn the_cursor_is_placed_with_the_mouse_and_gathers_the_selection() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    drag_with(&mut window, Modifiers::SHIFT, Modifiers::SHIFT, &[CORNER]);
+    let on_cube = cursor(&mut window);
+    let half = bounds(&before)[1];
+    let is_on_face = |axis: usize| (on_cube[axis].abs() - half[axis]).abs() < 1e-3;
+    assert!((0..3).any(is_on_face), "{on_cube}");
+    assert!((on_cube.abs() - half).max_element() < 1e-3, "{on_cube}");
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    assert!(window.query_by_label("Lisser les sommets").is_none());
+
+    align(&mut window, "Curseur au centre du monde");
+    assert_eq!(cursor(&mut window), Vec3::ZERO);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    align(&mut window, "Aligner sur le curseur");
+    let gathered = mesh(&mut window);
+    assert!(
+        gathered
+            .positions()
+            .iter()
+            .all(|place| *place == Vec3::ZERO)
+    );
+    undo(&mut window);
+    assert_eq!(bounds(&mesh(&mut window)), bounds(&before));
+}
+
+#[test]
+fn objects_go_to_the_cursor_and_the_cursor_to_objects() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let object = main_object(&mut window);
+    window
+        .state_mut()
+        .session()
+        .insert(Cursor(Vec3::new(1.1, 2.0, 3.0)));
+    let place = |window: &mut Window| {
+        let world = window.state().world();
+        world.get::<Transform>(object).unwrap().translation
+    };
+    align(&mut window, "Aligner sur le curseur");
+    assert!(place(&mut window).distance(Vec3::new(1.1, 2.0, 3.0)) < 1e-5);
+    align(&mut window, "Aligner sur la grille");
+    assert!(place(&mut window).distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-5);
+    align(&mut window, "Curseur sur la sélection");
+    assert!(cursor(&mut window).distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-5);
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(place(&mut window), Vec3::ZERO);
+}
+
+/// Drags the right button along a line, with keys that change once it is pressed.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `pressed` - The keys that are held when the button is pressed.
+/// * `then` - Those that are held after.
+/// * `line` - Where the mouse goes.
+fn drag_with(window: &mut Window, pressed: Modifiers, then: Modifiers, line: &[Pos2]) {
+    let button = |pos, pressed, modifiers| Event::PointerButton {
+        pos,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers,
+    };
+    window.hover_at(line[0]);
+    window.event(Event::ModifiersChanged(pressed));
+    window.run_steps(1);
+    window.event(button(line[0], true, pressed));
+    window.run_steps(1);
+    window.event(Event::ModifiersChanged(then));
+    window.run_steps(1);
+    for point in line {
+        window.hover_at(*point);
+        window.run_steps(1);
+    }
+    window.event(button(line[line.len() - 1], false, then));
+    window.run_steps(1);
+    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(2);
+}
+
+#[test]
+fn the_keys_of_the_first_press_say_what_a_drag_is_for() {
+    let mut window = edit_cube();
+    let to = OVER + vec2(60.0, 20.0);
+    let place = |window: &mut Window, at: Pos2| {
+        drag_with(window, Modifiers::SHIFT, Modifiers::SHIFT, &[at]);
+        cursor(window)
+    };
+    let known = place(&mut window, to);
+    window.state_mut().session().insert(Cursor(Vec3::ZERO));
+    drag_with(&mut window, Modifiers::SHIFT, Modifiers::NONE, &[OVER, to]);
+    assert_eq!(cursor(&mut window), known);
+    assert_eq!(place(&mut window, to), known);
+    drag_with(&mut window, Modifiers::NONE, Modifiers::SHIFT, &[OVER, to]);
+    assert_eq!(cursor(&mut window), known);
+    assert_ne!(place(&mut window, to), known);
+}
+
+#[test]
+fn parents_and_children_go_to_the_cursor_together() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let parent = main_object(&mut window);
+    let world = window.state_mut().world_mut();
+    let place = |x: f32| Transform {
+        translation: Vec3::new(x, 1.0, 0.0),
+        scale: Vec3::splat(2.0),
+        ..Transform::default()
+    };
+    world.insert(parent, place(1.0)).unwrap();
+    let [child, alone] = [4.0, 7.0].map(|x| world.spawn(place(x)).unwrap());
+    world.insert(child, ChildOf(parent)).unwrap();
+    window.run_steps(2);
+    let places = |window: &mut Window| {
+        window.run_steps(2);
+        let world = window.state().world();
+        let place = |it| world.get::<GlobalTransform>(it).unwrap().position();
+        [parent, child, alone].map(place)
+    };
+    let before = places(&mut window);
+    let point = Vec3::new(-1.0, 2.0, 0.5);
+    window.state_mut().session().insert(Cursor(point));
+    let select = |window: &mut Window, objects: &[Entity]| {
+        let selection = window.state_mut().selection();
+        selection.clear();
+        objects.iter().for_each(|object| selection.toggle(*object));
+        window.run_steps(1);
+    };
+    select(&mut window, &[child, parent, alone]);
+    align(&mut window, "Aligner sur le curseur");
+    for place in places(&mut window) {
+        assert!(place.distance(point) < 1e-4, "{place}");
+    }
+    undo(&mut window);
+    assert_eq!(places(&mut window), before);
+    select(&mut window, &[alone, parent, child]);
+    align(&mut window, "Aligner sur l'actif");
+    for place in places(&mut window) {
+        assert!(place.distance(before[1]) < 1e-4, "{place}");
+    }
+    undo(&mut window);
+    align(&mut window, "Aligner sur le curseur en bloc");
+    let together = places(&mut window);
+    let sum: Vec3 = together.iter().sum();
+    assert!((sum / 3.0).distance(point) < 1e-4);
+    for (new, old) in together.iter().zip(before) {
+        assert!((*new - old).distance(together[0] - before[0]) < 1e-4);
+    }
+}
+
+#[test]
+fn the_tool_of_the_cursor_takes_the_left_button() {
+    let mut window = edit_cube();
+    click(&mut window, "Curseur 3D");
+    let before = mesh(&mut window);
+    click_at(&mut window, CORNER);
+    assert_ne!(cursor(&mut window), Vec3::ZERO);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    click(&mut window, "Curseur 3D");
+    let known = cursor(&mut window);
+    click_at(&mut window, CORNER);
+    assert_eq!(cursor(&mut window), known);
+}
+
+/// Chooses a line of the menu that aligns, and reads the settings that the operation got.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `line` - What the line says.
+fn aligned_with(window: &mut Window, line: &str) -> serde_json::Value {
+    align(window, line);
+    let last = window.state_mut().session().get::<LastOperation>();
+    last.expect("it was done").settings.clone()
+}
+
+#[test]
+fn an_operation_gets_what_is_seen_from_inside_of_the_mesh() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    let turn = Quat::from_rotation_y(FRAC_PI_2);
+    let place = Transform {
+        translation: Vec3::new(1.2, 0.0, 0.0),
+        rotation: turn,
+        scale: Vec3::splat(2.0),
+    };
+    let world = window.state_mut().world_mut();
+    world.insert(object, place).unwrap();
+    window.run_steps(2);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+
+    let grid = aligned_with(&mut window, "Aligner sur la grille");
+    let step = window
+        .state_mut()
+        .session()
+        .get_or_default::<ToolSettings>();
+    let step = step.snap.distance;
+    assert_eq!(grid["step"], step);
+    for point in mesh(&mut window).positions() {
+        let point = place.affine().transform_point3(*point) / step;
+        assert!(point.distance(point.round()) < 1e-3, "{point}");
+    }
+    undo(&mut window);
+
+    let seen = aligned_with(&mut window, "Aplatir");
+    let view: Mat3 = serde_json::from_value(seen["view"].clone()).unwrap();
+    let view = Mat3::from_quat(turn) * view * 2.0;
+    assert!((view.determinant() - 1.0).abs() < 1e-3, "{view}");
+    assert!(view.y_axis.y > 0.3 && view.z_axis.y > 0.0, "{view}");
+    assert!(view.x_axis.y.abs() < 1e-3, "{view}");
+    undo(&mut window);
+
+    let point = Vec3::new(0.5, 2.0, -1.0);
+    window.state_mut().session().insert(Cursor(point));
+    aligned_with(&mut window, "Aligner sur le curseur");
+    for place_in_mesh in mesh(&mut window).positions() {
+        let reached = place.affine().transform_point3(*place_in_mesh);
+        assert!(reached.distance(point) < 1e-4, "{reached}");
+    }
 }
