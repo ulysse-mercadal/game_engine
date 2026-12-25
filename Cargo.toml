@@ -17,6 +17,7 @@ members = [
     "features/*/*",
     "player",
     "tests/architecture",
+    "tests/coding_style",
     "tests/mesh_testing",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",

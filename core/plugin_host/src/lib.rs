@@ -85,7 +85,15 @@ pub struct Reload {
 }
 
 impl<T: Target> PluginHost<T> {
-    /// `directory` is where the build puts the libraries.
+    /// Starts without any plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `directory` - Where the build puts the libraries.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the directory of the copies cannot be created there.
     pub fn new(directory: impl Into<PathBuf>) -> io::Result<Self> {
         let directory = directory.into();
         Ok(Self {
@@ -96,10 +104,20 @@ impl<T: Target> PluginHost<T> {
         })
     }
 
-    /// Loads the plugin built from the crate `name` and installs it.
+    /// Loads a plugin and installs it.
     ///
     /// The file is watched even if this fails, so that a fixed build is picked
     /// up by [`PluginHost::reload_changed`].
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What to install it in.
+    /// * `name` - Name of the crate that it is built from.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the library cannot be loaded, if the plugin panics when it is created, if its
+    /// id belongs to another library, or if the target refuses it.
     pub fn load(&mut self, target: &mut T, name: &str) -> Result<(), HostError> {
         let seen = Stamp::of(&self.library_path(name)).ok();
         match self.watched.iter_mut().find(|known| known.name == name) {
@@ -113,7 +131,12 @@ impl<T: Target> PluginHost<T> {
         self.install(target, &[name.to_owned()])
     }
 
-    /// Uninstalls the plugin built from the crate `name` and stops watching it.
+    /// Uninstalls a plugin and stops watching its file. Returns whether it was installed.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What to uninstall it from.
+    /// * `name` - Name of the crate that it is built from.
     pub fn unload(&mut self, target: &mut T, name: &str) -> bool {
         let Some(index) = self.watched.iter().position(|known| known.name == name) else {
             return false;
@@ -131,6 +154,10 @@ impl<T: Target> PluginHost<T> {
     /// keep running, and all of them are tried again after the next change.
     /// Plugins that never worked are tried one by one, and do not hold back the
     /// others.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What the plugins are installed in.
     pub fn reload_changed(&mut self, target: &mut T) -> Reload {
         self.forget_uninstalled(target);
         let mut reload = Reload::default();
@@ -159,6 +186,10 @@ impl<T: Target> PluginHost<T> {
     }
 
     /// Makes these files count as changed next time.
+    ///
+    /// # Arguments
+    ///
+    /// * `names` - Names of the crates.
     fn look_again(&mut self, names: &[String]) {
         for known in &mut self.watched {
             if names.contains(&known.name) {
@@ -167,7 +198,12 @@ impl<T: Target> PluginHost<T> {
         }
     }
 
-    /// Plugins may also be uninstalled directly through the engine.
+    /// Notices the plugins that were uninstalled directly through the engine, and stops
+    /// watching them.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What the plugins were installed in.
     fn forget_uninstalled(&mut self, target: &T) {
         self.watched.retain(|known| match &known.installed {
             Some(installed) => target.is_installed(installed.plugin),
@@ -175,7 +211,11 @@ impl<T: Target> PluginHost<T> {
         });
     }
 
-    /// Returns whether a file changed since the last look.
+    /// Looks at every file, and returns whether one changed since the last look.
+    ///
+    /// # Arguments
+    ///
+    /// * `errors` - Receives an error for each file that is there but cannot be read.
     fn look_for_changes(&mut self, errors: &mut Vec<HostError>) -> bool {
         let mut changed = false;
         for index in 0..self.watched.len() {
@@ -196,6 +236,11 @@ impl<T: Target> PluginHost<T> {
     }
 
     /// Installs all of these plugins, or none.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What to install them in.
+    /// * `names` - Names of the crates that they are built from.
     fn install(&mut self, target: &mut T, names: &[String]) -> Result<(), HostError> {
         if names.is_empty() {
             return Ok(());
@@ -223,8 +268,15 @@ impl<T: Target> PluginHost<T> {
         Ok(())
     }
 
+    /// Refuses a plugin whose id belongs to another library.
+    ///
     /// The engine takes a plugin with a known id for a new version of it, but it
     /// could also come from another library, copied without changing the id.
+    ///
+    /// # Arguments
+    ///
+    /// * `candidates` - The plugins to install.
+    /// * `names` - Names of the crates that they are built from.
     fn check_ids(
         &self,
         candidates: &[Candidate<T::Plugin>],
@@ -241,6 +293,11 @@ impl<T: Target> PluginHost<T> {
         Ok(())
     }
 
+    /// Loads a plugin without installing it.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the crate that it is built from.
     fn open(&mut self, name: &str) -> Result<Candidate<T::Plugin>, HostError> {
         let path = self.library_path(name);
         let (copy, stamp) = self.copies.copy(&path)?;
@@ -255,6 +312,11 @@ impl<T: Target> PluginHost<T> {
         })
     }
 
+    /// Where the build puts the library of a plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the crate that it is built from.
     fn library_path(&self, name: &str) -> PathBuf {
         self.directory.join(libloading::library_filename(name))
     }
