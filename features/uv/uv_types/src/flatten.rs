@@ -40,6 +40,9 @@ pub fn conformal(chart: &Chart, pins: &Pins) -> Vec<Vec2> {
 /// as large everywhere. This is the method "as rigid as possible", by Liu and others.
 /// One point always stays, since nothing else would tell where the others go.
 ///
+/// A surface that is almost closed cannot keep its lengths: it would be folded. So the last result
+/// where the fewest triangles are turned over counts.
+///
 /// # Arguments
 ///
 /// * `chart` - A surface in one piece, as it is cut.
@@ -62,6 +65,7 @@ pub fn even(chart: &Chart, pins: &Pins) -> Vec<Vec2> {
         }
     }
     let system = System::new(unknowns.count, &entries);
+    let mut best = (turned_over(&flats, &places), places.clone());
     for _ in 0..STEPS {
         let mut target = vec![DVec2::ZERO; unknowns.count];
         for flat in &flats {
@@ -74,8 +78,26 @@ pub fn even(chart: &Chart, pins: &Pins) -> Vec<Vec2> {
         for (row, point) in unknowns.points.iter().enumerate() {
             places[*point as usize] = DVec2::new(x[row], y[row]);
         }
+        let turned = turned_over(&flats, &places);
+        if turned <= best.0 {
+            best = (turned, places.clone());
+        }
     }
-    finish(chart, places, pins, is_free)
+    finish(chart, best.1, pins, is_free)
+}
+
+/// How many triangles are seen from behind in the image.
+///
+/// # Arguments
+///
+/// * `flats` - The triangles.
+/// * `places` - Where the points are, with an axis that goes up.
+fn turned_over(flats: &[Flat], places: &[DVec2]) -> usize {
+    let is_turned = |flat: &&Flat| {
+        let [a, b, c] = flat.points.map(|point| places[point as usize]);
+        (b - a).perp_dot(c - a) < 0.0
+    };
+    flats.iter().filter(is_turned).count()
 }
 
 /// Points that are to be found.
