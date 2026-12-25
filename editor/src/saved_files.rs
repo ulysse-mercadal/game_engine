@@ -1,0 +1,44 @@
+//! What plugins keep outside of the scene, see [`SavesFiles`].
+
+use crate::Editor;
+use crate::project_files::write_whole;
+use editor_api::{SavedFile, SavedFiles, SavesFiles, WorldView};
+use engine_api::SharedExtension;
+use project::ProjectError;
+
+impl Editor {
+    pub(crate) fn save_files(&mut self) -> Result<(), ProjectError> {
+        for saver in self.savers() {
+            let files = saver.try_call(|saver| saver.files(WorldView::new(self.world())));
+            let files = files.flatten();
+            let files = files.map_err(|error| ProjectError::new(&self.file.folder, error))?;
+            for file in &files {
+                self.save_file(file)?;
+            }
+            saver.call(|saver| saver.saved(self.world_mut(), &files));
+        }
+        Ok(())
+    }
+
+    /// Unless the disk already has it.
+    fn save_file(&self, file: &SavedFile) -> Result<(), ProjectError> {
+        let full = self.file.folder.join(&file.path);
+        if std::fs::read(&full).is_ok_and(|old| old == file.content) {
+            return Ok(());
+        }
+        let written = write_whole(&full, &file.content);
+        written.map_err(|error| ProjectError::new(&full, error))
+    }
+
+    /// The changes that were not saved are lost.
+    pub(crate) fn forget_files(&mut self) {
+        for saver in self.savers() {
+            saver.call(|saver| saver.forget_changes(self.world_mut()));
+        }
+    }
+
+    fn savers(&self) -> Vec<SharedExtension<dyn SavesFiles>> {
+        let savers = self.panels.extensions().get::<SavedFiles>();
+        savers.map(|saver| saver.share()).collect()
+    }
+}
