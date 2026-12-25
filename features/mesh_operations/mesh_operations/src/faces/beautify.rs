@@ -1,4 +1,4 @@
-use crate::common::{agreeing, selected_faces};
+use crate::common::{agreeing_with_faces, selected_faces};
 use crate::patchwork::{Around, Patchwork};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
@@ -64,7 +64,7 @@ impl Operation for Beautify {
         while let Some(ends) = surface.waiting.pop_first() {
             surface.turn(ends);
         }
-        Ok(agreeing(surface.finish(patchwork)))
+        Ok(agreeing_with_faces(surface.finish(patchwork)))
     }
 }
 

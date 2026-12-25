@@ -1,10 +1,11 @@
-use crate::common::{agreeing, membership, selected, with_selection};
+use crate::common::{agreeing, is_hidden, membership, selected, with_selection};
 use crate::patchwork::{Around, Patchwork};
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh, Mix, Topology};
 use engine_api::ecs::Component;
 use mesh_tools_types::Selection;
 use modeling_types::{Operation, OperationError};
+use std::collections::HashSet;
 
 /// Turns the selected edges inside of the two faces that they cut: each end goes to the next
 /// corner. Two edges of the same face do not turn together: only the first one does.
@@ -19,21 +20,23 @@ impl Operation for RotateEdge {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
-        let mut patchwork = Patchwork::new(mesh);
-        let mut turned = Vec::new();
+        let mut turner = Turner {
+            mesh,
+            topology: &topology,
+            backwards: self.backwards,
+            patchwork: Patchwork::new(mesh),
+            turned: HashSet::new(),
+        };
         for edge in inside(&selection, &topology) {
-            turned.extend(self.turn(mesh, &topology, &mut patchwork, edge));
+            turner.turn(edge);
         }
+        let turned = turner.turned;
         if turned.is_empty() {
             return Err(OperationError::new("select an edge between two faces"));
         }
-        let mesh = agreeing(patchwork.finish());
-        let ends = |edge: u32| {
-            let [a, b] = mesh.edges()[edge as usize];
-            [a.min(b), a.max(b)]
-        };
+        let mesh = agreeing(turner.patchwork.finish());
         let edges = 0..mesh.count(Domain::Edge) as u32;
-        let new = edges.filter(|edge| turned.contains(&ends(*edge)));
+        let new = edges.filter(|edge| turned.contains(&sorted(mesh.edges()[*edge as usize])));
         let is_new = membership(mesh.count(Domain::Edge), new);
         let selection = Selection::of_edges(&mesh, |edge| is_new[edge as usize]);
         Ok(with_selection(mesh, &selection))
@@ -49,63 +52,96 @@ impl Operation for RotateEdge {
 fn inside(selection: &Selection, topology: &Topology) -> Vec<u32> {
     let between = |edge: &u32| {
         let mut faces = topology.edge_faces(*edge);
-        faces.all(|face| selection.faces[face as usize])
+        let has_two = topology.edge_corners(*edge).len() == 2;
+        has_two && faces.all(|face| selection.faces[face as usize])
     };
     let edges: Vec<_> = selection.elements(Domain::Edge).collect();
     let inner: Vec<_> = edges.iter().copied().filter(between).collect();
     if inner.is_empty() { edges } else { inner }
 }
 
-impl RotateEdge {
-    /// Turns an edge. Returns its new ends, the lowest one first, or `None` if it cannot turn: it
-    /// has not two faces, one of them changed already, or the new edge is there already.
+/// The ends of an edge, the lowest one first.
+///
+/// # Arguments
+///
+/// * `ends` - The ends.
+fn sorted(ends: [u32; 2]) -> [u32; 2] {
+    let [a, b] = ends;
+    [a.min(b), a.max(b)]
+}
+
+/// Turns the edges of a mesh one by one.
+struct Turner<'a> {
+    mesh: &'a EditMesh,
+    topology: &'a Topology,
+    backwards: bool,
+    patchwork: Patchwork<'a>,
+    /// The ends of the edges once they turned, the lowest one first.
+    turned: HashSet<[u32; 2]>,
+}
+
+impl Turner<'_> {
+    /// Turns an edge, if it can: it needs two visible faces that did not change yet, and no other
+    /// edge where it goes.
     ///
     /// # Arguments
     ///
-    /// * `mesh` - The mesh.
-    /// * `topology` - The topology of `mesh`.
-    /// * `patchwork` - Where to change its faces.
     /// * `edge` - The edge.
-    fn turn(
-        &self,
-        mesh: &EditMesh,
-        topology: &Topology,
-        patchwork: &mut Patchwork,
-        edge: u32,
-    ) -> Option<[u32; 2]> {
-        let [one, other] = *topology.edge_corners(edge) else {
-            return None;
+    fn turn(&mut self, edge: u32) {
+        let Some((faces, [first, second])) = self.sides(edge) else {
+            return;
         };
-        let faces = [one, other].map(|corner| topology.corner_face(corner));
-        let is_free = faces.iter().all(|face| !patchwork.is_changed(*face));
-        if !is_free || faces[0] == faces[1] || mesh.corner_vertex(one) == mesh.corner_vertex(other)
-        {
-            return None;
-        }
-        let sides = [(one, faces[0]), (other, faces[1])].map(|(corner, face)| {
-            let mut around = patchwork.around(face);
-            around.rotate_left((corner - mesh.face(face).indices().start) as usize);
-            around
-        });
-        let new = sides.each_ref().map(|around| match self.backwards {
+        let parts = [self.part(&first, &second), self.part(&second, &first)];
+        let new = [&first, &second].map(|around| match self.backwards {
             true => around[around.len() - 1].0,
             false => around[2].0,
         });
-        let ends = [new[0].min(new[1]), new[0].max(new[1])];
-        let has_edge = |edge: &u32| {
-            let [a, b] = mesh.edges()[*edge as usize];
-            [a.min(b), a.max(b)] == ends
+        if !parts.iter().all(is_simple) || self.has_edge(new) {
+            return;
+        }
+        self.turned.insert(sorted(new));
+        self.patchwork.remove_edge(self.mesh.edges()[edge as usize]);
+        self.patchwork.edge(new, Mix::copy(edge));
+        for (face, part) in faces.into_iter().zip(parts) {
+            self.patchwork.replace(face, vec![part]);
+        }
+    }
+
+    /// The two faces of an edge, with the corners of each one from the edge. `None` if they cannot
+    /// change.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
+    fn sides(&self, edge: u32) -> Option<([u32; 2], [Around; 2])> {
+        let [one, other] = *self.topology.edge_corners(edge) else {
+            return None;
         };
-        if topology.vertex_edges(ends[0]).iter().any(has_edge) {
+        let faces = [one, other].map(|corner| self.topology.corner_face(corner));
+        let is_free =
+            |face: &u32| !self.patchwork.is_changed(*face) && !is_hidden(self.mesh, *face);
+        let are_facing = self.mesh.corner_vertex(one) != self.mesh.corner_vertex(other);
+        if !faces.iter().all(is_free) || !are_facing || faces[0] == faces[1] {
             return None;
         }
-        let [first, second] = &sides;
-        let parts = [self.turned(first, second), self.turned(second, first)];
-        patchwork.remove_edge(mesh.edges()[edge as usize]);
-        for (face, part) in faces.into_iter().zip(parts) {
-            patchwork.replace(face, vec![part]);
-        }
-        Some(ends)
+        let sides = [(one, faces[0]), (other, faces[1])].map(|(corner, face)| {
+            let mut around = self.patchwork.around(face);
+            around.rotate_left((corner - self.mesh.face(face).indices().start) as usize);
+            around
+        });
+        Some((faces, sides))
+    }
+
+    /// Whether there is an edge between two vertices, in the mesh or among those that turned.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The vertices.
+    fn has_edge(&self, ends: [u32; 2]) -> bool {
+        let ends = sorted(ends);
+        let mut edges = self.topology.vertex_edges(ends[0]).iter();
+        let is_it = |edge: &u32| sorted(self.mesh.edges()[*edge as usize]) == ends;
+        self.turned.contains(&ends) || edges.any(is_it)
     }
 
     /// One of the faces once the edge turned.
@@ -114,10 +150,20 @@ impl RotateEdge {
     ///
     /// * `around` - Its corners. The edge goes from the first one to the second one.
     /// * `other` - The corners of the other face, in the same order.
-    fn turned(&self, around: &Around, other: &Around) -> Around {
+    fn part(&self, around: &Around, other: &Around) -> Around {
         match self.backwards {
             true => [&other[other.len() - 1..], &around[1..]].concat(),
             false => [&around[2..], &around[..1], &other[2..3]].concat(),
         }
     }
+}
+
+/// Whether a face has at least three corners, all different.
+///
+/// # Arguments
+///
+/// * `around` - The corners.
+fn is_simple(around: &Around) -> bool {
+    let vertices: HashSet<_> = around.iter().map(|(vertex, _)| *vertex).collect();
+    vertices.len() == around.len() && around.len() > 2
 }

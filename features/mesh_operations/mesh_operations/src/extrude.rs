@@ -27,56 +27,83 @@ impl Operation for Extrude {
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        let selection = selected(mesh)?;
-        let topology = Topology::new(mesh);
-        let region = Region::new(mesh, &topology, &selection);
-        let mut builder = MeshBuilder::new(mesh);
-        let old: Vec<_> = (0..mesh.count(Domain::Vertex) as u32)
-            .map(|vertex| region.keeps[vertex as usize].then(|| builder.copy_vertex(vertex)))
-            .collect();
-        let new: Vec<_> = (0..mesh.count(Domain::Vertex) as u32)
-            .map(|vertex| {
-                let place = mesh.position(vertex) + self.offset;
-                let is_selected = selection.vertices[vertex as usize];
-                is_selected.then(|| builder.vertex(place, Mix::copy(vertex)))
-            })
-            .collect();
-        let at = |list: &[Option<u32>], vertex: u32| list[vertex as usize].expect("it is there");
-        for (edge, ends) in (0..).zip(mesh.edges()) {
-            if ends.iter().all(|end| old[*end as usize].is_some()) && region.keeps_edge(edge) {
-                builder.edge(ends.map(|end| at(&old, end)), Mix::copy(edge));
-            }
-            if selection.edges[edge as usize] {
-                builder.edge(ends.map(|end| at(&new, end)), Mix::copy(edge));
-            }
-        }
-        for (index, face) in (0..).zip(mesh.faces()) {
-            if !selection.faces[index as usize] {
-                builder.copy_face(index, |vertex| at(&old, vertex));
-                continue;
-            }
-            builder.copy_face(index, |vertex| at(&new, vertex));
-            if region.is_kept(index) {
-                let corners = face.vertices().zip(face.indices()).rev();
-                let corners = corners.map(|(vertex, corner)| (at(&old, vertex), Mix::copy(corner)));
-                builder.face(corners, Mix::copy(index));
-            }
-        }
-        for corner in &region.border {
-            let next = topology.next(*corner);
-            let ends = [*corner, next].map(|corner| (mesh.corner_vertex(corner), Some(corner)));
-            let face = Mix::copy(topology.corner_face(*corner));
-            wall(&mut builder, ends, &old, &new, face);
-        }
-        pull_edges(&mut builder, &topology, &selection, &old, &new);
-        let mut is_new = vec![false; builder.vertex_count()];
-        new.iter()
-            .flatten()
-            .for_each(|vertex| is_new[*vertex as usize] = true);
-        let mesh = builder.finish();
-        let selection = Selection::of_vertices(&mesh, |vertex| is_new[vertex as usize]);
-        Ok(with_selection(mesh, &selection))
+        Ok(pull(mesh, self.offset)?.mesh)
     }
+}
+
+/// A mesh once its selection was pulled out.
+pub(crate) struct Pulled {
+    /// The mesh, with what was pulled selected.
+    pub mesh: EditMesh,
+    /// The selected faces that left another one behind to close the shape, and these.
+    pub ends: Vec<u32>,
+}
+
+/// Pulls what is selected out of a mesh, and fills the space behind it.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `offset` - How far it goes, in meters.
+///
+/// # Errors
+///
+/// Fails if nothing is selected.
+pub(crate) fn pull(mesh: &EditMesh, offset: Vec3) -> Result<Pulled, OperationError> {
+    let selection = selected(mesh)?;
+    let topology = Topology::new(mesh);
+    let region = Region::new(mesh, &topology, &selection);
+    let mut builder = MeshBuilder::new(mesh);
+    let old: Vec<_> = (0..mesh.count(Domain::Vertex) as u32)
+        .map(|vertex| region.keeps[vertex as usize].then(|| builder.copy_vertex(vertex)))
+        .collect();
+    let new: Vec<_> = (0..mesh.count(Domain::Vertex) as u32)
+        .map(|vertex| {
+            let place = mesh.position(vertex) + offset;
+            let is_selected = selection.vertices[vertex as usize];
+            is_selected.then(|| builder.vertex(place, Mix::copy(vertex)))
+        })
+        .collect();
+    let at = |list: &[Option<u32>], vertex: u32| list[vertex as usize].expect("it is there");
+    for (edge, ends) in (0..).zip(mesh.edges()) {
+        if ends.iter().all(|end| old[*end as usize].is_some()) && region.keeps_edge(edge) {
+            builder.edge(ends.map(|end| at(&old, end)), Mix::copy(edge));
+        }
+        if selection.edges[edge as usize] {
+            builder.edge(ends.map(|end| at(&new, end)), Mix::copy(edge));
+        }
+    }
+    let mut ends_of_shape = Vec::new();
+    for (index, face) in (0..).zip(mesh.faces()) {
+        if !selection.faces[index as usize] {
+            builder.copy_face(index, |vertex| at(&old, vertex));
+            continue;
+        }
+        let pulled = builder.copy_face(index, |vertex| at(&new, vertex));
+        if region.is_kept(index) {
+            let corners = face.vertices().zip(face.indices()).rev();
+            let corners = corners.map(|(vertex, corner)| (at(&old, vertex), Mix::copy(corner)));
+            let left = builder.face(corners, Mix::copy(index));
+            ends_of_shape.extend(pulled.into_iter().chain(left));
+        }
+    }
+    for corner in &region.border {
+        let next = topology.next(*corner);
+        let ends = [*corner, next].map(|corner| (mesh.corner_vertex(corner), Some(corner)));
+        let face = Mix::copy(topology.corner_face(*corner));
+        wall(&mut builder, ends, &old, &new, face);
+    }
+    pull_edges(&mut builder, &topology, &selection, &old, &new);
+    let mut is_new = vec![false; builder.vertex_count()];
+    new.iter()
+        .flatten()
+        .for_each(|vertex| is_new[*vertex as usize] = true);
+    let mesh = builder.finish();
+    let selection = Selection::of_vertices(&mesh, |vertex| is_new[vertex as usize]);
+    Ok(Pulled {
+        mesh: with_selection(mesh, &selection),
+        ends: ends_of_shape,
+    })
 }
 
 /// Pulls the edges and the vertices that are selected without a face. An edge leaves a

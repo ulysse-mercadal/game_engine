@@ -1,9 +1,9 @@
-use crate::common::{agreeing, selected_faces};
+use crate::common::{agreeing_with_faces, selected_faces};
 use crate::patchwork::{Around, Patchwork};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Mix, Topology};
 use engine_api::ecs::Component;
-use mesh_tools_types::Selection;
+use mesh_tools_types::{EdgeMarks, Selection};
 use modeling_types::{Operation, OperationError};
 use std::collections::{BTreeMap, HashSet};
 
@@ -69,38 +69,86 @@ impl Was {
 fn once(mesh: &EditMesh) -> Result<EditMesh, OperationError> {
     let selection = selected_faces(mesh)?;
     let topology = Topology::new(mesh);
-    let was = before(mesh, &topology, &selection)
-        .ok_or_else(|| OperationError::new("these faces do not come from a subdivision"))?;
-    let mut patchwork = Patchwork::new(mesh);
-    for vertex in 0..mesh.count(Domain::Vertex) as u32 {
-        if was[vertex as usize] != Some(Was::Face) {
-            continue;
-        }
-        let faces = topology.vertex_faces(vertex);
-        let from = Mix::average(faces);
-        let around = around(mesh, &topology, vertex);
-        let around = around
-            .ok_or_else(|| OperationError::new("these faces do not come from a subdivision"))?;
-        let is_needed = |vertex: u32| {
+    let result = before(mesh, &topology, &selection).and_then(|was| {
+        let is_inside = |vertex: u32| {
             let mut faces = topology.vertex_faces(vertex);
-            was[vertex as usize] == Some(Was::Vertex)
-                || faces.any(|face| !selection.faces[face as usize])
+            faces.all(|face| selection.faces[face as usize])
         };
-        let around = around.into_iter().filter(|(vertex, _)| is_needed(*vertex));
-        patchwork.add(around.collect(), from);
+        let all = (0..).zip(&was);
+        let removed = all.map(|(vertex, was)| match was {
+            Some(Was::Face) => true,
+            Some(Was::Edge) => is_inside(vertex),
+            _ => false,
+        });
+        joined(mesh, &topology, &was, &removed.collect::<Vec<_>>())
+    });
+    result.ok_or_else(|| OperationError::new("these faces do not come from a subdivision"))
+}
+
+/// Makes one face and one edge of the ones around the vertices that a subdivision added. `None` if
+/// a face would have less than three corners.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `was` - What each vertex was.
+/// * `removed` - Whether each vertex leaves.
+fn joined(
+    mesh: &EditMesh,
+    topology: &Topology,
+    was: &[Option<Was>],
+    removed: &[bool],
+) -> Option<EditMesh> {
+    let marks = EdgeMarks::new(mesh);
+    let mut patchwork = Patchwork::new(mesh);
+    let vertices = || {
+        (0..)
+            .zip(was)
+            .filter(|(vertex, _)| removed[*vertex as usize])
+    };
+    vertices().for_each(|(vertex, _)| patchwork.remove_vertex(vertex));
+    for (vertex, _) in vertices().filter(|(_, was)| **was == Some(Was::Edge)) {
+        if let [(one, a), (other, b)] = halves(mesh, topology, was, vertex)[..] {
+            let from = if marks.is_marked(one) { one } else { other };
+            patchwork.edge([a, b], Mix::copy(from));
+        }
+    }
+    for (vertex, _) in vertices().filter(|(_, was)| **was == Some(Was::Face)) {
+        let mut around = around(mesh, topology, vertex)?;
+        around.retain(|(vertex, _)| !removed[*vertex as usize]);
+        if around.len() < 3 {
+            return None;
+        }
+        patchwork.add(around, Mix::average(topology.vertex_faces(vertex)));
         for face in topology.vertex_faces(vertex) {
             patchwork.replace(face, Vec::new());
         }
-        patchwork.remove_vertex(vertex);
     }
-    for vertex in 0..mesh.count(Domain::Vertex) as u32 {
-        let mut faces = topology.vertex_faces(vertex);
-        let is_inside = faces.all(|face| selection.faces[face as usize]);
-        if was[vertex as usize] == Some(Was::Edge) && is_inside {
-            patchwork.remove_vertex(vertex);
-        }
-    }
-    Ok(agreeing(patchwork.finish()))
+    Some(agreeing_with_faces(patchwork.finish()))
+}
+
+/// The edges from the middle of one to its ends, each with this end.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `was` - What each vertex was.
+/// * `middle` - The vertex in the middle of the edge.
+fn halves(
+    mesh: &EditMesh,
+    topology: &Topology,
+    was: &[Option<Was>],
+    middle: u32,
+) -> Vec<(u32, u32)> {
+    let edges = topology.vertex_edges(middle).iter().copied();
+    let halves = edges.filter_map(|edge| {
+        let mut ends = mesh.edges()[edge as usize].into_iter();
+        let end = ends.find(|end| was[*end as usize] == Some(Was::Vertex))?;
+        Some((edge, end))
+    });
+    halves.collect()
 }
 
 /// Finds what each vertex of the selected faces was before a subdivision, or `None` if there was
@@ -133,8 +181,8 @@ fn before(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Option
         ];
         let ways = ways.into_iter();
         let ways = ways.filter_map(|first| spread(mesh, topology, selection, face, first));
-        let best = ways.min_by_key(|way| oddity(topology, way))?;
-        if oddity(topology, &best)[0] > 0 {
+        let best = ways.min_by_key(|way| oddity(topology, selection, way))?;
+        if oddity(topology, selection, &best)[0] > 0 {
             return None;
         }
         for (vertex, was) in best {
@@ -144,18 +192,21 @@ fn before(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Option
     Some(found)
 }
 
-/// How unlikely a way to see some vertices is: how many middles of faces are on a border, then how
-/// many have not four faces around them, and how many there are.
+/// How unlikely a way to see some vertices is: how many middles of faces are on a border or next to
+/// a face that is not selected, then how many have not four faces around them, and how many there are.
 ///
 /// # Arguments
 ///
 /// * `topology` - The topology of the mesh.
+/// * `selection` - What is selected.
 /// * `was` - What each vertex was.
-fn oddity(topology: &Topology, was: &BTreeMap<u32, Was>) -> [usize; 3] {
+fn oddity(topology: &Topology, selection: &Selection, was: &BTreeMap<u32, Was>) -> [usize; 3] {
     let middles = || was.iter().filter(|(_, was)| **was == Was::Face);
     let is_border = |vertex: u32| {
         let mut edges = topology.vertex_edges(vertex).iter();
+        let mut faces = topology.vertex_faces(vertex);
         edges.any(|edge| topology.edge_corners(*edge).len() != 2)
+            || faces.any(|face| !selection.faces[face as usize])
     };
     [
         middles().filter(|(vertex, _)| is_border(**vertex)).count(),

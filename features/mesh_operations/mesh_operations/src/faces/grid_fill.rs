@@ -1,5 +1,5 @@
-use crate::common::{selected, with_selection};
-use crate::fill::{rings, turned_like_neighbors};
+use crate::common::{is_hidden, selected, with_selection};
+use crate::fill::{is_face, rings, turned_like_neighbors};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, LARGEST, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
@@ -32,6 +32,9 @@ impl Operation for GridFill {
             return Err(OperationError::new(
                 "the line needs an even number of edges",
             ));
+        }
+        if is_full(&topology, &selection, mesh, ring) {
+            return Err(OperationError::new("this line is filled already"));
         }
         let half = ring.len() / 2;
         let columns = match self.columns as usize {
@@ -91,6 +94,28 @@ impl GridFill {
     }
 }
 
+/// Whether the selected faces go all along a closed line, or one face does.
+///
+/// # Arguments
+///
+/// * `topology` - The topology of the mesh.
+/// * `selection` - What is selected.
+/// * `mesh` - The mesh.
+/// * `ring` - The vertices of the line.
+fn is_full(topology: &Topology, selection: &Selection, mesh: &EditMesh, ring: &[u32]) -> bool {
+    let nexts = ring.iter().cycle().skip(1);
+    let mut sides = ring.iter().zip(nexts);
+    let is_covered = sides.all(|(a, b)| {
+        let mut corners = topology.vertex_corners(*a).iter();
+        corners.any(|corner| {
+            let ends = [topology.next(*corner), topology.previous(*corner)];
+            let goes_along = ends.iter().any(|end| mesh.corner_vertex(*end) == *b);
+            goes_along && selection.faces[topology.corner_face(*corner) as usize]
+        })
+    });
+    is_covered || is_face(mesh, topology, ring)
+}
+
 /// A grid between four sides.
 struct Grid<'a> {
     mesh: &'a EditMesh,
@@ -119,6 +144,7 @@ impl Grid<'_> {
             .ring
             .iter()
             .flat_map(|it| self.topology.vertex_faces(*it));
+        let beside = beside.filter(|face| !is_hidden(self.mesh, *face));
         let from = beside.min().map_or(Mix::nothing(), Mix::copy);
         for row in 0..self.rows {
             for column in 0..self.columns {

@@ -15,8 +15,8 @@ pub struct Shell {
     pub fills_rim: bool,
 }
 
-/// Puts a second surface behind some faces. If other faces share their vertices, `offset` must be
-/// -1 or 1 for the surface not to move away from them.
+/// Puts a second surface behind some faces. Other faces that share their vertices follow the first
+/// one, which stays where it is if `offset` is -1 and the thickness is above 0.
 ///
 /// # Arguments
 ///
@@ -25,7 +25,7 @@ pub struct Shell {
 /// * `takes` - Tells whether to work on each face. The others stay as they are.
 pub fn shell(mesh: &EditMesh, shell: Shell, takes: impl Fn(u32) -> bool) -> EditMesh {
     let topology = Topology::new(mesh);
-    let directions = thickness_directions(mesh, &topology);
+    let directions = thickness_directions(mesh, &topology, &takes);
     let mut builder = MeshBuilder::new(mesh);
     let [near, far] = [1.0, -1.0]
         .map(|side| shell.thickness * (shell.offset + side * shell.thickness.signum()) / 2.0);
@@ -97,7 +97,7 @@ pub struct Bars {
 /// * `takes` - Tells whether to work on each face. The others stay as they are.
 pub fn bars(mesh: &EditMesh, bars: Bars, takes: impl Fn(u32) -> bool) -> EditMesh {
     let topology = Topology::new(mesh);
-    let directions = thickness_directions(mesh, &topology);
+    let directions = thickness_directions(mesh, &topology, &takes);
     let half = bars.thickness.abs() / 2.0;
     let mut builder = MeshBuilder::new(mesh);
     copy_faces(&mut builder, &topology, |face| {

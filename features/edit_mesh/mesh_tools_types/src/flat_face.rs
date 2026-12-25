@@ -1,0 +1,111 @@
+use edit_mesh_types::newell_normal;
+use glam::{Vec2, Vec3};
+
+/// A face as it is seen from its front.
+pub struct FlatFace {
+    origin: Vec3,
+    right: Vec3,
+    up: Vec3,
+    points: Vec<Vec2>,
+}
+
+impl FlatFace {
+    /// Looks at a face from its front.
+    ///
+    /// # Arguments
+    ///
+    /// * `points` - The points around it.
+    pub fn new(points: &[Vec3]) -> Self {
+        let normal = newell_normal(points.iter().copied()).normalize_or(Vec3::Z);
+        let (right, up) = normal.any_orthonormal_pair();
+        let mut face = Self {
+            origin: points.first().copied().unwrap_or_default(),
+            right,
+            up,
+            points: Vec::new(),
+        };
+        face.points = points.iter().map(|point| face.flatten(*point)).collect();
+        face
+    }
+
+    /// Where a point is seen.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    pub fn flatten(&self, point: Vec3) -> Vec2 {
+        let place = point - self.origin;
+        Vec2::new(place.dot(self.right), place.dot(self.up))
+    }
+
+    /// Whether a point is inside of the face.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Where it is seen.
+    pub fn contains(&self, point: Vec2) -> bool {
+        let crossed = self.sides().filter(|[a, b]| {
+            let is_between = (a.y > point.y) != (b.y > point.y);
+            is_between && point.x < a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x)
+        });
+        crossed.count() % 2 == 1
+    }
+
+    /// Whether the line between two corners stays inside of the face.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - The position of a corner among the points.
+    /// * `end` - The position of another one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the face has fewer points.
+    pub fn links(&self, start: usize, end: usize) -> bool {
+        let [start, end] = [start, end].map(|corner| self.points[corner]);
+        let is_crossed = self.sides().any(|[a, b]| {
+            let sides = [side(start, end, a), side(start, end, b)];
+            let others = [side(a, b, start), side(a, b, end)];
+            sides[0] * sides[1] < 0.0 && others[0] * others[1] < 0.0
+        });
+        !is_crossed && self.contains(start.midpoint(end))
+    }
+
+    /// How much each corner counts at a point inside of the face, so that values that change evenly
+    /// over the face are right there.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Where it is seen.
+    pub fn weights(&self, point: Vec2) -> Vec<f32> {
+        let count = self.points.len();
+        let away = |index: usize| self.points[index % count] - point;
+        if let Some(same) = (0..count).find(|index| away(*index).length_squared() < 1e-12) {
+            return (0..count).map(|index| f32::from(index == same)).collect();
+        }
+        let half = |index: usize| (away(index).angle_to(away(index + 1)) / 2.0).tan();
+        let halves: Vec<_> = (0..count).map(half).collect();
+        let weights = (0..count).map(|index| {
+            let sum = halves[(index + count - 1) % count] + halves[index];
+            (sum / away(index).length()).clamp(0.0, 1e6)
+        });
+        weights.collect()
+    }
+
+    /// The ends of each side.
+    fn sides(&self) -> impl Iterator<Item = [Vec2; 2]> {
+        let nexts = self.points.iter().cycle().skip(1);
+        self.points.iter().zip(nexts).map(|(a, b)| [*a, *b])
+    }
+}
+
+/// On which side of a line a point is: above zero on its left.
+///
+/// # Arguments
+///
+/// * `start` - A point of the line.
+/// * `end` - Another one.
+/// * `point` - The point.
+fn side(start: Vec2, end: Vec2, point: Vec2) -> f32 {
+    (end - start).perp_dot(point - start)
+}

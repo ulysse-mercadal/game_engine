@@ -316,7 +316,7 @@ impl Operation for PushAlongNormals {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
-        let directions = thickness_directions(mesh, &Topology::new(mesh));
+        let directions = thickness_directions(mesh, &Topology::new(mesh), |_| true);
         let mut mesh = mesh.clone();
         let positions = mesh.positions_mut();
         for vertex in selection.elements(Domain::Vertex) {
