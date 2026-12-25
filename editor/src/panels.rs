@@ -2,8 +2,8 @@ use crate::messages::EditorPanels;
 use editor_api::egui::{Context, KeyboardShortcut, Order, Rect, Ui};
 use editor_api::ui_kit::{Icon, add_texts};
 use editor_api::{
-    Action, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
-    PlacedPanel, View, Workspace,
+    ActionLine, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
+    PlacedPanel, RegisteredAction, View, Workspace,
 };
 use engine::{Engine, PluginError, PluginState};
 use engine_api::ecs::{Definition, catch_panic, drop_safely};
@@ -30,10 +30,26 @@ struct Installed {
     panels: Vec<PanelSlot>,
     workspaces: Vec<Workspace>,
     looks: Vec<ComponentLook>,
-    actions: Vec<Action>,
+    actions: Vec<Arc<dyn RegisteredAction>>,
     definitions: Vec<Definition>,
     extensions: ExtensionState,
     plugin: Box<dyn EditorPlugin>,
+}
+
+/// An action, to use it now.
+pub struct ReadyAction {
+    pub id: &'static str,
+    pub action: Arc<dyn RegisteredAction>,
+    /// Whether the plugins that it needs run.
+    pub is_ready: bool,
+}
+
+impl ReadyAction {
+    /// The lines of the menu, with their numbers.
+    pub fn lines(&self) -> impl Iterator<Item = (&Self, usize, &ActionLine)> {
+        let lines = self.action.lines().into_iter().enumerate();
+        lines.map(move |(index, line)| (self, index, line))
+    }
 }
 
 /// What became of the items that a plugin plugs in.
@@ -198,16 +214,30 @@ impl Panels {
         failures
     }
 
-    /// What the plugins add to the menus, with whether it can work now.
-    pub fn actions(&self, engine: &Engine) -> Vec<(Action, bool)> {
+    /// Everything that the plugins let the user and AIs do.
+    ///
+    /// # Arguments
+    ///
+    /// * `engine` - Tells which plugins run.
+    pub fn actions(&self, engine: &Engine) -> Vec<ReadyAction> {
         let actions = self.plugins.iter().flat_map(|plugin| {
             let is_ready = plugin.missing(engine).is_empty();
             plugin.actions.iter().map(move |action| (action, is_ready))
         });
-        let is_stopped = |action: &Action| self.stopped_actions.contains(action.id);
-        actions
-            .map(|(action, is_ready)| (action.clone(), is_ready && !is_stopped(action)))
-            .collect()
+        let actions = actions.map(|(action, is_ready)| {
+            let id = action.look().id;
+            ReadyAction {
+                id,
+                action: action.clone(),
+                is_ready: is_ready && !self.stopped_actions.contains(id),
+            }
+        });
+        actions.collect()
+    }
+
+    /// How the components of the plugins are shown.
+    pub fn looks(&self) -> &Looks {
+        &self.looks
     }
 
     /// Until a plugin is reloaded.
@@ -283,6 +313,7 @@ impl Panels {
         let kept = self.plugins.iter().filter(|plugin| !is_replaced(plugin));
         let mut owners: Vec<(&str, &'static str)> = Vec::new();
         let mut workspaces: Vec<(&str, &'static str)> = Vec::new();
+        let mut actions: Vec<(&str, &'static str)> = Vec::new();
         let mut definitions: Vec<(Definition, &'static str)> = Vec::new();
         for plugin in kept.chain(added) {
             let id = plugin.manifest.id;
@@ -302,6 +333,13 @@ impl Panels {
                     return Err(PluginError::ResourceConflict { resource, owner });
                 }
                 owners.push((panel.id, id));
+            }
+            for action in &plugin.actions {
+                let resource = action.look().id;
+                if let Some((_, owner)) = actions.iter().find(|(id, _)| *id == resource) {
+                    return Err(PluginError::ResourceConflict { resource, owner });
+                }
+                actions.push((resource, id));
             }
             for workspace in &plugin.workspaces {
                 let resource = workspace.id;

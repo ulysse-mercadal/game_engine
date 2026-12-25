@@ -1,6 +1,7 @@
-use crate::{Action, ComponentLook, Panel, Workspace};
+use crate::{Action, ActionLook, ComponentLook, Panel, RegisteredAction, Workspace};
 use engine_api::ecs::Definition;
 use engine_api::{ExtensionPoint, Extensions, Manifest};
+use std::sync::Arc;
 use ui_kit::Language;
 
 /// The visible half of a feature.
@@ -28,7 +29,7 @@ pub struct EditorRegistration {
     pub panels: Vec<RegisteredPanel>,
     pub workspaces: Vec<Workspace>,
     pub looks: Vec<ComponentLook>,
-    pub actions: Vec<Action>,
+    pub actions: Vec<Arc<dyn RegisteredAction>>,
     /// Extension points that it fills or reads.
     pub definitions: Vec<Definition>,
     pub extensions: Vec<Provide>,
@@ -95,9 +96,9 @@ impl EditorRegistrar {
         self.registration.looks.push(look);
     }
 
-    /// Adds a line to the menu "Scene".
-    pub fn action(&mut self, action: Action) {
-        self.registration.actions.push(action);
+    /// Adds something that the user and an AI can do, with its lines in the menu "Scene".
+    pub fn action<A: Action>(&mut self, look: ActionLook<A>) {
+        self.registration.actions.push(Arc::new(look));
     }
 
     /// Declares an extension point that the panels of the plugin read, usually its own.

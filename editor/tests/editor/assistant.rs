@@ -5,15 +5,17 @@ use crate::window::*;
 use ai_link::{Client, Content, Place, Reply};
 use editor_api::egui::{Key, Modifiers};
 use engine_api::Input;
-use engine_api::ecs::ChildOf;
+use engine_api::ecs::{ChildOf, Entity};
+use scene_types::MeshInstance;
 use serde_json::{Value, json};
+use skeleton_types::Binding;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 /// An editor, and an AI that is connected to it.
-struct Session {
-    window: Window,
+pub struct Session {
+    pub window: Window,
     client: Option<Client>,
     _place: TempDir,
     project: Copy,
@@ -22,7 +24,17 @@ struct Session {
 impl Session {
     fn new() -> Self {
         let project = Copy::new();
-        let mut window = project.open();
+        let window = project.open();
+        Self::of(project, window)
+    }
+
+    /// The same for an editor that is already open.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - Its project.
+    /// * `window` - Its window.
+    pub fn of(project: Copy, mut window: Window) -> Self {
         let place = tempfile::tempdir().unwrap();
         let ctx = window.ctx.clone();
         let opened = window.state_mut().allow_ai(&ctx, place.path());
@@ -60,15 +72,15 @@ impl Session {
     }
 
     /// The same, for what must work.
-    fn get(&mut self, name: &str, arguments: Value) -> String {
+    pub fn get(&mut self, name: &str, arguments: Value) -> String {
         let reply = self.ask(name, arguments);
         assert!(!reply.is_error, "{name}: {}", text(&reply));
         text(&reply)
     }
 
-    fn refused(&mut self, name: &str, arguments: Value) -> String {
-        let reply = self.ask(name, arguments);
-        assert!(reply.is_error, "{name}: {}", text(&reply));
+    pub fn refused(&mut self, name: &str, arguments: Value) -> String {
+        let reply = self.ask(name, arguments.clone());
+        assert!(reply.is_error, "{name} {arguments}: {}", text(&reply));
         text(&reply)
     }
 
@@ -309,4 +321,174 @@ fn the_user_decides_who_connects() {
     assert!(place.is_err());
     let why = session.refused("describe_editor", json!({}));
     assert!(why.contains("Connexion d'une IA"), "{why}");
+}
+
+#[test]
+fn an_ai_finds_an_action_and_learns_its_settings() {
+    let mut session = Session::new();
+    let found = session.get("search_actions", json!({ "words": "align some objects" }));
+    let first = found.lines().next().unwrap();
+    assert!(first.starts_with("scene.align \"Align\""), "{found}");
+    // In the language of the user too.
+    let found = session.get("search_actions", json!({ "words": "dupliquer" }));
+    assert!(found.starts_with("scene.duplicate"), "{found}");
+    let all = session.get("search_actions", json!({}));
+    assert!(all.contains("scene.add_entity, scene.add_file"), "{all}");
+    let none = session.get("search_actions", json!({ "words": "xylophone" }));
+    assert!(none.starts_with("nothing"), "{none}");
+
+    let names = json!({ "actions": [{ "action": "scene.align" }] });
+    let read = session.get("describe_actions", names);
+    let read: Value = serde_json::from_str(&read).unwrap();
+    let axis = &read[0]["settings"]["axis"];
+    assert_eq!(axis["choices"], json!(["X", "Y", "Z"]));
+    assert_eq!(axis["default"], "X");
+    assert!(axis["about"].as_str().unwrap().contains("coordinate"));
+    let names = json!({ "actions": [{ "action": "no.such" }] });
+    session.refused("describe_actions", names);
+}
+
+#[test]
+fn actions_go_one_after_the_other_and_are_undone_as_one() {
+    let mut session = Session::new();
+    let count = session.window.state().world().entity_count();
+    let actions = json!([
+        { "action": "scene.add_entity", "settings": { "name": "House" } },
+        { "action": "scene.add_entity", "settings": { "name": "Door", "parent": "$1" } },
+        // What the last one selected.
+        { "action": "scene.duplicate" },
+        { "action": "scene.rename", "settings": { "name": "Window" } },
+        { "action": "scene.set_parent", "settings": { "objects": ["$2"] } },
+    ]);
+    let run = json!({ "label": "Une maison", "actions": actions });
+    let done = session.get("run_actions", run);
+    assert_eq!(done.lines().count(), 5, "{done}");
+    let world = session.window.state().world();
+    assert_eq!(world.entity_count(), count + 3);
+    let [house, door, other] = ["House", "Door", "Window"].map(|name| find(world, name));
+    assert!(
+        done.contains(&format!("scene.add_entity: done {house:?}")),
+        "{done}"
+    );
+    assert!(world.get::<ChildOf>(door).is_none());
+    assert_eq!(world.get::<ChildOf>(other).unwrap().0, house);
+
+    undo(&mut session.window);
+    assert_eq!(session.window.state().world().entity_count(), count);
+}
+
+#[test]
+fn an_action_that_fails_takes_back_those_before() {
+    let mut session = Session::new();
+    let count = session.window.state().world().entity_count();
+    let lamp = find(session.window.state().world(), "Lamp");
+    session.window.state_mut().selection().select(lamp);
+    session.window.run_steps(2);
+    for (action, settings, expected) in [
+        (
+            "scene.delete",
+            json!({ "objects": ["999v1"] }),
+            "n'est plus là",
+        ),
+        (
+            "scene.delete",
+            json!({ "object": "$1" }),
+            "no field `object`",
+        ),
+        ("scene.delete", json!({ "objects": ["$2"] }), "no action 2"),
+        (
+            "scene.set_parent",
+            json!({ "objects": ["$1"], "parent": "$1" }),
+            "sous lui-même",
+        ),
+        (
+            "scene.add_file",
+            json!({ "path": "nowhere.txt" }),
+            "ne peut pas devenir",
+        ),
+        ("scene.align", json!({ "axis": "W" }), "W"),
+        ("no.such", json!({}), "no.such"),
+    ] {
+        let actions = json!([
+            { "action": "scene.add_entity" },
+            { "action": action, "settings": settings },
+        ]);
+        let run = json!({ "label": "Essai", "actions": actions });
+        let why = session.refused("run_actions", run);
+        assert!(
+            why.contains("action 2") && why.contains(expected),
+            "{action}: {why}"
+        );
+        assert!(why.contains("Nothing was changed"), "{why}");
+        assert_eq!(session.window.state().world().entity_count(), count);
+        assert_eq!(session.window.state_mut().selection().main(), Some(lamp));
+    }
+    let described = session.get("describe_editor", json!({}));
+    assert!(described.contains("\"has unsaved changes\": false"));
+}
+
+/// Any object of the scene that shows a mesh.
+fn object_with_mesh(window: &Window) -> Entity {
+    let meshes = window.state().world().query::<(Entity, &MeshInstance)>();
+    meshes.iter().next().expect("the scene has a mesh").0
+}
+
+#[test]
+fn an_ai_makes_a_skeleton_and_attaches_a_mesh() {
+    let mut session = Session::new();
+    let bone = |parent, y| {
+        let settings = json!({ "parent": parent, "place": [0.0, y, 0.0], "name": "Leg" });
+        json!({ "action": "rig.add_bone", "settings": settings })
+    };
+    let object = object_with_mesh(&session.window);
+    let attach = json!({ "objects": [format!("{object:?}")], "bone": "$1" });
+    let actions = json!([
+        bone(json!(null), 0.0),
+        bone(json!("$1"), 1.0),
+        { "action": "rig.attach", "settings": attach },
+    ]);
+    session.get(
+        "run_actions",
+        json!({ "label": "Un os", "actions": actions }),
+    );
+    let world = session.window.state().world();
+    let [first, second] = ["Leg", "Leg 2"].map(|name| find(world, name));
+    assert_eq!(world.get::<ChildOf>(second).unwrap().0, first);
+    assert_eq!(world.get::<Binding>(object).unwrap().bones.len(), 2);
+
+    let twice = json!([{ "action": "rig.keep_pose", "settings": { "objects": ["$2"] } }]);
+    session.refused("run_actions", json!({ "label": "Non", "actions": twice }));
+    undo(&mut session.window);
+    assert!(
+        session
+            .window
+            .state()
+            .world()
+            .get::<Binding>(object)
+            .is_none()
+    );
+}
+
+/// Every plugin of the project must say what its actions and their settings are for.
+#[test]
+fn every_action_is_described() {
+    let mut session = Session::new();
+    let all = session.get("search_actions", json!({}));
+    let ids = all
+        .split([',', '\n'])
+        .filter_map(|id| id.split_whitespace().next());
+    let names: Vec<_> = ids.map(|id| json!({ "action": id })).collect();
+    assert!(names.len() >= 10, "{all}");
+    let read = session.get("describe_actions", json!({ "actions": names }));
+    let read: Vec<Value> = serde_json::from_str(&read).unwrap();
+    for action in read {
+        let id = &action["action"];
+        assert!(action["about"] != "", "{id} says nothing");
+        for (name, setting) in action["settings"].as_object().unwrap() {
+            assert!(
+                setting["about"].is_string(),
+                "{id} says nothing of `{name}`"
+            );
+        }
+    }
 }

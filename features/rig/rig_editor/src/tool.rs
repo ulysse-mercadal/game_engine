@@ -1,12 +1,12 @@
 //! The tool that makes bones, one after the other.
 
+use crate::actions::AddBone;
 use editor_api::egui::{Key, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr};
 use editor_api::{Selection, WorldView};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Entity, Resource};
 use glam::Vec3;
-use rig_types::AddBone;
 use scene_editor_types::{Projection, ToolContext, ToolSettings, ViewTool, view_hint};
 use scene_types::GlobalTransform;
 use skeleton_types::Bone;
@@ -135,13 +135,11 @@ fn follow_mouse(ui: &mut Ui, ctx: &mut ToolContext, new: NewBone) {
         });
         return;
     };
-    let bone = AddBone {
+    ctx.commands.act(&AddBone {
         parent: new.parent,
         place,
-        name: tr("Bone").to_owned(),
-        skeleton: tr("Skeleton").to_owned(),
-    };
-    ctx.commands.run(tr("Add a bone"), bone);
+        name: None,
+    });
 }
 
 /// The point of the world under the mouse, as far from the eye as another one.

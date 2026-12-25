@@ -28,8 +28,6 @@ impl EditorPlugin for RigEditor {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.provide::<ViewTools>(Box::new(BoneTool));
         weights::register(registrar);
-        for action in actions::all() {
-            registrar.action(action);
-        }
+        actions::register(registrar);
     }
 }

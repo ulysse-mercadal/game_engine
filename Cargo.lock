@@ -239,6 +239,7 @@ name = "animation_editor"
 version = "0.1.0"
 dependencies = [
  "animation_types",
+ "bevy_reflect",
  "editor_api",
  "engine_api",
  "glam",
@@ -1800,6 +1801,7 @@ dependencies = [
  "engine_api",
  "render_api",
  "serde",
+ "thiserror 2.0.24",
  "ui_kit",
 ]
 
@@ -3419,6 +3421,7 @@ dependencies = [
 name = "mesh_operations_editor"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "edit_mesh_types",
  "editor_api",
  "engine_api",
@@ -4914,6 +4917,7 @@ dependencies = [
 name = "rig_editor"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "edit_mesh_types",
  "editor_api",
  "engine_api",
@@ -5078,6 +5082,7 @@ name = "scene_editor"
 version = "0.1.0"
 dependencies = [
  "asset_editor_types",
+ "bevy_reflect",
  "editor_api",
  "engine_api",
  "glam",
