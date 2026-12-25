@@ -237,6 +237,11 @@ impl<'a> MeshBuilder<'a> {
     }
 
     /// The new mesh, with the materials of the source.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a new element is made from one that the source does not have, when the
+    /// source has attributes for this kind of element.
     pub fn finish(self) -> EditMesh {
         let attributes = self.source.attributes.iter();
         let attributes = attributes.map(|attribute| {

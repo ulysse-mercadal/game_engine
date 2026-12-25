@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-/// * `distance` - How far from each other vertices can be at the same place.
+/// * `distance` - How far a vertex can be from the first one of its group.
 /// * `takes` - Tells whether to look at each vertex.
 pub fn weld(mesh: &EditMesh, distance: f32, takes: impl Fn(u32) -> bool) -> EditMesh {
     let mut near = NearPoints::new(distance);

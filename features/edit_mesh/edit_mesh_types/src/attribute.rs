@@ -100,6 +100,7 @@ macro_rules! values {
         }
 
         impl Values {
+            /// How many values there are.
             pub fn len(&self) -> usize {
                 match self {
                     $(Self::$name(values) => values.len()),*
@@ -132,6 +133,10 @@ macro_rules! values {
             ///
             /// * `one` - The number of an element.
             /// * `other` - The number of another one.
+            ///
+            /// # Panics
+            ///
+            /// Panics if one of the two elements is not there.
             pub fn is_same(&self, one: u32, other: u32) -> bool {
                 match self {
                     $(Self::$name(values) => values[one as usize] == values[other as usize]),*
@@ -140,6 +145,10 @@ macro_rules! values {
 
             /// Values of the same type for new elements. Those made from nothing get the
             /// default value.
+            ///
+            /// # Arguments
+            ///
+            /// * `mixes` - What each new element is made from.
             pub(crate) fn mixed(&self, mixes: &[Mix]) -> Self {
                 match self {
                     $(Self::$name(values) => {

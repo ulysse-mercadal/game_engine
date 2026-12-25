@@ -18,9 +18,10 @@ impl Dome {
     /// The surface for one vertex. For three edges with right angles and the round
     /// profile, it is a part of a sphere.
     ///
-    /// The middle of a curve is somewhere between its origin and its corner. The same
-    /// curve in three dimensions has that point at its center, which is how the center
-    /// is found.
+    ///
+    /// The middle of a curve is at some part of the way from its origin to its corner.
+    /// The part for the center of the same curve in three dimensions follows from it,
+    /// and places the center between the origin and the vertex.
     ///
     /// # Arguments
     ///

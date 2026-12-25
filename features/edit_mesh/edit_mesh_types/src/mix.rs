@@ -97,7 +97,8 @@ impl Mix {
         one.into_iter().chain(more.iter().copied())
     }
 
-    /// The element that counts the most, the first of them if several do.
+    /// The element that counts the most, the first of them if several do. `None` if it
+    /// is made from nothing.
     pub fn heaviest(&self) -> Option<usize> {
         let heaviest = self.parts().reduce(|best, part| match part.1 > best.1 {
             true => part,

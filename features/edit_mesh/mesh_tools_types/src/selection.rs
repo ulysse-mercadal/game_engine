@@ -183,6 +183,10 @@ impl Selection {
     /// # Arguments
     ///
     /// * `mesh` - The mesh that the selection is for.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have one of the selected vertices.
     pub fn center(&self, mesh: &EditMesh) -> Vec3 {
         let vertices = self.elements(Domain::Vertex);
         let (sum, count) = vertices.fold((Vec3::ZERO, 0.0_f32), |(sum, count), vertex| {
@@ -191,12 +195,18 @@ impl Selection {
         sum / count.max(1.0)
     }
 
-    /// Where the selected faces look on average, or the faces around the selected
-    /// vertices if there are none. Up if there is no such direction.
+    /// Where the selected faces look on average. If there are none, or if they cancel
+    /// each other, where the faces around the selected vertices look. Up if there is no
+    /// such direction.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The mesh that the selection is for.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have the selected faces, or has more vertices than
+    /// the selection.
     pub fn normal(&self, mesh: &EditMesh) -> Vec3 {
         let faces = self.elements(Domain::Face);
         let sum: Vec3 = faces.map(|face| mesh.face_normal(face)).sum();
@@ -298,9 +308,14 @@ pub fn edge_loop(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<u32> {
     found
 }
 
-/// The edges on the other side of faces with four sides, one after the other. Each one
-/// comes with whether it goes the other way than the first. Both sides of an edge go
-/// around their faces, so opposite edges that start the same way go opposite ways.
+/// The edges on the other side of faces with four sides, from one face to the next.
+/// After the first edge come its neighbors on each side, so the list does not follow
+/// the order of the ring. Each one comes with whether it goes the other way than the
+/// first.
+///
+///
+/// The two opposite sides of a face both go around it, so edges that both start with
+/// their side, or both end with it, go opposite ways.
 ///
 /// # Arguments
 ///
