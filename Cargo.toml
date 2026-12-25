@@ -66,6 +66,14 @@ shadow = { path = "features/shadow/shadow" }
 debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
+material = { path = "features/material/material" }
+material_editor = { path = "features/material/material_editor" }
+material_editor_types = { path = "features/material/material_editor_types" }
+material_types = { path = "features/material/material_types" }
+brushes_editor = { path = "features/paint/brushes_editor" }
+paint_editor = { path = "features/paint/paint_editor" }
+paint_editor_types = { path = "features/paint/paint_editor_types" }
+paint_types = { path = "features/paint/paint_types" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 scene = { path = "features/scene/scene" }
@@ -135,6 +143,13 @@ opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+opt-level = 3
+
+# These two go through all the pixels of large images.
+[profile.dev.package.paint_types]
+opt-level = 3
+
+[profile.dev.package.material_types]
 opt-level = 3
 
 [profile.release]
