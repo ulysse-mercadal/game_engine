@@ -31,7 +31,8 @@ fn entries(folder: &Path) -> Vec<PathBuf> {
 }
 
 fn shown() -> Vec<Shown> {
-    let mut folders = vec![root().join("editor"), root().join("contracts/ui_kit")];
+    let own = ["editor", "contracts/ui_kit", "contracts/editor_api"];
+    let mut folders = own.map(|folder| root().join(folder)).to_vec();
     for feature in entries(&root().join("features")) {
         let crates = entries(&feature).into_iter();
         folders.extend(crates.filter(|it| it.to_string_lossy().ends_with("_editor")));
