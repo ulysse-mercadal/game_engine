@@ -6,6 +6,7 @@ use network_types::{
     Direction, LinkConditions, LinkState, NetworkGame, NetworkPlayer, NetworkStatus, WantedPlayer,
 };
 use scene_types::Transform;
+use std::net::TcpListener;
 use std::path::Path;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -327,11 +328,23 @@ fn a_new_script_can_choose_another_transport() {
     assert_eq!(status(&party.games[0]).peers.len(), 2);
 }
 
+/// A party that plays over UDP, and another program that listens over TCP at the address of
+/// the server. Windows keeps some TCP ports for itself, even if they are free over UDP, so
+/// several parties may be needed.
+fn party_and_listener() -> (Party, TcpListener) {
+    let parties = (0..20).map(|_| Party::with_clients(EXAMPLE, 1));
+    let mut found = parties.filter_map(|party| {
+        let listener = TcpListener::bind(status(&party.games[0]).address).ok()?;
+        Some((party, listener))
+    });
+    found.next().expect("some port is free over TCP")
+}
+
 /// Another program listens at the address that the new transport needs. Nobody waits
 /// for the server after that.
 #[test]
 fn a_transport_that_cannot_open_does_not_stop_the_games() {
-    let mut party = Party::with_clients(EXAMPLE, 1);
+    let (mut party, other) = party_and_listener();
     let is_playing = |party: &Party| {
         status(&party.games[1]).state == LinkState::Connected
             && status(&party.games[0]).peers.len() == 1
@@ -342,7 +355,6 @@ fn a_transport_that_cannot_open_does_not_stop_the_games() {
     assert!(problems.last().unwrap().contains("no transport `tpc`"));
 
     let address = status(&party.games[0]).address;
-    let other = std::net::TcpListener::bind(&address).unwrap();
     change_script(&mut party, &EXAMPLE.replace("udp", "tcp"));
     assert!(is_playing(&party));
     assert!(texts(&party.games[0]).last().unwrap().contains(&address));
