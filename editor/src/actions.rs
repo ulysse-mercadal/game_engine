@@ -279,6 +279,7 @@ impl Editor {
     ) -> Result<Called<R>, String> {
         let mut commands = Commands::default();
         let workspace = self.workspace();
+        let game = self.game_state();
         catch_panic(|| {
             let mut context = ActionContext {
                 world: WorldView::new(self.engine.world()),
@@ -287,6 +288,7 @@ impl Editor {
                 extensions: self.panels.extensions(),
                 session: &mut self.session,
                 workspace: &workspace,
+                game,
                 looks: self.panels.looks(),
                 answer: Value::Null,
             };
