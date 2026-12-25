@@ -8,6 +8,10 @@ use light_types::PointLight;
 use scene_types::{Layer, Name, Transform};
 
 /// A window with one selected object for each of these lists.
+///
+/// # Arguments
+///
+/// * `all` - The numbers of the list of each object.
 fn open_with_lists<const N: usize>(all: [&[f32]; N]) -> (Window, [Entity; N]) {
     let mut window = open_with(TestPlugin, TestPanels::default());
     let world = window.state_mut().world_mut();
@@ -24,6 +28,12 @@ fn open_with_lists<const N: usize>(all: [&[f32]; N]) -> (Window, [Entity; N]) {
     (window, objects)
 }
 
+/// The lists of an object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `entity` - The object.
 fn lists(window: &Window, entity: Entity) -> Lists {
     let world = window.state().world();
     world.get::<Lists>(entity).unwrap().clone()
@@ -234,6 +244,10 @@ fn components_have_a_name_in_the_language_of_the_user() {
 }
 
 /// What the title of the fields of [`Grouped`] says while it is closed.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn together(window: &Window) -> Option<String> {
     let title = window.get_by_role_and_label(Role::Button, "Together");
     title.value()

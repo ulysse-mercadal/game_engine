@@ -45,6 +45,11 @@ fn edit_cube() -> Window {
     window
 }
 
+/// The object that is selected, or the last one.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn main_object(window: &mut Window) -> Entity {
     window
         .state_mut()
@@ -53,6 +58,11 @@ fn main_object(window: &mut Window) -> Entity {
         .expect("it is selected")
 }
 
+/// The mesh of the selected object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn mesh(window: &mut Window) -> Arc<EditMesh> {
     let object = main_object(window);
     let world = window.state().world();
@@ -62,16 +72,31 @@ fn mesh(window: &mut Window) -> Arc<EditMesh> {
 }
 
 /// How many vertices, edges and faces the mesh has.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn counts(window: &mut Window) -> [usize; 3] {
     let mesh = mesh(window);
     [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| mesh.count(domain))
 }
 
+/// How many parts of the mesh are selected.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `domain` - The kind of parts.
 fn selected(window: &mut Window, domain: Domain) -> usize {
     let mesh = mesh(window);
     Selection::of(&mesh).elements(domain).count()
 }
 
+/// The lowest and the highest corners of the box around a mesh.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
     let points = mesh.positions().iter().copied();
     [
@@ -80,6 +105,13 @@ fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
     ]
 }
 
+/// Drags the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `from` - Where it is pressed.
+/// * `moved` - How far it goes.
 fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
     window.hover_at(from);
     window.run_steps(1);
@@ -94,6 +126,10 @@ fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
 }
 
 /// Lets what is computed in the background end.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn wait(window: &mut Window) {
     for _ in 0..3 {
         window.run_steps(1);
@@ -122,6 +158,9 @@ fn a_shape_is_added_then_moved_with_the_keys_of_a_mesh_editor() {
     no_message(&window);
 }
 
+/// Nothing is undone in the middle of it.
+///
+/// The click that gives up does not open a menu.
 #[test]
 fn escape_and_the_right_button_take_everything_back() {
     let mut window = edit_cube();
@@ -131,7 +170,6 @@ fn escape_and_the_right_button_take_everything_back() {
     window.hover_at(OVER + vec2(80.0, 30.0));
     window.run_steps(2);
     assert_ne!(bounds(&mesh(&mut window)), bounds(&before));
-    // Nothing is undone in the middle of it.
     undo(&mut window);
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
@@ -146,10 +184,16 @@ fn escape_and_the_right_button_take_everything_back() {
     window.event(egui_button(place, PointerButton::Secondary, false));
     window.run_steps(3);
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
-    // No menu was opened by this click.
     assert!(window.query_by_label("Lisser les sommets").is_none());
 }
 
+/// A button of the mouse that is pressed or released.
+///
+/// # Arguments
+///
+/// * `pos` - Where the mouse is.
+/// * `button` - The button of the mouse.
+/// * `pressed` - Whether it is pressed.
 fn egui_button(pos: Pos2, button: PointerButton, pressed: bool) -> editor_api::egui::Event {
     editor_api::egui::Event::PointerButton {
         pos,
@@ -159,6 +203,8 @@ fn egui_button(pos: Pos2, button: PointerButton, pressed: bool) -> editor_api::e
     }
 }
 
+/// A click accepts too, and selects nothing else. The settings are still there to be
+/// changed.
 #[test]
 fn faces_are_clicked_then_extruded() {
     let mut window = edit_cube();
@@ -170,15 +216,12 @@ fn faces_are_clicked_then_extruded() {
     window.hover_at(center);
     press(&mut window, Modifiers::NONE, Key::E);
     press(&mut window, Modifiers::NONE, Key::Num1);
-    // A click accepts too, and selects nothing else.
     click_at(&mut window, center);
     assert_eq!(counts(&mut window), [12, 20, 10]);
     assert_eq!(selected(&mut window, Domain::Face), 1);
     let [low, high] = bounds(&mesh(&mut window));
     assert!(((high - low).element_sum() - 4.0).abs() < 1e-4);
-    // Its settings are still there to be changed.
     assert!(window.query_by_label("Extruder").is_some());
-    // The next click is a new one.
     click_at(&mut window, pos2(1080.0, 780.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
     no_message(&window);
@@ -256,17 +299,16 @@ fn lasso(window: &mut Window, modifiers: Modifiers, line: &[Pos2]) {
     window.run_steps(3);
 }
 
+/// The cut is only shown before the click. The middle of a face is far from every edge.
 #[test]
 fn a_loop_is_cut_under_the_mouse_then_slides() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::COMMAND, Key::R);
     window.hover_at(OVER + vec2(3.0, 0.0));
     window.run_steps(2);
-    // It is only shown.
     let shown = counts(&mut window);
     window.hover_at(OVER);
     if shown != [12, 20, 10] {
-        // The middle of a face is far from every edge.
         for step in 1..12 {
             window.hover_at(OVER + vec2(step as f32 * 15.0, 0.0));
             window.run_steps(2);
@@ -284,10 +326,10 @@ fn a_loop_is_cut_under_the_mouse_then_slides() {
     no_message(&window);
 }
 
+/// The shape that was just added is the last operation.
 #[test]
 fn the_settings_of_the_last_operation_do_it_again() {
     let mut window = edit_cube();
-    // The shape that was just added is the last operation.
     write_number(&mut window, "Taille", "6");
     finish_tasks(&mut window);
     let [low, high] = bounds(&mesh(&mut window));
@@ -327,6 +369,7 @@ fn a_late_result_does_not_replace_another_mesh() {
     assert_eq!(counts(&mut window), plane);
 }
 
+/// The mesh that is edited stays the same.
 #[test]
 fn modifiers_are_stacked_then_applied() {
     let mut window = edit_cube();
@@ -344,7 +387,6 @@ fn modifiers_are_stacked_then_applied() {
     }
     let subdivided = drawn(&mut window);
     assert_eq!(subdivided, 48);
-    // The mesh that is edited stays the same.
     assert_eq!(counts(&mut window), [8, 12, 6]);
     let modifiers = |window: &Window| {
         let world = window.state().world();
@@ -519,6 +561,8 @@ fn the_menus_go_to_the_next_line_in_a_narrow_view() {
     no_message(&window);
 }
 
+/// A face that would go too far for a number stays where it was, and nothing follows
+/// the mouse anymore.
 #[test]
 fn what_cannot_be_done_is_not_accepted() {
     let mut window = edit_cube();
@@ -528,12 +572,10 @@ fn what_cannot_be_done_is_not_accepted() {
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::E);
     type_text(&mut window, "1");
-    // It is then too far for a number.
     type_text(&mut window, &"0".repeat(45));
     press(&mut window, Modifiers::NONE, Key::Enter);
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
-    // Nothing follows the mouse anymore.
     press(&mut window, Modifiers::NONE, Key::H);
     let hidden = mesh(&mut window);
     let left = Selection::of(&hidden).elements(Domain::Face).count();
