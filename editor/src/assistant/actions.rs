@@ -114,7 +114,7 @@ impl Editor {
                 self.selection = selection;
                 self.settle_scene();
                 cancelled.map_err(|error| error.to_string())?;
-                return Err(format!("{error}. Nothing was changed."));
+                return Err(format!("{error}. Nothing was changed in the scene."));
             }
         };
         let label = format!("{label} ({})", tr("AI"));
@@ -320,7 +320,8 @@ impl Editor {
         match &name.kind {
             Some(kind) => {
                 let kind = find_kind(&kinds, kind)?;
-                let look = self.panels.looks().get(kind.settings.id);
+                let registered = self.panels.looks().get(kind.settings.id);
+                let look = kind.look.as_ref().or(registered);
                 description["kind"] = json!({
                     "kind": kind.settings.id,
                     "label": kind.label,

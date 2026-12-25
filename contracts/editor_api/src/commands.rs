@@ -54,7 +54,8 @@ impl Commands {
         self.push_action(action, None);
     }
 
-    /// The same for as long as the mouse is held, see [`Commands::drag`].
+    /// The same for as long as the mouse is held, see [`Commands::drag`]. Each one is done on what
+    /// the one before changed, so it must set a value and not add to it.
     ///
     /// # Arguments
     ///
