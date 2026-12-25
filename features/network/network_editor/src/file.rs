@@ -17,7 +17,8 @@ const NEW_PATH: &str = "network/game";
 pub struct SceneScript {
     /// From the folder of the assets.
     pub path: String,
-    folder: PathBuf,
+    /// The one of the assets.
+    pub folder: PathBuf,
     stamp: Option<Stamp>,
     /// `None` if there is no file.
     pub text: Option<String>,

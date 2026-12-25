@@ -359,6 +359,50 @@ fn what_is_written_in_lua_does_not_erase_the_work_of_another_program() {
 }
 
 #[test]
+fn a_text_that_was_refused_never_goes_in_the_file_of_another_scene() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = |name: &str| copy.0.path().join(name);
+    let scene = script(&copy, "scenes/network.scene");
+    let other = scene.replace(SCRIPT, "network/other.lua");
+    std::fs::write(path("scenes/other.scene"), other).unwrap();
+    std::fs::write(path("network/other.lua"), "rate(7)").unwrap();
+    choose_in(&mut window, "Montrer en", "Lua");
+    let text = |window: &Window| window.get_by_role(Role::MultilineTextInput).value();
+    let code = window.get_by_role(Role::MultilineTextInput);
+    let place = code.rect().center_top() + vec2(0.0, 30.0);
+    click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "rate(2)");
+    std::fs::write(path(SCRIPT), "rate(3)").unwrap();
+    click_at(&mut window, FIRST);
+    window.run_steps(2);
+    assert!(is_shown(&window, "L’écrire"));
+
+    let open = |window: &mut Window, scene: &str| {
+        window.state_mut().open_scene(Path::new(scene)).unwrap();
+        window.run_steps(3);
+    };
+    open(&mut window, "scenes/other.scene");
+    assert_eq!(text(&window).as_deref(), Some("rate(7)"));
+    assert!(!is_shown(&window, "L’écrire"));
+    click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    click_at(&mut window, FIRST);
+    window.run_steps(2);
+    assert_eq!(script(&copy, "network/other.lua"), "rate(7)");
+
+    // It still waits for its own file.
+    open(&mut window, "scenes/network.scene");
+    assert_eq!(text(&window).as_deref(), Some("rate(2)"));
+    assert_eq!(script(&copy, SCRIPT), "rate(3)");
+    click(&mut window, "L’écrire");
+    window.run_steps(2);
+    assert_eq!(script(&copy, SCRIPT), "rate(2)");
+    assert_eq!(script(&copy, "network/other.lua"), "rate(7)");
+}
+
+#[test]
 fn another_scene_stops_the_games() {
     let copy = Copy::new();
     let mut window = open_network(&copy);

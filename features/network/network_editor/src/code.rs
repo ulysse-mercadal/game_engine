@@ -8,6 +8,8 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{Button, Theme, tr, tr_with};
 use network_script_types::{Script, WordKind, words};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// For the numbers of the lines.
@@ -15,62 +17,97 @@ const MARGIN: i8 = 40;
 
 #[derive(Default)]
 pub struct CodeEditor {
-    text: String,
-    /// The file that the text comes from.
-    source: Source,
+    draft: Draft,
+    /// What the files of other scenes do not have yet.
+    others: BTreeMap<Place, Draft>,
     is_written: bool,
-    /// It was sent to the file, which should have it now.
-    is_sent: bool,
     /// Why it is not Lua, with the text that this is about.
     problem: (String, Option<String>),
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Source {
-    path: String,
-    text: Option<String>,
+/// The folder of the assets, and the path from there.
+type Place = (PathBuf, String);
+
+/// What the user writes for a file.
+#[derive(Default)]
+struct Draft {
+    text: String,
+    place: Place,
+    /// What was in the file.
+    source: Option<String>,
+    /// It was sent to the file, which should have it now.
+    is_sent: bool,
+}
+
+impl Draft {
+    fn is_changed(&self) -> bool {
+        self.text != self.source.as_deref().unwrap_or_default()
+    }
+
+    /// Takes what is in the file.
+    fn take(&mut self, file: &SceneScript) {
+        self.source.clone_from(&file.text);
+        self.text = file.text.clone().unwrap_or_default();
+        self.is_sent = false;
+    }
+
+    fn send(&mut self) -> WriteScript {
+        self.is_sent = true;
+        let path = self.place.1.clone();
+        WriteScript::new(path, self.source.clone(), self.text.clone())
+    }
 }
 
 impl CodeEditor {
     /// Returns what to write once the user leaves the text.
     pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<WriteScript> {
-        let now = Source {
-            path: file.path.clone(),
-            text: file.text.clone(),
-        };
-        let is_saved = Some(&self.text) == now.text.as_ref() && self.source.path == now.path;
-        if is_saved || !self.is_changed() {
-            self.source = now.clone();
-            self.text = now.text.clone().unwrap_or_default();
-            self.is_sent = false;
+        let left = self.show(file);
+        let is_saved = Some(&self.draft.text) == file.text.as_ref();
+        if is_saved || !self.draft.is_changed() {
+            self.draft.take(file);
         }
-        if self.problem.0 != self.text {
-            let problem = Script::parse(&*self.text).err();
-            self.problem = (self.text.clone(), problem.map(|it| it.to_string()));
+        if self.problem.0 != self.draft.text {
+            let problem = Script::parse(&*self.draft.text).err();
+            let problem = problem.map(|it| it.to_string());
+            self.problem = (self.draft.text.clone(), problem);
         }
         if let Some(problem) = &self.problem.1 {
             let text = tr_with("Line {problem}", &[("problem", problem)]);
             ui.colored_label(Theme::of(ui).error, text);
         }
-        let is_refused = self.is_sent && !self.is_written;
-        let wants_again = is_refused && self.ask(ui, &now);
+        let is_refused = self.draft.is_sent && !self.is_written;
+        let wants_again = is_refused && self.ask(ui, file);
         let area = ScrollArea::both().auto_shrink(false);
         self.is_written = area.show(ui, |ui| self.edit(ui)).inner;
-        let is_left = !self.is_written && self.is_changed() && !self.is_sent;
-        (is_left || wants_again).then(|| {
-            self.is_sent = true;
-            let Source { path, text } = self.source.clone();
-            WriteScript::new(path, text, self.text.clone())
-        })
+        let is_left = !self.is_written && self.draft.is_changed() && !self.draft.is_sent;
+        left.or_else(|| (is_left || wants_again).then(|| self.draft.send()))
     }
 
-    fn is_changed(&self) -> bool {
-        self.text != self.source.text.as_deref().unwrap_or_default()
+    /// Goes to the text of this file. Returns what to write in the one that was shown.
+    fn show(&mut self, file: &SceneScript) -> Option<WriteScript> {
+        let place = (file.folder.clone(), file.path.clone());
+        if self.draft.place == place {
+            return None;
+        }
+        let next = self.others.remove(&place).unwrap_or_else(|| Draft {
+            place: place.clone(),
+            ..Draft::default()
+        });
+        let mut left = std::mem::replace(&mut self.draft, next);
+        self.is_written = false;
+        if !left.is_changed() {
+            return None;
+        }
+        // The file of another project cannot be written from here.
+        let is_near = left.place.0 == place.0;
+        let write = (is_near && !left.is_sent).then(|| left.send());
+        self.others.insert(left.place.clone(), left);
+        write
     }
 
     /// The text could not be written, for example since another program changed the file.
     /// Returns whether to write it in place of what is there.
-    fn ask(&mut self, ui: &mut Ui, now: &Source) -> bool {
+    fn ask(&mut self, ui: &mut Ui, file: &SceneScript) -> bool {
         let text = tr("The file does not have what you wrote here.");
         ui.colored_label(Theme::of(ui).warning, text);
         let (keep, forget) = ui
@@ -79,12 +116,11 @@ impl CodeEditor {
                 (keep, Button::new(tr("Take the file")).show(ui).clicked())
             })
             .inner;
-        if keep || forget {
-            self.source = now.clone();
+        if keep {
+            self.draft.source.clone_from(&file.text);
         }
         if forget {
-            self.text = now.text.clone().unwrap_or_default();
-            self.is_sent = false;
+            self.draft.take(file);
         }
         keep
     }
@@ -101,8 +137,9 @@ impl CodeEditor {
             ..Margin::same(6)
         };
         let space = ui.available_size();
-        let edit = TextEdit::multiline(&mut self.text)
-            .id_salt("network.code")
+        let edit = TextEdit::multiline(&mut self.draft.text)
+            // Each file has its own undo.
+            .id_salt(("network.code", &self.draft.place))
             .code_editor()
             .desired_width(f32::INFINITY)
             .min_size(vec2(space.x, space.y - 4.0))
