@@ -1,7 +1,7 @@
 use bevy_reflect::Reflect;
 use engine_api::ecs::{Component, Entity, Query, With, World};
 use glam::camera::rh::view::look_to_quat;
-use glam::{Affine3A, Quat, Vec3};
+use glam::{Affine3A, Mat3, Quat, Vec3};
 use std::collections::HashSet;
 
 /// What the editor shows for an entity. Several can have the same.
@@ -74,13 +74,17 @@ impl Transform {
         self
     }
 
-    /// What puts something at a place, from its parent. `None` if the place is flat or endless.
+    /// What puts something at a place, from its parent. `None` if the place is endless.
     ///
     /// # Arguments
     ///
     /// * `place` - from the parent
     pub fn from_affine(place: &Affine3A) -> Option<Self> {
         let (scale, rotation, translation) = place.to_scale_rotation_translation();
+        let (scale, rotation) = match rotation.is_finite() {
+            true => (scale, rotation),
+            false => flat(place),
+        };
         let is_valid = place.is_finite() && rotation.is_finite();
         is_valid.then_some(Self {
             translation,
@@ -92,6 +96,40 @@ impl Transform {
     pub fn affine(&self) -> Affine3A {
         Affine3A::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
     }
+}
+
+/// The size and the rotation of a place without a volume. The axes without a length can go
+/// anywhere, as long as they are across the others.
+///
+/// # Arguments
+///
+/// * `place` - the place
+fn flat(place: &Affine3A) -> (Vec3, Quat) {
+    let axes = Mat3::from(place.matrix3).to_cols_array_2d().map(Vec3::from);
+    let scale = Vec3::from_array(axes.map(Vec3::length));
+    let [x, y, z] = axes.map(Vec3::try_normalize);
+    let [x, y, z] = match (x, y, z) {
+        (None, Some(y), Some(z)) => [y.cross(z), y, z],
+        (Some(x), None, Some(z)) => [x, z.cross(x), z],
+        (Some(x), Some(y), _) => [x, y, x.cross(y)],
+        (Some(x), None, None) => [
+            x,
+            x.any_orthonormal_vector(),
+            x.cross(x.any_orthonormal_vector()),
+        ],
+        (None, Some(y), None) => [
+            y.cross(y.any_orthonormal_vector()),
+            y,
+            y.any_orthonormal_vector(),
+        ],
+        (None, None, Some(z)) => [
+            z.any_orthonormal_vector(),
+            z.cross(z.any_orthonormal_vector()),
+            z,
+        ],
+        (None, None, None) => [Vec3::X, Vec3::Y, Vec3::Z],
+    };
+    (scale, Quat::from_mat3(&Mat3::from_cols(x, y, z)))
 }
 
 /// An animation shows the object somewhere for a moment, in the editor. This is where it really
@@ -227,5 +265,29 @@ impl Default for Camera {
             priority: 0,
             layers: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flat_place_is_kept() {
+        let rotation = Quat::from_euler(glam::EulerRot::YXZ, 0.7, -0.4, 1.2);
+        for scale in [
+            Vec3::new(2.0, 3.0, 4.0),
+            Vec3::new(2.0, 0.0, 4.0),
+            Vec3::new(0.0, 3.0, -4.0),
+            Vec3::new(0.0, 0.0, 4.0),
+            Vec3::ZERO,
+        ] {
+            let place = Affine3A::from_scale_rotation_translation(scale, rotation, Vec3::X);
+            let found = Transform::from_affine(&place).expect("it has a place");
+            assert!(found.affine().abs_diff_eq(place, 1e-5), "{scale}");
+            assert!(found.rotation.is_normalized(), "{scale}");
+        }
+        let endless = Affine3A::from_scale(Vec3::splat(f32::INFINITY));
+        assert_eq!(Transform::from_affine(&endless), None);
     }
 }
