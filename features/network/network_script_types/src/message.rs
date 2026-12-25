@@ -6,6 +6,10 @@ use network_types::{Field, Message, Sender};
 use std::fmt::Write;
 
 /// The arguments of `message`. `None` if there is something else than plain values.
+///
+/// # Arguments
+///
+/// * `arguments` - What is given to `message`.
 pub fn read(arguments: &[Lua]) -> Option<Message> {
     let [Lua::String(name), Lua::TableConstructor(content)] = arguments else {
         return None;
@@ -37,6 +41,11 @@ pub fn read(arguments: &[Lua]) -> Option<Message> {
     Some(message)
 }
 
+/// The fields of a table, by name. `None` if one has no plain name.
+///
+/// # Arguments
+///
+/// * `table` - The table.
 fn named(table: &TableConstructor) -> Option<Vec<(String, &Lua)>> {
     let fields = table.fields().iter().map(|field| match field {
         LuaField::NameKey { key, value, .. } => Some((key.token().to_string(), &**value)),
@@ -45,6 +54,12 @@ fn named(table: &TableConstructor) -> Option<Vec<(String, &Lua)>> {
     fields.collect()
 }
 
+/// A field of a message. `None` if there is something else than its name, its kind and
+/// numbers.
+///
+/// # Arguments
+///
+/// * `table` - The table.
 fn read_field(table: &TableConstructor) -> Option<Field> {
     let mut names = Vec::new();
     let mut options = std::collections::BTreeMap::new();
@@ -65,7 +80,11 @@ fn read_field(table: &TableConstructor) -> Option<Field> {
     })
 }
 
-/// `None` for one that has something special, such as `\n`.
+/// A text without its quotes. `None` for one that has something special, such as `\n`.
+///
+/// # Arguments
+///
+/// * `token` - The value.
 pub fn read_text(token: &TokenReference) -> Option<String> {
     match token.token_type() {
         TokenType::StringLiteral {
@@ -79,10 +98,20 @@ pub fn read_text(token: &TokenReference) -> Option<String> {
     }
 }
 
+/// A number. `None` if Rust writes it in another way, as for `0xff`.
+///
+/// # Arguments
+///
+/// * `token` - The value.
 pub fn read_number(token: &TokenReference) -> Option<f64> {
     token.token().to_string().parse().ok()
 }
 
+/// A number, which can have a minus before it. `None` for anything else.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 pub fn read_signed(value: &Lua) -> Option<f64> {
     match value {
         Lua::Number(token) => read_number(token),
@@ -97,6 +126,11 @@ pub fn read_signed(value: &Lua) -> Option<f64> {
     }
 }
 
+/// `true` or `false`. `None` for anything else.
+///
+/// # Arguments
+///
+/// * `token` - The value.
 fn read_bool(token: &TokenReference) -> Option<bool> {
     match token.token_type() {
         TokenType::Symbol { symbol } if *symbol == Symbol::True => Some(true),
@@ -106,10 +140,15 @@ fn read_bool(token: &TokenReference) -> Option<bool> {
 }
 
 /// How a script declares a message.
+///
+/// Writing in a text never fails, so its result is left out.
+///
+/// # Arguments
+///
+/// * `message` - The message.
 pub fn message_text(message: &Message) -> String {
     let mut text = format!("message({}, {{\n", text_literal(&message.name));
     let mut line = |line: String| {
-        // Writing in a text never fails.
         _ = writeln!(text, "    {line},");
     };
     line(format!("from = {}", text_literal(message.sender.name())));
@@ -135,6 +174,10 @@ pub fn message_text(message: &Message) -> String {
 }
 
 /// A text as Lua writes it.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 pub fn text_literal(text: &str) -> String {
     let mut literal = String::from("\"");
     for letter in text.chars() {

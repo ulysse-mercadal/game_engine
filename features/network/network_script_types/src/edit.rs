@@ -36,13 +36,33 @@ fn missing() -> NetworkError {
 }
 
 impl Script {
-    /// The script with a change. Fails if it would not be Lua anymore.
+    /// The script with a change.
+    ///
+    /// # Arguments
+    ///
+    /// * `edit` - The change.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the change is about something that is not there, or if the result would
+    /// not be Lua anymore.
     pub fn edit(&self, edit: &Edit) -> Result<Self, NetworkError> {
         self.edit_all(std::slice::from_ref(edit))
     }
 
-    /// The script with changes that were made at the same time. If two of them are about the
-    /// same part, the first one wins.
+    /// The script with changes that were made at the same time. If two of them are
+    /// about the same part, the first one wins. Those that move blocks come last,
+    /// because the places of blocks do not change before.
+    ///
+    /// # Arguments
+    ///
+    /// * `edits` - The changes.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a change is about something that is not there, if the result would not
+    /// be Lua anymore, or if the changes together would make an operation take other
+    /// values than before, even if each one is right alone.
     pub fn edit_all(&self, edits: &[Edit]) -> Result<Self, NetworkError> {
         let mut parts = Vec::<Part>::new();
         for edit in edits.iter().filter(|edit| !edit.is_about_blocks()) {
@@ -53,13 +73,11 @@ impl Script {
                 }
             }
         }
-        // Each change is right alone, but not always with the others.
         let is_free = parts.iter().any(|part| part.kind == PartKind::Text);
         let mut script = match is_free {
             true => self.replace(parts)?.0,
             false => self.replace_values(parts)?,
         };
-        // The places of blocks are still the same.
         for edit in edits.iter().filter(|edit| edit.is_about_blocks()) {
             script = Self::parse(script.with_blocks(edit).ok_or_else(missing)?)?;
         }
@@ -67,6 +85,10 @@ impl Script {
     }
 
     /// Also gives where the new values are.
+    ///
+    /// # Arguments
+    ///
+    /// * `parts` - What changes, and where.
     fn replace(&self, mut parts: Vec<Part>) -> Result<(Self, Vec<Range<usize>>), NetworkError> {
         for part in &mut parts {
             part.text = self.with_line_ends(&part.text);
@@ -76,6 +98,10 @@ impl Script {
     }
 
     /// Fails if an operation would take other values than before.
+    ///
+    /// # Arguments
+    ///
+    /// * `parts` - What changes, and where.
     fn replace_values(&self, parts: Vec<Part>) -> Result<Self, NetworkError> {
         let values = parts.iter().filter(|part| part.kind == PartKind::Value);
         let old: Vec<_> = values.map(|part| part.span.clone()).collect();
@@ -87,6 +113,10 @@ impl Script {
     }
 
     /// What a change that is not about blocks writes.
+    ///
+    /// # Arguments
+    ///
+    /// * `edit` - The change.
     fn parts_of(&self, edit: &Edit) -> Result<Vec<Part>, NetworkError> {
         let free = |span: &Range<usize>, new: &str| Part::new(span.clone(), new, PartKind::Text);
         Ok(match edit {
@@ -98,7 +128,13 @@ impl Script {
         })
     }
 
-    /// Adds parentheses if an operation around would take a part of the new value.
+    /// Prepares the change of a value. Adds parentheses if an operation around would
+    /// take a part of the new one.
+    ///
+    /// # Arguments
+    ///
+    /// * `span` - Where the value is.
+    /// * `new` - The new value.
     fn value_part(&self, span: &Range<usize>, new: &str) -> Result<Part, NetworkError> {
         if !parse::is_value(new) {
             return Err(NetworkError::new(format!("`{new}` is not a value")));
@@ -115,7 +151,13 @@ impl Script {
         })
     }
 
-    /// Adds parentheses if the new sign would take other values.
+    /// Prepares the change of the sign of an operation. Adds parentheses if the new one
+    /// would take other values.
+    ///
+    /// # Arguments
+    ///
+    /// * `span` - Where the sign is.
+    /// * `new` - The new sign.
     fn operator_parts(&self, span: &Range<usize>, new: &str) -> Result<Vec<Part>, NetworkError> {
         let operation = operation(self, span).ok_or_else(missing)?;
         let mut parts = vec![Part::new(span.clone(), new, PartKind::Sign)];
@@ -133,7 +175,13 @@ impl Script {
         Ok(parts)
     }
 
-    /// The text with a change of its blocks.
+    /// The text with a change of its blocks. `None` if a place does not exist. A block
+    /// that would go inside of itself stays where it is. When a block moves, the change
+    /// that is the farthest in the text is made first, not to move the other.
+    ///
+    /// # Arguments
+    ///
+    /// * `edit` - The change.
     fn with_blocks(&self, edit: &Edit) -> Option<String> {
         let mut text = self.text.clone();
         match edit {
@@ -146,7 +194,6 @@ impl Script {
                 let block = self.block(from)?;
                 let (at, lines) = self.insertion(to, &self.copy_of(block))?;
                 let gone = self.lines_of(block);
-                // Never inside of what goes away. The last one first, not to move the other.
                 if at <= gone.start {
                     text.replace_range(gone, "");
                     text.insert_str(at, &lines);
@@ -161,11 +208,20 @@ impl Script {
     }
 
     /// The text of a block with its comments, as if it was at the start of its lines.
+    ///
+    /// # Arguments
+    ///
+    /// * `block` - The block.
     pub fn copy_of(&self, block: &Block) -> String {
         unindent(&self.text, block.whole())
     }
 
-    /// Some files end their lines as Windows does.
+    /// A text whose lines end as those of the script, because some files end them as
+    /// Windows does.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - The text.
     fn with_line_ends(&self, text: &str) -> String {
         let text = text.replace("\r\n", "\n");
         match self.text.contains("\r\n") {
@@ -174,12 +230,25 @@ impl Script {
         }
     }
 
-    /// Where a new block goes in the text, and what to write there.
+    /// Where a new block goes in the text, and what to write there. `None` if the place
+    /// does not exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the new block goes.
+    /// * `new` - Text of the new block.
     fn insertion(&self, place: &Path, new: &str) -> Option<(usize, String)> {
         let (at, lines) = self.insertion_lines(place, new)?;
         Some((at, self.with_line_ends(&lines)))
     }
 
+    /// Same as [`Self::insertion`], before the ends of the lines are those of the
+    /// script. If something follows on the same line, it goes to a line of its own.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the new block goes.
+    /// * `new` - Text of the new block.
     fn insertion_lines(&self, place: &Path, new: &str) -> Option<(usize, String)> {
         let body = self.body_at(place)?;
         let new = indent(new, &body.indent);
@@ -197,7 +266,6 @@ impl Script {
         if rest.is_empty() || rest.starts_with("--") && !rest.starts_with("--[") {
             return Some((end, format!("\n{new}")));
         }
-        // Something follows on the same line.
         let is_last = place.index >= body.blocks.len();
         let margin = match is_last {
             true => body.around(),
@@ -206,7 +274,12 @@ impl Script {
         Some((at, format!("\n{new}\n{margin}")))
     }
 
-    /// At the start of the script.
+    /// Where a block goes at the start of the script, and what to write there.
+    ///
+    /// # Arguments
+    ///
+    /// * `body` - The body of the script.
+    /// * `new` - Text of the new block.
     fn before_all(&self, body: &Body, new: &str) -> (usize, String) {
         match body.blocks.first() {
             Some(first) => (first.whole().start, format!("{new}\n")),
@@ -218,7 +291,12 @@ impl Script {
         }
     }
 
-    /// What goes away with a block: its lines, if it is alone there.
+    /// What goes away with a block: its lines, if it is alone there, or else its text
+    /// and the `;` that ends it.
+    ///
+    /// # Arguments
+    ///
+    /// * `block` - The block.
     fn lines_of(&self, block: &Block) -> Range<usize> {
         let whole = block.whole();
         let start = self.text[..whole.start].rfind('\n').map_or(0, |it| it + 1);
@@ -231,7 +309,6 @@ impl Script {
         if is_alone {
             return start..end;
         }
-        // The end of a statement goes with it.
         let rest = &self.text[whole.end..];
         let kept = rest.trim_start_matches([' ', '\t']);
         match kept.strip_prefix(';') {
@@ -244,12 +321,24 @@ impl Script {
     }
 }
 
-/// A text with several lines inside cannot move without changing.
+/// Whether a text has another one inside that takes several lines. It cannot move
+/// without changing.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 fn has_long_text(text: &str) -> bool {
     let ends = ["[[", "[=", "\\\n", "\\\r"];
     ends.iter().any(|end| text.contains(end))
 }
 
+/// Moves lines to the right. A text that would change stays as it is, except its first
+/// line.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+/// * `margin` - What to write before each line.
 fn indent(text: &str, margin: &str) -> String {
     if has_long_text(text) {
         return format!("{margin}{text}");
@@ -262,6 +351,11 @@ fn indent(text: &str, margin: &str) -> String {
 }
 
 /// The text of a part, as if it was at the start of its lines.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+/// * `part` - Where it is.
 fn unindent(text: &str, part: Range<usize>) -> String {
     let start = text[..part.start].rfind('\n').map_or(0, |it| it + 1);
     let before = &text[start..part.start];
