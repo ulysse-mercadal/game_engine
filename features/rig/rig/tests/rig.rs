@@ -362,3 +362,36 @@ fn a_mesh_finds_its_own_skeleton_among_others() {
     let found = find_around(fixture.world(), fixture.post, names);
     assert_eq!(found, [Some(fixture.low), Some(fixture.high)]);
 }
+
+/// Two copies of a model draw the same mesh, each with its own bones.
+#[test]
+fn removing_a_bone_leaves_the_other_users_of_the_mesh() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let world = fixture.world();
+    let mesh = EditableMesh::clone(&world.get(fixture.post).unwrap());
+    let binding = Binding::clone(&world.get(fixture.post).unwrap());
+    let world = fixture.engine.world_mut();
+    let model = world.spawn(Transform::default()).unwrap();
+    let mut parent = model;
+    for name in ["low", "high"] {
+        let name = name.to_owned();
+        let bone = (Bone { name }, Transform::default(), ChildOf(parent));
+        parent = world.spawn(bone).unwrap();
+    }
+    let copy = (mesh.clone(), binding, Transform::default(), ChildOf(model));
+    let copy = world.spawn(copy).unwrap();
+    fixture.update();
+    let groups = |fixture: &Fixture, object| {
+        let path = fixture.world().get::<EditableMesh>(object).unwrap();
+        let assets = fixture.world().resource::<Assets>().unwrap();
+        let mesh = assets.get::<StoredMesh>(&path.path).unwrap();
+        mesh.0.weights().groups().to_vec()
+    };
+    let undo = fixture.run(RemoveBone(fixture.high)).unwrap();
+    assert_eq!(groups(&fixture, fixture.post), ["low"]);
+    assert_eq!(groups(&fixture, copy), ["low", "high"]);
+    undo.apply(fixture.engine.world_mut()).unwrap();
+    let back = fixture.world().get::<EditableMesh>(fixture.post).unwrap();
+    assert_eq!(back.path, mesh.path);
+}
