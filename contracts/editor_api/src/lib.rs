@@ -15,6 +15,7 @@ mod message;
 mod panel;
 mod plugin;
 mod saving;
+mod scroll;
 mod selection;
 mod shortcut;
 mod stats;
@@ -38,8 +39,9 @@ pub use plugin::{
 };
 pub use render_api::{FrameStats, Lens, PassTime, Viewpoint};
 pub use saving::{SavedFile, SavedFiles, SavesFiles};
+pub use scroll::{Scroll, Scrolled};
 pub use selection::Selection;
-pub use shortcut::is_shortcut_pressed;
+pub use shortcut::{is_shortcut_pressed, set_busy};
 pub use stats::{CountLabel, CountLabels, Stats, ViewStats};
 pub use thumbnails::{Drawing, Thumbnail, Thumbnails};
 pub use toolbar::{ToolbarPart, ToolbarParts};
