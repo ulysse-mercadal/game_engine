@@ -1,16 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh, Weight, Weights};
-
-/// Ends and starts of names that tell a side, with the ones of the other side.
-const SIDES: [[&str; 2]; 6] = [
-    ["L", "R"],
-    ["l", "r"],
-    ["Left", "Right"],
-    ["left", "right"],
-    ["Gauche", "Droite"],
-    ["gauche", "droite"],
-];
-/// What separates a letter from the rest of the name.
-const SEPARATORS: [char; 4] = ['.', '_', '-', ' '];
+use edit_mesh_types::{Domain, EditMesh, Weight, Weights, opposite_side};
 
 /// Makes the reflected half of a mesh follow the bones of the other side: the left hand becomes
 /// a right one.
@@ -25,7 +13,7 @@ pub fn swap_groups(mesh: &mut EditMesh, side: impl Fn(u32) -> f32) {
     let mut groups = old.groups().to_vec();
     let mut others = Vec::with_capacity(groups.len());
     for (index, name) in old.groups().iter().enumerate() {
-        let other = opposite(name).map(|name| position(&mut groups, name));
+        let other = opposite_side(name).map(|name| position(&mut groups, name));
         others.push(other.unwrap_or(index as u32));
     }
     if others.iter().zip(0..).all(|(other, group)| *other == group) {
@@ -78,51 +66,5 @@ fn add(weights: &mut Vec<Weight>, group: u32, value: f32) {
         Some(weight) => weight.value += value,
         None if value > 0.0 => weights.push(Weight { group, value }),
         None => {}
-    }
-}
-
-/// The same name for the other side, such as "Hand.R" for "Hand.L". `None` if the name does not
-/// tell a side.
-///
-/// # Arguments
-///
-/// * `name` - the one of a bone
-fn opposite(name: &str) -> Option<String> {
-    let pairs = SIDES.into_iter().flat_map(|[a, b]| [[a, b], [b, a]]);
-    let mut others = pairs.filter_map(|[side, other]| {
-        let is_letter = side.len() == 1;
-        let is_apart = |rest: &str, next: Option<char>| {
-            !rest.is_empty() && (!is_letter || next.is_some_and(|it| SEPARATORS.contains(&it)))
-        };
-        let start = name.strip_suffix(side);
-        let start = start.filter(|rest| is_apart(rest, rest.chars().next_back()));
-        let end = name.strip_prefix(side);
-        let end = end.filter(|rest| is_apart(rest, rest.chars().next()));
-        let ends = start.map(|rest| format!("{rest}{other}"));
-        ends.or_else(|| end.map(|rest| format!("{other}{rest}")))
-    });
-    others.next()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_have_an_opposite() {
-        let pairs = [
-            ("Hand.L", "Hand.R"),
-            ("arm_r", "arm_l"),
-            ("L_leg", "R_leg"),
-            ("LeftFoot", "RightFoot"),
-            ("Bras gauche", "Bras droite"),
-        ];
-        for (name, other) in pairs {
-            assert_eq!(opposite(name).as_deref(), Some(other));
-            assert_eq!(opposite(other).as_deref(), Some(name));
-        }
-        for name in ["Tail", "L", "spine", "Controller", ""] {
-            assert_eq!(opposite(name), None, "{name}");
-        }
     }
 }
