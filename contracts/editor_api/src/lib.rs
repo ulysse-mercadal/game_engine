@@ -32,7 +32,7 @@ mod world;
 
 pub use action::{Action, ActionContext, ActionError, ActionKind, ActionSettings, Prepared};
 pub use action_look::{ActionEntry, ActionLine, ActionLook};
-pub use check::check_values;
+pub use check::{check_changes, check_values};
 pub use commands::{ActionRequest, Commands, HeldShortcuts, Request};
 pub use egui;
 pub use engine_api;

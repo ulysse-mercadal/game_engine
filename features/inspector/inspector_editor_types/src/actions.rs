@@ -2,7 +2,7 @@
 
 use bevy_reflect::Reflect;
 use editor_api::ui_kit::{tr, tr_with};
-use editor_api::{Action, ActionContext, ActionError, ActionSettings, check_values};
+use editor_api::{Action, ActionContext, ActionError, ActionSettings, check_changes};
 use engine_api::ecs::{Component, ComponentDescriptor, Entity, Value};
 use engine_api::{Batch, Command, EnableComponent, RemoveComponent, SetComponent};
 
@@ -195,34 +195,16 @@ pub fn completed(
     let looks = ctx.looks.get(component.id);
     let looks = looks.map_or(&[][..], |look| &look.fields);
     let info = (component.type_info)();
-    let new = changed(&before, given);
-    check_values(ctx.world, info, &new, looks).map_err(ActionError::new)?;
-    Ok(match (before, given) {
+    let new = match (before.clone(), given) {
         (before, Value::Null) => before,
         (Value::Object(mut fields), Value::Object(given)) => {
             fields.extend(given.clone());
             Value::Object(fields)
         }
         _ => given.clone(),
-    })
-}
-
-/// The fields that are not as before. The others are not checked: a scene can have values that the
-/// panels would not give.
-///
-/// # Arguments
-///
-/// * `before` - What the object has.
-/// * `given` - The fields to change.
-fn changed(before: &Value, given: &Value) -> Value {
-    let Some(fields) = given.as_object() else {
-        return given.clone();
     };
-    let new = fields
-        .iter()
-        .filter(|(name, value)| before.get(name) != Some(value));
-    let new = new.map(|(name, value)| (name.clone(), value.clone()));
-    Value::Object(new.collect())
+    check_changes(ctx.world, info, &before, &new, looks).map_err(ActionError::new)?;
+    Ok(new)
 }
 
 /// The command for one object.

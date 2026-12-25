@@ -28,10 +28,58 @@ pub fn check_values(
     value: &Value,
     looks: &[FieldLook],
 ) -> Result<(), String> {
+    check_part(world, info, None, value, looks)
+}
+
+/// The same, but only for what is not as before, however deep it is: a scene can have values that
+/// the panels would not give.
+///
+/// # Arguments
+///
+/// * `world` - Where the choices come from.
+/// * `info` - The type of the value.
+/// * `before` - The value as it was.
+/// * `value` - The whole new value.
+/// * `looks` - The limits and the choices of its fields.
+///
+/// # Errors
+///
+/// Fails with a text for the user.
+pub fn check_changes(
+    world: WorldView,
+    info: &'static TypeInfo,
+    before: &Value,
+    value: &Value,
+    looks: &[FieldLook],
+) -> Result<(), String> {
+    check_part(world, info, Some(before), value, looks)
+}
+
+/// Checks a value, or only what is new in it.
+///
+/// # Arguments
+///
+/// * `world` - Where the choices come from.
+/// * `info` - The type of the value.
+/// * `before` - The value as it was, or none to check everything.
+/// * `value` - The whole value.
+/// * `looks` - The limits and the choices of its fields.
+///
+/// # Errors
+///
+/// Fails with a text for the user.
+fn check_part(
+    world: WorldView,
+    info: &'static TypeInfo,
+    before: Option<&Value>,
+    value: &Value,
+    looks: &[FieldLook],
+) -> Result<(), String> {
     let whole = Part {
         world,
         whole: value,
         name: "",
+        before,
         look: None,
         looks,
     };
@@ -90,6 +138,8 @@ struct Part<'a> {
     whole: &'a Value,
     /// The one of its field.
     name: &'a str,
+    /// What it was, if there was something. The same one is not checked.
+    before: Option<&'a Value>,
     look: Option<&'a FieldLook>,
     /// Those of the fields inside.
     looks: &'a [FieldLook],
@@ -103,7 +153,7 @@ impl<'a> Part<'a> {
     /// * `info` - Its type, if it is known.
     /// * `value` - What to check.
     fn check(&self, info: Option<&'static TypeInfo>, value: &'a Value) -> Result<(), String> {
-        let Some(info) = info else {
+        let Some(info) = info.filter(|_| self.before != Some(value)) else {
             return Ok(());
         };
         match (info, value) {
@@ -149,6 +199,7 @@ impl<'a> Part<'a> {
                 world: self.world,
                 whole: self.whole,
                 name,
+                before: self.before.and_then(|before| before.get(name)),
                 look,
                 looks: look.map_or(&[], |look| &look.fields),
             };
@@ -177,7 +228,8 @@ impl<'a> Part<'a> {
         }
     }
 
-    /// Checks several values that the user sees as one field.
+    /// Checks several values that the user sees as one field. Those that only moved in the list are not
+    /// checked.
     ///
     /// # Arguments
     ///
@@ -188,8 +240,17 @@ impl<'a> Part<'a> {
         types: impl Iterator<Item = Option<&'static TypeInfo>>,
         items: &'a [Value],
     ) -> Result<(), String> {
-        let mut items = types.zip(items);
-        items.try_for_each(|(info, item)| self.check(info, item))
+        let before = self.before.and_then(Value::as_array);
+        let before = before.map_or(&[][..], Vec::as_slice);
+        let mut items = types.zip(items).enumerate();
+        items.try_for_each(|(index, (info, item))| {
+            let same = before.iter().find(|before| *before == item);
+            let part = Self {
+                before: same.or(before.get(index)),
+                ..*self
+            };
+            part.check(info, item)
+        })
     }
 
     /// Checks an option, or what a variant has.
@@ -207,10 +268,16 @@ impl<'a> Part<'a> {
             return self.check_tuple(some.iter(), value);
         }
         let mut variants = value.as_object().into_iter().flatten();
-        variants.try_for_each(|(name, value)| match info.variant(name) {
-            Some(VariantInfo::Struct(info)) => self.check_fields(info.iter(), value),
-            Some(VariantInfo::Tuple(info)) => self.check_tuple(info.iter(), value),
-            _ => Ok(()),
+        variants.try_for_each(|(name, value)| {
+            let part = Self {
+                before: self.before.and_then(|before| before.get(name)),
+                ..*self
+            };
+            match info.variant(name) {
+                Some(VariantInfo::Struct(info)) => part.check_fields(info.iter(), value),
+                Some(VariantInfo::Tuple(info)) => part.check_tuple(info.iter(), value),
+                _ => Ok(()),
+            }
         })
     }
 

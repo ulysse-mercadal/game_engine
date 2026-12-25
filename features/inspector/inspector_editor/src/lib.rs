@@ -286,7 +286,7 @@ fn component_menu(
     let reset = reset.enabled(default.is_some() && !component.is_relation());
     if reset.show(ui).clicked() {
         let value = default.unwrap_or_default();
-        set_all(ctx, entities, component, value);
+        set_all(ctx, entities, component, "Reset {name}", value);
     }
     let copy = Entry::new(tr("Copy the values")).icon(Icon::Duplicate);
     let main = entities.last();
@@ -302,7 +302,7 @@ fn component_menu(
     let paste = Entry::new(tr("Paste the values")).enabled(copied.is_some());
     if paste.show(ui).clicked() {
         let value = copied.unwrap_or_default();
-        set_all(ctx, entities, component, value);
+        set_all(ctx, entities, component, "Paste {name}", value);
     }
     let remove = Entry::new(tr("Remove")).icon(Icon::Delete);
     if remove.show(ui).clicked() {
@@ -320,18 +320,22 @@ fn component_menu(
 /// * `ctx` - What the editor gives to the panel.
 /// * `entities` - Those to change.
 /// * `component` - The one to change.
+/// * `label` - What it does to the component, in English, for the list of changes.
 /// * `value` - All of its values.
 fn set_all(
     ctx: &mut PanelContext,
     entities: &[Entity],
     component: &ComponentDescriptor,
+    label: &str,
     value: Value,
 ) {
-    ctx.commands.act(&SetComponents {
+    let label = tr_with(label, &[("name", &ctx.looks.title(component))]);
+    let change = SetComponents {
         objects: entities.to_vec(),
         component: component.id.to_owned(),
         values: vec![ActionSettings(value)],
-    });
+    };
+    ctx.commands.act_as(label, &change);
 }
 
 fn value_ui(
