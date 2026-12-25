@@ -229,7 +229,7 @@ impl Editor {
         // For their shortcuts to come first.
         actions.sort_by_key(|(action, _)| action.workspace.is_none());
         let items = actions.into_iter().map(|(action, is_ready)| {
-            let is_here = workspace.uses(action.workspace);
+            let is_here = workspace.uses_action(action.workspace);
             let is_enabled = is_ready && is_here && self.is_action_enabled(&action);
             Item {
                 icon: action.icon,
