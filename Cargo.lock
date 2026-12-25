@@ -224,6 +224,7 @@ name = "animation"
 version = "0.1.0"
 dependencies = [
  "animation_types",
+ "bevy_reflect",
  "curve_modifiers",
  "easing",
  "engine",
@@ -1393,13 +1394,18 @@ name = "editor"
 version = "0.1.0"
 dependencies = [
  "ai_link",
+ "animation",
+ "animation_editor",
+ "animation_types",
  "asset_editor",
  "asset_editor_types",
  "base64",
  "bevy_reflect",
  "chrono",
+ "curve_modifiers",
  "debug_view",
  "debug_view_editor",
+ "easing",
  "ecs",
  "editor_api",
  "eframe",
