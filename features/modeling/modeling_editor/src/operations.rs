@@ -117,7 +117,11 @@ pub fn apply(
 ) -> Result<Arc<EditMesh>, String> {
     let applied = with_operation(world, id, |it| it.apply(settings, mesh));
     let applied = applied.ok_or_else(|| tr("The operation is not there anymore").to_owned())?;
-    applied.map(Arc::new).map_err(|error| error.to_string())
+    let mesh = applied.map_err(|error| error.to_string())?;
+    match mesh.positions().iter().all(|place| place.is_finite()) {
+        true => Ok(Arc::new(mesh)),
+        false => Err(tr("The mesh would be too large").to_owned()),
+    }
 }
 
 /// What was just done, for the user to change its settings.

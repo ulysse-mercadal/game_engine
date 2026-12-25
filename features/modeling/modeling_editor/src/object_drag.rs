@@ -6,7 +6,7 @@ use editor_api::ui_kit::tr;
 use engine_api::ecs::Entity;
 use engine_api::{Batch, SetComponent};
 use glam::{Affine3A, Vec3};
-use modeling_types::{Gesture, Limit};
+use modeling_types::Gesture;
 use scene_editor_types::{ObjectBefore, ObjectChange, Snap, ToolContext, place_objects};
 use scene_types::{GlobalTransform, Transform};
 
@@ -112,14 +112,14 @@ impl ObjectDrag {
 fn change(kind: Kind, gesture: &Gesture, place: &Affine3A) -> ObjectChange {
     match kind {
         Kind::Move => ObjectChange::Move(gesture.offset(None)),
-        Kind::Turn => ObjectChange::Turn {
-            center: gesture.center,
-            axis: match gesture.limit {
-                Some(Limit::Axis(axis) | Limit::Plane(axis)) => axis,
-                None => gesture.view,
-            },
-            angle: gesture.typed.map_or(gesture.angle, f32::to_radians),
-        },
+        Kind::Turn => {
+            let (axis, angle) = gesture.turn();
+            ObjectChange::Turn {
+                center: gesture.center,
+                axis,
+                angle,
+            }
+        }
         Kind::Resize => {
             // How much each axis of the object grows.
             let factors = gesture.factors();
@@ -141,6 +141,7 @@ fn change(kind: Kind, gesture: &Gesture, place: &Affine3A) -> ObjectChange {
 mod tests {
     use super::*;
     use glam::Quat;
+    use modeling_types::Limit;
 
     #[test]
     fn an_object_grows_along_its_own_axis() {
@@ -173,5 +174,21 @@ mod tests {
             angle: std::f32::consts::FRAC_PI_2,
         };
         assert_eq!(turn, expected);
+    }
+
+    #[test]
+    fn the_mouse_turns_an_object_the_way_it_is_seen() {
+        let from_behind = Gesture {
+            angle: 0.5,
+            view: Vec3::NEG_Z,
+            limit: Some(Limit::Axis(Vec3::Z)),
+            ..Gesture::default()
+        };
+        let ObjectChange::Turn { angle, .. } =
+            change(Kind::Turn, &from_behind, &Affine3A::IDENTITY)
+        else {
+            panic!("it is not a turn");
+        };
+        assert_eq!(angle, -0.5);
     }
 }

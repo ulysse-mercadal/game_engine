@@ -42,6 +42,7 @@
   "Select vertices": "Sélectionner les sommets",
   "Snap": "Aimant",
   "Snap: move by steps": "Aimant : avancer par pas",
+  "The mesh would be too large": "Le maillage serait trop grand",
   "The operation is not there anymore": "L'opération n'est plus là",
   "This mesh comes from a file. Modifiers need one of their own.": "Ce maillage vient d'un fichier. Les modificateurs ont besoin d'un maillage propre à l'objet.",
   "Vertices": "Sommets"

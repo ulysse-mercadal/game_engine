@@ -10,6 +10,7 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
 use editor_api::{GameState, Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
+use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{
@@ -205,7 +206,7 @@ impl SceneView {
             }
             self.orbit.zoom(scrolled.closer);
             let mut keys = [Key::F, Key::Period].into_iter();
-            let wants_focus = keys.any(|key| is_pressed(ui, tool, key));
+            let wants_focus = keys.any(|key| is_pressed(ui, ctx.session, tool, key));
             let around = || bounds_of_all(ctx.world, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
                 self.orbit.focus(center, radius);
@@ -243,13 +244,13 @@ impl SceneView {
         if !response.contains_pointer() {
             return;
         }
-        if is_pressed(ui, tool, Key::Num1) {
+        if is_pressed(ui, ctx.session, tool, Key::Num1) {
             self.mode = None;
         }
         for mode in ctx.extensions.get::<ViewModes>() {
             let mode = mode.call(|mode| (mode.key, mode.label.to_owned()));
             if let Some((Some(key), label)) = mode
-                && is_pressed(ui, tool, key)
+                && is_pressed(ui, ctx.session, tool, key)
             {
                 self.mode = Some(label);
             }
@@ -442,8 +443,8 @@ impl SceneView {
 }
 
 /// Whether the user presses a key that is not for the tool.
-fn is_pressed(ui: &Ui, tool: Option<&Item>, key: Key) -> bool {
-    let is_used = tool.and_then(|tool| tool.call(|tool| tool.uses_key(key)));
+fn is_pressed(ui: &Ui, session: &ResourceMap, tool: Option<&Item>, key: Key) -> bool {
+    let is_used = tool.and_then(|tool| tool.call(|tool| tool.uses_key(key, session)));
     !is_used.unwrap_or(false) && is_shortcut_pressed(ui, key)
 }
 

@@ -9,13 +9,13 @@ use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
 use crate::objects;
 use crate::pick::Picker;
 use crate::state::Modeling;
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
+use editor_api::egui::{Area, Id, Key, KeyboardShortcut, Modifiers, Order, Sense, Ui};
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, WorldView};
 use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use modeling_editor_types::MODELING;
-use modeling_types::EditedMesh;
+use modeling_types::{EditedMesh, MeshInEdit};
 use scene_editor_types::{Snap, ToolContext, ToolSettings, ToolView, ViewTool};
 
 /// Turns the edition of the mesh on and off.
@@ -47,10 +47,11 @@ impl ViewTool for ModelingTool {
         Some(MODELING)
     }
 
-    fn uses_key(&self, key: Key) -> bool {
+    fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
         // The numbers choose what is selected, and F fills holes: another key shows the
         // selection.
-        key == Key::F || DOMAINS.iter().any(|(used, _)| *used == key)
+        let is_editing = session.get::<Modeling>().is_some_and(|it| it.is_editing);
+        is_editing && (key == Key::F || DOMAINS.iter().any(|(used, _)| *used == key))
     }
 
     fn is_busy(&self, session: &ResourceMap) -> bool {
@@ -78,9 +79,30 @@ impl ViewTool for ModelingTool {
         let is_taken = update(ui, ctx, &mut state);
         if state.is_busy() {
             ctx.commands.hold_shortcuts();
+            shield(ui);
         }
+        let edited = state.edited(ctx.world, ctx.selection.main());
+        show_as_edited(ctx, edited.map(|edited| edited.path));
         ctx.session.insert(state);
         is_taken
+    }
+}
+
+/// The click that ends a gesture may be anywhere: it must not press a button too.
+fn shield(ui: &Ui) {
+    let window = ui.ctx().content_rect();
+    let area = Area::new(Id::unique("modeling shield")).order(Order::Foreground);
+    area.fixed_pos(window.min).show(ui.ctx(), |ui| {
+        ui.allocate_rect(window, Sense::click_and_drag());
+    });
+}
+
+/// Tells the engine which mesh is edited, to not draw what the user hid.
+fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
+    let new = MeshInEdit(path);
+    let known = ctx.world.resource::<MeshInEdit>();
+    if known.is_some_and(|known| *known != new) {
+        ctx.commands.preview(new);
     }
 }
 

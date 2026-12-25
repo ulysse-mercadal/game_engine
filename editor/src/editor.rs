@@ -12,6 +12,7 @@ use crate::thumbnails::Artist;
 use crate::views::Views;
 use crate::workspaces::Workspaces;
 use ecs::Host;
+use editor_api::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT};
 use editor_api::egui::{
     Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
 };
@@ -215,6 +216,10 @@ impl Editor {
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
         self.held_shortcuts = commands.take_held_shortcuts();
+        let zooms = [ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT];
+        let can_zoom = !zooms.iter().any(|it| self.held_shortcuts.has(it));
+        ui.ctx()
+            .options_mut(|options| options.zoom_with_keyboard = can_zoom);
         for preview in commands.take_previews() {
             if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
                 self.report("scene", error.to_string());
