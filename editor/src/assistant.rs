@@ -263,7 +263,10 @@ impl Editor {
             }
             Call::DescribeActions { actions } => self.describe_actions(&actions).map(Outcome::Now),
             Call::RunActions { label, actions } => self.run_actions(ctx, &label, actions),
-            Call::SelectObjects { objects } => self.select_objects(&objects).map(Outcome::Now),
+            Call::SelectObjects { objects } => {
+                self.check_gesture(ctx)?;
+                self.select_objects(&objects).map(Outcome::Now)
+            }
             Call::ListMenus {} => Ok(self.list_menus().into()),
             Call::UseMenu { item } => self.use_menu(ctx, &item),
             Call::NewScene { unsaved } => {
@@ -291,6 +294,9 @@ impl Editor {
             | Call::Scroll { .. }
             | Call::TypeText { .. }
             | Call::PressKeys { .. } => {
+                if let Some(text) = self.waiting_text() {
+                    return Err(text);
+                }
                 ctx.plugin_or_default::<Hands>().lock().start(&call)?;
                 Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
             }
@@ -298,6 +304,7 @@ impl Editor {
             Call::ListFiles { search } => Ok(self.list_files(search.as_deref()).into()),
             Call::ReadFile { path } => self.read_file(&path).map(Outcome::Now),
             Call::WriteFile { path, content } => {
+                self.check_gesture(ctx)?;
                 self.write_file(ctx, &path, &content).map(Outcome::Now)
             }
         }
@@ -317,7 +324,8 @@ impl Editor {
     ///
     /// * `ctx` - The window.
     fn check_gesture(&self, ctx: &Context) -> Result<(), String> {
-        match self.is_in_gesture(ctx) || self.is_running_actions() {
+        let is_changing = self.is_in_gesture(ctx) || self.is_pressing(ctx);
+        match is_changing || self.is_running_actions() {
             false => Ok(()),
             true => Err("the user is in the middle of a change: try again later".into()),
         }

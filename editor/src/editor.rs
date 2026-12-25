@@ -1,4 +1,4 @@
-use crate::action_run::{ActionRun, PATIENCE};
+use crate::action_run::{ActionRun, Asked, PATIENCE};
 use crate::assistant::Assistant;
 use crate::dialogs::Dialog;
 use crate::dock::{Contents, Tab};
@@ -23,8 +23,8 @@ use editor_api::ui_kit::{
     size, tr, tr_with,
 };
 use editor_api::{
-    ActionInput, ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, HeldShortcuts, Level,
-    Messages, PanelContext, Party, PartyRequest, Previewers, Request, Selection, Stats, Thumbnails,
+    ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, HeldShortcuts, Level, Messages,
+    PanelContext, Party, PartyRequest, Previewers, Request, Selection, Stats, Thumbnails,
     UserChange, WorldView, set_busy,
 };
 use egui_wgpu::RenderState;
@@ -70,8 +70,10 @@ pub struct Editor {
     pub(crate) files: FilePicker,
     /// See [`crate::action_run`].
     pub(crate) action_run: Option<ActionRun>,
-    /// What the user asked for meanwhile: the id of the action, and its settings.
-    pub(crate) asked: VecDeque<(String, ActionInput)>,
+    /// What a panel asked for right after an action that takes a while.
+    pub(crate) asked: VecDeque<Asked>,
+    /// Where actions are prepared, apart from what a game waits for.
+    pub(crate) action_tasks: Tasks,
     pub(crate) patience: Duration,
     /// See [`Editor::choose_after_text`].
     pub(crate) waiting: Option<Choice>,
@@ -126,6 +128,7 @@ impl Default for Editor {
             files: FilePicker::default(),
             action_run: None,
             asked: VecDeque::new(),
+            action_tasks: Tasks::default(),
             patience: PATIENCE,
             waiting: None,
             has_system_menu: false,
@@ -290,6 +293,7 @@ impl Editor {
         if !ui.input(|input| input.pointer.any_down()) {
             self.history.end_gesture();
         }
+        self.guard_scene(ui.ctx());
         if self.is_running_actions() {
             ui.ctx().set_cursor_icon(CursorIcon::Progress);
             ui.request_repaint_after(TASKS_PERIOD);

@@ -1,6 +1,7 @@
 //! Runs the actions of plugins, in the same way for the menus, the panels and AIs.
 
 use crate::Editor;
+use crate::action_run::Asked;
 use crate::panels::ReadyAction;
 use crate::scenes::Next;
 use editor_api::egui::{Context, Id};
@@ -29,6 +30,7 @@ impl Editor {
     /// * `id` - The one of the action.
     /// * `input` - Its settings.
     /// * `gesture` - The one that it is a part of, if any.
+    /// * `label` - What the user reads to undo it, or none for the one of its first change.
     ///
     /// # Errors
     ///
@@ -38,10 +40,11 @@ impl Editor {
         id: &str,
         input: &ActionInput,
         gesture: Option<Id>,
+        label: Option<String>,
     ) -> Result<ActionResult, String> {
         let ready = self.ready_action(id)?;
         let selection = self.selection.clone();
-        let done = self.run_ready(&ready, input, gesture);
+        let done = self.run_ready(&ready, input, gesture, label);
         if done.is_err() {
             self.selection = selection;
         }
@@ -55,6 +58,7 @@ impl Editor {
     /// * `ready` - The action.
     /// * `input` - Its settings.
     /// * `gesture` - The one that it is a part of, if any.
+    /// * `label` - What the user reads to undo it, or none for the one of its first change.
     ///
     /// # Errors
     ///
@@ -64,6 +68,7 @@ impl Editor {
         ready: &ReadyAction,
         input: &ActionInput,
         gesture: Option<Id>,
+        label: Option<String>,
     ) -> Result<ActionResult, String> {
         let called = self.call_plugin(|ctx| ready.action.run(input, ctx))?;
         called.result.map_err(|error| error.to_string())?;
@@ -80,7 +85,7 @@ impl Editor {
                 return Err(error.to_string());
             }
         };
-        self.history.end(group, None, gesture);
+        self.history.end(group, label, gesture);
         self.run_party_requests(called.party);
         Ok(ActionResult {
             id: ready.id,
@@ -97,21 +102,20 @@ impl Editor {
     ///
     /// * `ctx` - The window.
     /// * `id` - The one of the action.
-    /// * `input` - Its settings, or why they cannot be read.
+    /// * `input` - Its settings.
     /// * `gesture` - What changes of the same one share, to be undone together.
+    /// * `label` - What the user reads to undo it, or none for the usual one.
     pub(crate) fn act(
         &mut self,
         ctx: &Context,
         id: &str,
-        input: Result<ActionInput, String>,
+        input: ActionInput,
         gesture: Option<Id>,
+        label: Option<String>,
     ) {
-        let input = match input {
-            Ok(input) => input,
-            Err(error) => return self.report_action(id, &error),
-        };
         if self.action_run.is_some() && gesture.is_none() {
-            return self.asked.push_back((id.to_owned(), input));
+            let id = id.to_owned();
+            return self.asked.push_back(Asked { id, input, label });
         }
         if !self.can_change() {
             return;
@@ -121,11 +125,11 @@ impl Editor {
             Some(_) => Ok(None),
         };
         match prepared {
-            Ok(Some(prepared)) => return self.act_slowly(ctx, id, input, prepared),
+            Ok(Some(prepared)) => return self.act_slowly(ctx, id, input, prepared, label),
             Ok(None) => {}
             Err(error) => return self.report_action(id, &error),
         }
-        match self.run_action(id, &input, gesture) {
+        match self.run_action(id, &input, gesture, label) {
             Ok(mut done) => {
                 self.finish_change(Ok(done.shown));
                 self.follow_requests(ctx, &mut done.requests);
@@ -142,8 +146,10 @@ impl Editor {
     /// * `commands` - What they asked for.
     pub(crate) fn run_asked_actions(&mut self, ctx: &Context, commands: &mut Commands) {
         for asked in commands.take_actions() {
-            let input = asked.settings.map(ActionInput::Settings);
-            self.act(ctx, asked.id, input, asked.gesture);
+            match asked.settings.map(ActionInput::Settings) {
+                Ok(input) => self.act(ctx, asked.id, input, asked.gesture, asked.label),
+                Err(error) => self.report_action(asked.id, &error),
+            }
         }
     }
 
@@ -313,6 +319,7 @@ impl Editor {
                 session: &mut self.session,
                 workspace: &workspace,
                 game,
+                tasks: &self.action_tasks,
                 party: self.party.view(),
                 looks: self.panels.looks(),
                 answer: Value::Null,
@@ -335,8 +342,10 @@ impl Editor {
     /// * `ctx` - The window.
     /// * `commands` - What they asked for.
     pub(crate) fn follow_requests(&mut self, ctx: &Context, commands: &mut Commands) {
-        if let Some(scene) = commands.take_scene() {
-            self.leave_scene(ctx, Next::OpenFile(scene));
+        match commands.take_scene().map(|scene| self.scene_inside(&scene)) {
+            Some(Ok(scene)) => self.leave_scene(ctx, Next::OpenFile(scene)),
+            Some(Err(error)) => self.report("scene", error),
+            None => {}
         }
         if let Some(workspace) = commands.take_workspace() {
             self.open_workspace(workspace);

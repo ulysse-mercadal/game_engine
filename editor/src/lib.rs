@@ -10,6 +10,7 @@ mod editor;
 mod file_picker;
 mod game;
 mod game_input;
+mod guard;
 mod history;
 mod libraries;
 mod menus;

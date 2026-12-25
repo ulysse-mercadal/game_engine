@@ -160,8 +160,9 @@ impl<A: Action> RegisteredAction for ActionLook<A> {
 
     fn prepare(&self, settings: &ActionInput, ctx: &ActionContext) -> Option<Task<Prepared>> {
         let action = self.action(settings, ctx).ok()?;
+        let prepared = action.prepare(ctx)?;
         action.check(ctx).ok()?;
-        action.prepare(ctx)
+        Some(prepared)
     }
 
     fn run(&self, settings: &ActionInput, ctx: &mut ActionContext) -> Result<(), ActionError> {
