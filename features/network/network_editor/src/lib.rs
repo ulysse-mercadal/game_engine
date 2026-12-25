@@ -1,6 +1,7 @@
 //! The workspace to make games for several players: the game twice, its protocol, the network
 //! to simulate, and what goes through it.
 
+mod actions;
 mod blocks;
 mod code;
 mod file;
@@ -57,6 +58,7 @@ impl EditorPlugin for NetworkEditor {
         registrar.extension_point::<NameLooks>();
         registrar.extension_point::<LinkPresets>();
         registrar.extension_point::<ReadyBlocks>();
+        actions::register(registrar);
         looks::register(registrar);
     }
 }

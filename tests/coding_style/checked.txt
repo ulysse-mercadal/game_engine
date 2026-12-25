@@ -57,6 +57,7 @@ features/modeling/modeling_editor/src/operation_panel.rs
 features/modeling/modeling_editor_types/src/last.rs
 features/modeling/modeling_editor_types/src/running.rs
 features/modeling/modeling_types/src/own.rs
+features/network/network_editor/src/actions.rs
 features/network/network_types/src/wanted.rs
 features/paint
 features/rig
@@ -64,5 +65,6 @@ features/scene/scene_editor/src/actions.rs
 features/scene/scene_editor_types/src/hint.rs
 features/skeleton/skeleton/src/clips.rs
 features/uv
+features/uv/uv_editor/src/actions.rs
 tests/architecture/tests/actions.rs
 tests/coding_style

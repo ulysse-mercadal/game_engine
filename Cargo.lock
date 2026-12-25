@@ -3731,6 +3731,7 @@ name = "network_editor"
 version = "0.1.0"
 dependencies = [
  "asset_editor_types",
+ "bevy_reflect",
  "editor_api",
  "engine_api",
  "glam",
@@ -3739,6 +3740,7 @@ dependencies = [
  "network_types",
  "scene_render_types",
  "scene_types",
+ "serde_json",
 ]
 
 [[package]]
@@ -6173,6 +6175,7 @@ dependencies = [
 name = "uv_editor"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "edit_mesh_types",
  "editor_api",
  "engine_api",
@@ -6182,6 +6185,7 @@ dependencies = [
  "modeling_editor_types",
  "modeling_types",
  "scene_types",
+ "serde_json",
  "uv_types",
 ]
 
