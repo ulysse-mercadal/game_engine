@@ -3,6 +3,7 @@
 mod brush_panel;
 mod hand;
 mod image_panel;
+mod moves;
 mod settings;
 mod surface;
 mod target;
