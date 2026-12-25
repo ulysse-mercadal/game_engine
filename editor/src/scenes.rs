@@ -6,6 +6,7 @@ use crate::menus::Choice;
 use crate::project_files::{self, write_whole};
 use editor_api::egui::{Context, ViewportCommand};
 use editor_api::ui_kit::tr;
+use editor_api::{SavedFile, SavedFiles, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use project::{Project, ProjectError, file_name, read_scene};
@@ -167,9 +168,32 @@ impl Editor {
 
     /// `path` starts from the folder of the project.
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
+        // First, since the scene may use them.
+        self.write_files()?;
         self.write_scene(&path)?;
         self.set_path(Some(path));
         self.history.mark_saved();
+        Ok(())
+    }
+
+    /// Writes what the plugins keep outside of the scene.
+    fn write_files(&self) -> Result<(), ProjectError> {
+        let folder = &self.file.folder;
+        for saver in self.panels.extensions().get::<SavedFiles>() {
+            let files = saver
+                .share()
+                .try_call(|saver| saver.files(WorldView::new(self.world())));
+            let files = files.flatten();
+            let files = files.map_err(|error| ProjectError::new(folder, error))?;
+            for SavedFile { path, content } in files {
+                let full = folder.join(path);
+                if std::fs::read(&full).is_ok_and(|old| old == content) {
+                    continue;
+                }
+                let written = write_whole(&full, &content);
+                written.map_err(|error| ProjectError::new(&full, error))?;
+            }
+        }
         Ok(())
     }
 
@@ -179,7 +203,8 @@ impl Editor {
         let scene = scene.map_err(|error| ProjectError::new(&full, error))?;
         let text = serde_json::to_string_pretty(&scene);
         let text = text.map_err(|error| ProjectError::new(&full, error))?;
-        write_whole(&full, &(text + "\n")).map_err(|error| ProjectError::new(&full, error))
+        write_whole(&full, (text + "\n").as_bytes())
+            .map_err(|error| ProjectError::new(&full, error))
     }
 
     /// Stops the game, then asks what to do with the changes if there are some.

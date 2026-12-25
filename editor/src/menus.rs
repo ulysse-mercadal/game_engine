@@ -3,7 +3,7 @@
 use crate::Editor;
 use crate::scenes::Next;
 use crate::workspaces::{NEXT, PREVIOUS};
-use editor_api::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui};
+use editor_api::egui::{Context, Event, InputState, Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, Language, Typeface, tr, tr_with};
 use editor_api::{Action, ActionContext, Commands, WorldView};
 use engine_api::ecs::catch_panic;
@@ -222,7 +222,11 @@ impl Editor {
 
     fn scene_menu(&mut self) -> Menu {
         let workspace = self.workspace();
-        let actions = self.panels.actions(&self.engine);
+        let mut actions = self.panels.actions(&self.engine);
+        let is_elsewhere = |action: &Action| action.workspace.is_some_and(|it| it != workspace.id);
+        actions.retain(|(action, _)| !is_elsewhere(action));
+        // For their shortcuts to come first.
+        actions.sort_by_key(|(action, _)| action.workspace.is_none());
         let items = actions.into_iter().map(|(action, is_ready)| {
             let is_here = workspace.uses(action.workspace);
             let is_enabled = is_ready && is_here && self.is_action_enabled(&action);
@@ -251,7 +255,7 @@ impl Editor {
             Line::Item(item.checked(preferences.language() == language))
         });
         let current = self.workspace().id;
-        let workspaces = self.panels.workspaces().into_iter().map(|workspace| {
+        let workspaces = self.panels.workspaces().iter().map(|workspace| {
             Item::new(tr(workspace.label), Choice::Workspace(workspace.id))
                 .icon(workspace.icon)
                 .checked(workspace.id == current)
@@ -361,11 +365,9 @@ impl Editor {
         }
         // A text being written has its own undo, for instance.
         shortcuts.retain(|(_, choice)| !is_writing || choice.is_about_files());
-        // First, or the shorter shortcut would take it.
-        shortcuts.sort_by_key(|(shortcut, _)| !shortcut.modifiers.shift);
-        let pressed = shortcuts
-            .into_iter()
-            .find(|(shortcut, _)| ui.input_mut(|input| input.consume_shortcut(shortcut)));
+        let mut shortcuts = shortcuts.into_iter();
+        let pressed =
+            shortcuts.find(|(shortcut, _)| ui.input_mut(|input| consume(input, shortcut)));
         match pressed {
             Some((_, choice)) if is_writing => self.choose_after_text(ui.ctx(), choice),
             Some((_, choice)) => self.choose(ui.ctx(), choice),
@@ -427,7 +429,7 @@ impl Editor {
                 selection: &mut self.selection,
                 extensions: self.panels.extensions(),
                 session: &mut self.session,
-                workspace: workspace.id,
+                workspace: &workspace,
             })
         });
         if result.is_ok() {
@@ -454,6 +456,12 @@ impl Line {
 fn menu(title: &'static str, items: impl IntoIterator<Item = Item>) -> Menu {
     let lines = items.into_iter().map(Line::Item).collect();
     Menu { title, lines }
+}
+
+/// Unlike with egui, a shortcut does not work with more modifiers than its own.
+fn consume(input: &mut InputState, shortcut: &KeyboardShortcut) -> bool {
+    let is_exact = input.modifiers.matches_exact(shortcut.modifiers);
+    is_exact && input.consume_shortcut(shortcut)
 }
 
 fn press(shortcut: KeyboardShortcut) -> Event {

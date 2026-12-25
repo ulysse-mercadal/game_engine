@@ -121,6 +121,8 @@ the window needs the library `xkbcommon-x11` under X11.
   Double-click it to add it to the scene, or to open it if it is a scene. `Import` copies
   files of the disk in the project, with those they need. So does dropping them on the
   window, except under Wayland.
+- Go from one workspace to another with the tabs at the top, or with Ctrl+Page Up and
+  Ctrl+Page Down. Each one has the panels that its task needs, arranged as you left them.
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
   theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
@@ -181,6 +183,11 @@ A plugin also adds actions to the menu `Scene`, with their shortcuts, and tells 
 components look: their icon, the names and units of their fields, and lines to draw over
 the view. `light_editor` does only that. Components need no panel: the inspector builds
 theirs from their type.
+
+A workspace is a tab at the top of the window with panels arranged for a task. Each one comes
+from a plugin, with `EditorRegistrar::workspace`, and can show the panels of others. The one
+of the scene has every panel added with `EditorRegistrar::panel`; those added with
+`workspace_panel` are only in the workspaces that name them.
 
 Plugins of the editor complete each other as those of the engine do, with extension
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the

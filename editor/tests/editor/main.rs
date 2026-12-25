@@ -9,6 +9,7 @@ mod scenes;
 mod selection;
 mod tools;
 mod window;
+mod workspaces;
 
 use assets::open_models;
 use editor::{Editor, Project};

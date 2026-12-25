@@ -342,7 +342,9 @@ impl SceneView {
             projection: &projection,
             view: response,
         };
-        let is_taken = tools::use_current(ui, ctx.extensions, &mut tool);
+        // Otherwise the user could not see which one it is.
+        let has_tools = ctx.workspace.uses(None);
+        let is_taken = has_tools && tools::use_current(ui, ctx.extensions, &mut tool);
         let is_free = !is_taken && ui.input(|input| !input.pointer.any_down());
         let is_clicked = response.clicked() && !is_taken;
         let pointer = response.hover_pos().filter(|_| is_free || is_clicked);

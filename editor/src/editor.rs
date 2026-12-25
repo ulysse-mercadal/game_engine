@@ -388,7 +388,7 @@ impl Editor {
                 thumbnails,
                 scene: &scene,
                 game,
-                workspace: workspace.id,
+                workspace: &workspace,
             };
             let margin = if panel.is_full { 0.0 } else { size::GAP };
             let area = ui.max_rect();
@@ -428,7 +428,10 @@ impl Editor {
         if dropped.is_empty() {
             return;
         }
-        let panel = self.panels.iter().find(|panel| panel.takes_files);
+        let workspace = self.workspace();
+        let is_here = |id| workspace.panels.iter().any(|panel| panel.id == id);
+        let panels = self.panels.iter().filter(|panel| panel.takes_files);
+        let panel = panels.max_by_key(|panel| (self.is_panel_open(panel.id), is_here(panel.id)));
         let Some(panel) = panel.map(|panel| panel.id) else {
             let text = tr("No panel takes files.").to_owned();
             return self.messages.add(Level::Warning, "assets", text);

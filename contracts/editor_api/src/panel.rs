@@ -1,4 +1,6 @@
-use crate::{Commands, FilePicker, Looks, Messages, Selection, Stats, Thumbnails, View, WorldView};
+use crate::{
+    Commands, FilePicker, Looks, Messages, Selection, Stats, Thumbnails, View, Workspace, WorldView,
+};
 use egui::Ui;
 use engine_api::{Extensions, ResourceMap};
 use ui_kit::Icon;
@@ -50,8 +52,8 @@ pub struct PanelContext<'a> {
     /// Name of the scene.
     pub scene: &'a str,
     pub game: GameState,
-    /// Id of the current [`Workspace`](crate::Workspace).
-    pub workspace: &'a str,
+    /// The current one.
+    pub workspace: &'a Workspace,
 }
 
 /// What the game does inside the editor.

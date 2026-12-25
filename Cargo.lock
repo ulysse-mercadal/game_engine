@@ -1417,6 +1417,7 @@ dependencies = [
  "egui",
  "engine_api",
  "render_api",
+ "serde",
  "ui_kit",
 ]
 
