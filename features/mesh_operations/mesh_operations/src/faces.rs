@@ -4,7 +4,7 @@ use crate::common::{groups, selected_faces};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, newell_normal};
 use engine_api::ecs::Component;
-use mesh_tools_types::triangulate_faces;
+use mesh_tools_types::{Selection, triangulate_faces};
 use modeling_types::{Operation, OperationError};
 
 /// Turns the selected faces to look the other way.
