@@ -59,7 +59,7 @@ fn sphere(distance: f32) -> f32 {
     (1.0 - distance * distance).max(0.0).sqrt()
 }
 
-/// Goes down fast, then slowly.
+/// Goes down slowly, then fast.
 ///
 /// # Arguments
 ///
