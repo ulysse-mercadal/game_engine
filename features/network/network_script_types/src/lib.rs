@@ -8,6 +8,7 @@ mod edit;
 mod message;
 mod operand;
 mod parse;
+mod part;
 mod uses;
 mod words;
 

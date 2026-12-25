@@ -44,29 +44,42 @@ pub fn is_operand(script: &Script, span: &Range<usize>) -> bool {
     found
 }
 
-/// How operations hold each other, whatever their signs.
-pub fn structure(script: &Script) -> String {
+/// How operations hold each other, whatever their signs and their parentheses. Nothing tells
+/// what is inside of the values that are `hidden`.
+pub fn structure(script: &Script, hidden: &[Range<usize>]) -> String {
     let mut structure = String::new();
-    each_value(script.body(), &mut |value, is_operand| {
-        // Each value comes before those that it holds.
-        let is_operation = matches!(value.kind, ExpressionKind::Operation { .. });
-        structure.push(match (is_operand, is_operation) {
-            (true, true) => 'o',
-            (true, false) => 'v',
-            (false, true) => 'O',
-            (false, false) => 'V',
-        });
+    each_body_value(script.body(), &mut |value| {
+        describe(value, hidden, &mut structure);
     });
     structure
 }
 
+fn describe(value: &Expression, hidden: &[Range<usize>], structure: &mut String) {
+    if hidden.contains(&value.span) {
+        return structure.push('?');
+    }
+    match &value.kind {
+        ExpressionKind::Group(inner) => return describe(inner, hidden, structure),
+        ExpressionKind::Operation { .. } => structure.push('o'),
+        _ => structure.push('v'),
+    }
+    structure.push('(');
+    for inner in inner_values(value) {
+        describe(inner, hidden, structure);
+    }
+    structure.push(')');
+}
+
 /// Calls something for every value, with whether it is an operand.
 fn each_value(body: &Body, call: &mut dyn FnMut(&Expression, bool)) {
+    each_body_value(body, &mut |value| visit(value, false, call));
+}
+
+/// Calls something for every value that is not inside of another one.
+fn each_body_value(body: &Body, call: &mut dyn FnMut(&Expression)) {
     for block in &body.blocks {
-        for value in values_of(block) {
-            visit(value, false, call);
-        }
-        block.bodies().for_each(|body| each_value(body, call));
+        values_of(block).into_iter().for_each(&mut *call);
+        block.bodies().for_each(|body| each_body_value(body, call));
     }
 }
 
@@ -85,18 +98,18 @@ fn values_of(block: &Block) -> Vec<&Expression> {
 
 fn visit(value: &Expression, is_operand: bool, call: &mut dyn FnMut(&Expression, bool)) {
     call(value, is_operand);
+    let is_operation = matches!(value.kind, ExpressionKind::Operation { .. });
+    for inner in inner_values(value) {
+        visit(inner, is_operation, call);
+    }
+}
+
+fn inner_values(value: &Expression) -> Vec<&Expression> {
     match &value.kind {
-        ExpressionKind::Operation { left, right, .. } => {
-            visit(left, true, call);
-            visit(right, true, call);
-        }
-        ExpressionKind::Group(inner) => visit(inner, false, call),
-        ExpressionKind::Call(inner) => {
-            inner.arguments.iter().for_each(|it| visit(it, false, call));
-        }
-        ExpressionKind::Table(fields) => {
-            fields.iter().for_each(|(_, it)| visit(it, false, call));
-        }
-        _ => {}
+        ExpressionKind::Operation { left, right, .. } => vec![left, right],
+        ExpressionKind::Group(inner) => vec![inner],
+        ExpressionKind::Call(inner) => inner.arguments.iter().collect(),
+        ExpressionKind::Table(fields) => fields.iter().map(|(_, value)| value).collect(),
+        _ => Vec::new(),
     }
 }

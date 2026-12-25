@@ -226,6 +226,12 @@ fn an_operation_keeps_its_values() {
         ("log(a * b + c)", "*", "/", "log(a / b + c)"),
         ("log(a .. b .. c)", "..", "==", "log(a == b .. c)"),
         ("log((a + b) * c)", "+", "-", "log((a - b) * c)"),
+        ("log(a*b)", "*", "+", "log(a+b)"),
+        ("log(a*b)", "*", "and", "log(a and b)"),
+        ("log(1*2)", "*", "..", "log(1 .. 2)"),
+        ("log(a+-2)", "+", "-", "log(a- -2)"),
+        ("log(a*b+c)", "*", "or", "log((a or b)+c)"),
+        ("log(a+b*c)", "+", "^", "log(a^(b*c))"),
     ] {
         check(
             before,
@@ -239,6 +245,13 @@ fn an_operation_keeps_its_values() {
         ("log(x * y)", "y", "(a + b)", "log(x * (a + b))"),
         ("log(x * y)", "y", "-2", "log(x * -2)"),
         ("log(x)", "x", "a or b", "log(a or b)"),
+        ("log(a-x)", "x", "-2", "log(a- -2)"),
+        ("log(x^2)", "x", "-2", "log((-2)^2)"),
+        ("log(x^2)", "x", "-a", "log((-a)^2)"),
+        ("log(2^x)", "x", "-2", "log(2^-2)"),
+        ("log((x)and(b))", "(x)", "x", "log(x and(b))"),
+        ("log(x..b)", "x", "5", "log(5 ..b)"),
+        ("log(x*2)", "x", "a+b", "log((a+b)*2)"),
     ] {
         check(
             before,
@@ -306,6 +319,14 @@ fn several_changes_can_come_at_once() {
     ];
     let changed = script.edit_all(&edits).unwrap();
     assert_eq!(changed.text(), "rate(60)\nlog(0)\nlog(2)\n");
+
+    // Each one is right alone, but `-2^b` is `-(2^b)`.
+    let script = parse("log(a*b)");
+    let edits = [
+        Edit::Value(4..5, "-2".to_owned()),
+        Edit::Operator(5..6, "^".to_owned()),
+    ];
+    assert!(script.edit_all(&edits).is_err());
 }
 
 #[test]

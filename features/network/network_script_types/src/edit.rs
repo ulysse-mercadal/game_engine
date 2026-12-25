@@ -1,6 +1,7 @@
 //! Changes the text of a script where a block is.
 
-use crate::operand::{is_operand, structure};
+use crate::operand::{is_operand, operation, structure};
+use crate::part::{Part, PartKind, write_parts};
 use crate::{Block, Body, Path, Script, parse};
 use network_types::NetworkError;
 use std::ops::Range;
@@ -30,9 +31,6 @@ impl Edit {
     }
 }
 
-/// Texts that replace parts.
-type Parts = Vec<(Range<usize>, String)>;
-
 fn missing() -> NetworkError {
     NetworkError::new("the block is gone")
 }
@@ -46,18 +44,21 @@ impl Script {
     /// The script with changes that were made at the same time. If two of them are about the
     /// same part, the first one wins.
     pub fn edit_all(&self, edits: &[Edit]) -> Result<Self, NetworkError> {
-        let mut parts = Parts::new();
+        let mut parts = Vec::<Part>::new();
         for edit in edits.iter().filter(|edit| !edit.is_about_blocks()) {
-            for (span, text) in self.parts_of(edit)? {
-                self.text.get(span.clone()).ok_or_else(missing)?;
-                let touches =
-                    |other: &Range<usize>| span.start < other.end && other.start < span.end;
-                if !parts.iter().any(|(other, _)| touches(other)) {
-                    parts.push((span, text));
+            for part in self.parts_of(edit)? {
+                self.text.get(part.span.clone()).ok_or_else(missing)?;
+                if !parts.iter().any(|other| other.touches(&part)) {
+                    parts.push(part);
                 }
             }
         }
-        let mut script = self.replace(parts)?;
+        // Each change is right alone, but not always with the others.
+        let is_free = parts.iter().any(|part| part.kind == PartKind::Text);
+        let mut script = match is_free {
+            true => self.replace(parts)?.0,
+            false => self.replace_values(parts)?,
+        };
         // The places of blocks are still the same.
         for edit in edits.iter().filter(|edit| edit.is_about_blocks()) {
             script = Self::parse(script.with_blocks(edit).ok_or_else(missing)?)?;
@@ -65,50 +66,65 @@ impl Script {
         Ok(script)
     }
 
-    fn replace(&self, mut parts: Parts) -> Result<Self, NetworkError> {
-        // The last ones first, not to move the others.
-        parts.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
-        let mut text = self.text.clone();
-        for (span, new) in parts {
-            text.replace_range(span, &self.with_line_ends(&new));
+    /// Also gives where the new values are.
+    fn replace(&self, mut parts: Vec<Part>) -> Result<(Self, Vec<Range<usize>>), NetworkError> {
+        for part in &mut parts {
+            part.text = self.with_line_ends(&part.text);
         }
-        Self::parse(text)
+        let (text, values) = write_parts(&self.text, parts);
+        Ok((Self::parse(text)?, values))
+    }
+
+    /// Fails if an operation would take other values than before.
+    fn replace_values(&self, parts: Vec<Part>) -> Result<Self, NetworkError> {
+        let values = parts.iter().filter(|part| part.kind == PartKind::Value);
+        let old: Vec<_> = values.map(|part| part.span.clone()).collect();
+        let (changed, new) = self.replace(parts)?;
+        match structure(self, &old) == structure(&changed, &new) {
+            true => Ok(changed),
+            false => Err(NetworkError::new("operations would take other values")),
+        }
     }
 
     /// What a change that is not about blocks writes.
-    fn parts_of(&self, edit: &Edit) -> Result<Parts, NetworkError> {
+    fn parts_of(&self, edit: &Edit) -> Result<Vec<Part>, NetworkError> {
+        let free = |span: &Range<usize>, new: &str| Part::new(span.clone(), new, PartKind::Text);
         Ok(match edit {
-            Edit::Replace(span, new) => vec![(span.clone(), new.clone())],
-            Edit::Several(parts) => parts.clone(),
-            Edit::Value(span, new) => {
-                if !parse::is_value(new) {
-                    return Err(NetworkError::new(format!("`{new}` is not a value")));
-                }
-                // Another operation around would take a part of this one.
-                let needs_group = is_operand(self, span) && parse::is_operation(new);
-                let new = match needs_group {
-                    true => format!("({new})"),
-                    false => new.clone(),
-                };
-                vec![(span.clone(), new)]
-            }
+            Edit::Replace(span, new) => vec![free(span, new)],
+            Edit::Several(parts) => parts.iter().map(|(span, new)| free(span, new)).collect(),
+            Edit::Value(span, new) => vec![self.value_part(span, new)?],
             Edit::Operator(span, new) => self.operator_parts(span, new)?,
             Edit::Insert(..) | Edit::Remove(_) | Edit::Move(..) => Vec::new(),
         })
     }
 
-    /// Adds parentheses if the new sign would take other values.
-    fn operator_parts(&self, span: &Range<usize>, new: &str) -> Result<Parts, NetworkError> {
-        let simple = vec![(span.clone(), new.to_owned())];
-        let changed = self.replace(simple.clone())?;
-        if structure(&changed) == structure(self) {
-            return Ok(simple);
+    /// Adds parentheses if an operation around would take a part of the new value.
+    fn value_part(&self, span: &Range<usize>, new: &str) -> Result<Part, NetworkError> {
+        if !parse::is_value(new) {
+            return Err(NetworkError::new(format!("`{new}` is not a value")));
         }
-        let operation = crate::operand::operation(self, span).ok_or_else(missing)?;
-        let mut parts = simple;
+        self.text.get(span.clone()).ok_or_else(missing)?;
+        let part = Part::new(span.clone(), new, PartKind::Value);
+        let is_simple = !(is_operand(self, span) && parse::is_operation(new));
+        if is_simple && self.replace_values(vec![part.clone()]).is_ok() {
+            return Ok(part);
+        }
+        Ok(Part {
+            text: format!("({new})"),
+            ..part
+        })
+    }
+
+    /// Adds parentheses if the new sign would take other values.
+    fn operator_parts(&self, span: &Range<usize>, new: &str) -> Result<Vec<Part>, NetworkError> {
+        let operation = operation(self, span).ok_or_else(missing)?;
+        let mut parts = vec![Part::new(span.clone(), new, PartKind::Sign)];
+        if self.replace_values(parts.clone()).is_ok() {
+            return Ok(parts);
+        }
         let mut group = |span: Range<usize>| {
-            parts.push((span.start..span.start, "(".to_owned()));
-            parts.push((span.end..span.end, ")".to_owned()));
+            parts.push(Part::new(span.start..span.start, "(", PartKind::Sign));
+            parts.push(Part::new(span.end..span.end, ")", PartKind::Sign));
         };
         operation.operands.into_iter().for_each(&mut group);
         if operation.is_operand {
