@@ -25,7 +25,7 @@ mod workspace;
 mod world;
 
 pub use action::{Action, ActionContext};
-pub use commands::{Commands, Request};
+pub use commands::{Commands, HeldShortcuts, Request};
 pub use egui;
 pub use engine_api;
 pub use entry::{BUILD_ID, symbol};

@@ -37,6 +37,7 @@ pub fn edit(
         .collect();
     let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &choices);
     if is_over {
+        hold_shortcuts(ctx.commands, &choices);
         for (key, domain) in DOMAINS {
             if is_key_pressed(ui, key) {
                 select_elements(ctx.commands, state, Some(edited), domain);
@@ -84,6 +85,15 @@ pub fn edit(
     if let Some(choice) = chosen {
         leave_controls(ui);
         start(ui, ctx, state, edited, choice);
+    }
+}
+
+/// The keys are for the mesh while the mouse is over the view, and not for its object.
+fn hold_shortcuts(commands: &mut Commands, choices: &[Choice]) {
+    let of_menus = menus(choices).into_iter().flat_map(|menu| menu.shortcuts);
+    let of_choices = choices.iter().flat_map(|choice| &choice.entry.shortcuts);
+    for shortcut in of_menus.chain(of_choices) {
+        commands.hold_shortcut(*shortcut);
     }
 }
 

@@ -337,7 +337,7 @@ impl Editor {
     }
 
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
-        if self.dialog.is_some() || self.are_shortcuts_held {
+        if self.dialog.is_some() {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();
@@ -364,6 +364,7 @@ impl Editor {
                 (KeyboardShortcut::new(modifiers, Key::Backspace), choice)
             }));
         }
+        shortcuts.retain(|(shortcut, _)| !self.held_shortcuts.has(shortcut));
         // A text being written has its own undo, for instance.
         shortcuts.retain(|(_, choice)| !is_writing || choice.is_about_files());
         let mut shortcuts = shortcuts.into_iter();

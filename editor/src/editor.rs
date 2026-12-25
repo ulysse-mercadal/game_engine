@@ -20,8 +20,8 @@ use editor_api::ui_kit::{
     size, tr, tr_with,
 };
 use editor_api::{
-    Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Request, Selection, Stats,
-    Thumbnails, WorldView,
+    Commands, EditorPlugin, FilePicker, HeldShortcuts, Level, Messages, PanelContext, Request,
+    Selection, Stats, Thumbnails, WorldView,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
@@ -47,7 +47,7 @@ pub struct Editor {
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
     pub(crate) captured: Option<Rect>,
     /// See [`Commands::hold_shortcuts`](editor_api::Commands::hold_shortcuts).
-    pub(crate) are_shortcuts_held: bool,
+    pub(crate) held_shortcuts: HeldShortcuts,
     pub(crate) messages: Messages,
     pub(crate) workspaces: Workspaces,
     pub(crate) selection: Selection,
@@ -99,7 +99,7 @@ impl Default for Editor {
             game: None,
             gamepads: None,
             captured: None,
-            are_shortcuts_held: false,
+            held_shortcuts: HeldShortcuts::default(),
             messages: Messages::default(),
             workspaces: Workspaces::default(),
             selection: Selection::default(),
@@ -214,7 +214,7 @@ impl Editor {
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
-        self.are_shortcuts_held = commands.holds_shortcuts();
+        self.held_shortcuts = commands.take_held_shortcuts();
         for preview in commands.take_previews() {
             if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
                 self.report("scene", error.to_string());
