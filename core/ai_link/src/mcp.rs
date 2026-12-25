@@ -46,6 +46,10 @@ struct Calls {
 /// Answers an AI until it closes the input. Calls are done one after the other by another
 /// thread, for the AI to be able to give them up meanwhile.
 ///
+/// Sending a call to the other thread cannot fail, since that thread only ends after this
+/// one. It ignores the errors when it writes an answer: this one finds out that the AI is
+/// gone.
+///
 /// # Arguments
 ///
 /// * `input` - The messages of the AI, one for each line.
@@ -54,7 +58,7 @@ struct Calls {
 ///
 /// # Errors
 ///
-/// Fails if the input cannot be read, or if the output cannot be written.
+/// Fails if the input cannot be read, or if an answer that needs no call cannot be written.
 pub fn serve(
     mut input: impl BufRead,
     output: impl Write + Send,
@@ -199,7 +203,7 @@ fn write(output: &Mutex<impl Write>, message: &Value) -> io::Result<()> {
 /// # Arguments
 ///
 /// * `message` - The message.
-/// * `name` - Where to write the name of the AI, once it tells it.
+/// * `name` - Where to write the name of the AI, if the message gives it.
 fn answer(message: &Value, name: &Mutex<String>) -> Option<Value> {
     let Some(method) = message["method"].as_str() else {
         let is_answer = message.get("result").or(message.get("error")).is_some();
@@ -230,7 +234,7 @@ fn failure(id: &Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-/// Tells the AI what this program can do, and writes its name.
+/// Tells the AI what this program can do, and remembers the name of the AI.
 ///
 /// # Arguments
 ///
