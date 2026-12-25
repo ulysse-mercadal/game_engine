@@ -364,6 +364,7 @@ fn value_ui(
         links_scale: Cell::new(settings.links_scale),
         layers: layer_names(ctx.world),
         files,
+        choices: choices(ctx.world, look),
     };
     let default = default.as_ref();
     let edit = fields::edit(ui, main, info, default, look, &mixed, &options);
@@ -482,4 +483,14 @@ fn name(component: &ComponentDescriptor) -> &'static str {
 
 fn label(action: &str, component: &ComponentDescriptor) -> String {
     format!("{action} {}", name(component))
+}
+
+/// What the texts of a component can be.
+fn choices(
+    world: WorldView,
+    look: Option<&ComponentLook>,
+) -> Vec<(&'static str, Vec<(String, String)>)> {
+    let fields = look.into_iter().flat_map(|look| &look.fields);
+    let choices = fields.filter_map(|field| Some((field.name, field.choices?(world))));
+    choices.collect()
 }

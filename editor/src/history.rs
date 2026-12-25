@@ -92,6 +92,19 @@ impl History {
         Ok(targets)
     }
 
+    /// Makes a change that is undone with the last one.
+    pub fn extend(
+        &mut self,
+        world: &mut World,
+        command: Box<dyn Command>,
+    ) -> Result<(), CommandError> {
+        let inverse = apply_safely(command, world)?;
+        if let Some(last) = self.done.last_mut() {
+            last.commands.push(inverse);
+        }
+        Ok(())
+    }
+
     /// Nothing can be added to the last change anymore, see
     /// [`Commands::drag`](editor_api::Commands::drag).
     pub fn end_gesture(&mut self) {

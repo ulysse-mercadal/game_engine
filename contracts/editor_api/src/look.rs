@@ -24,6 +24,9 @@ pub struct ComponentLook {
 /// Lines to draw over the scene for a selected entity, in the world.
 pub type Outline = fn(WorldView, Entity) -> Vec<Vec<[f32; 3]>>;
 
+/// Values that a text can take, with what the user reads for each one.
+pub type Choices = fn(WorldView) -> Vec<(String, String)>;
+
 #[derive(Clone, Debug)]
 pub struct FieldLook {
     /// In the code.
@@ -41,6 +44,8 @@ pub struct FieldLook {
     pub absent: &'static str,
     /// What a structure is made of.
     pub fields: Vec<FieldLook>,
+    /// For a text that is one of a list.
+    pub choices: Option<Choices>,
     /// What the user reads for the variants of an enum: in the code, then in the editor.
     pub variants: &'static [(&'static str, &'static str)],
 }
@@ -113,6 +118,7 @@ impl FieldLook {
             start: None,
             absent: "",
             fields: Vec::new(),
+            choices: None,
             variants: &[],
         }
     }
@@ -153,6 +159,12 @@ impl FieldLook {
     /// Adds a part of a structure.
     pub fn field(mut self, field: FieldLook) -> Self {
         self.fields.push(field);
+        self
+    }
+
+    /// See [`choices`](Self::choices).
+    pub fn choices(mut self, choices: Choices) -> Self {
+        self.choices = Some(choices);
         self
     }
 

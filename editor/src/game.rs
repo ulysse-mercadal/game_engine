@@ -34,6 +34,7 @@ impl Editor {
         // As without the editor, the game starts with everything that it needs.
         let failures = self.engine.settle();
         self.report_failures(failures);
+        self.hide_previews();
         let scene = match self.engine.world_mut().snapshot() {
             Ok(scene) => scene,
             Err(error) => {

@@ -6,6 +6,7 @@ use egui::{Color32, Image, ImageSource, Pos2, Rect, Ui, Vec2, load::Bytes};
 pub enum Icon {
     Add,
     Animation,
+    Bone,
     Camera,
     Check,
     ChevronDown,
@@ -46,6 +47,7 @@ pub enum Icon {
     Plugin,
     PointLight,
     PreviousKey,
+    Record,
     Redo,
     Remove,
     Reset,
@@ -106,6 +108,7 @@ impl Icon {
         match self {
             Self::Add => source!("add"),
             Self::Animation => source!("animation"),
+            Self::Bone => source!("bone"),
             Self::Camera => source!("camera"),
             Self::Check => source!("check"),
             Self::ChevronDown => source!("chevron_down"),
@@ -146,6 +149,7 @@ impl Icon {
             Self::Plugin => source!("plugin"),
             Self::PointLight => source!("point_light"),
             Self::PreviousKey => source!("previous_key"),
+            Self::Record => source!("record"),
             Self::Redo => source!("redo"),
             Self::Remove => source!("remove"),
             Self::Reset => source!("reset"),
