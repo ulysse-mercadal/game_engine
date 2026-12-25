@@ -30,12 +30,15 @@ endif()
 
 set(CARGO_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo")
 set(CARGO_OUTPUT_DIR "${CARGO_TARGET_DIR}/${CARGO_PROFILE_DIR}")
-# Test dependencies change the features of shared crates. In the same directory,
-# running the tests would replace the libraries that built programs load.
-set(CARGO_TEST_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo-test")
+# The tests share this directory, so that the crates are only built once. This needs the same
+# features for the crates with and without the tests, or running the tests would replace the
+# libraries that built programs load. The CI checks it. The benchmarks need other features, so
+# only the lint includes them.
 set(CARGO_COMMON_ARGS --workspace --profile ${CARGO_PROFILE})
+set(CARGO_BUILD_ARGS ${CARGO_COMMON_ARGS} --exclude ecs_benchmarks)
 if(ENGINE_LOCKED)
     list(APPEND CARGO_COMMON_ARGS --locked)
+    list(APPEND CARGO_BUILD_ARGS --locked)
 endif()
 
 # Directory of the shared std. Asking rustc also installs the pinned toolchain.
@@ -75,7 +78,7 @@ endif()
 
 function(cargo_workspace target)
     add_custom_target(${target} ALL
-        COMMAND ${CARGO_COMMAND} build ${CARGO_COMMON_ARGS} --target-dir "${CARGO_TARGET_DIR}"
+        COMMAND ${CARGO_COMMAND} build ${CARGO_BUILD_ARGS} --target-dir "${CARGO_TARGET_DIR}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Building the Cargo workspace (${CARGO_PROFILE})"
         USES_TERMINAL
@@ -84,14 +87,14 @@ endfunction()
 
 function(cargo_workspace_tests name)
     add_test(NAME ${name}
-        COMMAND ${CARGO_COMMAND} test ${CARGO_COMMON_ARGS} --target-dir "${CARGO_TEST_TARGET_DIR}"
+        COMMAND ${CARGO_COMMAND} test ${CARGO_BUILD_ARGS} --target-dir "${CARGO_TARGET_DIR}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endfunction()
 
 # Builds what `cargo_workspace_tests` runs, without running it.
 function(cargo_workspace_build_tests target)
     add_custom_target(${target}
-        COMMAND ${CARGO_COMMAND} test ${CARGO_COMMON_ARGS} --no-run --target-dir "${CARGO_TEST_TARGET_DIR}"
+        COMMAND ${CARGO_COMMAND} test ${CARGO_BUILD_ARGS} --no-run --target-dir "${CARGO_TARGET_DIR}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Building the tests of the Cargo workspace (${CARGO_PROFILE})"
         USES_TERMINAL
@@ -113,7 +116,7 @@ endfunction()
 function(cargo_workspace_lint target)
     add_custom_target(${target}
         COMMAND ${CARGO_COMMAND} fmt --all --check
-        COMMAND ${CARGO_COMMAND} clippy ${CARGO_COMMON_ARGS} --all-targets --target-dir "${CARGO_TEST_TARGET_DIR}" -- -D warnings
+        COMMAND ${CARGO_COMMAND} clippy ${CARGO_COMMON_ARGS} --all-targets --target-dir "${CARGO_TARGET_DIR}" -- -D warnings
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Checking format and lints"
         USES_TERMINAL

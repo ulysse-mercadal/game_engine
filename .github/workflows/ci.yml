@@ -58,7 +58,6 @@ jobs:
           path: |
             ~/.cargo/registry
             build/${{ matrix.preset }}/cargo
-            build/${{ matrix.preset }}/cargo-test
           key: ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-
@@ -75,6 +74,14 @@ jobs:
         run: cmake --build --preset lint
       - name: Build the tests
         run: cmake --build --preset ${{ matrix.preset }} --target engine_tests
+      # See cmake/Cargo.cmake. A dependency of the tests that changes the features of the
+      # others makes this fail.
+      - name: Check that the tests use the same libraries as the programs
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cmake --build --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/build.log"
+          ! grep Compiling "$RUNNER_TEMP/build.log"
       - name: Record what was built
         if: github.ref == 'refs/heads/dev'
         shell: bash
@@ -87,7 +94,6 @@ jobs:
           path: |
             ~/.cargo/registry
             build/${{ matrix.preset }}/cargo
-            build/${{ matrix.preset }}/cargo-test
           key: ${{ steps.cache.outputs.cache-primary-key }}
       # A driver sometimes crashes there, and the output of the tests does not say where.
       - name: Keep the memory of what crashes
@@ -112,7 +118,7 @@ jobs:
         if: runner.os == 'Windows' && failure() && steps.test.outcome == 'failure'
         shell: pwsh
         env:
-          _NT_SYMBOL_PATH: ${{ github.workspace }}\build\${{ matrix.preset }}\cargo-test\debug\deps;srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
+          _NT_SYMBOL_PATH: ${{ github.workspace }}\build\${{ matrix.preset }}\cargo\debug\deps;srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
         run: |
           $debugger = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
           foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP\dumps\*.dmp") {
