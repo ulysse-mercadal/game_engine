@@ -135,7 +135,12 @@ impl Influence {
         pulls.filter(|(_, weight)| *weight > 0.0)
     }
 
-    fn blend(&self, moves: &[Affine3A]) -> Affine3A {
+    /// The move of a vertex that the bones pull. What nothing pulls stays there.
+    ///
+    /// # Arguments
+    ///
+    /// * `moves` - those of the bones, in the space of the mesh
+    pub fn blend(&self, moves: &[Affine3A]) -> Affine3A {
         let mut matrix = Mat3A::ZERO;
         let mut translation = Vec3A::ZERO;
         let mut total = 0.0;
