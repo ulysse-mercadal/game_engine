@@ -1,5 +1,5 @@
 use crate::messages::EditorPanels;
-use editor_api::egui::Ui;
+use editor_api::egui::{Context, KeyboardShortcut, Order, Rect, Ui};
 use editor_api::ui_kit::{Icon, add_texts};
 use editor_api::{
     Action, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
@@ -54,6 +54,8 @@ pub struct PanelSlot {
     /// `None` if it is only in the workspaces that name it.
     pub place: Option<Place>,
     pub view: View,
+    /// Where it was drawn in the last frame, if it was.
+    area: Option<Rect>,
     panel: Box<dyn Panel>,
     /// Why it was stopped.
     failure: Option<String>,
@@ -63,8 +65,17 @@ impl PanelSlot {
     /// Draws the panel. Returns why it stopped, if it just did: it must not be drawn
     /// again until it is restarted.
     pub fn ui(&mut self, ui: &mut Ui, context: &mut PanelContext) -> Option<String> {
+        self.area = Some(ui.clip_rect());
         self.failure = catch_panic(|| self.panel.ui(ui, context)).err();
         self.failure.clone()
+    }
+
+    /// See [`Panel::shortcuts`].
+    fn shortcuts(&self) -> Vec<KeyboardShortcut> {
+        match self.failure {
+            None => catch_panic(|| self.panel.shortcuts()).unwrap_or_default(),
+            Some(_) => Vec::new(),
+        }
     }
 
     pub fn failure(&self) -> Option<&str> {
@@ -121,6 +132,25 @@ impl Panels {
             add_panel(&mut panels, panel.id, place);
         }
         panels
+    }
+
+    /// To call before the panels are drawn.
+    pub fn forget_areas(&mut self) {
+        self.iter_mut().for_each(|panel| panel.area = None);
+    }
+
+    /// The keys that are for the panel under the mouse. A menu or a dialog can be over it.
+    pub fn shortcuts(&self, ctx: &Context) -> Vec<KeyboardShortcut> {
+        let mouse = ctx.pointer_latest_pos().filter(|mouse| {
+            let layer = ctx.layer_id_at(*mouse);
+            layer.is_none_or(|layer| layer.order == Order::Background)
+        });
+        let Some(mouse) = mouse else {
+            return Vec::new();
+        };
+        let is_under = |panel: &&PanelSlot| panel.area.is_some_and(|it| it.contains(mouse));
+        let panel = self.iter().find(is_under);
+        panel.map_or_else(Vec::new, PanelSlot::shortcuts)
     }
 
     pub fn extensions(&self) -> &Extensions {
@@ -306,6 +336,7 @@ impl Installed {
                 takes_files: registered.panel.takes_files(),
                 place: registered.place,
                 view: View::default(),
+                area: None,
                 panel: registered.panel,
                 failure: None,
             });
