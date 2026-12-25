@@ -1445,6 +1445,9 @@ dependencies = [
  "sha2",
  "shader_pass",
  "shadow",
+ "skeleton",
+ "skeleton_editor",
+ "skeleton_types",
  "stats_editor",
  "sys-locale",
  "tempfile",
@@ -2236,6 +2239,7 @@ dependencies = [
  "scene",
  "scene_types",
  "serde_json",
+ "skeleton_types",
  "tempfile",
  "urlencoding",
 ]
@@ -2487,6 +2491,7 @@ checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 name = "import"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "engine",
  "engine_api",
  "glam",
@@ -4472,6 +4477,51 @@ name = "siphasher"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
+
+[[package]]
+name = "skeleton"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "bytemuck",
+ "engine",
+ "engine_api",
+ "forward",
+ "glam",
+ "light",
+ "render",
+ "render_api",
+ "render_testing",
+ "scene",
+ "scene_render_types",
+ "scene_types",
+ "shader_pass",
+ "shadow",
+ "skeleton_types",
+]
+
+[[package]]
+name = "skeleton_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "glam",
+ "scene_editor_types",
+ "scene_types",
+ "skeleton_types",
+]
+
+[[package]]
+name = "skeleton_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "engine_api",
+ "glam",
+ "scene_types",
+ "thiserror 2.0.24",
+]
 
 [[package]]
 name = "skrifa"
