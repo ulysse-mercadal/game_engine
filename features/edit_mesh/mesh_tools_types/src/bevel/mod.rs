@@ -2,7 +2,7 @@ mod dome;
 mod maker;
 mod plan;
 
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh, LARGEST};
 use glam::Vec3;
 use maker::Maker;
 use plan::Plan;
@@ -29,18 +29,33 @@ pub enum BevelTarget {
     Edges,
 }
 
-/// Replaces edges, or vertices, by new faces. `weight` gives for each edge, or each vertex, the
+/// A mesh once it is cut.
+#[derive(Clone, Debug)]
+pub struct Beveled {
+    pub mesh: EditMesh,
+    /// The faces that were there come first. This is the first one of the others.
+    pub first_new_face: u32,
+}
+
+/// Replaces edges, or vertices, by new faces. `None` if there would be more than [`LARGEST`]
+/// elements. `weight` gives for each edge, or each vertex, the
 /// part of the width that it gets: nothing happens to those with 0. Edges that do not have two
 /// faces stay.
-pub fn bevel(mesh: &EditMesh, bevel: &Bevel, weight: impl Fn(u32) -> f32) -> EditMesh {
+pub fn bevel(mesh: &EditMesh, bevel: &Bevel, weight: impl Fn(u32) -> f32) -> Option<Beveled> {
     let mut plan = Plan::new(mesh, *bevel, weight);
     if bevel.is_clamped {
         plan.clamp();
     }
-    match plan.scale > 0.0 && plan.is_cut.contains(&true) {
-        true => Maker::new(&plan).make(),
-        false => mesh.clone(),
+    if plan.size() > LARGEST {
+        return None;
     }
+    Some(match plan.scale > 0.0 && plan.is_cut.contains(&true) {
+        true => Maker::new(&plan).make(),
+        false => Beveled {
+            mesh: mesh.clone(),
+            first_new_face: mesh.count(Domain::Face) as u32,
+        },
+    })
 }
 
 /// A point between `a` and `b`, on a curve that goes towards `corner`. With a profile of 0.5

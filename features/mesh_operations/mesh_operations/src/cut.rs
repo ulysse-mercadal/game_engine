@@ -1,12 +1,11 @@
 use crate::common::{membership, selected, with_selection};
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use mesh_tools_types::{Selection, edge_ring};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::HashMap;
 
-/// More would fill the memory before the user can change their mind.
 const MAX_CUTS: u32 = 500;
 
 /// Cuts the selected edges, and the faces between them.
@@ -30,7 +29,7 @@ impl Operation for Subdivide {
         }
         let cuts = self.cuts.clamp(1, MAX_CUTS);
         let part = |_, cut: u32| (cut + 1) as f32 / (cuts + 1) as f32;
-        let cut = cut_edges(mesh, &selection.edges, cuts, part);
+        let cut = cut_edges(mesh, &selection.edges, cuts, part)?;
         let edges = [cut.pieces, cut.lines].concat();
         let edges = membership(cut.mesh.count(Domain::Edge), edges);
         let selection = Selection::of_edges(&cut.mesh, |edge| edges[edge as usize]);
@@ -93,7 +92,7 @@ impl Operation for LoopCut {
                 false => part + slide,
             }
         };
-        let cut = cut_edges(mesh, &edges, cuts, part);
+        let cut = cut_edges(mesh, &edges, cuts, part)?;
         let lines = membership(cut.mesh.count(Domain::Edge), cut.lines);
         let selection = Selection::of_edges(&cut.mesh, |edge| lines[edge as usize]);
         Ok(with_selection(cut.mesh, &selection))
@@ -113,7 +112,15 @@ struct Cut {
 /// Faces with four sides get lines across when two opposite sides are cut, and a grid when all
 /// of them are. Triangles that are cut all around get smaller triangles. The others only get
 /// the new vertices.
-fn cut_edges(mesh: &EditMesh, edges: &[bool], cuts: u32, part: impl Fn(u32, u32) -> f32) -> Cut {
+fn cut_edges(
+    mesh: &EditMesh,
+    edges: &[bool],
+    cuts: u32,
+    part: impl Fn(u32, u32) -> f32,
+) -> Result<Cut, OperationError> {
+    if size_once_cut(mesh, edges, cuts as usize) > LARGEST {
+        return Err(OperationError::too_large());
+    }
     let topology = Topology::new(mesh);
     let mut builder = MeshBuilder::new(mesh);
     for vertex in 0..mesh.count(Domain::Vertex) as u32 {
@@ -162,11 +169,25 @@ fn cut_edges(mesh: &EditMesh, edges: &[bool], cuts: u32, part: impl Fn(u32, u32)
             _ => cutter.polygon(index),
         }
     }
-    Cut {
+    Ok(Cut {
         lines: cutter.new,
         mesh: cutter.builder.finish(),
         pieces,
-    }
+    })
+}
+
+/// About how many edges or faces there will be, whichever are more.
+fn size_once_cut(mesh: &EditMesh, edges: &[bool], cuts: usize) -> usize {
+    let faces = mesh.faces().map(|face| {
+        let cut = face.edges().filter(|edge| edges[*edge as usize]);
+        match cut.count() {
+            0 => 1,
+            1 | 2 => cuts + 1,
+            _ => (cuts + 1) * (cuts + 1),
+        }
+    });
+    let edges = edges.iter().filter(|is_cut| **is_cut).count() * cuts;
+    faces.sum::<usize>().max(edges)
 }
 
 struct Cutter<'a> {
