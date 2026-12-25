@@ -83,6 +83,26 @@ macro_rules! values {
                 }
             }
 
+            /// Values of this type for elements that follow each other.
+            ///
+            /// # Arguments
+            ///
+            /// * `parts` - Those of each part, with how many elements it has. They get the
+            ///   default value without any, or if the type is another one.
+            pub(crate) fn joined(&self, parts: [(Option<Arc<Self>>, usize); 2]) -> Self {
+                match self {
+                    $(Self::$name(_) => {
+                        let parts = parts.into_iter().flat_map(|(values, count)| {
+                            match values.as_deref() {
+                                Some(Self::$name(values)) => values.clone(),
+                                _ => vec![<$type>::default(); count],
+                            }
+                        });
+                        Self::$name(parts.collect())
+                    }),*
+                }
+            }
+
             /// Whether two elements have the same value.
             ///
             /// # Arguments
