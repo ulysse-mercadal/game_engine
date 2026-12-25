@@ -8,7 +8,7 @@ use import_types::{ImportReport, ImportReports, Model};
 use light_types::DirectionalLight;
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
-use scene_types::{Camera, GlobalTransform, Mesh, MeshInstance, Transform};
+use scene_types::{Camera, DrawnMeshes, GlobalTransform, Mesh, MeshInstance, Transform};
 use std::error::Error;
 use std::path::Path;
 
@@ -96,13 +96,20 @@ fn add_light_and_camera(world: &mut World, size: [u32; 2]) -> Result<(), Box<dyn
 /// Center and radius of a sphere around everything there is to draw.
 fn bounds(world: &World) -> Option<(Vec3, f32)> {
     let assets = world.resource::<Assets>()?;
-    let objects = world.query::<(&MeshInstance, &GlobalTransform)>();
-    let points = objects.iter().flat_map(|(object, place)| {
-        let mesh = assets.get::<Mesh>(&object.mesh);
-        let vertices = mesh.map_or(&[][..], Mesh::vertices);
-        let positions = vertices.iter().map(|vertex| Vec3::from(vertex.position));
-        positions.map(|position| place.affine.transform_point3(position))
-    });
+    let instances = world.query::<(&MeshInstance, &GlobalTransform)>();
+    let computed = world.query::<(&DrawnMeshes, &GlobalTransform)>();
+    let computed = computed
+        .iter()
+        .flat_map(|(meshes, place)| meshes.0.iter().map(move |mesh| (mesh, place)));
+    let points = instances
+        .iter()
+        .chain(computed)
+        .flat_map(|(object, place)| {
+            let mesh = assets.get::<Mesh>(&object.mesh);
+            let vertices = mesh.map_or(&[][..], Mesh::vertices);
+            let positions = vertices.iter().map(|vertex| Vec3::from(vertex.position));
+            positions.map(|position| place.affine.transform_point3(position))
+        });
     let corners = points.map(|point| (point, point));
     let (low, high) =
         corners.reduce(|(low, high), (point, _)| (low.min(point), high.max(point)))?;
