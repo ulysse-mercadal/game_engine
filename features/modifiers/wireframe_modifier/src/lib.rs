@@ -41,6 +41,8 @@ impl Default for Wireframe {
 }
 
 impl Modifier for Wireframe {
+    /// New vertices go above and below each vertex, then above and below each corner,
+    /// inside of its face.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let topology = Topology::new(mesh);
         let directions = thickness_directions(mesh, &topology);
@@ -52,7 +54,6 @@ impl Modifier for Wireframe {
         let mut both = |place, direction, from: &Mix| {
             [half, -half].map(|side| builder.vertex(place + direction * side, from.clone()))
         };
-        // Above and below each vertex, then above and below each corner, inside of its face.
         let outside = (0..)
             .zip(&directions)
             .map(|(vertex, direction)| both(mesh.position(vertex), *direction, &Mix::copy(vertex)));

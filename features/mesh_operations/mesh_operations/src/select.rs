@@ -185,6 +185,8 @@ pub struct HideSelected {
 const DOMAINS: [Domain; 3] = [Domain::Vertex, Domain::Edge, Domain::Face];
 
 impl Operation for HideSelected {
+    /// When the rest is hidden, this also takes the vertices and the edges that nothing
+    /// uses.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
@@ -194,7 +196,6 @@ impl Operation for HideSelected {
             let selected = selection.list(domain).iter();
             let is_wanted = domain == self.what.domain();
             let hidden = hidden.into_iter().zip(selected);
-            // The rest also has what the wanted elements never use.
             let is_alone = |element: u32| match domain {
                 Domain::Vertex => topology.vertex_edges(element).is_empty(),
                 Domain::Edge => topology.edge_corners(element).is_empty(),

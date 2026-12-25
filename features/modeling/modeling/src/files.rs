@@ -18,6 +18,10 @@ pub(crate) struct Reading {
 }
 
 /// Keeps in memory the meshes of the files that objects use.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 pub(crate) fn follow(world: &World) {
     let resources = (
         world.resource_mut::<Assets>(),
@@ -63,12 +67,26 @@ pub(crate) fn follow(world: &World) {
     });
 }
 
+/// Reads a mesh from its file.
+///
+/// # Arguments
+///
+/// * `file` - The file.
 fn read(file: &SourceFile) -> ReadMesh {
     let bytes = file.read().map_err(|error| error.to_string())?;
     EditMesh::from_bytes(&bytes).map_err(|error| error.to_string())
 }
 
-/// What was changed here stays, whatever the file has now.
+/// Keeps what was read from a file. What was changed here stays, whatever the file has
+/// now. So does a mesh that is the same as the one of the file: nothing is computed
+/// again.
+///
+/// # Arguments
+///
+/// * `assets` - The meshes in memory.
+/// * `files` - What is known of the files.
+/// * `path` - The path of the file.
+/// * `mesh` - The mesh that was read, or why it was not.
 fn take(assets: &mut Assets, files: &mut MeshFiles, path: &str, mesh: ReadMesh) {
     let current = assets.get::<StoredMesh>(path).map(|mesh| mesh.0.clone());
     let is_changed_here = current.as_ref().is_some_and(|current| {
@@ -76,7 +94,6 @@ fn take(assets: &mut Assets, files: &mut MeshFiles, path: &str, mesh: ReadMesh) 
         !matches!(known, Some(MeshFile::Known(known)) if Arc::ptr_eq(known, current))
     });
     let file = match (mesh, current) {
-        // The same one stays, so that nothing is computed again.
         (Ok(mesh), Some(current)) if *current == mesh => MeshFile::Known(current),
         (Ok(mesh), _) => {
             let mesh = Arc::new(mesh);

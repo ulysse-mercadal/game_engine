@@ -3,6 +3,12 @@ use edit_mesh_types::{Domain, EditMesh, names};
 use mesh_testing::{assert_ball, cube, grid};
 use modeling_types::{Modifier, Places};
 
+/// How many faces there are once the modifier is applied.
+///
+/// # Arguments
+///
+/// * `bevel` - The modifier.
+/// * `mesh` - The mesh.
 fn faces(bevel: &Bevel, mesh: &EditMesh) -> usize {
     let mesh = bevel.apply(mesh, &Places::default()).unwrap();
     mesh.count(Domain::Face)

@@ -3,6 +3,11 @@ use glam::Vec3;
 use mesh_testing::{cube, grid};
 use modeling_types::{Modifier, Places};
 
+/// A modifier that goes all the way to a shape of two meters.
+///
+/// # Arguments
+///
+/// * `shape` - The shape.
 fn cast(shape: Shape) -> Cast {
     Cast {
         shape,

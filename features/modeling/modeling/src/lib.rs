@@ -24,6 +24,8 @@ impl LogicPlugin for ModelingPlugin {
         Manifest::new("modeling", env!("CARGO_PKG_VERSION")).depends_on("scene")
     }
 
+    /// The system that applies the modifiers needs the whole world: the components that
+    /// they read are not known here.
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<EditableMesh>();
         registrar.component::<StackedModifier>();
@@ -41,7 +43,6 @@ impl LogicPlugin for ModelingPlugin {
         registrar.shared_resource::<Assets>();
         registrar.shared_resource::<Tasks>();
         registrar.shared_resource::<Extensions>();
-        // The components that modifiers read are not known here, so it needs the whole world.
         let system = FnSystem::new("modeling.shapes", Access::new(), |ctx| {
             ctx.deferred().run(|world| {
                 files::follow(world);

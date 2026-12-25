@@ -8,16 +8,34 @@ use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Limit, Operation};
 use std::f32::consts::FRAC_PI_2;
 
+/// The mesh with only these vertices selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `vertices` - The vertices.
 fn select(mut mesh: EditMesh, vertices: &[u32]) -> EditMesh {
     let selection = Selection::of_vertices(&mesh, |vertex| vertices.contains(&vertex));
     selection.write(&mut mesh);
     mesh
 }
 
+/// The elements that are selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `domain` - The kind of element.
 fn selected(mesh: &EditMesh, domain: Domain) -> Vec<u32> {
     Selection::of(mesh).elements(domain).collect()
 }
 
+/// Checks that two points are almost at the same place.
+///
+/// # Arguments
+///
+/// * `a` - The first point.
+/// * `b` - The second point.
 fn assert_near(a: Vec3, b: Vec3) {
     assert!(a.distance(b) < 1e-4, "{a} is not {b}");
 }
@@ -41,6 +59,7 @@ fn vertices_move() {
     assert_eq!(moved.position(3), mesh.position(3));
 }
 
+/// The vertex on the diagonal is closer in a straight line than along the edges.
 #[test]
 fn a_spread_moves_what_is_around() {
     let mesh = select(grid(4), &[12]);
@@ -54,7 +73,6 @@ fn a_spread_moves_what_is_around() {
         assert_near(moved.position(12), mesh.position(12) + Vec3::Y);
         assert!((0.1..0.9).contains(&moved.position(11).y));
         assert_eq!(moved.position(10).y, 0.0);
-        // On the diagonal, closer in a straight line than along the edges.
         assert_eq!(moved.position(6).y > 0.0, !follows_edges);
     }
 }
@@ -176,6 +194,7 @@ fn whole_parts_are_selected() {
     assert!(SelectLinked { from: Some(99) }.apply(&two).is_err());
 }
 
+/// The faces next to a hidden one still use its vertices, so these stay.
 #[test]
 fn what_is_hidden_comes_back() {
     let mesh = select(grid(3), &[0, 1, 4, 5]);
@@ -185,7 +204,6 @@ fn what_is_hidden_comes_back() {
     };
     let hidden = faces.apply(&mesh).unwrap();
     assert!(hidden.value::<bool>(Domain::Face, names::HIDDEN, 0));
-    // The faces next to it still use its vertices.
     assert!(!hidden.value::<bool>(Domain::Vertex, names::HIDDEN, 5));
     assert!(hidden.value::<bool>(Domain::Vertex, names::HIDDEN, 0));
     let all = SelectAll::default().apply(&hidden).unwrap();
