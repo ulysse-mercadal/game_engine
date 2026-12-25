@@ -58,6 +58,10 @@ impl Codec {
     ///
     /// Fails if there is a value for a field that does not exist, or if a value does
     /// not fit in its field.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no message at this place in the protocol.
     pub fn encode(&self, index: usize, values: &Value) -> Result<Vec<u8>, NetworkError> {
         let message = &self.protocol.messages[index];
         let given = values.as_object();
@@ -89,6 +93,10 @@ impl Codec {
     ///
     /// Fails if the bytes are not what the fields expect, or if there are too many of
     /// them.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no message at this place in the protocol.
     pub fn decode(&self, index: usize, bytes: &[u8]) -> Result<Value, NetworkError> {
         let message = &self.protocol.messages[index];
         let mut reader = BitReader::new(bytes);
@@ -145,13 +153,13 @@ fn check(kind: &dyn FieldKind, field: &Field) -> Result<(), NetworkError> {
     }
 }
 
-/// Tells where a problem is. `None` if the plugin of the field panicked.
+/// Adds the message and the field to an error, to tell where the problem is.
 ///
 /// # Arguments
 ///
 /// * `message` - The message.
 /// * `field` - The field.
-/// * `result` - What the plugin of the field gave.
+/// * `result` - What the plugin of the field gave, or `None` if it panicked.
 fn at<T>(
     message: &Message,
     field: &Field,

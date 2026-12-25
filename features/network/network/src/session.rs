@@ -186,7 +186,7 @@ impl Meter {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     /// * `size` - Its size, in bytes.
     fn add(&mut self, now: Duration, size: usize) {
         self.total.packets += 1;
@@ -198,7 +198,7 @@ impl Meter {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     fn read(&mut self, now: Duration) -> Traffic {
         let is_old = |time: Duration| now.saturating_sub(time) > Self::PERIOD;
         while self.latest.front().is_some_and(|(time, _)| is_old(*time)) {
@@ -217,7 +217,7 @@ impl Other {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     /// * `more` - How many just came.
     fn count_messages(&mut self, now: Duration, more: usize) -> usize {
         let (since, count) = &mut self.messages;
@@ -304,7 +304,8 @@ impl Session {
         })
     }
 
-    /// What is in the script, if it changed.
+    /// What is in the script, if it changed. `None` too if it cannot be read, which is
+    /// remembered as a problem.
     pub fn changed_script(&mut self) -> Option<String> {
         match self.watch.read(self.time)? {
             Ok(text) => Some(text),
@@ -316,8 +317,8 @@ impl Session {
     }
 
     /// Goes on with another version of the script. One that is wrong changes nothing.
-    /// If the messages are not the same, the session has to start again, because those
-    /// on their way have another meaning.
+    /// If the messages or the transport are not the same, the session has to start
+    /// again, because messages on their way have another meaning.
     ///
     /// # Arguments
     ///
@@ -411,8 +412,9 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// Fails if the server stopped, refused the player or does not answer, or if
-    /// something panicked.
+    /// Fails if something panicked. For a client, also if the server stopped, refused
+    /// the player, does not answer, sent something wrong or cannot follow, or if the
+    /// connection was closed.
     pub fn step(&mut self, world: &mut World, delta: Duration) -> Result<(), NetworkError> {
         self.time += delta;
         let conditions = world.resource::<LinkConditions>();
@@ -740,7 +742,8 @@ impl Session {
         self.run_script(Moment::Join, None, &[player.into()]);
     }
 
-    /// The number of a new player: the one that it wants, if nobody has it.
+    /// The number of a new player: the one that it wants if it is from 1 to 64 and
+    /// nobody has it, or else the first free one.
     ///
     /// # Arguments
     ///

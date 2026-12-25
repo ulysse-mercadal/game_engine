@@ -45,7 +45,7 @@ impl Watch {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     pub fn read(&mut self, now: Duration) -> Option<Result<String, NetworkError>> {
         if now < self.next {
             return None;

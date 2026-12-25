@@ -104,7 +104,8 @@ impl Script {
             .map(|mut host| change(&mut host))
     }
 
-    /// Calls what the script gave for a moment. One that fails does not stop the others.
+    /// Calls what the script gave for a moment, and returns the errors. One that fails
+    /// does not stop the others.
     ///
     /// # Arguments
     ///

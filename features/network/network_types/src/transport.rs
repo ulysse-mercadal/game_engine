@@ -38,7 +38,9 @@ pub trait Transport: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails if the address makes no sense, or if the system refuses.
+    /// Fails if the transport already knows that it cannot connect. What it only learns
+    /// later, such as an address that makes no sense, comes from [`Endpoint::receive`]
+    /// as [`TransportEvent::Closed`].
     fn connect(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError>;
 }
 

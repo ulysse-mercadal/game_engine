@@ -25,6 +25,10 @@ impl<T: Send + 'static> Search<T> {
     ///
     /// * `address` - The address, as the user wrote it.
     /// * `find` - Finds what is at an address. `None` if there is nothing.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the system cannot start a thread.
     pub fn new(address: &str, find: fn(&str) -> Option<T>) -> Self {
         let address = address.to_owned();
         let (sender, answer) = channel();
@@ -50,7 +54,8 @@ impl<T: Send + 'static> Search<T> {
     }
 }
 
-/// A machine can have several addresses, and only listen to one.
+/// The addresses that a name means, since a machine can have several and only listen to
+/// one. `None` if the name is not found, or if the port is missing. It can block.
 ///
 /// # Arguments
 ///

@@ -100,7 +100,7 @@ impl Connection {
     /// * `protocol` - The messages that can go through it.
     /// * `is_stream` - Whether the transport already sends again what is lost, and keeps the order.
     /// * `largest` - Size of the largest packet that the transport takes.
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     pub fn new(protocol: &Protocol, is_stream: bool, largest: usize, now: Duration) -> Self {
         let channels = protocol.messages.iter().map(|message| Channel {
             is_reliable: message.is_reliable,
@@ -131,6 +131,11 @@ impl Connection {
     /// # Arguments
     ///
     /// * `largest_packet` - Size of the largest packet that the transport takes.
+    ///
+    /// # Panics
+    ///
+    /// Panics in debug builds if `largest_packet` is smaller than the headers, which
+    /// take 49 bytes.
     pub fn largest_message(largest_packet: usize) -> usize {
         largest_packet - PACKET_HEADER - MESSAGE_HEADER
     }
@@ -141,7 +146,8 @@ impl Connection {
         self.ping
     }
 
-    /// Share of the latest packets that did not arrive.
+    /// Share of the latest packets that did not arrive, from 0 to 1. `None` if the
+    /// transport hides it, or if no packet has been judged yet.
     pub fn loss(&self) -> Option<f32> {
         if self.is_stream || self.arrivals.is_empty() {
             return None;
@@ -154,7 +160,7 @@ impl Connection {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     pub fn is_gone(&self, now: Duration) -> bool {
         let is_silent = now.saturating_sub(self.last_heard) > TIMEOUT;
         let is_deaf = now.saturating_sub(self.last_answer) > 2 * TIMEOUT;
@@ -165,7 +171,7 @@ impl Connection {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     pub fn hear(&mut self, now: Duration) {
         self.last_heard = now;
     }
@@ -181,6 +187,10 @@ impl Connection {
     ///
     /// Fails if too many messages are already waiting. If this one had to arrive, the
     /// connection is then broken, because the other end would never see the hole.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no message at this place in the protocol.
     pub fn send(&mut self, message: usize, body: Vec<u8>) -> Result<(), NetworkError> {
         if self.waiting.len() >= MOST_WAITING {
             self.is_broken |= self.channels[message].is_reliable;
@@ -205,7 +215,7 @@ impl Connection {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     pub fn urgent_answer(&mut self, now: Duration) -> Option<Data> {
         (self.unanswered >= MOST_UNANSWERED).then(|| self.packet(Vec::new(), now))
     }
@@ -214,7 +224,7 @@ impl Connection {
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     pub fn packets(&mut self, now: Duration) -> Vec<Data> {
         let mut packets = Vec::new();
         let mut messages = Vec::new();
@@ -238,11 +248,12 @@ impl Connection {
 
     /// Messages that never left, or that should have been answered by now. Some of the
     /// reliable ones have to wait, but not the others, which are only useful now. Those
-    /// that are not reliable leave for good.
+    /// that are not reliable leave for good. On a stream, which loses nothing, all of
+    /// them leave at once and for good.
     ///
     /// # Arguments
     ///
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     fn take_due(&mut self, now: Duration) -> Vec<SentMessage> {
         let retry = self.ping.map_or(FIRST_RETRY, |ping| ping.mul_f64(1.5));
         let retry = retry.max(SHORTEST_RETRY);
@@ -277,7 +288,7 @@ impl Connection {
     /// # Arguments
     ///
     /// * `messages` - The messages, which may be none.
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     fn packet(&mut self, messages: Vec<SentMessage>, now: Duration) -> Data {
         let number = self.next_packet;
         self.next_packet += 1;
@@ -309,7 +320,7 @@ impl Connection {
     /// # Arguments
     ///
     /// * `packet` - What arrived.
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     ///
     /// # Errors
     ///
@@ -350,7 +361,7 @@ impl Connection {
     /// # Arguments
     ///
     /// * `number` - Number of the packet.
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     fn is_new(&mut self, number: u32, now: Duration) -> bool {
         let Some(received) = &mut self.received else {
             self.received = Some(Received {
@@ -383,7 +394,7 @@ impl Connection {
     /// # Arguments
     ///
     /// * `answer` - What the other end tells about the packets that it got.
-    /// * `now` - Time since the start of the session.
+    /// * `now` - Time since the game started.
     fn read_answer(&mut self, answer: Answer, now: Duration) -> Result<(), NetworkError> {
         if answer.last >= self.next_packet {
             return Err(NetworkError::new("an answer comes before its packet"));

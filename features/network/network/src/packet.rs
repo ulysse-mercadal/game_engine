@@ -116,7 +116,7 @@ impl Packet {
         writer.finish()
     }
 
-    /// Also gives the token. The bytes can come from anyone.
+    /// Reads a packet, and returns it after its token. The bytes can come from anyone.
     ///
     /// # Arguments
     ///
