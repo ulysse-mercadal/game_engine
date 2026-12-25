@@ -42,10 +42,12 @@ pub struct FaceCorners<'a> {
 }
 
 impl FaceCorners<'_> {
+    /// How many corners the face has.
     pub fn len(&self) -> usize {
         self.corners.len()
     }
 
+    /// Whether the face has no corner.
     pub fn is_empty(&self) -> bool {
         self.corners.is_empty()
     }
@@ -55,6 +57,7 @@ impl FaceCorners<'_> {
         self.first..self.first + self.corners.len() as u32
     }
 
+    /// The vertex of each corner, in the order around the face.
     pub fn vertices(
         &self,
     ) -> impl ExactSizeIterator<Item = u32> + DoubleEndedIterator + Clone + '_ {
@@ -72,7 +75,19 @@ impl FaceCorners<'_> {
 pub const LARGEST: usize = 4_000_000;
 
 impl EditMesh {
-    /// Edges of faces are created. `loose` has those that no face uses.
+    /// A mesh without any attribute. The edges of the faces are created.
+    ///
+    /// # Arguments
+    ///
+    /// * `positions` - The place of each vertex.
+    /// * `faces` - The vertices around each face.
+    /// * `loose` - The ends of the edges that no face uses.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a face or an edge uses a vertex that is not there, if a face has less
+    /// than three vertices or has one twice, if both ends of a loose edge are the same,
+    /// or if a loose edge is there twice.
     pub fn new(
         positions: Vec<Vec3>,
         faces: &[Vec<u32>],
@@ -102,6 +117,10 @@ impl EditMesh {
 
     /// Whether nobody could see the difference: only what the user selected or hid to edit it,
     /// and other values [for tools](names::FOR_TOOLS), may not be the same.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The mesh to compare it with.
     pub fn looks_like(&self, other: &Self) -> bool {
         self.without_tools().is_same(&other.without_tools())
     }
@@ -123,6 +142,12 @@ impl EditMesh {
     ///
     /// * `other` - the one that may share a part of it
     pub(crate) fn bytes_apart(&self, other: &Self) -> usize {
+        /// The size in bytes of a list, 0 if both meshes share it.
+        ///
+        /// # Arguments
+        ///
+        /// * `one` - The list of the first mesh.
+        /// * `other` - The list of the other mesh.
         fn list<T>(one: &Arc<Vec<T>>, other: &Arc<Vec<T>>) -> usize {
             match Arc::ptr_eq(one, other) {
                 true => 0,
@@ -148,8 +173,19 @@ impl EditMesh {
             + weights
     }
 
-    /// Looks first at what both share, which is faster than comparing it.
+    /// Whether both meshes are equal. Looks first at what they share, which is faster
+    /// than comparing it.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The mesh to compare it with.
     fn is_same(&self, other: &Self) -> bool {
+        /// Whether both parts are equal.
+        ///
+        /// # Arguments
+        ///
+        /// * `one` - The part of the first mesh.
+        /// * `other` - The part of the other mesh.
         fn is_same<T: PartialEq>(one: &Arc<T>, other: &Arc<T>) -> bool {
             Arc::ptr_eq(one, other) || one == other
         }
@@ -169,6 +205,10 @@ impl EditMesh {
     }
 
     /// How many elements of this kind it has.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element.
     pub fn count(&self, domain: Domain) -> usize {
         match domain {
             Domain::Vertex => self.positions.len(),
@@ -178,14 +218,25 @@ impl EditMesh {
         }
     }
 
+    /// The place of each vertex.
     pub fn positions(&self) -> &[Vec3] {
         &self.positions
     }
 
+    /// The place of each vertex, to move them.
     pub fn positions_mut(&mut self) -> &mut [Vec3] {
         Arc::make_mut(&mut self.positions).as_mut_slice()
     }
 
+    /// The place of a vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this vertex.
     pub fn position(&self, vertex: u32) -> Vec3 {
         self.positions[vertex as usize]
     }
@@ -195,6 +246,15 @@ impl EditMesh {
         &self.edges
     }
 
+    /// The corners of a face.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this face.
     pub fn face(&self, face: u32) -> FaceCorners<'_> {
         let face = face as usize;
         let first = face
@@ -207,16 +267,33 @@ impl EditMesh {
         }
     }
 
+    /// The corners of each face.
     pub fn faces(&self) -> impl ExactSizeIterator<Item = FaceCorners<'_>> + '_ {
         (0..self.face_ends.len() as u32).map(|face| self.face(face))
     }
 
     /// The vertex of a corner.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this corner.
     pub fn corner_vertex(&self, corner: u32) -> u32 {
         self.corners[corner as usize].vertex
     }
 
     /// The edge from a corner to the next one of its face.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this corner.
     pub fn corner_edge(&self, corner: u32) -> u32 {
         self.corners[corner as usize].edge
     }
@@ -226,15 +303,29 @@ impl EditMesh {
         &self.materials
     }
 
+    /// Replaces the materials that the faces choose from.
+    ///
+    /// # Arguments
+    ///
+    /// * `materials` - The names of the materials.
     pub fn set_materials(&mut self, materials: Vec<String>) {
         self.materials = materials;
     }
 
+    /// How much each group pulls the vertices.
     pub fn weights(&self) -> &Weights {
         &self.weights
     }
 
-    /// `weights` has one item for each vertex, or none at all.
+    /// Replaces how much each group pulls the vertices.
+    ///
+    /// # Arguments
+    ///
+    /// * `weights` - The new weights. They have one item for each vertex, or none at all.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is another number of items.
     pub fn set_weights(&mut self, weights: Weights) -> Result<(), EditMeshError> {
         if !weights.vertices.is_empty() {
             self.check_count("weights", Domain::Vertex, weights.vertices.len())?;
@@ -243,6 +334,13 @@ impl EditMesh {
         Ok(())
     }
 
+    /// Checks that there is one value for each element.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - What the values are called in the error.
+    /// * `domain` - The kind of element that has the values.
+    /// * `count` - How many values there are.
     fn check_count(&self, name: &str, domain: Domain, count: usize) -> Result<(), EditMeshError> {
         let expected = self.count(domain);
         match count == expected {
@@ -264,20 +362,42 @@ impl EditMesh {
         &self.attributes
     }
 
-    /// `None` if there are no such values, or if they have another type.
+    /// The values that have this name. `None` if there are none, or if they have
+    /// another type.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element that has the values.
+    /// * `name` - The name of the values.
     pub fn values<T: AttributeValue>(&self, domain: Domain, name: &str) -> Option<&[T]> {
         let mut attributes = self.attributes.iter();
         let attribute = attributes.find(|it| it.domain == domain && it.name == name)?;
         T::read(&attribute.values)
     }
 
-    /// One value, the default one if the mesh has none.
+    /// One value, or the default one if [`values`](Self::values) finds none.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element that has the value.
+    /// * `name` - The name of the values.
+    /// * `index` - The element.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there are such values but not this element.
     pub fn value<T: AttributeValue>(&self, domain: Domain, name: &str, index: u32) -> T {
         let values = self.values(domain, name);
         values.map_or(T::default(), |values| values[index as usize])
     }
 
-    /// Adds default values if there are none, or if they have another type.
+    /// The values that have this name, to change them. Default ones are added if there
+    /// are none, and replace those that have another type.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element that has the values.
+    /// * `name` - The name of the values.
     pub fn values_mut<T: AttributeValue>(&mut self, domain: Domain, name: &str) -> &mut [T] {
         if self.values::<T>(domain, name).is_none() {
             self.store(domain, name, vec![T::default(); self.count(domain)]);
@@ -289,6 +409,16 @@ impl EditMesh {
     }
 
     /// Replaces the values that have this name, or adds them.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element that has the values.
+    /// * `name` - The name of the values.
+    /// * `values` - The new values, one for each element.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are more or less values than elements.
     pub fn set_values<T: AttributeValue>(
         &mut self,
         domain: Domain,
@@ -300,6 +430,14 @@ impl EditMesh {
         Ok(())
     }
 
+    /// Replaces the values that have this name, or adds them, without looking at how
+    /// many there are.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element that has the values.
+    /// * `name` - The name of the values.
+    /// * `values` - The new values, one for each element.
     pub(crate) fn store<T: AttributeValue>(&mut self, domain: Domain, name: &str, values: Vec<T>) {
         let values = Arc::new(T::store(values));
         let mut attributes = self.attributes.iter_mut();
@@ -313,7 +451,12 @@ impl EditMesh {
         }
     }
 
-    /// Returns whether they were there.
+    /// Removes the values that have this name, and returns whether they were there.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element that has the values.
+    /// * `name` - The name of the values.
     pub fn remove_values(&mut self, domain: Domain, name: &str) -> bool {
         let count = self.attributes.len();
         self.attributes
@@ -337,12 +480,21 @@ impl EditMesh {
         chosen.or_else(|| self.uv_maps().next())
     }
 
+    /// Chooses the texture coordinates that the mesh is drawn with.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the texture coordinates.
     pub fn set_drawn_uv(&mut self, name: impl Into<String>) {
         self.drawn_uv = name.into();
     }
 
     /// The material of a face, as a position in [`materials`](Self::materials). It is the last
     /// one if the face chose one that is not there anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
     pub fn face_material(&self, face: u32) -> usize {
         let chosen: i32 = self.value(Domain::Face, names::MATERIAL, face);
         let last = self.materials.len().saturating_sub(1);
@@ -385,6 +537,14 @@ pub(crate) fn check_edges(vertices: usize, edges: &[[u32; 2]]) -> Result<(), Edi
     Ok(())
 }
 
+/// Checks that something only uses vertices that are there.
+///
+/// # Arguments
+///
+/// * `element` - What kind of element uses them, for the error.
+/// * `index` - The element that uses them, for the error.
+/// * `count` - How many vertices there are.
+/// * `used` - The vertices that it uses.
 fn check_vertices(
     element: &'static str,
     index: usize,

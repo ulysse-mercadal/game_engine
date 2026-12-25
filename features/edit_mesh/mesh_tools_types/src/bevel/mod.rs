@@ -37,10 +37,14 @@ pub struct Beveled {
     pub first_new_face: u32,
 }
 
-/// Replaces edges, or vertices, by new faces. `None` if there would be more than [`LARGEST`]
-/// elements. `weight` gives for each edge, or each vertex, the
-/// part of the width that it gets: nothing happens to those with 0. Edges that do not have two
-/// faces stay.
+/// Replaces edges, or vertices, by new faces. Edges that do not have two faces stay.
+/// `None` if there would be more than [`LARGEST`] elements.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `bevel` - The settings.
+/// * `weight` - Gives for each edge, or each vertex, the part of the width that it gets. Nothing happens to those with 0.
 pub fn bevel(mesh: &EditMesh, bevel: &Bevel, weight: impl Fn(u32) -> f32) -> Option<Beveled> {
     let mut plan = Plan::new(mesh, *bevel, weight);
     if bevel.is_clamped {
@@ -60,6 +64,14 @@ pub fn bevel(mesh: &EditMesh, bevel: &Bevel, weight: impl Fn(u32) -> f32) -> Opt
 
 /// A point between `a` and `b`, on a curve that goes towards `corner`. With a profile of 0.5
 /// and a right angle, it is a circle.
+///
+/// # Arguments
+///
+/// * `a` - Where the curve starts.
+/// * `b` - Where it ends.
+/// * `corner` - Where it goes towards.
+/// * `part` - How far along the curve the point is, from 0 to 1.
+/// * `profile` - The shape of the curve, from 0 to 1.
 fn curve(a: Vec3, b: Vec3, corner: Vec3, part: f32, profile: f32) -> Vec3 {
     let center = a + b - corner;
     let (sine, cosine) = (part * std::f32::consts::FRAC_PI_2).sin_cos();
@@ -67,6 +79,11 @@ fn curve(a: Vec3, b: Vec3, corner: Vec3, part: f32, profile: f32) -> Vec3 {
 }
 
 /// Changes the sine or the cosine of a circle for another profile.
+///
+/// # Arguments
+///
+/// * `value` - The sine or the cosine, from 0 to 1.
+/// * `profile` - The shape of the curve, from 0 to 1.
 fn bend(value: f32, profile: f32) -> f32 {
     let power = -std::f32::consts::LN_2 / profile.clamp(0.05, 0.99).sqrt().ln();
     value.max(0.0).powf(2.0 / power)

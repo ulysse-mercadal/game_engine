@@ -10,8 +10,12 @@ const SAME_PLACE: f32 = 1e-6;
 const SAME_NORMAL: f32 = 0.9999;
 
 impl EditMesh {
-    /// The mesh that these triangles draw. Vertices at the same place become one, and edges are
-    /// sharp where the light changed at once.
+    /// The mesh that these triangles draw. Vertices at the same place become one, and
+    /// edges are sharp where the light changed at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The triangles.
     pub fn from_triangles(mesh: &Mesh) -> Self {
         Self::weld(mesh).0
     }
@@ -39,6 +43,8 @@ impl EditMesh {
 
     /// Also gives the vertex that each one of the triangles became.
     ///
+    /// Triangles without a surface, as at the poles of a sphere, are left out.
+    ///
     /// # Arguments
     ///
     /// * `mesh` - the triangles
@@ -60,7 +66,6 @@ impl EditMesh {
         for triangle in mesh.indices().chunks_exact(3) {
             let vertices = triangle.iter().map(|index| welded[*index as usize]);
             let vertices = vertices.map(|vertex| (vertex, Mix::nothing()));
-            // Those without a surface, as at the poles of a sphere, are left out.
             if builder.face(vertices, Mix::nothing()).is_some() {
                 corners.extend(triangle.iter().map(|index| *index as usize));
             }
@@ -76,7 +81,12 @@ impl EditMesh {
         (result, welded)
     }
 
-    /// Finds what is smooth from the normals of the corners.
+    /// Finds what is smooth from the normals of the corners. An edge between flat faces
+    /// is sharp by itself, so it is not marked.
+    ///
+    /// # Arguments
+    ///
+    /// * `normals` - The normal of each corner.
     fn read_smoothness(&mut self, normals: &[Vec3]) {
         let topology = Topology::new(self);
         let is_same = |a: Vec3, b: Vec3| a.dot(b) > SAME_NORMAL;
@@ -90,7 +100,6 @@ impl EditMesh {
             let Ok(sides) = <[u32; 2]>::try_from(topology.edge_corners(edge)) else {
                 return false;
             };
-            // An edge between flat faces is sharp by itself.
             let mut faces = sides.iter().map(|side| topology.corner_face(*side));
             if !faces.any(|face| smooth[face as usize]) {
                 return false;

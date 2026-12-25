@@ -62,10 +62,33 @@ pub struct Attribute {
 
 /// A type that attributes can have.
 pub trait AttributeValue: Copy + Default + Send + Sync + 'static {
+    /// The values, or `None` if they have another type.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values of an attribute.
     fn read(values: &Values) -> Option<&[Self]>;
+
+    /// The values to change them, or `None` if they have another type.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values of an attribute.
     fn write(values: &mut Values) -> Option<&mut [Self]>;
+
+    /// Puts values of this type in an attribute.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values.
     fn store(values: Vec<Self>) -> Values;
+
     /// The value of what is made from several elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values of all the elements that `mix` can use.
+    /// * `mix` - The elements and how much each one counts.
     fn mix(values: &[Self], mix: &Mix) -> Self;
 }
 
@@ -163,12 +186,18 @@ values! {
 }
 
 impl Values {
+    /// Whether there are no values.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
 /// There is nothing between two choices, so the one that counts the most wins.
+///
+/// # Arguments
+///
+/// * `values` - The values of all the elements that `mix` can use.
+/// * `mix` - The elements and how much each one counts.
 fn heaviest<T: Copy + Default>(values: &[T], mix: &Mix) -> T {
     mix.heaviest().map_or(T::default(), |index| values[index])
 }
