@@ -87,8 +87,10 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// Fails if a plugin panics, if it clashes with another one, or if plugins wait for
-    /// each other.
+    /// Fails if a plugin panics while it tells what it brings, if two have the same id,
+    /// if one clashes with another one or with the engine, if plugins or systems wait
+    /// for each other, or if a component cannot be migrated. A plugin that only fails
+    /// while it starts is not an error: its state is then [`PluginState::Failed`].
     pub fn install(&mut self, plugins: Vec<Box<dyn LogicPlugin>>) -> Result<(), PluginError> {
         self.replace(&[], plugins)
     }
@@ -156,7 +158,8 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// Fails if a plugin refuses to start a second time.
+    /// Fails for the same reasons as [`Engine::install`], even because of a plugin that
+    /// is refused or stopped in this engine.
     pub fn twin(&self) -> Result<Self, PluginError> {
         let mut twin = Self::default();
         twin.share(self.plugins.definitions.iter().copied());
@@ -215,7 +218,8 @@ impl Plugins {
         Ok(())
     }
 
-    /// Id of the active plugin that owns the code that failed.
+    /// Id of the plugin that owns the code that failed. `None` if no active plugin
+    /// does.
     ///
     /// # Arguments
     ///
@@ -411,7 +415,8 @@ impl Plugins {
         }
     }
 
-    /// Takes a plugin out of the engine. Its components are kept.
+    /// Stops a plugin and removes what it added, except its components. It stays in the
+    /// list, as waiting.
     ///
     /// # Arguments
     ///

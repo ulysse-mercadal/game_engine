@@ -231,6 +231,11 @@ macro_rules! keys {
                 }
             }
 
+            /// The key that has this [name](Self::name). `None` if there is none.
+            ///
+            /// # Arguments
+            ///
+            /// * `name` - Name of the key, with the same capitals.
             pub fn from_name(name: &str) -> Option<Self> {
                 Self::ALL.iter().copied().find(|key| key.name() == name)
             }

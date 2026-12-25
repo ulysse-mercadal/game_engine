@@ -146,12 +146,13 @@ impl<T: ?Sized> SharedExtension<T> {
     }
 }
 
-/// Uses an item. A panic is added to the failures of its plugin.
+/// Uses an item. `None` if it panics, and the message is then added to the failures of
+/// the item.
 ///
 /// # Arguments
 ///
 /// * `item` - The item.
-/// * `failures` - The failures of the plugin.
+/// * `failures` - The failures of the item.
 /// * `run` - What to do with the item.
 fn call<T, R>(item: T, failures: &Failures, run: impl FnOnce(T) -> R) -> Option<R> {
     let result = catch_panic(|| run(item));
@@ -162,12 +163,11 @@ fn call<T, R>(item: T, failures: &Failures, run: impl FnOnce(T) -> R) -> Option<
 impl Extensions {
     /// Items plugged into `P`, sorted by the id of their plugin.
     ///
-    /// The engine never lets this happen if the caller declared the point with
-    /// [`LogicRegistrar::extension_point`](crate::LogicRegistrar::extension_point).
-    ///
     /// # Panics
     ///
-    /// Panics if one was built against another version of `P`.
+    /// Panics while iterating, on an item that was built against another version of
+    /// `P`. The engine never lets this happen if the caller declared the point with
+    /// [`LogicRegistrar::extension_point`](crate::LogicRegistrar::extension_point).
     pub fn get<P: ExtensionPoint>(&self) -> impl Iterator<Item = Extension<'_, P::Item>> + '_ {
         let provided = self.points.get(P::ID).map_or(&[][..], Vec::as_slice);
         provided.iter().map(|provided| Extension {

@@ -71,11 +71,11 @@ impl Batch {
         })
     }
 
-    /// Checks everything first, so that nothing changes on error. Returns the plugins
-    /// that could not start all the same, which are to be stopped.
-    ///
-    /// The pending changes of the world are applied before, because they could need the
-    /// plugins that are about to go.
+    /// Checks everything first, so that no plugin changes on error. Returns the plugins
+    /// that could not start all the same, which are to be stopped. The pending changes
+    /// of the world are applied before the plugins are swapped, because they could need
+    /// those that are about to go. They stay applied even if a component cannot be
+    /// migrated or the systems cannot be ordered.
     ///
     /// # Arguments
     ///
@@ -85,8 +85,9 @@ impl Batch {
     ///
     /// # Errors
     ///
-    /// Fails if a plugin panics or clashes with another one, or if a component cannot
-    /// be migrated.
+    /// Fails if a plugin panics while it registers, if it clashes with another one or
+    /// with the engine, if a component cannot be migrated, or if systems wait for each
+    /// other.
     pub fn apply(
         self,
         plugins: &mut Plugins,
@@ -403,7 +404,8 @@ fn check_ids(candidates: &[Candidate]) -> Result<(), PluginError> {
     Ok(())
 }
 
-/// Returns the ids of the new systems, grouped by plugin.
+/// Replaces the systems of the schedule, which stays as it was on error. Returns the
+/// ids of the new ones, grouped by plugin.
 ///
 /// # Arguments
 ///

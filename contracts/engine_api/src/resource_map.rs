@@ -44,7 +44,8 @@ impl ResourceMap {
         value.expect("it was just added")
     }
 
-    /// Takes a value out, usually to write it again.
+    /// Takes a value out, usually to write it again. `None` if there is none, or if its
+    /// type was compiled again since, in which case it stays.
     pub fn remove<R: Resource>(&mut self) -> Option<R> {
         self.get::<R>()?;
         let entry = self.entries.remove(R::ID)?;

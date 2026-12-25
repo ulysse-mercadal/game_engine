@@ -118,6 +118,11 @@ impl LogicRegistrar {
     ///
     /// * `phase` - When it runs.
     /// * `system` - The system.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query in the access of the system uses a component twice, once to
+    /// write it.
     pub fn system(&mut self, phase: Phase, system: impl Into<SystemConfig>) {
         let system = system.into();
         for definition in system.access().definitions() {
@@ -141,8 +146,9 @@ impl LogicRegistrar {
         self.registration.callbacks.push(subscribe);
     }
 
-    /// Calls `callback` when a component is attached to or detached from an entity, once the
-    /// systems of the phase are done. This also declares the component.
+    /// Calls `callback` when a component is attached to an entity, detached, enabled or
+    /// disabled, once the systems of the phase are done. This also declares the
+    /// component.
     ///
     /// # Arguments
     ///

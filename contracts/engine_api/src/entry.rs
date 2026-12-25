@@ -21,7 +21,7 @@ impl PluginEntry {
     ///
     /// # Arguments
     ///
-    /// * `crate_name` - Name of the crate of the plugin.
+    /// * `crate_name` - Name of the crate of the plugin as the compiler knows it, with `_` instead of `-`.
     pub fn symbol(crate_name: &str) -> String {
         format!("engine_plugin_{crate_name}")
     }

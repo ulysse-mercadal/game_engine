@@ -91,8 +91,9 @@ impl Assets {
         drop_safely(assets.insert(name.into(), entry));
     }
 
-    /// Changes an asset in place, for one that is long to copy. It gets a new revision, but
-    /// keeps its [origin](Self::origin). `None` if it is not there.
+    /// Changes an asset in place, for one that is long to copy. It gets a new revision,
+    /// but keeps its [origin](Self::origin). `None` if it is not there, or if its type
+    /// was compiled again since.
     ///
     /// # Arguments
     ///
@@ -107,7 +108,8 @@ impl Assets {
     }
 
     /// The revision that an asset had when it was inserted. Those who follow what edits
-    /// change only have to start again when it is another one.
+    /// change only have to start again when it is another one. `None` if it does not
+    /// exist, or if its type was compiled again since.
     ///
     /// # Arguments
     ///
@@ -133,8 +135,9 @@ impl Assets {
         current.filter_map(|(name, entry)| Some((name.as_str(), entry.value.downcast_ref()?)))
     }
 
-    /// Also gives a number that changes each time the asset is replaced. No other
-    /// asset ever has the same, even in another world.
+    /// An asset, with a number that changes each time it is replaced or
+    /// [edited](Self::edit). No other asset ever has the same, even in another world.
+    /// `None` in the same cases as [`get`](Self::get).
     ///
     /// # Arguments
     ///
