@@ -12,6 +12,7 @@ use glam::Vec2;
 use mesh_tools_types::Selection;
 use scene_types::Transform;
 use std::sync::Arc;
+use std::sync::mpsc::{Sender, channel};
 
 const WORKSPACE: &str = "Espace de travail UV";
 const PATH: &str = "models/square.mesh";
@@ -212,12 +213,6 @@ fn the_menu_has_what_plugins_do_to_the_faces() {
     no_message(&window);
 }
 
-/// Operations are done in the background.
-fn finish_tasks(window: &mut Window) {
-    window.state().world().resource::<Tasks>().unwrap().wait();
-    window.run_steps(3);
-}
-
 /// Everything is selected and follows the mouse.
 fn open_moving() -> (Window, Vec<Vec2>) {
     let mut window = open_mesh(squares());
@@ -306,6 +301,7 @@ fn the_settings_of_an_operation_of_the_panel_can_be_changed() {
     finish_tasks(&mut window);
     let packed = places(&window);
     write_number(&mut window, "Marge", "0,15");
+    finish_tasks(&mut window);
     let spread = places(&window);
     assert_ne!(spread, packed);
     let bounds = |places: &[Vec2]| {
@@ -313,8 +309,106 @@ fn the_settings_of_an_operation_of_the_panel_can_be_changed() {
         (high.unwrap() - low.unwrap()).max_element()
     };
     assert!(bounds(&spread) < bounds(&packed));
+    let selected = Selection::of(&mesh(&window));
+    assert_eq!(selected.elements(Domain::Face).count(), 0);
     undo(&mut window);
     assert_eq!(places(&window), packed);
+    no_message(&window);
+}
+
+/// Dragging a number does the operation many times, but there is a single change to undo.
+#[test]
+fn a_setting_that_is_dragged_is_one_change() {
+    let mut window = open_mesh(squares());
+    click(&mut window, "UV");
+    click(&mut window, "Ranger les îlots");
+    finish_tasks(&mut window);
+    write_number(&mut window, "Marge", "0,02");
+    finish_tasks(&mut window);
+    let packed = places(&window);
+    drag_number(&mut window, "0.020");
+    finish_tasks(&mut window);
+    assert_ne!(places(&window), packed);
+    undo(&mut window);
+    assert_eq!(places(&window), packed);
+    no_message(&window);
+}
+
+/// Keeps every thread of the background busy until the result is dropped.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+fn block_tasks(window: &Window) -> Vec<Sender<()>> {
+    let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
+    let block = |_| {
+        let (sender, receiver) = channel::<()>();
+        _ = tasks.start(move || receiver.recv().is_err());
+        sender
+    };
+    (0..16).map(block).collect()
+}
+
+/// Starts to put the whole image on each face, which cannot end before the result is dropped.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+fn start_operation(window: &mut Window) -> Vec<Sender<()>> {
+    let blocked = block_tasks(window);
+    window.get_by_role_and_label(Role::Button, "UV").click();
+    window.run_steps(3);
+    click(window, "Image entière sur chaque face");
+    blocked
+}
+
+#[test]
+fn an_operation_that_ends_during_the_game_can_be_undone() {
+    let mut window = open_mesh(squares());
+    let before = places(&window);
+    drop(start_operation(&mut window));
+    click(&mut window, "Lancer");
+    finish_tasks(&mut window);
+    click(&mut window, "Arrêter");
+    finish_tasks(&mut window);
+    assert_ne!(places(&window), before);
+    undo(&mut window);
+    assert_eq!(places(&window), before);
+    no_message(&window);
+}
+
+#[test]
+fn an_operation_goes_on_whatever_is_selected() {
+    let mut window = open_mesh(squares());
+    let before = places(&window);
+    let blocked = start_operation(&mut window);
+    window.state_mut().selection().clear();
+    window.run_steps(2);
+    drop(blocked);
+    finish_tasks(&mut window);
+    assert_ne!(places(&window), before);
+    no_message(&window);
+}
+
+#[test]
+fn an_operation_waits_for_the_end_of_a_gesture() {
+    let mut window = open_mesh(squares());
+    window.hover_at(on_screen([0.6, 0.6]));
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = places(&window);
+    let blocked = start_operation(&mut window);
+    window.hover_at(on_screen([0.6, 0.6]));
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(on_screen([0.7, 0.7]));
+    window.run_steps(2);
+    drop(blocked);
+    finish_tasks(&mut window);
+    assert_near(&selected(&window)[..1], &[[0.1, 0.1]]);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    finish_tasks(&mut window);
+    assert_ne!(places(&window), before);
+    undo(&mut window);
+    assert_eq!(places(&window), before);
     no_message(&window);
 }
 

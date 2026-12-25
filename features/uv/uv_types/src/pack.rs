@@ -1,5 +1,5 @@
-use crate::islands::{fold, is_same_fold, islands_in_map};
-use edit_mesh_types::{EditMesh, Topology};
+use crate::islands::{Fold, fold, is_same_fold, islands_in_map};
+use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec2;
 
 /// How many columns the image has to compare the shapes of islands.
@@ -8,6 +8,10 @@ const COLUMNS: usize = 256;
 const FARTHEST: f32 = 1e6;
 /// How many sizes are tried.
 const TRIES: usize = 12;
+/// More would leave no place for two islands beside each other.
+const MOST_MARGIN: f32 = 0.2;
+/// Less than this is the same as nothing.
+const LEAST_MARGIN: f32 = 1e-4;
 
 /// How islands are arranged in an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,7 +74,8 @@ struct Spot {
 
 /// Finds how to arrange islands in the image, as large as possible. Each one is given by the
 /// sides of its border.
-/// Margins alone can take the whole image when there are too many islands. Then nothing moves.
+/// Margins alone would take the whole image when there are many islands, so they are made smaller
+/// then.
 ///
 /// # Arguments
 ///
@@ -81,55 +86,73 @@ pub fn pack(islands: &[Vec<[Vec2; 2]>], packing: &Packing) -> Vec<Placement> {
     let height = |island: &usize| shapes[*island][0].size.y;
     let mut order: Vec<_> = (0..islands.len()).collect();
     order.sort_by(|a, b| height(b).total_cmp(&height(a)));
-    let areas = shapes.iter().map(|shapes| shapes[0].size.element_product());
-    let area: f32 = areas.sum();
-    let longest = shapes.iter().map(|shapes| shapes[0].size.min_element());
-    let longest = longest.fold(0.0, f32::max);
-    let mut low = longest.max(area.sqrt() * 0.4);
-    if low <= 0.0 {
-        return vec![Placement::still(); islands.len()];
-    }
-    let margin = packing.margin.clamp(0.0, 0.2);
-    let place = |side: f32| arrange(&shapes, &order, side, margin * side);
-    let mut high = low;
-    let mut best = place(high);
-    while best.is_none() {
-        low = high;
-        high *= 1.3;
-        if high > low.max(1.0) * 1e12 {
+    let mut margin = packing.margin.clamp(0.0, MOST_MARGIN);
+    let (side, spots) = loop {
+        if let Some(found) = smallest_image(&shapes, &order, margin) {
+            break found;
+        }
+        if margin == 0.0 {
             return vec![Placement::still(); islands.len()];
         }
-        best = place(high);
-        if best.is_none() && margin * margin * islands.len() as f32 > 0.2 {
-            return pack(
-                islands,
-                &Packing {
-                    margin: margin / 2.0,
-                    ..*packing
-                },
-            );
-        }
-    }
-    for _ in 0..TRIES {
-        let middle = (low + high) / 2.0;
-        match place(middle) {
-            Some(found) => (high, best) = (middle, Some(found)),
-            None => low = middle,
-        }
-    }
-    let spots = best.unwrap_or_default();
+        margin = if margin > LEAST_MARGIN {
+            margin / 2.0
+        } else {
+            0.0
+        };
+    };
     let placements = spots.iter().zip(&shapes).map(|(spot, shapes)| {
         let shape = &shapes[spot.shape];
         Placement {
             turn: shape.turn,
-            scale: 1.0 / high,
-            offset: (spot.corner - shape.min) / high,
+            scale: 1.0 / side,
+            offset: (spot.corner - shape.min) / side,
         }
     });
     placements.collect()
 }
 
+/// The side of the smallest square that has room for the islands, and where they go in it. `None`
+/// if it would be much larger than them because of the margin, or if they have no size.
+///
+/// # Arguments
+///
+/// * `shapes` - The ways to turn each island.
+/// * `order` - The islands, the first to place first.
+/// * `margin` - The space around each island, as a part of the side of the square.
+fn smallest_image(shapes: &[Vec<Shape>], order: &[usize], margin: f32) -> Option<(f32, Vec<Spot>)> {
+    let sizes = || shapes.iter().map(|shapes| shapes[0].size);
+    let area: f32 = sizes().map(Vec2::element_product).sum();
+    let widest = sizes().map(Vec2::min_element).fold(0.0, f32::max);
+    let longest = sizes().map(Vec2::max_element).fold(0.0, f32::max);
+    let limit = match margin > 0.0 {
+        true => longest * 4.0 * (shapes.len() as f32).sqrt(),
+        false => f32::MAX,
+    };
+    let place = |side: f32| arrange(shapes, order, side, margin * side);
+    let mut low = widest.max(area.sqrt() * 0.4).max(longest * 0.01);
+    let mut high = low;
+    let mut best = loop {
+        if high <= 0.0 || high > limit {
+            return None;
+        }
+        if let Some(found) = place(high) {
+            break found;
+        }
+        low = high;
+        high *= 1.3;
+    };
+    for _ in 0..TRIES {
+        let middle = (low + high) / 2.0;
+        match place(middle) {
+            Some(found) => (high, best) = (middle, found),
+            None => low = middle,
+        }
+    }
+    Some((high, best))
+}
+
 impl Placement {
+    /// Leaves an island where it is.
     fn still() -> Self {
         Self {
             turn: Vec2::X,
@@ -163,11 +186,18 @@ pub fn pack_map(
         };
     }
     let islands = islands_in_map(mesh, topology, uvs, faces);
+    let ways: Vec<_> = (0..mesh.count(Domain::Face) as u32)
+        .map(|face| way_of(mesh, uvs, face))
+        .collect();
+    let is_inside = |fold: &Fold| {
+        let [one, other] = fold.faces.map(|face| ways[face as usize]);
+        is_same_fold(uvs, fold) && one.is_some() && one == other
+    };
     let borders = islands.iter().map(|faces| {
         let corners = faces.iter().flat_map(|face| mesh.face(*face).indices());
         let corners = corners.filter(|corner| {
             let fold = fold(mesh, topology, mesh.corner_edge(*corner));
-            !fold.is_some_and(|fold| is_same_fold(uvs, &fold))
+            !fold.is_some_and(|fold| is_inside(&fold))
         });
         let sides = corners.map(|corner| [corner, topology.next(corner)]);
         let sides = sides.map(|side| side.map(|corner| uvs[corner as usize]));
@@ -179,6 +209,33 @@ pub fn pack_map(
             let uv = &mut uvs[corner as usize];
             *uv = placement.apply(*uv);
         }
+    }
+}
+
+/// Whether a face turns to the left in the image, or `None` if it turns both ways or has no size.
+/// Where two faces that touch do not turn the same way, the surface is folded over itself, and may
+/// go further on one side than its border.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `face` - Its number in the mesh.
+fn way_of(mesh: &EditMesh, uvs: &[Vec2], face: u32) -> Option<bool> {
+    let corners = mesh.face(face).indices().map(|corner| uvs[corner as usize]);
+    let places: Vec<_> = corners.collect();
+    let count = places.len();
+    let turns = (0..count).map(|index| {
+        let [a, b, c] = [0, 1, 2].map(|next| places[(index + next) % count]);
+        (b - a).perp_dot(c - b)
+    });
+    let [low, high] = turns.fold([0.0_f32; 2], |[low, high], turn| {
+        [low.min(turn), high.max(turn)]
+    });
+    match [low < 0.0, high > 0.0] {
+        [false, true] => Some(true),
+        [true, false] => Some(false),
+        _ => None,
     }
 }
 
@@ -464,7 +521,47 @@ mod tests {
         assert!(size.min_element() > 0.97, "{size}");
     }
 
-    /// Margins that do not fit are made smaller.
+    /// Margins that do not fit are made smaller, whatever they are and however many islands there
+    /// are.
+    #[test]
+    fn every_margin_fits() {
+        for count in [1, 2, 5, 10, 17, 26, 60] {
+            let islands = vec![rectangle(1.0, 1.0, 0.0); count];
+            for step in 0..=20 {
+                let packing = Packing {
+                    margin: step as f32 / 100.0,
+                    turns: false,
+                };
+                for [low, high] in boxes(&islands, &packing) {
+                    let is_inside = low.min_element() > -1e-5 && high.max_element() < 1.0 + 1e-5;
+                    assert!(is_inside, "{count} {packing:?} {low} {high}");
+                    let least = 0.2 / (count as f32).sqrt();
+                    assert!((high - low).min_element() > least, "{count} {packing:?}");
+                }
+            }
+        }
+    }
+
+    /// A jar seen from above is wider than its opening, which is its only border.
+    #[test]
+    fn a_surface_that_is_wider_than_its_border_is_packed_whole() {
+        let mesh = mesh_testing::grid(4);
+        let topology = Topology::new(&mesh);
+        let corners = 0..mesh.count(Domain::Corner) as u32;
+        let mut uvs: Vec<_> = corners
+            .map(|corner| mesh.position(mesh.corner_vertex(corner)))
+            .map(|place| Vec2::new(place.x, place.z) - 2.0)
+            .map(|place| match place.abs().max_element() {
+                2.0 => place * 0.05,
+                _ => place,
+            })
+            .collect();
+        let faces: Vec<_> = (0..mesh.count(Domain::Face) as u32).collect();
+        pack_map(&mesh, &topology, &mut uvs, &faces, &Packing::default());
+        let is_inside = |uv: &Vec2| uv.min_element() > -1e-5 && uv.max_element() < 1.0 + 1e-5;
+        assert!(uvs.iter().all(is_inside), "{uvs:?}");
+    }
+
     #[test]
     fn nothing_and_points_can_be_packed() {
         assert!(pack(&[], &Packing::default()).is_empty());

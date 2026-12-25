@@ -5,9 +5,10 @@ use edit_mesh_types::{Domain, EditMesh, ReplaceMesh};
 use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ComponentDescriptor, Value, World};
-use engine_api::{Command, CommandError, Extension, Extensions};
+use engine_api::{Command, CommandError, Extensions};
 use modeling_editor_types::{
     KeptSettings, LastOperation, OperationEntry, OperationLook, OperationLooks, OperationMenu,
+    apply_operation, find_operation,
 };
 use modeling_types::{Gesture, OperationKind, Operations};
 use std::collections::HashSet;
@@ -29,14 +30,7 @@ impl Choice {
     /// The settings that the operation starts with. `None` if its plugin is gone.
     pub fn settings(&self, world: WorldView, kept: Option<&KeptSettings>) -> Option<Value> {
         let descriptor = descriptor(world, self.look.id())?;
-        let mut settings = (descriptor.default_value)().ok()?;
-        if let Some(kept) = kept {
-            kept.fill(&mut settings, &self.look.kept);
-        }
-        for (name, value) in &self.entry.preset {
-            set(&mut settings, name, value.clone());
-        }
-        Some(settings)
+        self.look.first_settings(&descriptor, &self.entry, kept)
     }
 }
 
@@ -84,13 +78,9 @@ pub fn menus(choices: &[Choice]) -> Vec<&'static OperationMenu> {
 fn with_operation<R>(
     world: WorldView,
     id: &str,
-    run: impl FnOnce(&dyn OperationKind) -> R,
+    run: impl FnOnce(&(dyn OperationKind + 'static)) -> R,
 ) -> Option<R> {
-    let extensions = world.resource::<Extensions>()?;
-    let is_one =
-        |it: &Extension<dyn OperationKind>| it.call(|it| it.descriptor().id == id) == Some(true);
-    let found = extensions.get::<Operations>().find(is_one)?;
-    found.call(run)
+    find_operation(world, id)?.call(run)
 }
 
 pub fn descriptor(world: WorldView, id: &str) -> Option<ComponentDescriptor> {
@@ -115,13 +105,9 @@ pub fn apply(
     settings: &Value,
     mesh: &EditMesh,
 ) -> Result<Arc<EditMesh>, String> {
-    let applied = with_operation(world, id, |it| it.apply(settings, mesh));
-    let applied = applied.ok_or_else(|| tr("The operation is not there anymore").to_owned())?;
-    let mesh = applied.map_err(|error| error.to_string())?;
-    match mesh.positions().iter().all(|place| place.is_finite()) {
-        true => Ok(Arc::new(mesh)),
-        false => Err(tr("The mesh would be too large").to_owned()),
-    }
+    let kind = find_operation(world, id);
+    let kind = kind.ok_or_else(|| tr("The operation is not there anymore").to_owned())?;
+    apply_operation(&kind, settings, mesh, None)
 }
 
 /// Makes the change that the user accepted, and remembers it.
@@ -142,6 +128,7 @@ pub fn commit(
         settings,
         base: edited.mesh.clone(),
         result,
+        before: None,
         path: edited.path.clone(),
     }
 }

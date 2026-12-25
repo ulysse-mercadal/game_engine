@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 /// What was just done to a mesh, for the user to change its settings. It is in the session, and
 /// any panel that does an operation can put its own there.
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 #[resource(id = "modeling_editor.last_operation")]
 pub struct LastOperation {
     pub look: OperationLook,
@@ -16,6 +16,9 @@ pub struct LastOperation {
     /// The mesh before it, and after.
     pub base: Arc<EditMesh>,
     pub result: Arc<EditMesh>,
+    /// The mesh whose selection the result has, when the operation was not for what the user
+    /// selected.
+    pub before: Option<Arc<EditMesh>>,
     pub path: String,
 }
 
@@ -26,10 +29,20 @@ impl LastOperation {
     ///
     /// * `world` - The scene that has the mesh.
     pub fn is_current(&self, world: WorldView) -> bool {
+        self.is_now(world, &self.result)
+    }
+
+    /// Whether the mesh that was changed is this one now.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene that has the mesh.
+    /// * `expected` - The mesh to compare with.
+    pub fn is_now(&self, world: WorldView, expected: &Arc<EditMesh>) -> bool {
         let assets = world.resource::<Assets>();
         let mesh = assets
             .as_ref()
             .and_then(|it| it.get::<StoredMesh>(&self.path));
-        mesh.is_some_and(|mesh| Arc::ptr_eq(&mesh.0, &self.result))
+        mesh.is_some_and(|mesh| Arc::ptr_eq(&mesh.0, expected))
     }
 }
