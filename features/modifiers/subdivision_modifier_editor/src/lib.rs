@@ -23,7 +23,6 @@ impl EditorPlugin for SubdivisionEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Subdivision",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -31,7 +30,9 @@ impl EditorPlugin for SubdivisionEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Grid)
+        .named("Subdivision")
         .added_elsewhere()
         .field(FieldLook::new("levels", "Levels").limits(0.0, 6.0))
         .field(FieldLook::new("is_simple", "Keep the shape"))
+        .main(&["levels"])
 }

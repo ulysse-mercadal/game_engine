@@ -23,7 +23,6 @@ impl EditorPlugin for BooleanEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Boolean",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -32,6 +31,7 @@ impl EditorPlugin for BooleanEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Mesh)
+        .named("Boolean")
         .added_elsewhere()
         .field(FieldLook::new("operation", "Operation").variants(&[
             ("Difference", "Difference"),
@@ -39,4 +39,5 @@ fn look() -> ComponentLook {
             ("Intersection", "Intersection"),
         ]))
         .field(FieldLook::new("object", "Other object"))
+        .main(&["operation"])
 }

@@ -25,7 +25,6 @@ impl EditorPlugin for BevelEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Bevel",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -33,6 +32,7 @@ impl EditorPlugin for BevelEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Mesh)
+        .named("Bevel")
         .added_elsewhere()
         .field(
             FieldLook::new("target", "What to cut")
@@ -63,4 +63,7 @@ fn look() -> ComponentLook {
                 .decimals(1),
         )
         .field(FieldLook::new("clamps", "Avoid overlaps"))
+        .main(&["width", "segments"])
+        .group("Where to apply it", &["limit", "angle"])
+        .group("Precision", &["clamps"])
 }
