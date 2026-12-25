@@ -1,6 +1,6 @@
 use crate::digest::digest;
 use engine_api::ecs::Component;
-use import_types::{GivenComponent, ImportedLight, ImportedNode};
+use import_types::{GivenComponent, ImportedComponent, ImportedLight, ImportedNode};
 use light_types::{DirectionalLight, PointLight};
 use scene_types::{Camera, MeshInstance, Name, Transform};
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +27,8 @@ pub struct Object {
     pub camera: Option<Camera>,
     pub point_light: Option<PointLight>,
     pub sun: Option<DirectionalLight>,
+    /// What the plugin that read the file adds.
+    pub others: Vec<ImportedComponent>,
 }
 
 impl Content {
@@ -62,8 +64,12 @@ impl List {
             Some(ImportedLight::Directional(light)) => (None, Some(light)),
             None => (None, None),
         };
+        let mut others = node.components.clone();
         let (mesh, parts) = match node.meshes.as_slice() {
-            [mesh] => (Some(mesh.clone()), [].as_slice()),
+            [mesh] => {
+                others.extend(node.mesh_components.iter().cloned());
+                (Some(mesh.clone()), [].as_slice())
+            }
             meshes => (None, meshes),
         };
         let position = self.add(Object {
@@ -74,19 +80,21 @@ impl List {
             camera: node.camera.clone(),
             point_light,
             sun,
+            others,
             ..Object::default()
         });
-        self.add_parts(position, parts);
+        self.add_parts(position, parts, &node.mesh_components);
         position
     }
 
     /// An entity only draws one mesh, so the others go in children.
-    fn add_parts(&mut self, parent: usize, meshes: &[MeshInstance]) {
+    fn add_parts(&mut self, parent: usize, meshes: &[MeshInstance], others: &[ImportedComponent]) {
         for (index, mesh) in meshes.iter().enumerate() {
             self.add(Object {
                 parent: Some(parent),
                 name: Name(format!("Part {}", index + 1)),
                 mesh: Some(mesh.clone()),
+                others: others.to_vec(),
                 ..Object::default()
             });
         }
@@ -130,7 +138,15 @@ impl Object {
             self.point_light.as_ref().map(give),
             self.sun.as_ref().map(give),
         ];
-        given.into_iter().flatten().collect()
+        let others = self.others.iter().map(give_other);
+        given.into_iter().flatten().chain(others).collect()
+    }
+}
+
+pub fn give_other(component: &ImportedComponent) -> GivenComponent {
+    GivenComponent {
+        id: component.id().to_owned(),
+        digest: digest(&component.reflect()),
     }
 }
 
