@@ -1,14 +1,16 @@
 use bytemuck::{Pod, Zeroable};
 use render_api::wgpu::{
     BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
-    BufferBindingType, Device, Sampler, SamplerBindingType, ShaderStages, TextureSampleType,
-    TextureView, TextureViewDimension,
+    BufferBindingType, Device, Sampler, SamplerBindingType, ShaderStages, Texture,
+    TextureSampleType, TextureView, TextureViewDimension,
 };
+use std::sync::atomic::AtomicU64;
 
-/// Revision of an image, or 0 for a white one.
+/// Origin of an image among the assets, or 0 for a white one. Edits keep it: they only
+/// change a part of the texture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ImageKey {
-    pub revision: u64,
+    pub origin: u64,
     /// The screen shows colors, not numbers: they are stored with more precision in
     /// the dark.
     pub is_color: bool,
@@ -22,8 +24,11 @@ pub struct MaterialKey {
 }
 
 pub struct GpuImage {
+    pub texture: Texture,
     pub view: TextureView,
     pub sampler: Sampler,
+    /// How many edits of the image it has.
+    pub edits: AtomicU64,
 }
 
 pub struct GpuMaterial {

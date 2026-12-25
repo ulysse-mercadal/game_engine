@@ -34,6 +34,25 @@ fn a_replaced_asset_has_another_revision() {
 }
 
 #[test]
+fn an_edited_asset_keeps_its_origin() {
+    let mut assets = Assets::default();
+    assets.insert("intro", Sound(1));
+    let (_, first) = assets.get_with_revision::<Sound>("intro").unwrap();
+    assert_eq!(assets.origin::<Sound>("intro"), Some(first));
+    let old = assets.edit("intro", |sound: &mut Sound| {
+        std::mem::replace(&mut sound.0, 2)
+    });
+    assert_eq!(old, Some(1));
+    let (sound, second) = assets.get_with_revision::<Sound>("intro").unwrap();
+    assert_eq!(sound.0, 2);
+    assert_ne!(second, first);
+    assert_eq!(assets.origin::<Sound>("intro"), Some(first));
+    assets.insert("intro", Sound(3));
+    assert_ne!(assets.origin::<Sound>("intro"), Some(first));
+    assert_eq!(assets.edit("outro", |_: &mut Sound| ()), None);
+}
+
+#[test]
 fn two_worlds_never_share_a_revision() {
     let revision = || {
         let mut assets = Assets::default();

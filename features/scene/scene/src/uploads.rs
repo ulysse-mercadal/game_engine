@@ -1,4 +1,4 @@
-use crate::images::upload_image;
+use crate::images::{missing_areas, update_image, upload_image};
 use crate::mipmaps::Mipmapper;
 use bytemuck::{bytes_of, cast_slice};
 use engine_api::Assets;
@@ -110,30 +110,42 @@ impl<'a> Uploader<'a> {
     /// Finds an image that the card accepts.
     fn find<'b>(&self, assets: &'b Assets, (name, is_color): (Option<&str>, bool)) -> Slot<'b> {
         let largest = self.device.limits().max_texture_dimension_2d;
-        let image = name.and_then(|name| assets.get_with_revision::<Image>(name));
+        let image =
+            name.and_then(|name| Some((assets.get::<Image>(name)?, assets.origin::<Image>(name)?)));
         let image = image.filter(|(image, _)| image.size().iter().all(|side| *side <= largest));
-        let (image, revision) = image.unzip();
-        let revision = revision.unwrap_or(0);
+        let (image, origin) = image.unzip();
+        let origin = origin.unwrap_or(0);
         Slot {
-            key: ImageKey { revision, is_color },
+            key: ImageKey { origin, is_color },
             image,
         }
     }
 
     fn image(&mut self, slot: Slot) -> Option<Arc<GpuImage>> {
+        let (device, queue) = (self.device, self.queue);
+        let mipmapper = &mut self.mipmapper;
+        let create_mipmapper = || Mipmapper::new(device);
         let (used, old) = (&mut self.used.images, &mut self.old.images);
-        share(used, old, slot.key, || {
+        let sent = share(used, old, slot.key, || {
             let size = slot.image.map_or(0, |image| image.pixels().len());
             if !self.sending.allows(size as u64) {
                 return None;
             }
-            let mipmapper = self
-                .mipmapper
-                .get_or_insert_with(|| Mipmapper::new(self.device));
-            let (device, queue) = (self.device, self.queue);
+            let mipmapper = mipmapper.get_or_insert_with(create_mipmapper);
             let is_color = slot.key.is_color;
-            Some(upload_image(device, queue, mipmapper, slot.image, is_color))
-        })
+            let image = upload_image(device, queue, mipmapper, slot.image, is_color);
+            Some(image)
+        })?;
+        if let Some(image) = slot.image {
+            let missing = missing_areas(&sent, image);
+            let size: usize = missing.iter().map(|area| area.pixel_count() * 4).sum();
+            // Until it can go, the texture shows the image as it was.
+            if size > 0 && self.sending.allows(size as u64) {
+                let mipmapper = mipmapper.get_or_insert_with(create_mipmapper);
+                update_image(device, queue, mipmapper, &sent, image, &missing);
+            }
+        }
+        Some(sent)
     }
 
     /// What was used, and whether something waits.
@@ -194,7 +206,7 @@ impl Slot<'_> {
     fn without_image(self) -> Self {
         Self {
             key: ImageKey {
-                revision: 0,
+                origin: 0,
                 ..self.key
             },
             image: None,
