@@ -64,6 +64,7 @@ debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
 mesh_tools_types = { path = "features/edit_mesh/mesh_tools_types" }
+mesh_operations = { path = "features/mesh_operations/mesh_operations" }
 modeling = { path = "features/modeling/modeling" }
 modeling_types = { path = "features/modeling/modeling_types" }
 array_modifier = { path = "features/modifiers/array_modifier" }
