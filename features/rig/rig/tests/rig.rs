@@ -362,3 +362,88 @@ fn a_mesh_finds_its_own_skeleton_among_others() {
     let found = find_around(fixture.world(), fixture.post, names);
     assert_eq!(found, [Some(fixture.low), Some(fixture.high)]);
 }
+
+/// A model with its own bones, and an object that draws a mesh. Returns the object.
+///
+/// # Arguments
+///
+/// * `fixture` - where to add it
+/// * `mesh` - what is drawn
+/// * `binding` - how it follows the bones
+fn add_copy(fixture: &mut Fixture, mesh: &EditableMesh, binding: &Binding) -> Entity {
+    let world = fixture.engine.world_mut();
+    let model = world.spawn(Transform::default()).unwrap();
+    let mut parent = model;
+    for name in ["low", "high"] {
+        let name = name.to_owned();
+        let bone = (Bone { name }, Transform::default(), ChildOf(parent));
+        parent = world.spawn(bone).unwrap();
+    }
+    let place = Transform::default();
+    let copy = (mesh.clone(), binding.clone(), place, ChildOf(model));
+    world.spawn(copy).unwrap()
+}
+
+/// The mesh of an object, with its path.
+///
+/// # Arguments
+///
+/// * `fixture` - where the object is
+/// * `object` - what draws it
+fn mesh_of(fixture: &Fixture, object: Entity) -> (String, EditMesh) {
+    let mesh = fixture.world().get::<EditableMesh>(object).unwrap();
+    let assets = fixture.world().resource::<Assets>().unwrap();
+    let stored = assets.get::<StoredMesh>(&mesh.path).unwrap();
+    (mesh.path.clone(), EditMesh::clone(&stored.0))
+}
+
+/// Two copies of a model draw the same mesh, each with its own bones.
+#[test]
+fn removing_a_bone_leaves_the_other_users_of_the_mesh() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let world = fixture.world();
+    let mesh = EditableMesh::clone(&world.get(fixture.post).unwrap());
+    let binding = Binding::clone(&world.get(fixture.post).unwrap());
+    let copy = add_copy(&mut fixture, &mesh, &binding);
+    fixture.update();
+    let undo = fixture.run(RemoveBone(fixture.high)).unwrap();
+    let groups = |object| mesh_of(&fixture, object).1.weights().groups().to_vec();
+    assert_eq!(groups(fixture.post), ["low"]);
+    assert_eq!(groups(copy), ["low", "high"]);
+    undo.apply(fixture.engine.world_mut()).unwrap();
+    assert_eq!(mesh_of(&fixture, fixture.post).0, mesh.path);
+}
+
+/// Their files have the same name, in two folders.
+#[test]
+fn removing_a_bone_copies_each_shared_mesh_apart() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let world = fixture.world();
+    let binding = Binding::clone(&world.get(fixture.post).unwrap());
+    let (path, first) = mesh_of(&fixture, fixture.post);
+    let mut second = first.clone();
+    second.set_materials(vec!["second".to_owned()]);
+    let first = EditableMesh { path };
+    let path = first.path.replace("meshes/", "models/");
+    assert_ne!(path, first.path);
+    let world = fixture.engine.world_mut();
+    let replace = ReplaceMesh::new(&path, second.clone());
+    Box::new(replace).apply(world).unwrap();
+    let shared = EditableMesh { path };
+    let place = (Transform::at(Vec3::Y), ChildOf(fixture.low));
+    let other = (shared.clone(), binding.clone(), place.0, place.1);
+    let other = world.spawn(other).unwrap();
+    for mesh in [&first, &shared] {
+        add_copy(&mut fixture, mesh, &binding);
+    }
+    fixture.update();
+    fixture.run(RemoveBone(fixture.high)).unwrap();
+    let (post_path, post) = mesh_of(&fixture, fixture.post);
+    let (other_path, other) = mesh_of(&fixture, other);
+    assert_eq!(other.weights().groups(), ["low"]);
+    assert_ne!(post_path, other_path);
+    assert!(post.materials().is_empty());
+    assert_eq!(other.materials(), second.materials());
+}

@@ -2,7 +2,7 @@
 
 use crate::scenes::Copy;
 use crate::window::*;
-use animation_types::{Curves, Playback, Playhead, Target, Timeline};
+use animation_types::{Curves, HandleKind, Playback, Playhead, Target, Timeline};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use egui_kittest::kittest::Queryable;
@@ -271,6 +271,37 @@ fn a_curve_is_changed_in_the_graph() {
     assert!((value(&window) - before - 2.0).abs() < 1e-3);
     undo(&mut window);
     assert!((value(&window) - before).abs() < 1e-3);
+    no_message(&window);
+}
+
+#[test]
+fn the_handles_of_a_key_take_one_line_until_they_differ() {
+    let (mut window, lamp) = animated();
+    let place = key_at(&window, "Position", 100.0);
+    choose(&mut window, place);
+    open_tab(&mut window, "Courbes");
+    let line = window.get_all_by_role_and_label(Role::Button, "X").next();
+    line.expect("the curve is listed").click();
+    window.run_steps(3);
+    open_tab(&mut window, "Courbe");
+    assert!(is_shown(&window, "Clé sélectionnée"));
+    let kinds = |window: &Window| {
+        let curves = window.state().world().get::<Curves>(lamp);
+        let curves = curves.expect("it is animated");
+        let key = &curves.0[0].keys[1];
+        (key.left.kind, key.right.kind)
+    };
+    choose_in(&mut window, "Poignées", "Vectorielle");
+    assert_eq!(kinds(&window), (HandleKind::Vector, HandleKind::Vector));
+    choose_in(&mut window, "Poignées", "Une par côté…");
+    choose_in(&mut window, "Poignée D", "Libre");
+    assert_eq!(kinds(&window), (HandleKind::Vector, HandleKind::Free));
+    choose_in(&mut window, "Poignée D", "Pareil des deux côtés");
+    assert_eq!(kinds(&window), (HandleKind::Free, HandleKind::Free));
+    choose_in(&mut window, "Poignées", "Une par côté…");
+    choose_in(&mut window, "Poignée G", "Pareil des deux côtés");
+    choose_in(&mut window, "Poignées", "Vectorielle");
+    assert_eq!(kinds(&window), (HandleKind::Vector, HandleKind::Vector));
     no_message(&window);
 }
 

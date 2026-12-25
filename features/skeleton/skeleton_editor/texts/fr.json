@@ -1,9 +1,12 @@
 {
   "Add to the others": "Ajouter aux autres",
+  "Bone": "Os",
   "Clip": "Animation",
+  "Clip player": "Lecteur d'animation",
   "Every bone": "Tous les os",
   "Fade": "Fondu",
   "Layers": "Calques",
+  "Link to the skeleton": "Lien au squelette",
   "Name in the skeleton": "Nom dans le squelette",
   "Only from the bone": "À partir de l'os",
   "Playing": "En lecture",
