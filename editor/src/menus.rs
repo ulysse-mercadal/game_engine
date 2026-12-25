@@ -361,6 +361,8 @@ impl Editor {
         }
         // A text being written has its own undo, for instance.
         shortcuts.retain(|(_, choice)| !is_writing || choice.is_about_files());
+        let taken = self.panels.shortcuts(ui.ctx());
+        shortcuts.retain(|(shortcut, _)| !taken.contains(shortcut));
         // First, or the shorter shortcut would take it.
         shortcuts.sort_by_key(|(shortcut, _)| !shortcut.modifiers.shift);
         let pressed = shortcuts
