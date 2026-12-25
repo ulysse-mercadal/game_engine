@@ -1,46 +1,72 @@
 name: Windows stack
-'on':
+
+on:
   push:
-    branches:
-    - test/windows-stack
+    branches: [test/windows-stack]
+
 permissions:
   contents: read
+
+concurrency:
+  group: windows-stack
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  ENGINE_TEST_BACKENDS: dx12
+  ENGINE_KEEP_CRASHES: 1
+  RUST_BACKTRACE: 1
+
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [modeling_view, rig_view, overlay, shader_pass]
+        together: [1, 4]
     steps:
-    - uses: actions/checkout@v5
-    - run: rustup toolchain install
-    - name: Keep the memory of what crashes
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: '$dumps = New-Item "$env:RUNNER_TEMP\dumps" -ItemType Directory -Force
-
-        $key = ''HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps''
-
-        New-Item $key -Force | Out-Null
-
-        New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value $dumps.FullName
-        -Force | Out-Null
-
-        New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 -Force |
-        Out-Null
-
-        '
-    - name: Test
-      id: test
-      env:
-        ENGINE_KEEP_CRASHES: 1
-        ENGINE_TEST_BACKENDS: dx12
-        RUST_BACKTRACE: 1
-      run: cmake -E env cargo test --locked -p render_testing
-    - name: Show where it crashed
-      if: runner.os == 'Windows' && failure() && steps.test.outcome == 'failure'
-      shell: pwsh
-      env:
-        _NT_SYMBOL_PATH: ${{ github.workspace }}\target\debug\deps;srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
-      run: "$debugger = 'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\\
-        cdb.exe'\nforeach ($dump in Get-ChildItem \"$env:RUNNER_TEMP\\dumps\\*.dmp\"\
-        ) {\n  \"==== $($dump.Name)\"\n  & $debugger -z $dump.FullName -lines -c '.ecxr;\
-        \ r; k 60; ~*k 40; lm; q'\n}\nexit 0\n"
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - name: Build
+        run: cargo test --locked -p ${{ matrix.package }} --test render --no-run
+      - name: Run the tests many times
+        shell: pwsh
+        run: |
+          $dumps = New-Item "$env:RUNNER_TEMP\dumps" -ItemType Directory -Force
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value $dumps.FullName -Force | Out-Null
+          New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
+          $test = (Get-ChildItem target\debug\deps\render-*.exe | Select-Object -First 1).FullName
+          $env:PATH = "$(rustc --print sysroot)\bin;$PWD\target\debug\deps;$PWD\target\debug;$env:PATH"
+          Set-Location (Get-ChildItem features -Recurse -Directory -Filter ${{ matrix.package }} | Where-Object { Test-Path "$_\tests" } | Select-Object -First 1).FullName
+          & $test
+          "FIRST: $LASTEXITCODE"
+          $results = 1..${{ matrix.together }} | ForEach-Object -Parallel {
+            $end = (Get-Date).AddMinutes(18); $runs = 0; $crashes = 0
+            while ((Get-Date) -lt $end -and $crashes -lt 2) {
+              $runs++
+              $output = & $using:test 2>&1
+              if ($LASTEXITCODE -ne 0) {
+                $crashes++
+                "RUN $runs failed with $('{0:x}' -f $LASTEXITCODE)"
+                $output | Select-Object -Last 12
+              }
+            }
+            "RESULT: $crashes failures in $runs runs"
+          } -ThrottleLimit 8
+          $results
+          exit 0
+      - name: Show the stacks
+        shell: pwsh
+        env:
+          _NT_SYMBOL_PATH: ${{ github.workspace }}\target\debug\deps;srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
+        run: |
+          $debugger = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP\dumps\*.dmp" | Select-Object -First 3) {
+            "==== $($dump.Name)"
+            & $debugger -z $dump.FullName -lines -c '.ecxr; r; k 60; ~*k 40; lm; q'
+          }
+          exit 0
