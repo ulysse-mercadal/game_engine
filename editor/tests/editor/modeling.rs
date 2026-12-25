@@ -227,6 +227,7 @@ fn the_settings_of_the_last_operation_do_it_again() {
     let mut window = edit_cube();
     // The shape that was just added is the last operation.
     write_number(&mut window, "Taille", "6");
+    finish_tasks(&mut window);
     let [low, high] = bounds(&mesh(&mut window));
     assert_eq!(high - low, Vec3::splat(6.0));
     undo(&mut window);

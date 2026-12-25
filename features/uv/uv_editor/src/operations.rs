@@ -1,22 +1,24 @@
 use crate::shape::{Edited, shown_faces};
-use edit_mesh_types::{Domain, EditMesh};
-use editor_api::WorldView;
-use engine_api::ecs::Value;
-use engine_api::{Extensions, SharedExtension, Task, Tasks};
+use edit_mesh_types::EditMesh;
+use editor_api::ui_kit::tr;
+use editor_api::{PanelContext, WorldView};
+use engine_api::Extensions;
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    LastOperation, OperationEntry, OperationLook, OperationLooks, OperationMenu,
+    KeptSettings, LastOperation, OperationEntry, OperationLook, OperationLooks, OperationMenu,
+    RunningOperation, find_operation,
 };
-use modeling_types::{OperationKind, Operations};
 use std::sync::Arc;
 
-/// The lines of a menu, with the operation of each one.
+/// The lines of a menu, with the operation of each one. Those whose operation is gone are left out.
 ///
 /// # Arguments
 ///
+/// * `world` - The scene, which has the operations.
 /// * `extensions` - What the plugins bring to the editor.
 /// * `menu` - The menu to fill.
 pub fn entries(
+    world: WorldView,
     extensions: &Extensions,
     menu: &OperationMenu,
 ) -> Vec<(OperationLook, OperationEntry)> {
@@ -27,143 +29,54 @@ pub fn entries(
         let entries = look.entries.clone().into_iter().filter(is_there);
         entries.map(move |entry| (look.clone(), entry))
     });
+    let entries = entries.filter(|(look, _)| find_operation(world, look.id()).is_some());
     entries.collect()
 }
 
-/// An operation that is done in the background. It may take a while on a large mesh.
-pub struct Running {
-    pub label: &'static str,
-    look: OperationLook,
-    /// What it started from.
-    mesh: Arc<EditMesh>,
-    path: String,
-    task: Task<Result<Done, String>>,
-}
-
-/// What an operation gave.
-pub struct Done {
-    settings: Value,
-    /// The mesh with the faces that the operation is for selected.
-    base: Arc<EditMesh>,
-    pub mesh: Arc<EditMesh>,
-}
-
-impl Running {
-    /// Does an operation to the faces that the panel shows, with the settings of a menu line.
-    ///
-    /// # Arguments
-    ///
-    /// * `world` - The scene, which has the operations.
-    /// * `edited` - The mesh to change.
-    /// * `look` - The operation.
-    /// * `entry` - The line that the user chose.
-    ///
-    /// # Errors
-    ///
-    /// If the plugin of the operation is not there.
-    pub fn start(
-        world: WorldView,
-        edited: &Edited,
-        look: OperationLook,
-        entry: &OperationEntry,
-    ) -> Result<Self, String> {
-        let missing = || format!("there is no operation {}", look.id());
-        let extensions = world.resource::<Extensions>().ok_or_else(missing)?;
-        let tasks = world.resource::<Tasks>().ok_or_else(missing)?;
-        let mut kinds = extensions.get::<Operations>();
-        let has_id = |kind: &dyn OperationKind| kind.descriptor().id == look.id();
-        let kind = kinds.find(|kind| kind.call(has_id) == Some(true));
-        let kind = kind.ok_or_else(missing)?.share();
-        let (mesh, preset) = (edited.mesh.clone(), entry.preset.clone());
-        Ok(Self {
-            label: entry.label,
-            look,
-            mesh: edited.mesh.clone(),
-            path: edited.path.clone(),
-            task: tasks.start(move || run(&kind, &mesh, preset)),
-        })
-    }
-
-    /// `None` until it is done.
-    pub fn result(&self) -> Option<Result<Done, String>> {
-        Some(self.task.take()?.unwrap_or_else(Err))
-    }
-
-    /// Whether the mesh is still the one that it started from.
-    ///
-    /// # Arguments
-    ///
-    /// * `edited` - The mesh as it is now.
-    pub fn is_for(&self, edited: &Edited) -> bool {
-        self.path == edited.path && Arc::ptr_eq(&self.mesh, &edited.mesh)
-    }
-
-    /// What the panel of settings needs to do it again differently.
-    ///
-    /// # Arguments
-    ///
-    /// * `done` - What the operation gave.
-    pub fn into_last(self, done: Done) -> LastOperation {
-        LastOperation {
-            look: self.look,
-            label: self.label,
-            settings: done.settings,
-            base: done.base,
-            result: done.mesh,
-            path: self.path,
-        }
-    }
-}
-
-/// Does an operation to the faces that the panel shows.
+/// Does an operation to the faces that the panel shows, with the settings of a menu line. What is
+/// selected on the model stays selected.
 ///
 /// # Arguments
 ///
-/// * `kind` - The operation.
-/// * `mesh` - The mesh to start from.
-/// * `preset` - The settings that are not the usual ones, by name.
+/// * `ctx` - What the editor gives to the panel.
+/// * `edited` - The mesh to change.
+/// * `look` - The operation.
+/// * `entry` - The line that the user chose.
 ///
 /// # Errors
 ///
-/// If the operation cannot be done to this mesh, or stopped working.
-fn run(
-    kind: &SharedExtension<dyn OperationKind>,
-    mesh: &EditMesh,
-    preset: Vec<(&'static str, Value)>,
-) -> Result<Done, String> {
-    let mut base = mesh.clone();
-    let faces = shown_faces(mesh);
-    Selection::of_faces(mesh, |face| faces.binary_search(&face).is_ok()).write(&mut base);
-    let done = kind.call(|kind| {
-        let mut settings = (kind.descriptor().default_value)()?;
-        for (name, value) in preset {
-            if let Some(field) = settings.get_mut(name) {
-                *field = value;
-            }
-        }
-        let done = kind.apply(&settings, &base);
-        done.map(|done| (settings, done))
-            .map_err(|error| error.to_string())
-    });
-    let (settings, mut done) = done.ok_or("the operation stopped working")??;
-    if has_same_elements(&done, mesh) {
-        Selection::of(mesh).write(&mut done);
-    }
-    Ok(Done {
-        settings,
-        base: Arc::new(base),
-        mesh: Arc::new(done),
-    })
+/// Fails if the plugin of the operation is not there.
+pub fn start(
+    ctx: &PanelContext,
+    edited: &Edited,
+    look: OperationLook,
+    entry: &OperationEntry,
+) -> Result<RunningOperation, String> {
+    let missing = || tr("The operation is not there anymore").to_owned();
+    let kind = find_operation(ctx.world, look.id()).ok_or_else(missing)?;
+    let descriptor = kind.call(|kind| kind.descriptor()).ok_or_else(missing)?;
+    let kept = ctx.session.get::<KeptSettings>();
+    let settings = look.first_settings(&descriptor, entry, kept);
+    let operation = LastOperation {
+        settings: settings.ok_or_else(missing)?,
+        label: entry.label,
+        base: with_shown_faces(&edited.mesh),
+        result: edited.mesh.clone(),
+        before: Some(edited.mesh.clone()),
+        path: edited.path.clone(),
+        look,
+    };
+    RunningOperation::start(ctx.world, operation)
 }
 
-/// Whether the selection of a mesh makes sense in the other. An operation that cuts the mesh
-/// says itself what is selected.
+/// The mesh with the faces that the panel shows selected, for an operation to be done to them.
 ///
 /// # Arguments
 ///
-/// * `a` - A mesh.
-/// * `b` - The other one.
-fn has_same_elements(a: &EditMesh, b: &EditMesh) -> bool {
-    let domains = [Domain::Vertex, Domain::Edge, Domain::Face];
-    domains.iter().all(|it| a.count(*it) == b.count(*it))
+/// * `mesh` - The mesh as the user sees it.
+fn with_shown_faces(mesh: &EditMesh) -> Arc<EditMesh> {
+    let mut base = mesh.clone();
+    let faces = shown_faces(mesh);
+    Selection::of_faces(mesh, |face| faces.binary_search(&face).is_ok()).write(&mut base);
+    Arc::new(base)
 }

@@ -131,3 +131,21 @@ fn corners_follow_their_points() {
     let uvs = mesh.values::<Vec2>(Domain::Corner, names::UV).unwrap();
     assert_eq!(uvs[0], Vec2::ONE);
 }
+
+/// The four faces are around a point, and the image is cut between the first two only.
+#[test]
+fn a_cut_inside_an_island_is_closed() {
+    let mut mesh = mesh_testing::grid(2);
+    let topology = Topology::new(&mesh);
+    let mut corners = mesh.face(0).indices();
+    let is_at_end = |corner: &u32| mesh.position(mesh.corner_vertex(*corner)) == Vec3::X;
+    let corner = corners.find(is_at_end).unwrap();
+    let uvs = mesh.values_mut::<Vec2>(Domain::Corner, names::UV);
+    uvs[corner as usize].x -= 0.2;
+    let uvs = uvs.to_vec();
+    let points = UvPoints::new(&mesh, &topology, &uvs, &[0, 1, 2, 3]);
+    assert_eq!(points.places.len(), 10);
+    let closed = points.stitch(&mesh, &topology, &[true; 10]).unwrap();
+    let closed = UvPoints::new(&mesh, &topology, &closed, &[0, 1, 2, 3]);
+    assert_eq!(closed.places.len(), 9);
+}

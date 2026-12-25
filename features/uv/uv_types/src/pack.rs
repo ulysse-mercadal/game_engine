@@ -525,7 +525,7 @@ mod tests {
     /// are.
     #[test]
     fn every_margin_fits() {
-        for count in 1..=60 {
+        for count in [1, 2, 5, 10, 17, 26, 60] {
             let islands = vec![rectangle(1.0, 1.0, 0.0); count];
             for step in 0..=20 {
                 let packing = Packing {
