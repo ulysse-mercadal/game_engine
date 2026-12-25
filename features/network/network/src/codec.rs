@@ -18,7 +18,17 @@ pub struct Codec {
 const FASTEST: f64 = 240.0;
 
 impl Codec {
-    /// Refuses a protocol that would not work.
+    /// Prepares a protocol. One that would not work is refused.
+    ///
+    /// # Arguments
+    ///
+    /// * `protocol` - What the script declares.
+    /// * `extensions` - Where the kinds of fields are.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the rate is not possible, if a name is declared twice, if a kind of
+    /// field does not exist, or if the options of a field are wrong.
     pub fn new(protocol: Protocol, extensions: &Extensions) -> Result<Self, NetworkError> {
         if !(1.0..=FASTEST).contains(&protocol.rate) {
             let message = format!("the rate must be from 1 to {FASTEST}");
@@ -37,6 +47,21 @@ impl Codec {
         })
     }
 
+    /// Writes the content of a message.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Place of the message in the protocol.
+    /// * `values` - Value of each field, by name. One that is left out is null.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is a value for a field that does not exist, or if a value does
+    /// not fit in its field.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no message at this place in the protocol.
     pub fn encode(&self, index: usize, values: &Value) -> Result<Vec<u8>, NetworkError> {
         let message = &self.protocol.messages[index];
         let given = values.as_object();
@@ -57,7 +82,21 @@ impl Codec {
         Ok(writer.finish())
     }
 
-    /// The bytes come from another machine.
+    /// Reads the content of a message, which comes from another machine.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Place of the message in the protocol.
+    /// * `bytes` - What arrived.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the bytes are not what the fields expect, or if there are too many of
+    /// them.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no message at this place in the protocol.
     pub fn decode(&self, index: usize, bytes: &[u8]) -> Result<Value, NetworkError> {
         let message = &self.protocol.messages[index];
         let mut reader = BitReader::new(bytes);
@@ -74,6 +113,12 @@ impl Codec {
     }
 }
 
+/// The kind of each field of a message.
+///
+/// # Arguments
+///
+/// * `message` - The message.
+/// * `extensions` - Where the kinds of fields are.
 fn kinds_of(
     message: &Message,
     extensions: &Extensions,
@@ -94,6 +139,12 @@ fn kinds_of(
     kinds.collect()
 }
 
+/// Checks the options of a field.
+///
+/// # Arguments
+///
+/// * `kind` - Its kind.
+/// * `field` - The field.
 fn check(kind: &dyn FieldKind, field: &Field) -> Result<(), NetworkError> {
     let is_known = |name: &str| kind.options().iter().any(|option| option.id == name);
     match field.options.keys().find(|name| !is_known(name)) {
@@ -102,7 +153,13 @@ fn check(kind: &dyn FieldKind, field: &Field) -> Result<(), NetworkError> {
     }
 }
 
-/// Tells where a problem is. `None` if the plugin of the field panicked.
+/// Adds the message and the field to an error, to tell where the problem is.
+///
+/// # Arguments
+///
+/// * `message` - The message.
+/// * `field` - The field.
+/// * `result` - What the plugin of the field gave, or `None` if it panicked.
 fn at<T>(
     message: &Message,
     field: &Field,

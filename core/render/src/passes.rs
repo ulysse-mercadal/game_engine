@@ -3,6 +3,10 @@
 use render_api::{DrawCounts, PassStats};
 
 /// Adds up the iterations of each node. The nodes stay in the order of their first pass.
+///
+/// # Arguments
+///
+/// * `passes` - Node of each pass, with what it drew.
 pub fn by_node<'a>(passes: impl Iterator<Item = (&'a str, &'a DrawCounts)>) -> Vec<PassStats> {
     let mut nodes: Vec<PassStats> = Vec::new();
     for (node, counts) in passes {

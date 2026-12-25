@@ -9,7 +9,11 @@ pub struct Sending {
 }
 
 impl Sending {
-    /// `limit` is in bytes, for each image. Without one, everything is sent at once.
+    /// Starts with nothing sent.
+    ///
+    /// # Arguments
+    ///
+    /// * `limit` - How many bytes to send for each image. Without one, everything is sent at once.
     pub fn new(limit: Option<u64>) -> Self {
         Self {
             limit,
@@ -19,6 +23,10 @@ impl Sending {
 
     /// Whether to send this many bytes now. If not, ask again for the next image. Something
     /// always goes, however large it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - How many bytes there are to send.
     pub fn allows(&mut self, bytes: u64) -> bool {
         let total = self.sent.saturating_add(bytes);
         let is_allowed =

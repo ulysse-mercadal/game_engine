@@ -22,6 +22,11 @@ pub enum MeshFile {
 
 impl MeshFiles {
     /// The meshes of the scene that are not on the disk as they are in memory, by path.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The meshes in memory.
+    /// * `objects` - The objects of the scene that have a mesh.
     pub fn changed(
         &self,
         assets: &Assets,
@@ -37,12 +42,22 @@ impl MeshFiles {
 
     /// The paths of all the meshes in memory that are not on the disk as they are, even those
     /// that no object uses anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The meshes in memory.
     pub fn all_changed(&self, assets: &Assets) -> Vec<String> {
         let meshes = assets.all::<StoredMesh>();
         let changed = meshes.filter(|(path, mesh)| !self.is_saved(path, &mesh.0));
         changed.map(|(path, _)| path.to_owned()).collect()
     }
 
+    /// Whether the mesh in memory is the one of the disk.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The path of the file.
+    /// * `mesh` - The mesh in memory.
     fn is_saved(&self, path: &str, mesh: &Arc<EditMesh>) -> bool {
         match self.0.get(path) {
             Some(MeshFile::Known(saved)) => Arc::ptr_eq(saved, mesh),
@@ -50,7 +65,12 @@ impl MeshFiles {
         }
     }
 
-    /// The mesh is now on the disk.
+    /// Tells that the mesh is now on the disk.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The path of the file.
+    /// * `mesh` - The mesh that was written.
     pub fn saved(&mut self, path: impl Into<String>, mesh: Arc<EditMesh>) {
         self.0.insert(path.into(), MeshFile::Known(mesh));
     }

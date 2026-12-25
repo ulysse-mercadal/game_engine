@@ -8,6 +8,11 @@ use network_types::{
 };
 use std::f64::consts::FRAC_1_SQRT_2;
 
+/// Adds the kinds of fields that are not numbers.
+///
+/// # Arguments
+///
+/// * `registrar` - Where to add them.
 pub fn register(registrar: &mut LogicRegistrar) {
     registrar.provide::<FieldKinds>(Box::new(Flag));
     registrar.provide::<FieldKinds>(Box::new(Text));
@@ -16,6 +21,11 @@ pub fn register(registrar: &mut LogicRegistrar) {
     registrar.provide::<FieldKinds>(Box::new(Rotation));
 }
 
+/// The numbers of a list, which must have exactly as many.
+///
+/// # Arguments
+///
+/// * `value` - The list.
 fn numbers<const N: usize>(value: &Value) -> Result<[f64; N], NetworkError> {
     let items = value.as_array().filter(|items| items.len() == N);
     let wrong = || NetworkError::new(format!("{value} is not a list of {N} numbers"));
@@ -126,6 +136,9 @@ impl FieldKind for Rotation {
         check_bits(field, &BITS)
     }
 
+    /// Writes which part is the largest, then the three others, from which it can be
+    /// found again. A quaternion and its opposite are the same rotation, so the largest
+    /// part is always positive. Beside it, none is above 1 / √2.
     fn write(
         &self,
         field: &Field,
@@ -141,11 +154,9 @@ impl FieldKind for Rotation {
         let largest = (0..4).max_by(|a, b| size(a).total_cmp(&size(b)));
         let largest = largest.unwrap_or(0);
         writer.write(largest as u64, 2);
-        // A quaternion and its opposite are the same rotation.
         let scale = length * parts[largest].signum();
         let (bits, steps) = precision(field);
         for index in (0..4).filter(|index| *index != largest) {
-            // Beside the largest one, none is above 1 / √2.
             let part = (parts[index] / scale / FRAC_1_SQRT_2 + 1.0) / 2.0;
             writer.write((part.clamp(0.0, 1.0) * steps).round() as u64, bits);
         }
@@ -167,6 +178,11 @@ impl FieldKind for Rotation {
     }
 }
 
+/// How many bits each part of a rotation takes, and how many steps they can tell.
+///
+/// # Arguments
+///
+/// * `field` - The field.
 fn precision(field: &Field) -> (u32, f64) {
     let bits = field.option(&BITS) as u32;
     (bits, steps_of(bits))
@@ -178,6 +194,12 @@ mod tests {
     use engine_api::{Extensions, LogicPlugin, host::Registration};
 
     /// Writes a value and reads it back. Also gives the number of bytes.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - Id of the kind of field.
+    /// * `options` - Options of the field.
+    /// * `value` - The value.
     fn exchange(
         kind: &str,
         options: &[(&str, f64)],

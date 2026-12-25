@@ -78,6 +78,11 @@ impl Extractor for ExtractLights {
     }
 }
 
+/// A buffer with room for as many lights as a frame can have.
+///
+/// # Arguments
+///
+/// * `device` - The device.
 fn create_buffer(device: &Device) -> Buffer {
     device.create_buffer(&BufferDescriptor {
         label: Some("lights"),
@@ -96,6 +101,11 @@ struct Found {
 }
 
 impl Found {
+    /// Adds a light, or counts it as left out if there are already too many.
+    ///
+    /// # Arguments
+    ///
+    /// * `light` - Makes the light, and plans its shadows. Only runs if there is room.
     fn add(&mut self, light: impl FnOnce(&mut ShadowPlan) -> LightUniform) {
         match self.uniforms.len() < MAX_LIGHTS {
             true => self.uniforms.push(light(&mut self.shadows)),
@@ -104,9 +114,15 @@ impl Found {
     }
 }
 
-/// The most useful lights first: those that light the whole scene, then the points that reach
-/// something that the eye may see.
-/// `old_masks` is the layers of the masks in the frame before.
+/// The most useful lights first: those that light the whole scene, then the points
+/// that reach something that the eye may see.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `assets` - The assets, where the masks are.
+/// * `eye` - What the camera sees, or nothing without a camera.
+/// * `old_masks` - The layers of the masks in the frame before.
 fn all<'a>(
     world: &World,
     assets: Option<&'a Assets>,
@@ -150,6 +166,14 @@ fn all<'a>(
 }
 
 /// Those that light something close to the eye come first, then the brightest.
+///
+/// # Arguments
+///
+/// * `eye` - Where the eye is.
+/// * `a` - The first light.
+/// * `place_a` - Where the first light is.
+/// * `b` - The second light.
+/// * `place_b` - Where the second light is.
 fn closest_to(
     eye: Vec3,
     (a, place_a): (&PointLight, &GlobalTransform),
@@ -162,11 +186,26 @@ fn closest_to(
     by_distance.then(b.intensity.total_cmp(&a.intensity))
 }
 
-/// Such a light must not take the place of another.
+/// Whether a light reaches no layer, or has no strength. Such a light must not take the
+/// place of another.
+///
+/// # Arguments
+///
+/// * `received` - The color of the light, multiplied by its strength.
+/// * `layers` - The layers that the light reaches, one bit for each.
 fn lights_nothing(received: Vec3, layers: u32) -> bool {
     layers == 0 || received.max_element() <= 0.0
 }
 
+/// What the shaders know of a light that comes from one direction.
+///
+/// # Arguments
+///
+/// * `light` - The light.
+/// * `place` - Where the light is and where it goes.
+/// * `layers` - The layers that the light reaches, one bit for each.
+/// * `eye` - What the camera sees, or nothing without a camera.
+/// * `shadows` - The maps of the frame, to which those of the light are added.
 fn sun(
     light: &DirectionalLight,
     place: &GlobalTransform,
@@ -185,6 +224,15 @@ fn sun(
     }
 }
 
+/// What the shaders know of a light that goes in every direction.
+///
+/// # Arguments
+///
+/// * `light` - The light.
+/// * `place` - Where the light is, and how its mask is turned.
+/// * `layers` - The layers that the light reaches, one bit for each.
+/// * `mask` - Layer of its mask, from 1. 0 without a mask.
+/// * `shadows` - The maps of the frame, to which those of the light are added.
 fn point(
     light: &PointLight,
     place: &GlobalTransform,

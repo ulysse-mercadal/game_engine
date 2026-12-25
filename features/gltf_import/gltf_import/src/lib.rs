@@ -75,11 +75,20 @@ struct FileContent {
     names: Names,
 }
 
+/// Whether the importer cannot read an extension of the format.
+///
+/// # Arguments
+///
+/// * `extension` - Name of the extension.
 fn is_unknown(extension: &&str) -> bool {
     !KNOWN_EXTENSIONS.contains(extension)
 }
 
 /// Returns the document, and the data that a `.glb` file has at its end.
+///
+/// # Arguments
+///
+/// * `file` - What is in the file.
 fn parse(file: &[u8]) -> Result<(Document, Option<Vec<u8>>), ImportError> {
     let invalid = |error| ImportError::new(format!("this is not a valid glTF file: {error}"));
     check_header(file)?;

@@ -46,6 +46,8 @@ impl Panel for StatsPanel {
         Icon::Stats
     }
 
+    /// Asks to be drawn again at once: the window is only drawn when something happens,
+    /// and the chart would stop.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let stats = ctx.stats;
         let now = ui.input(|input| input.time);
@@ -53,7 +55,6 @@ impl Panel for StatsPanel {
         let gpu = times.map(|time| time.last).reduce(|a, b| a + b);
         self.chart
             .add(now, stats.update + stats.panels + stats.render, gpu);
-        // The window is only drawn when something happens, and the chart would stop.
         ui.request_repaint();
         let area = ui.available_rect_before_wrap().shrink2(vec2(8.0, 0.0));
         if area.width() < NARROW {

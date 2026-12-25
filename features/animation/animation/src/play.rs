@@ -29,7 +29,8 @@ pub fn preview() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     })
 }
 
-/// Follows the time of the game.
+/// Follows the time of the game. The time of what repeats starts again with it, since a large
+/// number would lose the time of a frame.
 pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     let access = Access::new()
         .query::<(Entity, &Curves, &mut Playback)>()
@@ -47,7 +48,6 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
             let frame = timeline.frame_at(&it);
             it.seconds += delta * it.speed;
             let length = timeline.length() / timeline.frames_per_second;
-            // A large number would lose the time of a frame.
             if it.repeats && length.is_finite() && length > 0.0 {
                 it.seconds = it.seconds.rem_euclid(length);
             }
@@ -59,6 +59,11 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
 
 /// Writes what the curves say. Any component can be written, so this waits for the other
 /// systems to be done.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
+/// * `entities` - The entities with their curves and the frame that they are at.
 fn show<'a>(
     ctx: &mut SystemContext<'_>,
     entities: impl Iterator<Item = (Entity, &'a Curves, f32)>,
@@ -99,6 +104,13 @@ fn show<'a>(
     });
 }
 
+/// What the curves of an entity say, without those that are muted.
+///
+/// # Arguments
+///
+/// * `evaluator` - What reads the curves.
+/// * `curves` - The curves.
+/// * `frame` - The frame.
 fn evaluate(evaluator: &Evaluator, curves: &Curves, frame: f32) -> Values {
     let mut values = Values::new();
     for curve in curves.0.iter().filter(|curve| !curve.is_muted) {

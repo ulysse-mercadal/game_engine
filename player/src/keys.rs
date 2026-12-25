@@ -4,7 +4,11 @@ use engine_api::{Key, MouseButton};
 use winit::event::MouseButton as WindowButton;
 use winit::keyboard::KeyCode;
 
-/// `None` for a key that games cannot use.
+/// The key of the engine for a key of the window. `None` if games cannot use it.
+///
+/// # Arguments
+///
+/// * `code` - The key of the window.
 pub fn find_key(code: KeyCode) -> Option<Key> {
     macro_rules! table {
         ($($theirs:ident $ours:ident)*) => {
@@ -34,6 +38,11 @@ pub fn find_key(code: KeyCode) -> Option<Key> {
     }
 }
 
+/// The button of the engine for a button of the window. `None` if games cannot use it.
+///
+/// # Arguments
+///
+/// * `button` - The button of the window.
 pub fn find_button(button: WindowButton) -> Option<MouseButton> {
     match button {
         WindowButton::Left => Some(MouseButton::Left),

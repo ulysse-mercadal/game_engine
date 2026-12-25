@@ -358,6 +358,10 @@ mod tests {
     use super::*;
 
     /// Every clip lasts 2 seconds, but "?" does not exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `clip` - The name of the clip.
     fn length(clip: &str) -> Option<f32> {
         (clip != "?" && !clip.is_empty()).then_some(2.0)
     }
@@ -371,6 +375,10 @@ mod tests {
     }
 
     /// The name, the moment and the weight of each clip.
+    ///
+    /// # Arguments
+    ///
+    /// * `samples` - The clips.
     fn read(samples: &[ClipSample]) -> Vec<(&str, f32, f32)> {
         let read = samples.iter();
         read.map(|it| (&*it.clip, it.moment, it.weight)).collect()
@@ -386,6 +394,8 @@ mod tests {
         assert_eq!(backwards, [2.0, 1.5, 0.0]);
     }
 
+    /// The clip changes again before the end. The new one is alone after one last frame
+    /// with the others.
     #[test]
     fn another_clip_comes_little_by_little() {
         let mut player = walk();
@@ -393,12 +403,10 @@ mod tests {
         player.clip = "run".to_owned();
         let samples = player.advance(0.5, length);
         assert_eq!(read(&samples), [("walk", 0.5, 1.0), ("run", 0.0, 0.0)]);
-        // Changed again before the end.
         player.clip = "jump".to_owned();
         let samples = player.advance(1.0, length);
         let expected = [("walk", 1.0, 1.0), ("run", 0.5, 0.5), ("jump", 0.0, 0.0)];
         assert_eq!(read(&samples), expected);
-        // It is alone after one last frame with the others.
         assert_eq!(player.advance(0.5, length).len(), 3);
         assert_eq!(read(&player.advance(0.5, length)), [("jump", 1.5, 1.0)]);
     }
@@ -426,6 +434,7 @@ mod tests {
         assert!(player.advance(0.5, length).is_empty());
     }
 
+    /// A door that closes turns back from where it is.
     #[test]
     fn a_clip_that_is_left_keeps_its_speed() {
         let mut player = walk();
@@ -437,7 +446,6 @@ mod tests {
         assert_eq!(read(&samples), [("walk", 0.5, 1.0), ("door", 2.0, 0.0)]);
         let samples = player.advance(0.5, length);
         assert_eq!(read(&samples), [("walk", 1.0, 1.0), ("door", 1.5, 0.5)]);
-        // It turns back from where it is.
         player.speed = 1.0;
         player.advance(0.25, length);
         assert_eq!(player.seconds, 1.25);

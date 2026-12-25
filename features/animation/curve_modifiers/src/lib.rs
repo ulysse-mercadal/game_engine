@@ -40,10 +40,24 @@ const fn detail(setting: Parameter) -> Parameter {
     }
 }
 
+/// A setting that can be any number.
+///
+/// # Arguments
+///
+/// * `name` - Its name in the files.
+/// * `label` - Its name for the user.
+/// * `default` - Its value until the user changes it.
 const fn number(name: &'static str, label: &'static str, default: f32) -> Parameter {
     at_least(name, label, default, f32::NEG_INFINITY)
 }
 
+/// A setting in the unit of the curve.
+///
+/// # Arguments
+///
+/// * `name` - Its name in the files.
+/// * `label` - Its name for the user.
+/// * `default` - Its value until the user changes it.
 const fn value(name: &'static str, label: &'static str, default: f32) -> Parameter {
     Parameter {
         name,
@@ -54,6 +68,14 @@ const fn value(name: &'static str, label: &'static str, default: f32) -> Paramet
     }
 }
 
+/// A setting that has a lowest value.
+///
+/// # Arguments
+///
+/// * `name` - Its name in the files.
+/// * `label` - Its name for the user.
+/// * `default` - Its value until the user changes it.
+/// * `lowest` - Its lowest value.
 const fn at_least(name: &'static str, label: &'static str, default: f32, lowest: f32) -> Parameter {
     let highest = f32::INFINITY;
     Parameter {
@@ -65,6 +87,12 @@ const fn at_least(name: &'static str, label: &'static str, default: f32, lowest:
     }
 }
 
+/// A setting that is on or off. It starts off.
+///
+/// # Arguments
+///
+/// * `name` - Its name in the files.
+/// * `label` - Its name for the user.
 const fn toggle(name: &'static str, label: &'static str) -> Parameter {
     Parameter {
         name,
@@ -75,6 +103,14 @@ const fn toggle(name: &'static str, label: &'static str) -> Parameter {
     }
 }
 
+/// A setting that is chosen in a list.
+///
+/// # Arguments
+///
+/// * `name` - Its name in the files.
+/// * `label` - Its name for the user.
+/// * `default` - The position of the choice until the user changes it.
+/// * `names` - The names of the choices.
 const fn one_of(
     name: &'static str,
     label: &'static str,

@@ -16,7 +16,11 @@ const BOX_SIZE: f32 = 8.0;
 const MOST_BOXES: f32 = (1 << 23) as f32;
 
 impl NearPoints {
-    /// Points are at the same place up to this `distance`.
+    /// Starts without any point.
+    ///
+    /// # Arguments
+    ///
+    /// * `distance` - How far from each other two points can be at the same place.
     pub fn new(distance: f32) -> Self {
         Self {
             distance: distance.max(f32::MIN_POSITIVE),
@@ -24,12 +28,23 @@ impl NearPoints {
         }
     }
 
+    /// Adds a point.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Where it is.
+    /// * `index` - The number that [`find`](Self::find) returns for it.
     pub fn insert(&mut self, point: Vec3, index: u32) {
         let place = self.place(point);
         self.boxes.entry(place).or_default().push((point, index));
     }
 
-    /// The closest of the points that were inserted, if one is near enough.
+    /// The number of the closest point that was inserted, or `None` if none is near
+    /// enough.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Where to look.
     pub fn find(&self, point: Vec3) -> Option<u32> {
         let low = self.place(point - self.distance);
         let high = self.place(point + self.distance);
@@ -43,7 +58,8 @@ impl NearPoints {
         closest.map(|(_, index)| index)
     }
 
-    /// The box where a point is.
+    /// The box where a point is. Very far away, two numbers are further from each other than the
+    /// distance, so each one has its own box.
     ///
     /// # Arguments
     ///
@@ -52,7 +68,6 @@ impl NearPoints {
         let size = self.distance * BOX_SIZE;
         let along = |number: f32| match (number / size).floor() {
             place if place.abs() < MOST_BOXES => place as i32,
-            // Two numbers are further from each other than the distance: each one has its box.
             _ if number < 0.0 => -(number.abs().to_bits() as i32),
             _ => number.to_bits() as i32,
         };

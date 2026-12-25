@@ -29,6 +29,8 @@ impl Frustum {
 
     /// What a projection shows.
     ///
+    /// The last plane has no direction if there is no limit to how far the eye sees.
+    ///
     /// # Arguments
     ///
     /// * `projection` - From the world to the image, where the depth goes from 1 to 0.
@@ -43,7 +45,6 @@ impl Frustum {
             rows.z_axis,
         ];
         Self {
-            // The last one has no direction if there is no limit to how far the eye sees.
             planes: planes.map(|plane| match plane.xyz().length() {
                 0.0 => Vec4::ZERO,
                 length => plane / length,
@@ -53,12 +54,14 @@ impl Frustum {
 
     /// Whether a part of a sphere may be seen.
     ///
+    /// A place that is not a number is not known to be out of sight, so it counts as
+    /// seen.
+    ///
     /// # Arguments
     ///
     /// * `sphere` - In the world.
     pub fn sees(&self, sphere: Sphere) -> bool {
         let center = sphere.center.extend(1.0);
-        // A place that is not a number is not known to be out of sight.
         let is_out = |plane: &Vec4| plane.dot(center) < -sphere.radius;
         !self.planes.iter().any(is_out)
     }

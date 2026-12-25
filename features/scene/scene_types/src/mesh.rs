@@ -30,7 +30,16 @@ pub enum MeshError {
 }
 
 impl Mesh {
-    /// Each triangle is three indices in `vertices`.
+    /// A mesh from its triangles.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertices` - The corners.
+    /// * `indices` - Places in `vertices`, three for each triangle.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the last triangle is not whole, or if an index is not that of a vertex.
     pub fn new(vertices: Vec<Vertex>, indices: Vec<u32>) -> Result<Self, MeshError> {
         if !indices.len().is_multiple_of(3) {
             return Err(MeshError::NotTriangles(indices.len()));
@@ -42,10 +51,12 @@ impl Mesh {
         }
     }
 
+    /// The corners.
     pub fn vertices(&self) -> &[Vertex] {
         &self.vertices
     }
 
+    /// Places in the vertices, three for each triangle.
     pub fn indices(&self) -> &[u32] {
         &self.indices
     }
@@ -56,6 +67,10 @@ impl Mesh {
     }
 
     /// A box centered on the origin.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Its size along each axis.
     pub fn cuboid(size: Vec3) -> Self {
         const CORNERS: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
         let axes = [Vec3::X, Vec3::Y, Vec3::Z];
@@ -79,8 +94,12 @@ impl Mesh {
         Self::build(vertices, indices)
     }
 
-    /// A sphere centered on the origin. `detail` is the number of slices from pole to
-    /// pole, at least 2.
+    /// A sphere centered on the origin.
+    ///
+    /// # Arguments
+    ///
+    /// * `radius` - Its radius.
+    /// * `detail` - Number of slices from pole to pole, at least 2.
     pub fn sphere(radius: f32, detail: u32) -> Self {
         let rows = detail.max(2);
         let columns = rows * 2;
@@ -107,6 +126,12 @@ impl Mesh {
         Self::build(vertices, indices)
     }
 
+    /// Computes the bounds of a mesh whose triangles are right.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertices` - The corners.
+    /// * `indices` - Places in `vertices`, three for each triangle.
     fn build(vertices: Vec<Vertex>, indices: Vec<u32>) -> Self {
         let points = vertices.iter().map(|vertex| Vec3::from(vertex.position));
         let corners = points.map(|point| [point, point]);
@@ -119,6 +144,12 @@ impl Mesh {
     }
 }
 
+/// A point of a sphere with a radius of 1.
+///
+/// # Arguments
+///
+/// * `u` - How far around, from 0 to 1.
+/// * `v` - How far from the top to the bottom, from 0 to 1.
 fn on_sphere([u, v]: [f32; 2]) -> Vec3 {
     let (height, ring) = ((v * PI).cos(), (v * PI).sin());
     let angle = u * 2.0 * PI;

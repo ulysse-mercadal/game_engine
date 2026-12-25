@@ -42,14 +42,21 @@ pub struct Task<T>(Arc<Mutex<Option<Result<T, String>>>>);
 impl Default for Tasks {
     fn default() -> Self {
         let cores = thread::available_parallelism().map_or(1, usize::from);
-        // One stays free for the frames.
-        let threads = cores.saturating_sub(1).clamp(1, MOST_THREADS);
+        let free_for_the_frames = 1;
+        let threads = cores
+            .saturating_sub(free_for_the_frames)
+            .clamp(1, MOST_THREADS);
         Self(Arc::new(Pool::new(threads)))
     }
 }
 
 impl Tasks {
-    /// Runs `run` on another thread, once those that came before leave one.
+    /// Runs `run` on another thread, once those that came before leave one. If the
+    /// system refuses a thread, it runs before this returns.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - The work to do.
     pub fn start<T: Send + 'static>(&self, run: impl FnOnce() -> T + Send + 'static) -> Task<T> {
         let result = Arc::new(Mutex::new(None));
         let wanted = Arc::downgrade(&result);
@@ -87,6 +94,11 @@ impl State {
 }
 
 impl Pool {
+    /// Makes a pool that has no thread yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `threads` - How many tasks run at the same time, at most.
     fn new(threads: usize) -> Self {
         Self {
             state: Mutex::default(),
@@ -95,6 +107,12 @@ impl Pool {
         }
     }
 
+    /// Adds a task, and starts a thread for it if there is room. If the system refuses
+    /// the thread, every task that waits runs right away, and the frame has to wait.
+    ///
+    /// # Arguments
+    ///
+    /// * `job` - The task.
     fn add(self: &Arc<Self>, job: Job) {
         let mut state = lock(&self.state);
         state.waiting.push_back(job);
@@ -107,15 +125,14 @@ impl Pool {
         let pool = self.clone();
         let thread = thread::Builder::new().name("engine task".to_owned());
         if thread.spawn(move || pool.work()).is_err() {
-            // The system has no room for a thread, so the frame has to wait.
             self.work();
         }
     }
 
-    /// Does what waits, until nothing does.
+    /// Does what waits, until nothing does. What a task captured or gives can also
+    /// panic when nobody wants it anymore, so such a panic is ignored.
     fn work(&self) {
         while let Some(job) = self.next() {
-            // What a job captured or gives can also panic when nobody wants it anymore.
             _ = catch_panic(job);
         }
     }
@@ -141,6 +158,11 @@ impl<T> Task<T> {
     }
 }
 
+/// Takes a mutex, even after a panic.
+///
+/// # Arguments
+///
+/// * `mutex` - The mutex.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -150,6 +172,11 @@ mod tests {
     use super::*;
     use std::sync::mpsc::channel;
 
+    /// Tasks with their own threads.
+    ///
+    /// # Arguments
+    ///
+    /// * `threads` - How many tasks run at the same time, at most.
     fn tasks(threads: usize) -> Tasks {
         Tasks(Arc::new(Pool::new(threads)))
     }

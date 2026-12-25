@@ -46,6 +46,10 @@ const SPHERE: f32 = 4.0 * PI;
 
 impl PointLight {
     /// The intensity of a light that gives so much in each direction.
+    ///
+    /// # Arguments
+    ///
+    /// * `candela` - What it gives in each direction.
     pub fn lumens(candela: f32) -> f32 {
         candela * SPHERE
     }
@@ -62,6 +66,10 @@ impl PointLight {
 }
 
 /// The intensity was in candela.
+///
+/// # Arguments
+///
+/// * `value` - The light, as it was saved.
 fn migrate(_: u32, mut value: Value) -> Result<Value, MigrationError> {
     if let Some(intensity) = value.get_mut("intensity")
         && let Some(candela) = intensity.as_f64()

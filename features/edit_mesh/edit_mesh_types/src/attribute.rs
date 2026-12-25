@@ -62,10 +62,33 @@ pub struct Attribute {
 
 /// A type that attributes can have.
 pub trait AttributeValue: Copy + Default + Send + Sync + 'static {
+    /// The values, or `None` if they have another type.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values of an attribute.
     fn read(values: &Values) -> Option<&[Self]>;
+
+    /// The values to change them, or `None` if they have another type.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values of an attribute.
     fn write(values: &mut Values) -> Option<&mut [Self]>;
+
+    /// Puts values of this type in an attribute.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values.
     fn store(values: Vec<Self>) -> Values;
+
     /// The value of what is made from several elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The values of all the elements that `mix` can use.
+    /// * `mix` - The elements and how much each one counts.
     fn mix(values: &[Self], mix: &Mix) -> Self;
 }
 
@@ -77,6 +100,7 @@ macro_rules! values {
         }
 
         impl Values {
+            /// How many values there are.
             pub fn len(&self) -> usize {
                 match self {
                     $(Self::$name(values) => values.len()),*
@@ -116,6 +140,10 @@ macro_rules! values {
             ///
             /// * `one` - The number of an element.
             /// * `other` - The number of another one.
+            ///
+            /// # Panics
+            ///
+            /// Panics if one of the two elements is not there.
             pub fn is_same(&self, one: u32, other: u32) -> bool {
                 match self {
                     $(Self::$name(values) => values[one as usize] == values[other as usize]),*
@@ -124,6 +152,10 @@ macro_rules! values {
 
             /// Values of the same type for new elements. Those made from nothing get the
             /// default value.
+            ///
+            /// # Arguments
+            ///
+            /// * `mixes` - What each new element is made from.
             pub(crate) fn mixed(&self, mixes: &[Mix]) -> Self {
                 match self {
                     $(Self::$name(values) => {
@@ -170,12 +202,18 @@ values! {
 }
 
 impl Values {
+    /// Whether there are no values.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
 /// There is nothing between two choices, so the one that counts the most wins.
+///
+/// # Arguments
+///
+/// * `values` - The values of all the elements that `mix` can use.
+/// * `mix` - The elements and how much each one counts.
 fn heaviest<T: Copy + Default>(values: &[T], mix: &Mix) -> T {
     mix.heaviest().map_or(T::default(), |index| values[index])
 }
