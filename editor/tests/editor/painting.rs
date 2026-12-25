@@ -1,0 +1,441 @@
+//! Textures painted in the workspace "Texture".
+
+use crate::scenes::Copy;
+use crate::window::*;
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
+use egui_kittest::kittest::Queryable;
+use engine_api::Assets;
+use engine_api::ecs::Entity;
+use scene_types::{Image, Material, MeshInstance};
+
+const TEXTURE: &str = "Espace de travail Texture";
+
+/// The texture of an object that fills the middle of the view.
+fn open_texture(copy: &Copy) -> (Window, Entity) {
+    let mut window = copy.open();
+    let object = {
+        let objects = window.state().world().query::<(Entity, &MeshInstance)>();
+        objects.iter().next().expect("the model has objects").0
+    };
+    window.state_mut().selection().select(object);
+    window.run_steps(2);
+    // The tools of the scene leave this key to the view.
+    window.hover_at(pos2(700.0, 400.0));
+    press(&mut window, Modifiers::NONE, Key::F);
+    open_tab(&mut window, TEXTURE);
+    click(&mut window, "Créer la texture");
+    (window, object)
+}
+
+fn image_name(window: &Window, object: Entity) -> String {
+    let world = window.state().world();
+    let material = world.get::<MeshInstance>(object).unwrap().material.clone();
+    let assets = world.resource::<Assets>().unwrap();
+    let material = assets.get::<Material>(&material).unwrap();
+    material.images.color.clone().expect("it was created")
+}
+
+fn pixels(window: &Window, object: Entity) -> Vec<u8> {
+    let name = image_name(window, object);
+    let assets = window.state().world().resource::<Assets>().unwrap();
+    assets.get::<Image>(&name).unwrap().pixels().to_vec()
+}
+
+fn changed(before: &[u8], after: &[u8]) -> usize {
+    let pixels = before.chunks(4).zip(after.chunks(4));
+    pixels.filter(|(before, after)| before != after).count()
+}
+
+fn drag(window: &mut Window, from: Pos2, to: Pos2) {
+    window.hover_at(from);
+    window.run_steps(1);
+    window.drag_at(from);
+    window.run_steps(1);
+    for step in 1..=5 {
+        window.hover_at(from.lerp(to, step as f32 / 5.0));
+        window.run_steps(1);
+    }
+    window.drop_at(to);
+    window.run_steps(3);
+}
+
+/// Where a panel is, from the tab above it.
+fn below_tab(window: &Window, title: &str) -> Pos2 {
+    let tab: Rect = window.get_by_role_and_label(Role::Tab, title).rect();
+    tab.left_bottom() + vec2(200.0, 330.0)
+}
+
+#[test]
+fn a_stroke_on_the_model_changes_its_texture_and_is_undone_at_once() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Scène") + vec2(80.0, 0.0);
+    drag(&mut window, center, center + vec2(40.0, 10.0));
+    let after = pixels(&window, object);
+    assert!(changed(&before, &after) > 10);
+    undo(&mut window);
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+    redo(&mut window);
+    assert_eq!(changed(&after, &pixels(&window, object)), 0);
+
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let name = image_name(&window, object);
+    no_message(&window);
+    let file = std::fs::read(copy.0.path().join(name)).unwrap();
+    let saved = image::load_from_memory(&file).unwrap().to_rgba8();
+    assert_eq!(changed(&after, saved.as_raw()), 0);
+}
+
+#[test]
+fn the_image_can_be_painted_flat() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Image");
+    drag(&mut window, center, center + vec2(30.0, 0.0));
+    let after = pixels(&window, object);
+    assert!(changed(&before, &after) > 10);
+    // The button "Remplir", then all that has the same color as the corner.
+    click(&mut window, "Remplir");
+    let corner = center - vec2(0.0, 100.0);
+    drag(&mut window, corner, corner);
+    assert!(changed(&after, &pixels(&window, object)) > 0);
+    no_message(&window);
+}
+
+#[test]
+fn escape_takes_back_a_stroke() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Image");
+    window.hover_at(center);
+    window.run_steps(1);
+    window.drag_at(center);
+    window.run_steps(2);
+    assert!(changed(&before, &pixels(&window, object)) > 0);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.hover_at(center + vec2(20.0, 0.0));
+    window.run_steps(2);
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+    window.drop_at(center);
+    window.run_steps(2);
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+    // What is undone now is the creation of the texture.
+    undo(&mut window);
+    window.get_by_role_and_label(Role::Button, "Créer la texture");
+}
+
+#[test]
+fn a_stroke_goes_on_with_its_brush_whatever_keys_are_pressed() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Image");
+    window.hover_at(center);
+    window.run_steps(1);
+    window.drag_at(center);
+    window.run_steps(2);
+    let first = pixels(&window, object);
+    assert!(changed(&before, &first) > 0);
+    // Neither the creation of the texture nor half of the stroke is taken back.
+    undo(&mut window);
+    assert_eq!(changed(&first, &pixels(&window, object)), 0);
+    window.hover_at(center + vec2(30.0, 0.0));
+    window.run_steps(1);
+    window.drop_at(center + vec2(30.0, 0.0));
+    window.run_steps(3);
+    assert!(changed(&first, &pixels(&window, object)) > 0);
+    undo(&mut window);
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+#[test]
+fn nothing_is_painted_while_the_game_runs() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    click(&mut window, "Lancer");
+    let center = below_tab(&window, "Image");
+    drag(&mut window, center, center + vec2(30.0, 0.0));
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+#[test]
+fn the_brush_is_resized_with_the_keyboard() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Image");
+    let before = pixels(&window, object);
+    let radius = |window: &Window| {
+        let field = window.get_by_role_and_label(Role::SpinButton, "Rayon");
+        field.value().unwrap()
+    };
+    assert_eq!(radius(&window), "25");
+    window.hover_at(center);
+    press(&mut window, Modifiers::NONE, Key::F);
+    window.hover_at(center + vec2(15.0, 0.0));
+    window.run_steps(2);
+    assert_eq!(radius(&window), "40");
+    click_at(&mut window, center + vec2(15.0, 0.0));
+    window.hover_at(center);
+    window.run_steps(2);
+    assert_eq!(radius(&window), "40");
+    press(&mut window, Modifiers::NONE, Key::F);
+    window.hover_at(center + vec2(15.0, 0.0));
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert_eq!(radius(&window), "40");
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+/// The color of the crates has a relief, but nothing for how rough they are.
+#[test]
+fn a_part_of_the_material_without_an_image_gets_one() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    choose_in(&mut window, "À peindre", "Rugosité");
+    click(&mut window, "Créer la texture");
+    write_number(&mut window, "Valeur", "1");
+    let center = below_tab(&window, "Image");
+    drag(&mut window, center, center);
+    let world = window.state().world();
+    let material = world.get::<MeshInstance>(object).unwrap().material.clone();
+    let assets = world.resource::<Assets>().unwrap();
+    let material = assets.get::<Material>(&material).unwrap();
+    let name = material.images.roughness_metallic.as_ref().unwrap();
+    let image = assets.get::<Image>(name).unwrap();
+    assert_eq!(image.size(), [1024, 1024]);
+    let pixels = image.pixels().chunks(4);
+    // The crates are rough at 0.7, and not metallic.
+    let first = pixels.clone().next().unwrap();
+    assert_eq!(first, [255, 179, 0, 255]);
+    let painted = pixels.filter(|pixel| *pixel != first);
+    let painted: Vec<_> = painted.collect();
+    assert!(painted.len() > 100);
+    assert!(
+        painted
+            .iter()
+            .all(|it| it[1] > 179 && it[2] == 0 && it[0] == 255)
+    );
+}
+
+#[test]
+fn a_click_on_another_object_selects_it() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let main = |window: &mut Window| window.state_mut().selection().main();
+    let first = main(&mut window);
+    let center = below_tab(&window, "Scène");
+    // One crate is in the middle, and the other one at the bottom left.
+    for place in [vec2(80.0, 0.0), vec2(-110.0, 260.0)] {
+        window.hover_at(center + place);
+        window.run_steps(2);
+        let hovered = window.state_mut().selection().hovered();
+        if hovered.is_some() && hovered != first {
+            click_at(&mut window, center + place);
+        }
+    }
+    assert_ne!(main(&mut window), first);
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+/// A new texture would replace what the user can still repair.
+#[test]
+fn a_material_that_cannot_be_read_is_left_alone() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let world = window.state().world();
+    let material = world.get::<MeshInstance>(object).unwrap().material.clone();
+    drop(window);
+    std::fs::write(copy.0.path().join(&material), "{ broken").unwrap();
+
+    let mut window = copy.open();
+    let object = {
+        let objects = window.state().world().query::<(Entity, &MeshInstance)>();
+        let mut objects = objects.iter();
+        let found = objects.find(|(_, it)| it.material == material);
+        found.expect("it was saved").0
+    };
+    window.state_mut().selection().select(object);
+    open_tab(&mut window, TEXTURE);
+    let create = window.query_by_role_and_label(Role::Button, "Créer la texture");
+    assert!(create.is_none());
+}
+
+/// The left button goes down or up.
+fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// Everything that the mouse does during a single frame, as when the computer is busy. The left
+/// button goes down at the first place of each stroke, and up at the last one.
+fn draw_in_a_frame(window: &mut Window, strokes: &[&[Pos2]]) {
+    let events = &mut window.input_mut().events;
+    for stroke in strokes {
+        events.push(Event::PointerMoved(stroke[0]));
+        events.push(button(stroke[0], true));
+        events.extend(stroke.iter().map(|place| Event::PointerMoved(*place)));
+        events.push(button(stroke[stroke.len() - 1], false));
+    }
+    window.run_steps(4);
+}
+
+/// How many pixels a stroke changes, on a new texture.
+fn painted_by(strokes: &[&[Vec2]]) -> usize {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Scène") + vec2(80.0, 0.0);
+    let strokes: Vec<Vec<_>> = strokes
+        .iter()
+        .map(|stroke| stroke.iter().map(|place| center + *place).collect())
+        .collect();
+    let strokes: Vec<_> = strokes.iter().map(Vec::as_slice).collect();
+    draw_in_a_frame(&mut window, &strokes);
+    no_message(&window);
+    changed(&before, &pixels(&window, object))
+}
+
+#[test]
+fn every_place_of_the_mouse_is_painted_even_in_a_slow_frame() {
+    let [left, top, right] = [vec2(-60.0, 40.0), vec2(0.0, -40.0), vec2(60.0, 40.0)];
+    let dot = painted_by(&[&[left]]);
+    assert!(dot > 0);
+    // It goes up then down.
+    let curve = painted_by(&[&[left, top, right]]);
+    let side = painted_by(&[&[left, top]]);
+    let line = painted_by(&[&[left, right]]);
+    assert!(
+        side > dot && curve > side && curve > line,
+        "{dot} {side} {line} {curve}"
+    );
+    // Two strokes are not joined.
+    let ends = painted_by(&[&[left], &[right]]);
+    assert!(ends > dot && ends < line, "{dot} {ends} {line}");
+}
+
+/// A click there would select this other object, which must not stop a stroke.
+#[test]
+fn a_stroke_can_start_on_another_object() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Scène");
+    let places = [vec2(80.0, 0.0), vec2(-110.0, 260.0)].map(|place| center + place);
+    let is_other = |window: &mut Window, place: Pos2| {
+        window.hover_at(place);
+        window.run_steps(2);
+        let hovered = window.state_mut().selection().hovered();
+        hovered.is_some_and(|it| it != object)
+    };
+    let is_first = is_other(&mut window, places[0]);
+    let [start, end] = if is_first {
+        places
+    } else {
+        [places[1], places[0]]
+    };
+    assert!(is_other(&mut window, start));
+    let before = pixels(&window, object);
+    drag(&mut window, start, end);
+    assert!(changed(&before, &pixels(&window, object)) > 10);
+    assert_eq!(window.state_mut().selection().main(), Some(object));
+    no_message(&window);
+}
+
+/// Where another object than the painted one is, and where the painted one is.
+fn other_and_own(window: &mut Window, object: Entity) -> [Pos2; 2] {
+    let center = below_tab(window, "Scène");
+    let mut places = [vec2(80.0, 0.0), vec2(-110.0, 260.0)].map(|place| center + place);
+    window.hover_at(places[0]);
+    window.run_steps(2);
+    if window.state_mut().selection().hovered() == Some(object) {
+        places.reverse();
+    }
+    places
+}
+
+/// The stroke ends and the click comes in the same frame.
+#[test]
+fn a_click_right_after_a_stroke_still_selects() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let [other, own] = other_and_own(&mut window, object);
+    draw_in_a_frame(&mut window, &[&[own], &[other]]);
+    assert_ne!(window.state_mut().selection().main(), Some(object));
+
+    window.state_mut().selection().select(object);
+    window.run_steps(2);
+    let before = pixels(&window, object);
+    window.hover_at(own);
+    window.drag_at(own);
+    window.run_steps(2);
+    let events = &mut window.input_mut().events;
+    events.push(button(own, false));
+    events.push(Event::PointerMoved(other));
+    events.push(button(other, true));
+    window.run_steps(3);
+    let after = pixels(&window, object);
+    assert!(changed(&before, &after) > 0);
+    window.input_mut().events.push(button(other, false));
+    window.run_steps(3);
+    assert_ne!(window.state_mut().selection().main(), Some(object));
+    assert_eq!(pixels(&window, object), after);
+}
+
+/// The image is so large that it goes under the buttons of its panel.
+#[test]
+fn nothing_is_painted_under_a_button() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Image");
+    window.hover_at(center);
+    window.run_steps(1);
+    window.input_mut().events.push(Event::Zoom(4.0));
+    window.run_steps(3);
+    let toggle = window.get_by_role_and_label(Role::Button, "Carte UV");
+    let on_button = toggle.rect().center();
+    let before = pixels(&window, object);
+
+    draw_in_a_frame(&mut window, &[&[on_button]]);
+    draw_in_a_frame(&mut window, &[&[on_button, center]]);
+    assert_eq!(pixels(&window, object), before);
+
+    draw_in_a_frame(&mut window, &[&[center]]);
+    let dot = pixels(&window, object);
+    assert!(changed(&before, &dot) > 0);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&window, object), before);
+
+    for strokes in [[center, on_button], [on_button, center]] {
+        draw_in_a_frame(&mut window, &strokes.each_ref().map(std::slice::from_ref));
+        assert_eq!(pixels(&window, object), dot);
+        press(&mut window, Modifiers::COMMAND, Key::Z);
+        assert_eq!(pixels(&window, object), before);
+    }
+}
+
+#[test]
+fn two_strokes_of_a_frame_are_undone_one_after_the_other() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Image");
+    let before = pixels(&window, object);
+    draw_in_a_frame(&mut window, &[&[center]]);
+    let first = pixels(&window, object);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    draw_in_a_frame(&mut window, &[&[center], &[center + vec2(90.0, 0.0)]]);
+    assert!(changed(&first, &pixels(&window, object)) > 0);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&window, object), first);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&window, object), before);
+}
