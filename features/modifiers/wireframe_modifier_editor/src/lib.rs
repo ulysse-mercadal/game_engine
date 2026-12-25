@@ -23,7 +23,6 @@ impl EditorPlugin for WireframeEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Wireframe",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -31,6 +30,7 @@ impl EditorPlugin for WireframeEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Grid)
+        .named("Wireframe")
         .added_elsewhere()
         .field(
             FieldLook::new("thickness", "Thickness")
@@ -39,4 +39,5 @@ fn look() -> ComponentLook {
                 .decimals(3),
         )
         .field(FieldLook::new("replaces", "Remove the faces"))
+        .main(&["thickness"])
 }
