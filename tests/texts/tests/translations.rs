@@ -165,7 +165,7 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
         return argument(1, 0).filter(|text| !text.is_empty());
     }
     if is_name(token, "label") {
-        return text_of(after(2)?);
+        return text_of(after(2)?).filter(|text| !text.is_empty());
     }
     // `FieldLook::new("name", "Label")`
     if is_name(token, "FieldLook") {

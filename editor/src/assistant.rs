@@ -249,7 +249,7 @@ impl Editor {
                 self.change_scene(label, changes).map(Outcome::Now)
             }
             Call::SearchActions { words } => {
-                self.search_actions(words.as_deref()).map(Outcome::Now)
+                Ok(Outcome::Now(self.search_actions(words.as_deref())))
             }
             Call::DescribeActions { actions } => self.describe_actions(&actions).map(Outcome::Now),
             Call::RunActions { label, actions } => {

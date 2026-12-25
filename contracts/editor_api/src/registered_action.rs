@@ -1,8 +1,10 @@
+use crate::check::check_values;
 use crate::{
     Action, ActionContext, ActionEntry, ActionError, ActionKind, ActionLine, ActionLook,
     ComponentLook,
 };
 use engine_api::ecs::{ComponentDescriptor, Value, component_from};
+use ui_kit::tr_with;
 
 /// Any [`Action`] with its look, without knowing its type. For the editor.
 pub trait RegisteredAction: Send + Sync {
@@ -65,11 +67,12 @@ impl<A: Action> ActionLook<A> {
     /// # Arguments
     ///
     /// * `input` - Where they are.
+    /// * `ctx` - What it would work on.
     ///
     /// # Errors
     ///
     /// Fails if they are not those of this action.
-    fn action(&self, input: &ActionInput) -> Result<A, ActionError> {
+    fn action(&self, input: &ActionInput, ctx: &ActionContext) -> Result<A, ActionError> {
         match input {
             ActionInput::Line(index) => {
                 let entry = self.entries.get(*index);
@@ -77,10 +80,41 @@ impl<A: Action> ActionLook<A> {
                 entry.map(|entry: &ActionEntry<A>| entry.action.clone())
             }
             ActionInput::Settings(value) => {
-                component_from::<A>(value.clone()).map_err(ActionError::new)
+                let action = component_from::<A>(value.clone()).map_err(ActionError::new)?;
+                let looks = &self.settings.fields;
+                check_values(ctx.world, A::type_info(), value, looks).map_err(ActionError::new)?;
+                check_kind::<A>(value, ctx)?;
+                Ok(action)
             }
         }
     }
+}
+
+/// Refuses a kind that no plugin brings, and settings that it cannot have.
+///
+/// # Arguments
+///
+/// * `value` - The settings of the action, with those of the kind inside.
+/// * `ctx` - Where the kinds come from.
+///
+/// # Errors
+///
+/// Fails with what is wrong.
+fn check_kind<A: Action>(value: &Value, ctx: &ActionContext) -> Result<(), ActionError> {
+    let Some(id) = value["kind"].as_str() else {
+        return Ok(());
+    };
+    let kinds = A::kinds(ctx);
+    if kinds.is_empty() {
+        return Ok(());
+    }
+    let Some(kind) = kinds.iter().find(|kind| kind.settings.id == id) else {
+        let text = tr_with("There is no kind `{kind}`", &[("kind", &id)]);
+        return Err(ActionError::new(text));
+    };
+    let looks = kind.look.as_ref().map_or(&[][..], |look| &look.fields);
+    let info = (kind.settings.type_info)();
+    check_values(ctx.world, info, &value["settings"], looks).map_err(ActionError::new)
 }
 
 impl<A: Action> RegisteredAction for ActionLook<A> {
@@ -105,11 +139,11 @@ impl<A: Action> RegisteredAction for ActionLook<A> {
     }
 
     fn check(&self, settings: &ActionInput, ctx: &ActionContext) -> Result<(), ActionError> {
-        self.action(settings)?.check(ctx)
+        self.action(settings, ctx)?.check(ctx)
     }
 
     fn run(&self, settings: &ActionInput, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        let action = self.action(settings)?;
+        let action = self.action(settings, ctx)?;
         action.check(ctx)?;
         action.run(ctx)
     }

@@ -289,8 +289,12 @@ reads the mouse nor the window: a gesture turns them into settings first. One th
 complete, such as adding a modifier, gives what they bring in `Action::kinds`. See
 `scene_editor/src/actions.rs`.
 
-Some panels still send commands themselves. They are listed in
-`tests/architecture/direct_changes.txt`, and a test refuses new ones.
+A gesture runs its action at each frame with `Commands::act_during`, undone at once. If the action
+adds to what is there, such as an extrusion, it is shown with `Commands::preview_act` until the user
+accepts it, then run with `Commands::act`.
+
+Some panels still send commands themselves. `tests/architecture/direct_changes.txt` counts how many
+times in each file, and a test refuses more.
 
 A plugin also tells how its components look: their icon, the names and units of their fields, and lines to draw over
 the view. `light_editor` does only that. Components need no panel: the inspector builds
