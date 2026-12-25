@@ -1,0 +1,14 @@
+features/animation/animation_editor/src/timeline.rs
+features/asset/asset_editor/src/browser.rs
+features/gizmo/gizmo_editor/src/tool.rs
+features/inspector/inspector_editor/src/lib.rs
+features/material/material_editor/src/image_field.rs
+features/material/material_editor/src/mesh_parts.rs
+features/material/material_editor/src/panel.rs
+features/modeling/modeling_editor/src/modifiers_panel.rs
+features/modeling/modeling_editor/src/object_drag.rs
+features/modeling/modeling_editor/src/object_mode.rs
+features/modeling/modeling_editor/src/operation_panel.rs
+features/network/network_editor/src/protocol.rs
+features/paint/paint_editor/src/brush_panel.rs
+features/uv/uv_editor/src/panel.rs
