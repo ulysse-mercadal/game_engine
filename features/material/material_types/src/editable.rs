@@ -3,7 +3,8 @@
 use crate::{
     EXTENSION, IMAGE_FOLDER, MATERIAL_FOLDER, PutImage, PutMaterial, image_paths, is_material_file,
 };
-use engine_api::{Assets, Batch, Command};
+use engine_api::ecs::{Entity, World};
+use engine_api::{Assets, Batch, Command, CommandError};
 use scene_types::{Image, Material, MaterialImages};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +26,28 @@ pub struct NewMaterial {
     pub material: Material,
     /// Adds it, with what it needs, and gives it to its objects.
     pub changes: Batch,
+}
+
+/// A change that leaves the selection as it is. The objects that share a material are not what the
+/// user works on.
+struct Unseen(Box<dyn Command>);
+
+impl Command for Unseen {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        Ok(Box::new(Self(self.0.apply(world)?)))
+    }
+
+    fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
+
+    fn restores(&self) -> Option<Vec<(Entity, &str)>> {
+        self.0.restores()
+    }
+
+    fn is_done(&self, world: &World) -> bool {
+        self.0.is_done(world)
+    }
 }
 
 /// Adds a copy of a material that is a file of the project, with its images. The name of the
@@ -68,7 +91,7 @@ pub fn make_editable(
         path: path.clone(),
         material: Some(copy.clone()),
     }));
-    changes.extend(assign(&path));
+    changes.push(Box::new(Unseen(Box::new(Batch(assign(&path))))));
     NewMaterial {
         path,
         material: copy,
@@ -261,7 +284,9 @@ mod tests {
             path, "materials/Wood 2.material",
             "the disk has the first name"
         );
+        assert_eq!(change.targets(), []);
         let undo = Box::new(change).apply(&mut world).unwrap();
+        assert_eq!(undo.targets(), []);
         assert_eq!(world.get::<MeshInstance>(entity).unwrap().material, path);
         {
             let assets = world.resource::<Assets>().unwrap();
