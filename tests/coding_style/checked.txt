@@ -3,9 +3,7 @@ contracts/editor_api/src/check.rs
 contracts/editor_api/src/registered_action.rs
 contracts/engine_api
 contracts/render_api
-contracts/ui_kit/src/fold.rs
-contracts/ui_kit/src/readings.rs
-contracts/ui_kit/src/toggles.rs
+contracts/ui_kit
 core/ai_link
 core/ecs
 core/ecs_derive

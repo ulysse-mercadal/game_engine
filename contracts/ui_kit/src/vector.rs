@@ -9,6 +9,13 @@ const MARGIN: f32 = 7.0;
 const LETTERS: [&str; 4] = ["X", "Y", "Z", "W"];
 
 /// Numbers that go together, in a single field. Returns which one changed.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What the numbers are.
+/// * `values` - The numbers. `None` where several things differ.
+/// * `options` - How to show them.
 pub fn vector(
     ui: &mut Ui,
     name: &str,

@@ -175,6 +175,11 @@ pub const LIGHT: Theme = Theme {
     ],
 };
 
+/// A color from its code.
+///
+/// # Arguments
+///
+/// * `color` - The code, such as `0xffc586`.
 const fn rgb(color: u32) -> Color32 {
     let [_, red, green, blue] = color.to_be_bytes();
     Color32::from_rgb(red, green, blue)
@@ -216,16 +221,29 @@ pub mod size {
 }
 
 impl Theme {
-    /// The one in use.
+    /// The theme in use.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - What is drawn with it.
     pub fn of(ui: &Ui) -> &'static Self {
         Self::get(ui.visuals().dark_mode)
     }
 
+    /// The dark theme, or the light one.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_dark` - Whether to give the dark one.
     pub fn get(is_dark: bool) -> &'static Self {
         if is_dark { &DARK } else { &LIGHT }
     }
 
-    /// Behind what is of a category. `text` can be read on it.
+    /// The color behind what is of a category. The main text can be read on it.
+    ///
+    /// # Arguments
+    ///
+    /// * `category` - The category.
     pub fn category(&self, category: Category) -> Color32 {
         self.categories[category as usize]
     }
@@ -258,6 +276,9 @@ impl Theme {
         style
     }
 
+    /// How egui draws what this library does not. The color of a selection is only seen
+    /// behind text, since rows and tabs are drawn here, disabled controls have their
+    /// own colors, and nothing moves under the mouse.
     fn visuals(&self) -> Visuals {
         let mut visuals = match self.is_dark {
             true => Visuals::dark(),
@@ -281,10 +302,8 @@ impl Theme {
         visuals.warn_fg_color = self.warning;
         visuals.error_fg_color = self.error;
         visuals.hyperlink_color = self.green_text;
-        // Only behind text: rows and tabs are drawn by this library.
         visuals.selection.bg_fill = self.text_selection;
         visuals.selection.stroke = Stroke::new(1.0, self.on_text_selection);
-        // Disabled controls have their own colors.
         visuals.disabled_alpha = 1.0;
         let widgets = &mut visuals.widgets;
         for (state, fill, outline) in [
@@ -299,7 +318,6 @@ impl Theme {
             state.bg_stroke = Stroke::new(1.0, outline);
             state.fg_stroke = Stroke::new(1.0, self.text);
             state.corner_radius = CornerRadius::same(13);
-            // Nothing moves under the mouse.
             state.expansion = 0.0;
         }
         visuals
@@ -307,6 +325,10 @@ impl Theme {
 }
 
 /// Gives both themes to egui. `Context::set_theme` then chooses one.
+///
+/// # Arguments
+///
+/// * `ctx` - The window.
 pub(crate) fn install(ctx: &Context) {
     for (kind, theme) in [(egui::Theme::Dark, &DARK), (egui::Theme::Light, &LIGHT)] {
         ctx.set_style_of(kind, theme.style());
