@@ -55,6 +55,12 @@ pub fn inside(project: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(relative.to_owned())
 }
 
+/// A path from the folder of the project, written in the same way on every system.
+pub fn shown(path: &Path) -> String {
+    let names = path.iter().map(|name| name.to_string_lossy());
+    names.collect::<Vec<_>>().join("/")
+}
+
 /// Nobody ever sees a file that is only written in part.
 pub fn write_whole(path: &Path, content: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
