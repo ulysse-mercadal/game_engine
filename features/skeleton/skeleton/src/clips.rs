@@ -6,9 +6,10 @@ use engine_api::Assets;
 use engine_api::ecs::{Access, Entity, FnSystem, SystemContext, World};
 use scene_types::{Previewed, Transform};
 use skeleton_types::{
-    BlendedPose, Bone, Clip, ClipPlayer, ClipSample, PartialPlace, Rest, all_below, find_below,
+    BlendedPose, Bone, Clip, ClipPlayer, ClipSample, Links, PartialPlace, Rest, all_below,
+    find_below,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -128,6 +129,29 @@ fn length(ctx: &SystemContext<'_>, clip: &str) -> Option<f32> {
     assets.get::<Clip>(clip).map(|clip| clip.seconds)
 }
 
+/// The players that wait. Their bones stay where they are.
+///
+/// # Arguments
+///
+/// * `world` - Where the players are.
+fn still_players(world: &World) -> Vec<Entity> {
+    let players = world.query::<(Entity, &ClipPlayer)>();
+    let still = players.iter().filter(|(_, player)| !player.is_playing);
+    still.map(|(entity, _)| entity).collect()
+}
+
+/// Whether an entity is below another one.
+///
+/// # Arguments
+///
+/// * `world` - Where they are.
+/// * `entity` - The one that may be below.
+/// * `top` - The other one.
+fn is_inside(world: &World, entity: Entity, top: Entity) -> bool {
+    let mut parents = std::iter::successors(world.parent(entity), |it| world.parent(*it));
+    parents.any(|parent| parent == top)
+}
+
 /// Moves the bones of a game.
 ///
 /// # Arguments
@@ -140,14 +164,18 @@ fn show(ctx: &mut SystemContext<'_>, playing: Vec<Playing>) {
     }
     ctx.deferred().run(move |world| {
         let mut shown: HashMap<Entity, PartialPlace> = HashMap::new();
+        let still = still_players(world);
         for (entity, samples) in &playing {
+            let inside = still.iter().filter(|it| is_inside(world, **it, *entity));
+            let kept: HashSet<_> = inside.flat_map(|it| all_below(world, *it)).collect();
             let rest = |bone| {
                 let now = world.get::<Transform>(bone)?;
                 let rest = world.get::<Rest>(bone);
                 Some(rest.map_or(*now, |rest| rest.place(&now)))
             };
             let moved = all_below(world, *entity).into_iter();
-            for bone in moved.filter(|bone| world.has::<Rest>(*bone)) {
+            let moved = moved.filter(|bone| world.has::<Rest>(*bone) && !kept.contains(bone));
+            for bone in moved {
                 shown.entry(bone).or_default();
             }
             for (bone, place) in places(world, *entity, samples, rest) {
