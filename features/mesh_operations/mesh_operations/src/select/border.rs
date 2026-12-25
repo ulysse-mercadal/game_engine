@@ -1,12 +1,11 @@
 //! Selects what is around something, or inside of it.
 
 use crate::clean::next_around_hole;
-use crate::common::{
-    Elements, groups, membership, region_border, selected, selected_faces, with_found,
-};
+use crate::common::{Elements, membership, region_border, selected, selected_faces, with_found};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
+use mesh_tools_types::groups;
 use modeling_types::{Operation, OperationError};
 use std::cmp::Reverse;
 use std::collections::HashMap;

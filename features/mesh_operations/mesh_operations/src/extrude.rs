@@ -1,9 +1,9 @@
-use crate::common::{groups, region_border, selected, selected_faces, with_selection};
+use crate::common::{region_border, selected, selected_faces, with_selection};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Selection, groups};
 use modeling_types::{Gesture, Operation, OperationError};
 
 /// Pulls what is selected out of the mesh, and fills the space behind it. Edges become faces,

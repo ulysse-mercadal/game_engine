@@ -14,6 +14,7 @@ mod duplicate;
 mod extrude;
 mod faces;
 mod fill;
+mod hull;
 mod inset;
 mod intersect;
 mod loops;
@@ -23,13 +24,17 @@ mod patchwork;
 mod ring;
 mod rip;
 mod select;
+mod set_attribute;
 mod slice;
+mod sort;
 mod sweep;
+mod symmetry;
 mod transform;
 mod vertex_groups;
 
 pub use add::{
-    AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddPlane, AddRoundCube, AddSphere, AddTorus,
+    AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddIcosphere, AddKnot, AddPlane,
+    AddRoundCube, AddSphere, AddTorus,
 };
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
 pub use bevel::{BevelEdges, BevelVertices};
@@ -50,6 +55,7 @@ pub use faces::{
     WireframeFaces,
 };
 pub use fill::{Bridge, Fill};
+pub use hull::ConvexHull;
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};
 pub use loops::{CurveLoops, Flatten, FlattenAlong, RelaxLoops, SpaceLoops, ToCircle};
@@ -67,7 +73,10 @@ pub use select::{
     SelectSide, SelectSimilarEdges, SelectSimilarFaces, SelectSimilarRegions,
     SelectSimilarVertices, SelectUngrouped, Shown, Shrink, Side, VertexTrait,
 };
+pub use set_attribute::{Given, SetAttribute};
+pub use sort::{Order, Sort};
 pub use sweep::{ExtrudeRepeat, Spin};
+pub use symmetry::{Half, Meeting, MirrorPlace, MirrorSelected, SnapToSymmetry, Symmetrize};
 pub use transform::{
     Move, PushAlongNormals, Resize, Rotate, SmoothInPlace, SmoothVertices, Spread,
 };
@@ -100,6 +109,8 @@ impl LogicPlugin for MeshOperations {
             AddCube,
             AddCylinder,
             AddGrid,
+            AddIcosphere,
+            AddKnot,
             AddPlane,
             AddRoundCube,
             AddSphere,
@@ -115,6 +126,7 @@ impl LogicPlugin for MeshOperations {
             CombineVolumes,
             ConnectPairs,
             ConnectPath,
+            ConvexHull,
             Crease,
             CreaseVertices,
             CurveLoops,
@@ -147,6 +159,7 @@ impl LogicPlugin for MeshOperations {
             MarkSharpByAngle,
             Merge,
             MergeClose,
+            MirrorSelected,
             Move,
             Poke,
             PushAlongNormals,
@@ -183,6 +196,7 @@ impl LogicPlugin for MeshOperations {
             SelectSimilarRegions,
             SelectSimilarVertices,
             SelectUngrouped,
+            SetAttribute,
             Shade,
             Shown,
             Shrink,
@@ -190,7 +204,9 @@ impl LogicPlugin for MeshOperations {
             SmoothVertices,
             SnapTo,
             SnapToGrid,
+            SnapToSymmetry,
             SolidifyFaces,
+            Sort,
             SpaceLoops,
             Spin,
             Split,
@@ -199,6 +215,7 @@ impl LogicPlugin for MeshOperations {
             SplitNonPlanar,
             Subdivide,
             SubdivideRing,
+            Symmetrize,
             ToCircle,
             TrianglesToQuads,
             Triangulate,

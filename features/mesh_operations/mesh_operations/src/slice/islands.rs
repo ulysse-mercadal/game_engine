@@ -1,8 +1,8 @@
-use crate::common::groups;
 use crate::patchwork::Around;
 use crate::slice::Lines;
 use crate::slice::tracer::Tracer;
 use glam::Vec2;
+use mesh_tools_types::groups;
 use std::collections::{BTreeMap, HashSet};
 
 /// How far from a line a vertex has to be not to be on it, as a part of the length of the line.

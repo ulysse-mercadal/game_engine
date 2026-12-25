@@ -10,12 +10,11 @@ pub(crate) use holes::next_around_hole;
 pub use split::{SplitConcave, SplitNonPlanar};
 
 use crate::common::{agreeing, selected, selected_faces};
-use crate::delete::Kept;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{Selection, collapse, flatten};
+use mesh_tools_types::{Kept, Selection, collapse, flatten};
 use modeling_types::{Operation, OperationError};
 
 /// How far from its plane a vertex can be for a face to be flat, in meters.
