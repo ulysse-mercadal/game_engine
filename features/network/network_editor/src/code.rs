@@ -1,12 +1,12 @@
 //! The script as text.
 
-use crate::file::SceneScript;
+use crate::file::{SceneScript, WriteScript};
 use editor_api::egui::text::{LayoutJob, TextFormat};
 use editor_api::egui::{
     Align2, Color32, FontId, Frame, Galley, Margin, Rect, ScrollArea, TextBuffer, TextEdit, Ui,
     pos2, vec2,
 };
-use editor_api::ui_kit::{Theme, tr, tr_with};
+use editor_api::ui_kit::{Button, Theme, tr, tr_with};
 use network_script_types::{Script, WordKind, words};
 use std::sync::Arc;
 
@@ -16,33 +16,77 @@ const MARGIN: i8 = 40;
 #[derive(Default)]
 pub struct CodeEditor {
     text: String,
-    /// The version of the file that the text comes from.
-    revision: Option<(String, u64)>,
+    /// The file that the text comes from.
+    source: Source,
     is_written: bool,
+    /// It was sent to the file, which should have it now.
+    is_sent: bool,
+    /// Why it is not Lua, with the text that this is about.
+    problem: (String, Option<String>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Source {
+    path: String,
+    text: Option<String>,
 }
 
 impl CodeEditor {
-    /// Returns the new text once the user leaves it.
-    pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<String> {
-        let revision = Some((file.path.clone(), file.revision));
-        if self.revision != revision && !self.is_written {
-            self.text.clone_from(&file.text);
-            self.revision = revision;
+    /// Returns what to write once the user leaves the text.
+    pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<WriteScript> {
+        let now = Source {
+            path: file.path.clone(),
+            text: file.text.clone(),
+        };
+        let is_saved = Some(&self.text) == now.text.as_ref() && self.source.path == now.path;
+        if is_saved || !self.is_changed() {
+            self.source = now.clone();
+            self.text = now.text.clone().unwrap_or_default();
+            self.is_sent = false;
         }
-        let problem = Script::parse(&*self.text).err();
-        if let Some(problem) = &problem {
+        if self.problem.0 != self.text {
+            let problem = Script::parse(&*self.text).err();
+            self.problem = (self.text.clone(), problem.map(|it| it.to_string()));
+        }
+        if let Some(problem) = &self.problem.1 {
             let text = tr_with("Line {problem}", &[("problem", problem)]);
             ui.colored_label(Theme::of(ui).error, text);
         }
+        let is_refused = self.is_sent && !self.is_written;
+        let wants_again = is_refused && self.ask(ui, &now);
         let area = ScrollArea::both().auto_shrink(false);
-        let response = area.show(ui, |ui| self.edit(ui)).inner;
-        self.is_written = response;
-        let is_changed = !self.is_written && self.text != file.text;
-        is_changed.then(|| {
-            // Read again after the command, even if it fails.
-            self.revision = None;
-            self.text.clone()
+        self.is_written = area.show(ui, |ui| self.edit(ui)).inner;
+        let is_left = !self.is_written && self.is_changed() && !self.is_sent;
+        (is_left || wants_again).then(|| {
+            self.is_sent = true;
+            let Source { path, text } = self.source.clone();
+            WriteScript::new(path, text, self.text.clone())
         })
+    }
+
+    fn is_changed(&self) -> bool {
+        self.text != self.source.text.as_deref().unwrap_or_default()
+    }
+
+    /// The text could not be written, for example since another program changed the file.
+    /// Returns whether to write it in place of what is there.
+    fn ask(&mut self, ui: &mut Ui, now: &Source) -> bool {
+        let text = tr("The file does not have what you wrote here.");
+        ui.colored_label(Theme::of(ui).warning, text);
+        let (keep, forget) = ui
+            .horizontal(|ui| {
+                let keep = Button::new(tr("Write it")).show(ui).clicked();
+                (keep, Button::new(tr("Take the file")).show(ui).clicked())
+            })
+            .inner;
+        if keep || forget {
+            self.source = now.clone();
+        }
+        if forget {
+            self.text = now.text.clone().unwrap_or_default();
+            self.is_sent = false;
+        }
+        keep
     }
 
     /// Returns whether the user is still writing.

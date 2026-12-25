@@ -255,6 +255,119 @@ fn blocks_are_added_moved_and_removed_with_the_mouse() {
     no_message(&window);
 }
 
+/// The middle of the first control with this label.
+fn place_of(window: &Window, role: Role, label: &str) -> Pos2 {
+    let mut found = window.get_all_by_role_and_label(role, label);
+    let first = found.next().expect("it is shown");
+    first.rect().center()
+}
+
+#[test]
+fn a_value_that_is_being_written_is_kept_when_the_user_clicks_elsewhere() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    let text = "rate(30)\nmessage(\"a\", { fields = {} })\n";
+    std::fs::write(&path, text).unwrap();
+    window.run_steps(3);
+    let rate = place_of(&window, Role::TextInput, "rate");
+    let check = place_of(&window, Role::CheckBox, "doit arriver");
+    click_at(&mut window, rate);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "12");
+    click_at(&mut window, check);
+    let changed = script(&copy, SCRIPT);
+    assert!(changed.contains("rate(12)"), "{changed}");
+    assert!(changed.contains("reliable = true"), "{changed}");
+    // Both at once.
+    undo(&mut window);
+    assert_eq!(script(&copy, SCRIPT), text);
+}
+
+#[test]
+fn a_value_goes_exactly_where_it_is_dropped() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    let text = "on_join(function(player)\n    log(first * 2)\nend)\n";
+    std::fs::write(&path, text).unwrap();
+    window.run_steps(3);
+    let fields = window.get_all_by_role(Role::TextInput);
+    let mut fields = fields.filter(|it| it.value().as_deref() == Some("first"));
+    let to = fields.next().expect("it is shown").rect().center();
+    drop(fields);
+    let from = window.get_by_label("player").rect().center();
+    drag(&mut window, from, to);
+    assert!(script(&copy, SCRIPT).contains("log(player * 2)"));
+    no_message(&window);
+}
+
+#[test]
+fn an_action_goes_in_the_event_that_was_just_added() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    std::fs::write(&path, "rate(30)\n").unwrap();
+    // High enough for every block.
+    window.set_size(vec2(1440.0, 1800.0));
+    window.run_steps(3);
+    let action = "écrire … dans le journal";
+    click(&mut window, action);
+    // It has to be in an event.
+    assert_eq!(script(&copy, SCRIPT), "rate(30)\n");
+    assert!(window.query_by_label_contains("un événement").is_some());
+    click(&mut window, "quand un joueur arrive");
+    click(&mut window, action);
+    let expected = "rate(30)\non_join(function(player)\n    log(0)\nend)\n";
+    assert_eq!(script(&copy, SCRIPT), expected);
+    no_message(&window);
+}
+
+#[test]
+fn what_is_written_in_lua_does_not_erase_the_work_of_another_program() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    std::fs::write(&path, "rate(1)").unwrap();
+    window.run_steps(3);
+    choose_in(&mut window, "Montrer en", "Lua");
+    let write_mine = |window: &mut Window| {
+        let code = window.get_by_role(Role::MultilineTextInput);
+        let place = code.rect().center_top() + vec2(0.0, 30.0);
+        click_at(window, place);
+        press(window, Modifiers::COMMAND, Key::A);
+        type_text(window, "rate(2)");
+        std::fs::write(&path, "rate(3)").unwrap();
+        window.run_steps(2);
+        click_at(window, FIRST);
+        window.run_steps(2);
+        assert_eq!(script(&copy, SCRIPT), "rate(3)");
+        let code = window.get_by_role(Role::MultilineTextInput);
+        assert_eq!(code.value().as_deref(), Some("rate(2)"));
+    };
+    write_mine(&mut window);
+    click(&mut window, "Reprendre le fichier");
+    let code = window.get_by_role(Role::MultilineTextInput);
+    assert_eq!(code.value().as_deref(), Some("rate(3)"));
+    std::fs::write(copy.0.path().join(SCRIPT), "rate(1)  ").unwrap();
+    window.run_steps(3);
+    write_mine(&mut window);
+    click(&mut window, "L’écrire");
+    window.run_steps(2);
+    assert_eq!(script(&copy, SCRIPT), "rate(2)");
+    assert!(!is_shown(&window, "L’écrire"));
+}
+
+#[test]
+fn another_scene_stops_the_games() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    start(&mut window);
+    let scene = Path::new("scenes/start.scene");
+    window.state_mut().open_scene(scene).unwrap();
+    assert!(window.state().party().games().is_empty());
+}
+
 #[test]
 fn the_same_script_can_be_written_in_lua() {
     let copy = Copy::new();

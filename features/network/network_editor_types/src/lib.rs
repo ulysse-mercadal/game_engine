@@ -23,6 +23,11 @@ engine_api::extension_point! {
     pub LinkPresets("network_editor.presets"): LinkPreset
 }
 
+engine_api::extension_point! {
+    /// Blocks that the user can take, apart from those of the functions.
+    pub ReadyBlocks("network_editor.blocks"): ReadyBlock
+}
+
 /// Texts are in English, and translated when they are shown.
 #[derive(Clone, Debug)]
 pub struct FunctionLook {
@@ -30,6 +35,18 @@ pub struct FunctionLook {
     pub name: &'static str,
     /// What the block says, with each parameter where it goes: `send {message}`.
     pub phrase: &'static str,
+    pub category: Category,
+    /// What some parameters are in a new block, in Lua. The others get what the scene and the
+    /// script have.
+    pub examples: &'static [(&'static str, &'static str)],
+}
+
+/// Something that goes in an event.
+#[derive(Clone, Debug)]
+pub struct ReadyBlock {
+    pub label: &'static str,
+    /// In Lua.
+    pub text: &'static str,
     pub category: Category,
 }
 

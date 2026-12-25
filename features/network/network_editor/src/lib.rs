@@ -18,7 +18,7 @@ use editor_api::{
 use engine_api::Manifest;
 use games::GameView;
 use link::LinkPanel;
-use network_editor_types::{EffectLooks, FunctionLooks, LinkPresets, NameLooks};
+use network_editor_types::{EffectLooks, FunctionLooks, LinkPresets, NameLooks, ReadyBlocks};
 use protocol::ProtocolPanel;
 use traffic::TrafficPanel;
 
@@ -56,6 +56,7 @@ impl EditorPlugin for NetworkEditor {
         registrar.extension_point::<EffectLooks>();
         registrar.extension_point::<NameLooks>();
         registrar.extension_point::<LinkPresets>();
+        registrar.extension_point::<ReadyBlocks>();
         looks::register(registrar);
     }
 }

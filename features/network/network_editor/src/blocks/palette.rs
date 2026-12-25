@@ -119,7 +119,7 @@ fn groups(script: &Script, library: &Library) -> Vec<(&'static str, Vec<Offer>)>
         ("Protocol", declarations(script, library)),
         ("Events", events.collect()),
         ("Actions", only(actions)),
-        ("Control", controls()),
+        ("Control", controls(library)),
         ("Values", only(values)),
     ]
 }
@@ -183,21 +183,12 @@ fn event(moment: Moment, library: &Library) -> Option<Offer> {
     })
 }
 
-fn controls() -> Vec<Offer> {
-    let control = |label: &str, text: &str, category| Offer {
-        item: Item::New(text.to_owned()),
-        label: label.to_owned(),
-        category,
+fn controls(library: &Library) -> Vec<Offer> {
+    let offers = library.ready.iter().map(|block| Offer {
+        item: Item::New(block.text.to_owned()),
+        label: tr(block.label).to_owned(),
+        category: block.category,
         rank: Rank::Action,
-    };
-    let orange = Category::Orange;
-    let each = "for _, player in ipairs(players()) do\nend";
-    vec![
-        control(tr("if"), "if true then\nend", orange),
-        control(tr("if, or else"), "if true then\nelse\nend", orange),
-        control(tr("for each player"), each, orange),
-        control(tr("count"), "for number = 1, 10 do\nend", orange),
-        control(tr("new variable"), "local value = 0", Category::Purple),
-        control(tr("change a variable"), "value = 0", Category::Purple),
-    ]
+    });
+    offers.collect()
 }

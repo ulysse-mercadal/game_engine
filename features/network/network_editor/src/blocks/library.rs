@@ -5,7 +5,7 @@ use editor_api::ui_kit::{Category, tr};
 use editor_api::{PanelContext, WorldView};
 use engine_api::ecs::Value;
 use engine_api::{Extensions, Key, SharedExtension};
-use network_editor_types::{FunctionLooks, NameLooks};
+use network_editor_types::{FunctionLooks, NameLooks, ReadyBlock, ReadyBlocks};
 use network_script_types::{Call, Expression, ExpressionKind, Script, text_literal};
 use network_types::{
     BitWriter, Field, FieldKind, FieldKinds, FieldOption, Message, Parameter, ParameterKind,
@@ -26,6 +26,8 @@ pub struct Library {
     pub variables: Vec<String>,
     /// Labels of the options of fields.
     options: Vec<(String, String)>,
+    /// Blocks that plugins prepared.
+    pub ready: Vec<ReadyBlock>,
 }
 
 pub struct Function {
@@ -35,6 +37,8 @@ pub struct Function {
     /// Translated. With each parameter between braces.
     pub phrase: String,
     pub category: Category,
+    /// What a new block has, by parameter.
+    examples: &'static [(&'static str, &'static str)],
 }
 
 pub struct Named {
@@ -93,11 +97,22 @@ impl Library {
             components: components(ctx),
             objects: objects(ctx.world),
             variables: script.variables().map(str::to_owned).collect(),
+            ready: ctx
+                .extensions
+                .get::<ReadyBlocks>()
+                .filter_map(|it| it.call(Clone::clone))
+                .collect(),
         }
     }
 
     pub fn function(&self, name: &str) -> Option<&Function> {
         self.functions.iter().find(|it| it.name == name)
+    }
+
+    /// The function of a call that blocks can show whole.
+    pub fn called(&self, call: &Call) -> Option<&Function> {
+        let function = self.function(&call.function);
+        function.filter(|it| call.arguments.len() <= it.parameters.len())
     }
 
     pub fn kind(&self, id: &str) -> Option<&Kind> {
@@ -147,27 +162,32 @@ impl Library {
     pub fn new_call(&self, function: &Function) -> String {
         let mut arguments: Vec<String> = Vec::new();
         for parameter in function.parameters {
-            let argument = self.new_argument(parameter.kind, &arguments);
+            let argument = self.new_argument(function, parameter, &arguments);
             arguments.push(argument);
         }
         format!("{}({})", function.name, arguments.join(", "))
     }
 
-    fn new_argument(&self, kind: ParameterKind, before: &[String]) -> String {
+    /// `before` are the arguments that come before.
+    pub fn new_argument(
+        &self,
+        function: &Function,
+        parameter: &Parameter,
+        before: &[String],
+    ) -> String {
+        let mut examples = function.examples.iter();
+        if let Some((_, example)) = examples.find(|(name, _)| *name == parameter.name) {
+            return (*example).to_owned();
+        }
+        let kind = parameter.kind;
         let first = |kind| {
             self.choices(kind, &[])
                 .and_then(|all| all.into_iter().next())
         };
         let text = |text: Option<String>| text_literal(&text.unwrap_or_default());
-        let transform = "scene.transform";
         match kind {
             ParameterKind::Any | ParameterKind::Number => "0".to_owned(),
-            ParameterKind::Object => "player_object(1)".to_owned(),
-            ParameterKind::Player => "1".to_owned(),
-            ParameterKind::Component => match self.components.iter().any(|it| it.0 == transform) {
-                true => text_literal(transform),
-                false => text(first(kind)),
-            },
+            ParameterKind::Object | ParameterKind::Player => "1".to_owned(),
             ParameterKind::ComponentField => {
                 let known = self.components.iter();
                 let mut known = known.filter(|(id, _)| before.contains(&text_literal(id)));
@@ -182,6 +202,7 @@ impl Library {
             }
             ParameterKind::Text
             | ParameterKind::ObjectName
+            | ParameterKind::Component
             | ParameterKind::Key
             | ParameterKind::Message
             | ParameterKind::Side => text(first(kind)),
@@ -215,9 +236,17 @@ impl Library {
 
 /// Position of the parameter that names a message, for a function.
 pub fn message_argument(call: &Call, library: &Library) -> Option<usize> {
+    argument_of(call, library, ParameterKind::Message)
+}
+
+/// Position of the parameter with the values of a message.
+pub fn values_argument(call: &Call, library: &Library) -> Option<usize> {
+    argument_of(call, library, ParameterKind::MessageValues)
+}
+
+fn argument_of(call: &Call, library: &Library, kind: ParameterKind) -> Option<usize> {
     let function = library.function(&call.function)?;
-    let mut parameters = function.parameters.iter();
-    parameters.position(|it| it.kind == ParameterKind::Message)
+    function.parameters.iter().position(|it| it.kind == kind)
 }
 
 fn named(id: &str, is_stream: bool, extensions: &Extensions) -> Named {
@@ -267,7 +296,7 @@ fn functions(engine: &Extensions, extensions: &Extensions) -> Vec<Function> {
             it.call(|it| (it.name(), it.parameters(), it.gives_value()))?;
         let mut looks = extensions.get::<FunctionLooks>();
         let look = looks.find_map(|it| {
-            let look = it.call(|it| (it.name == name).then_some((it.phrase, it.category)));
+            let look = it.call(|it| (it.name == name).then(|| it.clone()));
             look.flatten()
         });
         let plain = || {
@@ -278,8 +307,9 @@ fn functions(engine: &Extensions, extensions: &Extensions) -> Vec<Function> {
             name,
             parameters,
             gives_value,
-            phrase: look.map_or_else(plain, |(phrase, _)| tr(phrase).to_owned()),
-            category: look.map_or(Category::Purple, |(_, category)| category),
+            category: look.as_ref().map_or(Category::Purple, |look| look.category),
+            examples: look.as_ref().map_or(&[], |look| look.examples),
+            phrase: look.map_or_else(plain, |look| tr(look.phrase).to_owned()),
         })
     });
     functions.collect()

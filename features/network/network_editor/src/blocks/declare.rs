@@ -2,7 +2,7 @@
 
 use super::canvas::{Canvas, word};
 use super::library::message_argument;
-use super::value::{field, small_button};
+use super::value::{field, name_field, small_button};
 use editor_api::egui::{Response, Sense, Ui, vec2};
 use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Number, SMALL, Theme, caption, check_box, number, size, small_choice,
@@ -30,7 +30,7 @@ impl Canvas<'_> {
         let shown = known.map_or(current.as_str(), |it| &it.label);
         if let Some(chosen) = small_choice(ui, tr("Transport"), shown, &labels) {
             let text = text_literal(&all[chosen].id);
-            self.result.edit = Some(Edit::Value(name.span.clone(), text));
+            self.result.edits.push(Edit::Value(name.span.clone(), text));
         }
         if let Some(known) = known.filter(|it| !it.help.is_empty()) {
             help(ui, &known.help);
@@ -77,7 +77,9 @@ impl Canvas<'_> {
             new.fields.push(self.new_field(message));
         }
         if new != *message {
-            self.result.edit = Some(self.change_message(message, &new, span));
+            self.result
+                .edits
+                .push(self.change_message(message, &new, span));
         }
     }
 
@@ -127,7 +129,7 @@ impl Canvas<'_> {
     }
 
     fn message_field(&mut self, ui: &mut Ui, content: &mut Field) {
-        if let Some(name) = field(ui, tr("Name of the field"), &content.name) {
+        if let Some(name) = name_field(ui, tr("Name of the field"), &content.name) {
             content.name = name;
         }
         let library = self.library;

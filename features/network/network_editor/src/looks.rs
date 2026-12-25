@@ -5,7 +5,7 @@ use editor_api::ui_kit::{Category, Icon};
 use editor_api::{ComponentLook, EditorRegistrar, FieldKind, FieldLook};
 use network_editor_types::{
     EffectLook, EffectLooks, FunctionLook, FunctionLooks, LinkPreset, LinkPresets, NameLook,
-    NameLooks,
+    NameLooks, ReadyBlock, ReadyBlocks,
 };
 
 const FUNCTIONS: &[(&str, &str, Category)] = &[
@@ -45,6 +45,47 @@ const FUNCTIONS: &[(&str, &str, Category)] = &[
     ("ping", "the ping", Category::Purple),
     ("mix", "between {from} and {to} at {part}", Category::Purple),
     ("distance", "distance from {from} to {to}", Category::Purple),
+];
+
+const OBJECT: (&str, &str) = ("object", "player_object(1)");
+const COMPONENT: (&str, &str) = ("component", "\"scene.transform\"");
+const FIELD: (&str, &str) = ("field", "\"translation\"");
+const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
+    ("get", &[OBJECT, COMPONENT, FIELD]),
+    ("set", &[OBJECT, COMPONENT, FIELD, ("value", "{ 0, 0, 0 }")]),
+];
+
+const BLOCKS: &[ReadyBlock] = &[
+    ReadyBlock {
+        label: "if",
+        text: "if true then\nend",
+        category: Category::Orange,
+    },
+    ReadyBlock {
+        label: "if, or else",
+        text: "if true then\nelse\nend",
+        category: Category::Orange,
+    },
+    ReadyBlock {
+        label: "for each player",
+        text: "for _, player in ipairs(players()) do\nend",
+        category: Category::Orange,
+    },
+    ReadyBlock {
+        label: "count",
+        text: "for number = 1, 10 do\nend",
+        category: Category::Orange,
+    },
+    ReadyBlock {
+        label: "new variable",
+        text: "local value = 0",
+        category: Category::Purple,
+    },
+    ReadyBlock {
+        label: "change a variable",
+        text: "value = 0",
+        category: Category::Purple,
+    },
 ];
 
 /// The id, the name, what it does and its unit.
@@ -154,11 +195,16 @@ const PRESETS: &[LinkPreset] = &[
 
 pub fn register(registrar: &mut EditorRegistrar) {
     for &(name, phrase, category) in FUNCTIONS {
+        let examples = EXAMPLES.iter().find(|(it, _)| *it == name);
         registrar.provide::<FunctionLooks>(Box::new(FunctionLook {
             name,
             phrase,
             category,
+            examples: examples.map_or(&[], |(_, examples)| examples),
         }));
+    }
+    for block in BLOCKS {
+        registrar.provide::<ReadyBlocks>(Box::new(block.clone()));
     }
     for &(id, label, help, unit) in EFFECTS {
         registrar.provide::<EffectLooks>(Box::new(EffectLook {

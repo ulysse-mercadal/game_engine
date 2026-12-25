@@ -78,8 +78,7 @@ impl Panel for ProtocolPanel {
                 }
             },
             Mode::Lua => {
-                if let Some(text) = self.code.ui(ui, &self.file) {
-                    let command = self.file.write(text);
+                if let Some(command) = self.code.ui(ui, &self.file) {
                     ctx.commands.run(tr("Change the protocol"), command);
                 }
             }

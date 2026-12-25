@@ -117,6 +117,7 @@ impl Editor {
 
     /// Forgets the scene that these entities are from.
     fn start_scene(&mut self, old: Vec<Entity>, path: Option<PathBuf>) {
+        self.stop_party();
         for entity in old {
             self.world_mut().despawn(entity);
         }

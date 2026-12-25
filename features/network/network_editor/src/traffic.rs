@@ -49,10 +49,12 @@ impl Panel for TrafficPanel {
             caption(ui, &tr_with("{count} older messages are not kept", &count));
         }
         let height = ui.text_style_height(&editor_api::egui::TextStyle::Monospace);
+        ui.spacing_mut().interact_size.y = height;
+        let space = Vec2::new(14.0, ui.spacing().item_spacing.y);
         let area = ScrollArea::both().stick_to_bottom(true).auto_shrink(false);
         area.show_rows(ui, height, messages.len(), |ui, rows| {
             let grid = Grid::new("messages").num_columns(6);
-            let grid = grid.spacing(Vec2::new(14.0, 0.0)).start_row(rows.start);
+            let grid = grid.spacing(space).start_row(rows.start);
             grid.show(ui, |ui| {
                 for message in &messages[rows] {
                     show_message(ui, message);
