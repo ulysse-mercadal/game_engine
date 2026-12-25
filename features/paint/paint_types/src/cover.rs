@@ -13,6 +13,12 @@ pub struct Cover {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UvTriangle(pub [Vec2; 3]);
 
+/// How far a triangle is followed around its center, in images. Further, it only shows the
+/// same pixels again.
+const REACH: f32 = 32.0;
+/// The same for the part of a triangle that is under a brush.
+const PART_REACH: f32 = 1.0;
+
 /// Corners of pixels that a triangle just touches count as inside.
 const TOLERANCE: f32 = 1e-4;
 
@@ -20,29 +26,45 @@ impl Cover {
     /// Calls `found` with the position of each pixel whose center is in the triangle, and how
     /// close it is to each corner. The sum of these numbers is 1.
     pub fn visit(&self, triangle: &UvTriangle, found: impl FnMut(u32, Vec3)) {
-        self.visit_part(triangle, &triangle.0, found);
+        self.visit_near(triangle, &triangle.0, REACH, found);
     }
 
     /// The same, near some points only.
-    pub fn visit_part(
+    pub fn visit_part(&self, triangle: &UvTriangle, part: &[Vec2], found: impl FnMut(u32, Vec3)) {
+        self.visit_near(triangle, part, PART_REACH, found);
+    }
+
+    fn visit_near(
         &self,
         UvTriangle(corners): &UvTriangle,
         part: &[Vec2],
+        reach: f32,
         mut found: impl FnMut(u32, Vec3),
     ) {
         let size = self.size.as_vec2();
         let [a, b, c] = corners.map(|corner| corner * size);
         let (to_b, to_c) = (b - a, c - a);
         let area = to_b.perp_dot(to_c);
+        let center = part.iter().sum::<Vec2>() / part.len().max(1) as f32 * size;
         let part = part.iter().map(|point| *point * size);
         let part = part.map(|point| (point, point));
         let part = part.reduce(|(low, high), (point, _)| (low.min(point), high.max(point)));
         let Some((low, high)) = part.filter(|_| area.abs() > f32::MIN_POSITIVE) else {
             return;
         };
+        let (low, high) = (
+            low.max(center - size * reach),
+            high.min(center + size * reach),
+        );
         let [low, high] = [low.floor(), high.ceil()].map(|it| self.shown(it).as_ivec2());
         for y in low.y..high.y {
-            for x in low.x..high.x {
+            let row = y as f32 + 0.5;
+            let Some((left, right)) = row_of([a, b, c], row) else {
+                continue;
+            };
+            let left = low.x.max(left.floor() as i32 - 1);
+            let right = high.x.min(right.ceil() as i32 + 1);
+            for x in left..right {
                 let point = IVec2::new(x, y).as_vec2() + 0.5 - a;
                 let of_b = point.perp_dot(to_c) / area;
                 let of_c = to_b.perp_dot(point) / area;
@@ -94,6 +116,28 @@ impl Cover {
     }
 }
 
+/// Where a row enters and leaves a triangle. A bit more is taken for the tolerance.
+fn row_of(corners: [Vec2; 3], row: f32) -> Option<(f32, f32)> {
+    let [a, b, c] = corners;
+    let ends = [(a, b), (b, c), (c, a)].into_iter().filter_map(|(a, b)| {
+        let (a, b) = if a.y < b.y { (a, b) } else { (b, a) };
+        let slack = (b.y - a.y) * 2.0 * TOLERANCE + 1e-3;
+        if row < a.y - slack || row > b.y + slack {
+            return None;
+        }
+        let part = ((row - a.y) / (b.y - a.y)).clamp(0.0, 1.0);
+        // The whole side is in the row.
+        let part = if part.is_nan() {
+            0.0..=1.0
+        } else {
+            part..=part
+        };
+        let [first, last] = [*part.start(), *part.end()].map(|it| a.x + (b.x - a.x) * it);
+        Some((first.min(last), first.max(last)))
+    });
+    ends.reduce(|(left, right), (first, last)| (left.min(first), right.max(last)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +165,14 @@ mod tests {
         let corners = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0]];
         assert_eq!(found(Wrap::Repeat, corners), [0, 1, 2, 4]);
         assert!(found(Wrap::Repeat, [[0.0; 2]; 3]).is_empty());
+    }
+
+    /// It would take ages to go through all of it.
+    #[test]
+    fn a_huge_triangle_shows_the_whole_image_at_once() {
+        let mut shown = found(Wrap::Repeat, [[-1e6, -1e6], [1e6, -1e6], [0.0, 2e6]]);
+        shown.dedup();
+        assert_eq!(shown, [0, 1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]

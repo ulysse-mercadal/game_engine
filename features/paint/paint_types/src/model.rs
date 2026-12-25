@@ -44,6 +44,9 @@ pub struct Rules {
     pub fades_sides: bool,
 }
 
+/// How many times a dab may go through the whole image, which is repeated on some models.
+const MAX_PASSES: u64 = 4;
+
 /// An image shown by the surface of a model.
 pub struct ModelCanvas {
     triangles: Vec<Triangle>,
@@ -245,14 +248,41 @@ impl ModelCanvas {
     /// The first triangle at a place of the screen, and how close it is to each corner.
     fn hit(&self, place: Vec2) -> Option<(u32, Vec3)> {
         let sight = self.look.sight(place);
-        let hits = self.near(place, place).into_iter().filter_map(|index| {
+        if let Some(index) = self.known_front(place) {
+            let point =
+                sight.origin + sight.direction * self.planes[index as usize].depth(&sight)?;
+            // Its border may be a bit before the place, in the same pixel.
+            let weights = weights(&self.triangles[index as usize], point).max(Vec3::ZERO);
+            return Some((index, weights / weights.element_sum()));
+        }
+        let hits = self.cell(place).iter().filter_map(|index| {
+            let index = *index;
             let depth = self.planes[index as usize].depth(&sight)?;
             let point = sight.origin + sight.direction * depth;
-            let weights = weights(&self.triangles[index as usize], point)?;
-            (depth >= self.look.near).then_some((depth, index, weights))
+            let weights = weights(&self.triangles[index as usize], point);
+            let is_in = weights.min_element() >= -1e-4 && depth >= self.look.near;
+            is_in.then_some((depth, index, weights))
         });
         let (_, index, weights) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
         Some((index, weights))
+    }
+
+    /// The triangles that may be at a place of the screen.
+    fn cell(&self, place: Vec2) -> &[u32] {
+        let inside = place - self.look.min;
+        if inside.min_element() < 0.0 || !inside.cmplt(self.look.size).all() {
+            return &[];
+        }
+        let [column, row] = (inside / CELL).to_array().map(|it| it as usize);
+        self.cells
+            .get(row * self.columns + column)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn known_front(&self, place: Vec2) -> Option<u32> {
+        let inside = place - self.look.min;
+        let is_known = self.rules.skips_hidden && inside.min_element() >= 0.0;
+        is_known.then(|| self.front.at(inside)).flatten()
     }
 
     /// How much the user sees of a point of a triangle.
@@ -298,7 +328,12 @@ impl ModelCanvas {
 impl Canvas for ModelCanvas {
     fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched)) {
         let (low, high) = (dab.center - dab.radius, dab.center + dab.radius);
+        let pixels = u64::from(self.cover.size.x) * u64::from(self.cover.size.y);
+        let mut visited = 0;
         for index in self.near(low, high) {
+            if visited > pixels * MAX_PASSES {
+                return;
+            }
             let triangle = &self.triangles[index as usize];
             let part = self.look.cut(self.look.seen(triangle), low, high);
             let mut corners = [Vec2::ZERO; 16];
@@ -310,6 +345,7 @@ impl Canvas for ModelCanvas {
             let uvs = UvTriangle(triangle.map(|corner| corner.uv));
             let [a, b, c] = triangle.map(|corner| corner.place);
             let touch = |pixel, weights: Vec3| {
+                visited += 1;
                 let place = a * weights.x + b * weights.y + c * weights.z;
                 if -place.z < self.look.near {
                     return;
@@ -343,27 +379,29 @@ impl Canvas for ModelCanvas {
     fn area(&self, _: Vec2, _: &Pixels, _: f32) -> Vec<u32> {
         let count = self.cover.size.x * self.cover.size.y;
         let mut is_shown = vec![false; count as usize];
+        let mut left = count;
         for triangle in &self.triangles {
             let uvs = UvTriangle(triangle.map(|corner| corner.uv));
-            if self.cover.is_whole(&uvs) {
+            if left == 0 || self.cover.is_whole(&uvs) {
                 return (0..count).collect();
             }
-            self.cover
-                .visit(&uvs, |index, _| is_shown[index as usize] = true);
+            self.cover.visit(&uvs, |index, _| {
+                let is_known = std::mem::replace(&mut is_shown[index as usize], true);
+                left -= u32::from(!is_known);
+            });
         }
         let shown = (0..count).zip(is_shown).filter(|(_, is_shown)| *is_shown);
         shown.map(|(index, _)| index).collect()
     }
 }
 
-/// How close a point of a triangle is to each corner. `None` if it is out of it.
-fn weights(triangle: &Triangle, point: Vec3) -> Option<Vec3> {
+/// How close a point of a triangle is to each corner. A number is below 0 out of it.
+fn weights(triangle: &Triangle, point: Vec3) -> Vec3 {
     let [a, b, c] = triangle.map(|corner| corner.place);
     let normal = (b - a).cross(c - a);
     let area = normal.length_squared();
     let part = |from: Vec3, to: Vec3| (to - from).cross(point - from).dot(normal) / area;
-    let weights = Vec3::new(part(b, c), part(c, a), part(a, b));
-    (weights.min_element() >= -1e-4).then_some(weights)
+    Vec3::new(part(b, c), part(c, a), part(a, b))
 }
 
 impl Front {

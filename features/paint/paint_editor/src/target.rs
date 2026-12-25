@@ -45,13 +45,17 @@ impl Target {
         let assets = world.resource::<Assets>();
         let assets = assets.ok_or(tr("There is nothing to paint."))?;
         let material = assets.get::<Material>(&instance.material).cloned();
+        // A new image would replace the file of a material that cannot be read.
+        let is_lost = material.is_none() && !instance.material.is_empty();
         let material = material.unwrap_or_default();
         let image = slot.image_of(&material);
         let image = image.filter(|_| is_editable(&instance.material));
-        let image = image.ok_or(Missing::Image).and_then(|name| {
-            let is_there = assets.get::<Image>(&name).is_some();
-            is_there.then_some(name).ok_or(Missing::Pixels)
-        });
+        let image = match image {
+            _ if is_lost => Err(Missing::Pixels),
+            None => Err(Missing::Image),
+            Some(name) if assets.get::<Image>(&name).is_none() => Err(Missing::Pixels),
+            Some(name) => Ok(name),
+        };
         Ok(Self {
             object,
             instance,
