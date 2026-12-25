@@ -1,11 +1,11 @@
 //! Changes to the selected keys. Nothing here draws anything.
 
+use crate::key_actions::{NewKey, NewKeys, check_property};
 use crate::session::{Copied, CurveSet, KeySet, Session};
 use animation_types::{Curve, Curves, Easing, HandleKind, Key, Playback, Target};
-use editor_api::egui::Id;
-use editor_api::{Commands, WorldView};
-use engine_api::ecs::{Component, Entity, World};
-use engine_api::{Batch, Command, CommandError, RemoveComponent, SetComponent};
+use editor_api::{ActionContext, WorldView};
+use engine_api::ecs::{Component, Entity};
+use engine_api::{Batch, Command, RemoveComponent, SetComponent};
 use glam::Vec2;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,18 +25,6 @@ pub enum KeyChange {
     Handles(HandleKind),
     /// On the right side, or on the left one.
     Handle(bool, HandleKind),
-}
-
-impl KeyChange {
-    pub fn apply(&self, key: &mut Key) {
-        match self {
-            Self::Interpolation(id) => key.interpolation.clone_from(id),
-            Self::Easing(easing) => key.easing = *easing,
-            Self::Handles(kind) => (key.left.kind, key.right.kind) = (*kind, *kind),
-            Self::Handle(true, kind) => key.right.kind = *kind,
-            Self::Handle(false, kind) => key.left.kind = *kind,
-        }
-    }
 }
 
 impl Edit {
@@ -91,17 +79,6 @@ impl Edit {
         }
     }
 
-    pub fn delete_keys(&mut self) {
-        self.each(|_, curve, chosen| {
-            curve.remove(chosen);
-            BTreeSet::new()
-        });
-    }
-
-    pub fn change_keys(&mut self, change: &KeyChange) {
-        self.each(|_, curve, chosen| curve.change(chosen, |_, key| change.apply(key)));
-    }
-
     /// Changes whole curves.
     pub fn change_curves(&mut self, chosen: &CurveSet, mut change: impl FnMut(&mut Curve)) {
         for (entity, target) in chosen.iter() {
@@ -116,45 +93,6 @@ impl Edit {
         for (entity, curves) in &mut self.curves {
             let is_kept = |it: &Curve| it.is_locked || !chosen.contains(*entity, &it.target);
             curves.0.retain(is_kept);
-        }
-    }
-
-    /// Adds copied keys, the first of them at `frame`. They become the selected ones. `goals`
-    /// are the entities that receive those that come from a single one.
-    pub fn paste(&mut self, world: WorldView, copied: &[Copied], goals: &[Entity], frame: f32) {
-        let first = copied.iter().map(|it| it.key.frame);
-        let first = first.fold(f32::INFINITY, f32::min);
-        let sources: BTreeSet<_> = copied.iter().map(|it| it.entity).collect();
-        let mut added: BTreeMap<(Entity, &Target), Vec<Key>> = BTreeMap::new();
-        for it in copied {
-            let own = [it.entity];
-            let goals = match sources.len() == 1 && !goals.is_empty() {
-                true => goals,
-                false => &own[..],
-            };
-            for goal in goals.iter().filter(|goal| world.is_alive(**goal)) {
-                let mut key = it.key.clone();
-                key.frame += frame - first;
-                added.entry((*goal, &it.target)).or_default().push(key);
-            }
-        }
-        self.keys.clear();
-        for ((entity, target), keys) in added {
-            self.load(world, entity);
-            let curves = self.curves.entry(entity).or_default();
-            // The object may not have what the curve moves.
-            if curves.get(target).is_none()
-                && !world
-                    .components_of(entity)
-                    .contains(&target.component.as_str())
-            {
-                continue;
-            }
-            let curve = curves.get_or_add(target);
-            if !curve.is_locked {
-                let positions = curve.merge(keys);
-                self.keys.set(entity, target, positions);
-            }
         }
     }
 
@@ -190,67 +128,61 @@ impl Edit {
         commands
     }
 
-    /// Shows the curves without changing the scene for the user.
-    pub fn preview(&self, world: WorldView, commands: &mut Commands) {
-        for (entity, curves) in &self.curves {
-            if world.is_alive(*entity) && !self.is_done(world, *entity, curves) {
-                commands.preview(ShowCurves(*entity, curves.clone()));
-            }
-        }
-    }
-
-    /// Takes back what was only shown, before a real change.
-    pub fn restore(&self, world: WorldView, commands: &mut Commands) {
-        self.preview(world, commands);
-    }
-
-    /// Writes what is different from `original`, which is what the scene has once it is
-    /// restored.
-    pub fn run_from(
-        &self,
-        original: &Self,
-        commands: &mut Commands,
-        label: &str,
-        gesture: Option<Id>,
-    ) {
-        let curves = self.curves.iter();
-        let changed = curves.filter(|(entity, curves)| original.curves.get(entity) != Some(curves));
-        let changes = changed.map(|(entity, curves)| SetComponent::new(*entity, curves));
-        let changes = Batch::of(changes);
-        match gesture {
-            _ if changes.0.is_empty() => {}
-            Some(gesture) => commands.drag(gesture, label, changes),
-            None => commands.run(label, changes),
-        }
-    }
-
     /// Changes the scene, and selects the keys.
-    pub fn run(
-        self,
-        world: WorldView,
-        commands: &mut Commands,
-        session: &mut Session,
-        label: &str,
-    ) {
-        let changes = self.write(world);
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What runs the action.
+    /// * `label` - What the user reads.
+    pub fn run(self, ctx: &mut ActionContext, label: &str) {
+        let changes = self.write(ctx.world);
         if !changes.is_empty() {
-            commands.run(label, Batch(changes));
+            ctx.commands.run(label, Batch(changes));
         }
+        let session = ctx.session.get_or_default::<Session>();
         session.select(self.keys);
     }
 }
 
-/// Replaces curves at each move of the mouse: nothing is converted to be saved.
-struct ShowCurves(Entity, Curves);
-
-impl Command for ShowCurves {
-    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        let Self(entity, curves) = *self;
-        let shown = world.get_mut::<Curves>(entity);
-        let mut shown = shown.ok_or_else(|| CommandError::new("the object is not animated"))?;
-        let old = std::mem::replace(&mut *shown, curves);
-        Ok(Box::new(Self(entity, old)))
+/// The keys that copies become, the first of them at a frame.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `copied` - What the user copied.
+/// * `goals` - The objects that receive the keys that come from a single one.
+/// * `frame` - Where the first one goes.
+pub fn paste(world: WorldView, copied: &[Copied], goals: &[Entity], frame: f32) -> Vec<NewKeys> {
+    let first = copied.iter().map(|it| it.key.frame);
+    let first = first.fold(f32::INFINITY, f32::min);
+    let sources: BTreeSet<_> = copied.iter().map(|it| it.entity).collect();
+    let mut added: BTreeMap<(Entity, &Target), Vec<NewKey>> = BTreeMap::new();
+    for it in copied {
+        let own = [it.entity];
+        let goals = match sources.len() == 1 && !goals.is_empty() {
+            true => goals,
+            false => &own[..],
+        };
+        // The object may not have what the curve moves.
+        let goals = goals
+            .iter()
+            .filter(|goal| check_property(world, **goal, &it.target).is_ok());
+        for goal in goals {
+            let mut key = it.key.clone();
+            key.frame += frame - first;
+            added
+                .entry((*goal, &it.target))
+                .or_default()
+                .push(key.into());
+        }
     }
+    let added = added.into_iter();
+    let added = added.map(|((object, target), keys)| NewKeys {
+        object,
+        curve: target.clone(),
+        keys,
+    });
+    added.collect()
 }
 
 /// The selected keys, for later.

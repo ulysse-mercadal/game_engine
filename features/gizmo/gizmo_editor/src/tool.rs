@@ -2,9 +2,9 @@ use crate::drag::Drag;
 use crate::gizmo::{Gizmo, Handle};
 use crate::shapes::{Drawn, handles, under};
 use editor_api::egui::{Id, Key, PointerButton, Pos2, Ui};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use scene_editor_types::{
-    ObjectBefore, ObjectChange, ToolContext, ToolSettings, ViewTool, place_objects,
+    ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, ToolContext, ToolSettings, ViewTool,
 };
 use scene_types::{GlobalTransform, Transform};
 
@@ -141,10 +141,12 @@ impl TransformTool {
 
     /// Everything until the button is released is one change for the user.
     fn set(&self, ctx: &mut ToolContext, new: impl Iterator<Item = (ObjectBefore, Transform)>) {
-        let places = new.map(|(before, new)| (before.entity, new));
-        if let Some(changes) = place_objects(ctx.world, places) {
-            let gesture = Id::unique("gizmo");
-            ctx.commands.drag(gesture, tr(self.label()), changes);
-        }
+        let places = new.map(|(before, transform)| ObjectPlace {
+            object: before.entity,
+            transform,
+        });
+        let places = places.collect();
+        let gesture = Id::unique("gizmo");
+        ctx.commands.act_during(gesture, &PlaceObjects { places });
     }
 }

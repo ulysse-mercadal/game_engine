@@ -1,6 +1,7 @@
 //! The script as text.
 
-use crate::file::{SceneScript, WriteScript};
+use crate::actions::WriteProtocol;
+use crate::file::SceneScript;
 use editor_api::egui::text::{LayoutJob, TextFormat};
 use editor_api::egui::{
     Align2, Color32, FontId, Frame, Galley, Margin, Rect, ScrollArea, TextBuffer, TextEdit, Ui,
@@ -51,16 +52,19 @@ impl Draft {
         self.is_sent = false;
     }
 
-    fn send(&mut self) -> WriteScript {
+    fn send(&mut self) -> WriteProtocol {
         self.is_sent = true;
-        let path = self.place.1.clone();
-        WriteScript::new(path, self.source.clone(), self.text.clone())
+        WriteProtocol {
+            script: Some(self.place.1.clone()),
+            text: self.text.clone(),
+            expected: Some(self.source.clone().unwrap_or_default()),
+        }
     }
 }
 
 impl CodeEditor {
     /// Returns what to write once the user leaves the text.
-    pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<WriteScript> {
+    pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<WriteProtocol> {
         let left = self.show(file);
         let is_saved = Some(&self.draft.text) == file.text.as_ref();
         if is_saved || !self.draft.is_changed() {
@@ -84,7 +88,7 @@ impl CodeEditor {
     }
 
     /// Goes to the text of this file. Returns what to write in the one that was shown.
-    fn show(&mut self, file: &SceneScript) -> Option<WriteScript> {
+    fn show(&mut self, file: &SceneScript) -> Option<WriteProtocol> {
         let place = (file.folder.clone(), file.path.clone());
         if self.draft.place == place {
             return None;

@@ -49,6 +49,7 @@ fn turned(mesh: &EditMesh, faces: &[bool]) -> EditMesh {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.make_consistent")]
 pub struct MakeConsistent {
+    /// Turns them to the inside of the shape instead.
     pub inside: bool,
 }
 

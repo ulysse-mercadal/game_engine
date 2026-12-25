@@ -1,5 +1,5 @@
 use crate::WorldView;
-use engine_api::ecs::{ComponentDescriptor, Entity};
+use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use ui_kit::{Icon, tr};
 
 /// How panels show a component. One that has none is still shown, from its type.
@@ -32,8 +32,9 @@ pub struct ComponentLook {
 /// Lines to draw over the scene for a selected entity, in the world.
 pub type Outline = fn(WorldView, Entity) -> Vec<Vec<[f32; 3]>>;
 
-/// Values that a text can take, with what the user reads for each one.
-pub type Choices = fn(WorldView) -> Vec<(String, String)>;
+/// Values that a text can take, with what the user reads for each one. It gets the whole component,
+/// or all the settings of an action, for choices that depend on another field. Some can be missing.
+pub type Choices = fn(WorldView, &Value) -> Vec<(String, String)>;
 
 /// Fields of a component that show together below a title. It starts closed, with a summary of
 /// their values. This changes nothing in how the component is saved.

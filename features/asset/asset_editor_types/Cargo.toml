@@ -9,8 +9,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bevy_reflect.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
+glam.workspace = true
+scene_types.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -518,3 +518,24 @@ fn the_menus_go_to_the_next_line_in_a_narrow_view() {
     }
     no_message(&window);
 }
+
+#[test]
+fn what_cannot_be_done_is_not_accepted() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = mesh(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::E);
+    type_text(&mut window, "1");
+    // It is then too far for a number.
+    type_text(&mut window, &"0".repeat(45));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    // Nothing follows the mouse anymore.
+    press(&mut window, Modifiers::NONE, Key::H);
+    let hidden = mesh(&mut window);
+    let left = Selection::of(&hidden).elements(Domain::Face).count();
+    assert_eq!(left, 0);
+}

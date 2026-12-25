@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 asset_editor_types.workspace = true
+bevy_reflect.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
 glam.workspace = true
@@ -21,3 +22,4 @@ network_script_types.workspace = true
 network_types.workspace = true
 scene_render_types.workspace = true
 scene_types.workspace = true
+serde_json.workspace = true
