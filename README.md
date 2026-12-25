@@ -204,7 +204,7 @@ between the islands.
 `edit_mesh_types` has the mesh that the tools of the editor change, `EditMesh`. Faces have
 any number of sides, and vertices, edges, faces and corners have named attributes: texture
 coordinates are a `Vec2` for each corner of a face, and seams a `bool` for each edge. Weights
-for bones are in named groups. A tool that makes a new mesh says which elements each new one
+for bones are in named groups, that follow the bones with the same names. A tool that makes a new mesh says which elements each new one
 comes from, with a `Mix`, and every attribute follows, those of other plugins included.
 
 They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
@@ -465,6 +465,33 @@ other, that a mesh with a `Skin` follows. Add a `ClipPlayer` to the model to cho
 animation it plays: the Animation workspace shows it at the current frame, without changing the
 scene. When a game changes its clip, the new one comes little by little. Layers play over it,
 for the whole model or from one bone. While Record is on, whatever changes in the scene gets a key at that frame.
+
+The tool `Bones` (B) makes skeletons in the view. E starts a bone after the selected one, that
+follows the mouse until a click. Select a mesh and a bone, then `Attach to the bones` (Ctrl+P):
+each vertex follows the bones around it. The object goes below what holds the bones, so that a copy of
+both has its own. The modifier `Mirror` exchanges bones such as `Hand.L` and `Hand.R`.
+A mesh can be attached again once its bones moved,
+and it keeps its weights with `Attach again in this pose`. A bone needs a name that no other one
+of its skeleton has.
+
+The workspace `Weights` paints how much each bone pulls the mesh, in the pose that it has. Red is
+everything, and blue is nothing. Select the mesh or one of its bones, then choose the bone in the
+panel, or with Ctrl and a click on it in the view. The brushes give a weight, add, subtract, blur
+and average. With `Normalize`, the other bones share
+what is left of each vertex.
+
+| Key over the view | What it does |
+| --- | --- |
+| F and Shift+F | Change the size and the strength of the brush with the mouse, until a click |
+| [ and ] | Make the brush smaller or larger |
+| Shift while painting | Blur |
+| Shift+X | Take the weight under the mouse |
+| Escape while painting | Give up the stroke |
+
+With `Symmetry`, `Hand.R` gets on its side what is painted for `Hand.L`. The mesh must
+have the same vertices on both sides of its X axis. The brush changes the mesh as it is before its
+modifiers: what they add takes its weights from there. A plugin adds a brush with the extension point
+`rig.weight_brushes` of `rig_editor_types`.
 
 ## Tests
 

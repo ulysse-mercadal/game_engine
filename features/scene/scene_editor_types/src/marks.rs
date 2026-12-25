@@ -28,9 +28,22 @@ engine_api::extension_point! {
 }
 
 pub trait MeshShape: Send + Sync {
-    /// The corners around the mesh of an object. `None` if it keeps its shape.
-    fn bounds(&self, world: WorldView, entity: Entity, mesh: &Mesh) -> Option<[Vec3; 2]>;
+    /// The corners around a mesh of an object. `None` if it keeps its shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - where to look
+    /// * `entity` - the object
+    /// * `name` - the asset of the mesh, since an object can have several
+    /// * `mesh` - what this asset is
+    fn bounds(
+        &self,
+        world: WorldView,
+        entity: Entity,
+        name: &str,
+        mesh: &Mesh,
+    ) -> Option<[Vec3; 2]>;
 
-    /// The whole mesh, which takes longer.
-    fn shape(&self, world: WorldView, entity: Entity, mesh: &Mesh) -> Option<Mesh>;
+    /// The whole mesh, which takes longer. The arguments are the same.
+    fn shape(&self, world: WorldView, entity: Entity, name: &str, mesh: &Mesh) -> Option<Mesh>;
 }

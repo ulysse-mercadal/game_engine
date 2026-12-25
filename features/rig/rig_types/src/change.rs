@@ -1,0 +1,220 @@
+use crate::attach::stored;
+use crate::place::real_transform;
+use edit_mesh_types::{EditMesh, ReplaceMesh};
+use engine_api::ecs::{ChildOf, Entity, World};
+use engine_api::{Batch, Command, CommandError, Despawn, RemoveComponent, SetComponent, Spawn};
+use glam::{Affine3A, Vec3};
+use scene_types::{GlobalTransform, Name, Transform};
+use skeleton_types::{Binding, Bone, find_around};
+use std::collections::HashSet;
+
+/// Adds a bone, at the end of another one or of a new skeleton. Its name is not the one of any
+/// other bone.
+pub struct AddBone {
+    /// The bone that it goes on from. `None` for the first one of a skeleton.
+    pub parent: Option<Entity>,
+    /// Where it starts, in the world.
+    pub place: Vec3,
+    /// What the user calls it. A number follows if there is another one.
+    pub name: String,
+    /// The name of the object that holds a new skeleton.
+    pub skeleton: String,
+}
+
+/// Removes a bone, but not those after it: they go on from the one before, which the meshes that
+/// followed the bone now follow.
+pub struct RemoveBone(pub Entity);
+
+impl Command for AddBone {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let name = free_name(world, &self.name);
+        let bone = Bone { name: name.clone() };
+        let mut undo: Vec<Box<dyn Command>> = Vec::new();
+        let (parent, transform) = match self.parent {
+            Some(parent) => {
+                let holder = place(world, parent);
+                let place = holder.inverse().transform_point3(self.place);
+                if !place.is_finite() {
+                    return Err(CommandError::new("the bone before is flat"));
+                }
+                (parent, Transform::at(place))
+            }
+            None => {
+                let holder = Spawn::default()
+                    .with(&Name(self.skeleton))
+                    .with(&Transform::at(self.place));
+                let (holder, remove) = spawn(world, holder)?;
+                undo.push(remove);
+                (holder, Transform::default())
+            }
+        };
+        let bone = Spawn::default()
+            .with(&Name(name))
+            .with(&bone)
+            .with(&transform)
+            .with(&ChildOf(parent));
+        match spawn(world, bone) {
+            Ok((bone, remove)) => {
+                undo.insert(0, remove);
+                Ok(Box::new(Added(bone, Batch(undo))))
+            }
+            Err(error) => {
+                Box::new(Batch(undo)).apply(world)?;
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Removes a bone that was just added, and shows it until then.
+struct Added(Entity, Batch);
+
+impl Command for Added {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let again = Box::new(self.1).apply(world)?;
+        Ok(Box::new(AddAgain(self.0, again)))
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.0]
+    }
+}
+
+/// The opposite of [`Added`].
+struct AddAgain(Entity, Box<dyn Command>);
+
+impl Command for AddAgain {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let remove = self.1.apply(world)?;
+        Ok(Box::new(Added(self.0, Batch(vec![remove]))))
+    }
+}
+
+impl Command for RemoveBone {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        if !world.has::<Bone>(self.0) {
+            return Err(CommandError::new("it is not a bone"));
+        }
+        let parent = world.get::<ChildOf>(self.0).map(|link| link.0);
+        let place = real_transform(world, self.0);
+        let mut changes = self.give_weights(world);
+        for child in world.sources::<ChildOf>(self.0) {
+            let link: Box<dyn Command> = match parent {
+                Some(parent) => Box::new(SetComponent::new(*child, &ChildOf(parent))),
+                None => Box::new(RemoveComponent::new::<ChildOf>(*child)),
+            };
+            changes.push(link);
+            let from_parent = place * real_transform(world, *child);
+            if let Some(transform) = Transform::from_affine(&from_parent) {
+                changes.push(Box::new(SetComponent::new(*child, &transform)));
+            }
+        }
+        changes.push(Box::new(Despawn(self.0)));
+        Box::new(Batch(changes)).apply(world)
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        vec![self.0]
+    }
+}
+
+impl RemoveBone {
+    /// Makes the meshes that follow the bone follow the one before.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - where the meshes are
+    fn give_weights(&self, world: &World) -> Vec<Box<dyn Command>> {
+        let name = |bone| world.get::<Bone>(bone).map(|bone| bone.name.clone());
+        let Some(gone) = name(self.0) else {
+            return Vec::new();
+        };
+        let parent = world.get::<ChildOf>(self.0);
+        let next = parent.and_then(|parent| name(parent.0));
+        let mut changes: Vec<Box<dyn Command>> = Vec::new();
+        let mut done = HashSet::new();
+        for (object, binding) in world.query::<(Entity, &Binding)>().iter() {
+            let found = find_around(world, object, [gone.as_str()].into_iter());
+            let is_bent = binding.bones.iter().any(|bone| bone.name == gone);
+            if !is_bent || found != [Some(self.0)] {
+                continue;
+            }
+            let mut binding = binding.clone();
+            binding.bones.retain(|bone| bone.name != gone);
+            changes.push(Box::new(SetComponent::new(object, &binding)));
+            let Ok((path, mesh)) = stored(world, object) else {
+                continue;
+            };
+            if done.insert(path.clone()) {
+                changes.push(Box::new(ReplaceMesh::new(
+                    path,
+                    merged(&mesh, &gone, next.as_deref()),
+                )));
+            }
+        }
+        changes
+    }
+}
+
+/// A mesh where the weights of a bone go to another one.
+///
+/// # Arguments
+///
+/// * `mesh` - the one to change
+/// * `gone` - the bone that has them
+/// * `next` - the one that gets them. They are lost without it
+fn merged(mesh: &EditMesh, gone: &str, next: Option<&str>) -> EditMesh {
+    let weights = mesh.weights();
+    let mut groups = weights.groups().to_vec();
+    groups.retain(|group| group != gone);
+    if let Some(next) = next.filter(|next| groups.iter().all(|group| group != next)) {
+        groups.push(next.to_owned());
+    }
+    let weights = weights.moved_to(groups, |group| match group == gone {
+        true => next.map(str::to_owned),
+        false => Some(group.to_owned()),
+    });
+    let mut mesh = mesh.clone();
+    let result = mesh.set_weights(weights);
+    result.expect("there is still one list for each vertex");
+    mesh
+}
+
+/// Creates an entity. Returns it with what removes it.
+///
+/// # Arguments
+///
+/// * `world` - where to add it
+/// * `command` - its components
+fn spawn(world: &mut World, command: Spawn) -> Result<(Entity, Box<dyn Command>), CommandError> {
+    let remove = Box::new(command).apply(world)?;
+    let entity = remove.targets().first().copied();
+    let entity = entity.ok_or_else(|| CommandError::new("nothing was added"))?;
+    Ok((entity, remove))
+}
+
+/// Where an entity is in the world, or the origin if it has no place.
+///
+/// # Arguments
+///
+/// * `world` - where to look
+/// * `entity` - the one to look for
+fn place(world: &World, entity: Entity) -> Affine3A {
+    let place = world.get::<GlobalTransform>(entity);
+    place.map(|place| place.affine).unwrap_or_default()
+}
+
+/// A name that no bone has.
+///
+/// # Arguments
+///
+/// * `world` - where the bones are
+/// * `name` - the one to have if it is free
+fn free_name(world: &World, name: &str) -> String {
+    let bones = world.query::<&Bone>();
+    let taken: HashSet<_> = bones.iter().map(|bone| bone.name.clone()).collect();
+    let others = (2..).map(|number| format!("{name} {number}"));
+    let mut names = std::iter::once(name.to_owned()).chain(others);
+    let free = names.find(|name| !taken.contains(name));
+    free.unwrap_or_default()
+}

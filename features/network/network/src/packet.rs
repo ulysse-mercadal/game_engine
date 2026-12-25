@@ -4,7 +4,7 @@ use network_types::{BitReader, BitWriter, NetworkError};
 
 /// Starts the first packet, to leave out what comes from another program. It changes with the
 /// format of packets.
-const SIGNATURE: u64 = 0x6e65_7402;
+const SIGNATURE: u64 = 0x6e65_7403;
 
 /// Each one is sent with a token. It is a number that the server chose for this client, so that
 /// nobody else can speak in its place.
@@ -12,7 +12,7 @@ const SIGNATURE: u64 = 0x6e65_7402;
 pub enum Packet {
     /// A client wants to play, with the protocol that has this digest. Its token is 0 until
     /// the server gave one.
-    Hello(u64),
+    Hello(Hello),
     /// Gives its token to a client, which has to say hello again with it. It proves that the
     /// client is really at its address.
     Token,
@@ -24,6 +24,13 @@ pub enum Packet {
     Goodbye,
     /// The server starts again with another protocol. The client can come back.
     Restart,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hello {
+    pub digest: u64,
+    /// The player that the client would like to be, or 0.
+    pub wanted: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,9 +93,10 @@ impl Packet {
         writer.write(self.kind(), 8);
         writer.write(token, 64);
         match self {
-            Self::Hello(digest) => {
+            Self::Hello(hello) => {
                 writer.write(SIGNATURE, 32);
-                writer.write(*digest, 64);
+                writer.write(hello.digest, 64);
+                writer.write_small(u64::from(hello.wanted));
             }
             Self::Welcome(player) => {
                 writer.write_small(u64::from(*player));
@@ -109,7 +117,10 @@ impl Packet {
         let kind = reader.read(8)?;
         let token = reader.read(64)?;
         let packet = match kind {
-            0 if reader.read(32)? == SIGNATURE => Self::Hello(reader.read(64)?),
+            0 if reader.read(32)? == SIGNATURE => Self::Hello(Hello {
+                digest: reader.read(64)?,
+                wanted: small(&mut reader)?,
+            }),
             1 => Self::Welcome(small(&mut reader)?),
             2 => Self::Refused(match reader.read(8)? {
                 0 => Refusal::OtherProtocol,
@@ -193,7 +204,10 @@ mod tests {
             held: 12,
         };
         vec![
-            Packet::Hello(u64::MAX - 1),
+            Packet::Hello(Hello {
+                digest: u64::MAX - 1,
+                wanted: 2,
+            }),
             Packet::Welcome(3),
             Packet::Refused(Refusal::OtherProtocol),
             Packet::Refused(Refusal::Full),

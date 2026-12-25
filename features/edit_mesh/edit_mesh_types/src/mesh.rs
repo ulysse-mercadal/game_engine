@@ -1,4 +1,6 @@
-use crate::{Attribute, AttributeValue, Domain, EditMeshError, MeshBuilder, Mix, Weights, names};
+use crate::{
+    Attribute, AttributeValue, Domain, EditMeshError, MeshBuilder, Mix, Values, Weights, names,
+};
 use glam::{Vec2, Vec3};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -113,6 +115,37 @@ impl EditMesh {
             attributes: attributes.filter(is_seen).cloned().collect(),
             ..self.clone()
         }
+    }
+
+    /// About how much memory it takes besides what it shares with another mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - the one that may share a part of it
+    pub(crate) fn bytes_apart(&self, other: &Self) -> usize {
+        fn list<T>(one: &Arc<Vec<T>>, other: &Arc<Vec<T>>) -> usize {
+            match Arc::ptr_eq(one, other) {
+                true => 0,
+                false => size_of_val(one.as_slice()),
+            }
+        }
+        let is_shared = |values: &Arc<Values>| {
+            let mut others = other.attributes.iter();
+            others.any(|other| Arc::ptr_eq(&other.values, values))
+        };
+        let attributes = self.attributes.iter().map(|it| &it.values);
+        let attributes = attributes.filter(|values| !is_shared(values));
+        let attributes = attributes.map(|values| values.len() * size_of::<Vec2>());
+        let weights = match Arc::ptr_eq(&self.weights, &other.weights) {
+            true => 0,
+            false => self.weights.bytes(),
+        };
+        list(&self.positions, &other.positions)
+            + list(&self.edges, &other.edges)
+            + list(&self.face_ends, &other.face_ends)
+            + list(&self.corners, &other.corners)
+            + attributes.sum::<usize>()
+            + weights
     }
 
     /// Looks first at what both share, which is faster than comparing it.

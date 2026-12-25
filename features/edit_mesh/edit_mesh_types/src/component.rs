@@ -41,10 +41,72 @@ impl Command for ReplaceMesh {
         let assets = world.resource_mut::<Assets>();
         let mut assets = assets.ok_or_else(|| CommandError::new("the world has no assets"))?;
         let old = assets.get::<StoredMesh>(&path).map(|old| old.0.clone());
+        let new = mesh.clone();
         match mesh {
             Some(mesh) => assets.insert(path.as_str(), StoredMesh(mesh)),
             None => _ = assets.remove::<StoredMesh>(&path),
         }
-        Ok(Box::new(Self { path, mesh: old }))
+        Ok(Box::new(Replaced {
+            bytes: bytes_apart(old.as_deref(), new.as_deref()),
+            back: Self { path, mesh: old },
+        }))
+    }
+}
+
+/// Puts back the mesh that [`ReplaceMesh`] replaced.
+struct Replaced {
+    back: ReplaceMesh,
+    /// What only the old mesh keeps in memory.
+    bytes: usize,
+}
+
+impl Command for Replaced {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        Box::new(self.back).apply(world)
+    }
+
+    fn bytes(&self) -> usize {
+        self.bytes
+    }
+}
+
+/// How much memory a mesh takes that another one does not share.
+///
+/// # Arguments
+///
+/// * `mesh` - the one to measure
+/// * `other` - the one that stays anyway
+fn bytes_apart(mesh: Option<&EditMesh>, other: Option<&EditMesh>) -> usize {
+    let nothing = EditMesh::default();
+    mesh.map_or(0, |mesh| mesh.bytes_apart(other.unwrap_or(&nothing)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Weight, Weights};
+    use glam::Vec3;
+
+    #[test]
+    fn undo_counts_only_what_changed() {
+        let positions = vec![Vec3::ZERO, Vec3::X, Vec3::Y];
+        let mesh = EditMesh::new(positions, &[vec![0, 1, 2]], &[]).unwrap();
+        let mut painted = mesh.clone();
+        let vertices = vec![vec![Weight::default()]; 3];
+        let weights = Weights::new(vec!["bone".to_owned()], vertices).unwrap();
+        painted.set_weights(weights).unwrap();
+        let mut world = World::new();
+        world.insert_resource(Assets::default());
+        let mut replace = |mesh: &EditMesh| {
+            let replace = Box::new(ReplaceMesh::new("mesh", mesh.clone()));
+            replace.apply(&mut world).unwrap().bytes()
+        };
+        assert_eq!(replace(&mesh), 0);
+        assert_eq!(replace(&painted), 0);
+        assert_eq!(
+            replace(&mesh),
+            3 * (size_of::<Vec<Weight>>() + size_of::<Weight>())
+        );
+        assert!(replace(&EditMesh::default()) > 3 * size_of::<Vec3>());
     }
 }

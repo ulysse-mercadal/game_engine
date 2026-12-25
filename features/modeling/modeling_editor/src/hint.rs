@@ -1,8 +1,8 @@
 use crate::motion::Motion;
-use editor_api::egui::{Frame, Margin, Rect, RichText, Ui, UiBuilder, vec2};
-use editor_api::ui_kit::{Theme, semibold, tr, view};
+use editor_api::egui::Ui;
+use editor_api::ui_kit::{Theme, tr, view};
 use glam::Affine3A;
-use scene_editor_types::ToolContext;
+use scene_editor_types::{ToolContext, view_hint};
 
 /// Tells what happens at the bottom of the view, and draws the axis that is held.
 pub fn show_motion(
@@ -32,17 +32,5 @@ pub fn show_motion(
         Some(error) => (error, theme.error),
         None => (help, theme.muted),
     };
-    let space = vec2(area.width() - 20.0, 26.0);
-    let place = Rect::from_min_size(area.left_bottom() + vec2(10.0, -36.0), space);
-    let mut ui = ui.new_child(UiBuilder::new().max_rect(place));
-    let frame = Frame::new()
-        .fill(theme.panel)
-        .corner_radius(13)
-        .inner_margin(Margin::symmetric(12, 5));
-    frame.show(&mut ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(text).font(semibold(12.0)).color(theme.text));
-            ui.label(RichText::new(second).size(12.0).color(ink));
-        });
-    });
+    view_hint(ui, area, &text, second, ink);
 }

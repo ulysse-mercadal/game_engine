@@ -1,5 +1,7 @@
 //! Copies a mesh on the other side of a plane.
 
+mod sides;
+
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::{Component, Entity};
@@ -33,6 +35,9 @@ pub struct Mirror {
     pub object: Option<Entity>,
     /// Vertices closer than this distance to their reflection become one.
     pub merge_distance: Option<f32>,
+    /// The reflection of what follows a bone of one side, such as "Hand.L", follows the one of
+    /// the other side.
+    pub swaps_sides: bool,
 }
 
 impl Default for Mirror {
@@ -43,6 +48,7 @@ impl Default for Mirror {
             z: false,
             object: None,
             merge_distance: Some(0.001),
+            swaps_sides: true,
         }
     }
 }
@@ -69,6 +75,12 @@ impl Modifier for Mirror {
 }
 
 impl Mirror {
+    /// The mesh with its reflection.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - the first half
+    /// * `reflection` - puts a point on the other side
     fn reflect(&self, mesh: &EditMesh, reflection: Affine3A) -> EditMesh {
         let reflected = |vertex| reflection.transform_point3(mesh.position(vertex));
         let is_merged = |vertex| {
@@ -103,6 +115,15 @@ impl Mirror {
             let corners = corners.map(|(old, corner)| (others[old as usize], Mix::copy(corner)));
             builder.face(corners, Mix::copy(index));
         }
-        builder.finish()
+        let count = mesh.count(Domain::Vertex) as u32;
+        let mut result = builder.finish();
+        if self.swaps_sides {
+            sides::swap_groups(&mut result, |vertex| match vertex < count {
+                true if is_merged(vertex) => 0.5,
+                true => 0.0,
+                false => 1.0,
+            });
+        }
+        result
     }
 }

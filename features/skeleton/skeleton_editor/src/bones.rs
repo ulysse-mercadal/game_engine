@@ -7,7 +7,9 @@ use engine_api::ecs::Entity;
 use glam::Vec3;
 use scene_editor_types::{Mark, ViewMark};
 use scene_types::GlobalTransform;
-use skeleton_types::{Links, Skeleton, Skin, all_below, find_around};
+use skeleton_types::{
+    Binding, Skeleton, SkeletonBone, Skin, bone_ends, find_around, whole_skeleton,
+};
 use std::collections::BTreeSet;
 
 pub struct BoneMarks;
@@ -27,22 +29,30 @@ impl ViewMark for BoneMarks {
 /// The bones of the model that an object belongs to.
 fn bones_of(world: WorldView, entity: Entity) -> Vec<Entity> {
     let links = View(world);
-    let mut top = entity;
-    let mut next = Some(entity).filter(|it| links.bone(*it).is_some());
-    while let Some(bone) = next {
-        top = bone;
-        next = links.parent(bone).filter(|it| links.bone(*it).is_some());
-    }
-    let mut bones: Vec<_> = all_below(&links, top);
-    let skin = world.get::<Skin>(entity);
-    let assets = world.resource::<Assets>();
-    if let (Some(skin), Some(assets)) = (skin, assets)
-        && let Some(skeleton) = assets.get::<Skeleton>(&skin.skeleton)
-    {
-        let names = skeleton.bones.iter().map(|bone| bone.name.as_str());
-        bones.extend(find_around(&links, entity, names).into_iter().flatten());
-    }
+    let mut bones = whole_skeleton(&links, entity);
+    let names = bone_names(world, entity);
+    let names = names.iter().map(String::as_str);
+    bones.extend(find_around(&links, entity, names).into_iter().flatten());
     bones
+}
+
+/// The bones that bend an object.
+///
+/// # Arguments
+///
+/// * `world` - where to look
+/// * `entity` - the object
+fn bone_names(world: WorldView, entity: Entity) -> Vec<String> {
+    let names = |bones: &[SkeletonBone]| bones.iter().map(|bone| bone.name.clone()).collect();
+    if let Some(binding) = world.get::<Binding>(entity) {
+        return names(&binding.bones);
+    }
+    let (skin, assets) = (world.get::<Skin>(entity), world.resource::<Assets>());
+    let skeleton = skin.zip(assets).and_then(|(skin, assets)| {
+        let skeleton = assets.get::<Skeleton>(&skin.skeleton)?;
+        Some(names(&skeleton.bones))
+    });
+    skeleton.unwrap_or_default()
 }
 
 fn lines(world: WorldView, entity: Entity) -> Vec<[Vec3; 2]> {
@@ -51,15 +61,7 @@ fn lines(world: WorldView, entity: Entity) -> Vec<[Vec3; 2]> {
     let Some(start) = place(entity) else {
         return Vec::new();
     };
-    let is_bone = |entity: &&Entity| links.bone(**entity).is_some();
-    let children = links.children(entity).iter().filter(is_bone);
-    let mut ends: Vec<_> = children.filter_map(|child| place(*child)).collect();
-    if ends.is_empty() {
-        // The last one goes on in the same direction.
-        let parent = links.parent(entity).filter(|it| is_bone(&it));
-        let before = parent.and_then(place).map(|before| start - before);
-        ends.push(start + before.map_or(Vec3::Y * 0.1, |it| it * 0.5));
-    }
+    let ends = bone_ends(&links, place, entity);
     ends.into_iter()
         .flat_map(|end| spindle(start, end))
         .collect()

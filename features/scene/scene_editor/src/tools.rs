@@ -29,16 +29,24 @@ impl ToolbarPart for ToolButtons {
         if tools.len() == 1 {
             return;
         }
+        let held = current(ctx.extensions, ctx.session, ctx.workspace);
+        let is_kept = |key: Key| {
+            let mut held = held.iter();
+            held.any(|tool| tool.call(|it| it.uses_key(key, ctx.session)) == Some(true))
+        };
+        let pressed = tools.iter().rposition(|tool| {
+            let is_pressed = |key: Key| is_shortcut_pressed(ui, key) && !is_kept(key);
+            tool.key.is_some_and(is_pressed)
+        });
         let settings = ctx.session.get_or_default::<ToolSettings>();
-        for tool in &tools {
+        for (index, tool) in tools.iter().enumerate() {
             let is_current = settings.tool == tool.id;
             let name = match tool.key {
                 Some(key) => format!("{} ({})", tool.label, key.symbol_or_name()),
                 None => tool.label.to_owned(),
             };
             let button = tool_toggle(ui, tool.icon, tool.label, is_current).on_hover_text(name);
-            let has_key = tool.key.is_some_and(|key| is_shortcut_pressed(ui, key));
-            if button.clicked() || has_key {
+            if button.clicked() || pressed == Some(index) {
                 settings.tool = tool.id.to_owned();
             }
         }

@@ -9,8 +9,8 @@ engine_api::extension_point! {
     pub MeshDeformers("scene.mesh_deformers"): dyn MeshDeformer
 }
 
-/// The meshes to draw instead of those that objects name.
-pub type DeformedMeshes = HashMap<Entity, DeformedMesh>;
+/// The meshes to draw instead of those that objects name, by object then by name.
+pub type DeformedMeshes = HashMap<Entity, HashMap<String, DeformedMesh>>;
 
 #[derive(Clone)]
 pub struct DeformedMesh {

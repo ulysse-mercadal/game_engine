@@ -15,7 +15,7 @@ use render_api::{
     PassContext, PortResource, PrepareContext, RenderError, RenderNode, Size, TextureDesc,
     TextureKind, TextureWrite,
 };
-use scene_render_types::{SceneView, VIEW_SHADER};
+use scene_render_types::{CopyImage, SceneView, VIEW_SHADER};
 use serde::Deserialize;
 
 const COLOR: &str = "color";
@@ -47,7 +47,7 @@ struct CageNode {
 
 struct Pipelines {
     /// Copies the image below.
-    copy: (BindGroupLayout, RenderPipeline),
+    copy: CopyImage,
     layout: BindGroupLayout,
     fills: RenderPipeline,
     lines: RenderPipeline,
@@ -96,7 +96,7 @@ impl RenderNode for CageNode {
     fn record(&self, context: &mut PassContext) {
         let gpu = self.gpu.as_ref().expect("the node was prepared");
         let [below, depth] = [COLOR, DEPTH].map(|name| texture(context, name));
-        let copied = bind(context.device, &gpu.copy.0, &[Resource::Texture(below)]);
+        let copied = gpu.copy.bind(context.device, below);
         let scene = context.scene::<SceneView>();
         let cage = context.scene::<Cage>().and_then(|cage| cage.0.as_ref());
         let cage = scene.zip(cage).map(|(view, cage)| {
@@ -113,9 +113,7 @@ impl RenderNode for CageNode {
             color_attachments: &[Some(color)],
             ..RenderPassDescriptor::default()
         });
-        pass.set_pipeline(&gpu.copy.1);
-        pass.set_bind_group(0, &copied, &[]);
-        pass.draw(0..3, 0..1);
+        gpu.copy.draw(&mut pass, &copied);
         context.counts.add(1);
         let Some((group, cage)) = cage else {
             return;
@@ -213,16 +211,6 @@ impl Pipelines {
             },
             count: None,
         };
-        let copy_shader = shader(include_str!("copy.wgsl").to_owned());
-        let (copy_layout, layout_of_copy) = layout(&[texture_entry(0)]);
-        let copy = Drawing {
-            shader: &copy_shader,
-            layout: &layout_of_copy,
-            vertex: "vertex",
-            fragment: "fragment",
-            buffers: &[],
-            target: format.into(),
-        };
         let shader = shader([VIEW_SHADER, include_str!("cage.wgsl")].concat());
         let (layout, layout_of_cage) = layout(&[SceneView::entry(0), cage, texture_entry(2)]);
         let over = |vertex, fragment, buffer: VertexBufferLayout| {
@@ -249,7 +237,7 @@ impl Pipelines {
         let ends = vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x3, 3 => Uint32];
         let point = vertex_attr_array![0 => Float32x3, 1 => Uint32];
         Self {
-            copy: (copy_layout, copy.pipeline(device)),
+            copy: CopyImage::new(device, format),
             fills: over("fill_vertex", "fill", instances(36, &corners)),
             lines: over("line_vertex", "line", instances(32, &ends)),
             points: over("point_vertex", "point", instances(16, &point)),

@@ -6,8 +6,8 @@ use engine_api::ecs::{Entity, Resource, World};
 use glam::Affine3A;
 use render_api::{ExtractContext, RenderError};
 use scene_render_types::{DeformedMeshes, MeshDeformer};
-use scene_types::{GlobalTransform, Mesh, MeshInstance};
-use skeleton_types::{Influences, Skeleton, Skin, find_around};
+use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
+use skeleton_types::{Binding, Influences, Skeleton, Skin, find_around};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -21,7 +21,8 @@ struct Bent {
     bender: Option<Bender>,
     /// By revision of the mesh and of the influences, and number of bones.
     sources: HashMap<([u64; 2], usize), Arc<Source>>,
-    shapes: HashMap<Entity, Shape>,
+    /// By object, and name of the mesh.
+    shapes: HashMap<(Entity, String), Shape>,
 }
 
 impl MeshDeformer for BendMeshes {
@@ -37,12 +38,19 @@ impl MeshDeformer for BendMeshes {
         };
         let (mut sources, mut shapes) = (old.sources, old.shapes);
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        let skins = world.query::<(Entity, &Skin, &MeshInstance, &GlobalTransform)>();
-        for (entity, skin, instance, place) in skins.iter() {
-            let Some(content) = Content::find(&assets, skin, instance) else {
+        let one = world.query::<(Entity, &Skin, &MeshInstance, &GlobalTransform)>();
+        let several = world.query::<(Entity, &Skin, &DrawnMeshes, &GlobalTransform)>();
+        let several = several.iter().flat_map(|(entity, skin, meshes, place)| {
+            let meshes = meshes.0.iter();
+            meshes.map(move |mesh| (entity, skin, mesh, place))
+        });
+        for (entity, skin, instance, place) in one.iter().chain(several) {
+            let Some(content) =
+                Content::find(&assets, skin, world.get(entity).as_deref(), instance)
+            else {
                 continue;
             };
-            let Some(moves) = moves(world, entity, content.skeleton, place) else {
+            let Some(moves) = moves(world, entity, &content.skeleton, place) else {
                 continue;
             };
             if new.bender.is_none() {
@@ -58,15 +66,18 @@ impl MeshDeformer for BendMeshes {
                 continue;
             };
             new.sources.insert(key, source.clone());
-            let shape = shapes.remove(&entity).filter(|it| it.fits(&source, &moves));
+            let key = (entity, instance.mesh.clone());
+            let shape = shapes.remove(&key).filter(|it| it.fits(&source, &moves));
             let mut shape = shape.unwrap_or_else(|| bender.shape(ctx.device, source, &moves));
             bender.bend(ctx.queue, &mut encoder, &mut shape, &moves);
-            new.shapes.insert(entity, shape);
+            new.shapes.insert(key, shape);
         }
         ctx.queue.submit([encoder.finish()]);
-        let meshes = new.shapes.iter();
-        let meshes = meshes.map(|(entity, shape)| (*entity, shape.deformed()));
-        let meshes = meshes.collect();
+        let mut meshes = DeformedMeshes::new();
+        for ((entity, name), shape) in &new.shapes {
+            let own = meshes.entry(*entity).or_default();
+            own.insert(name.clone(), shape.deformed());
+        }
         ctx.inputs.insert(new);
         Ok(meshes)
     }
@@ -77,17 +88,30 @@ pub struct Content<'a> {
     pub name: &'a str,
     pub mesh: &'a Mesh,
     pub influences: &'a Influences,
-    pub skeleton: &'a Skeleton,
+    pub skeleton: Skeleton,
     /// Of the mesh and of the influences.
     pub revisions: [u64; 2],
 }
 
 impl<'a> Content<'a> {
-    fn find(assets: &'a Assets, skin: &Skin, instance: &'a MeshInstance) -> Option<Self> {
+    /// What bends a mesh, or `None` if something is missing.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - where to look
+    /// * `skin` - the one of the object
+    /// * `binding` - the one of the object, if it has one
+    /// * `instance` - the mesh
+    fn find(
+        assets: &'a Assets,
+        skin: &Skin,
+        binding: Option<&Binding>,
+        instance: &'a MeshInstance,
+    ) -> Option<Self> {
         let name = &instance.mesh;
         let (mesh, mesh_revision) = assets.get_with_revision::<Mesh>(name)?;
         let (influences, revision) = assets.get_with_revision::<Influences>(name)?;
-        let skeleton = assets.get::<Skeleton>(&skin.skeleton)?;
+        let skeleton = Skeleton::of(assets, skin, binding, influences)?;
         // An empty buffer cannot be bound.
         let is_empty = skeleton.bones.is_empty() || mesh.indices().is_empty();
         (!is_empty && influences.fits(mesh)).then_some(Self {

@@ -1,4 +1,5 @@
 use crate::{EditMeshError, Mix};
+use std::collections::BTreeMap;
 
 /// How much each vertex belongs to each group. A group that has the name of a bone follows it.
 ///
@@ -50,11 +51,47 @@ impl Weights {
         weights.map_or(&[], Vec::as_slice)
     }
 
+    /// About how much memory they take.
+    pub(crate) fn bytes(&self) -> usize {
+        let vertices = self.vertices.iter();
+        let vertices = vertices.map(|it| size_of_val(it) + size_of_val(it.as_slice()));
+        vertices.sum()
+    }
+
     /// Zero for a vertex that is not in the group.
     pub fn value(&self, vertex: u32, group: u32) -> f32 {
         let weights = self.of(vertex);
         let position = weights.binary_search_by_key(&group, |it| it.group);
         position.map_or(0.0, |position| weights[position].value)
+    }
+
+    /// The same weights in other groups. Those that go in the same one are added up.
+    ///
+    /// # Arguments
+    ///
+    /// * `groups` - the new ones
+    /// * `target` - gives the new name of a group. Its weights are lost if this name is not in
+    ///   `groups`, or if there is none
+    pub fn moved_to(&self, groups: Vec<String>, target: impl Fn(&str) -> Option<String>) -> Self {
+        let places = self.groups.iter().map(|name| {
+            let name = target(name)?;
+            groups.iter().position(|group| *group == name)
+        });
+        let places: Vec<_> = places.collect();
+        let vertices = self.vertices.iter().map(|weights| {
+            let mut moved: BTreeMap<u32, f32> = BTreeMap::new();
+            for weight in weights {
+                if let Some(place) = places[weight.group as usize] {
+                    *moved.entry(place as u32).or_default() += weight.value;
+                }
+            }
+            let moved = moved.into_iter();
+            moved
+                .map(|(group, value)| Weight { group, value })
+                .collect()
+        });
+        let vertices = vertices.collect();
+        Self { groups, vertices }
     }
 
     pub(crate) fn mixed(&self, mixes: &[Mix]) -> Self {

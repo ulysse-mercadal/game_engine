@@ -1,0 +1,29 @@
+[package]
+name = "rig_editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy_reflect.workspace = true
+edit_mesh_types.workspace = true
+editor_api.workspace = true
+engine_api.workspace = true
+glam.workspace = true
+mesh_tools_types.workspace = true
+modeling_types.workspace = true
+paint_editor_types.workspace = true
+paint_types.workspace = true
+render_api.workspace = true
+rig_editor_types.workspace = true
+rig_types.workspace = true
+scene_editor_types.workspace = true
+scene_types.workspace = true
+skeleton_types.workspace = true

@@ -6,7 +6,7 @@ pub struct Cycles;
 
 const MODES: &[&str] = &[
     "No cycles",
-    "Repeat",
+    "Repeat the motion",
     "Repeat with offset",
     "Repeat mirrored",
 ];
