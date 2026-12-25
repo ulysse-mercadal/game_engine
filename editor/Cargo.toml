@@ -72,6 +72,7 @@ import.workspace = true
 import_editor.workspace = true
 import_types.workspace = true
 inspector_editor.workspace = true
+inspector_editor_types.workspace = true
 light.workspace = true
 light_editor.workspace = true
 light_types.workspace = true

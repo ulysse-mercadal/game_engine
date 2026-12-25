@@ -27,7 +27,7 @@ pub fn color(
     let written = code(ui, name, area, eyedropper_width(), value);
     let taken = eyedropper(ui, name, area).filter(|new| Some(*new) != value);
     let center = pos2(area.left() + 13.0, area.center().y);
-    let picked = dot(ui, name, center, value);
+    let picked = dot(ui, name, center, value, false);
     picked.or(written.or(taken).map(|value| Edited {
         value,
         gesture: None,
@@ -65,9 +65,15 @@ impl ColorPair<'_> {
         let near = area.with_max_x(area.right() - PAIR_ROOM);
         let taken = eyedropper(ui, name, near).filter(|new| *new != value);
         let middle = area.center().y;
-        let first = dot(ui, name, pos2(area.left() + 13.0, middle), Some(value));
+        let first = dot(
+            ui,
+            name,
+            pos2(area.left() + 13.0, middle),
+            Some(value),
+            false,
+        );
         let last = pos2(area.right() - 13.0, middle);
-        let second = dot(ui, other_name, last, Some(other));
+        let second = dot(ui, other_name, last, Some(other), true);
         let center = pos2(area.right() - 37.0, middle);
         let button = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
         let id = ui.scope_id().with(("swap", name));
@@ -94,7 +100,7 @@ impl ColorPair<'_> {
 /// * `value` - The color. `None` for several ones.
 fn code(ui: &mut Ui, name: &str, area: Rect, room: f32, value: Option<[u8; 3]>) -> Option<[u8; 3]> {
     let id = ui.scope_id().with(("color", name));
-    let text = value.map_or_else(|| tr(SEVERAL).to_owned(), code_of);
+    let text = value.map_or_else(|| tr(SEVERAL).to_owned(), color_code);
     let inside = area
         .with_min_x(area.left() + 28.0)
         .with_max_x(area.right() - room);
@@ -130,7 +136,14 @@ fn code(ui: &mut Ui, name: &str, area: Rect, room: f32, value: Option<[u8; 3]>) 
 /// * `name` - The one of the color.
 /// * `center` - The middle of the disc.
 /// * `value` - The color. `None` for several ones.
-fn dot(ui: &mut Ui, name: &str, center: Pos2, value: Option<[u8; 3]>) -> Option<Edited<[u8; 3]>> {
+/// * `has_code` - Whether its code is in the picker, for a color that shows it nowhere else.
+fn dot(
+    ui: &mut Ui,
+    name: &str,
+    center: Pos2,
+    value: Option<[u8; 3]>,
+    has_code: bool,
+) -> Option<Edited<[u8; 3]>> {
     let place = Rect::from_center_size(center, Vec2::splat(18.0));
     let id = ui.scope_id().with(("dot", name));
     let response = ui.interact(place, id, Sense::click());
@@ -151,7 +164,15 @@ fn dot(ui: &mut Ui, name: &str, center: Pos2, value: Option<[u8; 3]>) -> Option<
     let popup = popup.gap(6.0).show(|ui| {
         let margin = Frame::new().inner_margin(8.0);
         margin
-            .show(ui, |ui| picker(ui, value.unwrap_or([255; 3])))
+            .show(ui, |ui| {
+                let picked = picker(ui, value.unwrap_or([255; 3]));
+                if !has_code {
+                    return picked;
+                }
+                let width = ui.min_rect().width();
+                let (_, area) = ui.allocate_space(vec2(width, size::FIELD));
+                picked.or(code(ui, name, area, 0.0, value))
+            })
             .inner
     });
     let picked = popup.and_then(|popup| popup.inner);
@@ -163,8 +184,13 @@ fn dot(ui: &mut Ui, name: &str, center: Pos2, value: Option<[u8; 3]>) -> Option<
     })
 }
 
-/// Such as `#FFC586`.
-pub(crate) fn code_of([red, green, blue]: [u8; 3]) -> String {
+/// How the user reads and writes a color, such as `#FFC586`.
+///
+/// # Arguments
+///
+/// * `color` - Red, green and blue.
+pub fn color_code(color: [u8; 3]) -> String {
+    let [red, green, blue] = color;
     format!("#{red:02X}{green:02X}{blue:02X}")
 }
 
