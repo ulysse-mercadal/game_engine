@@ -364,3 +364,13 @@ fn the_selection_grows_without_a_larger_interface() {
     assert!(selected(&mut window, Domain::Vertex) > 1);
     assert_eq!(window.ctx.zoom_factor(), 1.0);
 }
+
+#[test]
+fn objects_are_deleted_from_the_hierarchy_too() {
+    let mut window = open_modeling();
+    let count = |window: &Window| window.state().world().entity_count();
+    let before = count(&window);
+    click(&mut window, "Crates");
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(count(&window) < before);
+}

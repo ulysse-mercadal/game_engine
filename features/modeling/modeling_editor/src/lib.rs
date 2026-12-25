@@ -76,6 +76,7 @@ fn workspace() -> Workspace {
     Workspace::new(MODELING, "Modeling", Icon::Mesh)
         .order(10)
         .with_own_tools()
+        .with_common_actions()
         .panel("scene.viewport", Place::Center)
         .panel("scene.hierarchy", Place::Left)
         .split_panel(OPERATION, Place::Below("scene.hierarchy"), 0.45)
