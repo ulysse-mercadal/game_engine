@@ -6,7 +6,7 @@ use editor_api::ui_kit::{Entry, FileField, Icon, Property, caption, choice, menu
 use editor_api::{DraggedFile, PanelContext};
 use engine_api::{Assets, Batch, Command};
 use material_editor_types::{MaterialSlot, add_image};
-use material_types::{FileState, MaterialFiles, PutImage, PutMaterial, is_image_file};
+use material_types::{FileState, MaterialFiles, PutImage, PutMaterial, image_paths, is_image_file};
 use scene_types::{Filter, Image, Material, Wrap};
 
 /// Sides that a new image can have.
@@ -55,7 +55,7 @@ pub fn image_field(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &
         fulfil(ctx, edited, slot, wish);
     }
     if let Some(path) = shown {
-        coverage(ui, ctx, edited, path);
+        coverage(ui, ctx, path);
     }
 }
 
@@ -128,7 +128,7 @@ fn fulfil(ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot, wish: Wi
 }
 
 /// How the image goes on out of its borders, and between its pixels.
-fn coverage(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, path: &str) {
+fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
     let Some(assets) = ctx.world.resource::<Assets>() else {
         return;
     };
@@ -167,17 +167,30 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, path: &str) {
         new.get_or_insert_with(|| image.clone()).filter = filters[chosen];
     }
     if let Some(image) = new {
-        let changes: Vec<Box<dyn Command>> = vec![
-            Box::new(PutImage {
-                path: path.to_owned(),
-                image: Some(image),
-            }),
-            // Its file is where this is written.
-            Box::new(PutMaterial {
-                path: edited.path.to_owned(),
-                material: Some(edited.material.clone()),
-            }),
-        ];
+        let mut changes: Vec<Box<dyn Command>> = vec![Box::new(PutImage {
+            path: path.to_owned(),
+            image: Some(image),
+        })];
+        // Their files are where this is written.
+        changes.extend(materials_with(ctx, &assets, path));
         ctx.commands.run(tr("Image of a material"), Batch(changes));
     }
+}
+
+/// Puts back each material that uses an image, for it to be saved.
+fn materials_with(ctx: &PanelContext, assets: &Assets, image: &str) -> Vec<Box<dyn Command>> {
+    let Some(files) = ctx.world.resource::<MaterialFiles>() else {
+        return Vec::new();
+    };
+    let materials = files.paths().filter_map(|path| {
+        let material = assets.get::<Material>(path)?;
+        image_paths(&material.images).contains(&image).then(|| {
+            let change = PutMaterial {
+                path: path.to_owned(),
+                material: Some(material.clone()),
+            };
+            Box::new(change) as Box<dyn Command>
+        })
+    });
+    materials.collect()
 }

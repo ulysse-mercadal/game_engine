@@ -6,7 +6,7 @@ use editor_api::ui_kit::{
     Button, ButtonKind, Entry, FileField, Icon, Property, caption, choice, empty_state, menu,
     section, tr,
 };
-use editor_api::{Panel, PanelContext};
+use editor_api::{GameState, Panel, PanelContext};
 use engine_api::ecs::Entity;
 use engine_api::{Assets, SetComponent};
 use material_editor_types::slots;
@@ -53,7 +53,14 @@ impl Panel for MaterialPanel {
             let help = tr("Select an object that has a mesh to see its material.");
             return empty_state(ui, Icon::Material, tr("No material"), help);
         };
-        ScrollArea::vertical().show(ui, |ui| self.object(ui, ctx, &object));
+        ScrollArea::vertical().show(ui, |ui| {
+            // It would not be undone with the rest when the game stops.
+            if ctx.game != GameState::Stopped {
+                caption(ui, tr("Stop the game to change it."));
+                ui.disable();
+            }
+            self.object(ui, ctx, &object);
+        });
     }
 }
 

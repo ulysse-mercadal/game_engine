@@ -4,8 +4,8 @@ mod read;
 
 use engine_api::ecs::{Access, FnSystem, Phase, Resource, SystemContext};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, Task, Tasks, export_plugin};
-use material_types::{MaterialFiles, image_paths, is_image_file, is_material_file};
-use read::{Content, ImageUse, read};
+use material_types::{ImageUse, MaterialFiles, image_paths, is_image_file, is_material_file};
+use read::{Content, read};
 use scene_types::{Image, Material, MeshInstance};
 use std::collections::BTreeMap;
 
@@ -69,7 +69,9 @@ fn read_files(ctx: &mut SystemContext<'_>) {
     };
     reader.follow_disk();
     for object in ctx.query::<&MeshInstance>().iter() {
-        reader.need(&object.material, None);
+        if is_material_file(&object.material) {
+            reader.need(&object.material);
+        }
     }
     reader.need_images();
     reader.take_contents();
@@ -90,23 +92,20 @@ impl FileReader<'_> {
         if std::mem::replace(&mut self.reading.files, current) == current {
             return;
         }
+        self.files.refresh(self.assets);
         let known: Vec<_> = self.files.paths().map(str::to_owned).collect();
         for path in known {
             if !self.files.is_changed(self.assets, &path) {
-                self.start(&path, None);
+                self.start(&path);
             }
         }
     }
 
-    /// Reads a file for the first time. `image` tells how a material uses it.
-    fn need(&mut self, path: &str, image: Option<ImageUse>) {
-        let is_file = match image {
-            Some(_) => is_image_file(path),
-            None => is_material_file(path),
-        };
-        if is_file && self.files.state(path).is_none() {
+    /// Reads a file for the first time.
+    fn need(&mut self, path: &str) {
+        if self.files.state(path).is_none() {
             self.files.start_reading(path);
-            self.start(path, image);
+            self.start(path);
         }
     }
 
@@ -115,16 +114,18 @@ impl FileReader<'_> {
         let materials = self.files.paths().filter(|path| is_material_file(path));
         let materials = materials.filter_map(|path| self.assets.get::<Material>(path));
         let images = materials.flat_map(|material| image_paths(&material.images));
+        let images = images.filter(|path| is_image_file(path));
         let images: Vec<_> = images.map(str::to_owned).collect();
         for image in images {
-            self.need(&image, Some(ImageUse::default()));
+            self.need(&image);
         }
     }
 
-    fn start(&mut self, path: &str, image: Option<ImageUse>) {
+    fn start(&mut self, path: &str) {
+        let usage = self.files.use_of(self.assets, path);
         let (folder, file) = (self.assets.folder.clone(), path.to_owned());
         let reader = Reader {
-            task: self.tasks.start(move || read(folder, &file, image)),
+            task: self.tasks.start(move || read(folder, &file, usage)),
             asset: self.revision(path),
         };
         self.reading.tasks.insert(path.to_owned(), reader);
@@ -144,6 +145,8 @@ impl FileReader<'_> {
             done.extend(result.map(|result| (path.clone(), reader.asset, result)));
             !is_done
         });
+        // Materials change how images are used once these are there.
+        done.sort_by_key(|(path, ..)| is_material_file(path));
         for (path, asset, result) in done {
             // The user changed it, or gave it up, since the reading started.
             if self.revision(&path) != asset || self.files.state(&path).is_none() {
@@ -161,30 +164,45 @@ impl FileReader<'_> {
     fn take(&mut self, path: &str, content: Content) {
         match content {
             Content::Material(digest, file) => {
-                if !self.files.has_digest(path, digest) {
-                    self.assets.insert(path, file.material());
-                    self.mark_read(path, digest);
-                }
-                for (image, wrap, filter) in file.images() {
-                    self.need(image, Some(ImageUse { wrap, filter }));
-                }
-            }
-            Content::Image(digest, mut image) => {
                 if self.files.has_digest(path, digest) {
                     return;
                 }
-                // Read again without its material, it is still used in the same way.
-                if let Some(old) = self.assets.get::<Image>(path) {
-                    (image.wrap, image.filter) = (old.wrap, old.filter);
+                for (image, usage) in file.images() {
+                    self.use_image(image, usage);
                 }
+                self.assets.insert(path, file.material());
+                self.files.set_read(self.assets, path, digest, None);
+            }
+            Content::Image(digest, fingerprint, mut image) => {
+                if self.files.has_digest(path, digest) {
+                    return;
+                }
+                // A material may have changed it since the reading started.
+                let ImageUse { wrap, filter } = self.files.use_of(self.assets, path);
+                (image.wrap, image.filter) = (wrap, filter);
                 self.assets.insert(path, image);
-                self.mark_read(path, digest);
+                let fingerprint = Some(fingerprint);
+                self.files.set_read(self.assets, path, digest, fingerprint);
             }
         }
     }
 
-    fn mark_read(&mut self, path: &str, digest: u64) {
-        let revision = self.revision(path).expect("it was just added");
-        self.files.set_read(path, digest, revision);
+    /// Follows what a material says about an image, which may already be there.
+    fn use_image(&mut self, path: &str, usage: ImageUse) {
+        self.files.set_use(path, usage);
+        let image = self.assets.get::<Image>(path);
+        if let Some(image) = image.filter(|image| ImageUse::of(image) != usage) {
+            let mut image = image.clone();
+            (image.wrap, image.filter) = (usage.wrap, usage.filter);
+            let old = self.revision(path);
+            self.assets.insert(path, image);
+            self.files.refresh(self.assets);
+            // This is not a change of the user, so what is being read is still good.
+            let new = self.revision(path);
+            let reader = self.reading.tasks.get_mut(path);
+            if let Some(reader) = reader.filter(|reader| reader.asset == old) {
+                reader.asset = new;
+            }
+        }
     }
 }

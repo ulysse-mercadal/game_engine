@@ -87,12 +87,13 @@ fn a_material_comes_with_its_images_and_follows_the_disk() {
     let wrap = |game: &Game| game.assets(|it| it.get::<Image>(IMAGE).unwrap().wrap);
     assert_eq!(wrap(&game), [Wrap::Clamp, Wrap::Mirror]);
 
-    game.write(MATERIAL, paint(0.75).as_bytes());
+    let new = paint(0.75).replace("clamp", "repeat");
+    game.write(MATERIAL, new.as_bytes());
     game.write_image(60);
     game.update();
     assert_eq!(game.roughness(), 0.75);
     assert_eq!(game.first_byte(), 60);
-    assert_eq!(wrap(&game), [Wrap::Clamp, Wrap::Mirror]);
+    assert_eq!(wrap(&game), [Wrap::Repeat, Wrap::Mirror]);
 }
 
 #[test]

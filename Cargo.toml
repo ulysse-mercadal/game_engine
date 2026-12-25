@@ -140,8 +140,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 3
 
-# A brush stroke computes many pixels.
+# These two go through all the pixels of large images.
 [profile.dev.package.paint_types]
+opt-level = 3
+
+[profile.dev.package.material_types]
 opt-level = 3
 
 [profile.release]

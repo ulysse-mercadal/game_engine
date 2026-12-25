@@ -1,4 +1,3 @@
-use engine_api::Assets;
 use glam::Vec3;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -69,22 +68,39 @@ enum SavedWrap {
     Clamp,
 }
 
+/// What a material says about an image that it uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageUse {
+    /// See [`Image::wrap`].
+    pub wrap: [Wrap; 2],
+    pub filter: Filter,
+}
+
+impl ImageUse {
+    pub fn of(image: &Image) -> Self {
+        Self {
+            wrap: image.wrap,
+            filter: image.filter,
+        }
+    }
+}
+
 impl Default for MaterialFile {
     fn default() -> Self {
-        Self::new(&Material::default(), &Assets::default())
+        Self::new(&Material::default(), |_| ImageUse::default())
     }
 }
 
 impl MaterialFile {
-    /// The images of the material are looked for in the assets.
-    pub fn new(material: &Material, assets: &Assets) -> Self {
+    /// `find` tells how an image is used, by name.
+    pub fn new(material: &Material, find: impl Fn(&str) -> ImageUse) -> Self {
         let images = &material.images;
         let save = |name: &Option<String>| {
             let path = name.clone()?;
-            let image = assets.get::<Image>(&path);
+            let ImageUse { wrap, filter } = find(&path);
             Some(SavedImage {
-                wrap: image.map_or_else(Default::default, |it| it.wrap.map(save_wrap)),
-                pixelated: image.is_some_and(|it| it.filter == Filter::Pixelated),
+                wrap: wrap.map(save_wrap),
+                pixelated: filter == Filter::Pixelated,
                 path,
             })
         };
@@ -153,7 +169,7 @@ impl MaterialFile {
     }
 
     /// The images that it needs, with how they are repeated and smoothed.
-    pub fn images(&self) -> impl Iterator<Item = (&str, [Wrap; 2], Filter)> {
+    pub fn images(&self) -> impl Iterator<Item = (&str, ImageUse)> {
         let images = &self.images;
         let all = [
             &images.color,
@@ -167,7 +183,8 @@ impl MaterialFile {
                 true => Filter::Pixelated,
                 false => Filter::Smooth,
             };
-            (image.path.as_str(), image.wrap.map(read_wrap), filter)
+            let wrap = image.wrap.map(read_wrap);
+            (image.path.as_str(), ImageUse { wrap, filter })
         })
     }
 }
@@ -232,6 +249,7 @@ pub fn encode_image(path: &str, image: &Image) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_api::Assets;
     use import_types::decode_image;
 
     #[test]
@@ -252,13 +270,18 @@ mod tests {
             },
             ..Material::default()
         };
-        let file = MaterialFile::new(&material, &assets);
+        let file = MaterialFile::new(&material, |name| {
+            assets.get(name).map(ImageUse::of).unwrap_or_default()
+        });
         let again = MaterialFile::parse(&file.to_bytes().unwrap()).unwrap();
         assert_eq!(again, file);
         assert_eq!(again.material(), material);
         let images: Vec<_> = again.images().collect();
-        let expected = [Wrap::Clamp, Wrap::Mirror];
-        assert_eq!(images[0], ("textures/a.png", expected, Filter::Pixelated));
+        let expected = ImageUse {
+            wrap: [Wrap::Clamp, Wrap::Mirror],
+            filter: Filter::Pixelated,
+        };
+        assert_eq!(images[0], ("textures/a.png", expected));
         assert_eq!(images.len(), 2);
     }
 
