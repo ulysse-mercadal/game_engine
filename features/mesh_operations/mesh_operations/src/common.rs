@@ -64,6 +64,10 @@ pub fn selected_faces(mesh: &EditMesh) -> Result<Selection, OperationError> {
 ///
 /// * `mesh` - The mesh.
 /// * `selection` - The elements to select. It is for a mesh that has the same ones.
+///
+/// # Panics
+///
+/// Panics if the selection is for another number of elements than the mesh has.
 pub fn with_selection(mut mesh: EditMesh, selection: &Selection) -> EditMesh {
     selection.write(&mut mesh);
     mesh
@@ -90,12 +94,16 @@ pub fn without_selection(mesh: EditMesh) -> EditMesh {
     with_selection(mesh, &nothing)
 }
 
-/// Tells for a list of new elements whether each one is in it.
+/// Whether each element of a mesh is in a list, by number.
 ///
 /// # Arguments
 ///
-/// * `count` - How many elements the list is for.
-/// * `elements` - Those that are in it.
+/// * `count` - How many elements the mesh has.
+/// * `elements` - The numbers of the elements in the list, in any order.
+///
+/// # Panics
+///
+/// Panics if a number is not below `count`.
 pub fn membership(count: usize, elements: impl IntoIterator<Item = u32>) -> Vec<bool> {
     let mut list = vec![false; count];
     for element in elements {
@@ -112,6 +120,10 @@ pub fn membership(count: usize, elements: impl IntoIterator<Item = u32>) -> Vec<
 /// * `topology` - The topology of the mesh.
 /// * `faces` - Whether each face is selected.
 /// * `edges` - How many edges the mesh has.
+///
+/// # Panics
+///
+/// Panics if the topology has fewer edges than `edges`, or more faces than `faces`.
 pub fn region_border(topology: &Topology, faces: &[bool], edges: usize) -> Vec<u32> {
     let edges = 0..edges as u32;
     let corners = edges.filter_map(|edge| {
@@ -131,6 +143,10 @@ pub fn region_border(topology: &Topology, faces: &[bool], edges: usize) -> Vec<u
 ///
 /// * `count` - How many things there are.
 /// * `links` - The things that are linked, by number.
+///
+/// # Panics
+///
+/// Panics if a link has a number that is not below `count`.
 pub fn groups(count: usize, links: impl IntoIterator<Item = [u32; 2]>) -> Vec<u32> {
     /// The lowest number of the group of an item.
     ///

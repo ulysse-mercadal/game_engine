@@ -80,7 +80,7 @@ fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
 ///
 /// * `mesh` - The mesh.
 /// * `selected` - Whether each vertex is selected.
-/// * `longest` - How far to look.
+/// * `longest` - How far to look. The distance of farther vertices is not exact, and can be infinite.
 fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     /// The closest one comes out of the heap first.
     #[derive(PartialEq)]

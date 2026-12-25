@@ -194,7 +194,8 @@ fn whole_parts_are_selected() {
     assert!(SelectLinked { from: Some(99) }.apply(&two).is_err());
 }
 
-/// The faces next to a hidden one still use its vertices, so these stay.
+/// The vertices of a hidden face that the faces next to it still use stay. The others
+/// are hidden with it.
 #[test]
 fn what_is_hidden_comes_back() {
     let mesh = select(grid(3), &[0, 1, 4, 5]);

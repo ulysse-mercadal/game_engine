@@ -26,6 +26,10 @@ pub fn sharpness(mesh: &EditMesh) -> Vec<f32> {
 /// * `mesh` - The mesh.
 /// * `sharp` - For how many levels each edge stays sharp.
 /// * `is_simple` - Whether vertices stay where they are, so that the shape does not get round.
+///
+/// # Panics
+///
+/// Panics if `sharp` has fewer values than the mesh has edges.
 pub fn subdivide(mesh: &EditMesh, sharp: &[f32], is_simple: bool) -> (EditMesh, Vec<f32>) {
     let topology = Topology::new(mesh);
     let rules = Rules {

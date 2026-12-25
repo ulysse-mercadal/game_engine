@@ -74,15 +74,17 @@ impl Operation for MakeConsistent {
     }
 }
 
-/// Turns the selected faces that are linked to one like it, and returns them all.
+/// Finds which of the selected faces that are linked to one must turn to look the same
+/// way as it, and returns all these faces, the first one included. Faces are linked by
+/// edges that have exactly two sides.
 ///
 /// # Arguments
 ///
-/// * `first` - The face that the others follow. It does not turn.
+/// * `first` - The face that the others follow. It is noted as not turning, but the caller can still turn the whole group.
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
 /// * `selection` - What is selected.
-/// * `turns` - Whether each face turns, once it is known.
+/// * `turns` - Whether each face turns, or `None` if it is not known yet. It is filled for the faces that are returned, and those already known are left out.
 fn turned_like(
     first: u32,
     mesh: &EditMesh,

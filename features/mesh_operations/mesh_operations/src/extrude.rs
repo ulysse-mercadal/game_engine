@@ -123,7 +123,8 @@ fn pull_edges(
     }
 }
 
-/// Adds a face from the old place of an edge to the new one.
+/// Adds a face from the old place of an edge to the new one. Nothing is added if one of
+/// the ends has no old or no new place.
 ///
 /// # Arguments
 ///
@@ -299,6 +300,10 @@ impl Operation for ExtrudeFaces {
 /// * `mesh` - The mesh.
 /// * `selection` - What is selected.
 /// * `place` - Gives the new position of each corner.
+///
+/// # Panics
+///
+/// Panics if the selection is for a mesh with fewer faces.
 pub fn ring_faces(mesh: &EditMesh, selection: &Selection, place: impl Fn(u32) -> Vec3) -> EditMesh {
     let mut builder = MeshBuilder::new(mesh);
     for vertex in 0..mesh.count(Domain::Vertex) as u32 {
