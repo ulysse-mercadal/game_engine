@@ -2,18 +2,17 @@
 //! tabs.
 
 mod drag;
-mod tabs;
+pub mod tabs;
 
-use crate::panels::Panels;
-use editor_api::Place;
 use editor_api::egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, UiBuilder, Vec2, vec2};
 use editor_api::ui_kit::{Theme, size};
+use editor_api::{Place, PlacedPanel};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub use tabs::Tab;
 
-/// Where the panels are in the window, by id. It is saved when the editor closes.
+/// Where the panels of a workspace are in the window, by id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Layout {
     root: Option<Node>,
@@ -78,17 +77,12 @@ struct Changes {
 
 impl Layout {
     /// Adds the panels that have no place yet.
-    pub fn add_missing(&mut self, panels: &Panels) {
+    pub fn add_missing(&mut self, panels: &[PlacedPanel]) {
         // The center comes first: others go around it.
         for place in [Place::Center, Place::Bottom, Place::Left, Place::Right] {
             for panel in panels.iter().filter(|panel| panel.place == place) {
                 if !self.is_open(panel.id) && !self.closed.contains(panel.id) {
-                    let mut neighbors = panels.iter().filter(|other| other.place == place);
-                    let neighbor = neighbors.find(|other| self.is_open(other.id));
-                    match (neighbor, place) {
-                        (None, Place::Center) => self.add_center(panel.id, panels),
-                        _ => self.add(panel.id, place, neighbor.map(|neighbor| neighbor.id)),
-                    }
+                    self.add_beside(*panel, panels);
                 }
             }
         }
@@ -108,12 +102,16 @@ impl Layout {
         self.closed.insert(panel.to_owned());
     }
 
-    /// Shows a panel that may be behind others, or closed.
-    pub fn show(&mut self, panel: &str, panels: &Panels) {
-        self.open(panel);
-        self.add_missing(panels);
-        if let Some(stack) = self.root.as_mut().and_then(|root| root.find_mut(panel)) {
-            stack.activate(panel);
+    /// Shows a panel that may be behind others, or closed. `others` are those of the
+    /// workspace.
+    pub fn show(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
+        self.closed.remove(panel.id);
+        if !self.is_open(panel.id) {
+            self.add_beside(panel, others);
+        }
+        let stack = self.root.as_mut().and_then(|root| root.find_mut(panel.id));
+        if let Some(stack) = stack {
+            stack.activate(panel.id);
         }
     }
 
@@ -135,20 +133,31 @@ impl Layout {
         }
     }
 
+    /// Puts a panel with those of the same place.
+    fn add_beside(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
+        let mut neighbors = others.iter().filter(|other| other.place == panel.place);
+        let neighbor = neighbors.find(|other| self.is_open(other.id));
+        match (neighbor, panel.place) {
+            (None, Place::Center) => self.add_center(panel, others),
+            _ => self.add(panel, neighbor.map(|neighbor| neighbor.id)),
+        }
+    }
+
     /// Gives a panel the room that nothing else needs. What took it goes back to the side
     /// where its panels belong.
-    fn add_center(&mut self, panel: &str, panels: &Panels) {
-        let place_of = |id: &str| panels.iter().find(|it| it.id == id).map(|it| it.place);
+    fn add_center(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
         let Some(root) = &mut self.root else {
-            return self.add(panel, Place::Center, None);
+            return self.add(panel, None);
         };
         let rest = root.flexible_mut();
-        let place = match rest {
-            Node::Stack(stack) => stack.panels.first().and_then(|id| place_of(id)),
+        let first = match rest {
+            Node::Stack(stack) => stack.panels.first(),
             Node::Split(_) => None,
         };
-        let (target, size) = side(place.unwrap_or(Place::Bottom));
-        let center = Node::Stack(Stack::new(panel));
+        let old = first.and_then(|id| others.iter().find(|it| it.id == id));
+        let place = old.map_or(Place::Bottom, |old| old.place);
+        let (target, size) = side(place, old.and_then(|old| old.size));
+        let center = Node::Stack(Stack::new(panel.id));
         let old = std::mem::replace(rest, Node::Stack(Stack::new("")));
         *rest = Node::split(center, old, target, size);
     }
@@ -161,17 +170,17 @@ impl Layout {
     }
 
     /// Puts a panel with a neighbor, or on a side of the window.
-    fn add(&mut self, panel: &str, place: Place, neighbor: Option<&str>) {
+    fn add(&mut self, panel: PlacedPanel, neighbor: Option<&str>) {
         let stack = neighbor.and_then(|neighbor| self.root.as_mut()?.find_mut(neighbor));
         if let Some(stack) = stack {
-            stack.panels.push(panel.to_owned());
+            stack.panels.push(panel.id.to_owned());
             return;
         }
-        let new = Node::Stack(Stack::new(panel));
+        let new = Node::Stack(Stack::new(panel.id));
         self.root = Some(match self.root.take() {
             None => new,
             Some(root) => {
-                let (target, size) = side(place);
+                let (target, size) = side(panel.place, panel.size);
                 Node::split(root, new, target, size)
             }
         });
@@ -211,12 +220,13 @@ impl Layout {
 }
 
 /// Where the panels of a place go around the others, and the size that they get.
-fn side(place: Place) -> (Target, f32) {
-    match place {
+fn side(place: Place, size: Option<f32>) -> (Target, f32) {
+    let (target, usual) = match place {
         Place::Left => (Target::Left, 250.0),
         Place::Right | Place::Center => (Target::Right, 300.0),
         Place::Bottom => (Target::Bottom, 212.0),
-    }
+    };
+    (target, size.unwrap_or(usual))
 }
 
 impl Target {
@@ -475,12 +485,17 @@ mod tests {
     use super::*;
     use editor_api::egui::pos2;
 
+    fn placed(id: &'static str, place: Place) -> PlacedPanel {
+        let size = None;
+        PlacedPanel { id, place, size }
+    }
+
     /// A stack of `a` and `b`, with `c` on its right.
     fn layout() -> Layout {
         let mut layout = Layout::default();
-        layout.add("a", Place::Center, None);
-        layout.add("b", Place::Center, Some("a"));
-        layout.add("c", Place::Right, None);
+        layout.add(placed("a", Place::Center), None);
+        layout.add(placed("b", Place::Center), Some("a"));
+        layout.add(placed("c", Place::Right), None);
         layout
     }
 

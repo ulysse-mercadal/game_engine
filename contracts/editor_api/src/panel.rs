@@ -50,6 +50,8 @@ pub struct PanelContext<'a> {
     /// Name of the scene.
     pub scene: &'a str,
     pub game: GameState,
+    /// Id of the current [`Workspace`](crate::Workspace).
+    pub workspace: &'a str,
 }
 
 /// What the game does inside the editor.

@@ -1,6 +1,6 @@
 use crate::assistant::Assistant;
 use crate::dialogs::Dialog;
-use crate::dock::{Contents, Layout, Tab};
+use crate::dock::{Contents, Tab};
 use crate::game::Game;
 use crate::history::History;
 use crate::menus::Choice;
@@ -10,6 +10,7 @@ use crate::preferences::Preferences;
 use crate::scenes::{Next, SceneFile, UNTITLED};
 use crate::thumbnails::Artist;
 use crate::views::Views;
+use crate::workspaces::Workspaces;
 use ecs::Host;
 use editor_api::egui::{
     Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
@@ -46,7 +47,7 @@ pub struct Editor {
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
     pub(crate) captured: Option<Rect>,
     pub(crate) messages: Messages,
-    pub(crate) layout: Layout,
+    pub(crate) workspaces: Workspaces,
     pub(crate) selection: Selection,
     /// See [`PanelContext::session`].
     pub(crate) session: ResourceMap,
@@ -97,7 +98,7 @@ impl Default for Editor {
             gamepads: None,
             captured: None,
             messages: Messages::default(),
-            layout: Layout::default(),
+            workspaces: Workspaces::default(),
             selection: Selection::default(),
             session: ResourceMap::default(),
             preferences: Preferences::default(),
@@ -184,7 +185,6 @@ impl Editor {
     /// changes that the panels asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
         self.apply_preferences(ui);
-        self.layout.add_missing(&self.panels);
         if let Some(choice) = self.waiting.take() {
             self.choose(ui.ctx(), choice);
         }
@@ -218,6 +218,10 @@ impl Editor {
         }
         if let Some(scene) = commands.take_scene() {
             self.leave_scene(ui.ctx(), Next::OpenFile(scene));
+        }
+        if let Some(workspace) = commands.take_workspace() {
+            self.open_workspace(workspace);
+            ui.request_repaint();
         }
         let files = commands.take_changed_files();
         if !files.is_empty() {
@@ -335,12 +339,13 @@ impl Editor {
             known.map(|(_, tab)| tab.clone())
         };
         let game = self.game_state();
+        let workspace = self.workspace();
         let scene = self.scene_name().to_owned();
         let Self {
             engine,
             panels,
             messages,
-            layout,
+            workspaces,
             selection,
             session,
             files,
@@ -383,6 +388,7 @@ impl Editor {
                 thumbnails,
                 scene: &scene,
                 game,
+                workspace: workspace.id,
             };
             let margin = if panel.is_full { 0.0 } else { size::GAP };
             let area = ui.max_rect();
@@ -406,6 +412,8 @@ impl Editor {
             tab: &tab,
             draw: &mut draw,
         };
+        let layout = workspaces.layout(&workspace);
+        layout.add_missing(&workspace.panels);
         layout.ui(ui, area, &mut contents);
         for (panel, repair) in repairs {
             self.repair(panel, repair);
@@ -420,11 +428,12 @@ impl Editor {
         if dropped.is_empty() {
             return;
         }
-        let Some(panel) = self.panels.iter().find(|panel| panel.takes_files) else {
+        let panel = self.panels.iter().find(|panel| panel.takes_files);
+        let Some(panel) = panel.map(|panel| panel.id) else {
             let text = tr("No panel takes files.").to_owned();
             return self.messages.add(Level::Warning, "assets", text);
         };
-        self.layout.show(panel.id, &self.panels);
+        self.show_panel(panel);
         let files = dropped.iter().map(|file| file.path().to_owned());
         self.files.drop_files(files);
     }
@@ -450,8 +459,8 @@ impl Editor {
                     panel.restart();
                 }
             }
-            Repair::ShowMessages => self.layout.show(EditorPanels::MESSAGES, &self.panels),
-            Repair::Close => self.layout.close(panel),
+            Repair::ShowMessages => self.show_panel(EditorPanels::MESSAGES),
+            Repair::Close => self.close_panel(panel),
         }
     }
 

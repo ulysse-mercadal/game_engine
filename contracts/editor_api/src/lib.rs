@@ -20,6 +20,7 @@ mod stats;
 mod thumbnails;
 mod toolbar;
 mod view;
+mod workspace;
 mod world;
 
 pub use action::{Action, ActionContext};
@@ -42,4 +43,5 @@ pub use thumbnails::{Drawing, Thumbnail, Thumbnails};
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
 pub use view::{PlayerView, View, ViewRequest};
+pub use workspace::{PlacedPanel, Workspace};
 pub use world::WorldView;

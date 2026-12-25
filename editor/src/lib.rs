@@ -21,8 +21,8 @@ mod scenes;
 mod thumbnails;
 mod views;
 mod window;
+mod workspaces;
 
-pub use dock::Layout;
 pub use editor::Editor;
 pub use history::History;
 pub use libraries::Libraries;
@@ -30,3 +30,4 @@ pub use panels::Panels;
 pub use preferences::Preferences;
 pub use project::{Project, ProjectError, Settings};
 pub use window::run;
+pub use workspaces::Workspaces;

@@ -15,7 +15,8 @@ use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     Action, ActionContext, Commands, ComponentLook, CountLabel, CountLabels, EditorPlugin,
-    EditorRegistrar, FieldKind, FieldLook, Place, ToolbarParts, WorldView, export_editor_plugin,
+    EditorRegistrar, FieldKind, FieldLook, Place, ToolbarParts, Workspace, WorldView,
+    export_editor_plugin,
 };
 use edits::Axis;
 use engine_api::Manifest;
@@ -37,6 +38,8 @@ impl EditorPlugin for SceneEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        let workspace = Workspace::new("scene", "Scene", Icon::Scene).order(0);
+        registrar.workspace(workspace.with_common_panels());
         registrar.panel("scene.hierarchy", Place::Left, Hierarchy::default());
         registrar.panel("scene.viewport", Place::Center, SceneView::default());
         registrar.panel("scene.game", Place::Center, GameView);
@@ -130,6 +133,7 @@ fn actions() -> Vec<Action> {
         label,
         icon: None,
         shortcut: None,
+        workspace: None,
         is_enabled: has_several,
         run,
     };
@@ -142,6 +146,7 @@ fn actions() -> Vec<Action> {
                 Modifiers::COMMAND.plus(Modifiers::SHIFT),
                 Key::N,
             )),
+            workspace: None,
             is_enabled: |_| true,
             run: |ctx| edits::add_entity(ctx.commands, None),
         },
@@ -150,6 +155,7 @@ fn actions() -> Vec<Action> {
             label: "Duplicate",
             icon: Some(Icon::Duplicate),
             shortcut: Some(edits::DUPLICATE),
+            workspace: None,
             is_enabled: has_selection,
             run: |ctx| edits::duplicate(ctx.commands, ctx.selection.entities()),
         },
@@ -158,6 +164,7 @@ fn actions() -> Vec<Action> {
             label: "Make a group",
             icon: Some(Icon::Group),
             shortcut: Some(edits::GROUP),
+            workspace: None,
             is_enabled: has_selection,
             run: |ctx| edits::group(ctx.world, ctx.commands, ctx.selection.entities()),
         },
@@ -175,6 +182,7 @@ fn actions() -> Vec<Action> {
             label: "Hide or show",
             icon: Some(Icon::Hidden),
             shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::H)),
+            workspace: None,
             is_enabled: has_selection,
             run: |ctx| {
                 let entities = ctx.selection.entities();
@@ -187,6 +195,7 @@ fn actions() -> Vec<Action> {
             label: "Delete",
             icon: Some(Icon::Delete),
             shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::Delete)),
+            workspace: None,
             is_enabled: has_selection,
             run: |ctx| edits::delete(ctx.commands, ctx.selection.entities()),
         },

@@ -1,6 +1,6 @@
 use crate::file_picker::SystemPicker;
 use crate::thumbnails::Folder;
-use crate::{Editor, Layout, Libraries, Preferences, Project};
+use crate::{Editor, Libraries, Preferences, Project, Workspaces};
 use editor_api::Level;
 use editor_api::egui::{Context, RawInput, Ui, ViewportBuilder};
 use editor_api::ui_kit::set_language;
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 const NAME: &str = "game_engine editor";
 /// The version changes with what is saved.
-const LAYOUT: &str = "layout.2";
+const LAYOUT: &str = "layout.3";
 const PREFERENCES: &str = "preferences";
 /// How often to look for plugins that were built again.
 const RELOAD_PERIOD: Duration = Duration::from_millis(500);
@@ -107,8 +107,8 @@ impl Window {
             editor.messages.add(Level::Error, "project", text);
         }
         if let Some(storage) = context.storage {
-            let layout = eframe::get_value::<Layout>(storage, LAYOUT);
-            editor.layout = layout.unwrap_or_default().repaired();
+            let layout = eframe::get_value::<Workspaces>(storage, LAYOUT);
+            editor.workspaces = layout.unwrap_or_default().repaired();
         }
         Ok(Self {
             editor,
@@ -139,7 +139,7 @@ impl App for Window {
     }
 
     fn save(&mut self, storage: &mut dyn Storage) {
-        eframe::set_value(storage, LAYOUT, &self.editor.layout);
+        eframe::set_value(storage, LAYOUT, &self.editor.workspaces);
         eframe::set_value(storage, PREFERENCES, &self.editor.preferences);
     }
 }

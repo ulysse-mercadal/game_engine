@@ -2,6 +2,7 @@
 
 use crate::Editor;
 use crate::scenes::Next;
+use crate::workspaces::{NEXT, PREVIOUS};
 use editor_api::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, Language, Typeface, tr, tr_with};
 use editor_api::{Action, ActionContext, Commands, WorldView};
@@ -49,6 +50,8 @@ pub enum Choice {
     DarkTheme(bool),
     Language(Language),
     Typeface(Typeface),
+    /// Goes to the one with this id.
+    Workspace(&'static str),
     TogglePanel(String),
     ResetLayout,
     ShowExtensions,
@@ -77,6 +80,7 @@ impl Choice {
             Self::DarkTheme(false) => "light_theme",
             Self::Language(language) => return format!("language.{}", language.code()),
             Self::Typeface(typeface) => return format!("typeface.{}", typeface.name()),
+            Self::Workspace(id) => return format!("workspace.{id}"),
             Self::TogglePanel(panel) => return format!("panel.{panel}"),
             Self::ResetLayout => "reset_layout",
             Self::ShowExtensions => "extensions",
@@ -99,7 +103,11 @@ impl Choice {
     pub fn is_state(&self) -> bool {
         matches!(
             self,
-            Self::DarkTheme(_) | Self::Language(_) | Self::Typeface(_) | Self::TogglePanel(_)
+            Self::DarkTheme(_)
+                | Self::Language(_)
+                | Self::Typeface(_)
+                | Self::Workspace(_)
+                | Self::TogglePanel(_)
         )
     }
 }
@@ -213,9 +221,11 @@ impl Editor {
     }
 
     fn scene_menu(&mut self) -> Menu {
+        let workspace = self.workspace();
         let actions = self.panels.actions(&self.engine);
         let items = actions.into_iter().map(|(action, is_ready)| {
-            let is_enabled = is_ready && self.is_action_enabled(&action);
+            let is_here = workspace.uses(action.workspace);
+            let is_enabled = is_ready && is_here && self.is_action_enabled(&action);
             Item {
                 icon: action.icon,
                 shortcut: action.shortcut,
@@ -240,13 +250,17 @@ impl Editor {
             let item = Item::new(language.name(), Choice::Language(language));
             Line::Item(item.checked(preferences.language() == language))
         });
-        let mut menu = menu(
-            tr("View"),
-            [
-                theme(tr("Dark theme"), true),
-                theme(tr("Light theme"), false),
-            ],
-        );
+        let current = self.workspace().id;
+        let workspaces = self.panels.workspaces().into_iter().map(|workspace| {
+            Item::new(tr(workspace.label), Choice::Workspace(workspace.id))
+                .icon(workspace.icon)
+                .checked(workspace.id == current)
+        });
+        let mut menu = menu(tr("View"), workspaces);
+        menu.lines.push(Line::Separator);
+        let themes = [(tr("Dark theme"), true), (tr("Light theme"), false)];
+        let themes = themes.map(|(label, is_dark)| Line::Item(theme(label, is_dark)));
+        menu.lines.extend(themes);
         menu.lines.push(Line::Separator);
         menu.lines.extend(typefaces);
         menu.lines.push(Line::Separator);
@@ -257,7 +271,7 @@ impl Editor {
     fn panels_menu(&self) -> Menu {
         let panels = self.panels.iter().map(|panel| {
             let choice = Choice::TogglePanel(panel.id.to_owned());
-            Item::new(tr(&panel.title), choice).checked(self.layout.is_open(panel.id))
+            Item::new(tr(&panel.title), choice).checked(self.is_panel_open(panel.id))
         });
         let mut menu = menu(tr("Panels"), panels.collect::<Vec<_>>());
         menu.lines.push(Line::Separator);
@@ -287,11 +301,16 @@ impl Editor {
                 ctx.request_repaint();
             }
             Choice::Typeface(typeface) => self.preferences.typeface = typeface,
-            Choice::TogglePanel(panel) => match self.layout.is_open(&panel) {
-                true => self.layout.close(&panel),
-                false => self.layout.show(&panel, &self.panels),
+            Choice::Workspace(id) => {
+                self.open_workspace(id);
+                // Its tab is already drawn.
+                ctx.request_repaint();
+            }
+            Choice::TogglePanel(panel) => match self.is_panel_open(&panel) {
+                true => self.close_panel(&panel),
+                false => self.show_panel(&panel),
             },
-            Choice::ResetLayout => self.layout = Default::default(),
+            Choice::ResetLayout => self.reset_layout(),
             Choice::ShowExtensions => self.dialog = Some(crate::dialogs::Dialog::Extensions),
             Choice::ShowAssistant => self.dialog = Some(crate::dialogs::Dialog::Assistant),
             Choice::ShowShortcuts => self.dialog = Some(crate::dialogs::Dialog::Shortcuts),
@@ -318,7 +337,11 @@ impl Editor {
         }
         let is_writing = ui.ctx().text_edit_focused();
         let is_editing = self.game.is_none();
-        let mut shortcuts = vec![(REDO_ON_WINDOWS, Choice::Redo)];
+        let mut shortcuts = vec![
+            (REDO_ON_WINDOWS, Choice::Redo),
+            (NEXT, Choice::Workspace(self.workspace_after(1))),
+            (PREVIOUS, Choice::Workspace(self.workspace_after(-1))),
+        ];
         for menu in self.menus() {
             let items = menu.lines.into_iter().filter_map(Line::item);
             // What is being written is not a change yet, but it will be.
@@ -396,6 +419,7 @@ impl Editor {
         call: impl FnOnce(&mut ActionContext) -> R,
     ) -> Result<R, String> {
         let mut commands = Commands::default();
+        let workspace = self.workspace();
         let result = catch_panic(|| {
             call(&mut ActionContext {
                 world: WorldView::new(self.engine.world()),
@@ -403,11 +427,15 @@ impl Editor {
                 selection: &mut self.selection,
                 extensions: self.panels.extensions(),
                 session: &mut self.session,
+                workspace: workspace.id,
             })
         });
         if result.is_ok() {
             for request in commands.take() {
                 self.run(request);
+            }
+            if let Some(workspace) = commands.take_workspace() {
+                self.open_workspace(workspace);
             }
         }
         result

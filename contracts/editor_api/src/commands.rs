@@ -9,6 +9,7 @@ pub struct Commands {
     requests: Vec<Request>,
     scene: Option<PathBuf>,
     changed_files: Vec<String>,
+    workspace: Option<&'static str>,
 }
 
 pub struct Request {
@@ -40,6 +41,17 @@ impl Commands {
     /// The scene to open, for the editor.
     pub fn take_scene(&mut self) -> Option<PathBuf> {
         self.scene.take()
+    }
+
+    /// Goes to another [`Workspace`](crate::Workspace), by id. Used to edit there what the user
+    /// chose here.
+    pub fn open_workspace(&mut self, id: &'static str) {
+        self.workspace = Some(id);
+    }
+
+    /// The workspace to open, for the editor.
+    pub fn take_workspace(&mut self) -> Option<&'static str> {
+        self.workspace.take()
     }
 
     /// Tells that files of the project were replaced or added, for what comes from them to

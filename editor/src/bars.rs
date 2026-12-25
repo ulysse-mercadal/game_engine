@@ -11,33 +11,42 @@ use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button, tr,
     tr_with,
 };
-use editor_api::{GameState, ToolbarParts};
+use editor_api::{GameState, ToolbarPart, ToolbarParts};
 
 /// Between the buttons of a bar.
 const SPACING: f32 = 2.0;
 
 impl Editor {
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui, area: Rect) {
-        self.draw_title(ui, area);
-        if self.has_system_menu {
-            return;
+        let title = self.draw_title(ui, area);
+        let mut left = area.left() + 8.0;
+        if !self.has_system_menu {
+            left = self.window_menus(ui, area.with_min_x(left)) + 16.0;
         }
-        let mut bar = row(ui, area.with_min_x(area.left() + 8.0), Align::Min);
+        let tabs = area.with_min_x(left).with_max_x(title - 16.0);
+        self.workspace_tabs(ui, tabs);
+    }
+
+    /// Returns where they end.
+    fn window_menus(&mut self, ui: &mut Ui, area: Rect) -> f32 {
+        let mut bar = row(ui, area, Align::Min);
         let buttons: Vec<_> = self
             .menus()
             .into_iter()
             .map(|menu| (menu_button(&mut bar, menu.title), menu))
             .collect();
+        let end = bar.min_rect().right();
         follow_mouse(&buttons);
         for (button, menu) in buttons {
             if let Some(choice) = show_menu(&button, menu) {
                 self.choose(ui.ctx(), choice);
             }
         }
+        end
     }
 
-    /// Name of the project and of the scene, in the middle of the bar.
-    fn draw_title(&self, ui: &Ui, area: Rect) {
+    /// Name of the project and of the scene, at the end of the bar. Returns where it starts.
+    fn draw_title(&self, ui: &Ui, area: Rect) -> f32 {
         let theme = Theme::of(ui);
         let mut title = LayoutJob::default();
         let mut add = |text: &str, color| {
@@ -53,9 +62,10 @@ impl Editor {
             add(tr(" (changed)"), theme.muted);
         }
         let galley = ui.painter().layout_job(title);
-        let left = area.center().x - galley.size().x / 2.0;
+        let left = area.right() - 18.0 - galley.size().x;
         let place = pos2(left, line_top(ui, &galley, area.center().y));
         ui.painter().galley(place, galley, theme.text);
+        left
     }
 
     pub(crate) fn toolbar(&mut self, ui: &mut Ui, area: Rect) {
@@ -104,7 +114,7 @@ impl Editor {
 
     /// The toolbar is drawn before the text that the user was writing, which has to change
     /// the scene first.
-    fn choose_from_toolbar(&mut self, ctx: &Context, choice: Choice) {
+    pub(crate) fn choose_from_toolbar(&mut self, ctx: &Context, choice: Choice) {
         match ctx.text_edit_focused() {
             true => self.choose_after_text(ctx, choice),
             false => self.choose(ctx, choice),
@@ -146,8 +156,11 @@ impl Editor {
     /// What the plugins add on the left. One that panics is not shown anymore.
     fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) {
         let mut row = row(ui, area, Align::Min);
+        let workspace = self.workspace();
         let result = self.with_actions(|ctx| {
             let parts = ctx.extensions.get::<ToolbarParts>();
+            let is_here = |part: &dyn ToolbarPart| workspace.uses(part.workspace());
+            let parts = parts.filter(|part| part.call(is_here) == Some(true));
             let mut parts: Vec<_> = parts.collect();
             parts.sort_by_key(|part| part.call(|part| part.order()));
             for (index, part) in parts.into_iter().enumerate() {
