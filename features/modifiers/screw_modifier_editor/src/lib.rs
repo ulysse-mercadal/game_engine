@@ -33,6 +33,7 @@ impl EditorPlugin for ScrewEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Rotate)
+        .added_elsewhere()
         .field(FieldLook::new("axis", "Axis").variants(&[("X", "X"), ("Y", "Y"), ("Z", "Z")]))
         .field(
             FieldLook::new("angle", "Angle")
