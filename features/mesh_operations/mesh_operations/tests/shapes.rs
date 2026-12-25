@@ -678,3 +678,52 @@ fn cuts_that_are_too_many_are_refused() {
     let mesh = select_all(grid(50));
     assert!(Subdivide { cuts: 500 }.apply(&mesh).is_err());
 }
+
+/// Around some vertices, crossing an edge comes back to the same face.
+#[test]
+fn a_bevel_ends_when_a_face_is_turned_over() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for face in 0..6 {
+            let mixed = select_all(Flip.apply(&select_faces(cube(), &[face])).unwrap());
+            let edges = BevelEdges {
+                width: 0.1,
+                ..BevelEdges::default()
+            };
+            let vertices = BevelVertices {
+                width: 0.1,
+                ..BevelVertices::default()
+            };
+            assert!(edges.apply(&mixed).is_ok());
+            assert!(vertices.apply(&mixed).is_ok());
+        }
+        sender.send(()).unwrap();
+    });
+    let limit = std::time::Duration::from_secs(20);
+    assert_eq!(receiver.recv_timeout(limit), Ok(()), "it never ends");
+}
+
+/// Modifiers mix what is selected with what is not, each kind of element on its own.
+#[test]
+fn what_was_welded_can_be_extruded() {
+    let line = |x: f32| [0.0, 1.0].map(|z| Vec3::new(x, 0.0, z));
+    let [[a, b], [d, c]] = [0.0, 1.0].map(line);
+    let [f, e] = line(2.0);
+    let faces = [vec![0, 1, 2, 3], vec![4, 5, 6, 7]];
+    let mesh = EditMesh::new(vec![a, b, c, d, d, c, e, f], &faces, &[]).unwrap();
+    let mesh = mesh_tools_types::weld(&select_faces(mesh, &[1]), 1e-3, |_| true);
+    let selection = Selection::of(&mesh);
+    assert_eq!(selection, Selection::of_faces(&mesh, |face| face == 1));
+    let offset = Vec3::Y;
+    assert!(Extrude { offset }.apply(&mesh).is_ok());
+}
+
+#[test]
+fn a_side_without_length_does_not_remove_the_thickness() {
+    let mesh = select_faces(cube(), &[3]);
+    let mesh = Extrude::default().apply(&mesh).unwrap();
+    let topology = edit_mesh_types::Topology::new(&mesh);
+    for direction in mesh_tools_types::thickness_directions(&mesh, &topology) {
+        assert!(direction.length() > 0.9, "{direction}");
+    }
+}

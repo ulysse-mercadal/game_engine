@@ -542,3 +542,66 @@ fn broken_bones_and_animations_are_left_out_with_a_warning() {
     file["accessors"][5]["count"] = json!(1000);
     assert!(import_json(&file).is_ok());
 }
+
+#[test]
+fn a_file_cut_before_its_length_is_refused() {
+    for length in [0_u32, 11] {
+        let mut file = b"glTF".to_vec();
+        file.extend([2, length].map(u32::to_le_bytes).concat());
+        assert!(import(&file, "test.glb").is_err(), "{length}");
+    }
+    assert!(import(b"glTF", "test.glb").is_err());
+}
+
+/// The same data counts as many times as it is used, since each mesh has its own copy.
+#[test]
+fn a_tiny_file_cannot_ask_for_all_the_memory() {
+    let mut content = file(4, &[0, 1, 2]);
+    let sparse = json!({
+        "count": 1,
+        "indices": { "bufferView": 1, "componentType": 5121 },
+        "values": { "bufferView": 0 }
+    });
+    let accessor = json!({
+        "count": (1 << 22) - 1, "componentType": 5126, "type": "VEC3",
+        "min": [0, 0, 0], "max": [1, 1, 0], "sparse": sparse
+    });
+    change(&mut content, "/accessors/0", accessor);
+    let primitive = json!({ "attributes": { "POSITION": 0 } });
+    change(
+        &mut content,
+        "/meshes/0/primitives",
+        json!(vec![primitive; 40]),
+    );
+    let model = import_json(&content).unwrap();
+    let count = model.meshes.iter().map(|(_, mesh)| mesh.vertices().len());
+    assert!(count.sum::<usize>() < 1 << 26);
+    assert_eq!(model.warnings.len(), 1, "{:?}", model.warnings);
+}
+
+#[test]
+fn an_image_that_is_listed_twice_is_read_once() {
+    let mut content = file(4, &[0, 1, 2]);
+    let image = json!({ "uri": "red%20paint.png" });
+    content["images"] = json!([image, image]);
+    content["textures"] = json!([{ "source": 0 }, { "source": 1 }]);
+    let model = import_json(&content).unwrap();
+    let [first, second] = &model.images[..] else {
+        panic!("there are {} images", model.images.len());
+    };
+    assert!(std::ptr::eq(first.1.pixels(), second.1.pixels()));
+}
+
+/// The name of each object has those of all its parents.
+#[test]
+fn a_tree_that_is_too_deep_is_refused() {
+    let chain = |length: usize| {
+        let mut content = file(4, &[0, 1, 2]);
+        let nodes = (1..length).map(|child| json!({ "children": [child] }));
+        content["nodes"] = nodes.chain([json!({ "mesh": 0 })]).collect();
+        import_json(&content)
+    };
+    assert_eq!(chain(200).unwrap().nodes.len(), 200);
+    let error = chain(20_000).unwrap_err().to_string();
+    assert!(error.contains("too deep"), "{error}");
+}

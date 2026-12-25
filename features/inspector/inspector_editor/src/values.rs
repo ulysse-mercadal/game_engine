@@ -18,7 +18,8 @@ impl ValueEditor for ValueFields {
     ) -> Option<ValueChange> {
         let default = (component.default_value)().ok();
         let info = Some((component.type_info)());
-        let options = Options::read(ui, ctx, look, value);
+        let id = ui.scope_id().with(("inspector.value", component.id));
+        let options = Options::read(ui, ctx, id, look, value);
         let same = Value::Null;
         let edit = fields::edit(ui, value, info, default.as_ref(), look, &same, &options);
         let links_scale = options.links_scale.get();

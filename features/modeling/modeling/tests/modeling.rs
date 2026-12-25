@@ -566,3 +566,79 @@ fn objects_that_need_each_other_are_refused() {
         assert_eq!(it.modified(object).errors[&modifier], "there is no mesh");
     }
 }
+
+/// Starts to read the file again, without using what it has yet.
+///
+/// # Arguments
+///
+/// * `it` - The game that has the file.
+fn start_reading(it: &mut Fixture) {
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.engine.update(Duration::ZERO);
+    it.engine.world().resource::<Tasks>().unwrap().wait();
+}
+
+#[test]
+fn what_is_saved_while_the_file_is_read_stays() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    write(it.folder.path(), &triangle(1.0));
+    start_reading(&mut it);
+    let edit = ReplaceMesh::new(PATH, triangle(5.0));
+    Box::new(edit).apply(it.world()).unwrap();
+    let mesh = it.stored();
+    write(it.folder.path(), &mesh);
+    let mut files = it.world().resource_mut::<MeshFiles>().unwrap();
+    files.saved(PATH, mesh);
+    drop(files);
+    it.update();
+    assert_eq!(it.x(object), 5.0);
+    assert_eq!(it.changed(), 0);
+}
+
+#[test]
+fn a_file_that_changes_while_it_is_read_is_read_again() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    write(it.folder.path(), &triangle(1.0));
+    start_reading(&mut it);
+    write(it.folder.path(), &triangle(2.0));
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.x(object), 2.0);
+}
+
+/// The mesh in memory is all that is left of a file that is gone, so it can be saved again.
+#[test]
+fn a_file_that_comes_back_is_followed_again() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    std::fs::remove_file(it.folder.path().join(PATH)).unwrap();
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.changed(), 1);
+    write(it.folder.path(), &triangle(3.0));
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.x(object), 3.0);
+    assert_eq!(it.changed(), 0);
+}
+
+/// A file with it could not be opened again.
+#[test]
+fn a_modifier_cannot_put_vertices_infinitely_far() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.push(object, 0, 999.0);
+    let mut assets = it.world().resource_mut::<Assets>().unwrap();
+    let far = Arc::new(triangle(f32::MAX));
+    assets.insert(PATH, StoredMesh(far.clone()));
+    drop(assets);
+    it.update();
+    let modified = it.modified(object);
+    assert!(modified.mesh.positions().iter().all(|it| it.is_finite()));
+    assert_eq!(modified.errors.len(), 1);
+}

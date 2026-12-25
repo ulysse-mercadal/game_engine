@@ -26,7 +26,7 @@ fn main() -> ExitCode {
 }
 
 fn start() -> Result<(), Box<dyn Error>> {
-    let arguments = Arguments::parse(std::env::args())?;
+    let arguments = Arguments::parse(std::env::args_os())?;
     let project = Project::open(arguments.project)?;
     let program = std::env::current_exe()?;
     let libraries = program.parent().ok_or("the program is not in a folder")?;

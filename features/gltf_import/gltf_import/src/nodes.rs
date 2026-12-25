@@ -9,6 +9,10 @@ use scene_types::{Camera, MeshInstance, Transform};
 use skeleton_types::{Bone, Skin};
 use std::collections::BTreeSet;
 
+/// How many nodes can be below each other. The name that identifies an object has those of all
+/// its parents, so a deeper tree could take all the memory.
+const MAX_DEPTH: usize = 1000;
+
 /// Reads the main scene of the file, from the top of its tree. A node that comes twice
 /// is an error, because going on could take forever.
 ///
@@ -19,7 +23,7 @@ use std::collections::BTreeSet;
 ///
 /// # Errors
 ///
-/// Fails if a node has several parents.
+/// Fails if a node has several parents, or if the tree is too deep.
 pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), ImportError> {
     let document = &content.document;
     let scene = document.default_scene();
@@ -29,8 +33,11 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
     };
     let bones = skins::bones(content);
     let mut is_done = vec![false; document.nodes().len()];
-    let mut waiting: Vec<_> = scene.nodes().map(|node| (node, None)).collect();
-    while let Some((node, parent)) = waiting.pop() {
+    let mut waiting: Vec<_> = scene.nodes().map(|node| (node, None, 1)).collect();
+    while let Some((node, parent, depth)) = waiting.pop() {
+        if depth > MAX_DEPTH {
+            return Err(ImportError::new("the tree of its nodes is too deep"));
+        }
         if std::mem::replace(&mut is_done[node.index()], true) {
             let message = format!("the node {} has several parents", node.index());
             return Err(ImportError::new(message));
@@ -38,7 +45,7 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
         let converted = convert(model, content, &node, parent, &bones);
         let index = model.nodes.len();
         model.nodes.push(converted);
-        waiting.extend(node.children().map(|child| (child, Some(index))));
+        waiting.extend(node.children().map(|child| (child, Some(index), depth + 1)));
     }
     Ok(())
 }

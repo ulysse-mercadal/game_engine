@@ -1,7 +1,7 @@
 //! Gives a thickness to a surface.
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use mesh_tools_types::thickness_directions;
@@ -45,6 +45,9 @@ impl Default for Solidify {
 impl Modifier for Solidify {
     /// A thickness below zero grows on the other side, but the surface stays outside.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
+        if mesh.count(Domain::Face) * 2 > LARGEST {
+            return Err(ModifierError::too_large());
+        }
         let topology = Topology::new(mesh);
         let directions = thickness_directions(mesh, &topology);
         let mut builder = MeshBuilder::new(mesh);

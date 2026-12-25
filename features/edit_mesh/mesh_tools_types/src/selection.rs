@@ -13,11 +13,15 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// What is selected in a mesh. Hidden elements are not.
+    /// What a mesh says that is selected.
+    ///
+    /// The lists of the mesh may not agree, for instance after a modifier that mixes elements
+    /// that are selected with others. What goes with a face or an edge is then selected too. Hidden
+    /// elements do not count.
     ///
     /// # Arguments
     ///
-    /// * `mesh` - The mesh.
+    /// * `mesh` - The one that has the lists.
     pub fn of(mesh: &EditMesh) -> Self {
         let list = |domain| {
             let selected = mesh.values::<bool>(domain, names::SELECTED);
@@ -31,10 +35,30 @@ impl Selection {
             }
             list
         };
-        Self {
+        let mut selection = Self {
             vertices: list(Domain::Vertex),
             edges: list(Domain::Edge),
             faces: list(Domain::Face),
+        };
+        selection.complete(mesh);
+        selection
+    }
+
+    /// Adds the edges of the faces, and the vertices of the edges.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that this is the selection of.
+    fn complete(&mut self, mesh: &EditMesh) {
+        let faces = mesh.faces().zip(&self.faces);
+        for (face, _) in faces.filter(|(_, is_on)| **is_on) {
+            face.edges()
+                .for_each(|edge| self.edges[edge as usize] = true);
+        }
+        let edges = mesh.edges().iter().zip(&self.edges);
+        for (ends, _) in edges.filter(|(_, is_on)| **is_on) {
+            ends.iter()
+                .for_each(|end| self.vertices[*end as usize] = true);
         }
     }
 

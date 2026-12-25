@@ -329,12 +329,15 @@ impl<'a> Maker<'a> {
         let mut waiting = self.plan.topology.vertex_corners(vertex).to_vec();
         while let Some(corner) = waiting.last().copied() {
             let fan = self.fan(corner);
-            waiting.retain(|corner| !fan.contains(corner));
+            waiting.retain(|other| *other != corner && !fan.contains(other));
             self.close_fan(vertex, &fan);
         }
     }
 
     /// The corners around a vertex, each one after the edge where the one before it starts.
+    ///
+    /// Where a face is turned the other way than its neighbors, the same edge leads back: the
+    /// fan ends there, and may not have the corner that it started from.
     ///
     /// # Arguments
     ///
@@ -359,7 +362,9 @@ impl<'a> Maker<'a> {
         let forward = |corner: &u32| across(self.plan.sides(*corner)[0], *corner);
         let backward = |corner: &u32| across(self.plan.sides(*corner)[1], *corner);
         let mut first = corner;
-        while let Some(before) = backward(&first).filter(|before| *before != corner) {
+        let mut seen = vec![corner];
+        while let Some(before) = backward(&first).filter(|before| !seen.contains(before)) {
+            seen.push(before);
             first = before;
         }
         let mut fan = vec![first];
