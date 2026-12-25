@@ -122,7 +122,7 @@ fn the_selection_grows_and_shrinks() {
     assert_eq!(selected(&grown, Domain::Face).len(), 4);
     let back = Shrink.apply(&grown).unwrap();
     assert_eq!(selected(&back, Domain::Vertex), [12]);
-    let others = InvertSelection.apply(&mesh).unwrap();
+    let others = InvertSelection::default().apply(&mesh).unwrap();
     assert_eq!(selected(&others, Domain::Vertex).len(), 24);
 }
 
@@ -179,7 +179,11 @@ fn whole_parts_are_selected() {
 #[test]
 fn what_is_hidden_comes_back() {
     let mesh = select(grid(3), &[0, 1, 4, 5]);
-    let hidden = HideSelected::default().apply(&mesh).unwrap();
+    let faces = HideSelected {
+        what: Elements::Faces,
+        others: false,
+    };
+    let hidden = faces.apply(&mesh).unwrap();
     assert!(hidden.value::<bool>(Domain::Face, names::HIDDEN, 0));
     // The faces next to it still use its vertices.
     assert!(!hidden.value::<bool>(Domain::Vertex, names::HIDDEN, 5));
@@ -190,7 +194,12 @@ fn what_is_hidden_comes_back() {
     assert!(shown.values::<bool>(Domain::Face, names::HIDDEN).is_none());
     assert_eq!(selected(&shown, Domain::Face), [0]);
 
-    let alone = HideSelected { others: true }.apply(&mesh).unwrap();
+    let alone = HideSelected {
+        others: true,
+        ..faces
+    }
+    .apply(&mesh)
+    .unwrap();
     let all = SelectAll::default().apply(&alone).unwrap();
     assert_eq!(selected(&all, Domain::Face), [0]);
 }
@@ -201,4 +210,51 @@ fn nothing_happens_without_a_selection() {
     assert!(Move::default().apply(&mesh).is_err());
     assert!(Delete::default().apply(&mesh).is_err());
     assert!(Grow.apply(&mesh).is_err());
+}
+
+#[test]
+fn hiding_takes_what_needs_it() {
+    let hidden = |mesh: &EditMesh, domain| {
+        let hidden = mesh.values::<bool>(domain, names::HIDDEN).unwrap();
+        hidden.iter().filter(|it| **it).count()
+    };
+    let hide = |what, mesh: &EditMesh| {
+        let hide = HideSelected {
+            what,
+            others: false,
+        };
+        let mesh = hide.apply(mesh).unwrap();
+        [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| hidden(&mesh, domain))
+    };
+    let one = select(grid(2), &[4]);
+    assert_eq!(hide(Elements::Vertices, &one), [1, 4, 4]);
+    let side = select(grid(2), &[4, 5]);
+    assert_eq!(hide(Elements::Edges, &side), [0, 1, 2]);
+    let corner = select(grid(2), &[0, 1, 3, 4]);
+    assert_eq!(hide(Elements::Faces, &corner), [1, 2, 1]);
+}
+
+#[test]
+fn inverting_follows_what_the_user_selects() {
+    let mesh = select(grid(3), &[5, 6]);
+    let invert = |what| InvertSelection { what }.apply(&mesh).unwrap();
+    assert_eq!(selected(&invert(Elements::Edges), Domain::Edge).len(), 23);
+    assert_eq!(
+        selected(&invert(Elements::Vertices), Domain::Vertex).len(),
+        14
+    );
+}
+
+#[test]
+fn hidden_vertices_do_not_follow() {
+    let mut mesh = select(grid(4), &[12]);
+    mesh.values_mut::<bool>(Domain::Vertex, names::HIDDEN)[11] = true;
+    let spread = Spread {
+        radius: 1.5,
+        follows_edges: false,
+    };
+    let offset = Vec3::Y;
+    let moved = Move { offset, spread }.apply(&mesh).unwrap();
+    assert_eq!(moved.position(11).y, 0.0);
+    assert!(moved.position(13).y > 0.0);
 }

@@ -1,5 +1,6 @@
 //! What leaves the mesh, or only the view.
 
+use crate::elements::{BY_ELEMENTS, ELEMENTS, what};
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
@@ -27,13 +28,8 @@ fn delete() -> OperationLook {
 
 /// `Ctrl+X` dissolves what the user selects.
 fn dissolve() -> OperationLook {
-    let variants = &[
-        ("Vertices", "Vertices"),
-        ("Edges", "Edges"),
-        ("Faces", "Faces"),
-    ];
     let mut look = OperationLook::new("mesh.dissolve")
-        .field(FieldLook::new("what", "What to remove").variants(variants));
+        .field(FieldLook::new("what", "What to remove").variants(ELEMENTS));
     for (label, what, selects) in [
         ("Dissolve the vertices", "Vertices", Domain::Vertex),
         ("Dissolve the edges", "Edges", Domain::Edge),
@@ -49,11 +45,20 @@ fn dissolve() -> OperationLook {
 
 fn hide() -> OperationLook {
     let entry = |label| OperationEntry::new(label, &menus::MESH);
-    let others = entry("Hide the others").shortcut(Modifiers::SHIFT, Key::H);
-    OperationLook::new("mesh.hide")
-        .field(FieldLook::new("others", "The others"))
-        .entry(entry("Hide").key(Key::H))
-        .entry(others.with("others", true))
+    let mut look = OperationLook::new("mesh.hide")
+        .field(what())
+        .field(FieldLook::new("others", "The others"));
+    for (what, selects) in BY_ELEMENTS {
+        let hide = entry("Hide").key(Key::H);
+        let others = entry("Hide the others").shortcut(Modifiers::SHIFT, Key::H);
+        look = look.entry(hide.with("what", what).only_for(selects)).entry(
+            others
+                .with("what", what)
+                .with("others", true)
+                .only_for(selects),
+        );
+    }
+    look
 }
 
 fn show() -> OperationLook {

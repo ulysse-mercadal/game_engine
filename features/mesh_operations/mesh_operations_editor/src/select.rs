@@ -1,5 +1,6 @@
 //! What to work on.
 
+use crate::elements::{BY_ELEMENTS, what};
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
@@ -15,8 +16,7 @@ pub fn looks() -> Vec<OperationLook> {
                     .shortcut(Modifiers::ALT, Key::A)
                     .with("is_selected", false),
             ),
-        OperationLook::new("mesh.invert_selection")
-            .entry(entry("Invert").shortcut(Modifiers::COMMAND, Key::I)),
+        invert(),
         OperationLook::new("mesh.grow")
             .entry(entry("More").shortcut(Modifiers::COMMAND, Key::Plus)),
         OperationLook::new("mesh.shrink")
@@ -35,6 +35,15 @@ pub fn looks() -> Vec<OperationLook> {
 
 fn entry(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::SELECT)
+}
+
+fn invert() -> OperationLook {
+    let look = OperationLook::new("mesh.invert_selection").field(what());
+    let entries = BY_ELEMENTS.into_iter().map(|(what, selects)| {
+        let entry = entry("Invert").shortcut(Modifiers::COMMAND, Key::I);
+        entry.with("what", what).only_for(selects)
+    });
+    entries.fold(look, OperationLook::entry)
 }
 
 /// Lines of edges, and of faces while the user selects these.
