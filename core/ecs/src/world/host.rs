@@ -19,13 +19,37 @@ use crate::snapshot::Snapshot;
 pub trait Host {
     /// Inserting a component registers it too. Registering early gives a clear
     /// error when two plugins disagree on a component.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it clashes with a known component, if its definition changed, or if it
+    /// is not known yet and the world is closed.
     fn register<T: Component>(&mut self) -> Result<(), EcsError>;
 
+    /// The same as [`Host::register`], for a component whose type is not known.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptor` - The component.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it clashes with a known component, if its definition changed, or if it
+    /// is not known yet and the world is closed.
     fn register_descriptor(&mut self, descriptor: ComponentDescriptor) -> Result<(), EcsError>;
 
     /// Rebuilds the storage of these components to match new definitions, for a
     /// plugin reload. Data goes through [`Component::migrate`] when the version
     /// changed. Nothing changes until [`Host::commit_components`].
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptors` - The new definitions.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a definition clashes with another one, if a component cannot be saved, or if
+    /// the data does not fit in the new definition.
     fn prepare_components(
         &mut self,
         descriptors: &[ComponentDescriptor],
@@ -35,12 +59,20 @@ pub trait Host {
     /// the two calls, the changes would be lost.
     ///
     /// A relation is removed if its migration gave it a target it cannot have.
+    ///
+    /// # Arguments
+    ///
+    /// * `prepared` - What [`Host::prepare_components`] returned.
     fn commit_components(&mut self, prepared: PreparedComponents);
 
     /// Once closed, only registered components, declared resources and declared
     /// events can be used, and no callback or group can be added. The engine closes
     /// the world while plugins run, so that a missing declaration is an error right
     /// away and not at the next reload.
+    ///
+    /// # Arguments
+    ///
+    /// * `closed` - Whether the world is closed.
     fn set_closed(&mut self, closed: bool);
 
     /// Keeps these components in the same order in memory, which makes queries that
@@ -48,48 +80,115 @@ pub trait Host {
     ///
     /// Attaching and detaching them gets a little slower. A component can only
     /// belong to one group. Queries give the same results, in another order.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a component is there twice, belongs to another group, or cannot be
+    /// registered.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the world is closed.
     fn group<S: ComponentSet>(&mut self) -> Result<GroupId, EcsError>;
 
     /// Returns `false` if the group does not exist. A group asked for several times
     /// has to be removed as many times.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - The group.
     fn ungroup(&mut self, group: GroupId) -> bool;
 
+    /// How many entities have each component, and how much memory they take.
     fn component_stats(&mut self) -> Vec<ComponentStats>;
 
     /// Respawns an entity under the exact handle it had before, for undo and
     /// scene loading.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the handle is not valid, or if a living entity has the same index.
     fn restore(&mut self, entity: Entity) -> Result<(), EcsError>;
 
     /// Makes sure that [`Host::restore`] works whatever happens after an entity is
     /// despawned. Its index is never used again for another one, which costs a few
     /// bytes.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn keep_handle(&mut self, entity: Entity);
 
     /// Lets a closed world accept this resource, until
     /// [`Host::remove_resource_by_id`] is called.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the resource.
     fn declare_resource(&mut self, id: &'static str);
 
-    /// For a plugin loader, which must remove the resources of a plugin before it
-    /// swaps it.
+    /// For a plugin loader, which must remove the resources of a plugin before it swaps
+    /// it. Returns whether the resource was there.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the resource.
     fn remove_resource_by_id(&mut self, id: &str) -> bool;
 
     /// Lets a closed world accept this event.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the event has subscribers built against another version of it, or if
+    /// the world is closed and the event was not declared for this version.
     fn declare_event<E: Event>(&mut self);
 
     /// Calls `callback` for each event of this type, at the next flush.
+    ///
+    /// # Arguments
+    ///
+    /// * `callback` - The function. It queues its changes to the world.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the world is closed, or if the event has subscribers built against
+    /// another version of it.
     fn subscribe<E: Event>(
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> SubscriptionId;
 
-    /// Calls `callback` when a component is attached to or detached from an entity.
+    /// Calls `callback` at a moment of the life of a component: when it is attached,
+    /// removed, enabled or disabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `moment` - What to wait for.
+    /// * `callback` - The function. It queues its changes to the world.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the component cannot be registered.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the world is closed.
     fn observe<T: Component>(
         &mut self,
         moment: Lifecycle,
         callback: impl Fn(&World, Entity, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> Result<SubscriptionId, EcsError>;
 
-    /// Removes a subscriber or an observer.
+    /// Removes a subscriber or an observer, and returns whether it was there. A panic
+    /// in the destructor of the callback is ignored.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - What identifies it.
     fn unsubscribe(&mut self, id: SubscriptionId) -> bool;
 
     /// Applies deferred changes and gives waiting events to their subscribers.
@@ -110,6 +209,10 @@ pub trait Host {
     /// Copies every entity and prefab, to come back to them with [`Host::go_back`].
     ///
     /// Resources are not copied. Fields that are not saved get their default value.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a component cannot be saved.
     fn snapshot(&mut self) -> Result<Snapshot, EcsError>;
 
     /// Replaces every entity with those of the snapshot, under the handles they had. Their
@@ -118,6 +221,10 @@ pub trait Host {
     ///
     /// A component that changed since, and cannot take its old value, is left out. Returns
     /// why.
+    ///
+    /// # Arguments
+    ///
+    /// * `snapshot` - The snapshot.
     fn go_back(&mut self, snapshot: Snapshot) -> Vec<EcsError>;
 }
 
@@ -225,7 +332,6 @@ impl Host for World {
     }
 
     fn unsubscribe(&mut self, id: SubscriptionId) -> bool {
-        // The callback may own values whose destructor panics.
         catch_panic(|| self.events.unsubscribe(id) || self.components.remove_observer(id))
             .unwrap_or(true)
     }
