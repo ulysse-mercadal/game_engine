@@ -3,8 +3,8 @@
 use asset_editor_types::{Listing, name_of, picture};
 use editor_api::egui::{Id, Response, ScrollArea, Ui};
 use editor_api::ui_kit::{
-    Entry, FileField, Icon, Property, beside, caption, choice, menu, placeholder, section, size,
-    tr, tr_with,
+    Entry, FileField, Icon, Property, SEPARATOR, beside, caption, choice, menu, placeholder,
+    section, size, tr, tr_with,
 };
 use editor_api::{DraggedFile, PanelContext};
 use engine_api::{Assets, Batch, Command};
@@ -128,13 +128,18 @@ pub fn settings_summary(ctx: &PanelContext, material: &Material, slots: &[Materi
         return String::new();
     };
     let paths = slots.iter().filter_map(|slot| slot.image_of(material));
+    let paths: Vec<_> = paths.collect();
+    if paths.is_empty() {
+        return tr("No image").to_owned();
+    }
     let mut texts: Vec<_> = paths
-        .filter_map(|path| assets.get::<Image>(&path).map(coverage_text))
+        .iter()
+        .filter_map(|path| assets.get::<Image>(path).map(coverage_text))
         .collect();
     texts.sort();
     texts.dedup();
     match &texts[..] {
-        [] => tr("No image").to_owned(),
+        [] => tr("Not read").to_owned(),
         [text] => text.clone(),
         _ => tr("Several").to_owned(),
     }
@@ -151,7 +156,7 @@ fn coverage_text(image: &Image) -> String {
         true => wrap_name(across),
         false => tr("Several"),
     };
-    format!("{borders} · {}", filter_name(image.filter))
+    format!("{borders}{SEPARATOR}{}", filter_name(image.filter))
 }
 
 /// What the user reads for the borders of an image.

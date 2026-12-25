@@ -1,15 +1,15 @@
 //! What a closed group says about the values inside.
 
 use crate::fields::{
-    Field, SEPARATOR, field_type, file_kind, is_color, is_handle, is_layer, item_type, named_field,
-    path,
+    Field, choices, field_type, file_kind, is_color, is_handle, is_layer, is_list, item_type,
+    named_field, path,
 };
 use crate::first_value::is_option;
 use crate::numbers::{color_text, number_text};
 use asset_editor_types::name_of;
 use bevy_reflect::enums::VariantInfo;
 use bevy_reflect::{TypeInfo, UnnamedField};
-use editor_api::ui_kit::tr;
+use editor_api::ui_kit::{SEPARATOR, tr};
 use engine_api::ecs::Value;
 
 /// Instead of a value that is not the same for every object.
@@ -29,7 +29,7 @@ pub fn summary(value: &Value, field: Field) -> Option<String> {
     let absent = absent
         .filter(|text| !text.is_empty())
         .map(ToOwned::to_owned);
-    if field.is_mixed() && !value.is_object() {
+    if field.is_unlike() || (field.is_mixed() && !value.is_object()) {
         return Some(SEVERAL.to_owned());
     }
     let info = content_type(field.info);
@@ -42,10 +42,11 @@ pub fn summary(value: &Value, field: Field) -> Option<String> {
         Value::Array(items) if is_color(field) => Some(color_text(items)),
         Value::Array(_) if path(info) == "glam::Quat" => None,
         Value::Array(items) => {
+            let is_short = !is_list(info) || items.len() <= MAX_NAMES;
             let info = item_type(info, 0);
             let texts = items.iter().map(|item| summary(item, field.typed(info)));
             let texts: Option<Vec<_>> = texts.collect();
-            let texts = texts.filter(|texts| texts.len() <= MAX_NAMES);
+            let texts = texts.filter(|_| is_short);
             Some(texts.map_or_else(|| items.len().to_string(), |texts| texts.join(", ")))
         }
         Value::Object(fields) => {
@@ -78,6 +79,10 @@ fn text_summary(text: &str, field: Field, info: Option<&TypeInfo>) -> Option<Str
     }
     if file_kind(field).is_some() {
         return Some(name_of(text).to_owned());
+    }
+    let chosen = choices(field).and_then(|all| all.iter().find(|(value, _)| value == text));
+    if let Some((_, label)) = chosen {
+        return Some(label.clone());
     }
     match info {
         Some(TypeInfo::Enum(_)) => Some(variant(text, field)),

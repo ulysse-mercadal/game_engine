@@ -3,8 +3,8 @@ use crate::surface::has_uvs;
 use crate::target::{Missing, Target};
 use editor_api::egui::{ScrollArea, Ui};
 use editor_api::ui_kit::{
-    Block, Button, ButtonKind, ColorPair, Fold, Icon, Number, PairChange, Property, axis_toggles,
-    beside, caption, check_row, choice, icon_button, number, size, tr,
+    Block, Button, ButtonKind, ColorPair, Fold, Icon, Number, PairChange, Property, SEPARATOR,
+    axis_toggles, beside, caption, check_row, choice, icon_button, number, size, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::{Assets, Extensions};
@@ -281,7 +281,11 @@ fn stroke_summary(extensions: &Extensions, kind: &BrushKind, values: &BrushValue
         (is_circle && values.builds_up && kind.builds_up.is_none())
             .then(|| tr("Accumulate").to_owned()),
     ];
-    texts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    texts
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(SEPARATOR)
 }
 
 /// The id and the name of each way to mix two colors.
@@ -382,7 +386,7 @@ fn surface_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     let texts: Vec<_> = texts.map(|(label, _)| *label).collect();
     let summary = match texts.is_empty() {
         true => tr("Nothing").to_owned(),
-        false => texts.join(" · "),
+        false => texts.join(SEPARATOR),
     };
     let group = Fold::new(ui.scope_id().with("skipped"), tr("Do not paint"));
     group.closed(&summary).show(ui, |ui| {
@@ -392,7 +396,7 @@ fn surface_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     });
     let margin = format!("{} px", settings.margin);
     let summary = match settings.fades_sides {
-        true => format!("{} · {margin}", tr("Soft")),
+        true => format!("{}{SEPARATOR}{margin}", tr("Soft")),
         false => margin,
     };
     let group = Fold::new(ui.scope_id().with("edges"), tr("Edges of the paint"));

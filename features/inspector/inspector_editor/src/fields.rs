@@ -10,8 +10,8 @@ use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
 use editor_api::ui_kit::{
-    Fold, ItemAction, ListAction, ListItems, Property, Theme, check_box, check_row, choice,
-    link_toggle, list_buttons, next_line, size, text, tr, unfold,
+    Fold, ItemAction, ListAction, ListItems, Property, SEPARATOR, Theme, check_box, check_row,
+    choice, link_toggle, list_buttons, next_line, size, text, tr, unfold,
 };
 use editor_api::{ComponentLook, FieldGroup, FieldKind, FieldLook, PanelContext, WorldView};
 use engine_api::ecs::Value;
@@ -24,8 +24,6 @@ use std::cell::Cell;
 const MAX_ITEMS: usize = 100;
 /// Numbers next to each other, when there are no more than this.
 const MAX_VECTOR: usize = 4;
-/// Between the values of a summary.
-pub const SEPARATOR: &str = " · ";
 
 /// How a value was changed.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -165,16 +163,7 @@ pub fn edit(
     mixed: &Value,
     options: &Options,
 ) -> Option<Edit> {
-    let field = Field {
-        label: tr("Value"),
-        info,
-        default,
-        look: None,
-        mixed,
-        fold: options.folds,
-        indent: 0.0,
-        options,
-    };
+    let field = Field::whole(info, default, mixed, options);
     let looks = look.map_or(&[][..], |look| &look.fields);
     match (value, info) {
         (Value::Object(fields), None | Some(TypeInfo::Struct(_))) => {
@@ -324,7 +313,12 @@ fn edit_choice(ui: &mut Ui, chosen: &mut String, field: Field) -> Option<Edit> {
     Some(Edit::default())
 }
 
-fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
+/// What the user can choose for a text, if a plugin gave a list: the values and their names.
+///
+/// # Arguments
+///
+/// * `field` - What is known about the text.
+pub fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
     let look = field.look.filter(|look| look.choices.is_some())?;
     let mut all = field.options.choices.iter();
     let found = all.find(|it| it.name == look.name && it.label == look.label)?;
@@ -389,6 +383,37 @@ fn part(mixed: &Value, index: impl Index) -> &Value {
 }
 
 impl<'a> Field<'a> {
+    /// What is known about a whole component.
+    ///
+    /// # Arguments
+    ///
+    /// * `info` - Its type, if it is known.
+    /// * `default` - The one of a new component.
+    /// * `mixed` - What differs between the objects, see [`differences`].
+    /// * `options` - What its fields need.
+    pub fn whole(
+        info: Option<&'static TypeInfo>,
+        default: Option<&'a Value>,
+        mixed: &'a Value,
+        options: &'a Options<'a>,
+    ) -> Self {
+        Self {
+            label: tr("Value"),
+            info,
+            default,
+            look: None,
+            mixed,
+            fold: options.folds,
+            indent: 0.0,
+            options,
+        }
+    }
+
+    /// Whether another object has a value of another shape, such as another variant.
+    pub fn is_unlike(self) -> bool {
+        self.mixed == &Value::Bool(true)
+    }
+
     pub fn is_mixed(self) -> bool {
         !self.mixed.is_null()
     }
@@ -474,7 +499,7 @@ fn is_scale(field: Field) -> bool {
 }
 
 /// Whether the user can add and remove items.
-fn is_list(info: Option<&TypeInfo>) -> bool {
+pub fn is_list(info: Option<&TypeInfo>) -> bool {
     matches!(info, Some(TypeInfo::List(_)))
 }
 

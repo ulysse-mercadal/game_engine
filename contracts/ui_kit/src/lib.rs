@@ -35,7 +35,7 @@ mod vector;
 pub use button::{Button, ButtonKind, TOOL_BUTTON, icon_button, tool_button, tool_toggle};
 pub use check::{check_box, check_row};
 pub use choice::{choice, small_choice, tool_choice};
-pub use color::{ColorPair, PairChange, color};
+pub use color::{ColorPair, PairChange, color, color_code};
 pub use file::{FileField, FileResponse};
 pub use fold::{Block, Fold, Header, header, section, unfold};
 pub use fonts::{Typeface, bold, semibold};
@@ -56,6 +56,9 @@ pub use tree::{RowResponse, TreeRow};
 pub use vector::vector;
 
 use egui::{Context, Id};
+
+/// Between the values of a summary, see [`Fold::closed`].
+pub const SEPARATOR: &str = " · ";
 
 /// In a list or a text that stands for several values at once.
 const SEVERAL: &str = "Several";

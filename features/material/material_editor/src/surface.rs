@@ -2,7 +2,8 @@
 
 use editor_api::egui::{Id, Ui};
 use editor_api::ui_kit::{
-    Edited, Number, Property, beside, check_row, choice, color, number, size, tr,
+    Edited, Number, Property, SEPARATOR, beside, check_row, choice, color, color_code, number,
+    size, tr,
 };
 use glam::Vec3;
 use scene_types::{Material, Transparency};
@@ -330,8 +331,8 @@ pub fn emission_summary(material: &Material) -> String {
     if strength == 0.0 {
         return tr("No glow").to_owned();
     }
-    let [red, green, blue] = to_screen(tint);
-    format!("#{red:02X}{green:02X}{blue:02X} · {strength:.2}")
+    let color = color_code(to_screen(tint));
+    format!("{color}{SEPARATOR}{strength:.2}")
 }
 
 /// What the block of the transparency says while it is closed.
@@ -348,7 +349,7 @@ pub fn transparency_summary(material: &Material) -> String {
     if material.double_sided {
         texts.push(tr("Double sided").to_owned());
     }
-    texts.join(" · ")
+    texts.join(SEPARATOR)
 }
 
 /// From a linear color to the bytes of an image or of a picker.

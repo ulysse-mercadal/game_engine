@@ -1718,6 +1718,7 @@ dependencies = [
  "import_editor",
  "import_types",
  "inspector_editor",
+ "inspector_editor_types",
  "light",
  "light_editor",
  "light_types",

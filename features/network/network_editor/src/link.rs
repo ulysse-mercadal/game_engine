@@ -3,8 +3,8 @@
 use crate::file::SceneScript;
 use editor_api::egui::{Color32, Id, Rect, ScrollArea, Sense, Ui};
 use editor_api::ui_kit::{
-    Block, Button, ButtonKind, Fold, Icon, Number, Property, Reading, Theme, caption, choice,
-    icon_button, number, readings, size, tr, tr_with,
+    Block, Button, ButtonKind, Fold, Icon, Number, Property, Reading, SEPARATOR, Theme, caption,
+    choice, icon_button, number, readings, size, tr, tr_with,
 };
 use editor_api::{GameState, Panel, PanelContext, PartyGame, PartyMember, WorldView};
 use engine_api::ecs::{Resource, SceneNumber, World};
@@ -290,7 +290,7 @@ fn defects_summary(effects: &[Effect], conditions: &LinkConditions) -> String {
     let texts: Vec<_> = texts.collect();
     match texts.is_empty() {
         true => tr("None").to_owned(),
-        false => texts.join(" · "),
+        false => texts.join(SEPARATOR),
     }
 }
 
