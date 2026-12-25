@@ -288,8 +288,11 @@ pub mod tests {
 
     pub fn exchange(transport: &dyn Transport) {
         let mut server = transport.listen("127.0.0.1:0").unwrap();
-        let mut clients = [0, 1].map(|_| transport.connect(&server.address()).unwrap());
-        for (index, client) in clients.iter_mut().enumerate() {
+        let mut clients = Vec::new();
+        for index in 0..2 {
+            // One after the other, for the server to know them in this order.
+            clients.push(transport.connect(&server.address()).unwrap());
+            let client = &mut clients[index];
             let packet = vec![index as u8; transport.largest_packet()];
             wait_until_open(&mut **client);
             client.send(Peer::SERVER, &packet).unwrap();
