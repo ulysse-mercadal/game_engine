@@ -90,6 +90,7 @@ modeling_editor.workspace = true
 modeling_editor_types.workspace = true
 modeling_types.workspace = true
 modeling_view.workspace = true
+object_tools_editor.workspace = true
 network.workspace = true
 network_editor.workspace = true
 network_effects.workspace = true

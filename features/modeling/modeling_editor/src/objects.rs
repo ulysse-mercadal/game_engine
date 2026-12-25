@@ -4,6 +4,7 @@ use edit_mesh_types::EditableMesh;
 use editor_api::WorldView;
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, Batch, Command, CommandError, Duplicate};
+use modeling_editor_types::Quiet;
 use modeling_types::OwnMeshes;
 use scene_types::{Mesh, MeshInstance};
 use std::collections::HashSet;
@@ -40,20 +41,6 @@ fn drawn(world: WorldView, object: Entity) -> Option<MeshInstance> {
 pub fn is_shared(world: WorldView, object: Entity) -> bool {
     let mesh = world.get::<EditableMesh>(object);
     mesh.is_some_and(|mesh| modeling_types::is_shared(&world.query(), &mesh.path))
-}
-
-/// Keeps objects selected, instead of everything that changes with them.
-pub struct Quiet(pub Box<dyn Command>, pub Vec<Entity>);
-
-impl Command for Quiet {
-    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        let Self(command, objects) = *self;
-        Ok(Box::new(Self(command.apply(world)?, objects)))
-    }
-
-    fn targets(&self) -> Vec<Entity> {
-        self.1.clone()
-    }
 }
 
 /// Copies objects with what is below them, and gives each copy its own mesh.

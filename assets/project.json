@@ -49,6 +49,7 @@
     "import_editor",
     "modeling_editor",
     "mesh_operations_editor",
+    "object_tools_editor",
     "array_modifier_editor",
     "bevel_modifier_editor",
     "boolean_modifier_editor",
