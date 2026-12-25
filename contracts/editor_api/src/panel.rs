@@ -1,5 +1,6 @@
 use crate::{
-    Commands, FilePicker, Looks, Messages, Selection, Stats, Thumbnails, View, Workspace, WorldView,
+    Commands, FilePicker, Looks, Messages, Party, Selection, Stats, Thumbnails, View, Workspace,
+    WorldView,
 };
 use egui::Ui;
 use engine_api::{Extensions, ResourceMap};
@@ -52,6 +53,8 @@ pub struct PanelContext<'a> {
     /// Name of the scene.
     pub scene: &'a str,
     pub game: GameState,
+    /// Games that run next to the scene, to try it with several players.
+    pub party: Party<'a>,
     /// The current one.
     pub workspace: &'a Workspace,
 }

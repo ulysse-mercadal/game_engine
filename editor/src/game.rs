@@ -58,7 +58,7 @@ impl Editor {
             return;
         };
         self.history = game.history;
-        self.forget_players();
+        self.forget_players(false);
         let errors = self.engine.world_mut().go_back(game.scene);
         if !errors.is_empty() {
             self.history.mark_unsaved();
@@ -78,14 +78,18 @@ impl Editor {
             game.is_paused = is_paused;
         }
         if !is_paused {
-            self.forget_players();
+            self.forget_players(false);
         }
     }
 
-    /// The next view that shows the game gets the keyboard.
-    fn forget_players(&mut self) {
+    /// The next view that shows the game gets the keyboard. The same for the games of the
+    /// party.
+    pub(crate) fn forget_players(&mut self, is_party: bool) {
         for panel in self.panels.iter_mut() {
-            panel.view.stop_playing();
+            let player = panel.view.player();
+            if player.is_some_and(|player| player.game.is_some() == is_party) {
+                panel.view.stop_playing();
+            }
         }
     }
 
