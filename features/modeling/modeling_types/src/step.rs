@@ -1,5 +1,5 @@
 use crate::{
-    ModifiedMeshes, ModifierError, ModifierKind, ModifierSettings, Modifiers, Places, ReadyKey,
+    Description, ModifiedMeshes, ModifierError, ModifierKind, ModifierSettings, Modifiers, Places,
     modifiers_of,
 };
 use edit_mesh_types::EditMesh;
@@ -118,29 +118,32 @@ impl ModifierStep {
             && self.places == other.places
     }
 
-    /// Everything that changes its result, as a text that does not depend on the numbers that
+    /// Adds everything that changes its result to a description, without the numbers that
     /// entities have at the moment. `None` if the settings cannot be written.
     ///
     /// # Arguments
     ///
     /// * `world` - Where the modifier is.
-    pub fn describe(&self, world: &World) -> Option<String> {
+    /// * `description` - What the modifiers before it wrote.
+    pub fn describe(&self, world: &World, description: &mut Description) -> Option<()> {
         let others = self.kind.call(|_| self.settings.objects())?;
         let number = |entity| {
             let position = others.iter().position(|other| *other == entity);
             position.map_or(Entity::default(), |it| Prefab::reference(it as u32))
         };
-        let id = self.kind.call(|kind| kind.component())?;
+        let (id, revision) = self.kind.call(|kind| (kind.component(), kind.revision()))?;
         let saved = world.save_component_with(self.modifier, id, &number)?;
         let saved = saved.ok()?;
         let places = others.iter().map(|other| self.places.get(*other));
         let places = places.map(|place| Some(place?.to_cols_array().map(f32::to_bits)));
         let places: Vec<_> = places.collect();
         let meshes = self.kind.call(|_| self.settings.meshes())?;
-        let meshes = meshes.iter().map(|other| self.places.mesh(*other));
-        let meshes: Vec<_> = meshes.map(|mesh| Some(ReadyKey::new(mesh?))).collect();
+        let meshes = meshes.iter().map(|other| self.places.mesh(*other).cloned());
         let (version, settings) = (saved.version, saved.value);
-        Some(format!("{id} {version} {settings} {places:?} {meshes:?}\n"))
+        let text = format!("{id} {revision} {version} {settings} {places:?}\n");
+        description.text.push_str(&text);
+        description.meshes.extend(meshes);
+        Some(())
     }
 
     /// Whether it changes when other objects move.

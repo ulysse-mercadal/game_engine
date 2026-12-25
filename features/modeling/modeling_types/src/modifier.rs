@@ -19,6 +19,10 @@ engine_api::extension_point! {
 /// It is a component with its settings, on a child of the object that also has a
 /// [`StackedModifier`]. The editor shows its fields like those of any component.
 pub trait Modifier: Component + Clone + PartialEq + Default {
+    /// Raise it when the same settings start to give another mesh. Games then stop using what was
+    /// computed before, see [`ReadyKey`](crate::ReadyKey).
+    const REVISION: u32 = 1;
+
     /// Other objects whose place matters. It can only use those in [`Modifier::apply`].
     fn objects(&self) -> Vec<Entity> {
         Vec::new()
@@ -64,24 +68,53 @@ impl ModifierError {
     }
 }
 
+/// The part of a number that is lost after a few operations.
+const ROUNDING: f32 = 32.0 * f32::EPSILON;
+
 /// Where other objects are, from the one that has the modifier, and their meshes.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
     places: HashMap<Entity, Affine3A>,
     meshes: HashMap<Entity, Arc<EditMesh>>,
+    /// How far a place can be from the right one, because numbers are rounded.
+    margin: f32,
 }
 
 impl PartialEq for Places {
     /// Meshes that are not the same one in memory count as different, without looking at them.
+    /// Places are the same up to rounding: two objects that move together would seem to move from
+    /// each other.
     fn eq(&self, other: &Self) -> bool {
         let is_same = |(object, mesh): (&Entity, &Arc<EditMesh>)| {
             let other = other.meshes.get(object);
             other.is_some_and(|other| Arc::ptr_eq(mesh, other))
         };
-        self.places == other.places
+        let margin = self.margin.max(other.margin);
+        let is_close = |(object, place): (&Entity, &Affine3A)| {
+            let other = other.places.get(object);
+            other.is_some_and(|other| is_close(*place, *other, margin))
+        };
+        self.places.len() == other.places.len()
+            && self.places.iter().all(is_close)
             && self.meshes.len() == other.meshes.len()
             && self.meshes.iter().all(is_same)
     }
+}
+
+/// Whether two places are the same, up to rounding.
+///
+/// # Arguments
+///
+/// * `one` - A place.
+/// * `other` - The other place.
+/// * `margin` - How far they can be from each other.
+fn is_close(one: Affine3A, other: Affine3A, margin: f32) -> bool {
+    let largest = one.matrix3.to_cols_array().map(f32::abs);
+    let largest = largest.into_iter().fold(0.0, f32::max);
+    let distance = one.translation.abs().max_element();
+    let gap = (one.translation - other.translation).abs().max_element();
+    one.matrix3.abs_diff_eq(other.matrix3, ROUNDING * largest)
+        && gap <= margin + ROUNDING * distance
 }
 
 impl Places {
@@ -101,6 +134,7 @@ impl Places {
         Self {
             places: found.filter(|(_, place)| place.is_finite()).collect(),
             meshes: HashMap::new(),
+            margin: ROUNDING * from_world.translation.length(),
         }
     }
 
@@ -161,6 +195,9 @@ pub struct StackedModifier {
 pub trait ModifierKind: Send + Sync {
     /// Id of the component that has its settings.
     fn component(&self) -> &'static str;
+
+    /// See [`Modifier::REVISION`].
+    fn revision(&self) -> u32;
 
     /// `None` if the entity does not have this modifier, or if it is disabled.
     ///
@@ -231,6 +268,10 @@ struct Kind<T>(PhantomData<fn() -> T>);
 impl<T: Modifier> ModifierKind for Kind<T> {
     fn component(&self) -> &'static str {
         T::ID
+    }
+
+    fn revision(&self) -> u32 {
+        T::REVISION
     }
 
     fn settings(&self, world: &World, entity: Entity) -> Option<Box<dyn ModifierSettings>> {

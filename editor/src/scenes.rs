@@ -4,8 +4,9 @@ use crate::Editor;
 use crate::dialogs::Dialog;
 use crate::menus::Choice;
 use crate::project_files::{self, write_whole};
+use editor_api::Level;
 use editor_api::egui::{Context, ViewportCommand};
-use editor_api::ui_kit::tr;
+use editor_api::ui_kit::{tr, tr_with};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use project::{Project, ProjectError, file_name, read_scene};
@@ -171,9 +172,15 @@ impl Editor {
         // First, since the scene may use them.
         self.save_files()?;
         self.write_scene(&path)?;
-        self.save_computed(&path)?;
-        self.set_path(Some(path));
+        self.set_path(Some(path.clone()));
         self.history.mark_saved();
+        if let Err(error) = self.save_computed(&path) {
+            let text = tr_with(
+                "The scene is saved, but not what games read to start faster: {error}",
+                &[("error", &error.to_string())],
+            );
+            self.messages.add(Level::Warning, "scene", text);
+        }
         Ok(())
     }
 

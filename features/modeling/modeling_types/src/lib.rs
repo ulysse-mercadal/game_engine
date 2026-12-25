@@ -20,6 +20,6 @@ pub use modifier::{
 pub use operation::{
     Gesture, Limit, Operation, OperationError, OperationKind, Operations, provide_operation,
 };
-pub use ready::{ReadyFile, ReadyKey, ReadyMesh, ReadyMeshes, describe, ready_path};
+pub use ready::{Description, ReadyFile, ReadyKey, ReadyMesh, ReadyMeshes, describe, ready_path};
 pub use recipe::{Recipe, StepResult, steps_of};
 pub use step::ModifierStep;

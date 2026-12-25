@@ -2,8 +2,8 @@ use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
 use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, World, catch_panic};
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
-    MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, ReadyFile, ReadyKey, ReadyMesh,
-    Recipe, StackedModifier, StepResult, describe, ready_path, steps_of,
+    Description, MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, ReadyFile,
+    ReadyKey, ReadyMesh, Recipe, StackedModifier, StepResult, describe, ready_path, steps_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -350,8 +350,8 @@ fn hidden_faces(mesh: &EditMesh, is_edited: bool) -> Option<&[bool]> {
 ///
 /// * `ready` - The file of the scene, and the description of the modifiers.
 /// * `recipe` - What the mesh has to come from.
-fn read_ready(ready: Option<(Arc<ReadyFile>, String)>, recipe: &Recipe) -> Option<ReadyMesh> {
-    let (file, steps) = ready?;
+fn read_ready(ready: Option<(Arc<ReadyFile>, Description)>, recipe: &Recipe) -> Option<ReadyMesh> {
+    let (file, steps) = ready.filter(|(file, _)| !file.is_empty())?;
     let key = ReadyKey::new(&recipe.source).with_steps(&steps);
     file.read(key, &recipe.source)
 }
