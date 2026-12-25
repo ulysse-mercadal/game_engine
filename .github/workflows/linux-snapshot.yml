@@ -1,0 +1,46 @@
+name: Linux snapshot
+
+on:
+  push:
+    branches: [test/linux-snapshot]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  ENGINE_TEST_BACKENDS: vulkan,gl
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        threads: [default, "0"]
+        together: [1, 6]
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev mesa-vulkan-drivers libegl1-mesa-dev libgl1-mesa-dri
+      - run: rustup toolchain install
+      - run: cargo test --release --locked -p snapshot --test snapshot --no-run
+      - name: Run the test many times
+        run: |
+          [ "${{ matrix.threads }}" = 0 ] && export LP_NUM_THREADS=0
+          test=$(ls $PWD/target/release/deps/snapshot-* | grep -v '\.' | while read f; do "$f" --list 2>/dev/null | grep -q reference && echo $f; done | head -1)
+          echo "TEST $test"
+          export LD_LIBRARY_PATH=$(rustc --print sysroot)/lib:$PWD/target/release/deps:$PWD/target/release
+          cd tools/snapshot
+          $test
+          export test
+          one() {
+            end=$((SECONDS + 1200)); runs=0; bad=0
+            while [ $SECONDS -lt $end ] && [ $bad -lt 5 ]; do
+              runs=$((runs + 1))
+              if ! $test > /tmp/out.$1 2>&1; then bad=$((bad + 1)); echo "RUN $runs"; grep "WRONG\|different\|panicked" /tmp/out.$1; fi
+            done
+            echo "RESULT $bad bad in $runs"
+          }
+          for i in $(seq ${{ matrix.together }}); do one $i & done
+          wait

@@ -47,6 +47,23 @@ pub fn draw(gpu: &Gpu, model: &Path, size: [u32; 2]) -> Result<Snapshot, Box<dyn
     drawn.map_err(|errors| join(&errors))?;
     let image = renderer.image().ok_or("the image is empty")?;
     let pixels = gpu.read(&image.texture)?;
+    let objects = |pixels: &[u8]| {
+        let first = &pixels[..4];
+        pixels.chunks_exact(4).filter(|it| *it != first).count()
+    };
+    if objects(&pixels) < 15000 || objects(&pixels) > 24000 {
+        eprintln!("WRONG {:?} seen {}", gpu.info().backend, objects(&pixels));
+        eprintln!("WRONG stats {:?}", renderer.stats());
+        let places = engine.world().query::<(&Camera, &GlobalTransform)>();
+        places.iter().for_each(|it| eprintln!("WRONG camera {it:?}"));
+        eprintln!("WRONG read again {}", objects(&gpu.read(&image.texture)?));
+        for _ in 0..3 {
+            let drawn = renderer.render(engine.world(), size);
+            drawn.map_err(|errors| join(&errors))?;
+            let image = renderer.image().ok_or("the image is empty")?;
+            eprintln!("WRONG next frame {}", objects(&gpu.read(&image.texture)?));
+        }
+    }
     Ok(Snapshot { pixels, warnings })
 }
 
