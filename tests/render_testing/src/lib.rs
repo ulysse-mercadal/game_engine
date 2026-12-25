@@ -110,3 +110,13 @@ fn open_or_share(backend: Backends) -> Result<Gpu, String> {
 fn headless(backend: Backends) -> Result<Gpu, String> {
     Gpu::headless(backend).map_err(|error| error.to_string())
 }
+
+#[cfg(test)]
+mod crash_test {
+    #[test]
+    fn crash_on_purpose() {
+        super::any();
+        // SAFETY: none, this is a crash.
+        unsafe { std::ptr::write_volatile(8 as *mut u8, 0) }
+    }
+}
