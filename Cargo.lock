@@ -1342,7 +1342,9 @@ dependencies = [
 name = "edit_mesh_types"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "bytemuck",
+ "engine_api",
  "glam",
  "scene_types",
  "serde",

@@ -9,7 +9,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bevy_reflect.workspace = true
 bytemuck.workspace = true
+engine_api.workspace = true
 glam.workspace = true
 scene_types.workspace = true
 serde.workspace = true

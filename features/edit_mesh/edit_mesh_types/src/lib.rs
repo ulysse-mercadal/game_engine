@@ -7,6 +7,7 @@
 
 mod attribute;
 mod builder;
+mod component;
 mod error;
 mod file;
 mod import;
@@ -20,6 +21,7 @@ mod weights;
 
 pub use attribute::{Attribute, AttributeValue, Domain, Values, names};
 pub use builder::MeshBuilder;
+pub use component::{EditableMesh, ReplaceMesh, StoredMesh};
 pub use error::EditMeshError;
 pub use file::FILE_EXTENSION;
 pub use mesh::{EditMesh, FaceCorners};

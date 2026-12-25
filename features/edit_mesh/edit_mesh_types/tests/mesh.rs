@@ -1,7 +1,9 @@
 use edit_mesh_types::{
-    Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, Topology, Values, Weight,
-    Weights, names, triangulate,
+    Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, ReplaceMesh, StoredMesh,
+    Topology, Values, Weight, Weights, names, triangulate,
 };
+use engine_api::ecs::World;
+use engine_api::{Assets, Command};
 use glam::{Vec2, Vec3};
 use scene_types::Mesh;
 
@@ -257,6 +259,29 @@ fn parts_follow_materials() {
     for (vertex, source) in vertices {
         assert_eq!(Vec3::from(vertex.position), mesh.position(*source));
     }
+}
+
+#[test]
+fn replacing_a_mesh_can_be_undone() {
+    let mut world = World::new();
+    world.insert_resource(Assets::default());
+    let path = "models/a.mesh";
+    let stored = |world: &World| {
+        let assets = world.resource::<Assets>().unwrap();
+        assets.get::<StoredMesh>(path).map(|it| it.0.clone())
+    };
+    let undo = Box::new(ReplaceMesh::new(path, cube())).apply(&mut world);
+    let undo = Box::new(ReplaceMesh::new(path, square()))
+        .apply(&mut world)
+        .map(|second| (undo.unwrap(), second));
+    let (first, second) = undo.unwrap();
+    assert_eq!(*stored(&world).unwrap(), square());
+    let redo = second.apply(&mut world).unwrap();
+    assert_eq!(*stored(&world).unwrap(), cube());
+    redo.apply(&mut world).unwrap();
+    assert_eq!(*stored(&world).unwrap(), square());
+    first.apply(&mut world).unwrap();
+    assert!(stored(&world).is_none());
 }
 
 #[test]
