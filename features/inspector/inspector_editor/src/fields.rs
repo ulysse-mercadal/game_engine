@@ -92,7 +92,7 @@ impl<'a> Options<'a> {
             layers: layer_names(ctx.world),
             objects: ObjectChoices::new(ctx.world),
             files,
-            choices: FieldChoices::read(ctx.world, look),
+            choices: FieldChoices::read(ctx.world, look, value),
         }
     }
 }
@@ -112,7 +112,8 @@ impl FieldChoices {
     ///
     /// * `world` - where to look
     /// * `look` - the one of the component
-    pub fn read(world: WorldView, look: Option<&ComponentLook>) -> Vec<Self> {
+    /// * `value` - the component, for the choices that depend on it
+    pub fn read(world: WorldView, look: Option<&ComponentLook>, value: &Value) -> Vec<Self> {
         let mut found = Vec::new();
         let mut waiting: Vec<_> = look.into_iter().flat_map(|look| &look.fields).collect();
         while let Some(field) = waiting.pop() {
@@ -121,7 +122,7 @@ impl FieldChoices {
                 found.push(Self {
                     name: field.name,
                     label: field.label,
-                    all: choices(world),
+                    all: choices(world, value),
                 });
             }
         }

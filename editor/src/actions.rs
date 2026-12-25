@@ -15,6 +15,9 @@ pub struct ActionResult {
     pub shown: Vec<Entity>,
     /// See [`ActionContext::answer`].
     pub answer: Value,
+    /// What to give to [`Editor::follow_requests`] once the history has no group left: opening a
+    /// scene forgets every change.
+    pub requests: Commands,
 }
 
 impl Editor {
@@ -22,7 +25,6 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - The window.
     /// * `id` - The one of the action.
     /// * `input` - Its settings.
     /// * `gesture` - The one that it is a part of, if any.
@@ -32,12 +34,36 @@ impl Editor {
     /// Fails with a text for the user if it cannot be done.
     pub(crate) fn run_action(
         &mut self,
-        ctx: &Context,
         id: &str,
         input: &ActionInput,
         gesture: Option<Id>,
     ) -> Result<ActionResult, String> {
         let ready = self.ready_action(id)?;
+        let selection = self.selection.clone();
+        let done = self.run_ready(&ready, input, gesture);
+        if done.is_err() {
+            self.selection = selection;
+        }
+        done
+    }
+
+    /// The same, but what the action selected stays so on error.
+    ///
+    /// # Arguments
+    ///
+    /// * `ready` - The action.
+    /// * `input` - Its settings.
+    /// * `gesture` - The one that it is a part of, if any.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a text for the user if it cannot be done.
+    fn run_ready(
+        &mut self,
+        ready: &ReadyAction,
+        input: &ActionInput,
+        gesture: Option<Id>,
+    ) -> Result<ActionResult, String> {
         let called = self.call_plugin(|ctx| ready.action.run(input, ctx))?;
         called.result.map_err(|error| error.to_string())?;
         let mut commands = called.commands;
@@ -54,9 +80,11 @@ impl Editor {
             }
         };
         self.history.end(group, None, gesture);
-        self.follow_requests(ctx, &mut commands);
-        let answer = called.answer;
-        Ok(ActionResult { shown, answer })
+        Ok(ActionResult {
+            shown,
+            answer: called.answer,
+            requests: commands,
+        })
     }
 
     /// Does an action for the user, who reads why when it fails.
@@ -74,9 +102,12 @@ impl Editor {
         input: Result<ActionInput, String>,
         gesture: Option<Id>,
     ) {
-        let result = input.and_then(|input| self.run_action(ctx, id, &input, gesture));
+        let result = input.and_then(|input| self.run_action(id, &input, gesture));
         match result {
-            Ok(done) => self.finish_change(Ok(done.shown)),
+            Ok(mut done) => {
+                self.finish_change(Ok(done.shown));
+                self.follow_requests(ctx, &mut done.requests);
+            }
             Err(error) => self.report_action(id, &error),
         }
     }
@@ -94,25 +125,61 @@ impl Editor {
         }
     }
 
-    /// Whether a line of the menu can be used now. An action that cannot even tell is not used
-    /// again until its plugin is reloaded.
+    /// Shows what actions would change, until the next frame. One that cannot be done now shows
+    /// nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `commands` - What panels asked for.
+    pub(crate) fn show_asked_actions(&mut self, commands: &mut Commands) {
+        for asked in commands.take_shown_actions() {
+            let ready = self.ready_action(asked.id);
+            let Some((ready, settings)) = ready.ok().zip(asked.settings.ok()) else {
+                continue;
+            };
+            let selection = self.selection.clone();
+            let input = ActionInput::Settings(settings);
+            let called = self.call_plugin(|ctx| ready.action.run(&input, ctx));
+            self.selection = selection;
+            match called {
+                Ok(mut called) if called.result.is_ok() => {
+                    let changes = called.commands.take().into_iter();
+                    changes.for_each(|request| self.hold(request.command));
+                }
+                Ok(_) => {}
+                Err(error) => self.stop_action(ready.id, &error),
+            }
+        }
+    }
+
+    /// Does not use an action again until its plugin is reloaded, and tells the user why.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the action.
+    /// * `error` - What its code said when it stopped.
+    pub(crate) fn stop_action(&mut self, id: &'static str, error: &str) {
+        self.report_action(id, error);
+        self.panels.stop_action(id);
+    }
+
+    /// Tells why a line of the menu cannot be used now, or `None` if it can. An action that cannot
+    /// even tell is not used again until its plugin is reloaded.
     ///
     /// # Arguments
     ///
     /// * `ready` - The action.
     /// * `line` - The number of the line.
-    pub(crate) fn can_act(&mut self, ready: &ReadyAction, line: usize) -> bool {
+    pub(crate) fn problem_of(&mut self, ready: &ReadyAction, line: usize) -> Option<String> {
         if !ready.is_ready {
-            return false;
+            return Some(tr("Its plugin does not run").to_owned());
         }
         let input = ActionInput::Line(line);
         match self.call_plugin(|ctx| ready.action.check(&input, ctx)) {
-            Ok(called) => called.result.is_ok(),
+            Ok(called) => called.result.err().map(|error| error.to_string()),
             Err(error) => {
-                let id = ready.id;
-                self.report_action(id, &error);
-                self.panels.stop_action(id);
-                false
+                self.stop_action(ready.id, &error);
+                Some(error)
             }
         }
     }

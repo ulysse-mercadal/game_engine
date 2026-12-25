@@ -1,4 +1,10 @@
 {
   "Select an object first": "Sélectionnez d'abord un objet",
-  "The object is not there anymore": "L'objet n'est plus là"
+  "The object is not there anymore": "L'objet n'est plus là",
+  "There is no kind `{kind}`": "Il n'y a pas de type `{kind}`",
+  "`{name}` cannot be “{value}”. Choices: {choices}": "`{name}` ne peut pas valoir « {value} ». Choix : {choices}",
+  "`{name}` is not a finite number": "`{name}` n'est pas un nombre fini",
+  "`{name}` is {value}, less than {lowest}": "`{name}` vaut {value}, moins que {lowest}",
+  "`{name}` is {value}, not between {lowest} and {highest}": "`{name}` vaut {value}, hors de {lowest} à {highest}",
+  "none": "aucun"
 }

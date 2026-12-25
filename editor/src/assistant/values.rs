@@ -2,12 +2,14 @@
 
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
-use editor_api::{ComponentLook, FieldKind, FieldLook};
-use engine_api::ecs::{ComponentDescriptor, Value};
+use editor_api::{ComponentLook, FieldKind, FieldLook, WorldView};
+use engine_api::ecs::{ComponentDescriptor, Value, catch_panic};
 use serde_json::{Map, json};
 
 /// Types inside types, further than any that an AI changes.
 const MAX_DEPTH: usize = 6;
+/// How many texts are listed for a field that is one of them.
+const MOST_CHOICES: usize = 50;
 
 /// What a component holds at first, and what its fields can be.
 pub fn describe(component: &ComponentDescriptor) -> Value {
@@ -32,14 +34,23 @@ pub fn describe(component: &ComponentDescriptor) -> Value {
 ///
 /// # Arguments
 ///
+/// * `world` - Where the choices come from.
 /// * `settings` - Their type.
 /// * `look` - How the user sees them, if it is known.
-pub fn describe_settings(settings: &ComponentDescriptor, look: Option<&ComponentLook>) -> Value {
+pub fn describe_settings(
+    world: WorldView,
+    settings: &ComponentDescriptor,
+    look: Option<&ComponentLook>,
+) -> Value {
     let info = (settings.type_info)();
     let default = (settings.default_value)().unwrap_or_default();
     let mut fields = Map::new();
     let looks = look.map_or(&[][..], |look| &look.fields);
-    add_fields(info, looks, &default, "", MAX_DEPTH, &mut fields);
+    let source = Source {
+        world,
+        whole: &default,
+    };
+    add_fields(source, info, looks, &default, "", MAX_DEPTH, &mut fields);
     let mut choices = Map::new();
     find_choices(info, "", MAX_DEPTH, &mut choices);
     for (path, choices) in choices {
@@ -51,10 +62,19 @@ pub fn describe_settings(settings: &ComponentDescriptor, look: Option<&Component
     fields.into()
 }
 
+/// What the choices of a field come from.
+#[derive(Clone, Copy)]
+struct Source<'a> {
+    world: WorldView<'a>,
+    /// All the settings, with their usual values.
+    whole: &'a Value,
+}
+
 /// Describes the fields of a type, and those of the types inside.
 ///
 /// # Arguments
 ///
+/// * `source` - Where the choices come from.
 /// * `info` - The type.
 /// * `looks` - How the user sees its fields.
 /// * `default` - Its usual value.
@@ -62,6 +82,7 @@ pub fn describe_settings(settings: &ComponentDescriptor, look: Option<&Component
 /// * `depth` - How many types inside types can still be described.
 /// * `described` - Where to add them, by path.
 fn add_fields(
+    source: Source,
     info: &'static TypeInfo,
     looks: &[FieldLook],
     default: &Value,
@@ -80,11 +101,11 @@ fn add_fields(
             "" => name.to_owned(),
             path => format!("{path}.{name}"),
         };
-        described.insert(path.clone(), describe_field(field, look, default));
+        described.insert(path.clone(), describe_field(source, field, look, default));
         let is_vector = field.type_path_table().module_path() == Some("glam");
         if let Some(inside) = field.type_info().filter(|_| !is_vector) {
             let looks = look.map_or(&[][..], |look| &look.fields);
-            add_fields(inside, looks, default, &path, depth, described);
+            add_fields(source, inside, looks, default, &path, depth, described);
         }
     }
 }
@@ -93,10 +114,16 @@ fn add_fields(
 ///
 /// # Arguments
 ///
+/// * `source` - Where the choices come from.
 /// * `field` - The field.
 /// * `look` - How the user sees it.
 /// * `default` - Its usual value.
-fn describe_field(field: &NamedField, look: Option<&FieldLook>, default: &Value) -> Value {
+fn describe_field(
+    source: Source,
+    field: &NamedField,
+    look: Option<&FieldLook>,
+    default: &Value,
+) -> Value {
     let kind = field.type_path_table().short_path();
     let mut description = json!({
         "type": kind.replace("Entity", "object id"),
@@ -118,6 +145,20 @@ fn describe_field(field: &NamedField, look: Option<&FieldLook>, default: &Value)
         let limits = limits.map(|limit| if is_angle { limit.to_radians() } else { limit });
         let [lowest, highest] = limits.map(|limit| limit.is_finite().then_some(limit));
         description["limits"] = json!([lowest, highest]);
+    }
+    if let Some(choices) = look.choices {
+        let choices = catch_panic(|| choices(source.world, source.whole)).unwrap_or_default();
+        let choices = choices.into_iter().map(|(choice, _)| choice);
+        description["choices"] = choices.take(MOST_CHOICES).collect();
+    }
+    let holds = match look.kind {
+        FieldKind::Color => "red, green and blue, linear".to_owned(),
+        FieldKind::Layer => "the name of a layer".to_owned(),
+        FieldKind::File(kind) => format!("the path of a file from the assets, `{kind}`"),
+        FieldKind::Plain | FieldKind::Angle | FieldKind::Scale => String::new(),
+    };
+    if !holds.is_empty() {
+        description["holds"] = holds.into();
     }
     description
 }
@@ -201,6 +242,18 @@ fn find_choices(
 
 fn is_option(info: &EnumInfo) -> bool {
     info.type_path_table().module_path() == Some("core::option")
+}
+
+/// The type inside an option. `None` for any other type.
+///
+/// # Arguments
+///
+/// * `info` - The type.
+pub fn inside_option(info: &'static TypeInfo) -> Option<&'static TypeInfo> {
+    match info {
+        TypeInfo::Enum(info) => some_type(info),
+        _ => None,
+    }
 }
 
 /// What an option holds when it is not empty. It is written without the option.

@@ -245,7 +245,11 @@ fn show_menu(button: &Response, content: Menu) -> Option<Choice> {
             if let Some(shortcut) = &item.shortcut {
                 entry = entry.shortcut(shortcut_text(ui, shortcut));
             }
-            if entry.show(ui).clicked() {
+            let mut response = entry.show(ui);
+            if !item.problem.is_empty() {
+                response = response.on_disabled_hover_text(&item.problem);
+            }
+            if response.clicked() {
                 choice = Some(item.choice);
             }
         }

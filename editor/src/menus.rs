@@ -27,6 +27,8 @@ pub struct Item {
     pub shortcut: Option<KeyboardShortcut>,
     pub is_checked: bool,
     pub is_enabled: bool,
+    /// Why it cannot be used now, if there is something to say.
+    pub problem: String,
     pub choice: Choice,
 }
 
@@ -131,6 +133,7 @@ impl Item {
             shortcut: None,
             is_checked: false,
             is_enabled: true,
+            problem: String::new(),
             choice,
         }
     }
@@ -232,11 +235,13 @@ impl Editor {
         lines.sort_by_key(|(_, _, line)| line.workspace.is_none());
         let items = lines.into_iter().map(|(ready, index, line)| {
             let is_here = workspace.uses_action(line.workspace);
-            let is_enabled = is_here && self.can_act(ready, index);
+            let problem = is_here.then(|| self.problem_of(ready, index)).flatten();
             Item {
                 icon: line.icon,
                 shortcut: line.shortcut,
-                ..Item::new(tr(line.label), Choice::Action(ready.id, index)).enabled(is_enabled)
+                is_enabled: is_here && problem.is_none(),
+                problem: problem.unwrap_or_default(),
+                ..Item::new(tr(line.label), Choice::Action(ready.id, index))
             }
         });
         menu(tr("Scene"), items.collect::<Vec<_>>())
