@@ -27,6 +27,8 @@ pub struct Painting {
 /// A stroke that goes on.
 struct Active {
     image: String,
+    /// Id of the brush. Another one could come with Shift meanwhile.
+    brush: &'static str,
     stroke: Stroke,
     place: Place,
     /// See [`Assets::origin`].
@@ -204,6 +206,10 @@ impl Hand<'_> {
         let Some(held) = self.held(modifiers) else {
             return;
         };
+        // The other panel was hidden before the end of its stroke.
+        if let Some(old) = self.painting.stroke.take().filter(|it| self.is_current(it)) {
+            return self.finish(old);
+        }
         if held.kind.has_source && modifiers.command {
             let source = shown.source_at(&mut self.painting.surfaces, self.settings, place);
             self.settings.source = source;
@@ -211,7 +217,7 @@ impl Hand<'_> {
         }
         let source = self.settings.source.as_ref();
         let source = source.and_then(|source| Some(shown.place_of(source)? - place));
-        let Some(mut active) = self.start(ui, source, modifiers.command) else {
+        let Some(mut active) = self.start(ui, held.kind.id, source, modifiers.command) else {
             return;
         };
         let brush = self.brush(&held, &active);
@@ -240,7 +246,13 @@ impl Hand<'_> {
         self.settings.hold(kind, self.extensions)
     }
 
-    fn start(&mut self, ui: &Ui, source: Option<Vec2>, is_inverted: bool) -> Option<Active> {
+    fn start(
+        &mut self,
+        ui: &Ui,
+        brush: &'static str,
+        source: Option<Vec2>,
+        is_inverted: bool,
+    ) -> Option<Active> {
         let name = self.target.image.as_ref().ok()?;
         let seams = match self.place {
             Place::View => {
@@ -255,6 +267,7 @@ impl Hand<'_> {
         let pixels = Pixels::new(image.size(), image.pixels().to_vec());
         Some(Active {
             image: name.clone(),
+            brush,
             stroke: Stroke::new(pixels, seams),
             place: self.place,
             origin: assets.origin::<Image>(name)?,
@@ -311,8 +324,10 @@ impl Hand<'_> {
             self.cancel(active);
             return true;
         }
-        let modifiers = ui.input(|input| input.modifiers);
-        if let (Some(pointer), Some(held)) = (pointer, self.held(modifiers)) {
+        let all = brushes(self.extensions);
+        let kind = all.into_iter().find(|kind| kind.id == active.brush);
+        let held = kind.and_then(|kind| self.settings.hold(kind, self.extensions));
+        if let (Some(pointer), Some(held)) = (pointer, held) {
             let brush = self.brush(&held, &active);
             let canvases = shown.canvases(&mut self.painting.surfaces, self.settings);
             active.stroke.go_to(to_vec(pointer), &brush, &canvases);

@@ -17,11 +17,20 @@ impl Seams {
         let count = (cover.size.x * cover.size.y) as usize;
         // The pixel that each one follows, and itself for those that are shown.
         let mut sources = vec![u32::MAX; count];
+        let mut free = count;
         for triangle in triangles {
             if cover.is_whole(&triangle) {
                 return Self::default();
             }
-            cover.visit(&triangle, |index, _| sources[index as usize] = index);
+            cover.visit(&triangle, |index, _| {
+                let source = &mut sources[index as usize];
+                free -= usize::from(*source == u32::MAX);
+                *source = index;
+            });
+            // Nothing is left around what is shown.
+            if free == 0 {
+                return Self::default();
+            }
         }
         let border = border(&sources, cover.size.x as usize);
         let mut waiting: VecDeque<_> = border.map(|index| (index, 0)).collect();

@@ -6,7 +6,7 @@ use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Number, Property, caption, check_row, choice, color, icon_button,
     number, section, tr, tr_with,
 };
-use editor_api::{Panel, PanelContext};
+use editor_api::{GameState, Panel, PanelContext};
 use engine_api::{Assets, Extensions};
 use material_editor_types::slots;
 use paint_editor_types::{Reach, blend_modes, falloffs};
@@ -72,6 +72,10 @@ fn texture_fields(
         Err(Missing::Image) => {}
         Err(Missing::Pixels) => return caption(ui, tr("The texture is not read.")),
         Ok(_) => return,
+    }
+    // It would not be undone with the rest when the game stops.
+    if ctx.game != GameState::Stopped {
+        return caption(ui, tr("Stop the game to paint."));
     }
     let names = SIZES.map(|size| size.to_string());
     let names = names.each_ref().map(String::as_str);

@@ -80,7 +80,8 @@ impl Stroke {
         };
         let step = (brush.radius * 2.0 * brush.spacing).max(1.0);
         let length = last.distance(place);
-        let mut next = step - self.traveled;
+        // The brush may have been larger before.
+        let mut next = (step - self.traveled).max(0.0);
         while next <= length {
             let motion = (place - last) / length * step;
             self.dab(
