@@ -12,7 +12,8 @@ use std::path::Path;
 ///
 /// # Panics
 ///
-/// Panics if they are too different, after saving the image in the temporary folder.
+/// Panics if there is not the same number of pixels, or if too many of them are
+/// different. In the second case, the image is saved in the temporary folder first.
 /// Also panics if a file cannot be read or written.
 pub fn compare(pixels: &[u8], size: [u32; 2], reference: &Path) {
     if std::env::var_os("ENGINE_UPDATE_IMAGES").is_some() {
