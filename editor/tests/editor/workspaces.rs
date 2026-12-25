@@ -200,7 +200,7 @@ fn the_current_workspace_is_shown_even_in_a_small_window() {
     window.set_size(Vec2::new(620.0, 560.0));
     window.run_steps(3);
     assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
-    click(&mut window, "3 autres onglets");
+    click(&mut window, "4 autres onglets");
     // There is a menu with the same name.
     let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
     entries.last().expect("it is in the list").click();

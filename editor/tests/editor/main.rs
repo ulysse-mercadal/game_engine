@@ -6,6 +6,7 @@ mod assistant;
 mod extensions;
 mod game;
 mod materials;
+mod network;
 mod painting;
 mod properties;
 mod scenes;

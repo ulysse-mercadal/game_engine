@@ -75,6 +75,14 @@ brushes_editor = { path = "features/paint/brushes_editor" }
 paint_editor = { path = "features/paint/paint_editor" }
 paint_editor_types = { path = "features/paint/paint_editor_types" }
 paint_types = { path = "features/paint/paint_types" }
+network = { path = "features/network/network" }
+network_editor = { path = "features/network/network_editor" }
+network_editor_types = { path = "features/network/network_editor_types" }
+network_effects = { path = "features/network/network_effects" }
+network_library = { path = "features/network/network_library" }
+network_script_types = { path = "features/network/network_script_types" }
+network_sockets = { path = "features/network/network_sockets" }
+network_types = { path = "features/network/network_types" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 scene = { path = "features/scene/scene" }
@@ -97,6 +105,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }
 gilrs = "0.11"
 getrandom = "0.4"
+full_moon = { version = "3.2", default-features = false, features = ["lua54"] }
 # bevy_reflect decides the version.
 glam = "0.33"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "persistence", "wayland", "wgpu_no_default_features", "x11"] }
@@ -119,6 +128,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
 base64 = "0.22"
 urlencoding = "2"
+mlua = { version = "0.12", default-features = false, features = ["lua54", "send", "vendored"] }
 muda = { version = "0.22", default-features = false }
 png = "0.18"
 pollster = "0.4"
