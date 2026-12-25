@@ -8,7 +8,7 @@ use network_types::{
 use scene_types::{DrawnMeshes, MeshInstance, Transform};
 use std::net::TcpListener;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 const FRAME: Duration = Duration::from_millis(10);
@@ -315,6 +315,29 @@ fn a_new_script_is_used_while_the_games_run() {
         let protocol = status(&party.games[0]).protocol.unwrap();
         assert!(protocol.message("good_morning").is_some());
     }
+}
+
+/// A client that is slow gets the answer of the server and its first message in the same frame.
+#[test]
+fn a_client_starts_before_its_first_message() {
+    let script = r#"
+        transport "tcp"
+        message("hello", { from = "server", reliable = true })
+        on_join(function() send("hello", {}) end)
+        on_start("client", function() log("start") end)
+        on_receive("hello", function() log("hello") end)
+    "#;
+    let mut party = Party::new(script);
+    let mut client = game(
+        party.folder.path(),
+        Launch::Join(status(&party.games[0]).address),
+    );
+    let start = Instant::now();
+    while texts(&client).len() < 2 && start.elapsed() < Duration::from_secs(20) {
+        assert!(client.update(FRAME).is_empty());
+        party.run(20);
+    }
+    assert_eq!(texts(&client), ["start", "hello"]);
 }
 
 #[test]

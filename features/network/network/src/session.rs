@@ -466,9 +466,7 @@ impl Session {
             self.announce_restart();
             return Ok(());
         }
-        if self.side == Side::Server {
-            self.start_script();
-        }
+        self.start_script_if_ready();
         for event in events {
             if self.restart.is_some() {
                 return Ok(());
@@ -477,6 +475,7 @@ impl Session {
                 TransportEvent::Packet(peer, bytes) => self.receive(peer, &bytes)?,
                 TransportEvent::Closed(peer) => self.lose(peer, "the connection was closed")?,
             }
+            self.start_script_if_ready();
         }
         let now = self.time;
         let others = self.others.iter();
@@ -487,7 +486,6 @@ impl Session {
         }
         self.forget_strangers();
         if self.is_ready() {
-            self.start_script();
             self.run_script(Moment::Frame, Some(self.side.name()), &[]);
             self.run_ticks();
             self.script.host(|host| host.delta = delta);
@@ -500,10 +498,10 @@ impl Session {
         Ok(())
     }
 
-    /// Tells the script that the game starts, once. A new version of the script does not know
-    /// who is there.
-    fn start_script(&mut self) {
-        if std::mem::replace(&mut self.has_started, true) {
+    /// Tells the script that the game starts, once, before anything else happens. A new version
+    /// of the script does not know who is there.
+    fn start_script_if_ready(&mut self) {
+        if !self.is_ready() || std::mem::replace(&mut self.has_started, true) {
             return;
         }
         self.next_tick = self.time;
