@@ -1,0 +1,160 @@
+//! What the user does to a mesh with the mouse and the keys.
+
+use crate::area::{Area, Mode, selected, write};
+use crate::drag::Drag;
+use crate::keys::{is_key_pressed, is_pressed};
+use crate::menus::{context_menu_id, entries};
+use crate::operations::{Choice, apply, choices, commit, menus, refuse, set};
+use crate::pick::Picker;
+use crate::state::{Edited, Modeling};
+use edit_mesh_types::Domain;
+use editor_api::Commands;
+use editor_api::egui::{Id, Key, Modifiers, PointerButton, Pos2, Ui};
+use editor_api::ui_kit::{context_menu, menu_at_pointer};
+use mesh_tools_types::Selection;
+use modeling_editor_types::{KeptSettings, Target};
+use scene_editor_types::ToolContext;
+
+/// What each key selects.
+pub const DOMAINS: [(Key, Domain); 3] = [
+    (Key::Num1, Domain::Vertex),
+    (Key::Num2, Domain::Edge),
+    (Key::Num3, Domain::Face),
+];
+
+/// Selects in the mesh, and starts operations on it.
+pub fn edit(
+    ui: &mut Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    is_over: bool,
+) {
+    let choices = choices(ctx.world, ctx.extensions);
+    let choices: Vec<_> = choices
+        .into_iter()
+        .filter(|choice| choice.is_for(state.selects))
+        .collect();
+    let mut chosen = state.asked.take();
+    if is_over {
+        for (key, domain) in DOMAINS {
+            if is_key_pressed(ui, key) {
+                select_elements(ctx.commands, state, Some(edited), domain);
+            }
+        }
+        if is_key_pressed(ui, Key::B) {
+            let (start, mode) = (None, Mode::Add);
+            state.area = Some(Area::Box { start, mode });
+        }
+        if is_key_pressed(ui, Key::C) {
+            state.area = Some(Area::BRUSH);
+        }
+        let by_key = choices.iter();
+        let mut by_key = by_key.filter(|choice| is_pressed(ui, &choice.entry.shortcuts));
+        chosen = chosen.or(by_key.next().cloned());
+    }
+    for menu in menus(&choices) {
+        let opens = is_over && is_pressed(ui, menu.shortcuts);
+        let id = Id::unique(("modeling menu", menu.id));
+        menu_at_pointer(ui, id, opens, |ui| {
+            chosen = entries(ui, &choices, menu.id).or(chosen.take());
+        });
+    }
+    context_menu(ctx.view, |ui| {
+        chosen = entries(ui, &choices, context_menu_id(state.selects)).or(chosen.take());
+    });
+    let modifiers = ui.input(|input| input.modifiers);
+    if ctx.view.clicked()
+        && let Some(pointer) = ctx.view.interact_pointer_pos()
+    {
+        let is_clicked = |choice: &&Choice| {
+            let click = choice.entry.click;
+            click.is_some_and(|click| modifiers.matches_exact(click))
+        };
+        match choices.iter().find(is_clicked) {
+            Some(choice) => chosen = Some(choice.clone()),
+            None => click(ctx, state, edited, pointer, modifiers),
+        }
+    }
+    if ctx.view.drag_started_by(PointerButton::Primary) && !modifiers.alt {
+        let start = ui.input(|input| input.pointer.press_origin());
+        let mode = ui.input(Mode::of_box);
+        state.area = Some(Area::Box { start, mode });
+    }
+    if let Some(choice) = chosen {
+        start(ui, ctx, state, edited, choice);
+    }
+}
+
+/// Changes what the user selects. What is selected now stays, as far as it can.
+pub fn select_elements(
+    commands: &mut Commands,
+    state: &mut Modeling,
+    edited: Option<&Edited>,
+    domain: Domain,
+) {
+    state.selects = domain;
+    let Some(edited) = edited else {
+        return;
+    };
+    let old = Selection::of(&edited.mesh);
+    let list = old.list(domain);
+    let new = Selection::of_elements(&edited.mesh, domain, |it| list[it as usize]);
+    if new != old {
+        write(commands, edited, &new, None);
+    }
+}
+
+fn click(
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    pointer: Pos2,
+    modifiers: Modifiers,
+) {
+    let cage = &mut state.cage;
+    let picker = Picker::new(cage, edited, ctx.projection, state.sees_through);
+    let found = picker.at(state.selects, pointer);
+    let mode = match modifiers.shift || modifiers.command {
+        true => Mode::Toggle,
+        false => Mode::Replace,
+    };
+    let found: Vec<_> = found.into_iter().collect();
+    if let Some(selection) = selected(edited, state.selects, &found, mode) {
+        write(ctx.commands, edited, &selection, None);
+    }
+}
+
+/// Starts an operation, or does it at once if it does not follow the mouse.
+fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, choice: Choice) {
+    let kept = ctx.session.get_or_default::<KeptSettings>();
+    let Some(mut settings) = choice.settings(ctx.world, Some(kept)) else {
+        return;
+    };
+    let pointer = ui.input(|input| input.pointer.latest_pos());
+    let pointer = pointer.unwrap_or(ctx.view.rect.center());
+    if choice.entry.follows_mouse {
+        state.drag = Drag::start(ctx, choice, edited.clone(), settings, pointer);
+        return;
+    }
+    if let Some(target) = choice.entry.target {
+        let (domain, name) = match target {
+            Target::Edge(name) => (Domain::Edge, name),
+            Target::Vertex(name) => (Domain::Vertex, name),
+        };
+        let cage = &mut state.cage;
+        let picker = Picker::new(cage, edited, ctx.projection, state.sees_through);
+        let Some(found) = picker.at(domain, pointer) else {
+            return;
+        };
+        set(&mut settings, name, found.into());
+    }
+    match apply(ctx.world, choice.look.id(), &settings, &edited.mesh) {
+        Ok(result) => {
+            let kept = ctx.session.get_or_default::<KeptSettings>();
+            let last = commit(ctx.commands, kept, edited, &choice, settings, result);
+            state.last = Some(last);
+        }
+        Err(error) => refuse(ctx.commands, choice.entry.label, error),
+    }
+}

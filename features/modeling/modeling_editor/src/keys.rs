@@ -1,0 +1,41 @@
+//! The keys that the user presses over the view.
+
+use editor_api::egui::{Event, Key, KeyboardShortcut, Modifiers, Popup, Ui};
+
+/// Whether keys are for the view: not while the user writes, holds the mouse, or looks at a
+/// menu or a dialog.
+pub fn are_free(ui: &Ui) -> bool {
+    let has_dialog = ui.memory(|memory| memory.top_modal_layer().is_some());
+    let is_writing = ui.ctx().text_edit_focused();
+    let is_held = ui.input(|input| input.pointer.any_down());
+    !has_dialog && !is_writing && !is_held && !Popup::is_any_open(ui.ctx())
+}
+
+/// Whether the user just pressed one of these, with exactly these modifiers. The caller knows
+/// that [keys are free](are_free).
+pub fn is_pressed(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> bool {
+    let is_one = |event: &Event| match event {
+        Event::Key {
+            key,
+            pressed: true,
+            repeat: false,
+            modifiers,
+            ..
+        } => shortcuts.iter().any(|shortcut| {
+            shortcut.logical_key == *key && modifiers.matches_exact(shortcut.modifiers)
+        }),
+        _ => false,
+    };
+    ui.input(|input| input.events.iter().any(is_one))
+}
+
+/// The same for a key without modifiers.
+pub fn is_key_pressed(ui: &Ui, key: Key) -> bool {
+    is_pressed(ui, &[KeyboardShortcut::new(Modifiers::NONE, key)])
+}
+
+/// What the user reads for the first of these.
+pub fn name(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> String {
+    let first = shortcuts.first();
+    first.map_or(String::new(), |first| ui.ctx().format_shortcut(first))
+}
