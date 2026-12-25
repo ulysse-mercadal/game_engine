@@ -87,6 +87,7 @@ mirror_modifier.workspace = true
 mirror_modifier_editor.workspace = true
 modeling.workspace = true
 modeling_editor.workspace = true
+modeling_editor_types.workspace = true
 modeling_types.workspace = true
 modeling_view.workspace = true
 network.workspace = true

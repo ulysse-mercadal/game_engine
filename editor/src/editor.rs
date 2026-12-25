@@ -231,6 +231,11 @@ impl Editor {
         &mut self.selection
     }
 
+    /// What the panels and the tools remember, to change it.
+    pub fn session(&mut self) -> &mut ResourceMap {
+        &mut self.session
+    }
+
     /// Chooses how long a frame can wait for the actions that are prepared in the background. What
     /// takes longer is done in a later frame.
     ///

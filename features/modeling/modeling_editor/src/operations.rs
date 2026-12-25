@@ -5,11 +5,14 @@ use editor_api::WorldView;
 use editor_api::ui_kit::tr;
 use engine_api::Extensions;
 use engine_api::ecs::{ComponentDescriptor, Value};
+use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{
-    KeptSettings, OperationEntry, OperationLook, OperationLooks, OperationMenu, apply_operation,
+    Cursor, Given, KeptSettings, OperationEntry, OperationLook, OperationLooks, apply_operation,
     find_operation,
 };
-use modeling_types::{Gesture, OperationKind, Operations};
+use modeling_types::{Gesture, ObjectSpace, OperationKind, Operations};
+use scene_editor_types::{ToolContext, ToolSettings};
+use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -39,6 +42,38 @@ impl Choice {
     pub fn settings(&self, world: WorldView, kept: Option<&KeptSettings>) -> Option<Value> {
         let descriptor = descriptor(world, self.look.id())?;
         self.look.first_settings(&descriptor, &self.entry, kept)
+    }
+}
+
+/// What an entry gives to its operation from what the user sees.
+///
+/// # Arguments
+///
+/// * `given` - What to give.
+/// * `ctx` - Where the user works.
+/// * `place` - Where the object of the mesh is.
+pub fn given(given: Given, ctx: &mut ToolContext, place: &Affine3A) -> Value {
+    let to_mesh = place.inverse();
+    match given {
+        Given::Cursor => {
+            let cursor = ctx.session.get_or_default::<Cursor>();
+            json!(to_mesh.transform_point3(cursor.0))
+        }
+        Given::View => {
+            let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| ctx.projection.direction(axis));
+            let view = Mat3::from_cols(axes[0], axes[1], axes[2]).transpose();
+            json!(Mat3::from(to_mesh.matrix3) * view)
+        }
+        Given::Object => {
+            let space = ObjectSpace::new(place);
+            json!({ "axes": space.axes, "origin": space.origin })
+        }
+        Given::GridStep => ctx
+            .session
+            .get_or_default::<ToolSettings>()
+            .snap
+            .distance
+            .into(),
     }
 }
 
@@ -80,22 +115,6 @@ pub fn choices(world: WorldView, extensions: &Extensions) -> Vec<Choice> {
         })
     });
     choices.collect()
-}
-
-/// The menus of these lines, in order.
-///
-/// # Arguments
-///
-/// * `choices` - The lines.
-pub fn menus(choices: &[Choice]) -> Vec<&'static OperationMenu> {
-    let mut menus: Vec<&'static OperationMenu> = Vec::new();
-    for menu in choices.iter().filter_map(|choice| choice.entry.menu) {
-        if !menus.iter().any(|known| known.id == menu.id) {
-            menus.push(menu);
-        }
-    }
-    menus.sort_by_key(|menu| menu.order);
-    menus
 }
 
 /// Does something with an operation. `None` if its plugin is gone.

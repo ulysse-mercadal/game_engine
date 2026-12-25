@@ -51,6 +51,8 @@ pub struct OperationEntry {
     pub follows_mouse: bool,
     /// What gives a value to one of the settings when it starts.
     pub target: Option<Target>,
+    /// Settings that get what the user sees when it starts.
+    pub given: Vec<(&'static str, Given)>,
     /// The largest elements that the operation leaves selected. If the user selects larger ones, such
     /// as faces for a result made of edges, they select these from then on, to see it.
     pub result: Option<Domain>,
@@ -66,6 +68,19 @@ pub enum Target {
     Vertex(&'static str),
     /// This setting gets the number of the face under the mouse.
     Face(&'static str),
+}
+
+/// What an operation cannot know from the mesh. An AI gives the setting by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Given {
+    /// Where the [cursor](crate::Cursor) is, in the mesh.
+    Cursor,
+    /// The axes of the view, in the mesh: to the right, up and towards the user.
+    View,
+    /// Where the object is, as an `ObjectSpace` of `modeling_types`.
+    Object,
+    /// Between two lines of the grid that the user follows, in meters.
+    GridStep,
 }
 
 /// Operations that are together in the bar and in the menu of the view.
@@ -243,6 +258,7 @@ impl OperationEntry {
             preset: Vec::new(),
             follows_mouse: false,
             target: None,
+            given: Vec::new(),
             result: None,
         }
     }
@@ -299,6 +315,18 @@ impl OperationEntry {
     #[must_use]
     pub fn only_for(mut self, elements: Domain) -> Self {
         self.selects = Some(elements);
+        self
+    }
+
+    /// See [`given`](Self::given).
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the setting.
+    /// * `given` - What it gets.
+    #[must_use]
+    pub fn given(mut self, name: &'static str, given: Given) -> Self {
+        self.given.push((name, given));
         self
     }
 
@@ -370,6 +398,8 @@ pub mod menus {
     pub const MESH: OperationMenu = OperationMenu::new("modeling.mesh", "Mesh", 20);
     pub const CLEAN: OperationMenu =
         OperationMenu::new("modeling.clean", "Clean up", 21).inside(&MESH);
+    pub const ALIGN: OperationMenu = OperationMenu::new("modeling.align", "Adjust and align", 25)
+        .opened_with(&[key(Modifiers::SHIFT, Key::S)]);
     pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
     pub const GROUPS: OperationMenu =
         OperationMenu::new("modeling.groups", "Groups of vertices", 31)

@@ -30,6 +30,10 @@ pub struct Modeling {
     /// The button of the mouse that ended something is not released yet.
     pub ignores_mouse: bool,
     pub cage: Cage,
+    /// The left button of the mouse puts the cursor somewhere, instead of selecting.
+    pub places_cursor: bool,
+    /// The button of the mouse that is held is for the cursor.
+    pub is_placing_cursor: bool,
     /// What to select once an operation is done.
     pub awaited: Option<Awaited>,
     /// Pixels in a point of the screen.
@@ -48,6 +52,8 @@ impl Default for Modeling {
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
+            places_cursor: false,
+            is_placing_cursor: false,
             awaited: None,
             scale: 1.0,
         }

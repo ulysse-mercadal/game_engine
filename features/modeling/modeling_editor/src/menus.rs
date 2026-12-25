@@ -1,11 +1,13 @@
 //! The menus of the operations.
 
 use crate::keys;
-use crate::operations::{Choice, menus as menus_of};
+use crate::operations::Choice;
 use edit_mesh_types::Domain;
-use editor_api::egui::{Align, Layout, Rect, Response, Ui, UiBuilder, vec2};
-use editor_api::ui_kit::{Button, Entry, menu, size, tr};
-use modeling_editor_types::{OperationMenu, menus};
+use editor_api::Commands;
+use editor_api::egui::{Align, Id, KeyboardShortcut, Layout, Rect, Response, Ui, UiBuilder, vec2};
+use editor_api::ui_kit::{Button, Entry, Icon, menu, menu_at_pointer, size, tr};
+use engine_api::Extensions;
+use modeling_editor_types::{MenuAction, MenuActions, OperationMenu, WorkOn, menus};
 
 /// The room that the axes of the view take on the right.
 const AXES: f32 = 80.0;
@@ -36,19 +38,123 @@ pub fn button(ui: &mut Ui, label: &str) -> Response {
     Button::new(tr(label)).show(ui)
 }
 
-/// A button for each menu of some operations. Returns the operation that the user
-/// clicks.
+/// A line of a menu.
+#[derive(Clone)]
+pub enum Line {
+    Operation(Box<Choice>),
+    Action(MenuAction),
+}
+
+impl Line {
+    /// The lines of an operation or of an action, for what the user changes now.
+    ///
+    /// # Arguments
+    ///
+    /// * `choices` - The operations.
+    /// * `extensions` - What the plugins bring to the editor.
+    /// * `work_on` - What the user changes.
+    pub fn all(choices: Vec<Choice>, extensions: &Extensions, work_on: WorkOn) -> Vec<Self> {
+        let actions = extensions.get::<MenuActions>();
+        let actions = actions.filter_map(|action| action.call(MenuAction::clone));
+        let actions = actions.filter(|it| it.work_on.is_none_or(|only| only == work_on));
+        let choices = choices.into_iter().map(Box::new).map(Self::Operation);
+        choices.chain(actions.map(Self::Action)).collect()
+    }
+
+    /// What the user reads, in English.
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Operation(choice) => choice.entry.label,
+            Self::Action(action) => action.label,
+        }
+    }
+
+    fn icon(&self) -> Option<Icon> {
+        match self {
+            Self::Operation(choice) => choice.entry.icon,
+            Self::Action(action) => action.icon,
+        }
+    }
+
+    /// The keys that do the same.
+    pub fn shortcuts(&self) -> &[KeyboardShortcut] {
+        match self {
+            Self::Operation(choice) => &choice.entry.shortcuts,
+            Self::Action(action) => &action.shortcuts,
+        }
+    }
+
+    /// The menu that has it. `None` for one that only has a shortcut.
+    fn menu(&self) -> Option<&'static OperationMenu> {
+        match self {
+            Self::Operation(choice) => choice.entry.menu,
+            Self::Action(action) => Some(action.menu),
+        }
+    }
+}
+
+/// The menus of these lines, in order.
+///
+/// # Arguments
+///
+/// * `lines` - The lines.
+fn menus_of(lines: &[Line]) -> Vec<&'static OperationMenu> {
+    let mut menus: Vec<&'static OperationMenu> = Vec::new();
+    for menu in lines.iter().filter_map(Line::menu) {
+        if !menus.iter().any(|known| known.id == menu.id) {
+            menus.push(menu);
+        }
+    }
+    menus.sort_by_key(|menu| menu.order);
+    menus
+}
+
+/// Opens the menus whose keys are pressed, under the mouse. Returns the line that the user clicks.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `lines` - The lines of the menus.
+/// * `is_over` - Whether the mouse is over the view, and the keys are for it.
+pub fn menus_at_pointer(ui: &Ui, lines: &[Line], is_over: bool) -> Option<Line> {
+    let mut chosen = None;
+    for menu in menus_of(lines) {
+        let opens = is_over && keys::is_pressed(ui, menu.shortcuts);
+        let id = Id::unique(("modeling menu", menu.id));
+        menu_at_pointer(ui, id, opens, |ui| {
+            chosen = entries(ui, lines, menu.id).or(chosen.take());
+        });
+    }
+    chosen
+}
+
+/// Keeps the keys of the lines and of their menus for the view while the mouse is over it, so that
+/// they do nothing else in the editor.
+///
+/// # Arguments
+///
+/// * `commands` - What tells the editor to leave them.
+/// * `lines` - The lines.
+pub fn hold_shortcuts(commands: &mut Commands, lines: &[Line]) {
+    let of_menus = menus_of(lines).into_iter().flat_map(|menu| menu.shortcuts);
+    let of_lines = lines.iter().flat_map(Line::shortcuts);
+    for shortcut in of_menus.chain(of_lines) {
+        commands.hold_shortcut(*shortcut);
+    }
+}
+
+/// A button for each menu of some lines. Returns the line that the user clicks.
 ///
 /// # Arguments
 ///
 /// * `ui` - Where to draw it.
-/// * `choices` - The operations.
-pub fn buttons(ui: &mut Ui, choices: &[Choice]) -> Option<Choice> {
+/// * `lines` - The lines.
+pub fn buttons(ui: &mut Ui, lines: &[Line]) -> Option<Line> {
     let mut chosen = None;
-    let menus = menus_of(choices).into_iter();
+    let menus = menus_of(lines).into_iter();
     for shown in menus.filter(|menu| menu.inside.is_none()) {
         menu(&button(ui, shown.label), |ui| {
-            chosen = entries(ui, choices, shown.id).or(chosen.take());
+            chosen = entries(ui, lines, shown.id).or(chosen.take());
         });
     }
     chosen
@@ -59,26 +165,26 @@ pub fn buttons(ui: &mut Ui, choices: &[Choice]) -> Option<Choice> {
 /// # Arguments
 ///
 /// * `ui` - Where to draw it.
-/// * `choices` - The operations.
+/// * `lines` - The lines of every menu.
 /// * `menu` - The id of the menu.
-pub fn entries(ui: &mut Ui, choices: &[Choice], menu: &str) -> Option<Choice> {
+pub fn entries(ui: &mut Ui, lines: &[Line], menu: &str) -> Option<Line> {
     let mut chosen = None;
-    let is_inside = |choice: &&Choice| choice.entry.menu.is_some_and(|it| it.id == menu);
-    for choice in choices.iter().filter(is_inside) {
-        let shortcut = keys::name(ui, &choice.entry.shortcuts);
-        let mut entry = Entry::new(tr(choice.entry.label)).shortcut(shortcut);
-        if let Some(icon) = choice.entry.icon {
+    let is_inside = |line: &&Line| line.menu().is_some_and(|it| it.id == menu);
+    for line in lines.iter().filter(is_inside) {
+        let shortcut = keys::name(ui, line.shortcuts());
+        let mut entry = Entry::new(tr(line.label())).shortcut(shortcut);
+        if let Some(icon) = line.icon() {
             entry = entry.icon(icon);
         }
         if entry.show(ui).clicked() {
-            chosen = Some(choice.clone());
+            chosen = Some(line.clone());
         }
     }
-    let menus = menus_of(choices).into_iter();
+    let menus = menus_of(lines).into_iter();
     let is_below = |it: &&OperationMenu| it.inside.is_some_and(|above| above.id == menu);
     for below in menus.filter(is_below) {
         Entry::new(tr(below.label)).show_menu(ui, |ui| {
-            chosen = entries(ui, choices, below.id).or(chosen.take());
+            chosen = entries(ui, lines, below.id).or(chosen.take());
         });
     }
     chosen
