@@ -174,10 +174,28 @@ impl DopeSheet {
         });
     }
 
-    /// The keys of some curves, on the same line.
+    /// Bars that link two keys with the same value that follow each other, since nothing moves
+    /// between them.
     ///
-    /// On the line of a single curve, a bar links two keys with the same value that follow
-    /// each other, since nothing moves between them.
+    /// # Arguments
+    ///
+    /// * `painter` - What draws them.
+    /// * `place` - Where the line of the curve is.
+    /// * `channel` - The curve.
+    /// * `theme` - The colors of the editor.
+    fn bars(&self, painter: &Painter, place: Rect, channel: &Channel, theme: &Theme) {
+        let x = |frame: f32| self.canvas.area.left() + self.canvas.time.place(frame);
+        let height = place.center().y - 2.0..=place.center().y + 2.0;
+        for keys in channel.curve.keys.windows(2) {
+            if keys[0].value == keys[1].value {
+                let width = x(keys[0].frame)..=x(keys[1].frame);
+                let bar = Rect::from_x_y_ranges(width, height.clone());
+                painter.rect_filled(bar, 2.0, theme.line);
+            }
+        }
+    }
+
+    /// The keys of some curves, on the same line.
     ///
     /// # Arguments
     ///
@@ -204,16 +222,7 @@ impl DopeSheet {
         painter.hline(place.x_range(), place.bottom(), (1.0, theme.thin_line));
         let x = |frame: f32| self.canvas.area.left() + self.canvas.time.place(frame);
         if let [channel] = channels {
-            for keys in channel.curve.keys.windows(2) {
-                if keys[0].value == keys[1].value {
-                    let ends = [x(keys[0].frame), x(keys[1].frame)];
-                    let bar = Rect::from_x_y_ranges(
-                        ends[0]..=ends[1],
-                        place.center().y - 2.0..=place.center().y + 2.0,
-                    );
-                    painter.rect_filled(bar, 2.0, theme.line);
-                }
-            }
+            self.bars(&painter, place, channel, theme);
         }
         for (_, (frame, keys)) in self.columns(channels, place) {
             let center = pos2(x(frame), place.center().y);

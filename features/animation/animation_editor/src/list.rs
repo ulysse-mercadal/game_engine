@@ -88,14 +88,38 @@ pub fn row(
     if response.row.clicked() {
         choose(ui, session, channels, is_in(&session.curves), row.kind);
     }
-    let mut buttons = inside.new_child(UiBuilder::new().max_rect(buttons));
-    buttons.horizontal(|ui| {
+    let buttons = inside.new_child(UiBuilder::new().max_rect(buttons));
+    row_buttons(buttons, area, ctx, &set, row, [is_muted, is_locked]);
+    row_menu(ctx, session, channels, &set, &response.row);
+}
+
+/// The buttons of a line, which mute and lock its curves. The one that locks them is discreet
+/// until the mouse is over the line.
+///
+/// # Arguments
+///
+/// * `ui` - Where they are drawn.
+/// * `area` - Where the line is.
+/// * `ctx` - What the panel can read and change.
+/// * `curves` - The curves of the line.
+/// * `row` - The line.
+/// * `is` - Whether all its curves are muted, then whether they are locked.
+fn row_buttons(
+    mut ui: Ui,
+    area: Rect,
+    ctx: &mut PanelContext,
+    curves: &CurveSet,
+    row: &Row,
+    is: [bool; 2],
+) {
+    let [is_muted, is_locked] = is;
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let action = if is_muted { tr("Unmute") } else { tr("Mute") };
         let icon = if is_muted { Icon::Remove } else { Icon::Check };
         if icon_button(ui, icon, &format!("{action} {}", row.label)).clicked() {
             ctx.commands.act(&ChangeCurves {
-                curves: CurveOf::list(&set),
+                curves: CurveOf::list(curves),
                 is_muted: Some(!is_muted),
                 ..ChangeCurves::default()
             });
@@ -109,14 +133,13 @@ pub fn row(
             }
             if icon_button(ui, Icon::Lock, &name).clicked() {
                 ctx.commands.act(&ChangeCurves {
-                    curves: CurveOf::list(&set),
+                    curves: CurveOf::list(curves),
                     is_locked: Some(!is_locked),
                     ..ChangeCurves::default()
                 });
             }
         });
     });
-    row_menu(ctx, session, channels, &set, &response.row);
 }
 
 /// The menu of a line. A double click selects its keys too.
