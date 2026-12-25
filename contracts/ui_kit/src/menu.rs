@@ -1,6 +1,6 @@
 use crate::paint::{line_text, pill, text_width};
 use crate::{Icon, SMALL, Theme, size};
-use egui::containers::menu::menu_style;
+use egui::containers::menu::{SubMenu, menu_style};
 use egui::{
     Align, Align2, FontId, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind, Pos2,
     Rect, Response, Role, ScrollArea, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
@@ -156,6 +156,23 @@ impl<'a> Entry<'a> {
     /// * `ui` - Where to draw.
     pub fn show(self, ui: &mut Ui) -> Response {
         ui.add_enabled_ui(self.is_enabled, |ui| self.draw(ui)).inner
+    }
+
+    /// Draws the entry, with other entries beside it while the mouse is over it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw. It is in a menu.
+    /// * `content` - What draws the other entries.
+    pub fn show_menu(self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+        let ink = Theme::of(ui).muted;
+        let response = self.show(ui);
+        let end = pos2(response.rect.right() - PADDING, response.rect.center().y);
+        Icon::ChevronRight.paint(ui, end, SMALL, ink);
+        SubMenu::new().show(ui, &response, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            content(ui);
+        });
     }
 
     /// Draws the entry, with the state that is set around it.

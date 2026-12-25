@@ -51,6 +51,9 @@ pub struct OperationEntry {
     pub follows_mouse: bool,
     /// What gives a value to one of the settings when it starts.
     pub target: Option<Target>,
+    /// What the operation leaves selected. If the user selects larger elements, such as faces for a
+    /// result made of edges, they select these from then on, to see it.
+    pub result: Option<Domain>,
 }
 
 /// What an operation works on, apart from the selection.
@@ -61,6 +64,8 @@ pub enum Target {
     Edge(&'static str),
     /// This setting gets the number of the vertex under the mouse.
     Vertex(&'static str),
+    /// This setting gets the number of the face under the mouse.
+    Face(&'static str),
 }
 
 /// Operations that are together in the bar and in the menu of the view.
@@ -73,6 +78,49 @@ pub struct OperationMenu {
     pub order: i32,
     /// They open it under the mouse.
     pub shortcuts: &'static [KeyboardShortcut],
+    /// The menu that has it as one of its lines, instead of the bar.
+    pub inside: Option<&'static OperationMenu>,
+}
+
+impl OperationMenu {
+    /// A menu of the bar without shortcuts.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - A stable name, prefixed by the plugin.
+    /// * `label` - What the user reads, in English.
+    /// * `order` - Where it is. The one with the smallest number comes first.
+    pub const fn new(id: &'static str, label: &'static str, order: i32) -> Self {
+        Self {
+            id,
+            label,
+            order,
+            shortcuts: &[],
+            inside: None,
+        }
+    }
+
+    /// Opens the menu under the mouse with keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `shortcuts` - The keys.
+    #[must_use]
+    pub const fn opened_with(mut self, shortcuts: &'static [KeyboardShortcut]) -> Self {
+        self.shortcuts = shortcuts;
+        self
+    }
+
+    /// Puts the menu in another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `menu` - The other one.
+    #[must_use]
+    pub const fn inside(mut self, menu: &'static Self) -> Self {
+        self.inside = Some(menu);
+        self
+    }
 }
 
 impl OperationLook {
@@ -195,6 +243,7 @@ impl OperationEntry {
             preset: Vec::new(),
             follows_mouse: false,
             target: None,
+            result: None,
         }
     }
 
@@ -283,61 +332,52 @@ impl OperationEntry {
         self.target = Some(target);
         self
     }
+
+    /// See [`result`](Self::result).
+    ///
+    /// # Arguments
+    ///
+    /// * `elements` - The elements.
+    #[must_use]
+    pub fn leaves(mut self, elements: Domain) -> Self {
+        self.result = Some(elements);
+        self
+    }
 }
 
 /// The usual menus. Plugins can have others.
 pub mod menus {
     use super::{Key, KeyboardShortcut, Modifiers, OperationMenu};
 
-    pub const ADD: OperationMenu = OperationMenu {
-        id: "modeling.add",
-        label: "Add",
-        order: 0,
-        shortcuts: &[KeyboardShortcut::new(Modifiers::SHIFT, Key::A)],
-    };
-    pub const SELECT: OperationMenu = OperationMenu {
-        id: "modeling.select",
-        label: "Select",
-        order: 10,
-        shortcuts: &[],
-    };
-    pub const MESH: OperationMenu = OperationMenu {
-        id: "modeling.mesh",
-        label: "Mesh",
-        order: 20,
-        shortcuts: &[],
-    };
-    pub const VERTEX: OperationMenu = OperationMenu {
-        id: "modeling.vertex",
-        label: "Vertices",
-        order: 30,
-        shortcuts: &[],
-    };
-    pub const EDGE: OperationMenu = OperationMenu {
-        id: "modeling.edge",
-        label: "Edges",
-        order: 40,
-        shortcuts: &[KeyboardShortcut::new(Modifiers::COMMAND, Key::E)],
-    };
-    pub const FACE: OperationMenu = OperationMenu {
-        id: "modeling.face",
-        label: "Faces",
-        order: 50,
-        shortcuts: &[KeyboardShortcut::new(Modifiers::COMMAND, Key::F)],
-    };
-    pub const DELETE: OperationMenu = OperationMenu {
-        id: "modeling.delete",
-        label: "Delete",
-        order: 60,
-        shortcuts: &[
-            KeyboardShortcut::new(Modifiers::NONE, Key::X),
-            KeyboardShortcut::new(Modifiers::NONE, Key::Delete),
-        ],
-    };
-    pub const MERGE: OperationMenu = OperationMenu {
-        id: "modeling.merge",
-        label: "Merge",
-        order: 70,
-        shortcuts: &[KeyboardShortcut::new(Modifiers::NONE, Key::M)],
-    };
+    /// Keys that open a menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `modifiers` - The ones to hold.
+    /// * `key` - The one to press.
+    const fn key(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
+        KeyboardShortcut::new(modifiers, key)
+    }
+
+    pub const ADD: OperationMenu =
+        OperationMenu::new("modeling.add", "Add", 0).opened_with(&[key(Modifiers::SHIFT, Key::A)]);
+    pub const SELECT: OperationMenu = OperationMenu::new("modeling.select", "Select", 10);
+    pub const SELECT_BY: OperationMenu =
+        OperationMenu::new("modeling.select_by", "Select by trait", 11).inside(&SELECT);
+    pub const SIMILAR: OperationMenu = OperationMenu::new("modeling.similar", "Select similar", 12)
+        .opened_with(&[key(Modifiers::SHIFT, Key::G)])
+        .inside(&SELECT);
+    pub const MESH: OperationMenu = OperationMenu::new("modeling.mesh", "Mesh", 20);
+    pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
+    pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
+        .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
+    pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)
+        .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
+    pub const DELETE: OperationMenu = OperationMenu::new("modeling.delete", "Delete", 60)
+        .opened_with(&[
+            key(Modifiers::NONE, Key::X),
+            key(Modifiers::NONE, Key::Delete),
+        ]);
+    pub const MERGE: OperationMenu = OperationMenu::new("modeling.merge", "Merge", 70)
+        .opened_with(&[key(Modifiers::NONE, Key::M)]);
 }
