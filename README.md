@@ -136,6 +136,8 @@ the window needs the library `xkbcommon-x11` under X11.
 - Paint textures in the workspace `Texture`, on the model or on the image beside it. Select an
   object, choose what to paint, such as its color or its roughness, and hold the left button.
   See [Painting](#painting) for the keys.
+- Say where the image goes on a mesh that can be edited in the workspace `UV`. See
+  [Texture coordinates](#texture-coordinates).
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
   theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
@@ -145,6 +147,57 @@ The other shortcuts are in the menu `Help`. On macOS, the menus are in the bar o
 Scenes are files `.scene` of the project. They keep every entity with its components, by
 id, except what a component marks `#[reflect(ignore)]` and those that are `transient`. A
 file only changes where the scene did, so versions of it can be compared.
+
+### Painting
+
+| Key | What it does |
+| --- | --- |
+| F, then move and click | Size of the brush |
+| Shift+F, then move and click | Strength of the brush |
+| `[` and `]` | Smaller and larger brush |
+| X | Swap the two colors |
+| Shift+X | Take the color under the mouse |
+| Ctrl while painting | Paint with the other color. With the clone brush, choose what to copy |
+| Shift while painting | Blur |
+| Escape while painting | Take the stroke back |
+| Alt and the left button, middle or right button | Turn around the model, or slide the image |
+| Home over the image | Show the whole image |
+
+A stroke is a single change to undo. The brush can copy what it does on the other side of the
+model, and spare what is hidden. Colors go past the borders of what the model shows, by the
+number of pixels of `Margin`, for seams not to be seen.
+
+Materials are files `.material`, and textures are images of the project. What was painted is
+written when the scene is saved. A file that another program changes meanwhile is read again,
+unless it was also changed here.
+
+A mesh that can be edited has several materials if its faces need them. The panel `Material`
+adds and removes them, and gives one to the selected faces. The brush paints the images of the
+one that is chosen.
+
+### Texture coordinates
+
+The panel `UV` shows the faces of the mesh over its image, where each one takes its colors. It
+shows those that are selected on the model, or all of them if none is. The menu `UV` unfolds
+the faces along the seams, projects the image on them, and packs the islands so that they do
+not cover each other. Mark the seams on the model first, as the cuts to lay it flat.
+
+The tools of the workspace `Modeling` are in the view beside it, to choose faces and mark seams.
+The panel `Last operation` changes the settings of what was just done, such as the margin
+between the islands.
+
+| Key over the image | What it does |
+| --- | --- |
+| 1, 2, 3 and 4 | Select points, edges, faces or whole islands |
+| Click, or drag a rectangle | Select. Shift adds, and Ctrl with a rectangle takes away |
+| A, Alt+A and Ctrl+I | Select everything, nothing, or the rest |
+| L and Shift+L | Select the island under the mouse, or leave it out |
+| G, R and S | Move, turn and resize, until a click. Escape gives up |
+| X or Y meanwhile | Along this axis only |
+| A number meanwhile | By exactly this much. Ctrl goes by steps |
+| V | Stitch the selected edges to the faces that they touch on the model |
+| M | Join the points into one |
+| P and Alt+P | Pin points, which stay in place when their faces are unfolded, and free them |
 
 ### Editable meshes
 
@@ -187,29 +240,6 @@ modifier, write a component that implements `Modifier`, and register it with
 `provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
 `ModifierLook`. An operation is the same with `provide_operation` and `OperationLook`, which
 also has its menus and its shortcuts.
-
-### Painting
-
-| Key | What it does |
-| --- | --- |
-| F, then move and click | Size of the brush |
-| Shift+F, then move and click | Strength of the brush |
-| `[` and `]` | Smaller and larger brush |
-| X | Swap the two colors |
-| Shift+X | Take the color under the mouse |
-| Ctrl while painting | Paint with the other color. With the clone brush, choose what to copy |
-| Shift while painting | Blur |
-| Escape while painting | Take the stroke back |
-| Alt and the left button, middle or right button | Turn around the model, or slide the image |
-| Home over the image | Show the whole image |
-
-A stroke is a single change to undo. The brush can copy what it does on the other side of the
-model, and spare what is hidden. Colors go past the borders of what the model shows, by the
-number of pixels of `Margin`, for seams not to be seen.
-
-Materials are files `.material`, and textures are images of the project. What was painted is
-written when the scene is saved. A file that another program changes meanwhile is read again,
-unless it was also changed here.
 
 ### Use it with an AI
 
@@ -261,6 +291,10 @@ Plugins of the editor complete each other as those of the engine do, with extens
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
 view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
 user chooses for several panels, such as the current tool, is in `PanelContext::session`.
+
+`uv_types` has the calculations on texture coordinates: islands, unfolding, projections and
+packing. The plugin `uv` makes operations of them, in the extension points of
+`modeling_types`, and the menu `UV` shows any operation that asks to be in it.
 
 `paint_editor_types` has those of painting: brushes, blend modes and falloffs. All of the ones
 that come with the editor are in `brushes_editor`, so another plugin can bring its own in the

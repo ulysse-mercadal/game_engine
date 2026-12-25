@@ -2,6 +2,7 @@
 
 mod files;
 mod image_field;
+mod mesh_parts;
 mod panel;
 mod slots;
 mod surface;

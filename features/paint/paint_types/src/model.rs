@@ -50,6 +50,8 @@ const MAX_PASSES: u64 = 4;
 /// An image shown by the surface of a model.
 pub struct ModelCanvas {
     triangles: Vec<Triangle>,
+    /// The triangles after these ones only hide what is behind them.
+    painted: usize,
     planes: Vec<Plane>,
     look: Look,
     cover: Cover,
@@ -88,11 +90,21 @@ impl Look {
     }
 
     /// The place must be in front of the eye.
+    /// Returns where it is on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - From the eye.
     fn on_screen(&self, place: Vec3) -> Vec2 {
         let scale = self.scale_at(-place.z);
         self.center() + Vec2::new(place.x, -place.y) * scale
     }
 
+    /// How many points of the screen a length of 1 takes.
+    ///
+    /// # Arguments
+    ///
+    /// * `depth` - How far it is from the eye.
     fn scale_at(&self, depth: f32) -> f32 {
         match self.is_perspective {
             true => self.scale / depth,
@@ -100,6 +112,11 @@ impl Look {
         }
     }
 
+    /// The line that goes from the eye through a place of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     fn sight(&self, place: Vec2) -> Sight {
         let aside = (place - self.center()) / self.scale;
         let aside = Vec3::new(aside.x, -aside.y, 0.0);
@@ -117,12 +134,24 @@ impl Look {
 
     /// Distance in front of a plane that goes along the sight, whose trace is a straight line
     /// of the picture at `position` along an axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - From the eye.
+    /// * `axis` - The direction, on the picture.
+    /// * `position` - From -1 to 1.
     fn beyond(&self, place: Vec3, axis: Vec3, position: f32) -> f32 {
         let depth = if self.is_perspective { -place.z } else { 1.0 };
         place.dot(axis) * self.scale - position * depth
     }
 
     /// The part of a triangle inside a square of the picture.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangle` - From the eye.
+    /// * `low` - The lowest corner of the square.
+    /// * `high` - Its highest corner.
     fn cut(&self, triangle: Polygon, low: Vec2, high: Vec2) -> Polygon {
         let [low, high] = [low, high].map(|place| place - self.center());
         triangle
@@ -133,6 +162,10 @@ impl Look {
     }
 
     /// The part of a triangle that is far enough from the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangle` - The triangle.
     fn seen(&self, triangle: &Triangle) -> Polygon {
         let corners = triangle.map(|corner| Point {
             place: corner.place,
@@ -143,6 +176,11 @@ impl Look {
 }
 
 impl Plane {
+    /// The plane that a triangle is in.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangle` - The triangle.
     fn of(triangle: &Triangle) -> Self {
         let [a, b, c] = triangle.map(|corner| corner.place);
         let normal = (b - a).cross(c - a).normalize_or_zero();
@@ -150,6 +188,11 @@ impl Plane {
         Self { normal, offset }
     }
 
+    /// Whether the eye is in front of the plane.
+    ///
+    /// # Arguments
+    ///
+    /// * `look` - How the scene is seen.
     fn shows_front(&self, look: &Look) -> bool {
         match look.is_perspective {
             true => self.offset < 0.0,
@@ -158,6 +201,11 @@ impl Plane {
     }
 
     /// `None` for a plane seen from its edge.
+    /// Returns how far the sight goes to reach the plane.
+    ///
+    /// # Arguments
+    ///
+    /// * `sight` - The line to follow.
     fn depth(&self, sight: &Sight) -> Option<f32> {
         let slope = self.normal.dot(sight.direction);
         let depth = (self.offset - self.normal.dot(sight.origin)) / slope;
@@ -166,11 +214,20 @@ impl Plane {
 }
 
 impl ModelCanvas {
+    /// Prepares a model to be painted.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangles` - Those of the model, from the eye.
+    /// * `look` - How the scene is seen.
+    /// * `cover` - The size of the image, and how it goes on out of its borders.
+    /// * `rules` - What the brush leaves alone.
     pub fn new(triangles: Vec<Triangle>, look: Look, cover: Cover, rules: Rules) -> Self {
         let planes: Vec<_> = triangles.iter().map(Plane::of).collect();
         let columns = (look.size.x / CELL).ceil().max(1.0) as usize;
         let rows = (look.size.y / CELL).ceil().max(1.0) as usize;
         let mut canvas = Self {
+            painted: triangles.len(),
             front: Front::new(look.size),
             cells: vec![Vec::new(); columns * rows],
             triangles,
@@ -186,7 +243,27 @@ impl ModelCanvas {
         canvas
     }
 
+    /// Adds triangles that show another image.
+    ///
+    /// # Arguments
+    ///
+    /// * `others` - From the eye. They hide the model, but are not painted.
+    pub fn with_others(mut self, others: impl IntoIterator<Item = Triangle>) -> Self {
+        if self.rules.skips_hidden {
+            for triangle in others {
+                self.planes.push(Plane::of(&triangle));
+                self.triangles.push(triangle);
+                self.place(self.triangles.len() - 1);
+            }
+        }
+        self
+    }
+
     /// Finds where a triangle is in the picture.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the triangle.
     fn place(&mut self, index: usize) {
         let plane = self.planes[index];
         if plane.normal == Vec3::ZERO || (self.rules.skips_back && !plane.shows_front(&self.look)) {
@@ -206,7 +283,8 @@ impl ModelCanvas {
         };
         let last = self.cells.len() / self.columns - 1;
         let cell = |place: f32, last: usize| ((place / CELL) as usize).min(last);
-        for row in cell(low.y, last)..=cell(high.y, last) {
+        let rows = cell(low.y, last)..=cell(high.y, last);
+        for row in rows.filter(|_| index < self.painted) {
             for column in cell(low.x, self.columns - 1)..=cell(high.x, self.columns - 1) {
                 self.cells[row * self.columns + column].push(index as u32);
             }
@@ -219,6 +297,11 @@ impl ModelCanvas {
     }
 
     /// The triangles that may be in a square of the picture.
+    ///
+    /// # Arguments
+    ///
+    /// * `low` - The lowest corner of the square, on the screen.
+    /// * `high` - Its highest corner.
     fn near(&self, low: Vec2, high: Vec2) -> Vec<u32> {
         let rows = self.cells.len() / self.columns;
         let cells = |low: f32, high: f32, count: usize| {
@@ -239,19 +322,30 @@ impl ModelCanvas {
     }
 
     /// The point of the surface that is seen at a place of the screen, from the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     pub fn surface(&self, place: Vec2) -> Option<Vec3> {
         let (index, weights) = self.hit(place)?;
         let [a, b, c] = self.triangles[index as usize].map(|corner| corner.place);
         Some(a * weights.x + b * weights.y + c * weights.z)
     }
 
-    /// The first triangle at a place of the screen, and how close it is to each corner.
+    /// The first triangle at a place of the screen, and how close it is to each corner. The border
+    /// of the triangle may be a bit before the place, in the same pixel.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     fn hit(&self, place: Vec2) -> Option<(u32, Vec3)> {
         let sight = self.look.sight(place);
         if let Some(index) = self.known_front(place) {
+            if index as usize >= self.painted {
+                return None;
+            }
             let point =
                 sight.origin + sight.direction * self.planes[index as usize].depth(&sight)?;
-            // Its border may be a bit before the place, in the same pixel.
             let weights = weights(&self.triangles[index as usize], point).max(Vec3::ZERO);
             return Some((index, weights / weights.element_sum()));
         }
@@ -268,6 +362,10 @@ impl ModelCanvas {
     }
 
     /// The triangles that may be at a place of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     fn cell(&self, place: Vec2) -> &[u32] {
         let inside = place - self.look.min;
         if inside.min_element() < 0.0 || !inside.cmplt(self.look.size).all() {
@@ -279,6 +377,11 @@ impl ModelCanvas {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// The triangle that was drawn at a place of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     fn known_front(&self, place: Vec2) -> Option<u32> {
         let inside = place - self.look.min;
         let is_known = self.rules.skips_hidden && inside.min_element() >= 0.0;
@@ -286,6 +389,13 @@ impl ModelCanvas {
     }
 
     /// How much the user sees of a point of a triangle.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the triangle.
+    /// * `place` - The point, from the eye.
+    /// * `on_screen` - Where the point is on the screen.
+    /// * `weights` - How close it is to each corner.
     fn visibility(&self, index: u32, place: Vec3, on_screen: Vec2, weights: Vec3) -> f32 {
         let inside = on_screen - self.look.min;
         let is_in_view = inside.cmpge(Vec2::ZERO).all() && inside.cmplt(self.look.size).all();
@@ -308,6 +418,14 @@ impl ModelCanvas {
         (facing / SIDE).clamp(0.0, 1.0)
     }
 
+    /// Whether something is in front of a point of a triangle. A surface that goes on in another
+    /// triangle is not behind itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the triangle.
+    /// * `place` - The point, from the eye.
+    /// * `on_screen` - Where the point is on the screen.
     fn is_hidden(&self, index: u32, place: Vec3, on_screen: Vec2) -> bool {
         let inside = on_screen - self.look.min;
         let front = match self.rules.skips_hidden {
@@ -319,7 +437,6 @@ impl ModelCanvas {
         };
         let depth = -place.z;
         let front = self.planes[front as usize].depth(&self.look.sight(on_screen));
-        // A surface that goes on in another triangle is not behind itself.
         let tolerance = depth.abs() * 1e-3 + 2.0 / self.look.scale_at(depth);
         front.is_some_and(|front| depth > front + tolerance)
     }
@@ -380,7 +497,7 @@ impl Canvas for ModelCanvas {
         let count = self.cover.size.x * self.cover.size.y;
         let mut is_shown = vec![false; count as usize];
         let mut left = count;
-        for triangle in &self.triangles {
+        for triangle in &self.triangles[..self.painted] {
             let uvs = UvTriangle(triangle.map(|corner| corner.uv));
             if left == 0 || self.cover.is_whole(&uvs) {
                 return (0..count).collect();
@@ -396,6 +513,11 @@ impl Canvas for ModelCanvas {
 }
 
 /// How close a point of a triangle is to each corner. A number is below 0 out of it.
+///
+/// # Arguments
+///
+/// * `triangle` - The triangle.
+/// * `point` - From the eye, in the plane of the triangle.
 fn weights(triangle: &Triangle, point: Vec3) -> Vec3 {
     let [a, b, c] = triangle.map(|corner| corner.place);
     let normal = (b - a).cross(c - a);
@@ -405,6 +527,11 @@ fn weights(triangle: &Triangle, point: Vec3) -> Vec3 {
 }
 
 impl Front {
+    /// An empty picture.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - In points of the screen.
     fn new(size: Vec2) -> Self {
         let [width, height] = size.ceil().max(Vec2::ONE).to_array().map(|it| it as usize);
         Self {
@@ -416,6 +543,12 @@ impl Front {
     }
 
     /// Draws a polygon without holes, whose corners start from the top left of the picture.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the triangle.
+    /// * `corners` - In order.
+    /// * `depth` - How far the polygon is at a place, from the top left of the picture.
     fn draw(&mut self, index: u32, corners: &[Vec2], depth: impl Fn(Vec2) -> Option<f32>) {
         let rows = corners.iter().map(|corner| corner.y);
         let (top, bottom) = rows.fold((f32::MAX, f32::MIN), |(top, bottom), y| {
@@ -446,6 +579,11 @@ impl Front {
         }
     }
 
+    /// The triangle in front at a place.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - From the top left of the picture.
     fn at(&self, place: Vec2) -> Option<u32> {
         let [x, y] = place.to_array().map(|it| it as usize);
         let index = *self.triangles.get(y * self.width + x)?;
@@ -453,6 +591,11 @@ impl Front {
     }
 
     /// Whether a triangle is in front right next to a place: its border is drawn no better.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - From the top left of the picture.
+    /// * `index` - The number of the triangle.
     fn is_beside(&self, place: Vec2, index: u32) -> bool {
         let steps = [-1.0, 0.0, 1.0];
         let near = steps.iter().flat_map(|x| steps.map(|y| Vec2::new(*x, y)));
@@ -464,6 +607,11 @@ impl Front {
 }
 
 /// Where a line of the picture enters and leaves a polygon.
+///
+/// # Arguments
+///
+/// * `corners` - In order.
+/// * `y` - Where the line is, from the top.
 fn crossed(corners: &[Vec2], y: f32) -> Option<(f32, f32)> {
     let sides = corners.iter().zip(corners.iter().cycle().skip(1));
     let crossed = sides.filter(|(a, b)| (a.y <= y) != (b.y <= y));
@@ -507,6 +655,12 @@ mod tests {
 
     /// A square of side 2 that faces the eye. It shows the whole height of the image, from
     /// `left` to `right`.
+    ///
+    /// # Arguments
+    ///
+    /// * `depth` - How far it is from the eye.
+    /// * `left` - Texture coordinate of its left side.
+    /// * `right` - Texture coordinate of its right side.
     fn square(depth: f32, [left, right]: [f32; 2]) -> [Triangle; 2] {
         let corner = |x: f32, y: f32| Corner {
             place: Vec3::new(x, y, -depth),
@@ -522,6 +676,13 @@ mod tests {
         [[a, b, c], [a, c, d]]
     }
 
+    /// What a brush touches, by pixel.
+    ///
+    /// # Arguments
+    ///
+    /// * `canvas` - What shows the image.
+    /// * `center` - On the screen.
+    /// * `radius` - In points of the screen.
     fn touched(canvas: &ModelCanvas, center: Vec2, radius: f32) -> BTreeMap<u32, Touched> {
         let mut found = BTreeMap::new();
         canvas.touch(&Dab { center, radius }, &mut |it| {
@@ -530,11 +691,39 @@ mod tests {
         found
     }
 
+    /// Without the rule, the brush goes through.
+    #[test]
+    fn what_shows_another_image_only_hides() {
+        let wall = square(1.0, [0.0, 1.0]);
+        let screen = wall.map(|triangle| {
+            triangle.map(|corner| Corner {
+                place: Vec3::new(
+                    corner.place.x / 4.0,
+                    corner.place.y / 4.0,
+                    corner.place.z / 2.0,
+                ),
+                ..corner
+            })
+        });
+        let canvas = ModelCanvas::new(wall.to_vec(), LOOK, COVER, CAREFUL);
+        let middle = LOOK.center();
+        let corner = LOOK.on_screen(wall[0][0].place * Vec3::new(0.9, 0.9, 1.0));
+        assert!(canvas.at(middle).is_some());
+        let blank = Pixels::new([64; 2], vec![0; 64 * 64 * 4]);
+        let all = canvas.area(middle, &blank, 0.0);
+        let canvas = canvas.with_others(screen);
+        assert!(canvas.at(middle).is_none(), "the other one is in front");
+        assert!(canvas.at(corner).is_some());
+        assert_eq!(canvas.area(middle, &blank, 0.0), all);
+        let canvas = ModelCanvas::new(wall.to_vec(), LOOK, COVER, ALL).with_others(screen);
+        assert!(canvas.at(middle).is_some());
+    }
+
+    /// The square fills the picture, so a pixel takes 200 / 64 points.
     #[test]
     fn the_brush_touches_the_pixels_seen_under_it() {
         for look in [LOOK, FLAT] {
             let canvas = ModelCanvas::new(square(1.0, [0.0, 1.0]).to_vec(), look, COVER, CAREFUL);
-            // The square fills the picture, so a pixel takes 200 / 64 points.
             let center = LOOK.min + 50.0;
             let found = touched(&canvas, center, 20.0);
             let expected = std::f32::consts::PI * (20.0_f32 * 64.0 / 200.0).powi(2);
@@ -560,9 +749,9 @@ mod tests {
         }
     }
 
+    /// The square behind is larger on the image, and hidden except when it is asked for.
     #[test]
     fn what_is_hidden_is_not_painted() {
-        // The one behind is larger on the image, and hidden except when it is asked for.
         let mut both = square(1.0, [0.0, 0.5]).to_vec();
         both.extend(square(1.5, [0.5, 1.0]));
         let center = LOOK.min + 100.0;
@@ -601,9 +790,10 @@ mod tests {
         assert!((0.45..0.55).contains(&first.visibility), "{first:?}");
     }
 
+    /// The floor goes from behind the eye to far ahead, with an image for each length of 1. The
+    /// brush is 45 degrees down.
     #[test]
     fn a_floor_that_goes_under_the_eye_can_be_painted() {
-        // From behind the eye to far ahead, with an image for each length of 1.
         let corner = |x: f32, z: f32| Corner {
             place: Vec3::new(x, -1.0, z),
             normal: Vec3::Y,
@@ -611,7 +801,6 @@ mod tests {
         };
         let floor = [corner(-50.0, 50.0), corner(50.0, 50.0), corner(0.0, -90.0)];
         let canvas = ModelCanvas::new(vec![floor], LOOK, COVER, CAREFUL);
-        // 45 degrees down.
         let center = LOOK.min + Vec2::new(100.0, 199.0);
         let found = touched(&canvas, center, 30.0);
         assert!(!found.is_empty());

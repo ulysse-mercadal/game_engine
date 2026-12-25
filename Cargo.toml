@@ -136,6 +136,9 @@ shader_pass = { path = "features/shader_pass/shader_pass" }
 skeleton = { path = "features/skeleton/skeleton" }
 skeleton_editor = { path = "features/skeleton/skeleton_editor" }
 skeleton_types = { path = "features/skeleton/skeleton_types" }
+uv = { path = "features/uv/uv" }
+uv_editor = { path = "features/uv/uv_editor" }
+uv_types = { path = "features/uv/uv_types" }
 stats_editor = { path = "features/stats/stats_editor" }
 
 mesh_testing = { path = "tests/mesh_testing" }
@@ -207,6 +210,10 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.material_types]
+opt-level = 3
+
+# It solves large systems of equations.
+[profile.dev.package.uv_types]
 opt-level = 3
 
 [profile.release]

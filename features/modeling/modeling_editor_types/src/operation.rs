@@ -1,8 +1,9 @@
+use crate::KeptSettings;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{ComponentLook, FieldLook};
-use engine_api::ecs::Value;
+use engine_api::ecs::{ComponentDescriptor, Value};
 
 engine_api::extension_point! {
     /// How the user reaches the operations, and how their settings are shown.
@@ -98,6 +99,31 @@ impl OperationLook {
     pub fn entry(mut self, entry: OperationEntry) -> Self {
         self.entries.push(entry);
         self
+    }
+
+    /// The settings that the operation starts with. `None` if they have no usual values.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptor` - The settings that the operation has.
+    /// * `entry` - The line that the user chose.
+    /// * `kept` - What was kept from the operations before.
+    pub fn first_settings(
+        &self,
+        descriptor: &ComponentDescriptor,
+        entry: &OperationEntry,
+        kept: Option<&KeptSettings>,
+    ) -> Option<Value> {
+        let mut settings = (descriptor.default_value)().ok()?;
+        if let Some(kept) = kept {
+            kept.fill(&mut settings, &self.kept);
+        }
+        for (name, value) in &entry.preset {
+            if let Some(field) = settings.get_mut(name) {
+                field.clone_from(value);
+            }
+        }
+        Some(settings)
     }
 
     /// The next operations that have a setting with this name start with the same value.

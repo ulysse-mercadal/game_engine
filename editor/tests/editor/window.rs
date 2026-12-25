@@ -329,6 +329,19 @@ pub fn write_number(window: &mut Window, field: &str, text: &str) {
     press(window, Modifiers::NONE, Key::Enter);
 }
 
+/// Waits for what is done in the background, then lets the panels use it.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+pub fn finish_tasks(window: &mut Window) {
+    for _ in 0..2 {
+        let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
+        tasks.wait();
+        window.run_steps(3);
+    }
+}
+
 /// Drags the last number that starts with this text to the right.
 pub fn drag_number(window: &mut Window, text: &str) {
     let start = {
