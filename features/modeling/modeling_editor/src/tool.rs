@@ -51,9 +51,9 @@ impl ViewTool for ModelingTool {
         Some(MODELING)
     }
 
+    /// In a mesh, the numbers choose what is selected, and F fills holes: another key
+    /// shows the selection.
     fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
-        // The numbers choose what is selected, and F fills holes: another key shows the
-        // selection.
         let is_editing = session.get::<Modeling>().is_some_and(|it| it.is_editing);
         is_editing && (key == Key::F || DOMAINS.iter().any(|(used, _)| *used == key))
     }
@@ -86,8 +86,9 @@ impl ViewTool for ModelingTool {
         }
     }
 
+    /// The state is taken out of the session, for the context to be used with it, and
+    /// put back at the end.
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
-        // It is put back at the end, so that the context can be used with it.
         let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
         state.scale = ui.pixels_per_point();
         let is_taken = update(ui, ctx, &mut state);
@@ -102,7 +103,11 @@ impl ViewTool for ModelingTool {
     }
 }
 
-/// The click that ends a gesture may be anywhere: it must not press a button too.
+/// Covers the whole window, for the click that ends a gesture not to press a button.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
 fn shield(ui: &Ui) {
     let window = ui.ctx().content_rect();
     let area = Area::new(Id::unique("modeling shield")).order(Order::Foreground);
@@ -112,6 +117,11 @@ fn shield(ui: &Ui) {
 }
 
 /// Tells the engine which mesh is edited, to not draw what the user hid.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read and change.
+/// * `path` - The file of the mesh. `None` if the user changes none.
 fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
     let new = MeshInEdit(path);
     let known = ctx.world.resource::<MeshInEdit>();
@@ -120,14 +130,22 @@ fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
     }
 }
 
-/// Returns whether the mouse is for the tool.
+/// Does what the user asks for in this frame. Returns whether the mouse is for the
+/// tool.
+///
+/// The click that ended an operation does nothing else.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
 fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     let ends_nothing = !std::mem::take(&mut state.ignores_mouse);
     if go_on(ui, ctx, state) {
         return true;
     }
     if !ends_nothing {
-        // The click that ended an operation does nothing else.
         state.ignores_mouse = ui.input(|input| input.pointer.any_down());
         return true;
     }
@@ -175,6 +193,12 @@ pub fn toggle_editing(state: &Modeling, world: WorldView, commands: &mut Command
 }
 
 /// Follows what already started. Returns whether there was something.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
 fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     if !state.is_busy() {
         return false;
@@ -208,6 +232,11 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
 }
 
 /// The steps to follow. A key does the opposite of the setting.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `settings` - The settings of the tools.
 fn steps(ui: &Ui, settings: &ToolSettings) -> Option<Snap> {
     let is_opposite = ui.input(|input| input.modifiers.command);
     (settings.is_snapping != is_opposite).then_some(settings.snap)

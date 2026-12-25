@@ -18,7 +18,15 @@ pub struct FileChoices {
 }
 
 impl FileChoices {
-    /// Reads nothing for a component that has no such field.
+    /// Reads what the fields for files need: the files of the project, their kinds and
+    /// their pictures. Reads nothing for a component that has no such field.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Any part of the window.
+    /// * `ctx` - What the panel can read and change.
+    /// * `look` - How the component is shown.
+    /// * `value` - The value of the component.
     pub fn read(
         ui: &Ui,
         ctx: &mut PanelContext,
@@ -44,6 +52,10 @@ impl FileChoices {
 }
 
 /// Every text inside a value.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn texts(value: &Value) -> Box<dyn Iterator<Item = &str> + '_> {
     match value {
         Value::String(text) => Box::new(std::iter::once(&**text)),
@@ -54,12 +66,23 @@ fn texts(value: &Value) -> Box<dyn Iterator<Item = &str> + '_> {
 }
 
 /// Whether a field refers to a file, or has a part that does.
+///
+/// # Arguments
+///
+/// * `look` - How the field is shown.
 fn is_file(look: &FieldLook) -> bool {
     matches!(look.kind, FieldKind::File(_)) || look.fields.iter().any(is_file)
 }
 
-/// Lets the user choose a file of this kind. `path` is `None` for several ones. Returns
-/// the new path.
+/// Lets the user choose a file. Returns the new path.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - The name of the field, for the user.
+/// * `path` - The current file. `None` for several ones.
+/// * `kind` - The kind of the files to choose from.
+/// * `choices` - What there is to choose from.
 pub fn file_field(
     ui: &mut Ui,
     name: &str,
@@ -92,13 +115,27 @@ pub fn file_field(
     chosen.filter(|new| Some(new.as_str()) != path)
 }
 
-/// A field is drawn before it knows that something is over it.
+/// Whether the user drags a file of the right kind over a field. This is what the last
+/// frame saw, because a field is drawn before it knows that something is over it.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `name` - The name of the field.
+/// * `kind` - The kind of its files.
 fn is_file_over(ui: &Ui, name: &str, kind: Option<&KindInfo>) -> bool {
     let id = ui.scope_id().with(("file over", name));
     let path = ui.data(|data| data.get_temp::<String>(id));
     path.is_some_and(|path| kind.is_some_and(|kind| kind.includes(&path)))
 }
 
+/// Keeps which file is over a field, for the next frame.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `name` - The name of the field.
+/// * `field` - The field, once it is drawn.
 fn remember_file_over(ui: &Ui, name: &str, field: &Response) {
     let id = ui.scope_id().with(("file over", name));
     match field.dnd_hover_payload::<DraggedFile>() {
@@ -107,13 +144,26 @@ fn remember_file_over(ui: &Ui, name: &str, field: &Response) {
     }
 }
 
-/// Files of another kind are refused.
+/// The file that the user drops on a field. Those of another kind are refused.
+///
+/// # Arguments
+///
+/// * `field` - The field, once it is drawn.
+/// * `kind` - The kind of its files.
 fn dropped(field: &Response, kind: Option<&KindInfo>) -> Option<String> {
     let file = field.dnd_release_payload::<DraggedFile>()?;
     let is_accepted = kind.is_some_and(|kind| kind.includes(&file.path));
     is_accepted.then(|| file.path.clone())
 }
 
+/// A list of the files of a kind. Returns the one that the user clicks.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `current` - The current file, which has a mark.
+/// * `kind` - The kind to list.
+/// * `listing` - The files of the project.
 fn file_menu(
     ui: &mut Ui,
     current: Option<&str>,

@@ -23,7 +23,16 @@ pub const DOMAINS: [(Key, Domain); 3] = [
     (Key::Num3, Domain::Face),
 ];
 
-/// Selects in the mesh, and starts operations on it.
+/// Selects in the mesh, and starts operations on it, from the bar, the keys, the menus
+/// or a click.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+/// * `is_over` - Whether the mouse is over the view, and the keys are for it.
 pub fn edit(
     ui: &mut Ui,
     ctx: &mut ToolContext,
@@ -99,7 +108,13 @@ pub fn edit(
     }
 }
 
-/// The keys are for the mesh while the mouse is over the view, and not for its object.
+/// Keeps the keys of the operations for the mesh while the mouse is over the view, so
+/// that they do nothing to its object.
+///
+/// # Arguments
+///
+/// * `commands` - What tells the editor to leave them.
+/// * `choices` - The operations.
 fn hold_shortcuts(commands: &mut Commands, choices: &[Choice]) {
     let of_menus = menus(choices).into_iter().flat_map(|menu| menu.shortcuts);
     let of_choices = choices.iter().flat_map(|choice| &choice.entry.shortcuts);
@@ -108,6 +123,15 @@ fn hold_shortcuts(commands: &mut Commands, choices: &[Choice]) {
     }
 }
 
+/// Selects what is under the mouse. With Shift or Ctrl, the rest stays selected.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+/// * `pointer` - Where the mouse is.
+/// * `modifiers` - The keys that the user holds.
 fn click(
     ctx: &mut ToolContext,
     state: &mut Modeling,
@@ -135,6 +159,14 @@ fn click(
 }
 
 /// Starts an operation, or does it at once if it does not follow the mouse.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+/// * `choice` - The operation.
 fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, choice: Choice) {
     let kept = ctx.session.get_or_default::<KeptSettings>();
     let Some(mut settings) = choice.settings(ctx.world, Some(kept)) else {

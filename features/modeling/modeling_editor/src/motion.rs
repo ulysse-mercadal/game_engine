@@ -43,6 +43,12 @@ struct Held {
 }
 
 impl Motion {
+    /// A movement that starts here.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The point that things turn and grow around.
+    /// * `pointer` - Where the mouse is.
     pub fn new(center: Vec3, pointer: Pos2) -> Self {
         Self {
             center,
@@ -56,14 +62,24 @@ impl Motion {
     }
 
     /// Forgets how the mouse moved, for the next part of an operation.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The point that things turn and grow around from now on.
     pub fn restart(&mut self, center: Vec3) {
         let scrolled = self.scrolled;
         *self = Self::new(center, self.pointer);
         self.scrolled = scrolled;
     }
 
-    /// Reads what happened since the last frame. `is_local` is for the first axis that the
-    /// user holds to.
+    /// Reads what happened since the last frame. Returns how the movement ended, if it
+    /// did.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - What the user did.
+    /// * `projection` - How the view shows the world.
+    /// * `is_local` - Whether the first axis that the user holds to is one of the object.
     pub fn follow(
         &mut self,
         input: &InputState,
@@ -105,6 +121,16 @@ impl Motion {
         is_accepted.then_some(End::Accept)
     }
 
+    /// Moves the mouse of the movement, and turns the angle as much as it did around
+    /// the center.
+    ///
+    /// Close to the center, the mouse has no direction, and the angle stays. The screen
+    /// goes down while angles go up, so they turn the other way.
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - How much the mouse moved, on the screen.
+    /// * `projection` - How the view shows the world.
     fn move_by(&mut self, moved: Vec2, projection: &Projection) {
         let before = self.pointer;
         self.pointer += moved;
@@ -112,15 +138,20 @@ impl Motion {
             return;
         };
         let (from, to) = (before - center, self.pointer - center);
-        // Close to the center, the mouse has no direction.
         if from.length() > 1.0 && to.length() > 1.0 {
-            // The screen goes down, and angles go up.
             let across = from.x * to.y - from.y * to.x;
             self.angle -= across.atan2(from.dot(to));
         }
     }
 
-    /// The same axis again goes from the first system to the other one, then to nothing.
+    /// Holds the movement to an axis. The same one again goes from the first system to
+    /// the other one, then to nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `axis` - The axis: X, Y or Z.
+    /// * `is_plane` - Whether to hold to the two other axes instead.
+    /// * `is_local` - Whether the first system is the one of the object.
     fn hold(&mut self, axis: usize, is_plane: bool, is_local: bool) {
         let new = Held {
             axis,
@@ -137,8 +168,12 @@ impl Motion {
         };
     }
 
-    /// A number, as on a calculator. With some keyboards, digits need Shift: the key alone is
-    /// enough here.
+    /// Reads a number, as on a calculator. With some keyboards, digits need Shift: the
+    /// key alone is enough here.
+    ///
+    /// # Arguments
+    ///
+    /// * `events` - What the user did.
     fn write(&mut self, events: &[Event]) {
         let texts = events.iter().filter_map(|event| match event {
             Event::Text(text) => Some(&**text),
@@ -170,7 +205,13 @@ impl Motion {
         }
     }
 
-    /// What the operation gets, in the world. `object` gives the local axes.
+    /// What the operation gets, in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `projection` - How the view shows the world.
+    /// * `object` - Where the object is, which gives the local axes.
+    /// * `steps` - The steps to follow. `None` to move freely.
     pub fn gesture(
         &self,
         projection: &Projection,
@@ -179,7 +220,6 @@ impl Motion {
     ) -> Gesture {
         let center = projection.point(self.center).unwrap_or(self.start);
         let length = projection.length_at(self.center).unwrap_or(0.0);
-        // The axes of the screen, in the world.
         let axes = AXES.map(|axis| projection.direction(axis));
         let of_screen = |line: usize| Vec3::from(axes.map(|axis| axis[line]));
         let moved = self.pointer - self.start;
@@ -203,7 +243,11 @@ impl Motion {
         }
     }
 
-    /// What the mouse did is left out, but not the numbers.
+    /// The gesture of a mouse that did not move. The numbers that the user typed stay.
+    ///
+    /// # Arguments
+    ///
+    /// * `projection` - How the view shows the world.
     pub fn still_gesture(&self, projection: &Projection) -> Gesture {
         Gesture {
             moved: Vec3::ZERO,
@@ -214,6 +258,7 @@ impl Motion {
         }
     }
 
+    /// Where the mouse would be if it had not slowed down for Shift.
     pub fn pointer(&self) -> Pos2 {
         self.pointer
     }
@@ -223,7 +268,12 @@ impl Motion {
         &self.typed
     }
 
-    /// The line to draw for the axis that the movement is held to, and which axis it is.
+    /// The lines to draw for the axes that the movement is held to, and which axes they
+    /// are.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - Where the object is, which gives the local axes.
     pub fn held_axes(&self, object: &Affine3A) -> Vec<(usize, [Vec3; 2])> {
         const FAR: f32 = 1000.0;
         let Some(limit) = self.limit else {
@@ -239,6 +289,12 @@ impl Motion {
 }
 
 impl Held {
+    /// The direction of an axis, in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `axis` - The axis: X, Y or Z.
+    /// * `object` - Where the object is, which gives the local axes.
     fn direction(self, axis: usize, object: &Affine3A) -> Vec3 {
         match self.is_local {
             true => object
@@ -248,6 +304,11 @@ impl Held {
         }
     }
 
+    /// What the movement is held to, in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - Where the object is, which gives the local axes.
     fn of(self, object: &Affine3A) -> Limit {
         if !self.is_plane {
             return Limit::Axis(self.direction(self.axis, object));
@@ -258,7 +319,12 @@ impl Held {
     }
 }
 
-/// Goes step by step. A movement along an axis has steps along this axis.
+/// Makes a gesture go step by step. A movement along an axis has steps along this axis.
+///
+/// # Arguments
+///
+/// * `gesture` - The gesture.
+/// * `steps` - The steps.
 fn snapped(gesture: Gesture, steps: Snap) -> Gesture {
     let moved = Gesture {
         typed: None,
@@ -277,7 +343,14 @@ fn snapped(gesture: Gesture, steps: Snap) -> Gesture {
     }
 }
 
-/// The same gesture, for a mesh whose object is at this place.
+/// The same gesture, for a mesh.
+///
+/// Seen from a mirror, things turn the other way.
+///
+/// # Arguments
+///
+/// * `gesture` - The gesture, in the world.
+/// * `place` - Where the object of the mesh is.
 pub fn in_mesh(gesture: Gesture, place: &Affine3A) -> Gesture {
     let to_mesh = place.inverse();
     let size = to_mesh.matrix3.determinant();
@@ -288,7 +361,6 @@ pub fn in_mesh(gesture: Gesture, place: &Affine3A) -> Gesture {
         moved: to_mesh.transform_vector3(gesture.moved),
         away: gesture.away * size.abs().cbrt(),
         view: direction(gesture.view),
-        // Seen from a mirror, things turn the other way.
         angle: gesture.angle * size.signum(),
         limit: gesture.limit.map(|limit| match limit {
             Limit::Axis(axis) => Limit::Axis(direction(axis)),
@@ -298,10 +370,20 @@ pub fn in_mesh(gesture: Gesture, place: &Affine3A) -> Gesture {
     }
 }
 
+/// Whether a character can be in a number.
+///
+/// # Arguments
+///
+/// * `character` - The character.
 fn is_of_number(character: &char) -> bool {
     character.is_ascii_digit() || matches!(character, '.' | ',' | '-')
 }
 
+/// The digit that a key writes.
+///
+/// # Arguments
+///
+/// * `key` - The key.
 fn digit(key: Key) -> Option<char> {
     const KEYS: [Key; 10] = [
         Key::Num0,
@@ -346,6 +428,12 @@ mod tests {
         Motion::new(Vec3::ZERO, pos2(300.0, 200.0))
     }
 
+    /// Checks that two points are at the same place, or almost.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - A point.
+    /// * `b` - The other one.
     fn assert_near(a: Vec3, b: Vec3) {
         assert!(a.distance(b) < 1e-4, "{a} is not {b}");
     }
@@ -397,7 +485,6 @@ mod tests {
         let mut motion = motion();
         motion.write(&[key(Key::Num1), text("1")]);
         motion.write(&[text(",")]);
-        // A French keyboard without Shift.
         motion.write(&[key(Key::Num5), text("(")]);
         motion.write(&[key(Key::Num7), text("7")]);
         motion.write(&[text("-")]);

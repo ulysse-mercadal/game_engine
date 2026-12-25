@@ -4,6 +4,10 @@ use editor_api::egui::{Event, FocusDirection, Key, KeyboardShortcut, Modifiers, 
 
 /// Whether keys are for the view: not while the user writes, holds the mouse, or looks at a
 /// menu or a dialog.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
 pub fn are_free(ui: &Ui) -> bool {
     let has_dialog = ui.memory(|memory| memory.top_modal_layer().is_some());
     let is_writing = ui.ctx().text_edit_focused();
@@ -11,8 +15,13 @@ pub fn are_free(ui: &Ui) -> bool {
     !has_dialog && !is_writing && !is_held && !Popup::is_any_open(ui.ctx())
 }
 
-/// Whether the user just pressed one of these, with exactly these modifiers. The caller knows
-/// that [keys are free](are_free).
+/// Whether the user just pressed one of some keys, with exactly these modifiers. The
+/// caller knows that [keys are free](are_free).
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `shortcuts` - The keys.
 pub fn is_pressed(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> bool {
     let is_one = |event: &Event| match event {
         Event::Key {
@@ -29,13 +38,22 @@ pub fn is_pressed(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> bool {
     ui.input(|input| input.events.iter().any(is_one))
 }
 
-/// The same for a key without modifiers.
+/// Whether the user just pressed a key, without modifiers.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `key` - The key.
 pub fn is_key_pressed(ui: &Ui, key: Key) -> bool {
     is_pressed(ui, &[KeyboardShortcut::new(Modifiers::NONE, key)])
 }
 
 /// Forgets which control the keys are for: Tab would go from one to another, and Enter would
 /// click it.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
 pub fn leave_controls(ui: &Ui) {
     ui.memory_mut(|memory| {
         memory.move_focus(FocusDirection::None);
@@ -45,7 +63,12 @@ pub fn leave_controls(ui: &Ui) {
     });
 }
 
-/// What the user reads for the first of these.
+/// What the user reads for the first of some keys. Empty if there is none.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `shortcuts` - The keys.
 pub fn name(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> String {
     let first = shortcuts.first();
     first.map_or(String::new(), |first| ui.ctx().format_shortcut(first))
