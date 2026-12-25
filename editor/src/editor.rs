@@ -46,6 +46,8 @@ pub struct Editor {
     pub(crate) gamepads: Option<Gamepads>,
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
     pub(crate) captured: Option<Rect>,
+    /// See [`Commands::hold_shortcuts`](editor_api::Commands::hold_shortcuts).
+    pub(crate) are_shortcuts_held: bool,
     pub(crate) messages: Messages,
     pub(crate) workspaces: Workspaces,
     pub(crate) selection: Selection,
@@ -97,6 +99,7 @@ impl Default for Editor {
             game: None,
             gamepads: None,
             captured: None,
+            are_shortcuts_held: false,
             messages: Messages::default(),
             workspaces: Workspaces::default(),
             selection: Selection::default(),
@@ -211,6 +214,7 @@ impl Editor {
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
+        self.are_shortcuts_held = commands.holds_shortcuts();
         for preview in commands.take_previews() {
             if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
                 self.report("scene", error.to_string());

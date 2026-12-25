@@ -76,6 +76,9 @@ impl ViewTool for ModelingTool {
         let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
         state.scale = ui.pixels_per_point();
         let is_taken = update(ui, ctx, &mut state);
+        if state.is_busy() {
+            ctx.commands.hold_shortcuts();
+        }
         ctx.session.insert(state);
         is_taken
     }
@@ -100,6 +103,9 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     let main = ctx.selection.main();
     if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {
         toggle_editing(state, ctx.world, ctx.commands, main);
+    }
+    if ctx.view.contains_pointer() && is_pressed(ui, &[TOGGLE]) {
+        keys::leave_controls(ui);
     }
     match state.edited(ctx.world, main) {
         Some(edited) => {

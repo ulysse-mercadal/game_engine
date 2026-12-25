@@ -223,7 +223,8 @@ impl Editor {
     fn scene_menu(&mut self) -> Menu {
         let workspace = self.workspace();
         let mut actions = self.panels.actions(&self.engine);
-        let is_elsewhere = |action: &Action| action.workspace.is_some_and(|it| it != workspace.id);
+        let is_elsewhere =
+            |action: &Action| action.workspace.is_some() && !workspace.uses(action.workspace);
         actions.retain(|(action, _)| !is_elsewhere(action));
         // For their shortcuts to come first.
         actions.sort_by_key(|(action, _)| action.workspace.is_none());
@@ -336,7 +337,7 @@ impl Editor {
     }
 
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.are_shortcuts_held {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();
