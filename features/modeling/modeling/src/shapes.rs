@@ -63,6 +63,10 @@ struct Done {
 }
 
 /// Computes in the background what changed, and shows what is ready.
+///
+/// # Arguments
+///
+/// * `world` - The one with the objects.
 pub(crate) fn follow(world: &mut World) {
     let Some(mut shapes) = world
         .resource_mut::<Shapes>()
@@ -82,6 +86,10 @@ pub(crate) fn follow(world: &mut World) {
 
 impl Shapes {
     /// Reads the modifiers again if something they depend on changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The one with the objects.
     fn read_steps(&mut self, world: &World) {
         let Some(extensions) = world.resource::<Extensions>() else {
             return;
@@ -115,6 +123,10 @@ impl Shapes {
 
     /// The objects whose mesh is read, with the name of their shape. It also says what the
     /// shapes have to be, and forgets those of nobody.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The one with the objects.
     fn objects(&mut self, world: &World) -> Vec<(Entity, String)> {
         let Some(mut assets) = world.resource_mut::<Assets>() else {
             return Vec::new();
@@ -174,6 +186,11 @@ impl Shapes {
         });
     }
 
+    /// Takes the results that are ready, and starts to compute what is out of date.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The one with the objects.
     fn compute(&mut self, world: &World) {
         let resources = (world.resource_mut::<Assets>(), world.resource::<Tasks>());
         let (Some(mut assets), Some(tasks)) = resources else {
@@ -201,6 +218,11 @@ impl Shapes {
     }
 
     /// Gives to each object what is drawn for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The one with the objects.
+    /// * `objects` - Each object, with the name of the shape that it should have.
     fn show(&mut self, world: &mut World, objects: &[(Entity, String)]) {
         let mut modified = HashMap::new();
         let mut before = std::mem::take(&mut self.shown);
@@ -240,6 +262,11 @@ impl Shape {
     }
 
     /// Gives the new meshes to the renderer, and takes back those that are not used anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `done` - The new result.
+    /// * `assets` - Where the renderer finds the meshes.
     fn replace(&mut self, mut done: Done, assets: &mut Assets) {
         for (instance, mesh) in done.instances.iter().zip(done.meshes.drain(..)) {
             assets.insert(instance.mesh.as_str(), mesh);
@@ -370,6 +397,11 @@ impl Done {
     }
 
     /// Removes its meshes from memory, except those that are still used.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - Where the meshes are.
+    /// * `used` - What is drawn now.
     fn forget(&self, assets: &mut Assets, used: &[MeshInstance]) {
         for instance in &self.instances {
             if !used.iter().any(|it| it.mesh == instance.mesh) {
@@ -380,6 +412,11 @@ impl Done {
 }
 
 /// Whether some entity got, changed or lost this component.
+///
+/// # Arguments
+///
+/// * `world` - The one with the objects.
+/// * `since` - When it was looked at before.
 fn is_changed<T: Component>(world: &World, since: Moment) -> bool {
     let changed = world.query_since::<(Entity, Changed<T>)>(since);
     changed.iter().next().is_some() || world.lost_since::<T>(since)

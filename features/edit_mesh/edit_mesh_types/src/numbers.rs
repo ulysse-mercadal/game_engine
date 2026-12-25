@@ -30,11 +30,15 @@ impl Writer {
 pub struct Reader<'a>(pub &'a [u8]);
 
 impl<'a> Reader<'a> {
-    /// Takes the next bytes. Fails if there are not enough of them.
+    /// Takes the next bytes.
     ///
     /// # Arguments
     ///
     /// * `count` - How many bytes to take.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are not enough bytes left.
     pub fn bytes(&mut self, count: usize) -> Result<&'a [u8], EditMeshError> {
         let parts = self.0.split_at_checked(count);
         let (bytes, rest) = parts.ok_or_else(|| damaged("the end is missing"))?;
@@ -43,6 +47,10 @@ impl<'a> Reader<'a> {
     }
 
     /// Takes a single whole number.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are not enough bytes left.
     pub fn integer(&mut self) -> Result<u32, EditMeshError> {
         Ok(self.integers(1)?[0])
     }
@@ -52,6 +60,10 @@ impl<'a> Reader<'a> {
     /// # Arguments
     ///
     /// * `count` - How many numbers to take.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are not enough bytes left.
     pub fn integers(&mut self, count: usize) -> Result<Vec<u32>, EditMeshError> {
         Ok(self.numbers(count)?.map(u32::from_le_bytes).collect())
     }
@@ -61,6 +73,10 @@ impl<'a> Reader<'a> {
     /// # Arguments
     ///
     /// * `count` - How many numbers to take.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are not enough bytes left.
     pub fn floats(&mut self, count: usize) -> Result<Vec<f32>, EditMeshError> {
         Ok(self.numbers(count)?.map(f32::from_le_bytes).collect())
     }
@@ -70,6 +86,10 @@ impl<'a> Reader<'a> {
     /// # Arguments
     ///
     /// * `count` - How many groups to take.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are not enough bytes left.
     pub fn vectors<const N: usize>(
         &mut self,
         count: usize,
@@ -78,6 +98,11 @@ impl<'a> Reader<'a> {
         Ok(values.as_chunks::<N>().0.to_vec())
     }
 
+    /// Takes the bytes of numbers.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - How many numbers to take.
     fn numbers(
         &mut self,
         count: usize,

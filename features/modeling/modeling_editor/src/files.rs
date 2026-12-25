@@ -64,6 +64,11 @@ impl SavesFiles for SavedMeshes {
     }
 }
 
+/// The meshes of the scene that are not on the disk as they are, by path.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 fn changed(world: WorldView) -> BTreeMap<String, Arc<EditMesh>> {
     let resources = (world.resource::<MeshFiles>(), world.resource::<Assets>());
     match resources {

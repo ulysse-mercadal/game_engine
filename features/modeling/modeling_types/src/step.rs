@@ -14,7 +14,14 @@ pub struct ModifierStep {
 }
 
 impl ModifierStep {
-    /// `None` if the entity has no modifier that is known and enabled.
+    /// Reads a modifier. `None` if it is not one that is known and enabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifier is.
+    /// * `extensions` - The plugins that bring the modifiers.
+    /// * `object` - The one that has the modifier.
+    /// * `modifier` - The entity with the settings.
     pub fn read(
         world: &World,
         extensions: &Extensions,
@@ -37,6 +44,10 @@ impl ModifierStep {
     }
 
     /// Whether it gives the same mesh as another one, from the same one.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The one to compare with.
     pub fn is_same(&self, other: &Self) -> bool {
         self.modifier == other.modifier
             && self.settings.is_same(&*other.settings)
@@ -70,6 +81,15 @@ impl ModifierStep {
         self.follows_objects
     }
 
+    /// Applies the modifier, and returns the new mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifier refuses the mesh, or if it panics.
     pub fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
         let result = self.kind.call(|_| self.settings.apply(mesh, &self.places));
         result.unwrap_or_else(|| Err(ModifierError::new("the modifier stopped working")))
