@@ -18,11 +18,12 @@ struct Passes {
 }
 
 impl RenderNode for GridNode {
+    /// The depth is read as a plain number, because OpenGL cannot load a pixel of a
+    /// depth.
     fn describe(&self) -> NodeDesc {
         NodeDesc {
             inputs: vec![
                 texture_input(COLOR, TextureKind::Float),
-                // Read as a plain number: OpenGL cannot load a pixel of a depth.
                 texture_input("depth", TextureKind::Float),
             ],
             outputs: vec![color_output()],

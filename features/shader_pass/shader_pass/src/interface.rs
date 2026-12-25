@@ -85,6 +85,17 @@ pub struct Output {
 }
 
 impl Interface {
+    /// Reads what a shader asks for and gives.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - Text of the shader.
+    /// * `path` - Path of the shader, for the messages.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the shader is not valid, does not have exactly one `@fragment`
+    /// function, or uses something that a pass cannot give it.
     pub fn read(source: &str, path: &str) -> Result<Self, RenderError> {
         let module = wgsl::parse_str(source)
             .map_err(|error| RenderError::new(error.emit_to_string_with_path(source, path)))?;
@@ -105,6 +116,11 @@ impl Interface {
 
     /// Variables that the shader never uses are not part of its interface: the GPU
     /// would refuse them.
+    ///
+    /// # Arguments
+    ///
+    /// * `module` - The shader.
+    /// * `info` - What the function of the shader uses.
     fn read_variables(&mut self, module: &Module, info: &FunctionInfo) -> Result<(), RenderError> {
         for (handle, variable) in module.global_variables.iter() {
             let Some(place) = variable
@@ -145,6 +161,12 @@ impl Interface {
     }
 }
 
+/// Checks a shader, and tells what its functions use.
+///
+/// # Arguments
+///
+/// * `module` - The shader.
+/// * `capabilities` - What the shader is allowed to use.
 fn validate(
     module: &Module,
     capabilities: Capabilities,
@@ -154,6 +176,10 @@ fn validate(
 }
 
 /// A shader needs a feature if it is not valid without it.
+///
+/// # Arguments
+///
+/// * `source` - Text of the shader.
 fn features(source: &str) -> Features {
     let is_valid = |capabilities| {
         let mut options = Options::new();
@@ -167,6 +193,13 @@ fn features(source: &str) -> Features {
     needed.fold(Features::empty(), |all, (_, feature)| all | *feature)
 }
 
+/// The only function of the shader that gives colors, and its place among the functions
+/// that a card can start.
+///
+/// # Arguments
+///
+/// * `module` - The shader.
+/// * `path` - Path of the shader, for the messages.
 fn fragment<'a>(module: &'a Module, path: &str) -> Result<(usize, &'a EntryPoint), RenderError> {
     let mut fragments = module
         .entry_points
@@ -181,6 +214,12 @@ fn fragment<'a>(module: &'a Module, path: &str) -> Result<(usize, &'a EntryPoint
     }
 }
 
+/// The input that a variable makes. `None` if a pass cannot give such a thing.
+///
+/// # Arguments
+///
+/// * `space` - Where the shader reads the variable.
+/// * `inner` - Its type.
 fn input_kind(space: AddressSpace, inner: &TypeInner) -> Option<InputKind> {
     if let AddressSpace::Storage { access } = space {
         let is_read_only = access == StorageAccess::LOAD;
@@ -207,6 +246,14 @@ fn input_kind(space: AddressSpace, inner: &TypeInner) -> Option<InputKind> {
     Some(InputKind::Texture(kind))
 }
 
+/// The values that the shader reads.
+///
+/// # Arguments
+///
+/// * `module` - The shader.
+/// * `variable` - The variable that holds them.
+/// * `name` - Name of the variable.
+/// * `binding` - Number of its binding.
 fn uniform(
     module: &Module,
     variable: &GlobalVariable,
@@ -225,6 +272,12 @@ fn uniform(
     })
 }
 
+/// A value that the shader reads.
+///
+/// # Arguments
+///
+/// * `module` - The shader.
+/// * `member` - The field of the struct of values.
 fn field(module: &Module, member: &StructMember) -> Result<Field, RenderError> {
     let name = member.name.clone().unwrap_or_default();
     let kind = match &module.types[member.ty].inner {
@@ -251,6 +304,13 @@ fn field(module: &Module, member: &StructMember) -> Result<Field, RenderError> {
     }
 }
 
+/// What the shader gives. A shader that returns a color alone has one output, named
+/// `color`.
+///
+/// # Arguments
+///
+/// * `module` - The shader.
+/// * `entry` - The function that gives the colors.
 fn outputs(module: &Module, entry: &EntryPoint) -> Result<Vec<Output>, RenderError> {
     let nothing = || RenderError::new("the shader must return a color");
     let result = entry.function.result.as_ref().ok_or_else(nothing)?;
@@ -265,6 +325,14 @@ fn outputs(module: &Module, entry: &EntryPoint) -> Result<Vec<Output>, RenderErr
     outputs.collect()
 }
 
+/// One of the colors that the shader gives.
+///
+/// # Arguments
+///
+/// * `module` - The shader.
+/// * `name` - Its name.
+/// * `ty` - Its type.
+/// * `binding` - Where the shader puts it.
 fn output(
     module: &Module,
     name: &str,

@@ -62,7 +62,15 @@ pub struct MapRange {
 }
 
 impl ShadowPlan {
-    /// The first map is around the eye, and each next one is larger.
+    /// Adds the maps of a light that comes from one direction. The first map is around
+    /// the eye, and each next one is larger.
+    ///
+    /// # Arguments
+    ///
+    /// * `light` - The light.
+    /// * `direction` - Where the light goes.
+    /// * `layers` - The layers that the light reaches, one bit for each.
+    /// * `eye` - What the camera sees. Without one, there are no shadows.
     pub fn sun(
         &mut self,
         light: &DirectionalLight,
@@ -88,7 +96,13 @@ impl ShadowPlan {
         self.add(&light.shadows, maps)
     }
 
-    /// One map for each side of the light.
+    /// Adds the maps of a light that goes in every direction, one for each side of it.
+    ///
+    /// # Arguments
+    ///
+    /// * `light` - The light.
+    /// * `position` - Where the light is.
+    /// * `layers` - The layers that the light reaches, one bit for each.
     pub fn point(&mut self, light: &PointLight, position: Vec3, layers: u32) -> MapRange {
         let maps = SIDES.map(|(forward, up)| Planned {
             size: cells(light.shadows.quality, SIDE / 4),
@@ -107,7 +121,13 @@ impl ShadowPlan {
         self.add(&light.shadows, maps)
     }
 
-    /// Does nothing if there is not enough room for all of them.
+    /// Adds the maps of a light. Does nothing if it has no shadows, or if there is not
+    /// enough room for all of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `shadows` - The settings of the shadows.
+    /// * `maps` - The maps.
     fn add<const N: usize>(&mut self, shadows: &Shadows, maps: [Planned; N]) -> MapRange {
         if !shadows.is_on || self.maps.len() + N > MAX_SHADOW_MAPS {
             return MapRange::default();
@@ -144,6 +164,11 @@ impl ShadowPlan {
 }
 
 /// Size of a map, from the one for the best quality.
+///
+/// # Arguments
+///
+/// * `quality` - The quality that the light asks for.
+/// * `best` - Size for the best quality.
 fn cells(quality: ShadowQuality, best: u32) -> u32 {
     match quality {
         ShadowQuality::High => best,
@@ -154,6 +179,11 @@ fn cells(quality: ShadowQuality, best: u32) -> u32 {
 
 /// How far each map goes. What is close to the eye needs more precision, but not all of
 /// it.
+///
+/// # Arguments
+///
+/// * `near` - Where what the eye sees starts.
+/// * `far` - Where the shadows stop.
 fn splits(near: f32, far: f32) -> [f32; CASCADES] {
     std::array::from_fn(|index| {
         let part = (index + 1) as f32 / CASCADES as f32;
@@ -164,6 +194,15 @@ fn splits(near: f32, far: f32) -> [f32; CASCADES] {
 }
 
 /// Center and radius of what each map covers.
+///
+/// With an orthographic camera, everything has the same size on the image, so what
+/// matters is in the middle of what the eye sees. Each map then goes twice as far
+/// around it.
+///
+/// # Arguments
+///
+/// * `eye` - What the camera sees.
+/// * `distance` - How far the shadows go.
 fn spheres(eye: Eye, distance: f32) -> [(Vec3, f32); CASCADES] {
     let Eye { viewpoint, ratio } = eye;
     let position: Vec3 = viewpoint.place.translation.into();
@@ -179,8 +218,6 @@ fn spheres(eye: Eye, distance: f32) -> [(Vec3, f32); CASCADES] {
                 (ahead(middle), radius)
             })
         }
-        // Everything has the same size on the image, so what matters is in the middle of
-        // what the eye sees. Each map goes twice as far around it.
         Lens::Orthographic { height, far } => {
             let middle = ahead((viewpoint.near + far) / 2.0);
             let smallest = height / 2.0 * diagonal;
@@ -190,8 +227,13 @@ fn spheres(eye: Eye, distance: f32) -> [(Vec3, f32); CASCADES] {
 }
 
 /// A sphere around what the eye sees between two distances, as its own distance and its
-/// radius. `corner` is how far a corner of the image is from its center, at a distance of
-/// 1. The sphere stays the same when the eye turns.
+/// radius. The sphere stays the same when the eye turns.
+///
+/// # Arguments
+///
+/// * `start` - The first distance.
+/// * `end` - The second distance.
+/// * `corner` - How far a corner of the image is from its center, at a distance of 1.
 fn around(start: f32, end: f32, corner: f32) -> (f32, f32) {
     let middle = (start + end) / 2.0 * (1.0 + corner * corner);
     let middle = middle.min(end);
@@ -199,6 +241,12 @@ fn around(start: f32, end: f32, corner: f32) -> (f32, f32) {
 }
 
 /// Looks at a sphere in the direction of the light.
+///
+/// # Arguments
+///
+/// * `center` - Center of the sphere.
+/// * `radius` - Radius of the sphere.
+/// * `direction` - Where the light goes.
 fn from_sun((center, radius): (Vec3, f32), direction: Vec3) -> Viewpoint {
     let up = match direction.cross(Vec3::Y).length_squared() < 1e-6 {
         true => Vec3::Z,
@@ -219,6 +267,13 @@ fn from_sun((center, radius): (Vec3, f32), direction: Vec3) -> Viewpoint {
     }
 }
 
+/// The place of something that looks in a direction.
+///
+/// # Arguments
+///
+/// * `from` - Where it is.
+/// * `direction` - Where it looks.
+/// * `up` - What is above it.
 fn looking(from: Vec3, direction: Vec3, up: Vec3) -> Affine3A {
     let eye = glam::camera::rh::view::look_to_mat4(from, direction, up);
     Affine3A::from_mat4(eye).inverse()
@@ -229,6 +284,11 @@ mod tests {
     use super::*;
     use glam::{Vec3Swizzles, Vec4Swizzles};
 
+    /// A camera that looks towards negative Z.
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - Where it is.
     fn eye(from: Vec3) -> Eye {
         Eye {
             viewpoint: Viewpoint {
@@ -241,12 +301,23 @@ mod tests {
     }
 
     /// Where a point is in a map, from -1 to 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `map` - The map.
+    /// * `point` - The point, in the world.
     fn place(map: &ShadowMap, point: Vec3) -> Vec3 {
         let place = map.projection * point.extend(1.0);
         place.xyz() / place.w
     }
 
     /// The smallest map of the sun that has a point.
+    ///
+    /// # Arguments
+    ///
+    /// * `eye` - What the camera sees.
+    /// * `distance` - How far the shadows go.
+    /// * `point` - The point.
     fn map_around(eye: Eye, distance: f32, point: Vec3) -> Option<ShadowMap> {
         let mut plan = ShadowPlan::default();
         let light = DirectionalLight {
@@ -275,6 +346,7 @@ mod tests {
         }
     }
 
+    /// The width is that of what the map covers.
     #[test]
     fn a_plan_has_precise_shadows() {
         let mut plan = eye(Vec3::ZERO);
@@ -284,7 +356,6 @@ mod tests {
             far: 1000.0,
         };
         let map = map_around(plan, 100.0, Vec3::new(7.0, 5.0, 0.0)).unwrap();
-        // Of what the map covers.
         let width = 2.0 / map.projection.transpose().x_axis.xyz().length();
         assert!(width < 25.0, "{width}");
     }

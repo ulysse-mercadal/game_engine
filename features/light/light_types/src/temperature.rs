@@ -3,17 +3,25 @@ use glam::{Mat3, Vec3};
 /// Between which the curve below is right.
 const LIMITS: [f32; 2] = [1000.0, 15000.0];
 
-/// Linear color of something so hot that it shines, in kelvins: 1900 for a candle, 6500
-/// for the light of the day. They all look as bright.
+/// Linear color of something so hot that it shines. They all look as bright. The
+/// reddest ones are out of reach of a screen, so they are only the closest that it can
+/// show.
+///
+/// # Arguments
+///
+/// * `kelvins` - How hot it is: 1900 for a candle, 6500 for the light of the day.
 pub fn temperature_color(kelvins: f32) -> Vec3 {
     let [lowest, highest] = LIMITS;
     let [x, y] = chromaticity(kelvins.clamp(lowest, highest));
     let bright = Vec3::new(x / y, 1.0, (1.0 - x - y) / y);
-    // The reddest ones are out of reach of a screen.
     (TO_SRGB * bright).max(Vec3::ZERO)
 }
 
 /// Place of a black body in the CIE 1931 diagram, from the formula of Krystek (1985).
+///
+/// # Arguments
+///
+/// * `kelvins` - How hot it is.
 fn chromaticity(kelvins: f32) -> [f32; 2] {
     let t = kelvins;
     let u = (0.860_117_76 + 1.541_182_5e-4 * t + 1.286_412e-7 * t * t)

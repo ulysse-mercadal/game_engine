@@ -9,14 +9,21 @@ pub const SIDE: u32 = 64;
 pub struct Atlas;
 
 impl Atlas {
-    /// Returns the area of each square, as in [`ShadowMap`](light_render_types::ShadowMap).
-    /// Without enough room, the largest ones are made smaller.
+    /// Returns the area of each square, as in
+    /// [`ShadowMap`](light_render_types::ShadowMap). Without enough room, the largest
+    /// ones are made smaller.
+    ///
+    /// They are placed from the largest to the smallest, so that each starts where a
+    /// square of its size can.
+    ///
+    /// # Arguments
+    ///
+    /// * `sizes` - Side of each square.
     pub fn pack(mut sizes: Vec<u32>) -> Vec<Vec4> {
         shrink(&mut sizes);
         let mut order: Vec<_> = (0..sizes.len()).collect();
         order.sort_by_key(|index| std::cmp::Reverse(sizes[*index]));
         let mut areas = vec![Vec4::ZERO; sizes.len()];
-        // From the largest to the smallest, each starts where a square of its size can.
         let mut used = 0;
         for index in order {
             let size = sizes[index];
@@ -27,6 +34,11 @@ impl Atlas {
     }
 }
 
+/// Halves the largest squares until they all have room.
+///
+/// # Arguments
+///
+/// * `sizes` - Side of each square.
 fn shrink(sizes: &mut [u32]) {
     let room = SIDE * SIDE * SHADOWS_RATIO;
     while sizes.iter().map(|size| size * size).sum::<u32>() > room {
@@ -37,8 +49,12 @@ fn shrink(sizes: &mut [u32]) {
     }
 }
 
-/// `place` counts the parts along a curve that fills a square before it goes to the next
-/// one, at every scale.
+/// Where a square is, as in [`ShadowMap`](light_render_types::ShadowMap).
+///
+/// # Arguments
+///
+/// * `place` - How many parts are before it, along a curve that fills a square before it goes to the next one, at every scale.
+/// * `size` - Side of the square.
 fn area(place: u32, size: u32) -> Vec4 {
     let square = place / (SIDE * SIDE);
     let inside = place % (SIDE * SIDE);
@@ -50,6 +66,10 @@ fn area(place: u32, size: u32) -> Vec4 {
 }
 
 /// The bits 0, 2, 4 and so on, next to each other.
+///
+/// # Arguments
+///
+/// * `number` - The number that has these bits.
 fn even_bits(number: u32) -> u32 {
     (0..16).fold(0, |found, bit| found | (number >> bit & (1 << bit)))
 }
@@ -58,6 +78,12 @@ fn even_bits(number: u32) -> u32 {
 mod tests {
     use super::*;
 
+    /// Whether two areas share a part.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - The first area.
+    /// * `b` - The second area.
     fn overlap(a: Vec4, b: Vec4) -> bool {
         let apart = |a: f32, size_a: f32, b: f32, size_b: f32| a + size_a <= b || b + size_b <= a;
         !apart(a.x, a.z, b.x, b.z) && !apart(a.y, a.w, b.y, b.w)

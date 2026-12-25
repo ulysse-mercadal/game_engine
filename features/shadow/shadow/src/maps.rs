@@ -39,7 +39,11 @@ struct GpuObjects {
 }
 
 impl ShadowMaps {
-    /// `size` is the height of the texture.
+    /// A node that has not drawn anything yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Height of the texture.
     pub fn new(size: u32) -> Self {
         Self { size, gpu: None }
     }
@@ -89,6 +93,7 @@ impl RenderNode for ShadowMaps {
         Ok(())
     }
 
+    /// The depth is reversed: 0 is far away.
     fn record(&self, context: &mut PassContext) {
         let gpu = self.gpu.as_ref().expect("the node was prepared");
         let lights = context.scene::<SceneLights>();
@@ -101,7 +106,6 @@ impl RenderNode for ShadowMaps {
             queue.write_buffer(&gpu.buffer, offset + STEP, bytes_of(&map.layers));
         }
         let meshes = context.scene::<SceneMeshes>();
-        // The depth is reversed: 0 is far away.
         let depth = context.depth("maps", Some(0.0));
         let mut pass = context.encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("shadow maps"),
@@ -132,6 +136,11 @@ fn offsets() -> impl Iterator<Item = u64> {
 }
 
 /// What may have a shadow in this map.
+///
+/// # Arguments
+///
+/// * `meshes` - The meshes of the scene.
+/// * `map` - The map.
 fn visible<'a>(
     meshes: &'a SceneMeshes,
     map: &'a ShadowMap,
@@ -143,7 +152,14 @@ fn visible<'a>(
     })
 }
 
-/// Neighbors are drawn together.
+/// Instances of a batch that may have a shadow in this map. Neighbors are drawn
+/// together.
+///
+/// # Arguments
+///
+/// * `meshes` - The meshes of the scene.
+/// * `batch` - The batch.
+/// * `map` - The map.
 fn visible_instances(meshes: &SceneMeshes, batch: &Batch, map: &ShadowMap) -> Vec<Range<u32>> {
     let mut ranges: Vec<Range<u32>> = Vec::new();
     for index in batch.instances.clone() {
@@ -159,6 +175,11 @@ fn visible_instances(meshes: &SceneMeshes, batch: &Batch, map: &ShadowMap) -> Ve
     ranges
 }
 
+/// What the shader reads for each map: how to look at the scene, and the layers.
+///
+/// # Arguments
+///
+/// * `device` - The device.
 fn layout(device: &Device) -> BindGroupLayout {
     let entry = |binding| BindGroupLayoutEntry {
         binding,
@@ -176,6 +197,14 @@ fn layout(device: &Device) -> BindGroupLayout {
     })
 }
 
+/// The values of the maps, for the shader. The layers take 16 bytes, because uniforms
+/// go by 16 bytes on some cards.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `layout` - What the shader expects.
+/// * `buffer` - The values of every map.
 fn group(device: &Device, layout: &BindGroupLayout, buffer: &Buffer) -> BindGroup {
     let entry = |binding, size| BindGroupEntry {
         binding,
@@ -188,11 +217,16 @@ fn group(device: &Device, layout: &BindGroupLayout, buffer: &Buffer) -> BindGrou
     device.create_bind_group(&BindGroupDescriptor {
         label: Some("shadow map"),
         layout,
-        // Uniforms go by 16 bytes on some cards.
         entries: &[entry(0, size_of::<ViewUniform>() as u64), entry(1, 16)],
     })
 }
 
+/// Compiles the shader that draws the meshes in a map.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `layout` - What the shader expects for each map.
 fn pipelines(device: &Device, layout: &BindGroupLayout) -> MeshPipelines {
     let sources = [MESH_SHADER, SURFACE_SHADER, include_str!("shadow.wgsl")];
     let shader = device.create_shader_module(ShaderModuleDescriptor {
