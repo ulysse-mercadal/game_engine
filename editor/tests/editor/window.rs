@@ -272,15 +272,23 @@ pub fn window_without_models(editor: Editor) -> Window {
         .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor)
 }
 
-/// Runs the first frames, with the models that are read in the background.
+/// Runs the first frames, with what is read in the background: the models, then their
+/// materials, then the images of these.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
 pub fn show_models(window: &mut Window) {
     window.run_steps(1);
-    window.state().world().resource::<Tasks>().unwrap().wait();
-    window.run_steps(4);
+    let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
+    loop {
+        let started = tasks.started();
+        tasks.wait();
+        window.run_steps(4);
+        if tasks.started() == started {
+            break;
+        }
+    }
 }
 
 /// The window of the project that comes with the engine.

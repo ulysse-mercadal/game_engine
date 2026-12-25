@@ -64,6 +64,12 @@ endif()
 # This separator lets paths contain spaces.
 string(ASCII 31 SEPARATOR)
 list(JOIN ENGINE_RUSTFLAGS "${SEPARATOR}" ENGINE_RUSTFLAGS)
+# A link to something that does not exist is an error.
+set(CARGO_DOC_COMMAND
+    "${CMAKE_COMMAND}" -E env
+    "CARGO_ENCODED_RUSTFLAGS=${ENGINE_RUSTFLAGS}"
+    "CARGO_ENCODED_RUSTDOCFLAGS=${ENGINE_RUSTFLAGS}${SEPARATOR}-D${SEPARATOR}warnings"
+    "${CARGO_EXECUTABLE}")
 set(CARGO_COMMAND
     "${CMAKE_COMMAND}" -E env
     "CARGO_ENCODED_RUSTFLAGS=${ENGINE_RUSTFLAGS}"
@@ -117,8 +123,9 @@ function(cargo_workspace_lint target)
     add_custom_target(${target}
         COMMAND ${CARGO_COMMAND} fmt --all --check
         COMMAND ${CARGO_COMMAND} clippy ${CARGO_COMMON_ARGS} --all-targets --target-dir "${CARGO_TARGET_DIR}" -- -D warnings
+        COMMAND ${CARGO_DOC_COMMAND} doc ${CARGO_COMMON_ARGS} --no-deps --document-private-items --target-dir "${CARGO_TARGET_DIR}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        COMMENT "Checking format and lints"
+        COMMENT "Checking the format, the lints and the documentation"
         USES_TERMINAL
         VERBATIM)
 endfunction()
