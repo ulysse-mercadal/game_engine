@@ -106,6 +106,7 @@ rig_types.workspace = true
 rig_view.workspace = true
 scene.workspace = true
 scene_editor.workspace = true
+scene_editor_types.workspace = true
 scene_types.workspace = true
 screw_modifier.workspace = true
 screw_modifier_editor.workspace = true

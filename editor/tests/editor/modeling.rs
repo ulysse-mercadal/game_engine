@@ -9,13 +9,15 @@ use egui_kittest::Node;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
-use glam::Vec3;
+use glam::{Mat3, Quat, Vec3};
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::Cursor;
+use modeling_editor_types::{Cursor, LastOperation};
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
+use scene_editor_types::ToolSettings;
 use scene_types::{GlobalTransform, Hidden, MeshInstance, Transform};
+use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -975,4 +977,62 @@ fn the_tool_of_the_cursor_takes_the_left_button() {
     let known = cursor(&mut window);
     click_at(&mut window, CORNER);
     assert_eq!(cursor(&mut window), known);
+}
+
+/// Chooses a line of the menu that aligns, and reads the settings that the operation got.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `line` - What the line says.
+fn aligned_with(window: &mut Window, line: &str) -> serde_json::Value {
+    align(window, line);
+    let last = window.state_mut().session().get::<LastOperation>();
+    last.expect("it was done").settings.clone()
+}
+
+#[test]
+fn an_operation_gets_what_is_seen_from_inside_of_the_mesh() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    let turn = Quat::from_rotation_y(FRAC_PI_2);
+    let place = Transform {
+        translation: Vec3::new(1.2, 0.0, 0.0),
+        rotation: turn,
+        scale: Vec3::splat(2.0),
+    };
+    let world = window.state_mut().world_mut();
+    world.insert(object, place).unwrap();
+    window.run_steps(2);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+
+    let grid = aligned_with(&mut window, "Aligner sur la grille");
+    let step = window
+        .state_mut()
+        .session()
+        .get_or_default::<ToolSettings>();
+    let step = step.snap.distance;
+    assert_eq!(grid["step"], step);
+    for point in mesh(&mut window).positions() {
+        let point = place.affine().transform_point3(*point) / step;
+        assert!(point.distance(point.round()) < 1e-3, "{point}");
+    }
+    undo(&mut window);
+
+    let seen = aligned_with(&mut window, "Aplatir");
+    let view: Mat3 = serde_json::from_value(seen["view"].clone()).unwrap();
+    let view = Mat3::from_quat(turn) * view * 2.0;
+    assert!((view.determinant() - 1.0).abs() < 1e-3, "{view}");
+    assert!(view.y_axis.y > 0.3 && view.z_axis.y > 0.0, "{view}");
+    assert!(view.x_axis.y.abs() < 1e-3, "{view}");
+    undo(&mut window);
+
+    let point = Vec3::new(0.5, 2.0, -1.0);
+    window.state_mut().session().insert(Cursor(point));
+    aligned_with(&mut window, "Aligner sur le curseur");
+    for place_in_mesh in mesh(&mut window).positions() {
+        let reached = place.affine().transform_point3(*place_in_mesh);
+        assert!(reached.distance(point) < 1e-4, "{reached}");
+    }
 }
