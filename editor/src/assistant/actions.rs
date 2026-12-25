@@ -134,7 +134,8 @@ impl Editor {
     ///
     /// Fails if one of them does, or if the user stopped them. Nothing is then changed.
     pub(super) fn go_on_with_run(&mut self, ctx: &Context) -> Result<Option<String>, String> {
-        let run = self.action_run.take();
+        let is_its_own = |run: &mut ActionRun| run.is_for(Owner::Assistant);
+        let run = self.action_run.take_if(is_its_own);
         let run = run.ok_or("the user stopped it. Nothing was changed in the scene.")?;
         self.go_on_for_assistant(ctx, run)
     }
@@ -537,7 +538,7 @@ fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'static Ty
 }
 
 /// The part of an answer that a text such as `$1.faces` stands for, or all of it for `$1.answer`.
-/// `None` for any other text.
+/// `None` for any other text, such as a price.
 ///
 /// # Arguments
 ///
@@ -553,6 +554,9 @@ fn answer_of(text: &str, done: &[ActionResult]) -> Result<Option<Value>, String>
     else {
         return Ok(None);
     };
+    if !path.starts_with(char::is_alphabetic) {
+        return Ok(None);
+    }
     let result = number.checked_sub(1).and_then(|index| done.get(index));
     let result = result.ok_or_else(|| format!("there is no action {number} before this one"))?;
     let found = path.split('.').try_fold(&result.answer, |value, name| {

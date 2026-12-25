@@ -106,6 +106,22 @@ impl Editor {
         Ok(())
     }
 
+    /// The path of a scene to open, if it is in the project.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - From the folder of the project.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it leads elsewhere: the scene would then be saved there.
+    pub(crate) fn scene_inside(&self, path: &Path) -> Result<PathBuf, String> {
+        let text = path
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        project_files::inside(&self.file.folder, &text)
+    }
+
     pub(crate) fn open_or_report(&mut self, path: &Path) {
         if let Err(error) = self.open_scene(path) {
             self.report("scene", error.to_string());

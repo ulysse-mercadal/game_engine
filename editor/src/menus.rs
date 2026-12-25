@@ -120,7 +120,7 @@ const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O)
 pub const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
-const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+pub const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_ON_WINDOWS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
@@ -305,7 +305,11 @@ impl Editor {
             Choice::StopGame => self.stop_game(),
             Choice::PauseGame(is_paused) => self.pause_game(is_paused),
             Choice::StepGame => self.step_game(),
-            Choice::Action(id, line) => self.act(ctx, id, Ok(ActionInput::Line(line)), None),
+            Choice::Action(id, line) => {
+                if self.can_change() {
+                    self.act(ctx, id, ActionInput::Line(line), None, None);
+                }
+            }
             Choice::DarkTheme(is_dark) => self.preferences.is_dark = is_dark,
             Choice::Language(language) => {
                 self.set_language(language);

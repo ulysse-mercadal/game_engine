@@ -2,7 +2,7 @@ use crate::{Commands, ComponentLook, GameState, Looks, Party, Selection, Workspa
 use bevy_reflect::std_traits::ReflectDefault;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use engine_api::ecs::{Component, ComponentDescriptor, Entity, Value};
-use engine_api::{CommandError, Extensions, ResourceMap, Task};
+use engine_api::{CommandError, Extensions, ResourceMap, Task, Tasks};
 use serde::{Deserialize, Serialize};
 use ui_kit::tr;
 
@@ -115,6 +115,9 @@ pub struct ActionContext<'a> {
     pub workspace: &'a Workspace,
     /// What the game does. Some changes would not be undone when it stops.
     pub game: GameState,
+    /// Where [`Action::prepare`] computes. A game does not wait for it, unlike for the ones of the
+    /// world.
+    pub tasks: &'a Tasks,
     /// Games that run next to the scene. What an action asks for there is done once its commands
     /// are, and is not undone.
     pub party: Party<'a>,

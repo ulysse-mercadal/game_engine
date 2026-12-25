@@ -8,8 +8,8 @@ use ai_link::ActionCall;
 use editor_api::egui::Context;
 use editor_api::ui_kit::{tr, tr_with};
 use editor_api::{ActionInput, Level, Prepared, Selection};
-use engine_api::Task;
 use engine_api::ecs::catch_panic;
+use engine_api::{Task, Tasks};
 use std::time::{Duration, Instant};
 
 /// How long a frame can work for actions before it is drawn, so that what is fast is done at once.
@@ -21,6 +21,8 @@ const LOOK_PERIOD: Duration = Duration::from_millis(15);
 pub struct ActionRun {
     /// What the user reads.
     name: String,
+    /// What the user reads to undo them, or none for the one of the first change.
+    label: Option<String>,
     owner: Owner,
     steps: Vec<RunStep>,
     done: Vec<ActionResult>,
@@ -40,6 +42,14 @@ pub enum Owner {
     Assistant,
 }
 
+/// An action that waits for those that are being run.
+pub struct Asked {
+    pub id: String,
+    pub input: ActionInput,
+    /// See [`Commands::act_as`](editor_api::Commands::act_as).
+    pub label: Option<String>,
+}
+
 /// An action to run, with its settings.
 pub enum RunStep {
     /// The settings are known.
@@ -51,6 +61,8 @@ pub enum RunStep {
 struct ReadyStep {
     input: ActionInput,
     prepared: Option<Task<Prepared>>,
+    /// A frame already waited for it.
+    has_waited: bool,
 }
 
 /// Where a list of actions is after a frame.
@@ -71,6 +83,17 @@ impl RunStep {
     }
 }
 
+impl ActionRun {
+    /// Whether someone asked for the actions.
+    ///
+    /// # Arguments
+    ///
+    /// * `owner` - Who may have.
+    pub fn is_for(&self, owner: Owner) -> bool {
+        self.owner == owner
+    }
+}
+
 impl Editor {
     /// Gets actions ready to be run with [`go_on_with_actions`](Self::go_on_with_actions).
     ///
@@ -86,6 +109,7 @@ impl Editor {
         steps: Vec<RunStep>,
     ) -> ActionRun {
         ActionRun {
+            label: (owner == Owner::Assistant).then(|| name.clone()),
             name,
             owner,
             steps,
@@ -123,13 +147,12 @@ impl Editor {
                 Err(error) => return Progress::Failed(self.take_back(run, error)),
             }
         }
-        let label = (run.owner == Owner::Assistant).then_some(run.name);
-        self.history.end(run.group, label, None);
+        self.history.end(run.group, run.label, None);
         Progress::Done(run.done)
     }
 
     /// Runs the next action. Returns whether it is done, since it may have to be prepared for longer
-    /// than this frame.
+    /// than this frame. Only the frame that starts it waits a little.
     ///
     /// # Arguments
     ///
@@ -149,23 +172,57 @@ impl Editor {
                     RunStep::Asked(call) => self.input_of(call, &run.done)?,
                 };
                 let prepared = self.prepare_action(step.id(), &input)?;
-                ReadyStep { input, prepared }
+                ReadyStep {
+                    input,
+                    prepared,
+                    has_waited: false,
+                }
             }
         };
         if let Some(prepared) = &ready.prepared {
-            let left = end.saturating_duration_since(Instant::now());
+            let left = match ready.has_waited {
+                true => Duration::ZERO,
+                false => end.saturating_duration_since(Instant::now()),
+            };
             let Some(prepared) = prepared.take_within(left) else {
-                run.next = Some(ready);
+                run.next = Some(ReadyStep {
+                    has_waited: true,
+                    ..ready
+                });
                 return Ok(false);
             };
             let keep = prepared?;
             catch_panic(|| keep(&mut self.session))?;
         }
-        let result = self.run_action(step.id(), &ready.input, None)?;
+        let mut result = self.run_action(step.id(), &ready.input, None, None)?;
+        if run.owner == Owner::Assistant {
+            self.check_opened(&mut result)?;
+        }
         self.finish_change(Ok(result.shown.clone()));
         self.settle_scene();
         run.done.push(result);
         Ok(true)
+    }
+
+    /// Refuses what an AI opens, if it would stop the game of the user or leave the project.
+    ///
+    /// # Arguments
+    ///
+    /// * `result` - What an action did.
+    ///
+    /// # Errors
+    ///
+    /// Fails with why it cannot be opened.
+    fn check_opened(&self, result: &mut ActionResult) -> Result<(), String> {
+        let Some(scene) = result.requests.take_scene() else {
+            return Ok(());
+        };
+        if self.game.is_some() {
+            return Err("the game is started: stop it first".to_owned());
+        }
+        let scene = self.scene_inside(&scene)?;
+        result.requests.open_scene(scene);
+        Ok(())
     }
 
     /// Starts to compute what an action needs, see [`Action::prepare`](editor_api::Action::prepare).
@@ -226,17 +283,28 @@ impl Editor {
         let run = self.action_run.take();
         let is_some = run.is_some();
         if let Some(run) = run {
-            self.take_back(run, String::new());
+            self.give_up(run);
         }
         is_some
     }
 
     /// The same, but only for those of an AI.
     pub(crate) fn cancel_assistant(&mut self) {
-        let run = self.action_run.take_if(|run| run.owner == Owner::Assistant);
+        let run = self.action_run.take_if(|run| run.is_for(Owner::Assistant));
         if let Some(run) = run {
-            self.take_back(run, String::new());
+            self.give_up(run);
         }
+    }
+
+    /// Takes back actions that nobody wants anymore. What they compute goes on by itself, so the next
+    /// ones get other threads.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - The actions.
+    fn give_up(&mut self, run: ActionRun) {
+        self.take_back(run, String::new());
+        self.action_tasks = Tasks::default();
     }
 
     /// Goes on with the actions of the user, then with those asked for meanwhile.
@@ -245,13 +313,13 @@ impl Editor {
     ///
     /// * `ctx` - The window.
     pub(crate) fn go_on_with_user_actions(&mut self, ctx: &Context) {
-        if let Some(run) = self.action_run.take_if(|run| run.owner == Owner::User) {
+        if let Some(run) = self.action_run.take_if(|run| run.is_for(Owner::User)) {
             self.go_on_for_user(ctx, run);
         }
         while self.action_run.is_none()
-            && let Some((id, input)) = self.asked.pop_front()
+            && let Some(asked) = self.asked.pop_front()
         {
-            self.act(ctx, &id, Ok(input), None);
+            self.act(ctx, &asked.id, asked.input, None, asked.label);
         }
     }
 
@@ -263,19 +331,23 @@ impl Editor {
     /// * `id` - The one of the action.
     /// * `input` - Its settings.
     /// * `prepared` - What [`prepare_action`](Self::prepare_action) started.
+    /// * `label` - What the user reads to undo it, or none for the usual one.
     pub(crate) fn act_slowly(
         &mut self,
         ctx: &Context,
         id: &str,
         input: ActionInput,
         prepared: Task<Prepared>,
+        label: Option<String>,
     ) {
         let name = self.action_name(id, &input);
         let step = RunStep::Known(id.to_owned(), input.clone());
         let mut run = self.begin_actions(Owner::User, name, vec![step]);
+        run.label = label;
         run.next = Some(ReadyStep {
             input,
             prepared: Some(prepared),
+            has_waited: false,
         });
         self.go_on_for_user(ctx, run);
     }
