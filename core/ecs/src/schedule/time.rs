@@ -15,6 +15,7 @@ pub struct Time {
 }
 
 impl Time {
+    /// Time to simulate, in seconds, see [`Time::delta`].
     pub fn delta_seconds(&self) -> f32 {
         self.delta.as_secs_f32()
     }
@@ -38,6 +39,13 @@ impl FixedStep {
     /// Past `max_steps` in one frame, late time is dropped and the simulation
     /// slows down, instead of falling further and further behind.
     ///
+    /// # Arguments
+    ///
+    /// * `step` - Length of a step.
+    /// * `max_steps` - Most steps in one frame.
+    ///
+    /// # Panics
+    ///
     /// Panics if `step` or `max_steps` is zero.
     pub fn new(step: Duration, max_steps: u32) -> Self {
         assert!(!step.is_zero(), "the fixed step cannot be zero");
@@ -49,11 +57,16 @@ impl FixedStep {
         }
     }
 
+    /// Length of a step.
     pub fn step(&self) -> Duration {
         self.step
     }
 
     /// Returns how many steps to run for a frame of this length.
+    ///
+    /// # Arguments
+    ///
+    /// * `delta` - Length of the frame.
     pub fn advance(&mut self, delta: Duration) -> u32 {
         self.remaining = self.remaining.saturating_add(delta);
         let due = self.remaining.as_nanos() / self.step.as_nanos();
@@ -71,6 +84,7 @@ impl FixedStep {
         self.remaining = Duration::ZERO;
     }
 
+    /// How far the frame is between the last step and the next one, from 0 to 1.
     pub fn interpolation(&self) -> f32 {
         self.remaining.as_secs_f32() / self.step.as_secs_f32()
     }

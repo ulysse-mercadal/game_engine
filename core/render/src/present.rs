@@ -12,8 +12,12 @@ pub struct Presenter {
 }
 
 impl Presenter {
-    /// `format` is the one of the targets. It must store the colors as they are written: a
-    /// format whose name ends in `Srgb` would convert them a second time.
+    /// Prepares the copies.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    /// * `format` - Format of the targets. It must store the colors as they are written: one whose name ends in `Srgb` would convert them a second time.
     pub fn new(device: &Device, format: TextureFormat) -> Self {
         let shader = device.create_shader_module(include_wgsl!("present.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -40,7 +44,14 @@ impl Presenter {
         Self { pipeline }
     }
 
-    /// Both must have the same size.
+    /// Copies an image on a target of the same size.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    /// * `queue` - Where to send the commands.
+    /// * `image` - The image.
+    /// * `target` - What the window shows.
     pub fn copy(&self, device: &Device, queue: &Queue, image: &TextureView, target: &TextureView) {
         let group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("present"),

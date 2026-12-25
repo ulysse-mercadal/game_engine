@@ -9,7 +9,16 @@ pub struct BitWriter {
 }
 
 impl BitWriter {
-    /// Writes the lowest `bits` bits of a number, lowest first. At most 64.
+    /// Writes the lowest bits of a number, lowest first.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The number.
+    /// * `bits` - How many bits, at most 64.
+    ///
+    /// # Panics
+    ///
+    /// Panics in debug builds if `bits` is more than 64.
     pub fn write(&mut self, value: u64, bits: u32) {
         let mut done = 0;
         while done < bits {
@@ -27,6 +36,10 @@ impl BitWriter {
     }
 
     /// Small numbers take less room: 7 bits for each byte, and one that tells if others follow.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The number.
     pub fn write_small(&mut self, mut value: u64) {
         while value >= 0x80 {
             self.write(value & 0x7f | 0x80, 8);
@@ -35,7 +48,11 @@ impl BitWriter {
         self.write(value, 8);
     }
 
-    /// With their number first.
+    /// Writes bytes, with their number first.
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - The bytes.
     pub fn write_bytes(&mut self, bytes: &[u8]) {
         self.write_small(bytes.len() as u64);
         for byte in bytes {
@@ -66,10 +83,24 @@ pub struct BitReader<'a> {
 }
 
 impl<'a> BitReader<'a> {
+    /// Starts at the first bit.
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - What [`BitWriter::finish`] gave.
     pub fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, position: 0 }
     }
 
+    /// Reads what [`BitWriter::write`] wrote.
+    ///
+    /// # Arguments
+    ///
+    /// * `bits` - How many bits, at most 64.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are not enough bits left, or if `bits` is more than 64.
     pub fn read(&mut self, bits: u32) -> Result<u64, NetworkError> {
         if bits > 64 || self.remaining() < bits as usize {
             return Err(NetworkError::new("the data ends too early"));
@@ -86,6 +117,11 @@ impl<'a> BitReader<'a> {
         Ok(value)
     }
 
+    /// Reads what [`BitWriter::write_small`] wrote.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the data ends too early, or if the number has more than 64 bits.
     pub fn read_small(&mut self) -> Result<u64, NetworkError> {
         let mut value = 0;
         for shift in (0..64).step_by(7) {
@@ -102,9 +138,14 @@ impl<'a> BitReader<'a> {
         Err(NetworkError::new("a number is too large"))
     }
 
+    /// Reads what [`BitWriter::write_bytes`] wrote. Their number is checked before
+    /// memory is taken for them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the data ends too early, or if their number has more than 64 bits.
     pub fn read_bytes(&mut self) -> Result<Vec<u8>, NetworkError> {
         let count = self.read_small()? as usize;
-        // Before memory is taken for them.
         if count > self.remaining() / 8 {
             return Err(NetworkError::new("the data ends too early"));
         }
@@ -156,9 +197,9 @@ mod tests {
         assert_eq!(reader.read_bytes(), Ok(b"hello".to_vec()));
     }
 
+    /// The first bytes announce a lot more than there is.
     #[test]
     fn wrong_data_is_refused() {
-        // Announces a lot more than there is.
         let bytes = [0xff, 0xff, 0xff, 0x7f, 1];
         assert!(BitReader::new(&bytes).read_bytes().is_err());
         assert!(BitReader::new(&[0xff; 20]).read_small().is_err());

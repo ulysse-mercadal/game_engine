@@ -27,6 +27,10 @@ const KEYWORDS: [&str; 22] = [
 ];
 
 /// Whether a text can be the name of something in Lua.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 pub fn is_name(text: &str) -> bool {
     let mut letters = text.chars();
     let first = letters.next();
@@ -35,7 +39,12 @@ pub fn is_name(text: &str) -> bool {
         && !KEYWORDS.contains(&text)
 }
 
-/// They cover the whole text, in order.
+/// The words of a text, with the spaces between them. They cover the whole text, in
+/// order.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 pub fn words(text: &str) -> Vec<Word> {
     let mut words = Vec::new();
     let mut start = 0;
@@ -52,6 +61,10 @@ pub fn words(text: &str) -> Vec<Word> {
 }
 
 /// What a text starts with, and its size.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 fn first(text: &str) -> (WordKind, usize) {
     let line = text.find('\n').unwrap_or(text.len());
     let run = |is_in: fn(char) -> bool| text.find(|it| !is_in(it)).unwrap_or(text.len());
@@ -79,7 +92,12 @@ fn first(text: &str) -> (WordKind, usize) {
     }
 }
 
-/// `[[text]]` or `[==[text]==]`
+/// Size of a text such as `[[text]]` or `[==[text]==]`. `None` if it is not one. One
+/// that never ends takes everything.
+///
+/// # Arguments
+///
+/// * `text` - What starts with it.
 fn long(text: &str) -> Option<usize> {
     let level = text.strip_prefix('[')?.find(|it| it != '=')?;
     let content = text[1 + level..].strip_prefix('[')?;
@@ -88,6 +106,12 @@ fn long(text: &str) -> Option<usize> {
     Some(size.map_or(text.len(), |size| size + level + 2))
 }
 
+/// Size of a text between quotes. One that never ends takes the whole line.
+///
+/// # Arguments
+///
+/// * `line` - What starts with it, until the end of the line.
+/// * `quote` - The quote.
 fn quoted(line: &str, quote: char) -> usize {
     let mut is_escaped = true;
     for (index, letter) in line.char_indices() {

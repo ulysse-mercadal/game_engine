@@ -40,11 +40,12 @@ impl RenderNode for OutlineNode {
         Ok(())
     }
 
+    /// If nothing is highlighted, the image is only copied, because looking for lines
+    /// takes time.
     fn record(&self, context: &mut PassContext) {
         let gpu = self.gpu.as_ref().expect("the node was prepared");
         let highlighted = context.scene::<Highlighted>();
         if highlighted.is_none_or(Highlighted::is_empty) {
-            // Looking for lines takes time.
             return gpu.copy.draw(context, "outline", Vec::new());
         }
         let mask = Resource::Texture(input_view(context, "mask"));

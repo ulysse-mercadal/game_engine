@@ -21,6 +21,14 @@ pub trait Extractor: Send + Sync {
 
     /// Updates its input. It finds there what it wrote the frame before, so it can
     /// keep buffers and send only what changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The world, the card and what the input was the frame before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the input cannot be made from the world.
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError>;
 }
 
@@ -64,6 +72,10 @@ impl Viewpoint {
 
     /// From the world to an image whose width is `ratio` times its height. The depth goes
     /// from 1, near, to 0, far away.
+    ///
+    /// # Arguments
+    ///
+    /// * `ratio` - Width of the image for a height of 1.
     pub fn projection(&self, ratio: f32) -> Mat4 {
         let lens = match self.lens {
             Lens::Perspective { field_of_view } => {

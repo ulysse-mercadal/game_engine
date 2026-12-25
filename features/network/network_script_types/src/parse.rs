@@ -10,6 +10,15 @@ use std::ops::Range;
 /// Of a level, in spaces.
 pub const INDENT: usize = 4;
 
+/// Reads the blocks of a script.
+///
+/// # Arguments
+///
+/// * `text` - Text of the script.
+///
+/// # Errors
+///
+/// Fails if it is not valid Lua, and tells the line.
 pub fn parse(text: &str) -> Result<Body, NetworkError> {
     let tree = full_moon::parse_fallible(text, full_moon::LuaVersion::lua54());
     if let Some(error) = tree.errors().first() {
@@ -22,9 +31,14 @@ pub fn parse(text: &str) -> Result<Body, NetworkError> {
     Ok(reader.body(tree.ast().nodes(), 0, None))
 }
 
-/// Whether a text is one value and nothing else.
+/// Whether a text is one value and nothing else. A comment is refused, because it would
+/// hide what follows. The value is read between parentheses, where nothing else can be,
+/// such as a semicolon.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 pub fn is_value(text: &str) -> bool {
-    // It would hide what follows.
     if words(text)
         .iter()
         .any(|word| word.kind == WordKind::Comment)
@@ -32,7 +46,6 @@ pub fn is_value(text: &str) -> bool {
         return false;
     }
     let tree = full_moon::parse_fallible(
-        // Nothing else can be between parentheses, such as a semicolon.
         &format!("return ({text}\n)"),
         full_moon::LuaVersion::lua54(),
     );
@@ -50,7 +63,12 @@ pub fn is_value(text: &str) -> bool {
     is_one && tree.errors().is_empty()
 }
 
-/// Whether a value is an operation without parentheses around it.
+/// Whether a value is an operation without parentheses around it. A number with a minus
+/// before it, such as `-2`, is not one.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 pub fn is_operation(text: &str) -> bool {
     let tree = full_moon::parse_fallible(&format!("return {text}"), full_moon::LuaVersion::lua54());
     let Some(ast::LastStmt::Return(last)) = tree.ast().nodes().last_stmt() else {
@@ -67,9 +85,14 @@ struct Reader<'a> {
     text: &'a str,
 }
 
-/// Without the spaces and the comments around.
+/// Where something is, without the spaces and the comments around. It ends with its
+/// farthest token, which is not always the last one that is listed: for `a[b]`, the
+/// last one listed is `b`, and the farthest is `]`.
+///
+/// # Arguments
+///
+/// * `node` - The part of the script.
 pub fn span(node: &impl Node) -> Range<usize> {
-    // The last token is not always the farthest: the one of `a[b]` is `b`.
     let ends = node.tokens().filter_map(Node::end_position);
     let start = node.start_position().map_or(0, |it| it.bytes());
     let end = ends.map(|it| it.bytes()).max().unwrap_or(start);
@@ -77,8 +100,14 @@ pub fn span(node: &impl Node) -> Range<usize> {
 }
 
 impl Reader<'_> {
-    /// `start` is the end of what comes before the first block. `parent` is where the block
-    /// around starts.
+    /// The blocks of a body. An empty one gets the margin that the rest of the file
+    /// would give it.
+    ///
+    /// # Arguments
+    ///
+    /// * `block` - The statements.
+    /// * `start` - End of what comes before the first block.
+    /// * `parent` - Where the block around starts. `None` for the script itself.
     fn body(&self, block: &ast::Block, start: usize, parent: Option<usize>) -> Body {
         let blocks: Vec<_> = block
             .stmts()
@@ -94,7 +123,6 @@ impl Reader<'_> {
             .find_map(|block| self.indent(block.span.start));
         let around = parent.map(|parent| {
             let around = self.indent(parent).unwrap_or_default();
-            // As the rest of the file does.
             let has_tabs = around.contains('\t') || self.text.contains("\n\t");
             let level = if has_tabs { "\t" } else { &" ".repeat(INDENT) };
             format!("{around}{level}")
@@ -106,6 +134,12 @@ impl Reader<'_> {
         }
     }
 
+    /// A block, with the comments around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `span` - Where its statement is.
+    /// * `kind` - What it does.
     fn block(&self, span: Range<usize>, kind: BlockKind) -> Block {
         Block {
             comment: self.comment(span.start),
@@ -115,13 +149,21 @@ impl Reader<'_> {
         }
     }
 
-    /// What comes before a place in its line, if it is empty.
+    /// What comes before a place in its line. `None` if it is not only spaces.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place.
     fn indent(&self, place: usize) -> Option<&str> {
         let before = &self.text[self.line_start(place)..place];
         before.trim().is_empty().then_some(before)
     }
 
     /// The end of the comment that follows a place on its line, or this place.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place.
     fn comment_after(&self, place: usize) -> usize {
         let line = self.text[place..].lines().next().unwrap_or_default();
         let rest = line.trim_start_matches([' ', '\t', ';']);
@@ -131,11 +173,23 @@ impl Reader<'_> {
         }
     }
 
+    /// Start of the line of a place.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place.
     fn line_start(&self, place: usize) -> usize {
         self.text[..place].rfind('\n').map_or(0, |end| end + 1)
     }
 
-    /// The lines of comment just above a place.
+    /// The lines of comment just above a place. `None` if there is none, if something
+    /// is before the place on its line, or if the comment starts the script, because it
+    /// is then about all of it. A comment with a bracket is left out: a long one has
+    /// several lines, and does not end like the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place.
     fn comment(&self, place: usize) -> Option<Range<usize>> {
         let mut start = self.line_start(place);
         if !self.text[start..place].trim().is_empty() {
@@ -145,13 +199,11 @@ impl Reader<'_> {
         while let Some(before) = start.checked_sub(1) {
             let line_start = self.line_start(before);
             let line = self.text[line_start..before].trim_start();
-            // A long comment has several lines, and does not end like the others.
             if !line.starts_with("--") || line.contains(['[', ']']) {
                 break;
             }
             start = line_start;
         }
-        // One at the top is about the whole script.
         if start == 0 {
             return None;
         }
@@ -161,6 +213,11 @@ impl Reader<'_> {
         (comment.start < comment.end).then_some(comment.start + spaces..comment.end)
     }
 
+    /// What a statement does. One that is not simple is only code.
+    ///
+    /// # Arguments
+    ///
+    /// * `statement` - The statement.
     fn kind(&self, statement: &Stmt) -> BlockKind {
         let kind = match statement {
             Stmt::FunctionCall(call) => self.call_block(call),
@@ -210,11 +267,22 @@ impl Reader<'_> {
         kind.unwrap_or(BlockKind::Code)
     }
 
-    /// What is after a word such as `do`, in the statement `around`.
+    /// What is after a word such as `do`.
+    ///
+    /// # Arguments
+    ///
+    /// * `block` - The statements.
+    /// * `opening` - The word.
+    /// * `around` - The statement around.
     fn inside(&self, block: &ast::Block, opening: &TokenReference, around: &impl Node) -> Body {
         self.body(block, span(opening).end, Some(span(around).start))
     }
 
+    /// The branches of an `if`.
+    ///
+    /// # Arguments
+    ///
+    /// * `content` - The statement.
     fn condition(&self, content: &ast::If) -> BlockKind {
         let first = self.inside(content.block(), content.then_token(), content);
         let mut branches = vec![(self.expression(content.condition()), first)];
@@ -229,11 +297,22 @@ impl Reader<'_> {
         }
     }
 
+    /// Whether there is a comment in a part.
+    ///
+    /// # Arguments
+    ///
+    /// * `part` - Where it is.
     fn has_comment(&self, part: &Range<usize>) -> bool {
         let words = words(&self.text[part.clone()]);
         words.iter().any(|word| word.kind == WordKind::Comment)
     }
 
+    /// A call that is alone in its statement. `None` if it is not simple. A message
+    /// with a comment inside is only code, because the comment would be lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `content` - The call.
     fn call_block(&self, content: &ast::FunctionCall) -> Option<BlockKind> {
         let (name, arguments) = parts(content)?;
         if let Some(moment) = Moment::from_function(&name) {
@@ -243,9 +322,7 @@ impl Reader<'_> {
         let kind = match (&*name, &*call.arguments) {
             ("transport", [name]) => BlockKind::Transport(name.clone()),
             ("rate", [rate]) => BlockKind::Rate(rate.clone()),
-            // The other functions that declare something.
             ("message", _) => {
-                // They would be lost.
                 let has_comment = self.has_comment(&span(content));
                 let message = message::read(&arguments).filter(|_| !has_comment);
                 BlockKind::Message(message?)
@@ -255,6 +332,13 @@ impl Reader<'_> {
         Some(kind)
     }
 
+    /// A function that is called at a moment. `None` if it is not written in place.
+    ///
+    /// # Arguments
+    ///
+    /// * `moment` - The moment.
+    /// * `arguments` - What is given to it.
+    /// * `call` - The call.
     fn event(
         &self,
         moment: Moment,
@@ -280,7 +364,11 @@ impl Reader<'_> {
         })
     }
 
-    /// `None` for one that is not simple, such as `a.b()`.
+    /// A call, with its arguments. `None` for one that is not simple, such as `a.b()`.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - The call.
     fn call(&self, call: &ast::FunctionCall) -> Option<Call> {
         let (function, arguments) = parts(call)?;
         let place = span(call);
@@ -292,6 +380,11 @@ impl Reader<'_> {
         })
     }
 
+    /// A value. One that is not simple is only code.
+    ///
+    /// # Arguments
+    ///
+    /// * `expression` - The value.
     fn expression(&self, expression: &Lua) -> Expression {
         let kind = match expression {
             Lua::String(token) => message::read_text(token).map(ExpressionKind::Text),
@@ -326,7 +419,12 @@ impl Reader<'_> {
         }
     }
 
-    /// `None` if there is something else than names, or a comment that would be lost.
+    /// The fields of a table, by name. `None` if one has no plain name, or if there is
+    /// a comment, which would be lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `table` - The table.
     fn table(&self, table: &ast::TableConstructor) -> Option<Vec<(String, Expression)>> {
         if self.has_comment(&span(table)) {
             return None;
@@ -341,7 +439,12 @@ impl Reader<'_> {
     }
 }
 
-/// The name of a function and its arguments. `None` for one that is not simple.
+/// The name of a function and its arguments, which can be without parentheses, as in
+/// `transport "udp"`. `None` for one that is not simple.
+///
+/// # Arguments
+///
+/// * `call` - The call.
 fn parts(call: &ast::FunctionCall) -> Option<(String, Vec<Lua>)> {
     let ast::Prefix::Name(name) = call.prefix() else {
         return None;
@@ -354,7 +457,6 @@ fn parts(call: &ast::FunctionCall) -> Option<(String, Vec<Lua>)> {
     };
     let arguments = match &**arguments {
         ast::FunctionArgs::Parentheses { arguments, .. } => arguments.iter().cloned().collect(),
-        // `transport "udp"`
         ast::FunctionArgs::String(text) => vec![Lua::String(text.clone())],
         ast::FunctionArgs::TableConstructor(table) => vec![Lua::TableConstructor(table.clone())],
         _ => return None,
