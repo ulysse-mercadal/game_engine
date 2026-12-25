@@ -13,6 +13,7 @@ mod game;
 mod materials;
 mod modeling;
 mod network;
+mod object_tools;
 mod painting;
 mod properties;
 mod scenes;

@@ -1,7 +1,7 @@
 //! What the user does to the objects without leaving the workspace.
 
 use crate::keys::{self, is_pressed};
-use crate::menus::{Line, bar, button, buttons, menus_at_pointer, shortcuts};
+use crate::menus::{Line, bar, button, buttons, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::operations::choices;
@@ -10,13 +10,15 @@ use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Entry, Icon, menu, tr};
 use modeling_editor_types::{AddMesh, WorkOn, menus};
-use scene_editor_types::{DeleteObjects, ToolContext};
+use scene_editor_types::{DeleteObjects, DuplicateObjects, ToolContext};
 
 /// What the user can do to objects without leaving the workspace.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ObjectAction {
     Follow(Kind),
     Duplicate,
+    /// The copies change with the first ones.
+    DuplicateLinked,
     Delete,
 }
 
@@ -36,7 +38,7 @@ const fn key(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
 }
 
-pub const OBJECT_ENTRIES: [ObjectEntry; 5] = [
+pub const OBJECT_ENTRIES: [ObjectEntry; 6] = [
     ObjectEntry {
         label: "Move",
         icon: Icon::Move,
@@ -62,6 +64,12 @@ pub const OBJECT_ENTRIES: [ObjectEntry; 5] = [
         action: ObjectAction::Duplicate,
     },
     ObjectEntry {
+        label: "Duplicate with the same mesh",
+        icon: Icon::Duplicate,
+        shortcuts: &[KeyboardShortcut::new(Modifiers::ALT, Key::D)],
+        action: ObjectAction::DuplicateLinked,
+    },
+    ObjectEntry {
         label: "Delete",
         icon: Icon::Delete,
         shortcuts: &[key(Key::X), key(Key::Delete)],
@@ -84,10 +92,12 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
     choices.retain(|choice| choice.entry.menu.is_some_and(|menu| menu.id == add.id));
     let lines = Line::all(choices, ctx.extensions, WorkOn::Objects);
     let mut bar = bar(ui, ctx.view.rect);
-    let chosen = buttons(&mut bar, &lines);
+    let all = lines.iter().cloned();
+    let (of_object, others): (Vec<_>, Vec<_>) = all.partition(|line| line.is_in(&menus::OBJECT));
+    let mut chosen = buttons(&mut bar, &others);
     let mut asked = None;
     if !ctx.selection.entities().is_empty() {
-        menu(&button(&mut bar, "Object"), |ui| {
+        menu(&button(&mut bar, menus::OBJECT.label), |ui| {
             for entry in &OBJECT_ENTRIES {
                 let line = Entry::new(tr(entry.label)).icon(entry.icon);
                 let line = line.shortcut(keys::name(ui, entry.shortcuts));
@@ -95,6 +105,7 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
                     asked = Some((entry.action, entry.label));
                 }
             }
+            chosen = entries(ui, &of_object, menus::OBJECT.id).or(chosen.take());
         });
     }
     if is_over {
@@ -159,6 +170,11 @@ pub fn run_on_objects(
         ObjectAction::Duplicate => {
             let objects = selected.to_vec();
             ctx.commands.act(&CopyMeshes { objects });
+            state.moves_copies = true;
+        }
+        ObjectAction::DuplicateLinked => {
+            let objects = selected.to_vec();
+            ctx.commands.act(&DuplicateObjects { objects });
             state.moves_copies = true;
         }
         ObjectAction::Delete => {

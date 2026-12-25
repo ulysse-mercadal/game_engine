@@ -83,6 +83,16 @@ impl Line {
         }
     }
 
+    /// Whether it is in a menu, or in one that is inside of it.
+    ///
+    /// # Arguments
+    ///
+    /// * `menu` - The menu.
+    pub fn is_in(&self, menu: &OperationMenu) -> bool {
+        let mut above = std::iter::successors(self.menu(), |menu| menu.inside);
+        above.any(|above| above.id == menu.id)
+    }
+
     /// The menu that has it. `None` for one that only has a shortcut.
     fn menu(&self) -> Option<&'static OperationMenu> {
         match self {
