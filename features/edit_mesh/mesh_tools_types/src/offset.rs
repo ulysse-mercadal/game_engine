@@ -10,12 +10,18 @@ use glam::Vec3;
 ///
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
-pub fn thickness_directions(mesh: &EditMesh, topology: &Topology) -> Vec<Vec3> {
+/// * `takes` - Tells whether each face counts.
+pub fn thickness_directions(
+    mesh: &EditMesh,
+    topology: &Topology,
+    takes: impl Fn(u32) -> bool,
+) -> Vec<Vec3> {
     const LONGEST: f32 = 5.0;
     let normals = 0..mesh.count(Domain::Face) as u32;
     let normals: Vec<_> = normals.map(|face| mesh.face_normal(face)).collect();
     let direction = |vertex| {
         let corners = topology.vertex_corners(vertex).iter();
+        let corners = corners.filter(|corner| takes(topology.corner_face(**corner)));
         let corners = corners.map(|corner| {
             let normal = normals[topology.corner_face(*corner) as usize];
             (normal, corner_angle(mesh, topology, *corner))

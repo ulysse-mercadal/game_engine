@@ -1,5 +1,5 @@
 use crate::Volumes;
-use edit_mesh_types::{Domain, EditMesh, triangulate};
+use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::catch_panic;
 use glam::DVec3;
 use manifold_rust::manifold::Manifold;
@@ -77,11 +77,7 @@ fn volume(
     let mut known = HashMap::new();
     for face in faces {
         let vertices: Vec<_> = mesh.face(face).vertices().collect();
-        let points = vertices.iter().map(|vertex| mesh.position(*vertex));
-        for corner in triangulate(&points.collect::<Vec<_>>())
-            .into_iter()
-            .flatten()
-        {
+        for corner in mesh.face_triangles(face).into_iter().flatten() {
             let next = known.len() as u64;
             let vertex = *known.entry(vertices[corner]).or_insert_with(|| {
                 let position = mesh.position(vertices[corner]).as_dvec3();

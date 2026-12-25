@@ -1,7 +1,7 @@
 use super::borders::{borders, shared_corners};
 use super::quadric::Quadric;
 use crate::FaceMerger;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, triangulate};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use glam::DVec3;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -599,8 +599,7 @@ fn last(owners: &[u32], mut index: u32) -> u32 {
 /// * `corner_of` - Where the attributes of each corner are.
 fn triangles(mesh: &EditMesh, corner_of: &[u32]) -> Vec<Triangle> {
     let triangles = (0..).zip(mesh.faces()).flat_map(|(face, corners)| {
-        let points = corners.vertices().map(|vertex| mesh.position(vertex));
-        let triangles = triangulate(&points.collect::<Vec<_>>()).into_iter();
+        let triangles = mesh.face_triangles(face).into_iter();
         let start = corners.indices().start;
         triangles.map(move |sides| {
             let corners = sides.map(|side| start + side as u32);

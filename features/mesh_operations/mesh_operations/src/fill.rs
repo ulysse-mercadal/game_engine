@@ -66,7 +66,7 @@ impl Operation for Fill {
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
 /// * `selection` - What is selected.
-fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec<u32>> {
+pub(crate) fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec<u32>> {
     let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
     let edges = selection.elements(Domain::Edge);
     for edge in edges.filter(|edge| topology.edge_corners(*edge).len() < 2) {

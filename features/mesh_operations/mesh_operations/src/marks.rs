@@ -2,27 +2,30 @@
 
 use crate::common::{selected, selected_faces};
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
+use mesh_tools_types::angle_between;
 use modeling_types::{Gesture, Operation, OperationError};
 
-/// Gives a value to the selected edges.
+/// Gives a value to the selected elements.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
+/// * `domain` - The kind of the elements.
 /// * `name` - The name of the values.
 /// * `value` - The value to give.
 fn mark<T: edit_mesh_types::AttributeValue>(
     mesh: &EditMesh,
+    domain: Domain,
     name: &str,
     value: T,
 ) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
     let mut mesh = mesh.clone();
-    let values = mesh.values_mut::<T>(Domain::Edge, name);
-    for edge in selection.elements(Domain::Edge) {
-        values[edge as usize] = value;
+    let values = mesh.values_mut::<T>(domain, name);
+    for element in selection.elements(domain) {
+        values[element as usize] = value;
     }
     Ok(mesh)
 }
@@ -43,7 +46,7 @@ impl Default for MarkSharp {
 
 impl Operation for MarkSharp {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        mark(mesh, names::SHARP, self.is_sharp)
+        mark(mesh, Domain::Edge, names::SHARP, self.is_sharp)
     }
 }
 
@@ -63,7 +66,7 @@ impl Default for MarkSeam {
 
 impl Operation for MarkSeam {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        mark(mesh, names::SEAM, self.is_seam)
+        mark(mesh, Domain::Edge, names::SEAM, self.is_seam)
     }
 }
 
@@ -77,14 +80,107 @@ pub struct Crease {
 
 impl Operation for Crease {
     fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
-        let amount = gesture.typed.unwrap_or(gesture.scale - 1.0);
         Self {
-            amount: amount.clamp(0.0, 1.0),
+            amount: amount(gesture),
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        mark(mesh, names::CREASE, self.amount.clamp(0.0, 1.0))
+        let amount = self.amount.clamp(0.0, 1.0);
+        mark(mesh, Domain::Edge, names::CREASE, amount)
+    }
+}
+
+/// How much the selected vertices stay in place when the mesh is subdivided, from 0 to 1.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "mesh.crease_vertices")]
+pub struct CreaseVertices {
+    /// 0 for as round as the others, 1 for a corner.
+    pub amount: f32,
+}
+
+impl Operation for CreaseVertices {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            amount: amount(gesture),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let amount = self.amount.clamp(0.0, 1.0);
+        mark(mesh, Domain::Vertex, names::CREASE, amount)
+    }
+}
+
+/// How much of the width of a bevel modifier the selected edges take, from 0 to 1.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "mesh.bevel_weight")]
+pub struct BevelWeight {
+    /// 0 for no bevel, 1 for the whole width.
+    pub amount: f32,
+}
+
+impl Operation for BevelWeight {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            amount: amount(gesture),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let amount = self.amount.clamp(0.0, 1.0);
+        mark(mesh, Domain::Edge, names::BEVEL_WEIGHT, amount)
+    }
+}
+
+/// The amount that a gesture gives, from 0 to 1: it grows with the distance to the center.
+///
+/// # Arguments
+///
+/// * `gesture` - What the user did.
+fn amount(gesture: &Gesture) -> f32 {
+    let amount = gesture.typed.unwrap_or(gesture.scale - 1.0);
+    amount.clamp(0.0, 1.0)
+}
+
+/// Marks as sharp the selected edges where the surface turns more than an angle, and takes the
+/// mark away from the others.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.sharp_by_angle")]
+pub struct MarkSharpByAngle {
+    /// The smallest angle between the two faces of a sharp edge, in radians.
+    pub angle: f32,
+    /// Leaves the edges that are already marked.
+    pub keeps_marks: bool,
+}
+
+impl Default for MarkSharpByAngle {
+    fn default() -> Self {
+        Self {
+            angle: 30_f32.to_radians(),
+            keeps_marks: false,
+        }
+    }
+}
+
+impl Operation for MarkSharpByAngle {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        let topology = Topology::new(mesh);
+        let is_sharp = |edge: u32| {
+            let [one, other] = *topology.edge_corners(edge) else {
+                return false;
+            };
+            let normals = [one, other].map(|it| mesh.face_area_normal(topology.corner_face(it)));
+            angle_between(normals[0], normals[1]) > self.angle
+        };
+        let mut result = mesh.clone();
+        let marks = result.values_mut::<bool>(Domain::Edge, names::SHARP);
+        for edge in selection.elements(Domain::Edge) {
+            let mark = &mut marks[edge as usize];
+            *mark = is_sharp(edge) || (self.keeps_marks && *mark);
+        }
+        Ok(result)
     }
 }
 

@@ -14,7 +14,10 @@ mod fill;
 mod inset;
 mod marks;
 mod merge;
+mod patchwork;
+mod ring;
 mod select;
+mod sweep;
 mod transform;
 
 pub use add::{
@@ -31,11 +34,18 @@ pub use delete::{Delete, Removed};
 pub use dissolve::Dissolve;
 pub use duplicate::{Duplicate, Split};
 pub use extrude::{Extrude, ExtrudeFaces};
-pub use faces::{Flip, MakeConsistent, Triangulate};
+pub use faces::{
+    Beautify, ChangeDiagonal, ConnectPairs, Flip, GridFill, MakeConsistent, Poke, ReverseUvs,
+    RotateEdge, RotateUvs, SolidifyFaces, SplitByEdges, TrianglesToQuads, Triangulate, Unsubdivide,
+    WireframeFaces,
+};
 pub use fill::{Bridge, Fill};
 pub use inset::Inset;
-pub use marks::{Crease, MarkSeam, MarkSharp, Shade};
+pub use marks::{
+    BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
+};
 pub use merge::{Merge, MergeAt, MergeClose};
+pub use ring::SubdivideRing;
 pub use select::{
     Alternate, Axis, EdgeTrait, FaceTrait, Grow, HideSelected, InvertSelection, SelectAll,
     SelectBorder, SelectByAttribute, SelectByEdges, SelectBySides, SelectFlat, SelectHoles,
@@ -44,7 +54,10 @@ pub use select::{
     SelectSide, SelectSimilarEdges, SelectSimilarFaces, SelectSimilarRegions,
     SelectSimilarVertices, SelectUngrouped, Shown, Shrink, Side, VertexTrait,
 };
-pub use transform::{Move, PushAlongNormals, Resize, Rotate, SmoothVertices, Spread};
+pub use sweep::{ExtrudeRepeat, Spin};
+pub use transform::{
+    Move, PushAlongNormals, Resize, Rotate, SmoothInPlace, SmoothVertices, Spread,
+};
 
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use modeling_types::provide_operation;
@@ -78,10 +91,15 @@ impl LogicPlugin for MeshOperations {
             AddSphere,
             AddTorus,
             Alternate,
+            Beautify,
             BevelEdges,
             BevelVertices,
+            BevelWeight,
             Bridge,
+            ChangeDiagonal,
+            ConnectPairs,
             Crease,
+            CreaseVertices,
             DecimateSelected,
             Delete,
             DeleteLoose,
@@ -91,9 +109,11 @@ impl LogicPlugin for MeshOperations {
             Duplicate,
             Extrude,
             ExtrudeFaces,
+            ExtrudeRepeat,
             Fill,
             FillHoles,
             Flip,
+            GridFill,
             Grow,
             HideSelected,
             Inset,
@@ -103,12 +123,17 @@ impl LogicPlugin for MeshOperations {
             MakePlanar,
             MarkSeam,
             MarkSharp,
+            MarkSharpByAngle,
             Merge,
             MergeClose,
             Move,
+            Poke,
             PushAlongNormals,
             Resize,
+            ReverseUvs,
             Rotate,
+            RotateEdge,
+            RotateUvs,
             SelectAll,
             SelectBorder,
             SelectByAttribute,
@@ -137,12 +162,20 @@ impl LogicPlugin for MeshOperations {
             Shade,
             Shown,
             Shrink,
+            SmoothInPlace,
             SmoothVertices,
+            SolidifyFaces,
+            Spin,
             Split,
+            SplitByEdges,
             SplitConcave,
             SplitNonPlanar,
             Subdivide,
+            SubdivideRing,
+            TrianglesToQuads,
             Triangulate,
+            Unsubdivide,
+            WireframeFaces,
         );
     }
 }

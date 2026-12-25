@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh, Mix, Topology, triangulate};
+use edit_mesh_types::{Domain, EditMesh, Mix, Topology};
 use glam::DVec3;
 use std::collections::HashMap;
 
@@ -23,9 +23,8 @@ impl<'a> Sources<'a> {
     ///
     /// * `mesh` - The one with the faces.
     pub fn new(mesh: &'a EditMesh) -> Self {
-        let triangles = mesh.faces().map(|face| {
-            let points = face.vertices().map(|vertex| mesh.position(vertex));
-            let triangles = triangulate(&points.collect::<Vec<_>>()).into_iter();
+        let triangles = (0..).zip(mesh.faces()).map(|(index, face)| {
+            let triangles = mesh.face_triangles(index).into_iter();
             let start = face.indices().start;
             let triangles = triangles.map(|sides| sides.map(|side| start + side as u32));
             triangles.collect()

@@ -250,8 +250,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   Enter accepts, a right click or Escape cancels.
 - O makes what is around the selection follow it.
 - The panel `Last operation` changes what was just done.
-- X removes, and the other operations are in the menus over the view and in the one of the
-  right click.
+- The other operations are in the menus over the view and in the one of the right click:
+  `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 
 The panel `Modifiers` has a stack of changes that are computed again each time the mesh does,
 and that leave it as it is until they are applied.
