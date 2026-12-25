@@ -8,11 +8,22 @@ use crate::select::Axis;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::Component;
-use glam::Vec3;
+use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::{Kept, Nearest, Selection, swap_groups};
 use modeling_types::{Operation, OperationError};
 use plane::cut_at_origin;
 use std::collections::HashMap;
+
+/// What puts points on the other side of the origin.
+///
+/// # Arguments
+///
+/// * `axis` - The axis that goes through the mirror.
+fn reflection(axis: Axis) -> Mat3 {
+    let mut sizes = Vec3::ONE;
+    sizes[axis as usize] = -1.0;
+    Mat3::from_diagonal(sizes)
+}
 
 /// One side of the middle of the object.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -147,7 +158,9 @@ impl Symmetrize {
             }
             let corners = corners.vertices().zip(corners.indices()).rev();
             let corners = corners.map(|(vertex, corner)| (other(vertex), Mix::copy(corner)));
-            builder.face(corners, Mix::copy(face));
+            if let Some(other) = builder.face(corners, Mix::copy(face)) {
+                builder.turn_normals(other, reflection(self.axis));
+            }
         }
         let mut whole = builder.finish();
         swap_groups(&mut whole, |vertex| {
@@ -274,11 +287,10 @@ impl Operation for MirrorSelected {
             MirrorPlace::Origin => 0.0,
         };
         let mut mesh = turned(mesh, &selection.faces);
-        let positions = mesh.positions_mut();
-        for vertex in selection.elements(Domain::Vertex) {
-            let along = &mut positions[vertex as usize][axis];
-            *along = 2.0 * middle - *along;
-        }
+        let mut offset = Vec3::ZERO;
+        offset[axis] = 2.0 * middle;
+        let place = Affine3A::from_mat3_translation(reflection(self.axis), offset);
+        mesh.transform(place, |vertex| selection.vertices[vertex as usize]);
         Ok(mesh)
     }
 }

@@ -13,7 +13,7 @@ mod quiet;
 mod running;
 
 pub use actions::MakeMeshEditable;
-pub use cursor::Cursor;
+pub use cursor::{CopiedNormal, Cursor};
 pub use kept::KeptSettings;
 pub use last::LastOperation;
 pub use menu_action::{MenuAction, MenuActions, WorkOn};

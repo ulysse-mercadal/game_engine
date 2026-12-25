@@ -7,8 +7,8 @@ use engine_api::Extensions;
 use engine_api::ecs::{ComponentDescriptor, Value};
 use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{
-    Cursor, Given, KeptSettings, OperationEntry, OperationLook, OperationLooks, apply_operation,
-    find_operation,
+    CopiedNormal, Cursor, Given, KeptSettings, OperationEntry, OperationLook, OperationLooks,
+    apply_operation, find_operation,
 };
 use modeling_types::{Gesture, ObjectSpace, OperationKind, Operations};
 use scene_editor_types::{ToolContext, ToolSettings};
@@ -67,6 +67,10 @@ pub fn given(given: Given, ctx: &mut ToolContext, place: &Affine3A) -> Value {
         Given::Object => {
             let space = ObjectSpace::new(place);
             json!({ "axes": space.axes, "origin": space.origin })
+        }
+        Given::CopiedNormal => {
+            let normal = ctx.session.get_or_default::<CopiedNormal>().0;
+            json!(Mat3::from(place.matrix3).transpose() * normal)
         }
         Given::GridStep => ctx
             .session

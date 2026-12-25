@@ -139,50 +139,6 @@ impl EditMesh {
             .collect()
     }
 
-    /// The direction that light sees at each corner. Faces share it where they are smooth.
-    ///
-    /// # Arguments
-    ///
-    /// * `topology` - The topology of this mesh.
-    pub fn corner_normals(&self, topology: &Topology) -> Vec<Vec3> {
-        let faces = 0..self.count(Domain::Face) as u32;
-        let faces: Vec<_> = faces.map(|face| self.face_normal(face)).collect();
-        let mut groups = Groups::new(self.count(Domain::Corner));
-        for edge in 0..self.count(Domain::Edge) as u32 {
-            if let Some(sides) = self.smooth_sides(topology, edge) {
-                for [one, other] in self.facing_corners(topology, sides) {
-                    groups.join(one, other);
-                }
-            }
-        }
-        let mut sums = vec![Vec3::ZERO; self.count(Domain::Corner)];
-        for corner in 0..sums.len() as u32 {
-            let normal = faces[topology.corner_face(corner) as usize];
-            let amount = self.corner_angle(topology, corner);
-            sums[groups.find(corner) as usize] += normal * amount;
-        }
-        let normals = (0..sums.len() as u32).map(|corner| {
-            let normal = sums[groups.find(corner) as usize];
-            normal.normalize_or(faces[topology.corner_face(corner) as usize])
-        });
-        normals.collect()
-    }
-
-    /// The corners that start both sides of an edge, or `None` if light does not go
-    /// smoothly over it or if it does not have two sides.
-    ///
-    /// # Arguments
-    ///
-    /// * `topology` - The topology of this mesh.
-    /// * `edge` - The edge.
-    fn smooth_sides(&self, topology: &Topology, edge: u32) -> Option<[u32; 2]> {
-        let sides: [u32; 2] = topology.edge_corners(edge).try_into().ok()?;
-        let is_sharp: bool = self.value(Domain::Edge, names::SHARP, edge);
-        let mut faces = sides.iter().map(|corner| topology.corner_face(*corner));
-        let are_smooth = faces.all(|face| self.value(Domain::Face, names::SMOOTH, face));
-        (are_smooth && !is_sharp).then_some(sides)
-    }
-
     /// Both sides of an edge, at each of its ends. The two faces go along the edge in
     /// opposite ways, unless one is turned over.
     ///
@@ -200,24 +156,6 @@ impl EditMesh {
         match self.corner_vertex(one) == self.corner_vertex(other) {
             true => [[one, other], next],
             false => [[one, next[1]], [next[0], other]],
-        }
-    }
-
-    /// The angle between both sides of a corner, in radians. Zero if one of them has no
-    /// length.
-    ///
-    /// # Arguments
-    ///
-    /// * `topology` - The topology of this mesh.
-    /// * `corner` - The corner.
-    fn corner_angle(&self, topology: &Topology, corner: u32) -> f32 {
-        let place = |corner| self.position(self.corner_vertex(corner));
-        let center = place(corner);
-        let before = place(topology.previous(corner)) - center;
-        let after = place(topology.next(corner)) - center;
-        match before.length_squared() * after.length_squared() > 0.0 {
-            true => before.angle_between(after),
-            false => 0.0,
         }
     }
 }
@@ -261,44 +199,5 @@ impl PartBuilder {
             vertices: self.sources,
             faces: self.faces,
         }
-    }
-}
-
-/// Puts items together, two by two.
-struct Groups(Vec<u32>);
-
-impl Groups {
-    /// Each item starts alone in its group.
-    ///
-    /// # Arguments
-    ///
-    /// * `count` - How many items there are.
-    fn new(count: usize) -> Self {
-        Self((0..count as u32).collect())
-    }
-
-    /// The item that stands for the group.
-    ///
-    /// # Arguments
-    ///
-    /// * `item` - An item of the group.
-    fn find(&mut self, mut item: u32) -> u32 {
-        while self.0[item as usize] != item {
-            let above = self.0[item as usize];
-            self.0[item as usize] = self.0[above as usize];
-            item = above;
-        }
-        item
-    }
-
-    /// Makes one group of two.
-    ///
-    /// # Arguments
-    ///
-    /// * `one` - An item of the first group.
-    /// * `other` - An item of the other group.
-    fn join(&mut self, one: u32, other: u32) {
-        let (one, other) = (self.find(one), self.find(other));
-        self.0[one.max(other) as usize] = one.min(other);
     }
 }

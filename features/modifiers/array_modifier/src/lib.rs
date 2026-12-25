@@ -85,7 +85,10 @@ impl Modifier for Array {
                 builder.edge(ends.map(|end| vertices[end as usize]), Mix::copy(edge));
             }
             for face in 0..mesh.count(Domain::Face) as u32 {
-                builder.copy_face(face, |vertex| vertices[vertex as usize]);
+                let copy = builder.copy_face(face, |vertex| vertices[vertex as usize]);
+                if let Some(copy) = copy {
+                    builder.turn_normals(copy, place.matrix3.into());
+                }
             }
             before = near;
             place = step * place;

@@ -33,7 +33,7 @@ impl Given {
     fn can_be(self, name: &str) -> bool {
         match name {
             names::SEAM | names::SHARP | names::SMOOTH => matches!(self, Self::Mark(_)),
-            names::MATERIAL => matches!(self, Self::Whole(_)),
+            names::MATERIAL | names::STRENGTH => matches!(self, Self::Whole(_)),
             names::CREASE | names::BEVEL_WEIGHT => matches!(self, Self::Number(_)),
             _ => true,
         }
@@ -122,9 +122,11 @@ fn with_value<T: AttributeValue>(
         ));
     }
     let mut mesh = mesh.clone();
-    let values = mesh.values_mut::<T>(domain, name);
-    for element in selection.elements(domain) {
-        values[element as usize] = value;
-    }
+    mesh.keep_normals(|mesh| {
+        let values = mesh.values_mut::<T>(domain, name);
+        for element in selection.elements(domain) {
+            values[element as usize] = value;
+        }
+    });
     Ok(mesh)
 }

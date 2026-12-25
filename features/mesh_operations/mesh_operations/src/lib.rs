@@ -20,6 +20,7 @@ mod intersect;
 mod loops;
 mod marks;
 mod merge;
+mod normals;
 mod patchwork;
 mod ring;
 mod rip;
@@ -63,6 +64,10 @@ pub use marks::{
     BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
 };
 pub use merge::{Merge, MergeAt, MergeClose};
+pub use normals::{
+    AverageNormals, MergeNormals, NormalsFromFaces, PointNormals, PointWay, ResetNormals,
+    RotateNormals, SelectByStrength, SetFaceStrength, SetNormals, SmoothNormals, SplitNormals,
+};
 pub use ring::SubdivideRing;
 pub use rip::{Rip, RipExtend};
 pub use select::{
@@ -117,6 +122,7 @@ impl LogicPlugin for MeshOperations {
             AddTorus,
             Alternate,
             AssignGroup,
+            AverageNormals,
             Beautify,
             BevelEdges,
             BevelVertices,
@@ -159,23 +165,29 @@ impl LogicPlugin for MeshOperations {
             MarkSharpByAngle,
             Merge,
             MergeClose,
+            MergeNormals,
             MirrorSelected,
             Move,
+            NormalsFromFaces,
+            PointNormals,
             Poke,
             PushAlongNormals,
             RelaxLoops,
+            ResetNormals,
             Resize,
             ReverseUvs,
             Rip,
             RipExtend,
             Rotate,
             RotateEdge,
+            RotateNormals,
             RotateUvs,
             SelectAll,
             SelectBorder,
             SelectByAttribute,
             SelectByEdges,
             SelectBySides,
+            SelectByStrength,
             SelectFlat,
             SelectHoles,
             SelectInside,
@@ -197,10 +209,13 @@ impl LogicPlugin for MeshOperations {
             SelectSimilarVertices,
             SelectUngrouped,
             SetAttribute,
+            SetFaceStrength,
+            SetNormals,
             Shade,
             Shown,
             Shrink,
             SmoothInPlace,
+            SmoothNormals,
             SmoothVertices,
             SnapTo,
             SnapToGrid,
@@ -213,6 +228,7 @@ impl LogicPlugin for MeshOperations {
             SplitByEdges,
             SplitConcave,
             SplitNonPlanar,
+            SplitNormals,
             Subdivide,
             SubdivideRing,
             Symmetrize,

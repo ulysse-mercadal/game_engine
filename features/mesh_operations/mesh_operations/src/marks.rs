@@ -46,7 +46,10 @@ impl Default for MarkSharp {
 
 impl Operation for MarkSharp {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        mark(mesh, Domain::Edge, names::SHARP, self.is_sharp)
+        let marked = mark(mesh, Domain::Edge, names::SHARP, self.is_sharp)?;
+        let mut result = mesh.clone();
+        result.keep_normals(|result| *result = marked);
+        Ok(result)
     }
 }
 
@@ -168,11 +171,13 @@ impl Operation for MarkSharpByAngle {
         let selection = selected(mesh)?;
         let is_sharp = sharp_edges(mesh, self.angle);
         let mut result = mesh.clone();
-        let marks = result.values_mut::<bool>(Domain::Edge, names::SHARP);
-        for edge in selection.elements(Domain::Edge) {
-            let mark = &mut marks[edge as usize];
-            *mark = is_sharp[edge as usize] || (self.keeps_marks && *mark);
-        }
+        result.keep_normals(|result| {
+            let marks = result.values_mut::<bool>(Domain::Edge, names::SHARP);
+            for edge in selection.elements(Domain::Edge) {
+                let mark = &mut marks[edge as usize];
+                *mark = is_sharp[edge as usize] || (self.keeps_marks && *mark);
+            }
+        });
         Ok(result)
     }
 }
@@ -195,10 +200,12 @@ impl Operation for Shade {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected_faces(mesh)?;
         let mut mesh = mesh.clone();
-        let values = mesh.values_mut::<bool>(Domain::Face, names::SMOOTH);
-        for face in selection.elements(Domain::Face) {
-            values[face as usize] = self.is_smooth;
-        }
+        mesh.keep_normals(|mesh| {
+            let values = mesh.values_mut::<bool>(Domain::Face, names::SMOOTH);
+            for face in selection.elements(Domain::Face) {
+                values[face as usize] = self.is_smooth;
+            }
+        });
         Ok(mesh)
     }
 }

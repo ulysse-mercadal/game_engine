@@ -250,7 +250,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   Enter accepts, a right click or Escape cancels.
 - J links the selected vertices by a cut across the faces. V rips the surface open towards the
   mouse, Alt+V fills the hole too, and Alt+D pulls a new vertex along an edge.
-- Ctrl+G opens the menu of the groups of vertices.
+- Ctrl+G opens the menu of the groups of vertices, and Alt+N the one of the normals: turn faces
+  over, and choose where light sees that they look.
 - Shift and the right button put the 3D cursor under the mouse, and the button `3D cursor` does it
   with the left one. To slide the view, use shift and the middle button. Shift+S opens the menu that
   puts the selection or the cursor on something, makes circles, flattens, and evens or bends lines
