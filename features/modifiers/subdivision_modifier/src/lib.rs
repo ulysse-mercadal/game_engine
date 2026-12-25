@@ -28,6 +28,7 @@ impl LogicPlugin for SubdivisionPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "modifier.subdivision")]
 pub struct Subdivision {
+    /// How many times the faces are cut.
     pub levels: u32,
     /// Only cuts the faces, and keeps the shape.
     pub is_simple: bool,

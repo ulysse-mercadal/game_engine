@@ -16,6 +16,8 @@ const HELLO_TIME: Duration = Duration::from_secs(5);
 const MOST_UNKNOWN: usize = 8;
 /// How long the editor has to answer. It draws nothing while its window is hidden.
 pub(crate) const ANSWER_TIME: Duration = Duration::from_secs(60);
+/// The same in all, when it [tells that it still works](Job::is_going_on).
+pub(crate) const LONGEST_TIME: Duration = Duration::from_secs(600);
 /// How long another editor has to accept a connection. The window waits meanwhile.
 const OPEN_TIME: Duration = Duration::from_millis(50);
 /// How often to look whether whoever asked is still there.
@@ -46,7 +48,8 @@ struct Shared {
 pub struct Job {
     /// Or why it makes no sense.
     pub call: Result<Call, String>,
-    deadline: Instant,
+    end: Instant,
+    deadline: Arc<Mutex<Instant>>,
     has_left: Arc<AtomicBool>,
     reply: Sender<Reply>,
 }
@@ -54,7 +57,12 @@ pub struct Job {
 impl Job {
     /// Nobody waits for the answer anymore, so it must not be done.
     pub fn is_late(&self) -> bool {
-        Instant::now() >= self.deadline || self.has_left.load(Ordering::Acquire)
+        Instant::now() >= *lock(&self.deadline) || self.has_left.load(Ordering::Acquire)
+    }
+
+    /// Tells that it is being done, for whoever asked to wait longer.
+    pub fn is_going_on(&self) {
+        *lock(&self.deadline) = (Instant::now() + ANSWER_TIME).min(self.end);
     }
 
     /// Sends the answer, unless whoever asked has left.
@@ -233,10 +241,11 @@ impl Shared {
         while let Some(call) = receive::<serde_json::Value>(reader)? {
             let (reply, answer) = channel();
             let has_left = Arc::new(AtomicBool::new(false));
-            let deadline = Instant::now() + ANSWER_TIME;
+            let deadline = Arc::new(Mutex::new(Instant::now() + ANSWER_TIME));
             let job = Job {
                 call: serde_json::from_value(call).map_err(|error| error.to_string()),
-                deadline,
+                end: Instant::now() + LONGEST_TIME,
+                deadline: deadline.clone(),
                 has_left: has_left.clone(),
                 reply,
             };
@@ -247,7 +256,7 @@ impl Shared {
             let answer = loop {
                 match answer.recv_timeout(WATCH_PERIOD) {
                     Ok(answer) => break answer,
-                    Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                    Err(RecvTimeoutError::Timeout) if Instant::now() < *lock(&deadline) => {}
                     Err(_) => break Reply::error(NO_ANSWER),
                 }
                 if has_ended(&stream)? {

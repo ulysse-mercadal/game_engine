@@ -1,15 +1,16 @@
 //! An operation whose settings follow the mouse until the user accepts them.
 
 use crate::motion::{End, Motion, in_mesh};
-use crate::operations::{Choice, apply, commit, follow, refuse, replace, set};
+use crate::operations::{Choice, apply, follow, replace, set};
 use crate::pick::{Cage, Picker};
 use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh};
+use editor_api::ActionSettings;
 use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::Affine3A;
 use mesh_tools_types::Selection;
-use modeling_editor_types::{KeptSettings, LastOperation, Target};
+use modeling_editor_types::{KeptSettings, Operate, ReadyOperation, Target};
 use modeling_types::Gesture;
 use scene_editor_types::{Snap, ToolContext};
 use std::sync::Arc;
@@ -42,7 +43,7 @@ enum Aim {
 }
 
 impl Drag {
-    /// `None` if the operation cannot be done, which the user is told.
+    /// `None` if the operation cannot be done. The user is told why by the action, which fails too.
     pub fn start(
         ctx: &mut ToolContext,
         choice: Choice,
@@ -73,15 +74,16 @@ impl Drag {
             drag.update(ctx, drag.motion.still_gesture(ctx.projection), true);
         }
         match drag.error.take() {
-            Some(error) => {
-                refuse(ctx.commands, drag.choice.entry.label, error);
+            Some(_) => {
+                drag.act(ctx);
                 None
             }
             None => Some(drag),
         }
     }
 
-    /// Follows the mouse. Returns what goes on, or what was done once the user accepts it.
+    /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What cannot
+    /// be done now cannot be accepted.
     pub fn follow(
         mut self,
         ui: &Ui,
@@ -95,10 +97,11 @@ impl Drag {
         let current = current.filter(|current| Arc::ptr_eq(&current.mesh, &self.shown));
         let Some(current) = current else {
             // Something else changed the mesh, such as an undo.
-            return Followed::Ended(None);
+            return Followed::Ended;
         };
         self.edited.place = current.place;
         let mut end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
+        let gives_up = end == Some(End::Cancel);
         if let Aim::Choosing { setting, edge } = &mut self.aim {
             let picker = Picker::new(cage, &self.edited, ctx.projection, sees_through);
             let found = picker.at(Domain::Edge, self.motion.pointer());
@@ -135,11 +138,15 @@ impl Drag {
         }
         match end {
             None => Followed::GoesOn(self),
-            Some(End::Cancel) => {
+            Some(End::Accept) if self.error.is_some() && !gives_up => Followed::GoesOn(self),
+            Some(_) if self.error.is_some() || end == Some(End::Cancel) => {
                 self.take_back(ctx);
-                Followed::Ended(None)
+                Followed::Ended
             }
-            Some(End::Accept) => Followed::Ended(self.accept(ctx)),
+            Some(_) => {
+                self.accept(ctx);
+                Followed::Ended
+            }
         }
     }
 
@@ -179,23 +186,42 @@ impl Drag {
         self.show(ctx, self.edited.mesh.clone());
     }
 
-    fn accept(mut self, ctx: &mut ToolContext) -> Option<LastOperation> {
+    /// Does what the user sees, from the mesh as it was.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    fn accept(mut self, ctx: &mut ToolContext) {
         let result = self.shown.clone();
         self.take_back(ctx);
-        if let Some(error) = self.error {
-            refuse(ctx.commands, self.choice.entry.label, error);
-            return None;
-        }
         let kept = ctx.session.get_or_default::<KeptSettings>();
-        let (choice, settings) = (&self.choice, self.settings);
-        Some(commit(
-            ctx.commands,
-            kept,
-            &self.edited,
-            choice,
-            settings,
-            result,
-        ))
+        kept.keep(&self.settings, &self.choice.look.kept);
+        ctx.session.insert(ReadyOperation {
+            action: self.action(),
+            mesh: self.edited.mesh.clone(),
+            base: self.edited.mesh.clone(),
+            result: Ok(result),
+        });
+        self.act(ctx);
+    }
+
+    /// The operation with its settings.
+    fn action(&self) -> Operate {
+        Operate {
+            object: Some(self.edited.object),
+            kind: self.choice.look.id().to_owned(),
+            settings: ActionSettings(self.settings.clone()),
+            ..Operate::default()
+        }
+    }
+
+    /// Asks for the operation.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    fn act(&self, ctx: &mut ToolContext) {
+        ctx.commands.act(&self.action());
     }
 
     pub fn label(&self) -> &'static str {
@@ -219,6 +245,6 @@ impl Drag {
 #[expect(clippy::large_enum_variant, reason = "there is only one at a time")]
 pub enum Followed {
     GoesOn(Drag),
-    /// With what was done, unless the user gave up.
-    Ended(Option<LastOperation>),
+    /// The user accepted it, or gave up.
+    Ended,
 }

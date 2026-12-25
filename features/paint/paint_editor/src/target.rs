@@ -59,8 +59,32 @@ impl Target {
         settings: &PaintSettings,
         extensions: &Extensions,
     ) -> Result<Self, &'static str> {
+        let object = selection.main();
+        let object = object.ok_or(tr("Select an object to paint."))?;
+        Self::of(world, object, session, settings, extensions)
+    }
+
+    /// What there is to paint on an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `object` - What to paint.
+    /// * `session` - What the panels keep while the editor runs.
+    /// * `settings` - What the user chose to paint with.
+    /// * `extensions` - What the plugins bring to the editor.
+    ///
+    /// # Errors
+    ///
+    /// Says what the user should do for something to be painted.
+    pub fn of(
+        world: WorldView,
+        object: Entity,
+        session: &ResourceMap,
+        settings: &PaintSettings,
+        extensions: &Extensions,
+    ) -> Result<Self, &'static str> {
         let hint = tr("Select an object to paint.");
-        let object = selection.main().ok_or(hint)?;
         let mut parts = parts_of(world, object);
         let chosen = session.get::<ChosenPart>();
         let chosen = chosen.map_or(0, |chosen| chosen.of(object, parts.len()));
@@ -97,18 +121,17 @@ impl Target {
     }
 
     /// Gives the object an image to paint, in a material that can be changed. A material of a model
-    /// may already have the image, which is only copied then.
+    /// may already have the image, which is only copied then. Also returns the name of the image.
     ///
     /// # Arguments
     ///
     /// * `world` - The scene.
     /// * `size` - The side of the image, in pixels.
-    pub fn create_image(&self, world: WorldView, size: u32) -> Option<Batch> {
+    pub fn create_image(&self, world: WorldView, size: u32) -> Option<(String, Batch)> {
         let assets = world.resource::<Assets>()?;
         let name = &self.user.material;
         if is_editable(name) {
-            let image = add_image(&assets, name, &self.material, &self.slot, [size; 2])?;
-            return Some(image.1);
+            return add_image(&assets, name, &self.material, &self.slot, [size; 2]);
         }
         let new = if name.is_empty() {
             new_material(&assets, |path| {
@@ -117,11 +140,12 @@ impl Target {
         } else {
             make_editable(&assets, name, |path| assign(&parts_with(world, name), path))
         };
-        if self.slot.image_of(&new.material).is_some() {
-            return Some(new.changes);
+        if let Some(name) = self.slot.image_of(&new.material) {
+            return Some((name, new.changes));
         }
-        let (_, image) = add_image(&assets, &new.path, &new.material, &self.slot, [size; 2])?;
-        Some(Batch(vec![Box::new(new.changes), Box::new(image)]))
+        let (name, image) = add_image(&assets, &new.path, &new.material, &self.slot, [size; 2])?;
+        let changes = Batch(vec![Box::new(new.changes), Box::new(image)]);
+        Some((name, changes))
     }
 }
 

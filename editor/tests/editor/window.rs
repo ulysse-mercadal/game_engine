@@ -19,6 +19,7 @@ use light_types::PointLight;
 use scene_types::Name;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub fn project() -> Project {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
@@ -102,6 +103,8 @@ pub fn editor(project: &Project) -> Editor {
         &paint_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
+    // What is prepared in the background is done at once, however slow the computer is.
+    editor.set_patience(Duration::from_secs(60));
     editor.set_language(Language::French);
     let logic = logic.map(|plugin| (plugin.create)()).into();
     let panels = panels.map(|plugin| (plugin.create)()).into();
@@ -152,7 +155,7 @@ pub struct Grouped {
 }
 
 /// What the user can choose in [`Grouped::pick`]: the values and their names.
-fn picks(_: WorldView) -> Vec<(String, String)> {
+fn picks(_: WorldView, _: &serde_json::Value) -> Vec<(String, String)> {
     vec![("id_1".to_owned(), "First".to_owned())]
 }
 
@@ -366,7 +369,7 @@ pub fn write_number(window: &mut Window, field: &str, text: &str) {
     press(window, Modifiers::NONE, Key::Enter);
 }
 
-/// Waits for what is done in the background, then lets the panels use it.
+/// Waits for what is done in the background and the actions that are being run, then lets the panels use it.
 ///
 /// # Arguments
 ///
@@ -376,6 +379,10 @@ pub fn finish_tasks(window: &mut Window) {
         let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
         tasks.wait();
         window.run_steps(3);
+    }
+    while window.state().is_running_actions() {
+        std::thread::sleep(Duration::from_millis(1));
+        window.run_steps(1);
     }
 }
 

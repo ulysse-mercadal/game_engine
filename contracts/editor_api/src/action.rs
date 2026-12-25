@@ -1,8 +1,8 @@
-use crate::{Commands, ComponentLook, Selection, Workspace, WorldView};
+use crate::{Commands, ComponentLook, GameState, Looks, Party, Selection, Workspace, WorldView};
 use bevy_reflect::std_traits::ReflectDefault;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use engine_api::ecs::{Component, ComponentDescriptor, Entity, Value};
-use engine_api::{CommandError, Extensions, ResourceMap};
+use engine_api::{CommandError, Extensions, ResourceMap, Task, Tasks};
 use serde::{Deserialize, Serialize};
 use ui_kit::tr;
 
@@ -59,6 +59,21 @@ pub trait Action: Component + Clone {
         Ok(())
     }
 
+    /// Starts to compute in the background what is too slow for a frame, such as an operation on a
+    /// large mesh. The editor waits for it before [`run`](Self::run), without stopping the window,
+    /// then puts it in the session, where `run` finds it. `None` if nothing is slow, or if `run`
+    /// would fail anyway.
+    ///
+    /// `run` must also work without it: a gesture and a preview do not wait.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the action would work on. Nothing changes there until `run`.
+    fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        _ = ctx;
+        None
+    }
+
     /// Does it, by sending commands.
     ///
     /// # Arguments
@@ -83,6 +98,9 @@ pub trait Action: Component + Clone {
     }
 }
 
+/// Puts in the session what [`Action::prepare`] computed.
+pub type Prepared = Box<dyn FnOnce(&mut ResourceMap) + Send>;
+
 /// What an [`Action`] works on.
 pub struct ActionContext<'a> {
     pub world: WorldView<'a>,
@@ -95,12 +113,35 @@ pub struct ActionContext<'a> {
     pub session: &'a mut ResourceMap,
     /// The current one.
     pub workspace: &'a Workspace,
+    /// What the game does. Some changes would not be undone when it stops.
+    pub game: GameState,
+    /// Where [`Action::prepare`] computes. A game does not wait for it, unlike for the ones of the
+    /// world.
+    pub tasks: &'a Tasks,
+    /// Games that run next to the scene. What an action asks for there is done once its commands
+    /// are, and is not undone.
+    pub party: Party<'a>,
+    /// How components are shown, with the names that the user knows.
+    pub looks: &'a Looks,
     /// What an action that measures or looks for something found, for whoever asked. `Null` for
     /// the others.
     pub answer: Value,
 }
 
 impl ActionContext<'_> {
+    /// For an action that changes files, such as meshes and materials, or anything else that would
+    /// not come back when the game stops.
+    ///
+    /// # Errors
+    ///
+    /// Fails while a game runs.
+    pub fn check_stopped(&self) -> Result<(), ActionError> {
+        match self.game {
+            GameState::Stopped => Ok(()),
+            _ => Err(ActionError::new(tr("Stop the game to change it."))),
+        }
+    }
+
     /// The objects that an action is for: those that it was given, or the selected ones.
     ///
     /// # Arguments

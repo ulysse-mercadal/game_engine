@@ -28,8 +28,11 @@ impl LogicPlugin for MirrorPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.mirror")]
 pub struct Mirror {
+    /// Reflects along X, to the other side of the middle.
     pub x: bool,
+    /// Reflects along Y.
     pub y: bool,
+    /// Reflects along Z.
     pub z: bool,
     /// The middle is this object instead of the center of the mesh.
     pub object: Option<Entity>,

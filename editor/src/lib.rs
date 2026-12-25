@@ -1,5 +1,6 @@
 //! The editor, without its window: a world, and the panels that show it.
 
+mod action_run;
 mod actions;
 mod assistant;
 mod bars;
@@ -9,6 +10,7 @@ mod editor;
 mod file_picker;
 mod game;
 mod game_input;
+mod guard;
 mod history;
 mod libraries;
 mod menus;

@@ -9,7 +9,7 @@ use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Previewers, WorldView,
     export_editor_plugin,
 };
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::{ChildOf, Entity, Value};
 use engine_api::{Assets, Manifest};
 use scene_editor_types::{MeshShapes, ViewMarks};
 use skeleton_types::{Bone, Clip, Links, Skeleton};
@@ -83,7 +83,7 @@ fn layers() -> FieldLook {
 /// # Arguments
 ///
 /// * `world` - where to look
-fn bone_names(world: WorldView) -> Vec<(String, String)> {
+fn bone_names(world: WorldView, _: &Value) -> Vec<(String, String)> {
     let bones = world.query::<&Bone>();
     let names: BTreeSet<_> = bones.iter().map(|bone| bone.name.clone()).collect();
     let names = names.into_iter().map(|name| (name.clone(), name));
@@ -91,12 +91,12 @@ fn bone_names(world: WorldView) -> Vec<(String, String)> {
     std::iter::once(all).chain(names).collect()
 }
 
-fn clips(world: WorldView) -> Vec<(String, String)> {
+fn clips(world: WorldView, _: &Value) -> Vec<(String, String)> {
     let assets = world.resource::<Assets>();
     choices(assets.as_deref().map(Assets::names::<Clip>))
 }
 
-fn skeletons(world: WorldView) -> Vec<(String, String)> {
+fn skeletons(world: WorldView, _: &Value) -> Vec<(String, String)> {
     let assets = world.resource::<Assets>();
     choices(assets.as_deref().map(Assets::names::<Skeleton>))
 }

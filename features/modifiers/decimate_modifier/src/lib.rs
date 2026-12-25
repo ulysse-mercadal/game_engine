@@ -35,6 +35,7 @@ const FEWEST_FACES: usize = 4;
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.decimate")]
 pub struct Decimate {
+    /// How faces are removed.
     pub method: Method,
     /// How many triangles are left for [`Method::Collapse`], from 0 to 1.
     pub ratio: f32,

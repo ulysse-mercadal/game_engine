@@ -289,6 +289,14 @@ reads the mouse nor the window: a gesture turns them into settings first. One th
 complete, such as adding a modifier, gives what they bring in `Action::kinds`. See
 `scene_editor/src/actions.rs`.
 
+So an operation on a mesh and a modifier need no action of their own: `mesh.operate` and
+`modifier.add` offer those of every plugin. They only need the documentation of their type and of
+each setting, which a test asks for.
+
+What is too slow for a frame is computed in `Action::prepare`, on another thread. The window goes on
+meanwhile, and the scene cannot change except to take the action back. Tests wait for it, unless they
+call `Editor::set_patience`.
+
 A gesture runs its action at each frame with `Commands::act_during`, undone at once. If the action
 adds to what is there, such as an extrusion, it is shown with `Commands::preview_act` until the user
 accepts it, then run with `Commands::act`.

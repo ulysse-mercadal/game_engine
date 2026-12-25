@@ -1,16 +1,18 @@
 //! Runs the actions of plugins, in the same way for the menus, the panels and AIs.
 
 use crate::Editor;
+use crate::action_run::Asked;
 use crate::panels::ReadyAction;
 use crate::scenes::Next;
 use editor_api::egui::{Context, Id};
 use editor_api::ui_kit::{tr, tr_with};
-use editor_api::{ActionContext, ActionInput, Commands, Request, WorldView};
+use editor_api::{ActionContext, ActionInput, Commands, PartyRequest, Request, WorldView};
 use engine_api::CommandError;
 use engine_api::ecs::{Entity, Value, catch_panic};
 
 /// What an action did.
 pub struct ActionResult {
+    pub id: &'static str,
     /// The objects to show.
     pub shown: Vec<Entity>,
     /// See [`ActionContext::answer`].
@@ -28,6 +30,7 @@ impl Editor {
     /// * `id` - The one of the action.
     /// * `input` - Its settings.
     /// * `gesture` - The one that it is a part of, if any.
+    /// * `label` - What the user reads to undo it, or none for the one of its first change.
     ///
     /// # Errors
     ///
@@ -37,10 +40,11 @@ impl Editor {
         id: &str,
         input: &ActionInput,
         gesture: Option<Id>,
+        label: Option<String>,
     ) -> Result<ActionResult, String> {
         let ready = self.ready_action(id)?;
         let selection = self.selection.clone();
-        let done = self.run_ready(&ready, input, gesture);
+        let done = self.run_ready(&ready, input, gesture, label);
         if done.is_err() {
             self.selection = selection;
         }
@@ -54,6 +58,7 @@ impl Editor {
     /// * `ready` - The action.
     /// * `input` - Its settings.
     /// * `gesture` - The one that it is a part of, if any.
+    /// * `label` - What the user reads to undo it, or none for the one of its first change.
     ///
     /// # Errors
     ///
@@ -63,6 +68,7 @@ impl Editor {
         ready: &ReadyAction,
         input: &ActionInput,
         gesture: Option<Id>,
+        label: Option<String>,
     ) -> Result<ActionResult, String> {
         let called = self.call_plugin(|ctx| ready.action.run(input, ctx))?;
         called.result.map_err(|error| error.to_string())?;
@@ -79,31 +85,47 @@ impl Editor {
                 return Err(error.to_string());
             }
         };
-        self.history.end(group, None, gesture);
+        self.history.end(group, label, gesture);
+        self.run_party_requests(called.party);
         Ok(ActionResult {
+            id: ready.id,
             shown,
             answer: called.answer,
             requests: commands,
         })
     }
 
-    /// Does an action for the user, who reads why when it fails.
+    /// Does an action for the user, who reads why when it fails. It is done later if it takes a
+    /// while, and not at all while others are being run.
     ///
     /// # Arguments
     ///
     /// * `ctx` - The window.
     /// * `id` - The one of the action.
-    /// * `input` - Its settings, or why they cannot be read.
+    /// * `input` - Its settings.
     /// * `gesture` - What changes of the same one share, to be undone together.
+    /// * `label` - What the user reads to undo it, or none for the usual one.
     pub(crate) fn act(
         &mut self,
         ctx: &Context,
         id: &str,
-        input: Result<ActionInput, String>,
+        input: ActionInput,
         gesture: Option<Id>,
+        label: Option<String>,
     ) {
-        let result = input.and_then(|input| self.run_action(id, &input, gesture));
-        match result {
+        if !self.can_change() {
+            return;
+        }
+        let prepared = match gesture {
+            None => self.prepare_action(id, &input),
+            Some(_) => Ok(None),
+        };
+        match prepared {
+            Ok(Some(prepared)) => return self.act_slowly(ctx, id, input, prepared, label),
+            Ok(None) => {}
+            Err(error) => return self.report_action(id, &error),
+        }
+        match self.run_action(id, &input, gesture, label) {
             Ok(mut done) => {
                 self.finish_change(Ok(done.shown));
                 self.follow_requests(ctx, &mut done.requests);
@@ -120,8 +142,22 @@ impl Editor {
     /// * `commands` - What they asked for.
     pub(crate) fn run_asked_actions(&mut self, ctx: &Context, commands: &mut Commands) {
         for asked in commands.take_actions() {
-            let input = asked.settings.map(ActionInput::Settings);
-            self.act(ctx, asked.id, input, asked.gesture);
+            let input = match asked.settings.map(ActionInput::Settings) {
+                Ok(input) => input,
+                Err(error) => {
+                    self.report_action(asked.id, &error);
+                    continue;
+                }
+            };
+            let waits = asked.gesture.is_none() && self.can_wait(ctx, asked.is_late);
+            match waits {
+                true => self.asked.push_back(Asked {
+                    id: asked.id.to_owned(),
+                    input,
+                    label: asked.label,
+                }),
+                false => self.act(ctx, asked.id, input, asked.gesture, asked.label),
+            }
         }
     }
 
@@ -227,7 +263,7 @@ impl Editor {
     ///
     /// * `id` - The one of the action.
     /// * `error` - Why.
-    fn report_action(&mut self, id: &str, error: &str) {
+    pub(crate) fn report_action(&mut self, id: &str, error: &str) {
         let actions = self.panels.actions(&self.engine);
         let action = actions.into_iter().find(|it| it.id == id);
         let name = action.map_or(id, |it| tr(it.action.label()));
@@ -254,11 +290,13 @@ impl Editor {
         let Called {
             result,
             mut commands,
+            party,
             ..
         } = self.call_plugin(call)?;
         for request in commands.take() {
             self.run(request);
         }
+        self.run_party_requests(party);
         self.run_asked_actions(ctx, &mut commands);
         self.follow_requests(ctx, &mut commands);
         Ok(result)
@@ -279,6 +317,7 @@ impl Editor {
     ) -> Result<Called<R>, String> {
         let mut commands = Commands::default();
         let workspace = self.workspace();
+        let game = self.game_state();
         catch_panic(|| {
             let mut context = ActionContext {
                 world: WorldView::new(self.engine.world()),
@@ -287,15 +326,20 @@ impl Editor {
                 extensions: self.panels.extensions(),
                 session: &mut self.session,
                 workspace: &workspace,
+                game,
+                tasks: &self.action_tasks,
+                party: self.party.view(),
+                looks: self.panels.looks(),
                 answer: Value::Null,
             };
             let result = call(&mut context);
-            (result, context.answer)
+            (result, context.answer, context.party.take_requests())
         })
-        .map(|(result, answer)| Called {
+        .map(|(result, answer, party)| Called {
             result,
             commands,
             answer,
+            party,
         })
     }
 
@@ -306,8 +350,10 @@ impl Editor {
     /// * `ctx` - The window.
     /// * `commands` - What they asked for.
     pub(crate) fn follow_requests(&mut self, ctx: &Context, commands: &mut Commands) {
-        if let Some(scene) = commands.take_scene() {
-            self.leave_scene(ctx, Next::OpenFile(scene));
+        match commands.take_scene().map(|scene| self.scene_inside(&scene)) {
+            Some(Ok(scene)) => self.leave_scene(ctx, Next::OpenFile(scene)),
+            Some(Err(error)) => self.report("scene", error),
+            None => {}
         }
         if let Some(workspace) = commands.take_workspace() {
             self.open_workspace(workspace);
@@ -325,4 +371,6 @@ pub struct Called<R> {
     pub result: R,
     pub commands: Commands,
     pub answer: Value,
+    /// See [`ActionContext::party`].
+    party: Vec<PartyRequest>,
 }

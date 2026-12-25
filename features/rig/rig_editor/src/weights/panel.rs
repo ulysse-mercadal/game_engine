@@ -6,7 +6,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
-use modeling_types::MakeEditable;
+use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{RADIUS, falloffs};
 
 /// The bone to paint, and how the brush does it.
@@ -84,7 +84,9 @@ fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
     let label = tr("Make the mesh editable");
     let button = Button::new(label).kind(ButtonKind::Main).wide();
     if button.show(ui).clicked() {
-        ctx.commands.run(label, MakeEditable(object));
+        ctx.commands.act(&MakeMeshEditable {
+            object: Some(object),
+        });
     }
 }
 
