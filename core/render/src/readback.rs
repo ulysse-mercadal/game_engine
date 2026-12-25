@@ -16,7 +16,18 @@ pub struct Readback {
 }
 
 impl Readback {
-    /// Starts to copy the pixels of a color texture.
+    /// Starts to copy the pixels of a color texture. They are lost, without an error, if
+    /// the result is dropped before they are there.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    /// * `queue` - Where to send the commands.
+    /// * `texture` - The texture.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the format has no fixed size for a pixel.
     pub fn start(device: &Device, queue: &Queue, texture: &Texture) -> Result<Self, GpuError> {
         let Some(pixel) = texture.format().block_copy_size(None) else {
             let message = format!("{:?} has no single size", texture.format());
@@ -27,7 +38,6 @@ impl Readback {
         let buffer = copy_to_buffer(device, queue, texture, padded_row);
         let (sender, mapped) = channel();
         buffer.map_async(MapMode::Read, .., move |result| {
-            // Nobody listens anymore if the pixels are not wanted.
             _ = sender.send(result);
         });
         Ok(Self {
@@ -47,16 +57,30 @@ impl Readback {
         }
     }
 
-    /// Waits for the pixels.
+    /// Waits for the pixels. If another thread polls the same device, that thread may
+    /// be the one that receives the answer of the card, so the pixels can come a bit
+    /// after the poll.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the card cannot give the pixels.
     pub fn wait(self, device: &Device) -> Result<Vec<u8>, GpuError> {
         let failed = |error: &dyn std::fmt::Display| GpuError::Read(error.to_string());
         let waited = device.poll(PollType::wait_indefinitely());
         waited.map_err(|error| failed(&error))?;
-        // Another thread that polls the same device may be the one that tells it, a bit later.
         let mapped = self.mapped.recv().map_err(|error| failed(&error))?;
         self.pixels(mapped)
     }
 
+    /// Copies the pixels, without what the card adds at the end of each row.
+    ///
+    /// # Arguments
+    ///
+    /// * `mapped` - Whether the card gives access to them.
     fn pixels(&self, mapped: Result<(), BufferAsyncError>) -> Result<Vec<u8>, GpuError> {
         mapped.map_err(|error| GpuError::Read(error.to_string()))?;
         let bytes = self.buffer.get_mapped_range(..);
@@ -67,6 +91,14 @@ impl Readback {
     }
 }
 
+/// Copies a texture to a buffer that the CPU can read.
+///
+/// # Arguments
+///
+/// * `device` - The card.
+/// * `queue` - Where to send the commands.
+/// * `texture` - The texture.
+/// * `bytes_per_row` - Size of a row in the buffer.
 fn copy_to_buffer(device: &Device, queue: &Queue, texture: &Texture, bytes_per_row: u32) -> Buffer {
     let buffer = device.create_buffer(&BufferDescriptor {
         label: Some("read back"),

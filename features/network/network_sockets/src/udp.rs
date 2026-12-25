@@ -65,6 +65,11 @@ struct UdpClient {
 }
 
 impl UdpClient {
+    /// A client that does not know its server yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `search` - Finds the addresses of the server.
     fn new(search: Search<Vec<SocketAddr>>) -> Self {
         Self {
             search,
@@ -102,6 +107,11 @@ impl UdpClient {
     }
 }
 
+/// Opens a socket that only hears a server. What comes from others is ignored.
+///
+/// # Arguments
+///
+/// * `server` - Address of the server.
 fn connect(server: SocketAddr) -> std::io::Result<UdpSocket> {
     let any: SocketAddr = match server {
         SocketAddr::V4(_) => ([0; 4], 0).into(),
@@ -109,7 +119,6 @@ fn connect(server: SocketAddr) -> std::io::Result<UdpSocket> {
     };
     let socket = UdpSocket::bind(any)?;
     socket.set_nonblocking(true)?;
-    // What comes from others is ignored.
     socket.connect(server)?;
     Ok(socket)
 }
@@ -153,7 +162,13 @@ impl Endpoint for UdpClient {
     }
 }
 
-/// Gives every packet that waits. Returns whether one that was sent found nobody.
+/// Gives every packet that waits. Returns whether one that was sent found nobody, which
+/// Windows calls a reset.
+///
+/// # Arguments
+///
+/// * `socket` - The socket.
+/// * `give` - Takes each packet, with the address that it comes from.
 fn read(socket: &UdpSocket, mut give: impl FnMut(SocketAddr, Vec<u8>)) -> bool {
     let mut buffer = vec![0; BUFFER];
     let mut is_refused = false;
@@ -161,7 +176,6 @@ fn read(socket: &UdpSocket, mut give: impl FnMut(SocketAddr, Vec<u8>)) -> bool {
         match socket.recv_from(&mut buffer) {
             Ok((size, address)) => give(address, buffer[..size].to_vec()),
             Err(error) if error.kind() == ErrorKind::WouldBlock => break,
-            // Windows calls it a reset.
             Err(error) => {
                 let refusals = [ErrorKind::ConnectionRefused, ErrorKind::ConnectionReset];
                 is_refused |= refusals.contains(&error.kind());
@@ -179,7 +193,11 @@ struct UdpServer {
 }
 
 impl UdpServer {
-    /// `None` if there are too many.
+    /// The one at an address, which may be new. `None` if there are too many.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - The address.
     fn peer(&mut self, address: SocketAddr) -> Option<Peer> {
         if let Some(peer) = self.peers.get(&address) {
             return Some(*peer);
@@ -237,9 +255,9 @@ mod tests {
         exchange(&Udp);
     }
 
+    /// `localhost` can also mean another address, where nobody listens.
     #[test]
     fn a_server_is_found_by_its_name() {
-        // `localhost` can also mean another address, where nobody listens.
         let mut server = Udp.listen("127.0.0.1:0").unwrap();
         let port = server.address().rsplit_once(':').unwrap().1.to_owned();
         let mut client = Udp.connect(&format!("localhost:{port}")).unwrap();
@@ -252,6 +270,7 @@ mod tests {
         }
     }
 
+    /// The client stays with the address that answers.
     #[test]
     fn an_address_that_never_answers_is_left() {
         let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -266,7 +285,6 @@ mod tests {
             assert_eq!(client.receive(), []);
             std::thread::sleep(Duration::from_millis(1));
         }
-        // It stays with the one that answers.
         server.send(Peer(0), b"welcome").unwrap();
         assert_eq!(receive(&mut client).len(), 1);
         let address = client.address();

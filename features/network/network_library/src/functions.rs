@@ -37,6 +37,12 @@ impl ScriptFunction for Function {
     }
 }
 
+/// One thing that a function takes.
+///
+/// # Arguments
+///
+/// * `name` - Its name.
+/// * `kind` - What it can be.
 const fn parameter(name: &'static str, kind: Kind) -> Parameter {
     Parameter { name, kind }
 }
@@ -56,6 +62,11 @@ const KEY: Parameter = parameter("key", Kind::Key);
 const NEGATIVE: Parameter = parameter("negative", Kind::Key);
 const POSITIVE: Parameter = parameter("positive", Kind::Key);
 
+/// Adds the functions that scripts can call.
+///
+/// # Arguments
+///
+/// * `registrar` - Where to add them.
 pub fn register(registrar: &mut LogicRegistrar) {
     let mut add = |name, parameters, gives_value, run| {
         registrar.provide::<ScriptFunctions>(Box::new(Function {
@@ -93,32 +104,66 @@ pub fn register(registrar: &mut LogicRegistrar) {
     });
 }
 
+/// A value as a text. Fails if it is something else.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn text(value: &Value) -> Result<&str> {
     let text = value.as_str();
     text.ok_or_else(|| NetworkError::new(format!("{value} is not a text")))
 }
 
+/// A value as the number of a player. Fails if it cannot be one.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn player_number(value: &Value) -> Result<u32> {
     let number = value.as_u64().and_then(|it| it.try_into().ok());
     number.ok_or_else(|| NetworkError::new(format!("{value} is not the number of a player")))
 }
 
+/// The entity of an object. Fails if there is no such object.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `object` - Its number.
 fn entity(host: &dyn GameHost, object: &Value) -> Result<Entity> {
     let entity = object.as_u64().and_then(|number| host.entity(number));
     entity.ok_or_else(|| NetworkError::new(format!("there is no object {object}")))
 }
 
+/// Sends a message to everyone, or to the server.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - Name of the message, then its values.
 fn send(host: Host, arguments: &[Value]) -> Result {
     host.send(None, text(&arguments[0])?, &arguments[1])?;
     Ok(Value::Null)
 }
 
+/// Sends a message to one player.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - Number of the player, name of the message, then its values.
 fn send_to(host: Host, arguments: &[Value]) -> Result {
     let player = player_number(&arguments[0])?;
     host.send(Some(player), text(&arguments[1])?, &arguments[2])?;
     Ok(Value::Null)
 }
 
+/// Shows a value to who makes the game.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - The value.
 fn log(host: Host, arguments: &[Value]) -> Result {
     let value = &arguments[0];
     host.log(
@@ -130,6 +175,11 @@ fn log(host: Host, arguments: &[Value]) -> Result {
 }
 
 /// The first object with this name, or nothing.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - The name.
 fn object(host: Host, arguments: &[Value]) -> Result {
     let name = text(&arguments[0])?;
     let names = host.world().query::<(Entity, &Name)>();
@@ -139,6 +189,11 @@ fn object(host: Host, arguments: &[Value]) -> Result {
 }
 
 /// The object of a player, or nothing.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - Number of the player.
 fn player_object(host: Host, arguments: &[Value]) -> Result {
     let player = player_number(&arguments[0])?;
     let players = host.world().query::<(Entity, &NetworkPlayer)>();
@@ -147,6 +202,12 @@ fn player_object(host: Host, arguments: &[Value]) -> Result {
     Ok(numbers.min().into())
 }
 
+/// Whether a key is held. Fails if there is no such key.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `name` - Name of the key.
 fn is_held(host: &dyn GameHost, name: &Value) -> Result<bool> {
     let name = text(name)?;
     let key = Key::from_name(name);
@@ -155,16 +216,33 @@ fn is_held(host: &dyn GameHost, name: &Value) -> Result<bool> {
     Ok(input.is_some_and(|input| input.keys.is_held(key)))
 }
 
+/// Whether a key is held.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - Name of the key.
 fn key(host: Host, arguments: &[Value]) -> Result {
     is_held(host, &arguments[0]).map(Value::from)
 }
 
+/// A direction from two keys: -1, 1, or 0 when none or both are held.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - The key for -1, then the one for 1.
 fn axis(host: Host, arguments: &[Value]) -> Result {
     let side = |key| Ok::<_, NetworkError>(i32::from(is_held(host, key)?));
     Ok((side(&arguments[1])? - side(&arguments[0])?).into())
 }
 
 /// Reads a part of a component, such as `translation.x`. All of it without a field.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - The object, id of the component, then the field or nothing.
 fn get(host: Host, arguments: &[Value]) -> Result {
     let entity = entity(host, &arguments[0])?;
     let id = text(&arguments[1])?;
@@ -172,6 +250,12 @@ fn get(host: Host, arguments: &[Value]) -> Result {
     Ok(find(&mut component, &arguments[2])?.take())
 }
 
+/// Changes a part of a component. Nothing changes if it already has this value.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `arguments` - The object, id of the component, the field or nothing, then the value.
 fn set(host: Host, arguments: &[Value]) -> Result {
     let entity = entity(host, &arguments[0])?;
     let id = text(&arguments[1])?;
@@ -186,12 +270,26 @@ fn set(host: Host, arguments: &[Value]) -> Result {
     Ok(Value::Null)
 }
 
+/// A component of an entity, as a value. Fails if there is none.
+///
+/// # Arguments
+///
+/// * `host` - The game.
+/// * `entity` - The entity.
+/// * `id` - Id of the component.
 fn component(host: &dyn GameHost, entity: Entity, id: &str) -> Result {
     let value = host.world().value(entity, id);
     let value = value.ok_or_else(|| NetworkError::new(format!("the object has no `{id}`")))?;
     value.map_err(NetworkError::new)
 }
 
+/// A part of a component. The numbers of a vector can be named `x`, `y`, `z` and `w`,
+/// as everyone does.
+///
+/// # Arguments
+///
+/// * `component` - The component.
+/// * `path` - Names with dots between them, such as `translation.x`. Null for all of it.
 fn find<'a>(component: &'a mut Value, path: &Value) -> Result<&'a mut Value> {
     let mut place = component;
     if path.is_null() {
@@ -200,7 +298,6 @@ fn find<'a>(component: &'a mut Value, path: &Value) -> Result<&'a mut Value> {
     for part in text(path)?.split('.').filter(|part| !part.is_empty()) {
         let found = match place {
             Value::Object(fields) => fields.get_mut(part),
-            // The numbers of a vector have the names that everyone gives them.
             Value::Array(items) => {
                 let named = ["x", "y", "z", "w"].iter().position(|name| *name == part);
                 let index = named.or_else(|| part.parse().ok());
@@ -215,6 +312,12 @@ fn find<'a>(component: &'a mut Value, path: &Value) -> Result<&'a mut Value> {
 }
 
 /// Goes from a value to another, for numbers and lists of numbers.
+///
+/// # Arguments
+///
+/// * `from` - The value at 0.
+/// * `to` - The value at 1.
+/// * `part` - How far to go. It can be less than 0 or more than 1.
 fn mix(from: &Value, to: &Value, part: f64) -> Result {
     if let (Value::Array(from), Value::Array(to)) = (from, to) {
         if from.len() != to.len() {
@@ -227,7 +330,13 @@ fn mix(from: &Value, to: &Value, part: f64) -> Result {
     Ok((from + (to - from) * part).into())
 }
 
-/// Squared.
+/// Square of the distance between two numbers, or between two lists of numbers. If a
+/// list is longer, the rest of it is left out.
+///
+/// # Arguments
+///
+/// * `from` - The first one.
+/// * `to` - The second one.
 fn distance(from: &Value, to: &Value) -> Result<f64> {
     if let (Value::Array(from), Value::Array(to)) = (from, to) {
         return from

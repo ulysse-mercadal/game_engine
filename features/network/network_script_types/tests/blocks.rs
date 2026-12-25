@@ -5,16 +5,33 @@ use network_types::Moment;
 
 const EXAMPLE: &str = include_str!("../../../../assets/network/move.lua");
 
+/// A script that must be right.
+///
+/// # Arguments
+///
+/// * `text` - Its text.
 fn parse(text: &str) -> Script {
     Script::parse(text).unwrap()
 }
 
+/// Checks what a change writes.
+///
+/// # Arguments
+///
+/// * `before` - The script.
+/// * `edit` - The change.
+/// * `after` - What the script must be then.
 #[track_caller]
 fn check(before: &str, edit: Edit, after: &str) {
     let script = parse(before).edit(&edit).unwrap();
     assert_eq!(script.text(), after);
 }
 
+/// Whether a block, or one inside, is something that blocks do not know.
+///
+/// # Arguments
+///
+/// * `block` - The block.
 fn is_code(block: &Block) -> bool {
     matches!(block.kind, BlockKind::Code) || block.bodies().any(|it| it.blocks.iter().any(is_code))
 }
@@ -175,6 +192,7 @@ fn a_block_goes_away_with_its_comments() {
     );
 }
 
+/// It cannot move in itself.
 #[test]
 fn a_block_moves_with_what_it_holds() {
     let condition = tick().inside(0, 0);
@@ -201,7 +219,6 @@ on_tick(\"client\", function()
 end)
 ";
     check(SMALL, Edit::Move(condition.clone(), Path::top(0)), out);
-    // Not in itself.
     check(
         SMALL,
         Edit::Move(condition.clone(), condition.inside(0, 0)),
@@ -285,6 +302,7 @@ fn comments_stay_with_what_they_are_about() {
     assert_eq!(script.messages().count(), 1);
 }
 
+/// A copy of a block that is in another one starts at the margin.
 #[test]
 fn a_file_keeps_its_own_layout() {
     let insert = |place| Edit::Insert(place, "log(9)".to_owned());
@@ -302,12 +320,12 @@ fn a_file_keeps_its_own_layout() {
         "if a then\n\tif b then\n\t\tlog(9)\n\tend\nend\n",
     );
     check("log(1); log(2)\n", Edit::Remove(Path::top(0)), "log(2)\n");
-    // A copy of a block in another one starts at the margin.
     let script = parse("if a then\n    if b then\n        log(1)\n    end\nend");
     let block = script.block(&Path::top(0).inside(0, 0)).unwrap();
     assert_eq!(script.copy_of(block), "if b then\n    log(1)\nend");
 }
 
+/// The last two changes are right alone, but `-2^b` is `-(2^b)`.
 #[test]
 fn several_changes_can_come_at_once() {
     let script = parse("rate(30)\nlog(1)\n");
@@ -320,7 +338,6 @@ fn several_changes_can_come_at_once() {
     let changed = script.edit_all(&edits).unwrap();
     assert_eq!(changed.text(), "rate(60)\nlog(0)\nlog(2)\n");
 
-    // Each one is right alone, but `-2^b` is `-(2^b)`.
     let script = parse("log(a*b)");
     let edits = [
         Edit::Value(4..5, "-2".to_owned()),

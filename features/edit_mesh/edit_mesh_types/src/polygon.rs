@@ -1,18 +1,27 @@
 use glam::{Vec2, Vec3};
 
-/// The direction that a polygon faces, times twice its area. Its points do not need to be on
-/// a plane.
+/// The direction that a polygon faces, times twice its area. Its points do not need to
+/// be on a plane. Everything is measured from the first one, to stay precise for
+/// polygons that are far from the origin.
+///
+/// # Arguments
+///
+/// * `points` - The points around the polygon.
 pub fn newell_normal(points: impl ExactSizeIterator<Item = Vec3> + Clone) -> Vec3 {
     let Some(first) = points.clone().next() else {
         return Vec3::ZERO;
     };
-    // From its first point, for polygons that are far from the origin to stay precise.
     let nexts = points.clone().skip(1).chain([first]);
     let sides = points.zip(nexts);
     sides.map(|(a, b)| (a - first).cross(b - first)).sum()
 }
 
-/// Cuts a polygon in triangles, that turn like it does. They are positions in `points`.
+/// Cuts a polygon in triangles, that turn like it does. Each one has three positions in
+/// `points`. There is no triangle for less than three points.
+///
+/// # Arguments
+///
+/// * `points` - The points around the polygon.
 pub fn triangulate(points: &[Vec3]) -> Vec<[usize; 3]> {
     match points.len() {
         0..=2 => Vec::new(),
@@ -22,6 +31,10 @@ pub fn triangulate(points: &[Vec3]) -> Vec<[usize; 3]> {
 }
 
 /// The polygon as it is seen from its front.
+///
+/// # Arguments
+///
+/// * `points` - The points around the polygon.
 fn flatten(points: &[Vec3]) -> Vec<Vec2> {
     let normal = newell_normal(points.iter().copied());
     let normal = normal.normalize_or(Vec3::Z);
@@ -32,14 +45,18 @@ fn flatten(points: &[Vec3]) -> Vec<Vec2> {
         .collect()
 }
 
-/// Takes away one corner at a time: the one that makes the best triangle among those that have
-/// nothing inside.
+/// Takes away one corner at a time: the one that makes the best triangle among those
+/// that have nothing inside. A polygon that crosses itself may have no such corner, and
+/// then any of them will do.
+///
+/// # Arguments
+///
+/// * `points` - The points around the polygon, at least three.
 fn cut(points: &[Vec2]) -> Vec<[usize; 3]> {
     let mut left = Left::new(points);
     let mut triangles = Vec::with_capacity(points.len() - 2);
     for count in (3..=points.len()).rev() {
         let corners = (0..points.len()).filter(|corner| !left.is_gone[*corner]);
-        // A polygon that crosses itself may have no ear: any corner will do.
         let best = corners.max_by(|a, b| left.qualities[*a].total_cmp(&left.qualities[*b]));
         let best = best.expect("some corners are left");
         triangles.push(left.around(best));
@@ -63,6 +80,11 @@ struct Left<'a> {
 }
 
 impl<'a> Left<'a> {
+    /// Starts with all the corners.
+    ///
+    /// # Arguments
+    ///
+    /// * `points` - The points around the polygon.
     fn new(points: &'a [Vec2]) -> Self {
         let count = points.len();
         let mut left = Self {
@@ -80,21 +102,40 @@ impl<'a> Left<'a> {
         left
     }
 
-    /// The corner with those before and after.
+    /// The corner before one, the corner itself and the one after.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
     fn around(&self, corner: usize) -> [usize; 3] {
         [self.before[corner], corner, self.after[corner]]
     }
 
+    /// The points of the triangle that a corner makes with those next to it.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
     fn triangle(&self, corner: usize) -> [Vec2; 3] {
         self.around(corner).map(|index| self.points[index])
     }
 
+    /// Whether a corner goes inside the polygon, or is flat.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
     fn is_hollow(&self, corner: usize) -> bool {
         let [a, b, c] = self.triangle(corner);
         area(a, b, c) <= 0.0
     }
 
-    /// Higher for a triangle that is closer to having three equal sides.
+    /// How good the triangle of a corner is. Higher when it is closer to having three
+    /// equal sides, and the lowest number if the corner cannot be taken away.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
     fn quality(&self, corner: usize) -> f32 {
         let around = self.around(corner);
         let [a, b, c] = self.triangle(corner);
@@ -108,7 +149,11 @@ impl<'a> Left<'a> {
         area(a, b, c) / sides.max(f32::MIN_POSITIVE)
     }
 
-    /// Only the corners next to it change.
+    /// Takes a corner away. Only those next to it change.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
     fn remove(&mut self, corner: usize) {
         let [before, _, after] = self.around(corner);
         self.is_gone[corner] = true;
@@ -123,11 +168,26 @@ impl<'a> Left<'a> {
     }
 }
 
-/// Twice the area, negative when it turns clockwise.
+/// Twice the area of a triangle, negative when it turns clockwise.
+///
+/// # Arguments
+///
+/// * `a` - Its first point.
+/// * `b` - Its second point.
+/// * `c` - Its third point.
 fn area(a: Vec2, b: Vec2, c: Vec2) -> f32 {
     (b - a).perp_dot(c - a)
 }
 
+/// Whether a point is inside a triangle or on its border. The triangle does not turn
+/// clockwise.
+///
+/// # Arguments
+///
+/// * `point` - The point.
+/// * `a` - The first point of the triangle.
+/// * `b` - The second point of the triangle.
+/// * `c` - The third point of the triangle.
 fn is_inside(point: Vec2, [a, b, c]: [Vec2; 3]) -> bool {
     area(a, b, point) >= 0.0 && area(b, c, point) >= 0.0 && area(c, a, point) >= 0.0
 }

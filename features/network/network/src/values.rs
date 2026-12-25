@@ -13,6 +13,16 @@ const MOST_BYTES: usize = 1 << 20;
 /// Above that, a `f64` does not hold every whole number.
 const LARGEST_WHOLE: f64 = 9_007_199_254_740_992.0;
 
+/// Turns a value into one of Lua.
+///
+/// # Arguments
+///
+/// * `lua` - The state of Lua.
+/// * `value` - The value.
+///
+/// # Errors
+///
+/// Fails if there is no memory left for the script.
 pub fn to_lua(lua: &Lua, value: &Value) -> mlua::Result<LuaValue> {
     Ok(match value {
         Value::Null => LuaValue::Nil,
@@ -39,6 +49,17 @@ pub fn to_lua(lua: &Lua, value: &Value) -> mlua::Result<LuaValue> {
     })
 }
 
+/// Turns a value of Lua into one that components and messages understand.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+///
+/// # Errors
+///
+/// Fails if it is a function or another thing that only Lua has, a number that is not
+/// finite, a text that is too large, or a table that is too large, too deep, or has a
+/// key that cannot be a text.
 pub fn from_lua(value: &LuaValue) -> Result<Value, NetworkError> {
     let mut budget = Budget {
         values: MOST_VALUES,
@@ -54,6 +75,11 @@ struct Budget {
 }
 
 impl Budget {
+    /// Counts a value.
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - Size of its text, or 0.
     fn spend(&mut self, bytes: usize) -> Result<(), NetworkError> {
         let too_large = || NetworkError::new("a value is too large");
         self.values = self.values.checked_sub(1).ok_or_else(too_large)?;
@@ -62,6 +88,14 @@ impl Budget {
     }
 }
 
+/// Reads a value, and those inside it. Lua does not make a difference between 2 and
+/// 2.0, but components do: a number without decimals becomes a whole one.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `depth` - How many tables it is in.
+/// * `budget` - How much can still be read.
 fn read(value: &LuaValue, depth: usize, budget: &mut Budget) -> Result<Value, NetworkError> {
     if depth > DEEPEST {
         return Err(NetworkError::new("a table is too deep"));
@@ -77,7 +111,6 @@ fn read(value: &LuaValue, depth: usize, budget: &mut Budget) -> Result<Value, Ne
         LuaValue::Number(number) if !number.is_finite() => {
             return Err(NetworkError::new("a number is infinite, or not a number"));
         }
-        // Lua does not make a difference between 2 and 2.0, but components do.
         LuaValue::Number(number) if number.fract() == 0.0 && number.abs() < LARGEST_WHOLE => {
             Value::from(*number as i64)
         }
@@ -102,11 +135,15 @@ fn read(value: &LuaValue, depth: usize, budget: &mut Budget) -> Result<Value, Ne
     })
 }
 
-/// Without the list of the calls that led there.
+/// The message of an error, without the list of the calls that led there, but with the
+/// line where the script made the call.
+///
+/// # Arguments
+///
+/// * `error` - The error.
 pub fn problem(error: mlua::Error) -> NetworkError {
     let text = match &error {
         mlua::Error::CallbackError { cause, traceback } => {
-            // The line where the script made the call.
             let lines = traceback.lines().map(str::trim);
             let place = lines
                 .filter(|line| !line.starts_with("[C]"))

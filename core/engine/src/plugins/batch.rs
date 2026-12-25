@@ -25,6 +25,18 @@ struct Candidate {
 }
 
 impl Batch {
+    /// Sorts what has to be done, and refuses what can never work.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugins` - The plugins to install.
+    /// * `removed` - Ids of the plugins to remove.
+    /// * `installed` - The plugins that are already there.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a plugin does not give its manifest, if two have the same id, or if
+    /// some wait for each other.
     pub fn new(
         plugins: Vec<Arc<dyn LogicPlugin>>,
         removed: &[&str],
@@ -59,8 +71,23 @@ impl Batch {
         })
     }
 
-    /// Checks everything first, so that nothing changes on error. Returns the
-    /// plugins that could not start all the same, which are to be stopped.
+    /// Checks everything first, so that no plugin changes on error. Returns the plugins
+    /// that could not start all the same, which are to be stopped. The pending changes
+    /// of the world are applied before the plugins are swapped, because they could need
+    /// those that are about to go. They stay applied even if a component cannot be
+    /// migrated or the systems cannot be ordered.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugins` - The plugins of the engine.
+    /// * `world` - The world of the engine.
+    /// * `schedule` - The systems of the engine.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a plugin panics while it registers, if it clashes with another one or
+    /// with the engine, if a component cannot be migrated, or if systems wait for each
+    /// other.
     pub fn apply(
         self,
         plugins: &mut Plugins,
@@ -77,7 +104,6 @@ impl Batch {
         plugins.check_resources(&ids, &new, world)?;
         let components = plugins.components_to_rebuild(&ids, &new)?;
 
-        // Pending changes could need the plugins that are about to go.
         world.set_closed(true);
         world.flush();
         world.set_closed(false);
@@ -128,6 +154,11 @@ impl Batch {
 }
 
 impl Candidate {
+    /// Asks a plugin who it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `code` - The plugin.
     fn new(code: Arc<dyn LogicPlugin>) -> Result<Self, PluginError> {
         let manifest = catch_panic(|| code.manifest()).map_err(PluginError::unknown)?;
         Ok(Self { code, manifest })
@@ -149,6 +180,10 @@ type New<'a> = [(&'static str, &'a Registration)];
 
 impl Plugins {
     /// Refuses plugins that were not built against the same types as the program.
+    ///
+    /// # Arguments
+    ///
+    /// * `new` - Id of each new plugin, with what it declared.
     fn check_shared(&self, new: &New<'_>) -> Result<(), PluginError> {
         for (plugin, registration) in new {
             let differs = |new: &&Definition| {
@@ -167,6 +202,11 @@ impl Plugins {
 
     /// Refuses plugins that would exchange data through different versions of a
     /// type, which happens when only some of them could be rebuilt.
+    ///
+    /// # Arguments
+    ///
+    /// * `replaced` - Ids of the plugins that the batch replaces or removes.
+    /// * `new` - Id of each new plugin, with what it declared.
     fn check_definitions(&self, replaced: &[&str], new: &New<'_>) -> Result<(), PluginError> {
         let kept = self.kept(replaced).flat_map(|plugin| {
             let definitions = plugin.footprint.definitions.iter();
@@ -191,12 +231,22 @@ impl Plugins {
     }
 
     /// Plugins that the batch does not touch.
+    ///
+    /// # Arguments
+    ///
+    /// * `replaced` - Ids of the plugins that the batch replaces or removes.
     fn kept<'a>(&'a self, replaced: &'a [&str]) -> impl Iterator<Item = &'a Plugin> {
         let known = self.known.iter();
         known.filter(|plugin| !replaced.contains(&plugin.manifest.id))
     }
 
     /// Refuses a resource that belongs to the engine or to another plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `replaced` - Ids of the plugins that the batch replaces or removes.
+    /// * `new` - Id of each new plugin, with what it declared.
+    /// * `world` - The world of the engine.
     fn check_resources(
         &self,
         replaced: &[&str],
@@ -225,8 +275,14 @@ impl Plugins {
         Ok(())
     }
 
-    /// Components of the batch, except those that a plugin outside of it already
-    /// uses. Their definitions were compared before.
+    /// Components of the batch, except those that a plugin outside of it already uses.
+    /// Their definitions were compared before, but such a plugin may still know the
+    /// component under another id, which is refused.
+    ///
+    /// # Arguments
+    ///
+    /// * `replaced` - Ids of the plugins that the batch replaces or removes.
+    /// * `new` - Id of each new plugin, with what it declared.
     fn components_to_rebuild(
         &self,
         replaced: &[&str],
@@ -238,7 +294,6 @@ impl Plugins {
                 let user = self.user_of_type(component, replaced);
                 match user {
                     Some((_, used)) if used.id == component.id => {}
-                    // The id was renamed, but not everywhere.
                     Some((user, _)) => {
                         return Err(PluginError::Mismatch {
                             definition: component.id,
@@ -253,6 +308,13 @@ impl Plugins {
         Ok(components)
     }
 
+    /// A plugin outside of the batch that uses a component, with the definition that it
+    /// has.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - The component.
+    /// * `replaced` - Ids of the plugins that the batch replaces or removes.
     fn user_of_type(
         &self,
         component: &ComponentDescriptor,
@@ -268,6 +330,11 @@ impl Plugins {
             .find(|(_, used)| used.is_same_type(component))
     }
 
+    /// The systems of some plugins.
+    ///
+    /// # Arguments
+    ///
+    /// * `ids` - Ids of the plugins.
     fn systems_of(&self, ids: &[&str]) -> Vec<SystemId> {
         let plugins = self.known.iter();
         plugins
@@ -276,6 +343,11 @@ impl Plugins {
             .collect()
     }
 
+    /// Takes what a plugin added. Empty if it is not known.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the plugin.
     fn take_footprint(&mut self, id: &str) -> Footprint {
         match self.position(id) {
             Some(index) => std::mem::take(&mut self.known[index].footprint),
@@ -283,6 +355,13 @@ impl Plugins {
         }
     }
 
+    /// Adds a plugin to the list, or replaces the one with the same id.
+    ///
+    /// # Arguments
+    ///
+    /// * `candidate` - The plugin.
+    /// * `state` - What it is doing.
+    /// * `footprint` - What it added.
     fn set(&mut self, candidate: Candidate, state: PluginState, footprint: Footprint) {
         let position = self.position(candidate.manifest.id);
         let plugin = Plugin {
@@ -298,6 +377,11 @@ impl Plugins {
         }
     }
 
+    /// Takes a plugin out of the list.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the plugin.
     fn forget(&mut self, id: &str) {
         if let Some(index) = self.position(id) {
             drop_safely(self.known.remove(index));
@@ -305,6 +389,11 @@ impl Plugins {
     }
 }
 
+/// Refuses two plugins with the same id.
+///
+/// # Arguments
+///
+/// * `candidates` - The plugins to install.
 fn check_ids(candidates: &[Candidate]) -> Result<(), PluginError> {
     let mut seen = HashSet::new();
     for candidate in candidates {
@@ -315,7 +404,14 @@ fn check_ids(candidates: &[Candidate]) -> Result<(), PluginError> {
     Ok(())
 }
 
-/// Returns the ids of the new systems, grouped by plugin.
+/// Replaces the systems of the schedule, which stays as it was on error. Returns the
+/// ids of the new ones, grouped by plugin.
+///
+/// # Arguments
+///
+/// * `schedule` - The systems of the engine.
+/// * `removed` - The systems to remove.
+/// * `registrations` - What each plugin declared, whose systems are taken.
 fn swap_systems(
     schedule: &mut Schedule,
     removed: &[SystemId],
@@ -336,6 +432,12 @@ fn swap_systems(
 impl Footprint {
     /// Adds what the plugin declared to the world. On error, the footprint still
     /// tells what has to be removed.
+    ///
+    /// # Arguments
+    ///
+    /// * `registration` - What the plugin declared.
+    /// * `plugin` - Id of the plugin.
+    /// * `world` - The world of the engine.
     fn fill(
         &mut self,
         registration: Registration,

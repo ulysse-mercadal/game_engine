@@ -65,7 +65,16 @@ pub struct ImageError {
 }
 
 impl Image {
-    /// `pixels` holds red, green, blue and alpha, row by row from the top.
+    /// An image from its pixels.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Width and height.
+    /// * `pixels` - Red, green, blue and alpha, row by row from the top.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the image is empty, or if there are not four bytes for each pixel.
     pub fn new(size: [u32; 2], pixels: impl Into<Arc<[u8]>>) -> Result<Self, ImageError> {
         let pixels = pixels.into();
         let [width, height] = size;
@@ -89,15 +98,30 @@ impl Image {
     }
 
     /// An image of a single color.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Width and height.
+    /// * `color` - Red, green, blue and alpha.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the image is empty.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the image needs more than `isize::MAX` bytes.
     pub fn filled(size: [u32; 2], color: [u8; 4]) -> Result<Self, ImageError> {
         let [width, height] = size.map(|side| side as usize);
         Self::new(size, color.repeat(width * height))
     }
 
+    /// Width and height.
     pub fn size(&self) -> [u32; 2] {
         self.size
     }
 
+    /// Red, green, blue and alpha, row by row from the top.
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }
@@ -107,8 +131,17 @@ impl Image {
         self.pixels.clone()
     }
 
-    /// Changes a part of the image, whose new pixels are row by row. Returns the pixels that
-    /// were there.
+    /// Changes a part of the image. Returns the pixels that were there.
+    ///
+    /// # Arguments
+    ///
+    /// * `area` - The part.
+    /// * `pixels` - The new pixels, row by row.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the part is empty or not in the image, or if there are not four bytes
+    /// for each pixel.
     pub fn replace(&mut self, area: Area, pixels: &[u8]) -> Result<Vec<u8>, ImageError> {
         let [width, height] = area.size;
         if !area.is_in(self.size) || pixels.len() != area.pixel_count() * 4 {
@@ -133,7 +166,16 @@ impl Image {
         Ok(old)
     }
 
-    /// The pixels of a part of the image, which must be in it.
+    /// The pixels of a part of the image, row by row.
+    ///
+    /// # Arguments
+    ///
+    /// * `area` - The part.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the part goes below the image. One that only goes past the right side
+    /// must not be asked for either: it can give pixels of the next row instead.
     pub fn copy(&self, area: Area) -> Vec<u8> {
         let rows = area.rows(self.size);
         rows.flat_map(|row| &self.pixels[row]).copied().collect()
@@ -144,7 +186,12 @@ impl Image {
         self.edits
     }
 
-    /// The parts that changed after this many edits. `None` if it is too old to know.
+    /// The parts that changed after this many edits, the oldest first. `None` if it is
+    /// too old to know, or if the image does not have that many edits.
+    ///
+    /// # Arguments
+    ///
+    /// * `edits` - What [`Self::edits`] gave then.
     pub fn changes_since(&self, edits: u64) -> Option<impl Iterator<Item = Area> + '_> {
         let missed = usize::try_from(self.edits.checked_sub(edits)?).ok()?;
         let known = self.changes.len().checked_sub(missed)?;
@@ -153,10 +200,16 @@ impl Image {
 }
 
 impl Area {
+    /// How many pixels it has.
     pub fn pixel_count(self) -> usize {
         self.size[0] as usize * self.size[1] as usize
     }
 
+    /// Whether it is in an image of this size, and not empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Width and height.
     fn is_in(self, size: [u32; 2]) -> bool {
         let fits = |axis: usize| {
             let end = self.min[axis].checked_add(self.size[axis]);
@@ -166,6 +219,10 @@ impl Area {
     }
 
     /// Where its rows are in the bytes of an image of this size.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Width and height.
     pub fn rows(self, size: [u32; 2]) -> impl Iterator<Item = std::ops::Range<usize>> {
         let [left, top] = self.min.map(|it| it as usize);
         let [width, height] = self.size.map(|it| it as usize);

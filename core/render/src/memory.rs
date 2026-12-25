@@ -73,6 +73,13 @@ struct History {
 impl Memory {
     /// Allocates what a plan needs. What fits is taken from `old`, which keeps the
     /// histories when something else in the pipeline changes. `frame` is the next one.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    /// * `plan` - The plan.
+    /// * `old` - The memory of the previous plan.
+    /// * `frame` - Number of the next frame.
     pub fn new(device: &Device, plan: &Plan, old: &Self, frame: u64) -> Self {
         let texture = |slot: &TextureSlot| create_texture(device, "shared", slot);
         let buffer = |size: &u64| create_buffer(device, "shared", *size);
@@ -105,6 +112,12 @@ impl Memory {
     }
 
     /// The image behind a resource, if it is a texture.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The plan of the frame.
+    /// * `access` - What a pass reads or writes.
+    /// * `frame` - Number of the frame.
     pub fn image(&self, plan: &Plan, access: Access, frame: u64) -> Option<&Image> {
         match self.stored(plan, access, frame) {
             Stored::Texture(texture) => Some(&texture.image),
@@ -112,6 +125,13 @@ impl Memory {
         }
     }
 
+    /// What a pass gets for one of its inputs.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The plan of the frame.
+    /// * `access` - What a pass reads or writes.
+    /// * `frame` - Number of the frame.
     pub fn input(&self, plan: &Plan, access: Access, frame: u64) -> PortResource<'_> {
         match self.stored(plan, access, frame) {
             Stored::Texture(texture) => texture_port(&texture.image, &texture.read),
@@ -119,6 +139,13 @@ impl Memory {
         }
     }
 
+    /// What a pass gets for one of its outputs.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The plan of the frame.
+    /// * `access` - What a pass reads or writes.
+    /// * `frame` - Number of the frame.
     pub fn output(&self, plan: &Plan, access: Access, frame: u64) -> PortResource<'_> {
         match self.stored(plan, access, frame) {
             Stored::Texture(texture) => texture_port(&texture.image, &texture.image.view),
@@ -127,11 +154,25 @@ impl Memory {
     }
 
     /// Whether an input reads a previous frame that was never drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The plan of the frame.
+    /// * `access` - What a pass reads or writes.
+    /// * `frame` - Number of the frame.
     pub fn is_empty(&self, plan: &Plan, access: Access, frame: u64) -> bool {
         let creator = &plan.resources[access.resource].created_by;
         access.previous && self.histories[creator].since == frame
     }
 
+    /// The texture or the buffer behind a resource, in a frame. A history has two,
+    /// which take turns: one is written while the other holds the previous frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The plan of the frame.
+    /// * `access` - What a pass reads or writes.
+    /// * `frame` - Number of the frame.
     fn stored(&self, plan: &Plan, access: Access, frame: u64) -> &Stored {
         let resource = &plan.resources[access.resource];
         match (resource.slot, resource.desc) {
@@ -145,6 +186,12 @@ impl Memory {
     }
 }
 
+/// Gives a texture to a pass.
+///
+/// # Arguments
+///
+/// * `image` - The texture.
+/// * `view` - The part of it that the pass uses.
 fn texture_port<'a>(image: &'a Image, view: &'a TextureView) -> PortResource<'a> {
     PortResource::Texture {
         view,
@@ -153,6 +200,13 @@ fn texture_port<'a>(image: &'a Image, view: &'a TextureView) -> PortResource<'a>
     }
 }
 
+/// Takes what it can from what is already allocated, and creates the rest.
+///
+/// # Arguments
+///
+/// * `needed` - What is needed.
+/// * `old` - What is already there.
+/// * `create` - Creates what is missing.
 fn reuse<D: Copy + PartialEq>(
     needed: &[D],
     old: &[(D, Stored)],
@@ -169,6 +223,12 @@ fn reuse<D: Copy + PartialEq>(
         .collect()
 }
 
+/// Creates one of the two copies of a resource that is read one frame later.
+///
+/// # Arguments
+///
+/// * `device` - The card.
+/// * `resource` - The resource.
 fn create_history(device: &Device, resource: &crate::graph::Resource) -> Stored {
     let (step, output) = &resource.created_by;
     let label = format!("{}.{output}", step.node);
@@ -178,6 +238,13 @@ fn create_history(device: &Device, resource: &crate::graph::Resource) -> Stored 
     }
 }
 
+/// Creates a texture, with the views that passes use.
+///
+/// # Arguments
+///
+/// * `device` - The card.
+/// * `label` - Name for the debugging tools.
+/// * `slot` - Its format, size and usages.
 fn create_texture(device: &Device, label: &str, slot: &TextureSlot) -> Stored {
     let [width, height] = slot.size;
     let texture = device.create_texture(&TextureDescriptor {
@@ -209,6 +276,13 @@ fn create_texture(device: &Device, label: &str, slot: &TextureSlot) -> Stored {
     }))
 }
 
+/// Creates a buffer.
+///
+/// # Arguments
+///
+/// * `device` - The card.
+/// * `label` - Name for the debugging tools.
+/// * `size` - Size, in bytes.
 fn create_buffer(device: &Device, label: &str, size: u64) -> Stored {
     Stored::Buffer(device.create_buffer(&BufferDescriptor {
         label: Some(label),

@@ -31,11 +31,22 @@ pub struct ShadowMap {
 
 impl ShadowMap {
     /// Whether a sphere may have a shadow in this map.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - Center of the sphere.
+    /// * `radius` - Radius of the sphere.
     pub fn sees(&self, center: Vec3, radius: f32) -> bool {
         let is_reached = |(light, range): (Vec3, f32)| light.distance(center) < range + radius;
         self.reach.is_none_or(is_reached) && self.is_between_sides(center, radius)
     }
 
+    /// Whether a part of a sphere is between the four sides of the map.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - Center of the sphere.
+    /// * `radius` - Radius of the sphere.
     fn is_between_sides(&self, center: Vec3, radius: f32) -> bool {
         let rows = self.projection.transpose();
         let sides = [rows.x_axis, -rows.x_axis, rows.y_axis, -rows.y_axis];

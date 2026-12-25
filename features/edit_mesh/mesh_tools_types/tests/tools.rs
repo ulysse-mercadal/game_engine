@@ -5,6 +5,13 @@ use mesh_tools_types::{
     Bevel, BevelTarget, FaceMerger, keep_faces, smooth, triangulate_faces, weld,
 };
 
+/// The mesh with its edges or its vertices cut.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `settings` - The settings.
+/// * `weight` - Gives for each element the part of the width that it gets.
 fn bevel(mesh: &EditMesh, settings: &Bevel, weight: impl Fn(u32) -> f32) -> EditMesh {
     let beveled = mesh_tools_types::bevel(mesh, settings, weight);
     beveled.expect("it is not too large").mesh
@@ -18,6 +25,7 @@ const ROUND: Bevel = Bevel {
     is_clamped: true,
 };
 
+/// Each corner of the round cube is a part of a sphere.
 #[test]
 fn a_cube_gets_round_edges() {
     let cube = cube();
@@ -30,7 +38,6 @@ fn a_cube_gets_round_edges() {
             "{}",
             volume(&round)
         );
-        // Each corner of the cube is a part of a sphere.
         for position in round.positions() {
             let from_box = position.abs() - Vec3::splat(0.75);
             let distance = from_box.max(Vec3::ZERO).length();

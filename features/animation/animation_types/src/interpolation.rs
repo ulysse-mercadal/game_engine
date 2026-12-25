@@ -34,6 +34,11 @@ pub trait Interpolation: Send + Sync {
     }
 
     /// The value at a frame of the segment.
+    ///
+    /// # Arguments
+    ///
+    /// * `segment` - What is between the two keys.
+    /// * `frame` - The frame.
     fn value(&self, segment: &Segment, frame: f32) -> f32;
 }
 
@@ -65,7 +70,11 @@ pub enum Easing {
 }
 
 impl Segment {
-    /// How far a frame is, from 0 to 1.
+    /// How far a frame is, from 0 at the first key to 1 at the second one.
+    ///
+    /// # Arguments
+    ///
+    /// * `frame` - The frame.
     pub fn progress(&self, frame: f32) -> f32 {
         let length = self.end.x - self.start.x;
         match length > 0.0 {
@@ -74,7 +83,11 @@ impl Segment {
         }
     }
 
-    /// The value on the way from the first key to the second one. `progress` can go past them.
+    /// The value on the way from the first key to the second one.
+    ///
+    /// # Arguments
+    ///
+    /// * `progress` - How far to go, 0 at the first key and 1 at the second one. It can go past them.
     pub fn at(&self, progress: f32) -> f32 {
         self.start.y + (self.end.y - self.start.y) * progress
     }

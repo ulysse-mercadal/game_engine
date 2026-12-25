@@ -140,6 +140,10 @@ pub struct Path {
 
 impl Path {
     /// A place in the script itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - How many blocks are before it.
     pub fn top(index: usize) -> Self {
         Self {
             parents: Vec::new(),
@@ -148,6 +152,11 @@ impl Path {
     }
 
     /// A place in one of the bodies of this block, see [`Block::bodies`].
+    ///
+    /// # Arguments
+    ///
+    /// * `body` - Which body of the block.
+    /// * `index` - How many blocks are before it in this body.
     pub fn inside(&self, body: usize, index: usize) -> Self {
         let mut parents = self.parents.clone();
         parents.push((self.index, body));
@@ -155,6 +164,10 @@ impl Path {
     }
 
     /// The same place, further in the same body.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - How many blocks further.
     pub fn after(&self, count: usize) -> Self {
         Self {
             parents: self.parents.clone(),
@@ -163,6 +176,10 @@ impl Path {
     }
 
     /// Whether it is this block, or in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `block` - The block.
     pub fn is_in(&self, block: &Self) -> bool {
         let depth = block.parents.len();
         if !self.parents.starts_with(&block.parents) {
@@ -174,6 +191,14 @@ impl Path {
 }
 
 impl Script {
+    /// Reads a script.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - Text of the script.
+    ///
+    /// # Errors
+    ///
     /// Fails if it is not valid Lua, and tells the line.
     pub fn parse(text: impl Into<String>) -> Result<Self, NetworkError> {
         let text = text.into();
@@ -181,20 +206,34 @@ impl Script {
         Ok(Self { text, body })
     }
 
+    /// The text of the script.
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    /// The blocks of the script.
     pub fn body(&self) -> &Body {
         &self.body
     }
 
     /// The text of a part.
+    ///
+    /// # Arguments
+    ///
+    /// * `span` - Where it is.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the part is not in the text.
     pub fn part(&self, span: &Range<usize>) -> &str {
         &self.text[span.clone()]
     }
 
-    /// The body where a place is.
+    /// The body where a place is. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The place.
     pub fn body_at(&self, path: &Path) -> Option<&Body> {
         let mut body = &self.body;
         for (block, inside) in &path.parents {
@@ -203,6 +242,11 @@ impl Script {
         Some(body)
     }
 
+    /// The block at a place. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The place.
     pub fn block(&self, path: &Path) -> Option<&Block> {
         self.body_at(path)?.blocks.get(path.index)
     }

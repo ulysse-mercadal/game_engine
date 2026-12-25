@@ -8,12 +8,22 @@ pub struct Nearest {
 }
 
 impl Nearest {
+    /// Sorts points to find the closest ones quickly.
+    ///
+    /// # Arguments
+    ///
+    /// * `points` - The points.
     pub fn new(mut points: Vec<Vec3>) -> Self {
         sort(&mut points, 0);
         Self { points }
     }
 
-    /// From a place to the closest point. Infinite if none is closer than `longest`.
+    /// How far the closest point is. Infinite if none is closer than `longest`.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where to measure from.
+    /// * `longest` - How far to look.
     pub fn distance(&self, place: Vec3, longest: f32) -> f32 {
         let mut best = longest * longest;
         let is_found = search(&self.points, 0, place, &mut best);
@@ -21,6 +31,13 @@ impl Nearest {
     }
 }
 
+/// Puts the middle point of an axis in the middle of the list, the lower ones before
+/// and the higher ones after, then does the same with each half on the next axis.
+///
+/// # Arguments
+///
+/// * `points` - The points to sort.
+/// * `axis` - The axis to start with, 0 for X.
 fn sort(points: &mut [Vec3], axis: usize) {
     if points.len() < 2 {
         return;
@@ -32,7 +49,14 @@ fn sort(points: &mut [Vec3], axis: usize) {
     sort(&mut high[1..], (axis + 1) % 3);
 }
 
-/// Whether some point is closer than `best`, a distance squared that follows it.
+/// Looks for the closest point, and returns whether it found one closer than `best`.
+///
+/// # Arguments
+///
+/// * `points` - Points that [`sort`] sorted.
+/// * `axis` - The axis that they were first sorted along.
+/// * `place` - Where to measure from.
+/// * `best` - The square of the smallest distance until now. It is lowered when a closer point is found.
 fn search(points: &[Vec3], axis: usize, place: Vec3, best: &mut f32) -> bool {
     if points.is_empty() {
         return false;

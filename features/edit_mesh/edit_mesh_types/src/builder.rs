@@ -35,6 +35,10 @@ pub struct MeshBuilder<'a> {
 
 impl<'a> MeshBuilder<'a> {
     /// Starts empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - The mesh that the new one is made from.
     pub fn new(source: &'a EditMesh) -> Self {
         Self {
             source,
@@ -50,26 +54,59 @@ impl<'a> MeshBuilder<'a> {
         }
     }
 
+    /// The mesh that the new one is made from.
     pub fn source(&self) -> &'a EditMesh {
         self.source
     }
 
-    /// `from` has vertices of the source.
+    /// Adds a vertex, and returns its number.
+    ///
+    /// # Arguments
+    ///
+    /// * `position` - Where it is.
+    /// * `from` - The vertices of the source that its values are made from.
     pub fn vertex(&mut self, position: Vec3, from: Mix) -> u32 {
         self.positions.push(position);
         self.vertices.push(from);
         self.positions.len() as u32 - 1
     }
 
-    /// The same vertex as in the source.
+    /// Adds the same vertex as in the source, and returns its new number.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex in the source.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the source does not have this vertex.
     pub fn copy_vertex(&mut self, vertex: u32) -> u32 {
         self.vertex(self.source.position(vertex), Mix::copy(vertex))
     }
 
+    /// Where a new vertex is.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The new vertex.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no such vertex was added.
     pub fn position(&self, vertex: u32) -> Vec3 {
         self.positions[vertex as usize]
     }
 
+    /// Moves a new vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The new vertex.
+    /// * `position` - Where it goes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no such vertex was added.
     pub fn set_position(&mut self, vertex: u32, position: Vec3) {
         self.positions[vertex as usize] = position;
     }
@@ -80,12 +117,26 @@ impl<'a> MeshBuilder<'a> {
     }
 
     /// What a new vertex is made from.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The new vertex.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no such vertex was added.
     pub fn vertex_source(&self, vertex: u32) -> &Mix {
         &self.vertices[vertex as usize]
     }
 
-    /// Adds the edge between two vertices, or finds it if it is there. `from` has edges of the
-    /// source, and only counts if the edge had none before. `None` if both are the same vertex.
+    /// Adds the edge between two vertices, or finds it if it is there, and returns its
+    /// number. `None` if both are the same vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - The new vertex at one end.
+    /// * `b` - The new vertex at the other end.
+    /// * `from` - The edges of the source that its values are made from. It only counts if the edge had none before.
     pub fn edge(&mut self, [a, b]: [u32; 2], from: Mix) -> Option<u32> {
         if a == b {
             return None;
@@ -102,11 +153,16 @@ impl<'a> MeshBuilder<'a> {
         Some(edge)
     }
 
-    /// Adds a face, from the vertices around it and the corners of the source that they are
-    /// made from. Its edges are added if they are missing.
+    /// Adds a face and returns its number. Its edges are added if they are missing.
     ///
-    /// Vertices that follow each other are merged if they are the same. Nothing is added and it
-    /// returns `None` if less than three are left, or if the face touches itself.
+    /// Vertices that follow each other are merged if they are the same. Nothing is
+    /// added and it returns `None` if less than three are left, or if the face touches
+    /// itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - The new vertices around it, each with the corners of the source that it is made from.
+    /// * `from` - The faces of the source that its values are made from.
     pub fn face(
         &mut self,
         corners: impl IntoIterator<Item = (u32, Mix)>,
@@ -132,8 +188,18 @@ impl<'a> MeshBuilder<'a> {
         Some(self.face_ends.len() as u32 - 1)
     }
 
-    /// The same face as in the source, on other vertices. `vertex` gives the new one for each
-    /// vertex of the source.
+    /// Adds the same face as in the source on other vertices, with its edges, and
+    /// returns its new number. `None` if it touches itself or has less than three
+    /// vertices left: its edges are still added.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face in the source.
+    /// * `vertex` - Gives the new vertex for each vertex of the source.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the source does not have this face.
     pub fn copy_face(&mut self, face: u32, vertex: impl Fn(u32) -> u32) -> Option<u32> {
         let old = self.source.face(face);
         for edge in old.edges() {
@@ -147,6 +213,10 @@ impl<'a> MeshBuilder<'a> {
 
     /// Copies the whole source, and returns the first new vertex: the others follow it in the
     /// same order.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Gives the new position of each vertex from the one in the source.
     pub fn copy_all(&mut self, place: impl Fn(Vec3) -> Vec3) -> u32 {
         let first = self.positions.len() as u32;
         for (vertex, position) in self.source.positions().iter().enumerate() {
@@ -161,10 +231,17 @@ impl<'a> MeshBuilder<'a> {
         first
     }
 
+    /// How many faces were added.
     pub fn face_count(&self) -> usize {
         self.faces.len()
     }
 
+    /// The new mesh, with the materials of the source.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a new element is made from one that the source does not have, when the
+    /// source has attributes for this kind of element.
     pub fn finish(self) -> EditMesh {
         let attributes = self.source.attributes.iter();
         let attributes = attributes.map(|attribute| {
@@ -193,8 +270,13 @@ impl<'a> MeshBuilder<'a> {
     }
 }
 
+/// Whether a vertex is there twice. Faces have few sides, for which looking at each
+/// pair is faster than sorting them.
+///
+/// # Arguments
+///
+/// * `corners` - The vertices around a face.
 fn has_twice(corners: &[(u32, Mix)]) -> bool {
-    // Faces have few sides, for which this is faster than a set.
     if corners.len() <= 16 {
         let mut others = corners.iter().enumerate();
         return others
