@@ -79,12 +79,15 @@ impl Timeline {
         (self.end - self.start + 1).max(1) as f32
     }
 
-    /// The moment to show after so many seconds.
-    pub fn frame_at(&self, seconds: f32, repeats: bool) -> f32 {
-        let frames = seconds * self.frames_per_second;
-        let since_start = match repeats {
+    /// The moment that the curves of an entity are at.
+    pub fn frame_at(&self, playback: &Playback) -> f32 {
+        let frames = playback.seconds * self.frames_per_second;
+        let last = self.length() - 1.0;
+        let since_start = match playback.repeats {
             true => frames.rem_euclid(self.length()),
-            false => frames.clamp(0.0, self.length() - 1.0),
+            // Backwards, it starts from the end.
+            false if playback.speed < 0.0 => (last + frames).clamp(0.0, last),
+            false => frames.clamp(0.0, last),
         };
         self.start as f32 + since_start
     }
