@@ -219,6 +219,43 @@ fn what_a_plugin_keeps_is_saved_with_the_scene() {
     assert_eq!(known(&window), None);
 }
 
+/// The file is written, but the plugin does not know it since it stops at that moment.
+#[test]
+fn what_a_stopped_plugin_keeps_is_still_saved() {
+    struct Stopping;
+    impl SavesFiles for Stopping {
+        fn files(&self, world: WorldView) -> Result<Vec<SavedFile>, String> {
+            Painting.files(world)
+        }
+
+        fn saved(&self, _: &mut World, _: &[SavedFile]) {
+            panic!("it is broken");
+        }
+    }
+    impl EditorPlugin for Stopping {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("test.stopping", "1.0.0")
+        }
+
+        fn register(&self, registrar: &mut EditorRegistrar) {
+            registrar.provide::<SavedFiles>(Box::new(Stopping));
+        }
+    }
+    let copy = Copy::new();
+    let mut editor = editor(&copy.project());
+    let installed = editor.install(Vec::new(), vec![Box::new(Stopping)]);
+    installed.expect("the plugin starts");
+    let mut window = window(editor);
+    let file = copy.0.path().join("paintings/count.txt");
+    for _ in 0..2 {
+        click(&mut window, "Nouvel objet");
+        press(&mut window, Modifiers::COMMAND, Key::S);
+        let count = window.state().world().query::<&Name>().iter().count();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), count.to_string());
+    }
+    assert_eq!(window.state().messages().iter().count(), 1);
+}
+
 /// A menu is also called "Scène", so the line of the list is the last button with this
 /// name.
 #[test]
