@@ -2,6 +2,7 @@
 
 mod bevel;
 mod offset;
+mod rays;
 mod rebuild;
 mod selection;
 mod smooth;
@@ -10,6 +11,7 @@ mod weld;
 
 pub use bevel::{Bevel, BevelTarget, bevel};
 pub use offset::{corner_angle, inset_point, thickness_directions};
+pub use rays::{MeshRays, RayHit};
 pub use rebuild::{keep_faces, rebuild};
 pub use selection::{Selection, edge_loop, edge_ring};
 pub use smooth::smooth;
