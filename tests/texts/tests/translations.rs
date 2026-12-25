@@ -162,7 +162,7 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
 }
 
 /// Names, which are the same in every language, and what is not for the user.
-const NOT_TRANSLATED: [&str; 9] = [
+const NOT_TRANSLATED: [&str; 11] = [
     "English",
     "Français",
     "Figtree",
@@ -174,6 +174,10 @@ const NOT_TRANSLATED: [&str; 9] = [
     "Delete",
     // The name of an object without one, saved in its scene.
     "Part {}",
+    // The file of a material without a name.
+    "Untitled",
+    // For serde.
+    "Option::is_none",
     // For an AI.
     "New problems in the editor:\n{}",
 ];

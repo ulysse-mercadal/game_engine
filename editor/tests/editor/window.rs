@@ -36,6 +36,7 @@ pub fn editor(project: &Project) -> Editor {
         &easing::ENGINE_PLUGIN,
         &curve_modifiers::ENGINE_PLUGIN,
         &skeleton::ENGINE_PLUGIN,
+        &material::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
@@ -49,6 +50,9 @@ pub fn editor(project: &Project) -> Editor {
         &import_editor::EDITOR_PLUGIN,
         &animation_editor::EDITOR_PLUGIN,
         &skeleton_editor::EDITOR_PLUGIN,
+        &material_editor::EDITOR_PLUGIN,
+        &brushes_editor::EDITOR_PLUGIN,
+        &paint_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
     editor.set_language(Language::French);
@@ -189,6 +193,14 @@ pub fn light_of(window: &Window, lamp: Entity) -> PointLight {
 pub fn click(window: &mut Window, label: &str) {
     window.get_by_role_and_label(Role::Button, label).click();
     window.run_steps(3);
+}
+
+/// Clicks on a field that opens a list, then on a line of the list.
+pub fn choose_in(window: &mut Window, field: &str, entry: &str) {
+    let field = window.get_by_role_and_label(Role::ComboBox, field);
+    field.click();
+    window.run_steps(3);
+    click(window, entry);
 }
 
 pub fn double_click(window: &mut Window, label: &str) {

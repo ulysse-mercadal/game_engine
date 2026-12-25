@@ -2,9 +2,12 @@
 
 use editor_api::egui::{Key, Ui};
 use editor_api::ui_kit::{Icon, tool_toggle, tr};
-use editor_api::{ActionContext, ToolbarPart, is_shortcut_pressed};
-use engine_api::Extensions;
-use scene_editor_types::{SELECT, ToolContext, ToolSettings, ViewTools};
+use editor_api::{ActionContext, ToolbarPart, Workspace, is_shortcut_pressed};
+use engine_api::{Extension, Extensions, ResourceMap};
+use scene_editor_types::{SELECT, ToolSettings, ViewTool, ViewTools};
+
+/// A tool of a plugin.
+pub type Item<'a> = Extension<'a, dyn ViewTool>;
 
 pub struct ToolButtons;
 
@@ -42,9 +45,11 @@ impl ToolbarPart for ToolButtons {
     }
 }
 
-/// Selecting, then what plugins add.
+/// Selecting, then what plugins add for the workspaces that share their tools.
 fn all(extensions: &Extensions) -> Vec<Tool> {
-    let added = extensions.get::<ViewTools>().filter_map(|tool| {
+    let tools = extensions.get::<ViewTools>();
+    let is_shared = |tool: &Item| tool.call(|tool| tool.workspace().is_none()) == Some(true);
+    let added = tools.filter(is_shared).filter_map(|tool| {
         tool.call(|tool| {
             let description = Tool {
                 id: tool.id(),
@@ -67,11 +72,20 @@ fn all(extensions: &Extensions) -> Vec<Tool> {
     std::iter::once(select).chain(added).collect()
 }
 
-/// Lets the user work with the current tool. Returns whether the mouse is for it.
-pub fn use_current(ui: &mut Ui, extensions: &Extensions, ctx: &mut ToolContext) -> bool {
-    let current = ctx.session.get_or_default::<ToolSettings>().tool.clone();
+/// The tool that the user holds. `None` to select.
+pub fn current<'a>(
+    extensions: &'a Extensions,
+    session: &mut ResourceMap,
+    workspace: &Workspace,
+) -> Option<Item<'a>> {
+    let chosen = &session.get_or_default::<ToolSettings>().tool;
+    let is_own = |tool: &dyn ViewTool| tool.workspace() == Some(workspace.id);
+    // Without its button, the user could not see which one it is.
+    let is_chosen = |tool: &dyn ViewTool| {
+        tool.id() == chosen && tool.workspace().is_none() && workspace.uses(None)
+    };
     let mut tools = extensions.get::<ViewTools>();
-    let tool = tools.find(|tool| tool.call(|tool| tool.id()) == Some(&current));
-    let is_taken = tool.and_then(|tool| tool.call(|tool| tool.ui(ui, ctx)));
-    is_taken.unwrap_or(false)
+    let own = tools.find(|tool| tool.call(is_own) == Some(true));
+    let mut tools = extensions.get::<ViewTools>();
+    own.or_else(|| tools.find(|tool| tool.call(is_chosen) == Some(true)))
 }
