@@ -85,8 +85,14 @@ jobs:
             build/macos-check
           key: macos-check-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
           restore-keys: macos-check-
+      # Lua is written in C, which the compiler of Linux cannot build for macOS.
+      - name: Install a C compiler for macOS
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - name: Check
-        run: cargo check --locked --workspace --target "$TARGET" --target-dir build/macos-check
+        run: cargo-zigbuild check --locked --workspace --target "$TARGET" --target-dir build/macos-check
 
   miri:
     name: miri

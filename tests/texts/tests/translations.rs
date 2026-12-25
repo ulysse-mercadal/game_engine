@@ -9,8 +9,10 @@ type Texts = BTreeMap<String, String>;
 /// A crate that shows something to the user.
 struct Shown {
     folder: PathBuf,
-    /// Its own code, then the one of the types that it shares.
+    /// Its own code.
     sources: Vec<TokenStream>,
+    /// The one of the rest of its feature, whose names it can show.
+    others: Vec<TokenStream>,
     /// Those of each language.
     files: BTreeMap<PathBuf, Texts>,
 }
@@ -37,12 +39,26 @@ fn shown() -> Vec<Shown> {
     folders.into_iter().map(Shown::read).collect()
 }
 
+/// The crates of the same feature that have no texts themselves.
+fn others_of(folder: &Path) -> Vec<PathBuf> {
+    let feature = folder.parent().filter(|it| {
+        let above = it.parent().and_then(Path::file_name);
+        above.is_some_and(|name| name == "features")
+    });
+    let crates = feature.map(entries).unwrap_or_default().into_iter();
+    crates
+        .filter(|it| !it.to_string_lossy().ends_with("_editor"))
+        .collect()
+}
+
 impl Shown {
     fn read(folder: PathBuf) -> Self {
-        let types = format!("{}_types", folder.display());
         let mut sources = Vec::new();
         read_sources(&folder.join("src"), &mut sources);
-        read_sources(&Path::new(&types).join("src"), &mut sources);
+        let mut others = Vec::new();
+        for other in others_of(&folder) {
+            read_sources(&other.join("src"), &mut others);
+        }
         let files = entries(&folder.join("texts")).into_iter().map(|file| {
             let text = std::fs::read_to_string(&file).unwrap();
             let texts = serde_json::from_str(&text).expect("the file is valid");
@@ -51,6 +67,7 @@ impl Shown {
         Self {
             files: files.collect(),
             sources,
+            others,
             folder,
         }
     }
@@ -58,7 +75,7 @@ impl Shown {
     /// Every text of the code.
     fn literals(&self) -> BTreeSet<String> {
         let mut literals = BTreeSet::new();
-        for source in &self.sources {
+        for source in self.sources.iter().chain(&self.others) {
             visit(source, &mut |tokens| {
                 literals.extend(tokens.iter().filter_map(text_of));
             });
@@ -173,7 +190,7 @@ fn variant_at(tokens: &[TokenTree], at: usize) -> Option<String> {
 }
 
 /// Names, which are the same in every language, and what is not for the user.
-const NOT_TRANSLATED: [&str; 8] = [
+const NOT_TRANSLATED: [&str; 11] = [
     "English",
     "Français",
     "Figtree",
@@ -183,6 +200,12 @@ const NOT_TRANSLATED: [&str; 8] = [
     "Some",
     // How egui calls the key.
     "Delete",
+    // The name of an object without one, saved in its scene.
+    "Part {}",
+    // The file of a material without a name.
+    "Untitled",
+    // For serde.
+    "Option::is_none",
     // For an AI.
     "New problems in the editor:\n{}",
 ];

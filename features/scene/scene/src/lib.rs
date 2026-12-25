@@ -11,7 +11,9 @@ mod uploads;
 use engine_api::ecs::{ChildOf, Inactive, Phase};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use render_api::Extractors;
-use scene_types::{Camera, DrawnMeshes, GlobalTransform, Hidden, Layer, MeshInstance, Transform};
+use scene_types::{
+    Camera, DrawnMeshes, GlobalTransform, Hidden, Layer, MeshInstance, Previewed, Transform,
+};
 
 #[derive(Default)]
 struct ScenePlugin;
@@ -33,6 +35,7 @@ impl LogicPlugin for ScenePlugin {
         registrar.component::<MeshInstance>();
         registrar.component::<DrawnMeshes>();
         registrar.component::<Transform>();
+        registrar.component::<Previewed>();
         registrar.system(Phase::Transform, transforms::system());
         registrar.provide::<Extractors>(Box::new(camera::ExtractView));
         registrar.provide::<Extractors>(Box::new(meshes::ExtractMeshes));

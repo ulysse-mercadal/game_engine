@@ -31,6 +31,7 @@ impl EditorPlugin for ArrayEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Duplicate)
+        .added_elsewhere()
         .field(FieldLook::new("count", "Copies").limits(1.0, 10_000.0))
         .field(FieldLook::new("relative_offset", "Offset in sizes").decimals(2))
         .field(

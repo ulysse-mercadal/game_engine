@@ -108,7 +108,7 @@ fn smooth() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
     OperationLook::new("mesh.smooth")
         .field(strength.decimals(2))
-        .field(FieldLook::new("repeat", "Repeat").limits(1.0, 1000.0))
+        .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
         .entry(OperationEntry::new("Smooth the vertices", &menus::VERTEX))
 }
 

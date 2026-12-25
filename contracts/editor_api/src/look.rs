@@ -17,12 +17,17 @@ pub struct ComponentLook {
     pub icon: Icon,
     pub is_hidden: bool,
     pub is_always_on: bool,
+    /// Whether it is in the menu that adds a component.
+    pub is_in_menu: bool,
     pub fields: Vec<FieldLook>,
     pub outline: Option<Outline>,
 }
 
 /// Lines to draw over the scene for a selected entity, in the world.
 pub type Outline = fn(WorldView, Entity) -> Vec<Vec<[f32; 3]>>;
+
+/// Values that a text can take, with what the user reads for each one.
+pub type Choices = fn(WorldView) -> Vec<(String, String)>;
 
 #[derive(Clone, Debug)]
 pub struct FieldLook {
@@ -35,12 +40,15 @@ pub struct FieldLook {
     pub kind: FieldKind,
     /// The smallest and the largest value.
     pub limits: Option<[f64; 2]>,
-    /// The number that an option gets when it is turned on.
+    /// The number that an option gets when it is turned on, and a new item of a list when it is
+    /// added. A switch is on unless it is 0.
     pub start: Option<f64>,
     /// What an option that is turned off shows, or an empty list. Empty for the usual text.
     pub absent: &'static str,
     /// What a structure is made of.
     pub fields: Vec<FieldLook>,
+    /// For a text that is one of a list.
+    pub choices: Option<Choices>,
     /// What the user reads for the variants of an enum: in the code, then in the editor.
     pub variants: &'static [(&'static str, &'static str)],
 }
@@ -70,6 +78,7 @@ impl ComponentLook {
             icon,
             is_hidden: false,
             is_always_on: false,
+            is_in_menu: true,
             fields: Vec::new(),
             outline: None,
         }
@@ -87,6 +96,13 @@ impl ComponentLook {
     /// Takes away the box that turns the component off.
     pub fn always_on(mut self) -> Self {
         self.is_always_on = true;
+        self
+    }
+
+    /// Takes it out of the menu that adds a component: it does nothing alone, and has its own
+    /// button in another panel.
+    pub fn added_elsewhere(mut self) -> Self {
+        self.is_in_menu = false;
         self
     }
 
@@ -113,6 +129,7 @@ impl FieldLook {
             start: None,
             absent: "",
             fields: Vec::new(),
+            choices: None,
             variants: &[],
         }
     }
@@ -144,6 +161,11 @@ impl FieldLook {
         self
     }
 
+    /// Turns on a switch in the new items of a list, see [`start`](Self::start).
+    pub fn starts_on(self) -> Self {
+        self.starts_at(1.0)
+    }
+
     /// See [`absent`](Self::absent).
     pub fn absent(mut self, text: &'static str) -> Self {
         self.absent = text;
@@ -153,6 +175,12 @@ impl FieldLook {
     /// Adds a part of a structure.
     pub fn field(mut self, field: FieldLook) -> Self {
         self.fields.push(field);
+        self
+    }
+
+    /// See [`choices`](Self::choices).
+    pub fn choices(mut self, choices: Choices) -> Self {
+        self.choices = Some(choices);
         self
     }
 

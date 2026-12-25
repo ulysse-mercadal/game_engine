@@ -181,7 +181,6 @@ fn an_overlay_reads_the_image_below_and_keeps_its_own_names() {
         let error = pipeline.clone().add_overlay("c", &wrong).unwrap_err();
         assert!(error.to_string().contains(link), "{error}");
     }
-    // It can still be saved.
     let text = pipeline.to_text().unwrap();
     assert_eq!(Pipeline::from_text(&text).unwrap(), pipeline);
 }

@@ -1,10 +1,12 @@
 //! The scene as passes see it, on the GPU.
 
+mod deform;
 mod material;
 mod meshes;
 mod pass;
 mod view;
 
+pub use deform::{DeformedMesh, DeformedMeshes, MeshDeformer, MeshDeformers};
 pub use material::{
     GpuImage, GpuMaterial, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, SURFACE_SHADER,
     material_layout,
