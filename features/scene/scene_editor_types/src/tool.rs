@@ -25,6 +25,19 @@ pub trait ViewTool: Send + Sync {
     /// The one with the smallest number comes first.
     fn order(&self) -> i32;
 
+    /// The only [`Workspace`](editor_api::Workspace) that has it, by id. The user always holds
+    /// it there. `None` for the tools of all those that do not have
+    /// [their own](editor_api::Workspace::with_own_tools).
+    fn workspace(&self) -> Option<&str> {
+        None
+    }
+
+    /// Whether the view must leave a key to the tool.
+    fn uses_key(&self, key: Key) -> bool {
+        _ = key;
+        false
+    }
+
     /// Draws over the image and reacts to the mouse, at each frame where the user has the
     /// tool. Returns whether the mouse is for the tool: the view then selects nothing.
     ///
