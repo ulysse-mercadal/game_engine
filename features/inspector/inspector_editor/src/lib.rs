@@ -8,7 +8,9 @@ mod first_value;
 mod layer;
 mod list_change;
 mod numbers;
+mod objects;
 mod proportions;
+mod values;
 
 use asset_editor_types::AssetKinds;
 use bevy_reflect::TypeInfo;
@@ -27,12 +29,12 @@ use engine_api::{
     Batch, Command, DespawnAll, Duplicate, EnableComponent, Manifest, RemoveComponent, SetComponent,
 };
 use fields::{Change, Edit, Options, differences};
-use file::FileChoices;
+use inspector_editor_types::ValueEditors;
 use layer::layer_field;
 use proportions::Proportions;
-use scene_editor_types::{ToolSettings, is_inactive, layer_names, set_active};
+use scene_editor_types::{ToolSettings, is_inactive, set_active};
 use scene_types::Name;
-use std::cell::Cell;
+use values::ValueFields;
 
 #[derive(Default)]
 struct InspectorEditor;
@@ -48,6 +50,7 @@ impl EditorPlugin for InspectorEditor {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.panel("inspector.entity", Place::Right, Inspector);
         registrar.extension_point::<AssetKinds>();
+        registrar.provide::<ValueEditors>(Box::new(ValueFields));
     }
 }
 
@@ -357,24 +360,16 @@ fn value_ui(
     let mixed = differences(main, others);
     let default = (component.default_value)().ok();
     let info = Some((component.type_info)());
-    let files = FileChoices::read(ui, ctx, look, main);
+    let options = Options::read(ui, ctx, look, main);
+    let edit = fields::edit(ui, main, info, default.as_ref(), look, &mixed, &options);
+    let links_scale = options.links_scale.get();
     let settings = ctx.session.get_or_default::<ToolSettings>();
-    let options = Options {
-        angle_step: settings.steps().map(|steps| f64::from(steps.angle)),
-        links_scale: Cell::new(settings.links_scale),
-        layers: layer_names(ctx.world),
-        files,
-    };
-    let default = default.as_ref();
-    let edit = fields::edit(ui, main, info, default, look, &mixed, &options);
-    settings.links_scale = options.links_scale.get();
+    settings.links_scale = links_scale;
     let Some(edit) = edit else {
         return;
     };
     copy_change(main, others, &edit);
-    if options.links_scale.get()
-        && let Some((path, axis)) = changed_axis(&edit, look)
-    {
+    if links_scale && let Some((path, axis)) = changed_axis(&edit, look) {
         keep_proportions(ctx, entities, &before, &mut values, &path, axis);
     }
     let changes = entities.iter().zip(values);
