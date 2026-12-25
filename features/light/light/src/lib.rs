@@ -13,7 +13,7 @@ use light_types::{ACTIVE_LIGHTS, DirectionalLight, LEFT_OUT_LIGHTS, PointLight};
 use masks::Masks;
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
-use scene_render_types::viewpoint;
+use scene_render_types::{Frustum, Sphere, viewpoint};
 use scene_types::{Camera, GlobalTransform, Hidden, Layer, Layers};
 use shadows::{Eye, ShadowPlan};
 use std::cmp::Ordering;
@@ -104,7 +104,8 @@ impl Found {
     }
 }
 
-/// The most useful lights first: those that light the whole scene, then the points.
+/// The most useful lights first: those that light the whole scene, then the points that reach
+/// something that the eye may see.
 /// `old_masks` is the layers of the masks in the frame before.
 fn all<'a>(
     world: &World,
@@ -123,11 +124,17 @@ fn all<'a>(
             found.add(|shadows| sun(light, place, layers, eye, shadows));
         }
     }
+    let frustum = eye.map(|eye| Frustum::new(&eye.viewpoint, eye.ratio));
     let points = world.query::<(Entity, &PointLight, &GlobalTransform)>();
     let points = points.iter().filter_map(|(entity, light, place)| {
         let layers = layers.mask(&light.layers);
         let is_off = light.range <= 0.0 || lights_nothing(light.received(), layers);
-        let is_drawn = !is_off && !hidden.contains(&entity);
+        let reach = Sphere {
+            center: place.position(),
+            radius: light.range,
+        };
+        let is_seen = frustum.is_none_or(|frustum| frustum.sees(reach));
+        let is_drawn = is_seen && !is_off && !hidden.contains(&entity);
         is_drawn.then_some((light, place, layers))
     });
     let mut points: Vec<_> = points.collect();

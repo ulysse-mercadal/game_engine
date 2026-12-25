@@ -40,7 +40,14 @@ impl Presenter {
         Self { pipeline }
     }
 
-    /// Both must have the same size.
+    /// Shows an image, stretched if the target has another size.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card that has both.
+    /// * `queue` - Where to send the copy.
+    /// * `image` - The colors, as linear light.
+    /// * `target` - Where to draw. It is replaced.
     pub fn copy(&self, device: &Device, queue: &Queue, image: &TextureView, target: &TextureView) {
         let group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("present"),

@@ -31,7 +31,8 @@ fn lit_part(light: Light, position: vec3f, normal: vec3f) -> f32 {
     for (var i = 0u; i < light.map_count; i++) {
         let map = light.first_map + i;
         let place = lights.shadows[map].projection * vec4f(position, 1.0);
-        if max(abs(place.x), abs(place.y)) < INSIDE {
+        // What is further than a map can still be in the next one.
+        if max(abs(place.x), abs(place.y)) < INSIDE && place.z > 0.0 {
             return lit_in_map(map, position, normal, 1.0);
         }
     }
