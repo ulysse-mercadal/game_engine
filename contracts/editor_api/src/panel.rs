@@ -12,6 +12,7 @@ use ui_kit::Icon;
 /// the memory of egui: it would outlive the plugin, and the next version could have
 /// another one with the same name.
 pub trait Panel: Send {
+    /// What the user reads on the tab of the panel.
     fn title(&self) -> &str;
 
     /// In front of the title.
@@ -40,7 +41,12 @@ pub trait Panel: Send {
         false
     }
 
-    /// Called at each frame where the panel is visible.
+    /// Draws the panel. Called at each frame where it is visible.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the panel can read and change.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext);
 }
 

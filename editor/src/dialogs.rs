@@ -46,6 +46,11 @@ enum Answer {
 const WIDTH: f32 = 380.0;
 
 impl Editor {
+    /// Shows the dialog that is open, and does what the user answers.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
     pub(crate) fn show_dialog(&mut self, ui: &mut Ui) {
         let Some(mut dialog) = self.dialog.take() else {
             return;
@@ -64,6 +69,12 @@ impl Editor {
         }
     }
 
+    /// What is inside a dialog. Returns what the user answers.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `dialog` - The dialog.
     fn dialog_ui(&mut self, ui: &mut Ui, dialog: &mut Dialog) -> Option<Answer> {
         match dialog {
             Dialog::Extensions => rows_ui(ui, tr("Loaded extensions"), self.extensions()),
@@ -82,6 +93,11 @@ impl Editor {
         }
     }
 
+    /// The dialog that connects an AI.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
     fn assistant_ui(&mut self, ui: &mut Ui) -> Option<Answer> {
         title(ui, tr("Connect an AI"));
         let secondary = Theme::of(ui).secondary;
@@ -120,6 +136,12 @@ impl Editor {
         is_closed.then_some(Answer::Close)
     }
 
+    /// Does what the user answered to a dialog.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `answer` - The answer.
     fn answer(&mut self, ui: &Ui, answer: Answer) {
         match answer {
             Answer::Open(path) => self.open_or_report(&path),
@@ -153,6 +175,11 @@ impl Editor {
         logic.chain(panels).collect()
     }
 
+    /// What can be done with the keyboard and the mouse, with how.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Any part of the window, which knows how the keys are called.
     fn shortcut_rows(&mut self, ui: &Ui) -> Vec<(String, String)> {
         let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
         let items = menus.filter_map(Line::item);
@@ -179,6 +206,12 @@ impl Editor {
     }
 }
 
+/// The title of a dialog.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `text` - The title.
 fn title(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(semibold(13.0)));
     ui.add_space(8.0);
@@ -191,7 +224,13 @@ fn bridge() -> PathBuf {
     program.with_file_name(name)
 }
 
-/// A text to copy somewhere else.
+/// A text to copy somewhere else, with a button that does it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `help` - What it is for.
+/// * `text` - The text.
 fn copied_ui(ui: &mut Ui, help: &str, text: &str) {
     ui.horizontal(|ui| {
         ui.label(help);
@@ -218,6 +257,11 @@ fn copied_ui(ui: &mut Ui, help: &str, text: &str) {
 }
 
 /// Buttons on the right, from the last one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `content` - Draws the buttons.
 fn buttons<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     ui.add_space(12.0);
     let space = vec2(ui.available_width(), size::FIELD);
@@ -229,6 +273,13 @@ fn buttons<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
+/// A dialog that only shows lines.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - Its title.
+/// * `rows` - What each line has on the left and on the right.
 fn rows_ui(ui: &mut Ui, name: &str, rows: Vec<(String, String)>) -> Option<Answer> {
     title(ui, name);
     ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
@@ -240,6 +291,12 @@ fn rows_ui(ui: &mut Ui, name: &str, rows: Vec<(String, String)>) -> Option<Answe
     is_closed.then_some(Answer::Close)
 }
 
+/// The dialog that opens a scene.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `scenes` - The scenes of the project.
 fn open_ui(ui: &mut Ui, scenes: &[PathBuf]) -> Option<Answer> {
     title(ui, tr("Open a scene"));
     if scenes.is_empty() {
@@ -258,7 +315,15 @@ fn open_ui(ui: &mut Ui, scenes: &[PathBuf]) -> Option<Answer> {
     chosen.inner.map(Answer::Open).or(closed)
 }
 
-/// Returns the name, or `None` inside if the user gives up.
+/// The dialog that chooses the name of a scene. Returns the name, or `None` inside if
+/// the user gives up.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - What the user writes.
+/// * `error` - Why the scene could not be saved the last time.
+/// * `file` - The file of the scene, which tells if another one has this name.
 fn save_ui(
     ui: &mut Ui,
     name: &mut String,
@@ -295,6 +360,13 @@ fn save_ui(
     })
 }
 
+/// The dialog for a scene with changes that are not saved.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `scene` - Its name.
+/// * `next` - What comes after the answer.
 fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next) -> Option<Answer> {
     title(ui, &tr_with("Save “{scene}”?", &[("scene", &scene)]));
     let help = tr("Changes that are not saved will be lost.");
@@ -314,6 +386,13 @@ fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next) -> Option<Answer> {
     })
 }
 
+/// A line with a text on each side.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - The one on the left.
+/// * `value` - The one on the right.
 fn row(ui: &mut Ui, name: &str, value: &str) {
     let theme = Theme::of(ui);
     let space = vec2(ui.available_width(), size::ROW);

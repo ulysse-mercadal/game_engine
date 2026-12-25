@@ -28,12 +28,25 @@ impl Place {
         Some(parent?.join("game_engine"))
     }
 
+    /// Reads how to connect to the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - See [`Place::folder`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if no editor wrote it, or if it cannot be read.
     pub fn read(folder: &Path) -> io::Result<Self> {
         let file = File::open(folder.join(FILE))?;
         Ok(serde_json::from_reader(file)?)
     }
 
-    /// Replaces the one of another editor.
+    /// Writes how to connect. It replaces the one of another editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - See [`Place::folder`].
     pub(crate) fn write(&self, folder: &Path) -> io::Result<()> {
         private_folder(folder)?;
         let draft = folder.join(format!("{FILE}.{}", std::process::id()));
@@ -43,7 +56,11 @@ impl Place {
         std::fs::rename(&draft, folder.join(FILE))
     }
 
-    /// Does nothing if another editor wrote its own since.
+    /// Removes what was written. Does nothing if another editor wrote its own since.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - See [`Place::folder`].
     pub(crate) fn remove(&self, folder: &Path) {
         if Self::read(folder).is_ok_and(|current| current == *self) {
             _ = std::fs::remove_file(folder.join(FILE));
@@ -51,6 +68,12 @@ impl Place {
     }
 }
 
+/// Creates a folder, if it does not exist yet. On Unix, only the user can open what is
+/// created.
+///
+/// # Arguments
+///
+/// * `folder` - The folder to create, with its parents if they are missing.
 fn private_folder(folder: &Path) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
@@ -59,7 +82,12 @@ fn private_folder(folder: &Path) -> io::Result<()> {
     builder.create(folder)
 }
 
-/// On Windows, the folder already belongs to the user.
+/// Creates a file that only the user can read. On Windows, the folder already belongs
+/// to the user.
+///
+/// # Arguments
+///
+/// * `path` - The file to create.
 fn private_file(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);

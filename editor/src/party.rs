@@ -46,19 +46,30 @@ impl RunningParty {
         Party::new(self.state(), games.collect())
     }
 
+    /// Whether the games run, and are not paused.
     pub fn is_running(&self) -> bool {
         self.state() == GameState::Running
     }
 
+    /// The engine of a game.
+    ///
+    /// # Arguments
+    ///
+    /// * `game` - The position of the game.
     pub fn engine(&self, game: usize) -> Option<&Engine> {
         self.games.get(game).map(|game| &game.engine)
     }
 
+    /// The engine of each game.
     pub fn engines(&self) -> impl Iterator<Item = &Engine> {
         self.games.iter().map(|game| &game.engine)
     }
 
     /// Runs a frame of each game. Returns what went wrong.
+    ///
+    /// # Arguments
+    ///
+    /// * `time` - The time since the last frame.
     fn update(&mut self, time: Duration) -> Vec<String> {
         let mut problems = Vec::new();
         for game in &mut self.games {
@@ -74,6 +85,9 @@ impl RunningParty {
 
 impl RunningGame {
     /// Starts a game, which then lives on its own.
+    ///
+    /// What fails in the first frames fails again in the next ones, so it is not told
+    /// here.
     ///
     /// # Arguments
     ///
@@ -98,7 +112,6 @@ impl RunningGame {
         for saver in savers {
             saver.call(|saver| saver.lend(WorldView::new(editor.world()), world));
         }
-        // What fails during these frames fails again in the next ones.
         engine.settle();
         engine.restart();
         Ok(Self {
@@ -126,6 +139,11 @@ impl RunningGame {
 }
 
 impl Editor {
+    /// Does what the panels asked for the games of the players.
+    ///
+    /// # Arguments
+    ///
+    /// * `requests` - What they asked for.
     pub(crate) fn run_party_requests(&mut self, requests: Vec<PartyRequest>) {
         for request in requests {
             match request {
@@ -154,6 +172,12 @@ impl Editor {
         }
     }
 
+    /// Starts a game for each player, from the scene as it is. If one of them cannot
+    /// start, there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `members` - The players.
     fn start_party(&mut self, members: Vec<PartyMember>) {
         self.stop_party();
         let scene = self.engine.world_mut().save_scene();
@@ -179,6 +203,10 @@ impl Editor {
     }
 
     /// Lets the time go by in the games.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
     pub(crate) fn update_party(&mut self, ui: &Ui) {
         let time = match self.party.state() {
             GameState::Stopped => return,

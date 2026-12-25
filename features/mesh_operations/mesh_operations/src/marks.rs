@@ -7,6 +7,12 @@ use engine_api::ecs::Component;
 use modeling_types::{Gesture, Operation, OperationError};
 
 /// Gives a value to the selected edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `name` - The name of the values.
+/// * `value` - The value to give.
 fn mark<T: edit_mesh_types::AttributeValue>(
     mesh: &EditMesh,
     name: &str,
@@ -25,6 +31,7 @@ fn mark<T: edit_mesh_types::AttributeValue>(
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "mesh.mark_sharp")]
 pub struct MarkSharp {
+    /// Whether to mark the selected edges, or to take the mark away.
     pub is_sharp: bool,
 }
 
@@ -44,6 +51,7 @@ impl Operation for MarkSharp {
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "mesh.mark_seam")]
 pub struct MarkSeam {
+    /// Whether to mark the selected edges, or to take the mark away.
     pub is_seam: bool,
 }
 
@@ -63,6 +71,7 @@ impl Operation for MarkSeam {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.crease")]
 pub struct Crease {
+    /// 0 for as round as the others, 1 for sharp.
     pub amount: f32,
 }
 
@@ -83,6 +92,7 @@ impl Operation for Crease {
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "mesh.shade")]
 pub struct Shade {
+    /// Whether the light is smooth, or each face looks flat.
     pub is_smooth: bool,
 }
 

@@ -60,8 +60,13 @@ trait FindMesh: FnMut(&str, Option<Entity>) -> Option<Arc<GpuMesh>> {}
 impl<F: FnMut(&str, Option<Entity>) -> Option<Arc<GpuMesh>>> FindMesh for F {}
 
 impl Objects {
-    /// Reads what changed in the world. `mesh` gives those that exist, by name. Returns the
-    /// rows that are not the same anymore.
+    /// Reads what changed in the world. Returns the rows that are not the same anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The world and the camera.
+    /// * `deformed` - Every mesh that plugins replace.
+    /// * `named` - Finds a mesh by the name of its asset, and sends it to the card if needed. `None` if there is nothing to draw yet.
     pub fn update(
         &mut self,
         ctx: &ExtractContext,
@@ -86,7 +91,13 @@ impl Objects {
         })
     }
 
-    /// Whether objects are the same as before, wherever they are.
+    /// Whether objects are the same as before, wherever they are. They never are in
+    /// another world, which may have nothing, not even changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The world and the camera.
+    /// * `since` - When the world was read the last time.
     fn has_same_objects(&self, ctx: &ExtractContext, since: Moment) -> bool {
         let world = ctx.world;
         let Some(layers) = &self.layers else {
@@ -99,14 +110,24 @@ impl Objects {
             || is_changed::<ChildOf>(world, since)
             || world.lost_since::<GlobalTransform>(since)
             || is_any(world.query_since::<Added<GlobalTransform>>(since).iter());
-        // Another world may have nothing, not even changes.
         world.knows(since) && !is_changed && visible_layers(ctx, layers) == self.visible
     }
 
+    /// Whether the same objects as before have meshes of their own, for the same names
+    /// and with the same side showing.
+    ///
+    /// # Arguments
+    ///
+    /// * `deformed` - Every mesh that plugins replace.
     fn has_same_owners(&self, deformed: &DeformedMeshes) -> bool {
         self.deformed == sides(deformed)
     }
 
+    /// Whether the meshes on the card are the same as before.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - Finds the meshes that are on the card.
     fn has_same_meshes(&self, mut mesh: impl FindMesh) -> bool {
         let revision = |mesh: &Option<Arc<GpuMesh>>| mesh.as_ref().map(|mesh| mesh.revision);
         let mut groups = self.groups.iter();
@@ -115,6 +136,11 @@ impl Objects {
     }
 
     /// Moves the objects that changed place. `None` if one has to go to another group.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
+    /// * `since` - When the world was read the last time.
     fn follow(&mut self, world: &World, since: Moment) -> Option<Range<usize>> {
         let moved =
             world.query_since::<(Entity, &GlobalTransform, Changed<GlobalTransform>)>(since);
@@ -138,6 +164,11 @@ impl Objects {
     }
 
     /// Takes the new shape of the meshes that bend.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
+    /// * `deformed` - Every mesh that plugins replace.
     fn bend(&mut self, world: &World, deformed: &DeformedMeshes) {
         for group in &mut self.groups {
             let mesh = group
@@ -155,6 +186,13 @@ impl Objects {
         }
     }
 
+    /// Reads the whole world again.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The world and the camera.
+    /// * `deformed` - Every mesh that plugins replace.
+    /// * `mesh` - Finds the meshes that are on the card.
     fn read_all(
         &mut self,
         ctx: &ExtractContext,
@@ -189,6 +227,18 @@ impl Objects {
         *self = all;
     }
 
+    /// Adds objects that can be drawn in one go. If their mesh is not on the card, the
+    /// group is empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the mesh.
+    /// * `material` - Name of the material.
+    /// * `mirrored` - Whether the triangles are inside out.
+    /// * `deformed` - The only object of the group, if its mesh is its own.
+    /// * `objects` - The objects.
+    /// * `layers` - The layers of the world.
+    /// * `mesh` - The mesh, if it is on the card.
     fn add_group(
         &mut self,
         (name, material, mirrored, deformed): Key,
@@ -226,9 +276,9 @@ impl Objects {
 ///
 /// # Arguments
 ///
-/// * `deformed` - every mesh that plugins replace
-/// * `owner` - the object
-/// * `name` - the mesh that it names
+/// * `deformed` - Every mesh that plugins replace.
+/// * `owner` - The object.
+/// * `name` - The mesh that it names.
 fn find<'a>(deformed: &'a DeformedMeshes, owner: Entity, name: &str) -> Option<&'a DeformedMesh> {
     deformed.get(&owner)?.get(name)
 }
@@ -237,7 +287,7 @@ fn find<'a>(deformed: &'a DeformedMeshes, owner: Entity, name: &str) -> Option<&
 ///
 /// # Arguments
 ///
-/// * `deformed` - every mesh that plugins replace
+/// * `deformed` - Every mesh that plugins replace.
 fn sides(deformed: &DeformedMeshes) -> Sides {
     let sides = deformed.iter().map(|(owner, meshes)| {
         let meshes = meshes.iter();
@@ -252,6 +302,11 @@ fn sides(deformed: &DeformedMeshes) -> Sides {
 struct Rows(Option<Range<usize>>);
 
 impl Rows {
+    /// Makes the range larger, for a row to be in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - The row.
     fn add(&mut self, row: usize) {
         let range = self.0.get_or_insert(row..row + 1);
         range.start = range.start.min(row);
@@ -259,15 +314,33 @@ impl Rows {
     }
 }
 
+/// Whether something happened to a component, anywhere in the world.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `since` - When the world was read the last time.
 fn is_changed<T: Component>(world: &World, since: Moment) -> bool {
     world.lost_since::<T>(since) || is_any(world.query_since::<Changed<T>>(since).iter())
 }
 
+/// Whether there is at least one item.
+///
+/// # Arguments
+///
+/// * `items` - The items.
 fn is_any(mut items: impl Iterator) -> bool {
     items.next().is_some()
 }
 
-/// Sorted, so that a scene is always drawn in the same order.
+/// Puts together what can be drawn in one go. The groups are sorted, so that a scene is
+/// always drawn in the same order. Neighbors are often alike, so each object is first
+/// compared with the one before, which is faster than looking for its group.
+///
+/// # Arguments
+///
+/// * `objects` - The objects, with their mesh and their place.
+/// * `deformed` - Every mesh that plugins replace.
 fn group<'a>(
     objects: impl Iterator<Item = (Entity, &'a MeshInstance, &'a GlobalTransform)>,
     deformed: &DeformedMeshes,
@@ -282,7 +355,6 @@ fn group<'a>(
         let mirrored = is_mirrored(place) ^ is_bent_over;
         let owner = own.map(|_| entity);
         let key = (&*object.mesh, &*object.material, mirrored, owner);
-        // Neighbors are often alike, and comparing is faster than looking for.
         if groups.get(last).is_none_or(|(other, _)| *other != key) {
             last = *places.entry(key).or_insert(groups.len());
             if last == groups.len() {
@@ -296,22 +368,35 @@ fn group<'a>(
 }
 
 /// Whether the front of the triangles goes on the other side.
+///
+/// # Arguments
+///
+/// * `place` - The place of the object.
 fn is_mirrored(place: &Affine3A) -> bool {
     place.matrix3.determinant() < 0.0
 }
 
-/// Around an object, from what is around its mesh.
+/// A sphere around an object, from the one around its mesh. It can be larger than
+/// needed, because the scale may go along any direction between the axes.
+///
+/// # Arguments
+///
+/// * `mesh` - The sphere around the mesh.
+/// * `place` - The place of the object.
 fn moved_sphere(mesh: Sphere, place: &Affine3A) -> Sphere {
     let axes = [place.x_axis, place.y_axis, place.z_axis];
     let scale = axes.map(|axis| axis.length_squared());
     Sphere {
         center: place.transform_point3(mesh.center),
-        // The scale may go along any direction between the axes.
         radius: mesh.radius * scale.iter().sum::<f32>().sqrt(),
     }
 }
 
 /// The three first rows of a matrix.
+///
+/// # Arguments
+///
+/// * `place` - The place of the object.
 fn instance_rows(place: &Affine3A) -> [[f32; 4]; 3] {
     let columns = place.matrix3.to_cols_array_2d();
     let translation = place.translation.to_array();

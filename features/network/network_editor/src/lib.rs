@@ -1,14 +1,17 @@
 //! The workspace to make games for several players: the game twice, its protocol, the network
 //! to simulate, and what goes through it.
 
+mod actions;
 mod blocks;
 mod code;
 mod file;
 mod games;
 mod link;
 mod looks;
+mod ports;
 mod protocol;
 mod traffic;
+mod trial;
 
 use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::ui_kit::{Icon, Language};
@@ -49,7 +52,7 @@ impl EditorPlugin for NetworkEditor {
         registrar.workspace_panel("network.first", GameView::first());
         registrar.workspace_panel("network.second", GameView::second());
         registrar.workspace_panel("network.protocol", ProtocolPanel::default());
-        registrar.workspace_panel("network.link", LinkPanel::default());
+        registrar.workspace_panel("network.link", LinkPanel);
         registrar.workspace_panel("network.traffic", TrafficPanel::default());
         registrar.provide::<AssetKinds>(Box::new(ScriptFiles));
         registrar.extension_point::<FunctionLooks>();
@@ -57,6 +60,8 @@ impl EditorPlugin for NetworkEditor {
         registrar.extension_point::<NameLooks>();
         registrar.extension_point::<LinkPresets>();
         registrar.extension_point::<ReadyBlocks>();
+        actions::register(registrar);
+        trial::register(registrar);
         looks::register(registrar);
     }
 }

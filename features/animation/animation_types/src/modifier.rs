@@ -14,6 +14,12 @@ pub trait CurveModifier: Send + Sync {
     /// What the user can choose.
     fn parameters(&self) -> &'static [Parameter];
 
+    /// The value of the curve once it is modified.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve` - The curve as it is before, with the settings.
+    /// * `frame` - The frame.
     fn value(&self, curve: &ModifiedCurve, frame: f32) -> f32;
 }
 
@@ -86,7 +92,12 @@ pub struct ModifiedCurve<'a> {
 }
 
 impl ModifiedCurve<'_> {
-    /// What the user chose. 0 for a name that is not a parameter.
+    /// What the user chose, or the default value of the parameter if nothing was
+    /// chosen. 0 for a name that is not a parameter.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the parameter.
     pub fn setting(&self, name: &str) -> f32 {
         let default = || {
             let mut parameters = self.parameters.iter();
@@ -96,6 +107,11 @@ impl ModifiedCurve<'_> {
         self.settings.get(name).copied().unwrap_or_else(default)
     }
 
+    /// Whether a parameter that is on or off is on.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the parameter.
     pub fn is_set(&self, name: &str) -> bool {
         self.setting(name) != 0.0
     }

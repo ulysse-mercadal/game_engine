@@ -57,7 +57,13 @@ pub enum RowKind {
 
 const LETTERS: [&str; 4] = ["X", "Y", "Z", "W"];
 
-/// The entities to list, with their curves.
+/// The entities to list, with their curves: the selected ones, or all those that are
+/// animated.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
 fn listed<'a>(
     ctx: &PanelContext<'a>,
     session: &Session,
@@ -76,7 +82,16 @@ fn listed<'a>(
         .collect()
 }
 
-/// Calls `draw` with what every panel needs.
+/// Reads what every panel needs, and draws one of them.
+///
+/// The session only forgets keys at the first panel of each frame: what a panel just
+/// selected may only be there at the next frame.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `draw` - Draws the panel.
 pub fn show(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -87,7 +102,6 @@ pub fn show(
     let listed = listed(ctx, &session);
     let curves = listed.iter().map(|(entity, curves)| (*entity, &**curves));
     let curves: BTreeMap<_, _> = curves.collect();
-    // What a panel just selected may only be there at the next frame.
     if is_first {
         session.keep(&curves);
     }
@@ -97,6 +111,14 @@ pub fn show(
 }
 
 impl<'a> Shown<'a> {
+    /// Reads the lines of the list and their curves.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `looks` - How components are shown.
+    /// * `session` - What the panels remember.
+    /// * `listed` - The entities to list, with their curves.
     fn new(
         world: WorldView,
         looks: &Looks,
@@ -135,6 +157,16 @@ struct List<'a, 'b> {
 
 impl<'a> List<'a, '_> {
     /// Adds a line, then what is below. Folded, only the channels are added.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - What tells it from the others.
+    /// * `kind` - What it is for.
+    /// * `depth` - How many groups it is in.
+    /// * `icon` - Its icon.
+    /// * `label` - What the user reads.
+    /// * `is_shown` - Whether the line is there. It is not in a folded group.
+    /// * `content` - Adds what is below, from whether it is open.
     #[allow(clippy::too_many_arguments)]
     fn group(
         &mut self,
@@ -166,6 +198,13 @@ impl<'a> List<'a, '_> {
         }
     }
 
+    /// Adds the line of an entity, with those of its properties.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `curves` - The curves.
+    /// * `is_shown` - Whether the line is there. It is not in a folded group.
     fn entity(&mut self, entity: Entity, curves: &'a Curves, is_shown: bool) {
         let name = self.world.get::<Name>(entity).map(|name| name.0.clone());
         let name = name.unwrap_or_else(|| tr("Without a name").to_owned());
@@ -182,12 +221,10 @@ impl<'a> List<'a, '_> {
                     current = read(component, property);
                 });
                 let look = list.looks.get(component);
-                let field = look.and_then(|look| field_look(look, property));
-                let is_angle = field.is_some_and(|field| field.kind == FieldKind::Angle);
                 let part = Part {
                     entity,
                     object: name.clone(),
-                    factor: factor(current.as_ref(), is_angle),
+                    factor: factor(current.as_ref(), look, property),
                     icon: look.map_or(Icon::Plugin, |look| look.icon),
                     label,
                 };
@@ -199,6 +236,13 @@ impl<'a> List<'a, '_> {
         });
     }
 
+    /// Adds the line of a property, with those of its channels.
+    ///
+    /// # Arguments
+    ///
+    /// * `part` - The property that the line is for.
+    /// * `curves` - The curves.
+    /// * `is_shown` - Whether the line is there. It is not in a folded group.
     fn property(&mut self, part: &Part, curves: &[&'a Curve], is_shown: bool) {
         let target = &curves[0].target;
         let id = (part.entity, &target.component, &target.property);
@@ -212,6 +256,15 @@ impl<'a> List<'a, '_> {
         });
     }
 
+    /// Adds a curve, with its line.
+    ///
+    /// # Arguments
+    ///
+    /// * `part` - The property that the line is for.
+    /// * `curve` - The curve.
+    /// * `letter` - The letter of the channel. `None` for a property that is a single number.
+    /// * `depth` - How many groups it is in.
+    /// * `is_shown` - Whether the line is there. It is not in a folded group.
     fn channel(
         &mut self,
         part: &Part,
@@ -251,6 +304,10 @@ impl<'a> List<'a, '_> {
 type Property<'a> = ((&'a str, &'a str), Vec<&'a Curve>);
 
 /// The curves of each property of each component, in the order in which they were added.
+///
+/// # Arguments
+///
+/// * `curves` - The curves.
 fn by_property(curves: &Curves) -> Vec<Property<'_>> {
     let mut places = BTreeMap::new();
     let mut properties: Vec<Property> = Vec::new();
@@ -280,15 +337,48 @@ struct Part {
 }
 
 /// Whether the property is a single number, which has no list of its own.
+///
+/// Without the component, it is one if it has a single curve.
+///
+/// # Arguments
+///
+/// * `current` - The property now. `None` if it is not there anymore.
+/// * `curves` - The curves.
 fn is_alone(current: Option<&Channels>, curves: &[&Curve]) -> bool {
     match current {
         Some(channels) => channels.values.len() == 1,
-        // The component is not there anymore.
         None => curves.len() == 1,
     }
 }
 
-fn factor(current: Option<&Channels>, is_angle: bool) -> f32 {
+/// How much larger the user reads the values of a curve: degrees for an angle.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `looks` - How components are shown.
+/// * `object` - What is animated.
+/// * `target` - What the curve moves.
+pub fn factor_of(world: WorldView, looks: &Looks, object: Entity, target: &Target) -> f32 {
+    let mut current = None;
+    world.inspect(object, &target.component, |component| {
+        current = read(component, &target.property);
+    });
+    let look = looks.get(&target.component);
+    factor(current.as_ref(), look, &target.property)
+}
+
+/// How much larger the user reads the values of a property. Angles are in radians in
+/// the curves, and shown in degrees.
+///
+/// # Arguments
+///
+/// * `current` - The property now. `None` if it is not there anymore.
+/// * `look` - How the component is shown.
+/// * `property` - The path of the property in the component.
+fn factor(current: Option<&Channels>, look: Option<&ComponentLook>, property: &str) -> f32 {
+    let field = look.and_then(|look| field_look(look, property));
+    let is_angle = field.is_some_and(|field| field.kind == FieldKind::Angle);
     let is_rotation = current.is_some_and(|it| it.kind == ValueKind::Rotation);
     match is_rotation || is_angle {
         true => 1_f32.to_degrees(),
@@ -298,6 +388,13 @@ fn factor(current: Option<&Channels>, is_angle: bool) -> f32 {
 
 /// What the user reads for a property. The component is only named when the object could have
 /// another one with the same property.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `looks` - How components are shown.
+/// * `component` - The id of the component.
+/// * `property` - The path of the property in the component.
 pub fn property_label(world: WorldView, looks: &Looks, component: &str, property: &str) -> String {
     let look = looks.get(component);
     let label = match look.and_then(|look| field_look(look, property)) {
@@ -316,6 +413,11 @@ pub fn property_label(world: WorldView, looks: &Looks, component: &str, property
 }
 
 /// How a property inside structures is shown, if its plugin tells it.
+///
+/// # Arguments
+///
+/// * `look` - How the component is shown.
+/// * `property` - The path of the property in the component.
 fn field_look<'a>(look: &'a ComponentLook, property: &str) -> Option<&'a FieldLook> {
     let mut names = property.split('.');
     let of = |fields: &'a [FieldLook], name: &str| fields.iter().find(|it| it.name == name);
@@ -324,6 +426,10 @@ fn field_look<'a>(look: &'a ComponentLook, property: &str) -> Option<&'a FieldLo
 }
 
 /// `field_of_view` becomes "Field of view".
+///
+/// # Arguments
+///
+/// * `name` - The name in the code.
 fn readable(name: &str) -> String {
     let text = name.replace('_', " ");
     let mut letters = text.chars();

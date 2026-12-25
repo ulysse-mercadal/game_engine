@@ -16,13 +16,23 @@ struct Kept {
 }
 
 impl Proportions {
-    /// Forgets the scales of the entities that are not among these.
+    /// Forgets the scales of the other entities.
+    ///
+    /// # Arguments
+    ///
+    /// * `entities` - Those to keep.
     pub fn keep_only(&mut self, entities: &[Entity]) {
         self.all.retain(|entity, _| entities.contains(entity));
     }
 
-    /// The number at `axis` was changed in `scale`, which was `old`. Changes the others
-    /// as much.
+    /// Changes the other axes of a scale as much as the one that the user changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the scale.
+    /// * `old` - The scale before.
+    /// * `scale` - The scale, where one axis has changed.
+    /// * `axis` - The axis that changed.
     pub fn follow(&mut self, entity: Entity, old: &[Value], scale: &mut [Value], axis: usize) {
         let kept = self.all.remove(&entity);
         let kept = kept.filter(|kept| kept.written == old);
@@ -37,12 +47,27 @@ impl Proportions {
     }
 }
 
+/// The values as numbers. What is not a number is 0.
+///
+/// # Arguments
+///
+/// * `values` - The values.
 fn numbers(values: &[Value]) -> Vec<f64> {
     let numbers = values.iter().map(Value::as_f64);
     numbers.map(Option::unwrap_or_default).collect()
 }
 
-/// Returns the proportions to keep. Those that start from a zero cannot be followed.
+/// Changes the other axes of a scale as much as one of them. Returns the proportions to
+/// keep. Those that start from a zero cannot be followed.
+///
+/// The new numbers are rounded to 32 bits, as the component holds them, to be known
+/// again the next time.
+///
+/// # Arguments
+///
+/// * `proportions` - The proportions to follow.
+/// * `axis` - The axis that changed.
+/// * `scale` - The scale, where this axis has changed.
 fn scale_all(proportions: &[f64], axis: usize, scale: &mut [Value]) -> Vec<f64> {
     let new = numbers(scale)[axis];
     let old = proportions[axis];
@@ -56,7 +81,6 @@ fn scale_all(proportions: &[f64], axis: usize, scale: &mut [Value]) -> Vec<f64> 
             false => proportions[index] * new / old,
         };
         if index != axis {
-            // As the component holds it.
             *part = f64::from(followed as f32).into();
         }
     }

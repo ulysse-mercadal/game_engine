@@ -43,10 +43,10 @@ impl Skeleton {
     ///
     /// # Arguments
     ///
-    /// * `assets` - where the skeletons of the files are
-    /// * `skin` - the one of the object
-    /// * `binding` - the one of the object, if it has one
-    /// * `influences` - what the bones do to its mesh
+    /// * `assets` - Where the skeletons of the files are.
+    /// * `skin` - The one of the object.
+    /// * `binding` - The one of the object, if it has one.
+    /// * `influences` - What the bones do to its mesh.
     pub fn of(
         assets: &Assets,
         skin: &Skin,
@@ -71,9 +71,15 @@ impl Skeleton {
         })
     }
 
-    /// Moves each bone gives to the vertices, in the space of the mesh. `places` are those of
-    /// the bones in the world: one that is missing leaves its vertices where they are. `None`
-    /// if the mesh is flat, since nothing can be placed in it.
+    /// How each bone moves the vertices, in the space of the mesh. `None` if the mesh
+    /// is flat, since nothing can be placed in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - Where the mesh is in the world.
+    /// * `places` - Where the bones are in the world, one for each bone of the skeleton and
+    ///   in the same order. `None` for one that is missing, which leaves its vertices where
+    ///   they are.
     pub fn moves(
         &self,
         mesh: &Affine3A,
@@ -114,7 +120,13 @@ pub struct InfluencesError {
 }
 
 impl Influence {
-    /// Keeps the strongest bones.
+    /// Keeps the four strongest bones. Their weights then add up to one, or stay at
+    /// zero if there is no bone left.
+    ///
+    /// # Arguments
+    ///
+    /// * `all` - The bones with their weights. Those whose weight is not finite or not
+    ///   above zero are left out.
     pub fn new(all: impl IntoIterator<Item = (u32, f32)>) -> Self {
         let is_useful = |(_, weight): &(u32, f32)| weight.is_finite() && *weight > 0.0;
         let mut all: Vec<_> = all.into_iter().filter(is_useful).collect();
@@ -135,11 +147,11 @@ impl Influence {
         pulls.filter(|(_, weight)| *weight > 0.0)
     }
 
-    /// The move of a vertex that the bones pull. What nothing pulls stays there.
+    /// The move of a vertex that the bones pull. What nothing pulls stays where it is.
     ///
     /// # Arguments
     ///
-    /// * `moves` - those of the bones, in the space of the mesh
+    /// * `moves` - Those of the bones, in the space of the mesh.
     pub fn blend(&self, moves: &[Affine3A]) -> Affine3A {
         let mut matrix = Mat3A::ZERO;
         let mut translation = Vec3A::ZERO;
@@ -151,7 +163,6 @@ impl Influence {
                 total += weight;
             }
         }
-        // What nothing pulls stays there.
         matrix += Mat3A::IDENTITY * (1.0 - total);
         Affine3A {
             matrix3: matrix,
@@ -161,7 +172,16 @@ impl Influence {
 }
 
 impl Influences {
-    /// One for each vertex of the mesh.
+    /// What pulls the vertices of a mesh, by the position of the bones in the skeleton.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `influences` - What pulls each vertex.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is not one for each vertex.
     pub fn new(mesh: &Mesh, influences: Vec<Influence>) -> Result<Self, InfluencesError> {
         Self::check(mesh, influences, None)
     }
@@ -170,9 +190,9 @@ impl Influences {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - what the bones pull
-    /// * `influences` - one for each vertex, with positions in `names`
-    /// * `names` - the bones
+    /// * `mesh` - What the bones pull.
+    /// * `influences` - One for each vertex, with positions in `names`.
+    /// * `names` - The bones.
     ///
     /// # Errors
     ///
@@ -185,6 +205,13 @@ impl Influences {
         Self::check(mesh, influences, Some(names))
     }
 
+    /// Checks that there is one for each vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `all` - What pulls each vertex.
+    /// * `names` - The names of the bones, if they are found by name.
     fn check(
         mesh: &Mesh,
         all: Vec<Influence>,
@@ -200,6 +227,7 @@ impl Influences {
         }
     }
 
+    /// What pulls each vertex.
     pub fn all(&self) -> &[Influence] {
         &self.all
     }
@@ -210,12 +238,21 @@ impl Influences {
     }
 
     /// Whether it was made for this mesh, which may have been replaced since.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     pub fn fits(&self, mesh: &Mesh) -> bool {
         self.all.len() == mesh.vertices().len()
     }
 
     /// The lowest and highest corners around the vertices that each bone pulls, then around
     /// those that nothing pulls.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh that it was made for.
+    /// * `bones` - How many bones there are.
     pub fn boxes(&self, mesh: &Mesh, bones: usize) -> Vec<Option<[Vec3; 2]>> {
         let mut boxes: Vec<Option<[Vec3; 2]>> = vec![None; bones + 1];
         for (influence, vertex) in self.all.iter().zip(mesh.vertices()) {
@@ -233,7 +270,13 @@ impl Influences {
         boxes
     }
 
-    /// The corners around the bent mesh, from [`boxes`](Self::boxes). It can be a little larger.
+    /// The corners around the bent mesh. It can be a little larger. `None` if there is
+    /// no vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `boxes` - What [`boxes`](Self::boxes) gave.
+    /// * `moves` - How each bone moves the vertices.
     pub fn bounds(boxes: &[Option<[Vec3; 2]>], moves: &[Affine3A]) -> Option<[Vec3; 2]> {
         let corners = boxes.iter().enumerate().flat_map(|(bone, corners)| {
             let moved = moves.get(bone).copied().unwrap_or(Affine3A::IDENTITY);
@@ -252,7 +295,14 @@ impl Influences {
         corners.reduce(|[low, high], [corner, _]| [low.min(corner), high.max(corner)])
     }
 
-    /// The mesh once bent, for who needs it without a graphics card.
+    /// The mesh once bent, for who needs it without a graphics card. `None` if a
+    /// triangle uses a vertex that has no influence, which can happen if the mesh was
+    /// replaced by one with more vertices.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `moves` - How each bone moves the vertices.
     pub fn bend(&self, mesh: &Mesh, moves: &[Affine3A]) -> Option<Mesh> {
         let vertices = mesh.vertices().iter().zip(&self.all);
         let vertices = vertices.map(|(vertex, influence)| {
@@ -268,7 +318,13 @@ impl Influences {
     }
 }
 
-/// Normals stay at a right angle even if the matrix stretches.
+/// The direction of a normal once its surface moved. It stays at a right angle even if
+/// the matrix stretches.
+///
+/// # Arguments
+///
+/// * `matrix` - How the surface moves.
+/// * `normal` - The normal.
 fn turn_normal(matrix: &Mat3A, normal: Vec3) -> Vec3 {
     let [x, y, z] = [matrix.x_axis, matrix.y_axis, matrix.z_axis];
     let turned = y.cross(z) * normal.x + z.cross(x) * normal.y + x.cross(y) * normal.z;
@@ -291,13 +347,14 @@ mod tests {
         );
     }
 
+    /// The top follows the bone, and nothing pulls the bottom.
     #[test]
     fn vertices_follow_their_bones() {
         let mesh = Mesh::cuboid(Vec3::ONE);
-        let influences = mesh.vertices().iter().map(|vertex| {
-            // The top follows the bone, the bottom nothing.
-            Influence::new([(0, vertex.position[1] + 0.5)])
-        });
+        let influences = mesh
+            .vertices()
+            .iter()
+            .map(|vertex| Influence::new([(0, vertex.position[1] + 0.5)]));
         let influences = Influences::new(&mesh, influences.collect()).unwrap();
         let moves = [Affine3A::from_translation(Vec3::X * 2.0)];
         let bent = influences.bend(&mesh, &moves).unwrap();

@@ -1,80 +1,42 @@
 //! Objects that get a mesh to edit.
 
-use crate::operations::{Choice, apply, refuse, replace};
-use edit_mesh_types::{EditMesh, EditableMesh};
-use editor_api::ui_kit::tr;
-use editor_api::{Commands, WorldView};
+use edit_mesh_types::EditableMesh;
+use editor_api::WorldView;
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, Batch, Command, CommandError, Duplicate, Spawn};
-use modeling_editor_types::LastOperation;
-use modeling_types::{MakeEditable, OwnMeshes, free_path};
-use scene_types::{Mesh, MeshInstance, Name, Transform};
+use engine_api::{Assets, Batch, Command, CommandError, Duplicate};
+use modeling_types::OwnMeshes;
+use scene_types::{Mesh, MeshInstance};
 use std::collections::HashSet;
-use std::sync::Arc;
 
 /// Whether the user can change the mesh of an object, maybe once it is
-/// [made editable](make_editable).
+/// [made editable](modeling_editor_types::MakeMeshEditable).
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - The object.
 pub fn can_edit(world: WorldView, object: Entity) -> bool {
     world.get::<EditableMesh>(object).is_some() || drawn(world, object).is_some()
 }
 
 /// What an object draws, if it is a mesh that is known.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - The object.
 fn drawn(world: WorldView, object: Entity) -> Option<MeshInstance> {
     let instance = world.get::<MeshInstance>(object)?.clone();
     let assets = world.resource::<Assets>()?;
     assets.get::<Mesh>(&instance.mesh).map(|_| instance)
 }
 
-/// Gives an object its own mesh, that the user can change, instead of the one of a model.
-/// Nothing if it has one.
-///
-/// # Arguments
-///
-/// * `world` - where the object is
-/// * `commands` - what makes the change
-/// * `object` - the one to change
-pub fn make_editable(world: WorldView, commands: &mut Commands, object: Entity) {
-    if world.get::<EditableMesh>(object).is_none() && can_edit(world, object) {
-        commands.run(tr("Make the mesh editable"), MakeEditable(object));
-    }
-}
-
-/// Adds an object with the shape that an operation makes from nothing.
-pub fn add(world: WorldView, commands: &mut Commands, choice: &Choice) -> Option<LastOperation> {
-    let label = choice.entry.label;
-    let settings = choice.settings(world, None)?;
-    let base = Arc::new(EditMesh::default());
-    let result = match apply(world, choice.look.id(), &settings, &base) {
-        Ok(result) => result,
-        Err(error) => {
-            refuse(commands, label, error);
-            return None;
-        }
-    };
-    let path = free_path(world.resource::<Assets>().as_deref(), tr(label), &[]);
-    let object = Spawn::default()
-        .with(&Name(tr(label).to_owned()))
-        .with(&Transform::default())
-        .with(&EditableMesh { path: path.clone() });
-    let mesh = replace(&path, result.clone());
-    commands.run(tr(label), Batch(vec![Box::new(mesh), Box::new(object)]));
-    Some(LastOperation {
-        look: choice.look.clone(),
-        label,
-        settings,
-        base,
-        result,
-        before: None,
-        path,
-    })
-}
-
 /// Whether another object draws the same mesh, and changes with it.
 ///
 /// # Arguments
 ///
-/// * `world` - where the objects are
-/// * `object` - the one to look at
+/// * `world` - Where the objects are.
+/// * `object` - The one to look at.
 pub fn is_shared(world: WorldView, object: Entity) -> bool {
     let mesh = world.get::<EditableMesh>(object);
     mesh.is_some_and(|mesh| modeling_types::is_shared(&world.query(), &mesh.path))
@@ -121,8 +83,11 @@ impl Command for CopyObjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operations::replace;
     use crate::state::stored;
     use engine_api::ecs::ChildOf;
+    use scene_types::Name;
+    use std::sync::Arc;
 
     #[test]
     fn a_copy_has_its_own_mesh() {

@@ -22,6 +22,11 @@ struct Object {
 }
 
 impl<'a> ObjectChoices<'a> {
+    /// The objects of a scene, which are only read once they are needed.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     pub fn new(world: WorldView<'a>) -> Self {
         Self {
             world,
@@ -29,8 +34,14 @@ impl<'a> ObjectChoices<'a> {
         }
     }
 
-    /// Lets the user choose one, or none if it is `optional`. `value` is `None` for several
-    /// ones. Returns the new one.
+    /// A list to choose an object. Returns the new one, as it is saved.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `label` - The name of the field, for the user.
+    /// * `value` - The current object, as it is saved. `None` for several ones.
+    /// * `optional` - Whether the user can choose none.
     pub fn field(
         &self,
         ui: &mut Ui,
@@ -65,7 +76,12 @@ fn name_beyond(world: WorldView, value: &Value) -> Option<String> {
     Some(world.get::<Name>(entity)?.0.clone())
 }
 
-/// In alphabetical order. Those with the same name get a number.
+/// The objects that have a name and a place, in alphabetical order. Those with the same name get a
+/// number. If there are too many, some are left out.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 fn read(world: WorldView) -> Vec<Object> {
     let objects = world.query::<(Entity, &Name, &GlobalTransform)>();
     let objects = objects.iter().take(MAX_OBJECTS);

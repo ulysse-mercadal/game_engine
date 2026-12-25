@@ -1,6 +1,6 @@
 //! The curves, on the left of the keys.
 
-use crate::edit::Edit;
+use crate::curve_actions::{ChangeCurves, CurveOf, DeleteCurves};
 use crate::session::{CurveSet, Session};
 use crate::shown::{Channel, Row, RowKind, Shown};
 use editor_api::PanelContext;
@@ -11,6 +11,11 @@ use editor_api::ui_kit::{Entry, Icon, Theme, TreeRow, context_menu, icon_button,
 const BUTTON: f32 = size::ROW;
 
 /// Color of a curve, and of its line.
+///
+/// # Arguments
+///
+/// * `theme` - The colors of the editor.
+/// * `channel` - The curve.
 pub fn color(theme: &Theme, channel: &Channel) -> Color32 {
     let axis = theme.axes.get(channel.curve.target.channel as usize);
     match channel.is_alone {
@@ -20,6 +25,19 @@ pub fn color(theme: &Theme, channel: &Channel) -> Color32 {
 }
 
 /// Draws a line. In the graph, an eye hides its curves.
+///
+/// Its parts have ids of their own in each panel, since another one can show the same
+/// line.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - Where the line is.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
+/// * `shown` - What the panel lists.
+/// * `row` - The line.
+/// * `has_eyes` - Whether an eye hides its curves, as in the graph.
 pub fn row(
     ui: &mut Ui,
     area: Rect,
@@ -38,7 +56,6 @@ pub fn row(
         let mut channels = channels.iter();
         channels.all(|it| set.contains(it.entity, &it.curve.target))
     };
-    // Another panel can show the same line.
     let id = ui.scope_id().with(row.id);
     let mut inside = ui.new_child(UiBuilder::new().max_rect(area).id_salt(row.id));
     let buttons = area.with_min_x(area.right() - 2.0 * BUTTON);
@@ -77,8 +94,11 @@ pub fn row(
         let action = if is_muted { tr("Unmute") } else { tr("Mute") };
         let icon = if is_muted { Icon::Remove } else { Icon::Check };
         if icon_button(ui, icon, &format!("{action} {}", row.label)).clicked() {
-            let label = tr("Mute curves");
-            change(ctx, session, &set, label, |it| it.is_muted = !is_muted);
+            ctx.commands.act(&ChangeCurves {
+                curves: CurveOf::list(&set),
+                is_muted: Some(!is_muted),
+                ..ChangeCurves::default()
+            });
         }
         let action = if is_locked { tr("Unlock") } else { tr("Lock") };
         let name = format!("{action} {}", row.label);
@@ -88,14 +108,26 @@ pub fn row(
                 ui.set_opacity(0.25);
             }
             if icon_button(ui, Icon::Lock, &name).clicked() {
-                let label = tr("Lock curves");
-                change(ctx, session, &set, label, |it| it.is_locked = !is_locked);
+                ctx.commands.act(&ChangeCurves {
+                    curves: CurveOf::list(&set),
+                    is_locked: Some(!is_locked),
+                    ..ChangeCurves::default()
+                });
             }
         });
     });
     row_menu(ctx, session, channels, &set, &response.row);
 }
 
+/// The menu of a line. A double click selects its keys too.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
+/// * `channels` - The curves of the line.
+/// * `set` - The same curves.
+/// * `row` - The line, with what the mouse does on it.
 fn row_menu(
     ctx: &mut PanelContext,
     session: &mut Session,
@@ -109,7 +141,8 @@ fn row_menu(
         }
         let delete = Entry::new(tr("Delete the curves")).icon(Icon::Delete);
         if delete.show(ui).clicked() {
-            delete_curves(ctx, session, set);
+            let curves = CurveOf::list(set);
+            ctx.commands.act(&DeleteCurves { curves });
         }
     });
     if row.double_clicked() {
@@ -119,7 +152,14 @@ fn row_menu(
 
 /// Removes the selected curves, when the mouse is over the list. Returns whether the key was
 /// for it.
-pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &mut Session) -> bool {
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - Where the list is.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
+pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &Session) -> bool {
     if session.curves.is_empty() || !ui.rect_contains_pointer(area) || ui.ctx().text_edit_focused()
     {
         return false;
@@ -132,36 +172,30 @@ pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &mut Ses
                 .any(|key| input.consume_key(none, key))
     });
     if is_pressed {
-        let chosen = session.curves.clone();
-        delete_curves(ctx, session, &chosen);
+        let curves = CurveOf::list(&session.curves);
+        ctx.commands.act(&DeleteCurves { curves });
     }
     is_pressed
 }
 
-fn delete_curves(ctx: &mut PanelContext, session: &mut Session, chosen: &CurveSet) {
-    let mut edit = Edit::of_curves(ctx.world, chosen, &session.keys);
-    edit.delete_curves(chosen);
-    edit.run(ctx.world, ctx.commands, session, tr("Delete curves"));
-}
-
-fn change(
-    ctx: &mut PanelContext,
-    session: &mut Session,
-    chosen: &CurveSet,
-    label: &str,
-    change: impl FnMut(&mut animation_types::Curve),
-) {
-    let mut edit = Edit::of_curves(ctx.world, chosen, &session.keys);
-    edit.change_curves(chosen, change);
-    edit.run(ctx.world, ctx.commands, session, label);
-}
-
+/// The curves of some channels.
+///
+/// # Arguments
+///
+/// * `channels` - The channels.
 fn curve_set(channels: &[Channel]) -> CurveSet {
     let mut set = CurveSet::default();
     set_all(&mut set, channels, true);
     set
 }
 
+/// Adds the curves of some channels, or removes them.
+///
+/// # Arguments
+///
+/// * `set` - The curves that change.
+/// * `channels` - The channels.
+/// * `is_in` - Whether to add them.
 fn set_all(set: &mut CurveSet, channels: &[Channel], is_in: bool) {
     for channel in channels {
         set.set(channel.entity, &channel.curve.target, is_in);
@@ -169,17 +203,33 @@ fn set_all(set: &mut CurveSet, channels: &[Channel], is_in: bool) {
 }
 
 /// Selects the curves of a line. Shift or the command key keeps the others.
+///
+/// A click on the line of the whole list selects no curve: new keys then go to all of them,
+/// as if all were selected.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `session` - What the panels remember.
+/// * `channels` - The curves of the line.
+/// * `was_in` - Whether all its curves were selected.
+/// * `kind` - What the line is for.
 fn choose(ui: &Ui, session: &mut Session, channels: &[Channel], was_in: bool, kind: RowKind) {
     let is_added = ui.input(|input| input.modifiers.shift || input.modifiers.command);
     if !is_added {
         session.curves = CurveSet::default();
     }
-    // The whole list is the same as no curve in particular.
     if kind != RowKind::Summary || is_added {
         set_all(&mut session.curves, channels, !(is_added && was_in));
     }
 }
 
+/// Selects every key of some curves, and only those.
+///
+/// # Arguments
+///
+/// * `session` - What the panels remember.
+/// * `channels` - The curves.
 fn select_keys(session: &mut Session, channels: &[Channel]) {
     session.keys.clear();
     for channel in channels {

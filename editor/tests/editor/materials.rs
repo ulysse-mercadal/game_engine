@@ -88,6 +88,7 @@ fn what_is_not_saved_is_given_up_with_the_scene() {
     assert!(!copy.0.path().join(&path).exists());
 }
 
+/// Roughness and metallic share an image.
 #[test]
 fn what_is_rarely_used_is_in_closed_blocks() {
     let mut window = open();
@@ -102,7 +103,6 @@ fn what_is_rarely_used_is_in_closed_blocks() {
     assert!(is_shown(&window));
     write_number(&mut window, "Éclat", "3");
     assert_eq!(material_of(&window, object).1.emission, Vec3::splat(3.0));
-    // Roughness and metallic share an image.
     choose_in(&mut window, "Métallique", "Nouvelle image, 1024 pixels");
     let (_, material) = material_of(&window, object);
     assert!(material.images.roughness_metallic.is_some());
@@ -135,5 +135,24 @@ fn an_object_can_get_a_new_material_and_lose_it() {
     assert_eq!(material, Material::default());
     undo(&mut window);
     assert_eq!(material_of(&window, object).0, old);
+    no_message(&window);
+}
+
+/// A model can have a relief below 0.
+#[test]
+fn a_value_out_of_the_limits_does_not_block_the_others() {
+    let mut window = Copy::new().open();
+    let object = select_crate(&mut window);
+    click(&mut window, "Rendre modifiable");
+    let (path, mut material) = material_of(&window, object);
+    material.relief = -1.0;
+    let world = window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(&path, material);
+    drop(assets);
+    window.run_steps(2);
+    write_number(&mut window, "Rugosité", "0.25");
+    let (_, material) = material_of(&window, object);
+    assert_eq!((material.roughness, material.relief), (0.25, -1.0));
     no_message(&window);
 }

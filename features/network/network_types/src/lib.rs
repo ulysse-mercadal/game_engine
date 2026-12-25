@@ -31,6 +31,11 @@ pub use wanted::WantedPlayer;
 pub struct NetworkError(String);
 
 impl NetworkError {
+    /// An error with a message for who makes the game.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What went wrong.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }

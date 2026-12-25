@@ -1,5 +1,6 @@
 //! The script of the scene, on the disk. Another program can change it at any time.
 
+use crate::actions::WriteProtocol;
 use editor_api::WorldView;
 use editor_api::ui_kit::{tr, tr_with};
 use engine_api::ecs::World;
@@ -39,7 +40,23 @@ impl Default for SceneScript {
 }
 
 impl SceneScript {
-    /// Returns whether the scene has one.
+    /// Whether the scene has one, without reading it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    pub fn is_in(world: WorldView) -> bool {
+        let games = world.query::<&NetworkGame>();
+        let has_script = games.iter().any(|game| !game.script.is_empty());
+        has_script && world.resource::<Assets>().is_some()
+    }
+
+    /// Reads the script of the scene again, if it changed. Returns whether the scene
+    /// has one.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     pub fn refresh(&mut self, world: WorldView) -> bool {
         let games = world.query::<&NetworkGame>();
         let path = games.iter().map(|game| game.script.clone());
@@ -67,9 +84,17 @@ impl SceneScript {
         true
     }
 
-    /// The command that writes another text.
-    pub fn write(&self, text: String) -> WriteScript {
-        WriteScript::new(self.path.clone(), self.text.clone(), text)
+    /// What writes another text, unless the file changed meanwhile.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - The new text.
+    pub fn write(&self, text: String) -> WriteProtocol {
+        WriteProtocol {
+            script: Some(self.path.clone()),
+            text,
+            expected: Some(self.text.clone().unwrap_or_default()),
+        }
     }
 }
 
@@ -83,7 +108,13 @@ pub struct WriteScript {
 }
 
 impl WriteScript {
-    /// `expected` is what the user saw in the file.
+    /// What writes a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
+    /// * `expected` - What is in it now. `None` if it does not exist yet.
+    /// * `text` - The new text.
     pub fn new(path: String, expected: Option<String>, text: String) -> Self {
         Self {
             path,
@@ -123,8 +154,13 @@ impl Command for WriteScript {
     }
 }
 
-/// Adds a network game to the scene, with a new script.
-pub fn new_game(world: WorldView) -> Option<Batch> {
+/// What adds a network game to the scene, with a new script. Also returns the path of
+/// the script. `None` if the scene has no folder for its assets.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+pub fn new_game(world: WorldView) -> Option<(String, Batch)> {
     let folder = world.resource::<Assets>()?.folder.clone();
     let numbered = (2..).map(|number| format!("{NEW_PATH}_{number}.lua"));
     let mut paths = std::iter::once(format!("{NEW_PATH}.lua")).chain(numbered);
@@ -136,6 +172,8 @@ pub fn new_game(world: WorldView) -> Option<Batch> {
     };
     let game = Spawn::default()
         .with(&Name(tr("Network").to_owned()))
-        .with(&NetworkGame { script: path });
-    Some(Batch(vec![Box::new(script), Box::new(game)]))
+        .with(&NetworkGame {
+            script: path.clone(),
+        });
+    Some((path, Batch(vec![Box::new(script), Box::new(game)])))
 }

@@ -1,14 +1,13 @@
 //! The operations that plugins bring, and what the last one did.
 
-use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh, ReplaceMesh};
+use editor_api::WorldView;
 use editor_api::ui_kit::tr;
-use editor_api::{Commands, WorldView};
-use engine_api::ecs::{ComponentDescriptor, Value, World};
-use engine_api::{Command, CommandError, Extensions};
+use engine_api::Extensions;
+use engine_api::ecs::{ComponentDescriptor, Value};
 use modeling_editor_types::{
-    KeptSettings, LastOperation, OperationEntry, OperationLook, OperationLooks, OperationMenu,
-    apply_operation, find_operation,
+    KeptSettings, OperationEntry, OperationLook, OperationLooks, OperationMenu, apply_operation,
+    find_operation,
 };
 use modeling_types::{Gesture, OperationKind, Operations};
 use std::collections::HashSet;
@@ -23,11 +22,20 @@ pub struct Choice {
 
 impl Choice {
     /// Whether it can start while the user selects these elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `selects` - The kind of the elements.
     pub fn is_for(&self, selects: Domain) -> bool {
         self.entry.selects.is_none_or(|only| only == selects)
     }
 
     /// The settings that the operation starts with. `None` if its plugin is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene, which has the operations.
+    /// * `kept` - What the user chose the last times.
     pub fn settings(&self, world: WorldView, kept: Option<&KeptSettings>) -> Option<Value> {
         let descriptor = descriptor(world, self.look.id())?;
         self.look.first_settings(&descriptor, &self.entry, kept)
@@ -35,6 +43,12 @@ impl Choice {
 }
 
 /// Changes a setting, if the operation has it.
+///
+/// # Arguments
+///
+/// * `settings` - The settings.
+/// * `name` - The name of the setting.
+/// * `value` - Its new value.
 pub fn set(settings: &mut Value, name: &str, value: Value) {
     if let Some(field) = settings.get_mut(name) {
         *field = value;
@@ -42,6 +56,11 @@ pub fn set(settings: &mut Value, name: &str, value: Value) {
 }
 
 /// Every line whose operation is there, in the order of the plugins.
+///
+/// # Arguments
+///
+/// * `world` - The scene, which has the operations.
+/// * `extensions` - What the plugins bring to the editor.
 pub fn choices(world: WorldView, extensions: &Extensions) -> Vec<Choice> {
     let known = |operations: &Extensions| -> HashSet<&'static str> {
         let operations = operations.get::<Operations>();
@@ -64,6 +83,10 @@ pub fn choices(world: WorldView, extensions: &Extensions) -> Vec<Choice> {
 }
 
 /// The menus of these lines, in order.
+///
+/// # Arguments
+///
+/// * `choices` - The lines.
 pub fn menus(choices: &[Choice]) -> Vec<&'static OperationMenu> {
     let mut menus: Vec<&'static OperationMenu> = Vec::new();
     for menu in choices.iter().filter_map(|choice| choice.entry.menu) {
@@ -75,6 +98,13 @@ pub fn menus(choices: &[Choice]) -> Vec<&'static OperationMenu> {
     menus
 }
 
+/// Does something with an operation. `None` if its plugin is gone.
+///
+/// # Arguments
+///
+/// * `world` - The scene, which has the operations.
+/// * `id` - The id of the operation.
+/// * `run` - What to do with it.
 fn with_operation<R>(
     world: WorldView,
     id: &str,
@@ -83,11 +113,30 @@ fn with_operation<R>(
     find_operation(world, id)?.call(run)
 }
 
+/// What an operation has for settings. `None` if its plugin is gone.
+///
+/// # Arguments
+///
+/// * `world` - The scene, which has the operations.
+/// * `id` - The id of the operation.
 pub fn descriptor(world: WorldView, id: &str) -> Option<ComponentDescriptor> {
     with_operation(world, id, |operation| operation.descriptor())
 }
 
-/// The settings once the user moved the mouse.
+/// The settings of an operation once the user moved the mouse.
+///
+/// # Arguments
+///
+/// * `world` - The scene, which has the operations.
+/// * `id` - The id of the operation.
+/// * `settings` - The settings before the movement.
+/// * `mesh` - The mesh before the operation.
+/// * `gesture` - The movement, in the mesh.
+///
+/// # Errors
+///
+/// Fails if the plugin of the operation is gone, or if the operation cannot follow this
+/// gesture.
 pub fn follow(
     world: WorldView,
     id: &str,
@@ -99,6 +148,18 @@ pub fn follow(
     followed.unwrap_or_else(|| Err(tr("The operation is not there anymore").to_owned()))
 }
 
+/// Does an operation on a mesh, and returns the result.
+///
+/// # Arguments
+///
+/// * `world` - The scene, which has the operations.
+/// * `id` - The id of the operation.
+/// * `settings` - The settings of the operation.
+/// * `mesh` - The mesh, which stays as it is.
+///
+/// # Errors
+///
+/// Fails if the plugin of the operation is gone, or if the operation cannot be done.
 pub fn apply(
     world: WorldView,
     id: &str,
@@ -110,45 +171,15 @@ pub fn apply(
     apply_operation(&kind, settings, mesh, None)
 }
 
-/// Makes the change that the user accepted, and remembers it.
-pub fn commit(
-    commands: &mut Commands,
-    kept: &mut KeptSettings,
-    edited: &Edited,
-    choice: &Choice,
-    settings: Value,
-    result: Arc<EditMesh>,
-) -> LastOperation {
-    let label = choice.entry.label;
-    kept.keep(&settings, &choice.look.kept);
-    commands.run(tr(label), replace(&edited.path, result.clone()));
-    LastOperation {
-        look: choice.look.clone(),
-        label,
-        settings,
-        base: edited.mesh.clone(),
-        result,
-        before: None,
-        path: edited.path.clone(),
-    }
-}
-
+/// The change that puts a mesh in place of another.
+///
+/// # Arguments
+///
+/// * `path` - The file of the mesh.
+/// * `mesh` - The new one.
 pub fn replace(path: &str, mesh: Arc<EditMesh>) -> ReplaceMesh {
     ReplaceMesh {
         path: path.to_owned(),
         mesh: Some(mesh),
-    }
-}
-
-/// Tells the user why nothing changed.
-pub fn refuse(commands: &mut Commands, label: &str, error: impl Into<String>) {
-    commands.run(tr(label), Refused(error.into()));
-}
-
-struct Refused(String);
-
-impl Command for Refused {
-    fn apply(self: Box<Self>, _: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        Err(CommandError::new(self.0))
     }
 }

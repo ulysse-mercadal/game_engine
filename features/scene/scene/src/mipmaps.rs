@@ -17,6 +17,11 @@ pub struct Mipmapper {
 }
 
 impl Mipmapper {
+    /// Compiles the shader that makes images smaller.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
     pub fn new(device: &Device) -> Self {
         let shader = device.create_shader_module(include_wgsl!("mipmap.wgsl"));
         Self {
@@ -31,6 +36,13 @@ impl Mipmapper {
         }
     }
 
+    /// Draws the smaller versions of an image, each one from the one before.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
+    /// * `queue` - Where to send the work.
+    /// * `texture` - The image. Its first level is already there.
     pub fn fill(&self, device: &Device, queue: &Queue, texture: &Texture) {
         let levels = (0..texture.mip_level_count()).map(|level| {
             texture.create_view(&TextureViewDescriptor {
@@ -52,6 +64,15 @@ impl Mipmapper {
         queue.submit([encoder.finish()]);
     }
 
+    /// Draws a level from the one before.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
+    /// * `encoder` - Where to write the work.
+    /// * `pipeline` - The pipeline for the format of the image.
+    /// * `from` - The larger level.
+    /// * `to` - The smaller level.
     fn shrink(
         &self,
         device: &Device,
@@ -94,6 +115,13 @@ impl Mipmapper {
     }
 }
 
+/// A pipeline that draws in a format.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `shader` - The shader.
+/// * `format` - The format.
 fn create_pipeline(
     device: &Device,
     shader: &ShaderModule,

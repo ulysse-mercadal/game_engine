@@ -9,6 +9,12 @@ use editor_api::ui_kit::{Icon, TreeRow, choice, tr};
 pub const ROOT: &str = "assets";
 
 /// Shows every folder, and lets the user change the current one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `listing` - The folders.
+/// * `current` - The path of the current folder.
 pub fn tree(ui: &mut Ui, listing: &Listing, current: &mut String) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let scroll = ScrollArea::vertical().id_salt("folders");
@@ -17,6 +23,15 @@ pub fn tree(ui: &mut Ui, listing: &Listing, current: &mut String) {
     });
 }
 
+/// Draws a folder and those that are in it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `listing` - The folders.
+/// * `path` - The folder to draw.
+/// * `depth` - How many folders it is in.
+/// * `current` - The path of the current folder.
 fn folder(ui: &mut Ui, listing: &Listing, path: &str, depth: usize, current: &mut String) {
     let children = listing.folders_in(path);
     let id = Id::unique(("asset folder", path));
@@ -47,7 +62,13 @@ fn folder(ui: &mut Ui, listing: &Listing, path: &str, depth: usize, current: &mu
     state.store(ui.ctx());
 }
 
-/// The same, as a list of choices.
+/// Shows every folder as a list of choices, and lets the user change the current one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `listing` - The folders.
+/// * `current` - The path of the current folder.
 pub fn list(ui: &mut Ui, listing: &Listing, current: &mut String) {
     let folders = std::iter::once("").chain(listing.folders.iter().map(String::as_str));
     let folders: Vec<_> = folders.collect();

@@ -5,6 +5,7 @@ use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use egui_kittest::Node;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
@@ -45,6 +46,11 @@ fn edit_cube() -> Window {
     window
 }
 
+/// The last selected object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn main_object(window: &mut Window) -> Entity {
     window
         .state_mut()
@@ -53,6 +59,11 @@ fn main_object(window: &mut Window) -> Entity {
         .expect("it is selected")
 }
 
+/// The mesh of the selected object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn mesh(window: &mut Window) -> Arc<EditMesh> {
     let object = main_object(window);
     let world = window.state().world();
@@ -62,16 +73,31 @@ fn mesh(window: &mut Window) -> Arc<EditMesh> {
 }
 
 /// How many vertices, edges and faces the mesh has.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn counts(window: &mut Window) -> [usize; 3] {
     let mesh = mesh(window);
     [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| mesh.count(domain))
 }
 
+/// How many parts of the mesh are selected.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `domain` - The kind of parts.
 fn selected(window: &mut Window, domain: Domain) -> usize {
     let mesh = mesh(window);
     Selection::of(&mesh).elements(domain).count()
 }
 
+/// The lowest and the highest corners of the box around a mesh.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
     let points = mesh.positions().iter().copied();
     [
@@ -80,6 +106,13 @@ fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
     ]
 }
 
+/// Drags the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `from` - Where it is pressed.
+/// * `moved` - How far it goes.
 fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
     window.hover_at(from);
     window.run_steps(1);
@@ -94,6 +127,10 @@ fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
 }
 
 /// Lets what is computed in the background end.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn wait(window: &mut Window) {
     for _ in 0..3 {
         window.run_steps(1);
@@ -122,6 +159,9 @@ fn a_shape_is_added_then_moved_with_the_keys_of_a_mesh_editor() {
     no_message(&window);
 }
 
+/// Nothing is undone in the middle of it.
+///
+/// The click that gives up does not open a menu.
 #[test]
 fn escape_and_the_right_button_take_everything_back() {
     let mut window = edit_cube();
@@ -131,7 +171,6 @@ fn escape_and_the_right_button_take_everything_back() {
     window.hover_at(OVER + vec2(80.0, 30.0));
     window.run_steps(2);
     assert_ne!(bounds(&mesh(&mut window)), bounds(&before));
-    // Nothing is undone in the middle of it.
     undo(&mut window);
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
@@ -146,10 +185,16 @@ fn escape_and_the_right_button_take_everything_back() {
     window.event(egui_button(place, PointerButton::Secondary, false));
     window.run_steps(3);
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
-    // No menu was opened by this click.
     assert!(window.query_by_label("Lisser les sommets").is_none());
 }
 
+/// A button of the mouse that is pressed or released.
+///
+/// # Arguments
+///
+/// * `pos` - Where the mouse is.
+/// * `button` - The button of the mouse.
+/// * `pressed` - Whether it is pressed.
 fn egui_button(pos: Pos2, button: PointerButton, pressed: bool) -> editor_api::egui::Event {
     editor_api::egui::Event::PointerButton {
         pos,
@@ -159,6 +204,8 @@ fn egui_button(pos: Pos2, button: PointerButton, pressed: bool) -> editor_api::e
     }
 }
 
+/// A click accepts too, and selects nothing else. The settings are still there to be
+/// changed.
 #[test]
 fn faces_are_clicked_then_extruded() {
     let mut window = edit_cube();
@@ -170,15 +217,12 @@ fn faces_are_clicked_then_extruded() {
     window.hover_at(center);
     press(&mut window, Modifiers::NONE, Key::E);
     press(&mut window, Modifiers::NONE, Key::Num1);
-    // A click accepts too, and selects nothing else.
     click_at(&mut window, center);
     assert_eq!(counts(&mut window), [12, 20, 10]);
     assert_eq!(selected(&mut window, Domain::Face), 1);
     let [low, high] = bounds(&mesh(&mut window));
     assert!(((high - low).element_sum() - 4.0).abs() < 1e-4);
-    // Its settings are still there to be changed.
     assert!(window.query_by_label("Extruder").is_some());
-    // The next click is a new one.
     click_at(&mut window, pos2(1080.0, 780.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
     no_message(&window);
@@ -256,17 +300,18 @@ fn lasso(window: &mut Window, modifiers: Modifiers, line: &[Pos2]) {
     window.run_steps(3);
 }
 
+/// The cut is only shown until it is accepted with Enter, then a second Enter accepts where
+/// it slides. The middle of a face is far from every edge, so the mouse goes to the side
+/// until the cut is shown.
 #[test]
 fn a_loop_is_cut_under_the_mouse_then_slides() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::COMMAND, Key::R);
     window.hover_at(OVER + vec2(3.0, 0.0));
     window.run_steps(2);
-    // It is only shown.
     let shown = counts(&mut window);
     window.hover_at(OVER);
     if shown != [12, 20, 10] {
-        // The middle of a face is far from every edge.
         for step in 1..12 {
             window.hover_at(OVER + vec2(step as f32 * 15.0, 0.0));
             window.run_steps(2);
@@ -284,10 +329,10 @@ fn a_loop_is_cut_under_the_mouse_then_slides() {
     no_message(&window);
 }
 
+/// The shape that was just added is the last operation.
 #[test]
 fn the_settings_of_the_last_operation_do_it_again() {
     let mut window = edit_cube();
-    // The shape that was just added is the last operation.
     write_number(&mut window, "Taille", "6");
     finish_tasks(&mut window);
     let [low, high] = bounds(&mesh(&mut window));
@@ -327,6 +372,7 @@ fn a_late_result_does_not_replace_another_mesh() {
     assert_eq!(counts(&mut window), plane);
 }
 
+/// The mesh that is edited stays the same until a modifier is applied.
 #[test]
 fn modifiers_are_stacked_then_applied() {
     let mut window = edit_cube();
@@ -344,7 +390,6 @@ fn modifiers_are_stacked_then_applied() {
     }
     let subdivided = drawn(&mut window);
     assert_eq!(subdivided, 48);
-    // The mesh that is edited stays the same.
     assert_eq!(counts(&mut window), [8, 12, 6]);
     let modifiers = |window: &Window| {
         let world = window.state().world();
@@ -517,4 +562,163 @@ fn the_menus_go_to_the_next_line_in_a_narrow_view() {
         assert!(!top(&window, name).intersects(axes), "{name}");
     }
     no_message(&window);
+}
+
+/// A face that would go too far for a number stays where it was, and nothing follows
+/// the mouse anymore.
+#[test]
+fn what_cannot_be_done_is_not_accepted() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = mesh(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::E);
+    type_text(&mut window, "1");
+    type_text(&mut window, &"0".repeat(45));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    press(&mut window, Modifiers::NONE, Key::H);
+    let hidden = mesh(&mut window);
+    let left = Selection::of(&hidden).elements(Domain::Face).count();
+    assert_eq!(left, 0);
+}
+
+/// The title of a modifier or of a group in the panel, which comes after the hierarchy.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+/// * `label` - What is written on it.
+fn title<'a>(window: &'a Window, label: &'a str) -> Node<'a> {
+    let titles = window.get_all_by_role_and_label(Role::Button, label);
+    titles.last().expect("it is in the panel")
+}
+
+/// The modifier of a scene that has a single one.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+fn only_modifier(window: &Window) -> Entity {
+    let world = window.state().world();
+    let all = world.query::<(Entity, &StackedModifier)>();
+    let first = all.iter().next();
+    first.expect("there is a modifier").0
+}
+
+/// What a title says while it is closed.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+/// * `label` - What is written on it.
+fn told(window: &Window, label: &str) -> Option<String> {
+    title(window, label).value()
+}
+
+#[test]
+fn a_closed_modifier_tells_what_it_does() {
+    let mut window = edit_cube();
+    for name in ["Subdivision", "Biseau"] {
+        click(&mut window, "Ajouter un modificateur");
+        click(&mut window, name);
+    }
+    assert_eq!(told(&window, "Biseau"), None);
+    assert_eq!(
+        told(&window, "Précision").unwrap(),
+        "Éviter les chevauchements"
+    );
+    assert!(told(&window, "Où l'appliquer").is_some());
+    title(&window, "Subdivision").click();
+    window.run_steps(2);
+    assert_eq!(told(&window, "Subdivision").unwrap(), "Niveaux 1");
+    no_message(&window);
+}
+
+#[test]
+fn the_axes_of_a_mirror_are_in_one_field() {
+    let mut window = edit_cube();
+    click(&mut window, "Ajouter un modificateur");
+    click(&mut window, "Miroir");
+    let axes = |window: &Window| {
+        let world = window.state().world();
+        let value = world
+            .value(only_modifier(window), "modifier.mirror")
+            .unwrap()
+            .unwrap();
+        ["x", "y", "z"].map(|axis| value[axis].as_bool().unwrap())
+    };
+    assert_eq!(axes(&window), [true, false, false]);
+    for axis in ["Selon Z", "Selon X"] {
+        window.get_by_role_and_label(Role::CheckBox, axis).click();
+        window.run_steps(3);
+    }
+    assert_eq!(axes(&window), [false, false, true]);
+    undo(&mut window);
+    assert_eq!(axes(&window), [true, false, true]);
+    title(&window, "Miroir").click();
+    window.run_steps(3);
+    assert_eq!(told(&window, "Miroir").unwrap(), "X · Z");
+    no_message(&window);
+}
+
+/// A switch that is not the same everywhere is first turned on.
+#[test]
+fn an_axis_changes_alone_for_several_mirrors() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    let world = window.state_mut().world_mut();
+    let mirrors = [[true, false, false], [true, true, false]].map(|[x, y, z]| {
+        let stacked = StackedModifier::default();
+        let mirror = world.spawn((ChildOf(object), stacked)).unwrap();
+        let value = serde_json::json!({ "x": x, "y": y, "z": z });
+        world
+            .insert_value(mirror, "modifier.mirror", value)
+            .unwrap();
+        mirror
+    });
+    window.state_mut().selection().select_all(mirrors);
+    window.run_steps(3);
+    open_tab(&mut window, "Propriétés");
+    let axes = |window: &Window| {
+        let world = window.state().world();
+        mirrors.map(|mirror| {
+            let value = world.value(mirror, "modifier.mirror").unwrap().unwrap();
+            ["x", "y", "z"].map(|axis| value[axis].as_bool().unwrap())
+        })
+    };
+    let toggle = |window: &mut Window, axis: &str| {
+        let toggle = window.get_by_role_and_label(Role::CheckBox, axis);
+        toggle.click();
+        window.run_steps(3);
+    };
+    toggle(&mut window, "Selon Z");
+    assert_eq!(axes(&window), [[true, false, true], [true, true, true]]);
+    toggle(&mut window, "Selon Y");
+    assert_eq!(axes(&window), [[true; 3]; 2]);
+    click(&mut window, "Rétablir Selon");
+    assert_eq!(axes(&window), [[true, false, false]; 2]);
+    no_message(&window);
+}
+
+#[test]
+fn a_closed_modifier_tells_its_error() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    click(&mut window, "Ajouter un modificateur");
+    click(&mut window, "Booléen");
+    let modifier = only_modifier(&window);
+    let value = serde_json::json!({ "object": object });
+    let world = window.state_mut().world_mut();
+    let changed = world.insert_value(modifier, "modifier.boolean", value);
+    changed.unwrap();
+    wait(&mut window);
+    title(&window, "Booléen").click();
+    window.run_steps(3);
+    let world = window.state().world();
+    let meshes = world.resource::<ModifiedMeshes>().unwrap();
+    let error = meshes.0[&object].errors[&modifier].clone();
+    assert_eq!(told(&window, "Booléen").unwrap(), error);
 }

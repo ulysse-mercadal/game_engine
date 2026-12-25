@@ -3,6 +3,11 @@ mod common;
 use common::{Name, Position, Velocity};
 use ecs::{Access, Added, Changed, Entity, Inactive, Moment, With, Without, World};
 
+/// A world whose entities have a position. Every other one also has a velocity.
+///
+/// # Arguments
+///
+/// * `count` - How many entities it has.
 fn moving_world(count: u16) -> (World, Vec<Entity>) {
     let mut world = World::new();
     let entities = (0..count)
@@ -60,6 +65,7 @@ fn unregistered_component_matches_nothing() {
     assert_eq!(without.iter().count(), 4);
 }
 
+/// The last row takes the place of a removed one, with its own state.
 #[test]
 fn disabled_components_are_hidden_but_kept() {
     let (mut world, entities) = moving_world(4);
@@ -68,7 +74,6 @@ fn disabled_components_are_hidden_but_kept() {
     assert!(world.query::<&Position>().get(entities[0]).is_none());
     assert_eq!(*world.get::<Position>(entities[0]).unwrap(), Position(0.0));
 
-    // The last row takes the place of the removed one, with its own state.
     world.despawn(entities[1]);
     assert_eq!(world.is_enabled::<Position>(entities[0]), Some(false));
     assert_eq!(world.is_enabled::<Position>(entities[3]), Some(true));

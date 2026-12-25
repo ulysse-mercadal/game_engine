@@ -29,7 +29,7 @@ impl Editor {
 
     pub(crate) fn start_game(&mut self) {
         self.release();
-        if self.game.is_some() {
+        if self.game.is_some() || !self.can_change() {
             return;
         }
         self.stop_party();
@@ -57,6 +57,9 @@ impl Editor {
     /// Everything that happened since the start is forgotten. Does nothing if there is no
     /// game.
     pub(crate) fn stop_game(&mut self) {
+        if self.game.is_some() {
+            self.cancel_actions();
+        }
         let Some(game) = self.game.take() else {
             return;
         };

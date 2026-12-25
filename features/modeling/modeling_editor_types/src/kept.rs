@@ -11,6 +11,11 @@ pub struct KeptSettings(pub HashMap<String, Value>);
 
 impl KeptSettings {
     /// Starts an operation with what was kept from the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings of the operation.
+    /// * `names` - Those to share with the other operations.
     pub fn fill(&self, settings: &mut Value, names: &[&'static str]) {
         for name in names {
             if let (Some(kept), Some(field)) = (self.0.get(*name), settings.get_mut(*name)) {
@@ -19,7 +24,12 @@ impl KeptSettings {
         }
     }
 
-    /// Remembers what the user chose.
+    /// Remembers what the user chose. For the panels: what an AI chooses is not for the user.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Those of the operation.
+    /// * `names` - The fields to remember.
     pub fn keep(&mut self, settings: &Value, names: &[&'static str]) {
         for name in names {
             if let Some(field) = settings.get(*name) {

@@ -56,6 +56,13 @@ pub enum Size {
 }
 
 impl Workspace {
+    /// A tab without any panel.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - A stable name, prefixed by the plugin.
+    /// * `label` - What the user reads.
+    /// * `icon` - The icon of the tab.
     pub fn new(id: &'static str, label: &'static str, icon: Icon) -> Self {
         Self {
             id,
@@ -71,6 +78,12 @@ impl Workspace {
         }
     }
 
+    /// Chooses where the tab is.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - The tabs go from the smallest number to the largest. It is 100 for those
+    ///   that do not choose.
     pub fn order(mut self, order: i32) -> Self {
         self.order = order;
         self
@@ -78,21 +91,38 @@ impl Workspace {
 
     /// Shows a panel, of this plugin or of another one. Those at the same place share it
     /// with tabs, and the first one is in front.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the panel.
+    /// * `place` - Where to put it.
     pub fn panel(mut self, id: &'static str, place: Place) -> Self {
         let size = None;
         self.panels.push(PlacedPanel { id, place, size });
         self
     }
 
-    /// Same as [`panel`](Self::panel), with the size that its place gets, in points.
+    /// Shows a panel as [`panel`](Self::panel) does, with the size that its place gets.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the panel.
+    /// * `place` - Where to put it.
+    /// * `size` - The size, in points.
     pub fn wide_panel(mut self, id: &'static str, place: Place, size: f32) -> Self {
         let size = Some(Size::Points(size));
         self.panels.push(PlacedPanel { id, place, size });
         self
     }
 
-    /// Same as [`panel`](Self::panel), with the share of the room that its place gets, from 0
-    /// to 1. It stays the same when the window changes.
+    /// Shows a panel as [`panel`](Self::panel) does, with the share of the room that
+    /// its place gets. It stays the same when the window changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the panel.
+    /// * `place` - Where to put it.
+    /// * `share` - The share, from 0 to 1.
     pub fn split_panel(mut self, id: &'static str, place: Place, share: f32) -> Self {
         let size = Some(Size::Share(share));
         self.panels.push(PlacedPanel { id, place, size });
@@ -121,8 +151,12 @@ impl Workspace {
         self
     }
 
-    /// Has the tools and the actions made for another workspace, by id, along with
-    /// [its own](Self::with_own_tools).
+    /// Has the tools and the actions made for another workspace, along with [its
+    /// own](Self::with_own_tools).
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - The id of the other one.
     pub fn with_tools_of(mut self, workspace: &'static str) -> Self {
         self.tools_of = Some(workspace);
         self.with_own_tools()
@@ -135,14 +169,23 @@ impl Workspace {
         self
     }
 
-    /// Whether something made for a workspace, or for all of them, can be used in this one.
+    /// Whether something made for a workspace, such as a tool or a part of the toolbar, can
+    /// be used in this one.
+    ///
+    /// # Arguments
+    ///
+    /// * `tool_of` - The workspace that it is made for. `None` for all of them.
     pub fn uses(&self, tool_of: Option<&str>) -> bool {
         tool_of.map_or(!self.has_own_tools, |workspace| {
             workspace == self.id || self.tools_of == Some(workspace)
         })
     }
 
-    /// The same as [`uses`](Self::uses), for an action.
+    /// Whether an action can be used in this workspace.
+    ///
+    /// # Arguments
+    ///
+    /// * `action_of` - The workspace that it is made for. `None` for all of them.
     pub fn uses_action(&self, action_of: Option<&str>) -> bool {
         self.uses(action_of) || action_of.is_none() && self.has_common_actions
     }

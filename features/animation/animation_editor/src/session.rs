@@ -43,7 +43,15 @@ struct Seen {
 }
 
 impl Seen {
-    /// The same keys on a curve that something else changed, such as an undo.
+    /// Finds the selected keys again in a curve that something else changed, such as an
+    /// undo.
+    ///
+    /// With as many keys as before, some only moved: the selected ones are those that
+    /// are not where the others still are.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve` - The curve now.
     fn follow(&self, curve: &Curve) -> BTreeSet<usize> {
         let frames = curve.keys.iter().map(|key| key.frame);
         if frames.clone().eq(self.frames.iter().copied()) {
@@ -54,7 +62,6 @@ impl Seen {
             let mut known = self.frames.iter().enumerate();
             known.any(|(index, it)| *it == frame && self.chosen.contains(&index) == is_chosen)
         };
-        // Those that moved are not where the others still are.
         let is_same = |frame: f32| match is_moved {
             true => !was(frame, false),
             false => was(frame, true),
@@ -97,15 +104,29 @@ impl Default for Session {
 pub struct CurveSet(BTreeMap<Entity, BTreeSet<Target>>);
 
 impl CurveSet {
+    /// Whether there is no curve.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
+    /// Whether a curve is there.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the curve.
+    /// * `target` - The curve.
     pub fn contains(&self, entity: Entity, target: &Target) -> bool {
         let targets = self.0.get(&entity);
         targets.is_some_and(|targets| targets.contains(target))
     }
 
+    /// Adds a curve, or removes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the curve.
+    /// * `target` - The curve.
+    /// * `is_in` - Whether to add it.
     pub fn set(&mut self, entity: Entity, target: &Target, is_in: bool) {
         let targets = self.0.entry(entity).or_default();
         match is_in {
@@ -123,12 +144,17 @@ impl CurveSet {
         all.next().filter(|_| all.next().is_none())
     }
 
+    /// The curves, with the entities that have them.
     pub fn iter(&self) -> impl Iterator<Item = (Entity, &Target)> {
         let entities = self.0.iter();
         entities.flat_map(|(entity, targets)| targets.iter().map(|target| (*entity, target)))
     }
 
     /// Forgets those that are not there anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_there` - Whether a curve still exists.
     pub fn keep(&mut self, is_there: impl Fn(Entity, &Target) -> bool) {
         self.0.retain(|entity, targets| {
             targets.retain(|target| is_there(*entity, target));
@@ -142,24 +168,52 @@ impl CurveSet {
 pub struct KeySet(BTreeMap<Entity, BTreeMap<Target, BTreeSet<usize>>>);
 
 impl KeySet {
+    /// Whether there is no key.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
+    /// The positions of the keys of a curve. `None` if it has none here.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the curve.
+    /// * `target` - The curve.
     pub fn of(&self, entity: Entity, target: &Target) -> Option<&BTreeSet<usize>> {
         self.0.get(&entity)?.get(target)
     }
 
+    /// Whether a key is there.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the curve.
+    /// * `target` - The curve.
+    /// * `index` - The position of the key in the curve.
     pub fn contains(&self, entity: Entity, target: &Target, index: usize) -> bool {
         let keys = self.of(entity, target);
         keys.is_some_and(|keys| keys.contains(&index))
     }
 
+    /// Adds a key.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the curve.
+    /// * `target` - The curve.
+    /// * `index` - The position of the key in the curve.
     pub fn add(&mut self, entity: Entity, target: &Target, index: usize) {
         let targets = self.0.entry(entity).or_default();
         targets.entry(target.clone()).or_default().insert(index);
     }
 
+    /// Removes a key.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the curve.
+    /// * `target` - The curve.
+    /// * `index` - The position of the key in the curve.
     pub fn remove(&mut self, entity: Entity, target: &Target, index: usize) {
         if let Some(keys) = self.0.get_mut(&entity).and_then(|it| it.get_mut(target)) {
             keys.remove(&index);
@@ -167,14 +221,24 @@ impl KeySet {
         self.clean();
     }
 
-    /// Replaces those of a curve.
+    /// Replaces the keys of a curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that has the curve.
+    /// * `target` - The curve.
+    /// * `keys` - Their positions.
     pub fn set(&mut self, entity: Entity, target: &Target, keys: BTreeSet<usize>) {
         let targets = self.0.entry(entity).or_default();
         targets.insert(target.clone(), keys);
         self.clean();
     }
 
-    /// Adds all those of another.
+    /// Adds the keys of another set.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other set.
     pub fn merge(&mut self, other: &Self) {
         for (entity, target, keys) in other.iter() {
             let targets = self.0.entry(entity).or_default();
@@ -182,14 +246,17 @@ impl KeySet {
         }
     }
 
+    /// Forgets every key.
     pub fn clear(&mut self) {
         self.0.clear();
     }
 
+    /// The entities that have some of the keys.
     pub fn entities(&self) -> impl Iterator<Item = Entity> {
         self.0.keys().copied()
     }
 
+    /// The curves that have some of the keys, with their entities and the positions.
     pub fn iter(&self) -> impl Iterator<Item = (Entity, &Target, &BTreeSet<usize>)> {
         let entities = self.0.iter();
         entities.flat_map(|(entity, targets)| {
@@ -199,6 +266,10 @@ impl KeySet {
     }
 
     /// Replaces the keys of each curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - Gives the new positions of the keys of a curve.
     fn map(&mut self, change: impl Fn(Entity, &Target, &BTreeSet<usize>) -> BTreeSet<usize>) {
         for (entity, targets) in &mut self.0 {
             for (target, keys) in targets {
@@ -208,7 +279,11 @@ impl KeySet {
         self.clean();
     }
 
-    /// Only leaves the keys of these curves.
+    /// Only leaves the keys of some curves.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_kept` - Whether the keys of a curve stay.
     pub fn retain(&mut self, is_kept: impl Fn(Entity, &Target) -> bool) {
         for (entity, targets) in &mut self.0 {
             targets.retain(|target, _| is_kept(*entity, target));
@@ -226,12 +301,20 @@ impl KeySet {
 
 impl Session {
     /// Selects keys by their position once the current change is done.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys` - The keys.
     pub fn select(&mut self, keys: KeySet) {
         self.keys = keys;
         self.is_fresh = true;
     }
 
     /// Tells the other panels that keys are being moved, at each frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_moving` - Whether they still are.
     pub fn moves(&mut self, is_moving: bool) {
         self.moved = is_moving.then_some(self.pass);
     }
@@ -242,13 +325,17 @@ impl Session {
         self.moved.is_some_and(|pass| pass + 1 >= self.pass)
     }
 
+    /// Stops the animation where it is.
+    ///
+    /// It goes back to the whole frame that the user reads. Nobody wants keys between
+    /// two frames.
     pub fn stop(&mut self) {
         if std::mem::take(&mut self.is_playing) {
-            // The one that the user reads. Nobody wants keys between two frames.
             self.frame = self.frame.floor();
         }
     }
 
+    /// Plays the animation, or stops it.
     pub fn toggle_play(&mut self) {
         match self.is_playing {
             true => self.stop(),
@@ -256,7 +343,7 @@ impl Session {
         }
     }
 
-    /// Moves the playhead to a frame, even between two.
+    /// Moves the playhead to a frame, even between two, and stops the animation.
     ///
     /// # Arguments
     ///
@@ -268,8 +355,12 @@ impl Session {
         }
     }
 
-    /// Follows what an undo did, and forgets what is not listed anymore. Called once for each
-    /// frame of the window.
+    /// Follows what an undo did, and forgets what is not listed anymore. It is called
+    /// once for each frame of the window.
+    ///
+    /// # Arguments
+    ///
+    /// * `listed` - The curves of the entities that the panels list.
     pub fn keep(&mut self, listed: &BTreeMap<Entity, &Curves>) {
         let curve = |entity: Entity, target: &Target| listed.get(&entity)?.get(target);
         let is_fresh = std::mem::take(&mut self.is_fresh);
@@ -307,6 +398,9 @@ mod tests {
     use super::*;
     use engine_api::ecs::World;
 
+    /// The first undo removes the selected key, and its position is now the one of
+    /// another. A panel that adds a key knows which one it selects. At last, the
+    /// selected key goes back before the other one.
     #[test]
     fn the_same_keys_stay_selected_when_others_leave() {
         let entity = World::default().spawn(()).unwrap();
@@ -325,7 +419,6 @@ mod tests {
         session.keys.add(entity, &target, 1);
         session.keep(&BTreeMap::from([(entity, &both)]));
         assert_eq!(selected(&session), Some(BTreeSet::from([1])));
-        // The selected one was undone, and its position is now the one of another.
         let ends = with(&[1.0, 100.0]);
         session.keep(&BTreeMap::from([(entity, &ends)]));
         assert_eq!(selected(&session), None);
@@ -334,13 +427,11 @@ mod tests {
         session.keep(&BTreeMap::from([(entity, &ends)]));
         session.keep(&BTreeMap::from([(entity, &both)]));
         assert_eq!(selected(&session), Some(BTreeSet::from([2])));
-        // A panel that adds a key knows which one it selects.
         let mut keys = KeySet::default();
         keys.add(entity, &target, 1);
         session.select(keys);
         session.keep(&BTreeMap::from([(entity, &ends)]));
         assert_eq!(selected(&session), Some(BTreeSet::from([1])));
-        // The selected key goes back before the other one.
         session.keep(&BTreeMap::from([(entity, &with(&[0.5, 1.0]))]));
         assert_eq!(selected(&session), Some(BTreeSet::from([0])));
         session.keep(&BTreeMap::new());

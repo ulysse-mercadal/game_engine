@@ -1,5 +1,5 @@
 use crate::WorldView;
-use engine_api::ecs::{ComponentDescriptor, Entity};
+use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use ui_kit::{Icon, tr};
 
 /// How panels show a component. One that has none is still shown, from its type.
@@ -26,23 +26,38 @@ pub struct ComponentLook {
     pub fields: Vec<FieldLook>,
     /// Those that are rarely needed, out of the way.
     pub groups: Vec<FieldGroup>,
+    /// The names of the fields that tell the most, in the code. Their values are written after the
+    /// title of the component while it is closed, where the panel does that. A number without unit
+    /// comes after its label, and a switch is only named when it is on.
+    pub main: &'static [&'static str],
     pub outline: Option<Outline>,
 }
 
 /// Lines to draw over the scene for a selected entity, in the world.
 pub type Outline = fn(WorldView, Entity) -> Vec<Vec<[f32; 3]>>;
 
-/// Values that a text can take, with what the user reads for each one.
-pub type Choices = fn(WorldView) -> Vec<(String, String)>;
+/// Values that a text can take, with what the user reads for each one. It gets the whole component,
+/// or all the settings of an action, for choices that depend on another field. Some can be missing.
+pub type Choices = fn(WorldView, &Value) -> Vec<(String, String)>;
 
-/// Fields of a component that show together below a title. It starts closed, with a summary of
-/// their values. This changes nothing in how the component is saved.
+/// Fields of a component that show together. This changes nothing in how the component is saved.
 #[derive(Clone, Copy, Debug)]
 pub struct FieldGroup {
     /// What the user reads.
     pub label: &'static str,
     /// The names of the fields, in the code.
     pub fields: &'static [&'static str],
+    pub kind: GroupKind,
+}
+
+/// How the fields of a [`FieldGroup`] are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupKind {
+    /// Below a title that starts closed, with a summary of their values.
+    Fold,
+    /// In a single field with a letter for each axis. They are the three switches of X, Y and Z:
+    /// anything else shows as a [`Fold`](Self::Fold).
+    Axes,
 }
 
 #[derive(Clone, Debug)]
@@ -90,6 +105,13 @@ pub enum FieldKind {
 }
 
 impl ComponentLook {
+    /// A component without any field.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the component.
+    /// * `icon` - The icon of the component. The objects that have it can get it too, see
+    ///   [`Looks::icon`].
     pub fn new(id: &'static str, icon: Icon) -> Self {
         Self {
             id,
@@ -101,6 +123,7 @@ impl ComponentLook {
             is_in_menu: true,
             fields: Vec::new(),
             groups: Vec::new(),
+            main: &[],
             outline: None,
         }
     }
@@ -117,6 +140,10 @@ impl ComponentLook {
 
     /// For a component that plugins keep for themselves, or that has its own place in
     /// the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the component.
     pub fn hidden(id: &'static str) -> Self {
         Self {
             is_hidden: true,
@@ -143,6 +170,11 @@ impl ComponentLook {
         self
     }
 
+    /// Adds a field.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - The field.
     pub fn field(mut self, field: FieldLook) -> Self {
         self.fields.push(field);
         self
@@ -155,10 +187,44 @@ impl ComponentLook {
     /// * `label` - Its title, in English.
     /// * `fields` - The names of the fields, in the code.
     pub fn group(mut self, label: &'static str, fields: &'static [&'static str]) -> Self {
-        self.groups.push(FieldGroup { label, fields });
+        self.groups.push(FieldGroup {
+            label,
+            fields,
+            kind: GroupKind::Fold,
+        });
         self
     }
 
+    /// Puts three switches in a single field, one for each axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads before the field, in English.
+    /// * `fields` - The names of the switches in the code, for X, Y and Z.
+    pub fn axes(mut self, label: &'static str, fields: &'static [&'static str; 3]) -> Self {
+        self.groups.push(FieldGroup {
+            label,
+            fields,
+            kind: GroupKind::Axes,
+        });
+        self
+    }
+
+    /// See [`main`](Self::main).
+    ///
+    /// # Arguments
+    ///
+    /// * `fields` - The names of the fields, in the code.
+    pub fn main(mut self, fields: &'static [&'static str]) -> Self {
+        self.main = fields;
+        self
+    }
+
+    /// Draws lines around the component when it is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `outline` - The lines.
     pub fn outline(mut self, outline: Outline) -> Self {
         self.outline = Some(outline);
         self
@@ -166,6 +232,12 @@ impl ComponentLook {
 }
 
 impl FieldLook {
+    /// A field that shows its value as it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Its name in the component.
+    /// * `label` - Its name for the user.
     pub fn new(name: &'static str, label: &'static str) -> Self {
         Self {
             name,
@@ -183,28 +255,52 @@ impl FieldLook {
         }
     }
 
+    /// Writes a unit after the number.
+    ///
+    /// # Arguments
+    ///
+    /// * `unit` - The unit.
     pub fn unit(mut self, unit: &'static str) -> Self {
         self.unit = unit;
         self
     }
 
+    /// Sets how precise the number looks.
+    ///
+    /// # Arguments
+    ///
+    /// * `decimals` - How many decimals to show.
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
     }
 
     /// For a number that has no largest value.
+    ///
+    /// # Arguments
+    ///
+    /// * `lowest` - The smallest value, as the user sees it.
     pub fn at_least(self, lowest: f64) -> Self {
         self.limits(lowest, f64::INFINITY)
     }
 
-    /// As the user sees them: in degrees for an angle.
+    /// Keeps the number between two values, as the user sees them: in degrees for an
+    /// angle.
+    ///
+    /// # Arguments
+    ///
+    /// * `lowest` - The smallest value.
+    /// * `highest` - The largest value.
     pub fn limits(mut self, lowest: f64, highest: f64) -> Self {
         self.limits = Some([lowest, highest]);
         self
     }
 
     /// See [`start`](Self::start). As the user sees it, like the limits.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - The value.
     pub fn starts_at(mut self, start: f64) -> Self {
         self.start = Some(start);
         self
@@ -216,24 +312,40 @@ impl FieldLook {
     }
 
     /// See [`absent`](Self::absent).
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - What the user reads.
     pub fn absent(mut self, text: &'static str) -> Self {
         self.absent = text;
         self
     }
 
     /// Adds a part of a structure.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - The part.
     pub fn field(mut self, field: FieldLook) -> Self {
         self.fields.push(field);
         self
     }
 
     /// See [`choices`](Self::choices).
+    ///
+    /// # Arguments
+    ///
+    /// * `choices` - What gives them.
     pub fn choices(mut self, choices: Choices) -> Self {
         self.choices = Some(choices);
         self
     }
 
     /// See [`variants`](Self::variants).
+    ///
+    /// # Arguments
+    ///
+    /// * `names` - The name of each variant in the code, with the one for the user.
     pub fn variants(mut self, names: &'static [(&'static str, &'static str)]) -> Self {
         self.variants = names;
         self
@@ -246,11 +358,20 @@ impl FieldLook {
     }
 
     /// What the user reads for a variant.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Its name in the code.
     pub fn variant_label<'a>(&self, name: &'a str) -> &'a str {
         let known = self.variants.iter().find(|(known, _)| *known == name);
         known.map_or(name, |(_, label)| tr(label))
     }
 
+    /// Sets how to edit the value.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - How to edit it.
     pub fn kind(mut self, kind: FieldKind) -> Self {
         self.kind = kind;
         self
@@ -264,6 +385,11 @@ pub struct Looks {
 }
 
 impl Looks {
+    /// How to show a component.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Its id.
     pub fn get(&self, component: &str) -> Option<&ComponentLook> {
         self.all.iter().find(|look| look.id == component)
     }
@@ -287,8 +413,8 @@ impl Looks {
     ///
     /// # Arguments
     ///
-    /// * `world` - where the entity is
-    /// * `entity` - the one to show
+    /// * `world` - Where the entity is.
+    /// * `entity` - The one to show.
     pub fn icon(&self, world: WorldView, entity: Entity) -> Icon {
         let components = world.components_of(entity);
         let mut visible = self.all.iter().filter(|look| !look.is_hidden);
@@ -297,6 +423,10 @@ impl Looks {
     }
 
     /// Adds those of a plugin, for the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `looks` - How to show the components of the plugin.
     pub fn extend(&mut self, looks: &[ComponentLook]) {
         self.all.extend_from_slice(looks);
     }

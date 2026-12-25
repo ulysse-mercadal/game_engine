@@ -20,18 +20,32 @@ struct Shape {
 }
 
 impl Shape {
+    /// Adds a vertex and returns its number.
+    ///
+    /// # Arguments
+    ///
+    /// * `position` - Where it is.
     fn vertex(&mut self, position: Vec3) -> u32 {
         self.positions.push(position);
         self.positions.len() as u32 - 1
     }
 
+    /// Adds a face.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - The vertices around it, each with its texture coordinates.
     fn face(&mut self, corners: impl IntoIterator<Item = (u32, Vec2)>) {
         let (vertices, uv): (Vec<_>, Vec<_>) = corners.into_iter().unzip();
         self.faces.push(vertices);
         self.uv.extend(uv);
     }
 
-    /// Adds it to a mesh, and selects it.
+    /// Adds the shape to a mesh, and selects it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     fn add_to(self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let mut builder = MeshBuilder::new(mesh);
         builder.copy_all(|position| position);
@@ -59,9 +73,11 @@ impl Shape {
     }
 }
 
+/// Adds a flat square, that looks up.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_plane")]
 pub struct AddPlane {
+    /// The length of its sides, in meters.
     pub size: f32,
 }
 
@@ -81,8 +97,11 @@ impl Operation for AddPlane {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_grid")]
 pub struct AddGrid {
+    /// The length of its sides, in meters.
     pub size: f32,
+    /// How many squares there are along X.
     pub columns: u32,
+    /// How many squares there are along Z.
     pub rows: u32,
 }
 
@@ -103,6 +122,13 @@ impl Operation for AddGrid {
     }
 }
 
+/// A flat square cut in smaller faces, that look up.
+///
+/// # Arguments
+///
+/// * `size` - The length of each side.
+/// * `columns` - How many faces along X, at least one.
+/// * `rows` - How many faces along Z, at least one.
 fn grid(size: f32, columns: u32, rows: u32) -> Shape {
     let mut shape = Shape::default();
     let place =
@@ -125,9 +151,11 @@ fn grid(size: f32, columns: u32, rows: u32) -> Shape {
     shape
 }
 
+/// Adds a cube, with its middle at the center of the mesh.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_cube")]
 pub struct AddCube {
+    /// The length of its sides, in meters.
     pub size: f32,
 }
 
@@ -147,6 +175,7 @@ impl Operation for AddCube {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_round_cube")]
 pub struct AddRoundCube {
+    /// From the center to the surface, in meters.
     pub radius: f32,
     /// Squares along each side of the cube that it is made from.
     pub segments: u32,
@@ -162,8 +191,9 @@ impl Default for AddRoundCube {
 }
 
 impl Operation for AddRoundCube {
+    /// Each step on a side of the cube is the same angle, so that squares are almost
+    /// the same everywhere.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        // Turned in angles, squares are almost the same everywhere.
         let round = |place: Vec3| (place * PI / 4.0).map(f32::tan).normalize_or_zero();
         let shape = cube(self.segments.clamp(1, 200), |place| {
             round(place) * self.radius
@@ -172,9 +202,15 @@ impl Operation for AddRoundCube {
     }
 }
 
-/// A cube from -1 to 1. Its texture is a cross.
+/// A cube from -1 to 1. Its texture is a cross. Each side has its right and up
+/// directions, as they are seen from outside, and its place in the cross. Whole numbers
+/// tell which vertices two sides share.
+///
+/// # Arguments
+///
+/// * `segments` - How many faces along each edge.
+/// * `place` - Where each point of the cube really goes.
 fn cube(segments: u32, place: impl Fn(Vec3) -> Vec3) -> Shape {
-    // Right and up of each side, seen from outside, and where it is in the cross.
     let sides = [
         (Vec3::X, Vec3::Y, [1.0, 1.0]),
         (Vec3::NEG_X, Vec3::Y, [3.0, 1.0]),
@@ -189,7 +225,6 @@ fn cube(segments: u32, place: impl Fn(Vec3) -> Vec3) -> Shape {
     for (right, up, tile) in sides {
         let out = right.cross(up);
         let corner = |column: i32, row: i32| {
-            // Whole numbers, to find the vertices that two sides share.
             let on_cube = out * count as f32
                 + right * (column * 2 - count) as f32
                 + up * (row * 2 - count) as f32;
@@ -217,11 +252,15 @@ fn cube(segments: u32, place: impl Fn(Vec3) -> Vec3) -> Shape {
     shape
 }
 
+/// Adds a flat circle: a line, or a face with many sides.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_circle")]
 pub struct AddCircle {
+    /// From the center to the line, in meters.
     pub radius: f32,
+    /// How many vertices the line has.
     pub vertices: u32,
+    /// Whether there is a face inside of the line.
     pub is_filled: bool,
 }
 
@@ -238,11 +277,21 @@ impl Default for AddCircle {
 const MAX_SIDES: u32 = 1000;
 
 /// A point on a circle, from above. It turns so that faces look up.
+///
+/// # Arguments
+///
+/// * `step` - The number of the point.
+/// * `count` - How many points there are on the circle.
 fn on_circle(step: u32, count: u32) -> Vec3 {
     let (sine, cosine) = (step as f32 / count as f32 * TAU).sin_cos();
     Vec3::new(cosine, 0.0, -sine)
 }
 
+/// The texture coordinates of a point of a flat shape, seen from above.
+///
+/// # Arguments
+///
+/// * `place` - The point, from -1 to 1.
 fn flat_uv(place: Vec3) -> Vec2 {
     Vec2::new(place.x, place.z) / 2.0 + 0.5
 }
@@ -263,11 +312,15 @@ impl Operation for AddCircle {
     }
 }
 
+/// Adds a vertical cylinder, closed at both ends.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_cylinder")]
 pub struct AddCylinder {
+    /// From the axis to the side, in meters.
     pub radius: f32,
+    /// From one end to the other, in meters.
     pub height: f32,
+    /// How many vertices each end has.
     pub vertices: u32,
 }
 
@@ -287,13 +340,17 @@ impl Operation for AddCylinder {
     }
 }
 
-/// It is cut at the top when the second radius is not 0.
+/// Adds a vertical cone. It is cut at the top when the second radius is not 0.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_cone")]
 pub struct AddCone {
+    /// The one of the bottom, in meters.
     pub radius: f32,
+    /// The one of the top, in meters. 0 for a point.
     pub top_radius: f32,
+    /// From the bottom to the top, in meters.
     pub height: f32,
+    /// How many vertices the bottom has.
     pub vertices: u32,
 }
 
@@ -314,6 +371,15 @@ impl Operation for AddCone {
     }
 }
 
+/// A shape around the axis Y, closed at both ends. An end without a radius is a tip.
+/// The sides are in the lower half of the texture, and both ends in the upper one.
+///
+/// # Arguments
+///
+/// * `bottom` - The radius of the lower end.
+/// * `top` - The radius of the upper end.
+/// * `height` - How far both ends are from each other.
+/// * `vertices` - How many vertices go around it.
 fn tube(bottom: f32, top: f32, height: f32, vertices: u32) -> Shape {
     let count = vertices.clamp(3, MAX_SIDES);
     let mut shape = Shape::default();
@@ -330,7 +396,6 @@ fn tube(bottom: f32, top: f32, height: f32, vertices: u32) -> Shape {
     };
     let low = ring(bottom, -height / 2.0);
     let high = ring(top, height / 2.0);
-    // The sides are in the lower half of the texture, and both ends in the upper one.
     let on_side = |step: usize, high: f32| Vec2::new(step as f32 / count as f32, 1.0 - high / 2.0);
     for step in 0..count as usize {
         let next = (step + 1) % count as usize;
@@ -369,6 +434,7 @@ fn tube(bottom: f32, top: f32, height: f32, vertices: u32) -> Shape {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_sphere")]
 pub struct AddSphere {
+    /// From the center to the surface, in meters.
     pub radius: f32,
     /// Around the vertical axis.
     pub segments: u32,
@@ -437,6 +503,7 @@ pub struct AddTorus {
     pub radius: f32,
     /// Of the ring itself.
     pub thickness: f32,
+    /// How many parts there are around the hole.
     pub segments: u32,
     /// Around the thickness.
     pub sides: u32,

@@ -1,10 +1,14 @@
-use crate::check::check_values;
+use crate::check::{check_values, missing_field};
 use crate::{
     Action, ActionContext, ActionEntry, ActionError, ActionKind, ActionLine, ActionLook,
-    ComponentLook,
+    ComponentLook, Prepared,
 };
+use engine_api::Task;
 use engine_api::ecs::{ComponentDescriptor, Value, component_from};
 use ui_kit::tr_with;
+
+/// In the error for an item of a list without all of its fields.
+const NOT_WHOLE: &str = "to push invalid value";
 
 /// Any [`Action`] with its look, without knowing its type. For the editor.
 pub trait RegisteredAction: Send + Sync {
@@ -38,6 +42,14 @@ pub trait RegisteredAction: Send + Sync {
     ///
     /// Fails if the settings are wrong, or if it cannot be done now.
     fn check(&self, settings: &ActionInput, ctx: &ActionContext) -> Result<(), ActionError>;
+
+    /// See [`Action::prepare`]. `None` as well if it cannot be done.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Those to do it with.
+    /// * `ctx` - What it would work on.
+    fn prepare(&self, settings: &ActionInput, ctx: &ActionContext) -> Option<Task<Prepared>>;
 
     /// See [`Action::run`].
     ///
@@ -80,7 +92,11 @@ impl<A: Action> ActionLook<A> {
                 entry.map(|entry: &ActionEntry<A>| entry.action.clone())
             }
             ActionInput::Settings(value) => {
-                let action = component_from::<A>(value.clone()).map_err(ActionError::new)?;
+                let action = component_from::<A>(value.clone()).map_err(|error| {
+                    let missing = error.contains(NOT_WHOLE).then_some(A::type_info());
+                    let missing = missing.and_then(|info| missing_field(info, value, ""));
+                    ActionError::new(missing.unwrap_or(error))
+                })?;
                 let looks = &self.settings.fields;
                 check_values(ctx.world, A::type_info(), value, looks).map_err(ActionError::new)?;
                 check_kind::<A>(value, ctx)?;
@@ -140,6 +156,13 @@ impl<A: Action> RegisteredAction for ActionLook<A> {
 
     fn check(&self, settings: &ActionInput, ctx: &ActionContext) -> Result<(), ActionError> {
         self.action(settings, ctx)?.check(ctx)
+    }
+
+    fn prepare(&self, settings: &ActionInput, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        let action = self.action(settings, ctx).ok()?;
+        let prepared = action.prepare(ctx)?;
+        action.check(ctx).ok()?;
+        Some(prepared)
     }
 
     fn run(&self, settings: &ActionInput, ctx: &mut ActionContext) -> Result<(), ActionError> {

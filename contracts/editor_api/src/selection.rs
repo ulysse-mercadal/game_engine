@@ -30,21 +30,38 @@ impl Selection {
         self.entities.last().copied()
     }
 
+    /// Whether an entity is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn contains(&self, entity: Entity) -> bool {
         self.known.contains(&entity)
     }
 
     /// Selects this entity only.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn select(&mut self, entity: Entity) {
         self.select_all([entity]);
     }
 
     /// Selects these entities only. The last one becomes the main one.
+    ///
+    /// # Arguments
+    ///
+    /// * `entities` - The entities.
     pub fn select_all(&mut self, entities: impl IntoIterator<Item = Entity>) {
         self.next = Some(unique(entities));
     }
 
     /// Adds an entity to the others, or takes it away if it was there.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn toggle(&mut self, entity: Entity) {
         let next = self.next.get_or_insert_with(|| self.entities.clone());
         match next.iter().position(|known| *known == entity) {
@@ -53,11 +70,16 @@ impl Selection {
         }
     }
 
+    /// Selects nothing.
     pub fn clear(&mut self) {
         self.next = Some(Vec::new());
     }
 
     /// Tells the other panels what is under the mouse, to call at each frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - What is under the mouse.
     pub fn hover(&mut self, entity: Entity) {
         self.next_hovered = Some(entity);
     }
@@ -72,6 +94,10 @@ impl Selection {
 impl Selection {
     /// Shows what just changed right away: selects these entities, unless they already
     /// are, maybe among others. What a panel selected still comes after.
+    ///
+    /// # Arguments
+    ///
+    /// * `entities` - The entities.
     pub fn show(&mut self, entities: Vec<Entity>) {
         if !entities.iter().all(|entity| self.contains(*entity)) {
             self.set(unique(entities));
@@ -79,6 +105,10 @@ impl Selection {
     }
 
     /// Forgets the entities that are not there anymore, right away.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_alive` - Whether an entity is still there.
     pub fn keep(&mut self, is_alive: impl Fn(Entity) -> bool) {
         self.entities.retain(|entity| is_alive(*entity));
         self.known.retain(|entity| is_alive(*entity));
@@ -100,12 +130,22 @@ impl Selection {
         is_changed || is_hover_new
     }
 
+    /// Changes what is selected right away.
+    ///
+    /// # Arguments
+    ///
+    /// * `entities` - The entities, each only once.
     fn set(&mut self, entities: Vec<Entity>) {
         self.known = entities.iter().copied().collect();
         self.entities = entities;
     }
 }
 
+/// The same entities, each only once.
+///
+/// # Arguments
+///
+/// * `entities` - The entities.
 fn unique(entities: impl IntoIterator<Item = Entity>) -> Vec<Entity> {
     let mut seen = HashSet::new();
     let entities = entities.into_iter();

@@ -69,6 +69,13 @@ impl Panel for MessagesPanel {
 }
 
 impl MessagesPanel {
+    /// The buttons that hide the messages of a level, and the one that removes them
+    /// all.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can use.
     fn filters(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let (area, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), size::SEARCH), Sense::hover());
@@ -110,6 +117,12 @@ impl MessagesPanel {
     }
 }
 
+/// The icon, the color and the name of a level.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `level` - How serious the messages are.
 fn look(ui: &Ui, level: Level) -> (Icon, Color32, &'static str) {
     let theme = Theme::of(ui);
     match level {
@@ -119,7 +132,14 @@ fn look(ui: &Ui, level: Level) -> (Icon, Color32, &'static str) {
     }
 }
 
-/// Returns whether it was clicked.
+/// The button that hides the messages of a level. Returns whether it was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `level` - How serious the messages are.
+/// * `count` - How many there are.
+/// * `is_shown` - Whether they are shown.
 fn filter(ui: &mut Ui, level: Level, count: usize, is_shown: bool) -> bool {
     let theme = Theme::of(ui);
     let (icon, color, name) = look(ui, level);
@@ -149,11 +169,22 @@ fn filter(ui: &mut Ui, level: Level, count: usize, is_shown: bool) -> bool {
     response.on_hover_text(name).clicked()
 }
 
+/// When a message was added, on the clock of the user.
+///
+/// # Arguments
+///
+/// * `message` - The message.
 fn time(message: &Message) -> String {
     let time = chrono::DateTime::<chrono::Local>::from(message.time);
     time.format("%H:%M:%S").to_string()
 }
 
+/// A message on a single line.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `message` - The message.
 fn row(ui: &mut Ui, message: &Message) {
     let theme = Theme::of(ui);
     let space = vec2(ui.available_width(), 25.0);
@@ -203,7 +234,12 @@ fn row(ui: &mut Ui, message: &Message) {
     }
 }
 
-/// The text on as many lines as it needs, then where it comes from.
+/// A message on as many lines as it needs, then where it comes from.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `message` - The message.
 fn tall_row(ui: &mut Ui, message: &Message) {
     let theme = Theme::of(ui);
     let badge_space = if message.count > 1 { 36.0 } else { 0.0 };
@@ -246,6 +282,13 @@ fn tall_row(ui: &mut Ui, message: &Message) {
     copy_menu(&response, message);
 }
 
+/// What is behind a message, with the icon of its level.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `area` - Where the message is.
+/// * `level` - How serious the messages are.
 fn background(ui: &Ui, area: Rect, level: Level) {
     let theme = Theme::of(ui);
     let (icon, color, _) = look(ui, level);
@@ -260,6 +303,12 @@ fn background(ui: &Ui, area: Rect, level: Level) {
     icon.paint(ui, center, SMALL, color);
 }
 
+/// The menu of a message, which copies it.
+///
+/// # Arguments
+///
+/// * `response` - The line of the message, with what the mouse does on it.
+/// * `message` - The message.
 fn copy_menu(response: &editor_api::egui::Response, message: &Message) {
     context_menu(response, |ui| {
         let entry = Entry::new(tr("Copy the message"));

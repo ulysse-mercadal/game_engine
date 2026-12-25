@@ -1,21 +1,21 @@
+use crate::actions::{EditUvs, SelectUvs};
 use crate::changes::{ChangeLook, EDIT, SELECT};
 use crate::draw::draw;
 use crate::gesture::{Gesture, MOTIONS};
 use crate::looks::MENU;
 use crate::motion::MotionKind;
-use crate::operations;
+use crate::operations::{self, Running};
 use crate::shape::{Edited, Shape};
-use edit_mesh_types::{EditMesh, ReplaceMesh};
 use editor_api::egui::{
     Align, Key, KeyboardShortcut, Layout, Modifiers, PointerButton, Popup, Pos2, Rect, Response,
     Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Button, Entry, Icon, Theme, empty_state, menu, tool_button, tr};
-use editor_api::{Commands, GameState, Level, Panel, PanelContext};
+use editor_api::{GameState, Level, Panel, PanelContext};
 use engine_api::Assets;
 use glam::UVec2;
 use material_editor_types::{ImagePlace, ImageView};
-use modeling_editor_types::RunningOperation;
+use modeling_editor_types::{KeptSettings, ReadyOperation};
 use scene_types::Image;
 use std::sync::Arc;
 use uv_types::Element;
@@ -40,28 +40,7 @@ pub struct UvPanel {
     gesture: Option<Gesture>,
     /// Where the user started a rectangle.
     corner: Option<Pos2>,
-    running: Option<RunningOperation>,
-}
-
-/// What a panel needs to change the mesh.
-pub struct Work<'a> {
-    pub commands: &'a mut Commands,
-    pub path: &'a str,
-}
-
-impl Work<'_> {
-    /// Changes the mesh, in a way that can be undone. Does nothing without a new mesh.
-    ///
-    /// # Arguments
-    ///
-    /// * `label` - The name of the change, in English.
-    /// * `mesh` - The new mesh.
-    pub fn run(&mut self, label: &str, mesh: Option<EditMesh>) {
-        if let Some(mesh) = mesh {
-            let change = ReplaceMesh::new(self.path, mesh);
-            self.commands.run(tr(label), change);
-        }
-    }
+    running: Option<Running>,
 }
 
 impl Panel for UvPanel {
@@ -97,11 +76,7 @@ impl Panel for UvPanel {
         if is_changed {
             ui.request_repaint();
         } else if ctx.game == GameState::Stopped {
-            let mut work = Work {
-                commands: ctx.commands,
-                path: &edited.path,
-            };
-            self.work(ui, &response, &place, &mut work);
+            self.work(ui, &response, &place, ctx, &edited.path);
         } else {
             self.gesture = None;
             self.corner = None;
@@ -169,18 +144,26 @@ impl UvPanel {
     /// * `ui` - Where the panel is drawn.
     /// * `response` - The place of the image, that the user can click and drag.
     /// * `place` - Where the image is on the screen.
-    /// * `work` - What changes the mesh.
-    fn work(&mut self, ui: &Ui, response: &Response, place: &ImagePlace, work: &mut Work) {
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `path` - The file of the mesh.
+    fn work(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        place: &ImagePlace,
+        ctx: &mut PanelContext,
+        path: &str,
+    ) {
         let Some(shape) = &self.shape else {
             return;
         };
         let pointer = ui.input(|input| input.pointer.latest_pos());
         if let Some(gesture) = self.gesture.take() {
-            self.gesture = gesture.go_on(ui, shape, place, pointer, work);
+            self.gesture = gesture.go_on(ui, shape, place, pointer, ctx);
             return;
         }
         if let Some(corner) = self.corner {
-            self.corner = drag_box(ui, shape, place, self.element, corner, pointer, work);
+            self.corner = drag_box(ui, shape, place, self.element, corner, pointer, ctx);
             return;
         }
         let Some(pointer) = response.hover_pos() else {
@@ -194,7 +177,7 @@ impl UvPanel {
             let picked = pick(shape, place, self.element, start);
             let is_on_selected = picked.iter().any(|point| shape.selected[*point as usize]);
             if is_on_selected && modifiers.is_none() {
-                self.gesture = Gesture::new(MotionKind::Move, shape, place, start, work.path, true);
+                self.gesture = Gesture::new(MotionKind::Move, shape, place, start, path, true);
             } else {
                 self.corner = Some(start);
             }
@@ -203,11 +186,11 @@ impl UvPanel {
         if response.clicked() {
             let picked = pick(shape, place, self.element, pointer);
             if let Some(selected) = click(&shape.selected, &picked, modifiers) {
-                work.run("Select", shape.with_selected(&selected));
+                select(ctx, shape, &selected);
             }
             return;
         }
-        self.keys(ui, place, pointer, work);
+        self.keys(ui, place, pointer, ctx, path);
     }
 
     /// Does what a key that was just pressed asks for.
@@ -217,8 +200,16 @@ impl UvPanel {
     /// * `ui` - Where the panel is drawn.
     /// * `place` - Where the image is on the screen.
     /// * `pointer` - Where the mouse is, on the screen.
-    /// * `work` - What changes the mesh.
-    fn keys(&mut self, ui: &Ui, place: &ImagePlace, pointer: Pos2, work: &mut Work) {
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `path` - The file of the mesh.
+    fn keys(
+        &mut self,
+        ui: &Ui,
+        place: &ImagePlace,
+        pointer: Pos2,
+        ctx: &mut PanelContext,
+        path: &str,
+    ) {
         let Some(shape) = &self.shape else {
             return;
         };
@@ -229,7 +220,7 @@ impl UvPanel {
         }
         for (kind, key, _) in MOTIONS {
             if is_pressed(ui, Modifiers::NONE, key) {
-                self.gesture = Gesture::new(kind, shape, place, pointer, work.path, false);
+                self.gesture = Gesture::new(kind, shape, place, pointer, path, false);
                 return;
             }
         }
@@ -239,7 +230,7 @@ impl UvPanel {
                 for point in pick(shape, place, Element::Island, pointer) {
                     selected[point as usize] = is_added;
                 }
-                return work.run("Select", shape.with_selected(&selected));
+                return select(ctx, shape, &selected);
             }
         }
         for look in SELECT.iter().chain(EDIT) {
@@ -247,7 +238,7 @@ impl UvPanel {
                 .key
                 .is_some_and(|(modifiers, key)| is_pressed(ui, modifiers, key));
             if is_pressed {
-                return work.run(look.label, look.change.apply(shape));
+                return edit(ctx, look);
             }
         }
     }
@@ -289,11 +280,8 @@ impl UvPanel {
                 });
             }
         }
-        if let Some((look, shape)) = picked.zip(self.shape.as_ref())
-            && let Some(mesh) = look.change.apply(shape)
-        {
-            let change = ReplaceMesh::new(edited.path.as_str(), mesh);
-            ctx.commands.run(tr(look.label), change);
+        if let Some(look) = picked {
+            edit(ctx, look);
         }
         self.operations(&mut ui, ctx, edited, is_editing);
         let name = tr("Whole image");
@@ -357,22 +345,27 @@ impl UvPanel {
         if ctx.game != GameState::Stopped || self.gesture.is_some() {
             return false;
         }
-        let Some(result) = self.running.as_ref().and_then(RunningOperation::take) else {
+        let running = self.running.as_ref();
+        let Some(result) = running.and_then(|running| running.work.take()) else {
             return false;
         };
         let Some(running) = self.running.take() else {
             return false;
         };
-        let operation = running.operation();
+        let operation = running.work.operation();
         let label = tr(operation.label);
         match result {
             Ok(mesh) if operation.is_current(ctx.world) => {
-                let change = ReplaceMesh {
-                    path: operation.path.clone(),
-                    mesh: Some(mesh.clone()),
-                };
-                ctx.commands.run(label, change);
-                ctx.session.insert(running.into_last(mesh));
+                let action = running.action.clone();
+                let kept = ctx.session.get_or_default::<KeptSettings>();
+                kept.keep(&action.settings.0, &operation.look.kept);
+                ctx.session.insert(ReadyOperation {
+                    action: action.clone(),
+                    mesh: operation.result.clone(),
+                    base: operation.base.clone(),
+                    result: Ok(mesh),
+                });
+                ctx.commands.act_late(&action);
                 return true;
             }
             Ok(_) => {
@@ -385,6 +378,37 @@ impl UvPanel {
     }
 }
 
+/// Selects points instead of those that are selected.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `shape` - What the panel shows of the mesh.
+/// * `selected` - Whether each point is selected.
+fn select(ctx: &mut PanelContext, shape: &Shape, selected: &[bool]) {
+    if selected != shape.selected {
+        let points = (0..).zip(selected);
+        let points = points.filter_map(|(index, is_in)| is_in.then_some(index));
+        ctx.commands.act(&SelectUvs {
+            points: points.collect(),
+            ..SelectUvs::default()
+        });
+    }
+}
+
+/// Does a change of a menu to the selected points.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `look` - The line of the menu.
+fn edit(ctx: &mut PanelContext, look: &ChangeLook) {
+    ctx.commands.act(&EditUvs {
+        object: None,
+        change: look.change,
+    });
+}
+
 /// Selects what is in a rectangle. Returns where it started until the button goes up.
 ///
 /// # Arguments
@@ -395,7 +419,7 @@ impl UvPanel {
 /// * `element` - What the user works on, from points to islands.
 /// * `corner` - Where the rectangle started, on the screen.
 /// * `pointer` - Where the mouse is, on the screen.
-/// * `work` - What changes the mesh.
+/// * `ctx` - What the editor gives to the panel.
 fn drag_box(
     ui: &Ui,
     shape: &Shape,
@@ -403,7 +427,7 @@ fn drag_box(
     element: Element,
     corner: Pos2,
     pointer: Option<Pos2>,
-    work: &mut Work,
+    ctx: &mut PanelContext,
 ) -> Option<Pos2> {
     let pointer = pointer.unwrap_or(corner);
     let area = Rect::from_two_pos(corner, pointer);
@@ -433,7 +457,7 @@ fn drag_box(
         _ => is_in,
     });
     let selected: Vec<_> = selected.collect();
-    work.run("Select", shape.with_selected(&selected));
+    select(ctx, shape, &selected);
     None
 }
 

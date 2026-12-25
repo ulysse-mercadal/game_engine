@@ -6,6 +6,7 @@ use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
 use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
+/// How to show the operations that remove or hide a part of a mesh.
 pub fn looks() -> Vec<OperationLook> {
     vec![delete(), dissolve(), hide(), show()]
 }

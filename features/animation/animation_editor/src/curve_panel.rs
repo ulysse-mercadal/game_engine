@@ -1,19 +1,22 @@
 //! The numbers of the selected key, and what transforms its curve.
 
-use crate::edit::{Edit, KeyChange};
+use crate::curve_actions::{
+    AddCurveModifier, ChangeCurveModifier, ChangeCurves, CurveOf, RemoveCurveModifier,
+};
+use crate::edit::KeyChange;
+use crate::key_actions::{ChangeKeys, CurveKeys};
 use crate::menus::{EASINGS, EXTRAPOLATIONS, HANDLES, interpolations};
-use crate::session::{CurveSet, Session};
+use crate::session::Session;
 use crate::shown::{self, Channel, Shown};
-use animation_types::{Curve, CurveModifiers, Evaluator, Key, Parameter, ParameterKind, Target};
+use animation_types::{CurveModifiers, Evaluator, HandleKind, Key, Parameter, ParameterKind};
 use editor_api::egui::{Align2, FontId, Id, ScrollArea, Sense, Ui, vec2};
 use editor_api::ui_kit::{
     Block, Button, Entry, Fold, Icon, Number, Property, SEPARATOR, SMALL, Theme, bold, check_row,
     choice, empty_state, header, line_text, menu, number, section, size, tr, tr_with,
 };
-use editor_api::{Panel, PanelContext, WorldView};
+use editor_api::{Action, Panel, PanelContext, WorldView};
 use engine_api::Extensions;
-use engine_api::ecs::Entity;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct CurvePanel;
@@ -38,6 +41,14 @@ impl Panel for CurvePanel {
     }
 }
 
+/// Shows the selected curve and its keys, or how to select one.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
+/// * `shown` - What the panels list.
 fn draw(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, shown: &Shown) {
     let Some(edited) = edited(session, shown) else {
         let help = tr("Click a curve in the list, or one of its keys.");
@@ -54,16 +65,16 @@ fn draw(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, shown: &Show
                 };
                 let id = Id::unique("animation.key");
                 Block::new(id, Icon::Keyframe, &title).show(ui, |ui| {
-                    key(ui, ctx, session, &edited);
+                    key(ui, ctx, &edited);
                 });
                 ui.add_space(6.0);
             }
             let id = Id::unique("animation.curve");
             Block::new(id, Icon::Curve, tr("Whole curve")).show(ui, |ui| {
-                extrapolation(ui, ctx, session, &edited);
+                extrapolation(ui, ctx, &edited);
             });
             ui.add_space(6.0);
-            modifiers(ui, ctx, session, &edited);
+            modifiers(ui, ctx, &edited);
         });
     });
 }
@@ -96,6 +107,11 @@ fn heading(ui: &mut Ui, channel: &Channel) {
 }
 
 /// The selected curve, or the one of the selected keys if they all have the same.
+///
+/// # Arguments
+///
+/// * `session` - What the panels remember.
+/// * `shown` - What the panels list.
 fn edited<'b, 'a>(session: &Session, shown: &'b Shown<'a>) -> Option<Edited<'b, 'a>> {
     let mut with_keys = session
         .keys
@@ -118,40 +134,72 @@ impl Edited<'_, '_> {
         self.chosen.iter().filter_map(|index| keys.get(*index))
     }
 
-    /// What the keys have in common.
+    /// What the keys have in common. `None` if it is not the same for all of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `of` - Reads it in a key.
     fn common<T: PartialEq>(&self, of: impl Fn(&Key) -> T) -> Option<T> {
         let mut values = self.keys().map(of);
         let first = values.next()?;
         values.all(|value| value == first).then_some(first)
     }
 
-    fn change(
-        &self,
-        ctx: &mut PanelContext,
-        session: &mut Session,
-        gesture: Option<Id>,
-        change: impl FnOnce(&mut Curve) -> Option<BTreeSet<usize>>,
-    ) {
-        let (entity, target): (Entity, &Target) = (self.channel.entity, &self.channel.curve.target);
-        let mut set = CurveSet::default();
-        set.set(entity, target, true);
-        let mut edit = Edit::of_curves(ctx.world, &set, &session.keys);
-        let original = edit.clone();
-        let curves = edit.curves.get_mut(&entity);
-        let Some(curve) = curves.and_then(|curves| curves.get_mut(target)) else {
-            return;
+    /// Changes the selected keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `gesture` - The drag that it is a part of.
+    /// * `change` - What to change, for any key.
+    fn change(&self, ctx: &mut PanelContext, gesture: Option<Id>, change: ChangeKeys) {
+        let keys = CurveKeys {
+            object: self.channel.entity,
+            curve: self.channel.curve.target.clone(),
+            keys: self.chosen.clone(),
         };
-        if let Some(chosen) = change(curve) {
-            edit.keys.set(entity, target, chosen);
-        }
-        edit.run_from(&original, ctx.commands, tr("Change curves"), gesture);
-        session.select(edit.keys);
+        let change = ChangeKeys {
+            keys: vec![keys],
+            ..change
+        };
+        act(ctx, gesture, &change);
+    }
+
+    /// The curve, for an action.
+    fn curves(&self) -> Vec<CurveOf> {
+        vec![CurveOf {
+            object: self.channel.entity,
+            curve: self.channel.curve.target.clone(),
+        }]
     }
 }
 
-fn key(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited: &Edited) {
+/// Does an action, for as long as a drag goes on if there is one.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `gesture` - The drag.
+/// * `action` - What to do.
+fn act<A: Action>(ctx: &mut PanelContext, gesture: Option<Id>, action: &A) {
+    match gesture {
+        Some(gesture) => ctx.commands.act_during(gesture, action),
+        None => ctx.commands.act(action),
+    }
+}
+
+/// The settings of the selected keys. The frame is only there for a single one.
+///
+/// While the user drags the frame, it stays between those of the keys around it: a drag
+/// would remove the keys that it goes over.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `edited` - The curve and its selected keys.
+fn key(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited) {
     let keys = &edited.channel.curve.keys;
-    let chosen: BTreeSet<_> = edited.chosen.iter().copied().collect();
     if let [index] = edited.chosen[..]
         && let Some(key) = keys.get(index)
     {
@@ -167,16 +215,17 @@ fn key(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited: &Edit
         if let Some(new) = new {
             let mut frame = new.value as f32;
             if new.gesture.is_some() {
-                // A drag would remove the keys that it goes over.
                 let before = index.checked_sub(1).and_then(|it| keys.get(it));
                 let after = keys.get(index + 1);
                 let lowest = before.map_or(f32::MIN, |key| key.frame + 1.0);
                 let highest = after.map_or(f32::MAX, |key| key.frame - 1.0);
                 frame = frame.min(highest).max(lowest.min(key.frame));
             }
-            edited.change(ctx, session, new.gesture, |curve| {
-                Some(curve.change(&chosen, |_, key| key.frame = frame))
-            });
+            let change = ChangeKeys {
+                frame: Some(frame),
+                ..ChangeKeys::default()
+            };
+            edited.change(ctx, new.gesture, change);
         }
     }
     let factor = edited.channel.factor;
@@ -184,21 +233,24 @@ fn key(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited: &Edit
     let value = edited.common(|key| f64::from(key.value * factor));
     let (new, _) = Property::new(name).show(ui, |ui| number(ui, name, value, &of_value(factor)));
     if let Some(new) = new {
-        let value = new.value as f32 / factor;
-        edited.change(ctx, session, new.gesture, |curve| {
-            Some(curve.change(&chosen, |_, key| key.value = value))
-        });
+        let change = ChangeKeys {
+            value: Some(new.value as f32 / factor),
+            ..ChangeKeys::default()
+        };
+        edited.change(ctx, new.gesture, change);
     }
     let id = Id::unique("animation.shape");
     let change = section(ui, id, tr("Shape"), 0.0, |ui| shape(ui, ctx.world, edited));
     if let Some(change) = change.flatten() {
-        edited.change(ctx, session, None, |curve| {
-            Some(curve.change(&chosen, |_, key| change.apply(key)))
-        });
+        edited.change(ctx, None, ChangeKeys::default().with(change));
     }
 }
 
 /// How to show a value of the curve, once multiplied by the factor of its channel.
+///
+/// # Arguments
+///
+/// * `factor` - How much larger the user reads the values of the curve.
 fn of_value(factor: f32) -> Number {
     let is_angle = factor != 1.0;
     Number {
@@ -209,7 +261,14 @@ fn of_value(factor: f32) -> Number {
     }
 }
 
-/// How the curve goes from the selected keys to the next ones.
+/// How the curve goes from the selected keys to the next ones. Returns what the user
+/// chose.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `world` - The scene.
+/// * `edited` - The curve and its selected keys.
 fn shape(ui: &mut Ui, world: WorldView, edited: &Edited) -> Option<KeyChange> {
     let all = interpolations(world);
     let labels: Vec<_> = all.iter().map(|(_, label, _)| tr(label)).collect();
@@ -260,32 +319,45 @@ fn handles(ui: &mut Ui, edited: &Edited, uses: &Uses) -> Option<KeyChange> {
         }
         return kind.flatten().map(|(_, kind)| KeyChange::Handles(*kind));
     }
-    let mut change = None;
-    for (is_right, name, current, is_used) in [
+    let can_match = uses.left && uses.right;
+    let sides = [
         (false, tr("Left handle"), left, uses.left),
         (true, tr("Right handle"), right, uses.right),
-    ] {
-        if is_used {
-            let mut all: Vec<_> = HANDLES.map(|(label, kind)| (label, Some(kind))).into();
-            if let Some(kind) = current.filter(|_| uses.left && uses.right) {
-                all.push(("Same on both sides", None));
-                let chosen = pick(ui, name, size::INDENT, Some(Some(kind)), &all);
+    ];
+    let mut change = None;
+    for (is_right, name, current, _) in sides.into_iter().filter(|(.., is_used)| *is_used) {
+        let chosen = match current.filter(|_| can_match) {
+            Some(kind) => {
+                let chosen = handle_or_same(ui, name, kind);
                 if chosen == Some(None) {
                     ui.data_mut(|data| data.remove::<bool>(id));
                 }
-                let same = (left != right).then_some(KeyChange::Handles(kind));
-                change = change.or(chosen.and_then(|chosen| match chosen {
+                chosen.and_then(|chosen| match chosen {
                     Some(kind) => Some(KeyChange::Handle(is_right, kind)),
-                    None => same,
-                }));
-                continue;
+                    None => (left != right).then_some(KeyChange::Handles(kind)),
+                })
             }
-            let current = current.map(Some);
-            let chosen = pick(ui, name, size::INDENT, current, &all).flatten();
-            change = change.or(chosen.map(|kind| KeyChange::Handle(is_right, kind)));
-        }
+            None => pick(ui, name, size::INDENT, current, &HANDLES)
+                .map(|kind| KeyChange::Handle(is_right, kind)),
+        };
+        change = change.or(chosen);
     }
     change
+}
+
+/// The kind of the handles of a side. Returns what the user chose, if they did. The last
+/// choice, which is `Some(None)`, gives this kind to both sides.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `name` - What the user reads before it.
+/// * `current` - The kind of the handles of this side.
+fn handle_or_same(ui: &mut Ui, name: &str, current: HandleKind) -> Option<Option<HandleKind>> {
+    let kinds = HANDLES.map(|(label, kind)| (label, Some(kind)));
+    let same = ("Same on both sides", None);
+    let all: Vec<_> = kinds.into_iter().chain([same]).collect();
+    pick(ui, name, size::INDENT, Some(Some(current)), &all)
 }
 
 /// What changes something for at least one of the selected keys.
@@ -297,6 +369,12 @@ struct Uses {
 }
 
 impl Uses {
+    /// Finds what changes something for the selected keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `edited` - The curve and its selected keys.
     fn of(world: WorldView, edited: &Edited) -> Self {
         let mut uses = Self::default();
         let Some(extensions) = world.resource::<Extensions>() else {
@@ -341,13 +419,20 @@ fn pick<T: Copy + PartialEq>(
     chosen.map(|index| all[index].1)
 }
 
-fn extrapolation(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited: &Edited) {
+/// How the curve goes on before its first key and after the last one.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `edited` - The curve and its selected keys.
+fn extrapolation(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited) {
     let current = Some(edited.channel.curve.extrapolation);
     if let Some(chosen) = pick(ui, tr("Extrapolation"), 0.0, current, &EXTRAPOLATIONS) {
-        edited.change(ctx, session, None, |curve| {
-            curve.extrapolation = chosen;
-            curve.update();
-            None
+        ctx.commands.act(&ChangeCurves {
+            curves: edited.curves(),
+            extrapolation: Some(chosen),
+            ..ChangeCurves::default()
         });
     }
 }
@@ -361,7 +446,14 @@ enum ModifierChange {
     Set(&'static str, f32, Option<Id>),
 }
 
-fn modifiers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited: &Edited) {
+/// The modifiers of the curve, with a menu to add one.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `edited` - The curve and its selected keys.
+fn modifiers(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited) {
     let known = known_modifiers(ctx.world);
     let applied = &edited.channel.curve.modifiers;
     let mut change = None;
@@ -418,52 +510,65 @@ fn modifiers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited:
         });
     }
     if let Some((index, change)) = change {
-        apply(ctx, session, edited, index, change);
+        apply(ctx, edited, index, change);
     }
     let button = Button::new(tr("Add a modifier")).icon(Icon::Add);
     let button = button.wide().show(ui);
     menu(&button, |ui| {
         for (id, label, _) in &known {
             if Entry::new(tr(label)).show(ui).clicked() {
-                edited.change(ctx, session, None, |curve| {
-                    curve.add_modifier(id);
-                    None
+                ctx.commands.act(&AddCurveModifier {
+                    curves: edited.curves(),
+                    kind: (*id).to_owned(),
+                    settings: BTreeMap::new(),
                 });
             }
         }
     });
 }
 
-fn apply(
-    ctx: &mut PanelContext,
-    session: &mut Session,
-    edited: &Edited,
-    index: usize,
-    change: ModifierChange,
-) {
-    let gesture = match change {
-        ModifierChange::Set(_, _, gesture) => gesture,
-        _ => None,
+/// Does what the user asked for with a modifier.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `edited` - The curve and its selected keys.
+/// * `modifier` - Its position among those of the curve.
+/// * `change` - What they asked for.
+fn apply(ctx: &mut PanelContext, edited: &Edited, modifier: usize, change: ModifierChange) {
+    let curves = edited.curves();
+    if matches!(change, ModifierChange::Remove) {
+        return ctx.commands.act(&RemoveCurveModifier { curves, modifier });
+    }
+    let mut new = ChangeCurveModifier {
+        curves,
+        modifier,
+        ..ChangeCurveModifier::default()
     };
-    edited.change(ctx, session, gesture, |curve| {
-        let modifiers = &mut curve.modifiers;
-        match change {
-            ModifierChange::Toggle => modifiers[index].is_on = !modifiers[index].is_on,
-            ModifierChange::Remove => _ = modifiers.remove(index),
-            ModifierChange::Up => modifiers.swap(index - 1, index),
-            ModifierChange::Down => modifiers.swap(index, index + 1),
-            ModifierChange::Set(name, value, _) => {
-                modifiers[index].settings.insert(name.to_owned(), value);
-            }
+    let mut gesture = None;
+    match change {
+        ModifierChange::Toggle => {
+            new.is_on = Some(!edited.channel.curve.modifiers[modifier].is_on);
         }
-        None
-    });
+        ModifierChange::Up => new.position = Some(modifier - 1),
+        ModifierChange::Down => new.position = Some(modifier + 1),
+        ModifierChange::Set(name, value, drag) => {
+            new.settings.insert(name.to_owned(), value);
+            gesture = drag;
+        }
+        ModifierChange::Remove => {}
+    }
+    act(ctx, gesture, &new);
 }
 
-type KnownModifier = (&'static str, &'static str, &'static [Parameter]);
+pub type KnownModifier = (&'static str, &'static str, &'static [Parameter]);
 
-/// Id, label and parameters of every modifier that plugins brought.
-fn known_modifiers(world: WorldView) -> Vec<KnownModifier> {
+/// The id, the label and the parameters of every modifier that plugins brought.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+pub fn known_modifiers(world: WorldView) -> Vec<KnownModifier> {
     let Some(extensions) = world.resource::<Extensions>() else {
         return Vec::new();
     };
@@ -472,13 +577,14 @@ fn known_modifiers(world: WorldView) -> Vec<KnownModifier> {
         .collect()
 }
 
-/// What a closed group says about a setting. `None` for one that is as usual, unless it is a choice.
+/// What a closed group says about a setting. `None` for one that is as usual, unless it is
+/// a choice.
 ///
 /// # Arguments
 ///
 /// * `parameter` - The setting.
 /// * `value` - What the user chose. `None` while it is the usual one.
-/// * `factor` - What the user reads the values of the curve multiplied by.
+/// * `factor` - How much larger the user reads the values of the curve.
 fn detail_text(parameter: &Parameter, value: Option<f32>, factor: f32) -> Option<String> {
     let current = value.unwrap_or(parameter.default);
     let name = tr(parameter.label);
@@ -505,7 +611,7 @@ fn detail_text(parameter: &Parameter, value: Option<f32>, factor: f32) -> Option
 /// * `parameter` - The setting.
 /// * `indent` - Distance from the labels that are not in a group.
 /// * `value` - What the user chose. `None` while it is the usual one.
-/// * `factor` - What the user reads the values of the curve multiplied by.
+/// * `factor` - How much larger the user reads the values of the curve.
 fn parameter(
     ui: &mut Ui,
     parameter: &Parameter,
@@ -545,6 +651,15 @@ fn parameter(
     }
 }
 
+/// The field of a parameter. Returns the new number, and the gesture that changes it.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `name` - The name of the parameter, for the user.
+/// * `current` - The number.
+/// * `limits` - The lowest and the highest.
+/// * `is_whole` - Whether it has no decimals.
 fn edit_number(
     ui: &mut Ui,
     name: &str,

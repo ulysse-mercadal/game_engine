@@ -6,7 +6,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
-use modeling_types::MakeEditable;
+use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{RADIUS, falloffs};
 
 /// The bone to paint, and how the brush does it.
@@ -45,9 +45,9 @@ impl Panel for WeightsPanel {
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `ctx` - what is selected
-/// * `settings` - remembers the bone
+/// * `ui` - What draws it.
+/// * `ctx` - What is selected.
+/// * `settings` - Remembers the bone.
 fn bone_field(ui: &mut Ui, ctx: &mut PanelContext, settings: &mut WeightSettings) {
     let target = match Target::find(ctx.world, ctx.selection.main(), settings) {
         Ok(target) => target,
@@ -70,9 +70,9 @@ fn bone_field(ui: &mut Ui, ctx: &mut PanelContext, settings: &mut WeightSettings
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `ctx` - where changes go
-/// * `missing` - the reason
+/// * `ui` - What draws it.
+/// * `ctx` - Where changes go.
+/// * `missing` - The reason.
 fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
     caption(ui, missing.help());
     let Missing::Editable(object) = missing else {
@@ -84,7 +84,9 @@ fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
     let label = tr("Make the mesh editable");
     let button = Button::new(label).kind(ButtonKind::Main).wide();
     if button.show(ui).clicked() {
-        ctx.commands.run(label, MakeEditable(object));
+        ctx.commands.act(&MakeMeshEditable {
+            object: Some(object),
+        });
     }
 }
 
@@ -92,9 +94,9 @@ fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `extensions` - has the brushes and their shapes
-/// * `settings` - what the user chose
+/// * `ui` - What draws it.
+/// * `extensions` - Has the brushes and their shapes.
+/// * `settings` - What the user chose.
 fn brush_fields(ui: &mut Ui, extensions: &Extensions, settings: &mut WeightSettings) {
     let Some(kind) = settings.kind(extensions) else {
         return caption(ui, tr("No plugin has a brush."));
@@ -126,9 +128,9 @@ fn brush_fields(ui: &mut Ui, extensions: &Extensions, settings: &mut WeightSetti
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `extensions` - has the shapes
-/// * `id` - the one of the shape, empty for the first one
+/// * `ui` - What draws it.
+/// * `extensions` - Has the shapes.
+/// * `id` - The one of the shape, empty for the first one.
 fn falloff_field(ui: &mut Ui, extensions: &Extensions, id: &mut String) {
     let all = falloffs(extensions);
     let names: Vec<_> = all.iter().map(|shape| tr(shape.label)).collect();
@@ -144,10 +146,10 @@ fn falloff_field(ui: &mut Ui, extensions: &Extensions, id: &mut String) {
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `label` - its name
-/// * `value` - the number
-/// * `options` - its limits
+/// * `ui` - What draws it.
+/// * `label` - Its name.
+/// * `value` - The number.
+/// * `options` - Its limits.
 fn number_field(ui: &mut Ui, label: &str, value: &mut f32, options: &Number) {
     let field = |ui: &mut Ui| number(ui, label, f64::from(*value), options);
     if let Some(edited) = Property::new(label).show(ui, field).0 {
@@ -159,9 +161,9 @@ fn number_field(ui: &mut Ui, label: &str, value: &mut f32, options: &Number) {
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `label` - its name
-/// * `value` - whether it is on
+/// * `ui` - What draws it.
+/// * `label` - Its name.
+/// * `value` - Whether it is on.
 fn check_field(ui: &mut Ui, label: &str, value: &mut bool) {
     let field = |ui: &mut Ui| check_row(ui, label, *value);
     if Property::new(label).show(ui, field).0 {

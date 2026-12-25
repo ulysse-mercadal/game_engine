@@ -19,6 +19,12 @@ const NEW_FIELD: &str = "value";
 const NEW_KIND: &str = "f32";
 
 impl Canvas<'_> {
+    /// The block that chooses what carries the messages.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `name` - The name of the transport in the script.
     pub fn transport(&mut self, ui: &mut Ui, name: &Expression) {
         word(ui, tr("the games talk with"));
         let ExpressionKind::Text(current) = &name.kind else {
@@ -53,6 +59,13 @@ impl Canvas<'_> {
             .any(|it| Some(&it.id) == name && it.is_stream)
     }
 
+    /// The block that declares a message: its name, who sends it, how, and its fields.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `message` - The message.
+    /// * `span` - Where it is in the text.
     pub fn message(&mut self, ui: &mut Ui, message: &Message, span: &Range<usize>) {
         let mut new = message.clone();
         ui.horizontal(|ui| self.message_title(ui, &mut new));
@@ -83,6 +96,12 @@ impl Canvas<'_> {
         }
     }
 
+    /// The name of a message, who sends it, and its size.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `message` - The message, which gets the changes.
     fn message_title(&mut self, ui: &mut Ui, message: &mut Message) {
         word(ui, tr("message"));
         if let Some(name) = field(ui, tr("Name of the message"), &message.name) {
@@ -102,7 +121,13 @@ impl Canvas<'_> {
         caption(ui, &self.size(message));
     }
 
-    /// Only for a transport that can lose packets.
+    /// Whether a message must arrive, and in order. The user can only choose for a
+    /// transport that can lose packets.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `message` - The message, which gets the changes.
     fn delivery(&self, ui: &mut Ui, message: &mut Message) {
         if self.is_stream() {
             return caption(ui, tr("Always arrives, in order, with this transport"));
@@ -128,6 +153,12 @@ impl Canvas<'_> {
         );
     }
 
+    /// The name and the kind of a field, with the options of this kind.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `content` - The field, which gets the changes.
     fn message_field(&mut self, ui: &mut Ui, content: &mut Field) {
         if let Some(name) = name_field(ui, tr("Name of the field"), &content.name) {
             content.name = name;
@@ -166,6 +197,11 @@ impl Canvas<'_> {
         }
     }
 
+    /// A field to add to a message, with a name that is free.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - The message.
     fn new_field(&self, message: &Message) -> Field {
         let is_free = |name: &String| !message.fields.iter().any(|it| it.name == *name);
         let numbered = (2..).map(|number| format!("{NEW_FIELD}_{number}"));
@@ -181,6 +217,10 @@ impl Canvas<'_> {
     }
 
     /// What the fields take, for the user.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - The message.
     fn size(&self, message: &Message) -> String {
         let bits = message.fields.iter().map(|field| self.library.bits(field));
         let known: usize = bits.clone().flatten().sum();
@@ -192,7 +232,13 @@ impl Canvas<'_> {
         }
     }
 
-    /// Those who use a message follow its new name.
+    /// The change of a declaration. Those who use the message follow its new name.
+    ///
+    /// # Arguments
+    ///
+    /// * `old` - The message before.
+    /// * `new` - The message after.
+    /// * `span` - Where it is in the text.
     fn change_message(&self, old: &Message, new: &Message, span: &Range<usize>) -> Edit {
         let mut parts = vec![(span.clone(), message_text(new))];
         if old.name != new.name {
@@ -207,6 +253,11 @@ impl Canvas<'_> {
 }
 
 /// A sign that explains when the mouse is over it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `text` - The explanation.
 fn help(ui: &mut Ui, text: &str) -> Response {
     let (area, response) = ui.allocate_exact_size(vec2(SMALL, size::ROW), Sense::hover());
     Icon::Info.paint(ui, area.center(), SMALL, Theme::of(ui).secondary);

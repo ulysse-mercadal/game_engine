@@ -2,6 +2,10 @@ use edit_mesh_types::{Domain, EditMesh, Topology};
 
 /// The edges that do not have a face on both sides, each one from the end of the one before it:
 /// the faces made from them then turn the same way.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 pub fn outline(mesh: &EditMesh) -> Vec<(u32, [u32; 2])> {
     let topology = Topology::new(mesh);
     let is_outside = |edge: u32| topology.edge_corners(edge).len() < 2;

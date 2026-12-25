@@ -32,10 +32,12 @@
   "Strength": "Force",
   "Subtract": "Soustraire",
   "Symmetry": "Symétrie",
+  "The brush touches nothing there": "Le pinceau ne touche rien à cet endroit",
   "The mesh is not read yet.": "Le maillage n'est pas encore lu.",
   "This mesh comes from a file. Make it editable to paint it.": "Ce maillage vient d'un fichier. Rendez-le modifiable pour le peindre.",
   "This workspace has no tool for bones": "Cet espace de travail n'a pas d'outil pour les os",
   "Visible only": "Visible seul",
   "Weight": "Poids",
-  "Weights": "Poids"
+  "Weights": "Poids",
+  "`{given}` does not exist. Choices: {known}": "`{given}` n’existe pas. Choix : {known}"
 }

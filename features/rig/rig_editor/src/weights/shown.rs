@@ -35,10 +35,10 @@ impl Shown {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene
-    /// * `target` - what has the mesh
-    /// * `projection` - where points are on the screen
-    /// * `skips_hidden` - leaves out the vertices behind the mesh
+    /// * `world` - The scene.
+    /// * `target` - What has the mesh.
+    /// * `projection` - Where points are on the screen.
+    /// * `skips_hidden` - Leaves out the vertices behind the mesh.
     pub fn new(
         world: WorldView,
         target: &Target,
@@ -71,8 +71,8 @@ impl Shown {
     ///
     /// # Arguments
     ///
-    /// * `center` - where the brush is on the screen
-    /// * `radius` - its size, in points
+    /// * `center` - Where the brush is on the screen.
+    /// * `radius` - Its size, in points.
     pub fn below(&self, center: Vec2, radius: f32) -> Vec<Below> {
         let near = self.vertices.iter().filter_map(|seen| {
             let distance = seen.point.distance(center) / radius;
@@ -95,8 +95,8 @@ impl Surface<'_> {
     ///
     /// # Arguments
     ///
-    /// * `position` - the place, in the space of the mesh
-    /// * `point` - the same on the screen
+    /// * `position` - The place, in the space of the mesh.
+    /// * `point` - The same on the screen.
     fn shows(&self, position: Vec3, point: Pos2) -> bool {
         let ray = self.projection.ray(point);
         let origin = self.to_mesh.transform_point3(ray.origin);

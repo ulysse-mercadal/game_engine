@@ -1,5 +1,6 @@
 //! Shows and changes the texture coordinates of the mesh that is edited, over its image.
 
+mod actions;
 mod changes;
 mod draw;
 mod gesture;
@@ -31,6 +32,7 @@ impl EditorPlugin for UvEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        actions::register(registrar);
         for look in looks::looks() {
             registrar.provide::<OperationLooks>(Box::new(look));
         }

@@ -64,6 +64,15 @@ impl Panel for Graph {
 }
 
 impl Graph {
+    /// Draws the panel, and does what the user asks for. When other objects are shown,
+    /// the view goes to all their keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
     fn draw(&mut self, ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, shown: &Shown) {
         let panel = ui.max_rect();
         let clicked = transport::transport(ui, ctx, session);
@@ -105,6 +114,13 @@ impl Graph {
     }
 
     /// The numbers on the left, and their lines.
+    ///
+    /// The zero is written without a sign, which rounding could give it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `theme` - The colors of the editor.
     fn values(&self, ui: &Ui, theme: &Theme) {
         let area = self.canvas.area;
         let (marks, step) = self.canvas.value.marks(area.height(), GAP, 0.0);
@@ -115,7 +131,6 @@ impl Graph {
             let color = if is_zero { theme.line } else { theme.thin_line };
             ui.painter().hline(area.x_range(), y, (1.0, color));
             let place = Rect::from_min_size(pos2(area.left() + 6.0, y - 14.0), vec2(80.0, 14.0));
-            // No "-0".
             let value = if is_zero { 0.0 } else { value };
             let text = format!("{value:.decimals$}");
             let font = FontId::monospace(10.0);
@@ -124,6 +139,14 @@ impl Graph {
     }
 
     /// Draws the curves, and returns what the mouse can take.
+    ///
+    /// # Arguments
+    ///
+    /// * `painter` - What draws over the area of the curves.
+    /// * `theme` - The colors of the editor.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
     fn curves<'a>(
         &self,
         painter: &Painter,
@@ -161,6 +184,14 @@ impl Graph {
     }
 
     /// The curve on the screen, going through every key.
+    ///
+    /// What is far outside is brought closer: the precision would not be enough to draw
+    /// it.
+    ///
+    /// # Arguments
+    ///
+    /// * `evaluator` - What computes the curves.
+    /// * `channel` - The curve.
     fn points(&self, evaluator: &Evaluator, channel: &Channel) -> Vec<Pos2> {
         let (area, time) = (self.canvas.area, &self.canvas.time);
         /// Before a key where the value jumps.
@@ -177,13 +208,27 @@ impl Graph {
         let points = frames.into_iter().filter_map(|frame| {
             let value = evaluator.value(channel.curve, frame)? * channel.factor;
             let place = self.canvas.place(Vec2::new(frame, value));
-            // Far outside, the precision is not enough to draw.
             let y = place.y.clamp(area.top() - 1e4, area.bottom() + 1e4);
             Some(pos2(place.x, y))
         });
         points.collect()
     }
 
+    /// Draws the keys of a curve, with the handles of those that are selected.
+    ///
+    /// It also draws the first key on each side of the view, whose handle may be in it.
+    ///
+    /// A handle is only there if the segment on its side uses it.
+    ///
+    /// # Arguments
+    ///
+    /// * `painter` - What draws over the area of the curves.
+    /// * `theme` - The colors of the editor.
+    /// * `evaluator` - What computes the curves.
+    /// * `session` - What the panels remember.
+    /// * `channel` - The curve.
+    /// * `color` - The color of the curve.
+    /// * `dots` - What the mouse can take, which gets the keys and the handles.
     #[allow(clippy::too_many_arguments)]
     fn keys<'a>(
         &self,
@@ -196,7 +241,6 @@ impl Graph {
         dots: &mut Vec<Dot<'a>>,
     ) {
         let keys = &channel.curve.keys;
-        // One more on each side, whose handle may be in view.
         let time = &self.canvas.time;
         let last = time.number(self.canvas.area.width());
         let first = keys.partition_point(|key| key.frame < time.number(0.0));
@@ -211,7 +255,6 @@ impl Graph {
                 index,
             };
             let is_selected = key_ref.is_selected(session);
-            // The segment on their side has to use them.
             let owner = index.checked_sub(1).map_or(key, |before| &keys[before]);
             let has_left = evaluator.has_handles(owner);
             let has_right = evaluator.has_handles(key);
@@ -239,6 +282,15 @@ impl Graph {
     }
 }
 
+/// The list of the curves, where the user can hide some.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - Where the list is.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
+/// * `shown` - What the panel lists.
 fn rows(ui: &mut Ui, area: Rect, ctx: &mut PanelContext, session: &mut Session, shown: &Shown) {
     let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
     inside.set_clip_rect(area.intersect(ui.clip_rect()));

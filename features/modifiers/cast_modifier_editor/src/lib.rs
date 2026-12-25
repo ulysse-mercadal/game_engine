@@ -22,7 +22,6 @@ impl EditorPlugin for CastEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Cast to a shape",
             group: ModifierLook::DEFORM,
         }));
     }
@@ -30,6 +29,7 @@ impl EditorPlugin for CastEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::World)
+        .named("Cast to a shape")
         .added_elsewhere()
         .field(FieldLook::new("shape", "Towards").variants(&[
             ("Sphere", "Sphere"),
@@ -45,4 +45,5 @@ fn look() -> ComponentLook {
                 .starts_at(1.0)
                 .absent("The size of the mesh"),
         )
+        .main(&["shape"])
 }

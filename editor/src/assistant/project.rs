@@ -12,6 +12,11 @@ use std::fmt::Display;
 const LARGEST: u64 = 1024 * 1024;
 
 impl Editor {
+    /// What is open in the editor, and what the user is doing.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub(super) fn describe(&mut self, ctx: &Context) -> String {
         let folder = self.file.folder.canonicalize();
         let folder = folder.unwrap_or_else(|_| self.file.folder.clone());
@@ -41,6 +46,11 @@ impl Editor {
     }
 
     /// Opens a scene, or a new one.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The scene, from the folder of the project. `None` for a new one.
+    /// * `unsaved` - What to do with the changes that are not saved.
     pub(super) fn replace_scene(
         &mut self,
         path: Option<&str>,
@@ -71,6 +81,13 @@ impl Editor {
         Ok("done".to_owned())
     }
 
+    /// Saves the scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Where to save it, from the folder of the project. `None` for its own
+    ///   file.
+    /// * `replace` - Whether it can replace another scene.
     pub(super) fn save_for_ai(
         &mut self,
         path: Option<&str>,
@@ -102,6 +119,11 @@ impl Editor {
         Ok(text)
     }
 
+    /// The files of the project, one on each line.
+    ///
+    /// # Arguments
+    ///
+    /// * `search` - A text that they must have. `None` for all of them.
     pub(super) fn list_files(&self, search: Option<&str>) -> String {
         let files = all(&self.file.folder);
         let files = files.iter().map(|path| shown(path));
@@ -109,6 +131,11 @@ impl Editor {
         some_or(files.map(|path| path + "\n").collect(), "no file")
     }
 
+    /// The text of a file of the project.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     pub(super) fn read_file(&self, path: &str) -> Result<String, String> {
         let full = self.file.folder.join(inside(&self.file.folder, path)?);
         let size = full.metadata().map_err(to_text)?.len();
@@ -118,6 +145,14 @@ impl Editor {
         std::fs::read_to_string(full).map_err(to_text)
     }
 
+    /// Writes a file of the project. If it is the scene that is open, this scene must not
+    /// have changes that are not saved, since they would be lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `path` - The file, from the folder of the project.
+    /// * `content` - The new text.
     pub(super) fn write_file(
         &mut self,
         ctx: &Context,
@@ -138,6 +173,11 @@ impl Editor {
     }
 }
 
+/// What went wrong, for an AI.
+///
+/// # Arguments
+///
+/// * `error` - The error.
 fn to_text(error: impl Display) -> String {
     error.to_string()
 }

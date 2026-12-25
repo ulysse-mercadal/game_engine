@@ -56,6 +56,8 @@ enum Step {
     Scene(u8),
     Picture(Picture),
     Until(Instant),
+    /// Until the actions of [`Editor::run_actions`] are done.
+    Actions,
 }
 
 /// What to do about a call.
@@ -71,10 +73,20 @@ impl From<String> for Outcome {
 }
 
 impl Editor {
-    /// Listens to the AIs of this computer. `folder` is where they look for the editor, see
-    /// [`Place::folder`].
+    /// Listens to the AIs of this computer.
+    ///
+    /// The window starts to gather the names of what is in it, which it only does on
+    /// demand.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `folder` - Where they look for the editor, see [`Place::folder`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection cannot be opened.
     pub fn allow_ai(&mut self, ctx: &Context, folder: &Path) -> std::io::Result<()> {
-        // The names of what is in the window are only gathered on demand.
         ctx.enable_accesskit();
         ctx.plugin_or_default::<Hands>();
         let ctx = ctx.clone();
@@ -90,6 +102,10 @@ impl Editor {
     }
 
     /// Follows what the user chose, then does what AIs ask. To call at each frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub(crate) fn run_assistant(&mut self, ctx: &Context) {
         self.follow_permission(ctx);
         let Some(mut assistant) = self.assistant.take() else {
@@ -115,10 +131,17 @@ impl Editor {
         self.assistant = Some(assistant);
     }
 
+    /// Opens the connection once the user allows it, and closes it once they do not
+    /// anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     fn follow_permission(&mut self, ctx: &Context) {
         if !self.preferences.allows_ai {
             if self.assistant.take().is_some() {
                 ctx.plugin_or_default::<Hands>().lock().stop();
+                self.cancel_assistant();
             }
         } else if self.assistant.is_none() {
             let folder =
@@ -140,6 +163,11 @@ impl Editor {
         }
     }
 
+    /// Tells the user which AIs came and left since the last frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `assistant` - The connection.
     fn report_clients(&mut self, assistant: &mut Assistant) {
         let clients = assistant.host.clients();
         let mut old = std::mem::replace(&mut assistant.clients, clients.clone());
@@ -163,7 +191,13 @@ impl Editor {
         self.assistant.as_ref().map(|assistant| &*assistant.clients)
     }
 
-    /// Returns the work that remains.
+    /// Starts what an AI asks for. Returns the work that remains, if it cannot be
+    /// answered at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `job` - What it asks for.
     fn start(&mut self, ctx: &Context, mut job: Job) -> Option<Work> {
         let messages = self.known_messages();
         let call = std::mem::replace(&mut job.call, Err(String::new()));
@@ -185,11 +219,18 @@ impl Editor {
         }
     }
 
+    /// Goes on with the work of a call. Returns it as long as it is not done.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `work` - The work.
     fn go_on_with(&mut self, ctx: &Context, mut work: Work) -> Option<Work> {
         let is_waiting = self.views.as_ref().is_some_and(Views::is_waiting);
         let reply = match &mut work.step {
             _ if work.job.is_late() => {
                 ctx.plugin_or_default::<Hands>().lock().stop();
+                self.cancel_assistant();
                 Some(Reply::error("it took too long"))
             }
             Step::Input(frames) => {
@@ -207,6 +248,11 @@ impl Editor {
                 None
             }
             Step::Picture(picture) => picture.reply(),
+            Step::Actions => {
+                work.job.is_going_on();
+                let done = self.go_on_with_run(ctx).transpose();
+                done.map(|done| done.map_or_else(Reply::error, Reply::text))
+            }
             Step::Until(end) => (Instant::now() >= *end).then(|| Reply::text("done")),
         };
         match reply {
@@ -225,6 +271,11 @@ impl Editor {
     }
 
     /// Tells what went wrong meanwhile, for the AI not to have to look for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `reply` - The answer.
+    /// * `known` - The messages before the call, with how many times each was there.
     fn with_problems(&self, mut reply: Reply, known: &[(String, usize)]) -> Reply {
         let is_new = |text: &str, count| !known.iter().any(|it| it.0 == text && it.1 == count);
         let problems = self.messages.iter().filter(|message| {
@@ -239,6 +290,12 @@ impl Editor {
         reply
     }
 
+    /// Does what a call asks for, or its first part.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `call` - The call.
     fn answer_call(&mut self, ctx: &Context, call: Call) -> Result<Outcome, String> {
         match call {
             Call::DescribeEditor {} => Ok(self.describe(ctx).into()),
@@ -246,26 +303,33 @@ impl Editor {
             Call::ReadObjects { objects } => self.read_objects(&objects).map(Outcome::Now),
             Call::ListComponents { search } => Ok(self.list_components(search.as_deref()).into()),
             Call::ChangeScene { label, changes } => {
+                self.check_gesture(ctx)?;
                 self.change_scene(label, changes).map(Outcome::Now)
             }
             Call::SearchActions { words } => {
                 Ok(Outcome::Now(self.search_actions(words.as_deref())))
             }
             Call::DescribeActions { actions } => self.describe_actions(&actions).map(Outcome::Now),
-            Call::RunActions { label, actions } => {
-                self.run_actions(ctx, &label, &actions).map(Outcome::Now)
+            Call::RunActions { label, actions } => self.run_actions(ctx, &label, actions),
+            Call::SelectObjects { objects } => {
+                self.check_gesture(ctx)?;
+                self.select_objects(&objects).map(Outcome::Now)
             }
-            Call::SelectObjects { objects } => self.select_objects(&objects).map(Outcome::Now),
             Call::ListMenus {} => Ok(self.list_menus().into()),
             Call::UseMenu { item } => self.use_menu(ctx, &item),
-            Call::NewScene { unsaved } => self.replace_scene(None, unsaved).map(Outcome::Now),
+            Call::NewScene { unsaved } => {
+                self.check_gesture(ctx)?;
+                self.replace_scene(None, unsaved).map(Outcome::Now)
+            }
             Call::OpenScene { path, unsaved } => {
+                self.check_gesture(ctx)?;
                 self.replace_scene(Some(&path), unsaved).map(Outcome::Now)
             }
             Call::SaveScene { path, replace } => {
+                self.check_gesture(ctx)?;
                 self.save_for_ai(path.as_deref(), replace).map(Outcome::Now)
             }
-            Call::ControlGame { action } => self.control_game(action),
+            Call::ControlGame { action } => self.control_game(ctx, action),
             Call::Wait { seconds } => {
                 let end = Instant::now() + duration(seconds, LONGEST_WAIT)?;
                 Ok(Outcome::Later(Step::Until(end)))
@@ -278,6 +342,9 @@ impl Editor {
             | Call::Scroll { .. }
             | Call::TypeText { .. }
             | Call::PressKeys { .. } => {
+                if let Some(text) = self.waiting_text() {
+                    return Err(text);
+                }
                 ctx.plugin_or_default::<Hands>().lock().start(&call)?;
                 Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
             }
@@ -285,8 +352,30 @@ impl Editor {
             Call::ListFiles { search } => Ok(self.list_files(search.as_deref()).into()),
             Call::ReadFile { path } => self.read_file(&path).map(Outcome::Now),
             Call::WriteFile { path, content } => {
+                self.check_gesture(ctx)?;
                 self.write_file(ctx, &path, &content).map(Outcome::Now)
             }
+        }
+    }
+
+    /// Refuses while a dialog is open.
+    fn check_dialog(&self) -> Result<(), String> {
+        match self.dialog {
+            None => Ok(()),
+            Some(_) => Err("a dialog is open: answer it first, with read_window and click".into()),
+        }
+    }
+
+    /// Refuses in the middle of a change of the user, which would be mixed with another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    fn check_gesture(&self, ctx: &Context) -> Result<(), String> {
+        let is_changing = self.is_in_gesture(ctx) || self.is_pressing(ctx);
+        match is_changing || self.is_running_actions() {
+            false => Ok(()),
+            true => Err("the user is in the middle of a change: try again later".into()),
         }
     }
 
@@ -304,10 +393,18 @@ impl Editor {
         text
     }
 
+    /// Uses an item of the menus, as if the user had clicked it.
+    ///
+    /// The answer comes some frames later, since panels do things with it at the next
+    /// one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `id` - The id of the item.
     fn use_menu(&mut self, ctx: &Context, id: &str) -> Result<Outcome, String> {
-        if self.dialog.is_some() {
-            return Err("a dialog is open: answer it first, with read_window and click".into());
-        }
+        self.check_dialog()?;
+        self.check_gesture(ctx)?;
         let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
         let item = menus
             .filter_map(Line::item)
@@ -317,14 +414,21 @@ impl Editor {
             return Err(format!("`{id}` cannot be used now"));
         }
         self.choose(ctx, item.choice);
-        // Panels do things with it at the next frame.
         Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
     }
 
-    fn control_game(&mut self, action: GameAction) -> Result<Outcome, String> {
+    /// Starts, pauses or stops the game.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `action` - What to do.
+    fn control_game(&mut self, ctx: &Context, action: GameAction) -> Result<Outcome, String> {
+        self.check_gesture(ctx)?;
         let state = self.game_state();
         match (action, state) {
             (GameAction::Start, GameState::Stopped) => {
+                self.check_dialog()?;
                 self.start_game();
                 if self.game_state() == GameState::Stopped {
                     return Err("the game cannot start".into());
@@ -355,13 +459,23 @@ impl Editor {
     }
 }
 
-/// Whether there is no frame left. Takes one away.
+/// Whether there is no frame left to wait for. If there are some, one of them is over.
+///
+/// # Arguments
+///
+/// * `frames` - The frames that are left.
 fn is_over(frames: &mut u8) -> bool {
     let is_over = *frames == 0;
     *frames = frames.saturating_sub(1);
     is_over
 }
 
+/// A time that an AI chose.
+///
+/// # Arguments
+///
+/// * `seconds` - The time.
+/// * `longest` - The most seconds that are allowed.
 fn duration(seconds: f32, longest: f32) -> Result<Duration, String> {
     let is_valid = (0.0..=longest).contains(&seconds);
     let error = || format!("`seconds` must be between 0 and {longest}");
@@ -370,6 +484,12 @@ fn duration(seconds: f32, longest: f32) -> Result<Duration, String> {
         .ok_or_else(error)
 }
 
+/// A text, or another one if it is empty.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+/// * `empty` - The other one.
 fn some_or(text: String, empty: &str) -> String {
     match text.is_empty() {
         true => empty.to_owned(),
@@ -378,6 +498,11 @@ fn some_or(text: String, empty: &str) -> String {
 }
 
 /// Whether a text has another one, whatever their case. Everything has nothing.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+/// * `wanted` - The one to find in it. `None` finds everything.
 fn has(text: &str, wanted: Option<&str>) -> bool {
     wanted.is_none_or(|wanted| text.to_lowercase().contains(&wanted.to_lowercase()))
 }

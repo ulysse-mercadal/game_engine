@@ -31,12 +31,23 @@ mod bevy {
     pub struct Selected(#[expect(dead_code)] pub u32);
 }
 
+/// Moves a position by one step of a velocity.
+///
+/// # Arguments
+///
+/// * `position` - The position to change.
+/// * `velocity` - The velocity.
 fn integrate(position: &mut [f32; 3], velocity: &[f32; 3]) {
     for (position, velocity) in position.iter_mut().zip(velocity) {
         *position += velocity * 0.016;
     }
 }
 
+/// A world whose entities all have a position and a velocity, stored in the same order.
+///
+/// # Arguments
+///
+/// * `entities` - How many entities it has.
 fn world(entities: usize) -> World {
     let mut world = World::new();
     for _ in 0..entities {
@@ -48,6 +59,10 @@ fn world(entities: usize) -> World {
 }
 
 /// Same content, but the two storages are in opposite orders.
+///
+/// # Arguments
+///
+/// * `entities` - How many entities it has.
 fn unordered_world(entities: usize) -> World {
     let mut world = World::new();
     let spawned: Vec<_> = (0..entities)
@@ -62,6 +77,10 @@ fn unordered_world(entities: usize) -> World {
 }
 
 /// The storages start in opposite orders, the group puts them back together.
+///
+/// # Arguments
+///
+/// * `entities` - How many entities it has.
 fn grouped_world(entities: usize) -> World {
     let mut world = unordered_world(entities);
     world
@@ -70,12 +89,22 @@ fn grouped_world(entities: usize) -> World {
     world
 }
 
+/// The same content as [`world`], in Bevy.
+///
+/// # Arguments
+///
+/// * `entities` - How many entities it has.
 fn bevy_world(entities: usize) -> bevy::World {
     let mut world = bevy::World::new();
     world.spawn_batch((0..entities).map(|_| (bevy::Position::default(), bevy::Velocity([1.0; 3]))));
     world
 }
 
+/// Changes a component of every entity from another one.
+///
+/// # Arguments
+///
+/// * `c` - What measures the functions.
 fn iterate(c: &mut Criterion) {
     let mut group = c.benchmark_group("iterate_2_components");
     for (name, world) in [
@@ -112,6 +141,10 @@ fn iterate(c: &mut Criterion) {
 }
 
 /// Plain `for` loops, which advance one entity at a time.
+///
+/// # Arguments
+///
+/// * `c` - What measures the functions.
 fn iterate_by_step(c: &mut Criterion) {
     let mut group = c.benchmark_group("for_loop");
     for (name, world) in [
@@ -136,6 +169,11 @@ fn iterate_by_step(c: &mut Criterion) {
     group.finish();
 }
 
+/// Adds a component to every entity, then removes it.
+///
+/// # Arguments
+///
+/// * `c` - What measures the functions.
 fn add_remove(c: &mut Criterion) {
     #[derive(Component, Reflect, Default)]
     #[component(id = "bench.selected")]
@@ -176,6 +214,11 @@ fn add_remove(c: &mut Criterion) {
     group.finish();
 }
 
+/// Creates a world and its entities.
+///
+/// # Arguments
+///
+/// * `c` - What measures the functions.
 fn spawn(c: &mut Criterion) {
     let mut group = c.benchmark_group("spawn_100k");
     group.bench_function("ecs", |b| {

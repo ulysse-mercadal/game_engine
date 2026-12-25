@@ -9,6 +9,7 @@ use crate::numbers::{color_text, number_text};
 use asset_editor_types::name_of;
 use bevy_reflect::enums::VariantInfo;
 use bevy_reflect::{TypeInfo, UnnamedField};
+use editor_api::ComponentLook;
 use editor_api::ui_kit::{SEPARATOR, tr};
 use engine_api::ecs::Value;
 
@@ -61,6 +62,30 @@ pub fn summary(value: &Value, field: Field) -> Option<String> {
             Some(texts.collect::<Vec<_>>().join(SEPARATOR)).filter(|text| !text.is_empty())
         }
     }
+}
+
+/// The [values that tell the most](ComponentLook::main) about a component. A number without unit
+/// comes after its name.
+///
+/// # Arguments
+///
+/// * `value` - The component.
+/// * `owner` - What is known about it.
+/// * `look` - How it is shown.
+pub fn main_values(value: &Value, owner: Field, look: &ComponentLook) -> String {
+    let type_of = |name: &str| field_type(owner.info, name);
+    let texts = look.main.iter().filter_map(|name| {
+        let value = value.get(name)?;
+        named_field(name, owner, &look.fields, type_of, |field| {
+            let text = summary(value, field)?;
+            let has_unit = field.look.is_some_and(|look| !look.unit.is_empty());
+            match value.is_number() && !has_unit {
+                true => Some(format!("{} {text}", field.label)),
+                false => Some(text),
+            }
+        })
+    });
+    texts.collect::<Vec<_>>().join(SEPARATOR)
 }
 
 /// The same, for what is saved as a text.

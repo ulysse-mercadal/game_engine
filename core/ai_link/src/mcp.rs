@@ -21,10 +21,13 @@ const INSTRUCTIONS: &str = "This server drives the editor of a 3D game engine, o
     type_text and press_keys. Look at read_messages when something does not work. The \
     logic of a game is in Rust plugins, that the editor reloads when they are built again.";
 
-// Codes of JSON-RPC.
+/// The code of JSON-RPC for a line that is not JSON.
 const NOT_JSON: i32 = -32700;
+/// The code of JSON-RPC for JSON that is not a message.
 const NOT_A_MESSAGE: i32 = -32600;
+/// The code of JSON-RPC for a method that does not exist.
 const UNKNOWN_METHOD: i32 = -32601;
+/// The code of JSON-RPC for arguments that a method cannot use.
 const WRONG_ARGUMENTS: i32 = -32602;
 
 /// A tool to use, with the id of the message that asks for it.
@@ -42,6 +45,20 @@ struct Calls {
 
 /// Answers an AI until it closes the input. Calls are done one after the other by another
 /// thread, for the AI to be able to give them up meanwhile.
+///
+/// Sending a call to the other thread cannot fail, since that thread only ends after this
+/// one. It ignores the errors when it writes an answer: this one finds out that the AI is
+/// gone.
+///
+/// # Arguments
+///
+/// * `input` - The messages of the AI, one for each line.
+/// * `output` - Where to write the answers.
+/// * `client` - What passes the calls to the editor.
+///
+/// # Errors
+///
+/// Fails if the input cannot be read, or if an answer that needs no call cannot be written.
 pub fn serve(
     mut input: impl BufRead,
     output: impl Write + Send,
@@ -71,7 +88,6 @@ pub fn serve(
                     match to_call(&message["params"]) {
                         Ok(call) => {
                             lock(&calls.left).push(id.clone());
-                            // The other thread only ends after this one.
                             _ = sender.send(Asked { id, call });
                             None
                         }
@@ -89,12 +105,20 @@ pub fn serve(
                 break Err(error);
             }
         };
-        // The AI is gone.
         calls.give_up_all();
         result
     })
 }
 
+/// Does the calls one after the other, until there are no more. Those that were given
+/// up are not answered.
+///
+/// # Arguments
+///
+/// * `asked` - Gives the calls to do.
+/// * `calls` - Those that are not answered yet.
+/// * `client` - What passes them to the editor.
+/// * `output` - Where to write the answers.
 fn do_calls(
     asked: Receiver<Asked>,
     calls: &Calls,
@@ -106,37 +130,48 @@ fn do_calls(
             continue;
         }
         let reply = client.call(&call);
-        // What was given up is not answered.
         if calls.end(&id) {
             let answer = json!({ "jsonrpc": "2.0", "id": id, "result": reply });
-            // The other thread finds out that the AI is gone.
             _ = write(output, &answer);
         }
     }
 }
 
 impl Calls {
-    /// Returns `false` if it was given up.
+    /// Starts a call. Returns `false` if it was given up.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of its message.
     fn start(&self, id: &Value) -> bool {
         let left = lock(&self.left);
         self.current.start();
         left.contains(id)
     }
 
-    /// The same.
+    /// Ends a call. Returns `false` if it was given up.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of its message.
     fn end(&self, id: &Value) -> bool {
         let mut left = lock(&self.left);
         let position = left.iter().position(|it| it == id);
         position.map(|position| left.remove(position)).is_some()
     }
 
+    /// Gives up a call. It is stopped if it is the first one, since those before are
+    /// done or given up.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of its message.
     fn give_up(&self, id: &Value) {
         let mut left = lock(&self.left);
         let Some(position) = left.iter().position(|it| it == id) else {
             return;
         };
         left.remove(position);
-        // Those before are done or given up.
         if position == 0 {
             self.current.stop();
         }
@@ -149,16 +184,28 @@ impl Calls {
     }
 }
 
+/// Writes a message on its own line.
+///
+/// # Arguments
+///
+/// * `output` - Where to write.
+/// * `message` - The message.
 fn write(output: &Mutex<impl Write>, message: &Value) -> io::Result<()> {
     let mut output = lock(output);
     writeln!(output, "{message}")?;
     output.flush()
 }
 
-/// `None` for what expects no answer.
+/// Answers a message that is not a call of a tool. `None` for what expects no answer.
+///
+/// An answer to a question that nobody asked needs none.
+///
+/// # Arguments
+///
+/// * `message` - The message.
+/// * `name` - Where to write the name of the AI, if the message gives it.
 fn answer(message: &Value, name: &Mutex<String>) -> Option<Value> {
     let Some(method) = message["method"].as_str() else {
-        // An answer to a question that nobody asked, or something else.
         let is_answer = message.get("result").or(message.get("error")).is_some();
         let error = "a message is an object with a `method`";
         return (!is_answer).then(|| failure(&message["id"], NOT_A_MESSAGE, error));
@@ -176,10 +223,23 @@ fn answer(message: &Value, name: &Mutex<String>) -> Option<Value> {
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
+/// An answer that says what is wrong.
+///
+/// # Arguments
+///
+/// * `id` - The id of the message.
+/// * `code` - The code of the error, for JSON-RPC.
+/// * `message` - What is wrong.
 fn failure(id: &Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
+/// Tells the AI what this program can do, and remembers the name of the AI.
+///
+/// # Arguments
+///
+/// * `params` - What the AI tells about itself.
+/// * `name` - Where to write its name.
 fn initialize(params: &Value, name: &Mutex<String>) -> Value {
     let info = &params["clientInfo"];
     if let Some(given) = info["title"].as_str().or_else(|| info["name"].as_str()) {
@@ -196,6 +256,10 @@ fn initialize(params: &Value, name: &Mutex<String>) -> Value {
 }
 
 /// What the editor gets. It tells itself what is wrong with the arguments, for the AI to read.
+///
+/// # Arguments
+///
+/// * `params` - The name of the tool, and its arguments.
 fn to_call(params: &Value) -> Result<Value, String> {
     let name = params["name"].as_str().unwrap_or_default();
     if !tools().iter().any(|tool| tool.name == name) {

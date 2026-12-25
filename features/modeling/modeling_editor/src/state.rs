@@ -7,7 +7,6 @@ use editor_api::WorldView;
 use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
-use modeling_editor_types::LastOperation;
 use scene_types::GlobalTransform;
 use std::sync::Arc;
 
@@ -24,8 +23,6 @@ pub struct Modeling {
     pub drag: Option<Drag>,
     pub object_drag: Option<ObjectDrag>,
     pub area: Option<Area>,
-    /// What was just done, until the session gets it.
-    pub last: Option<LastOperation>,
     /// The copies that were just asked for follow the mouse once they are selected.
     pub moves_copies: bool,
     /// The button of the mouse that ended something is not released yet.
@@ -44,7 +41,6 @@ impl Default for Modeling {
             drag: None,
             object_drag: None,
             area: None,
-            last: None,
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
@@ -55,6 +51,11 @@ impl Default for Modeling {
 
 impl Modeling {
     /// The mesh that the user changes. `None` if they work on the objects.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `main` - The main object of the selection.
     pub fn edited(&self, world: WorldView, main: Option<Entity>) -> Option<Edited> {
         Edited::of(world, main?).filter(|_| self.is_editing)
     }
@@ -75,8 +76,13 @@ pub struct Edited {
 }
 
 impl Edited {
-    /// `None` until the mesh is read, if the object has none, or if it is flat: the mouse means
-    /// nothing in it.
+    /// The mesh of an object. `None` until the mesh is read, if the object has none, or
+    /// if it is flat: the mouse means nothing in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `object` - The object.
     pub fn of(world: WorldView, object: Entity) -> Option<Self> {
         let path = world.get::<EditableMesh>(object)?.path.clone();
         let mesh = stored(world, &path)?;
@@ -89,13 +95,23 @@ impl Edited {
         })
     }
 
-    /// In the world.
+    /// The middle of an edge, in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
     pub fn edge_center(&self, edge: u32) -> Vec3 {
         let [a, b] = self.mesh.edges()[edge as usize].map(|end| self.mesh.position(end));
         self.place.transform_point3(a.midpoint(b))
     }
 }
 
+/// The mesh of a file, once it is read.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `path` - The file.
 pub fn stored(world: WorldView, path: &str) -> Option<Arc<EditMesh>> {
     let assets = world.resource::<Assets>()?;
     Some(assets.get::<StoredMesh>(path)?.0.clone())

@@ -72,6 +72,10 @@ enum Step {
 
 impl Editor {
     /// Keeps the pictures of files on the disk, for the next time that the editor is opened.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Where to keep them.
     pub fn keep_thumbnails(&mut self, folder: Folder) {
         let cleaned = folder.clone();
         let cleaning = self.artist.tasks.start(move || cleaned.remove_old());
@@ -80,6 +84,13 @@ impl Editor {
     }
 
     /// Goes on with what the panels want.
+    ///
+    /// The panels are already drawn when some are finished, and may want others, so the
+    /// window is drawn again.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub(crate) fn draw_thumbnails(&mut self, ctx: &Context) {
         let artist = &mut self.artist;
         let world = self.engine.world();
@@ -102,7 +113,6 @@ impl Editor {
         }
         let finished = artist.go_on(world, self.views.as_mut());
         if !finished.is_empty() {
-            // The panels are already drawn, and may want others.
             ctx.request_repaint();
         }
         for (path, origin, image) in finished {
@@ -126,6 +136,12 @@ impl Editor {
     }
 }
 
+/// What changes when the pictures may look different.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `editor` - What the plugins of the editor give.
 fn versions(world: &World, editor: &Extensions) -> Versions {
     let files = world.resource::<Assets>();
     let engine = world.resource::<Extensions>();
@@ -141,7 +157,12 @@ impl Artist {
         self.works.is_empty() && self.check.is_none()
     }
 
-    /// Everything may look different.
+    /// Forgets what is being drawn, since everything may look different.
+    ///
+    /// # Arguments
+    ///
+    /// * `versions` - What changes with the look of the pictures.
+    /// * `views` - What draws the scenes. `None` without a graphics card.
     fn start_again(&mut self, versions: Versions, views: Option<&Views>) {
         self.versions = versions;
         self.works.clear();
@@ -176,7 +197,13 @@ impl Artist {
         Vec::new()
     }
 
-    /// The others are asked for again at the next frame, if they are still shown.
+    /// Starts a picture. If there are too many of them, it is asked for again at the
+    /// next frame, if it is still shown.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file that it shows.
+    /// * `thumbnail` - What draws it.
     fn start(&mut self, path: String, thumbnail: Box<dyn Thumbnail>) {
         if self.works.len() >= MOST_AT_ONCE || self.works.contains_key(&path) {
             return;
@@ -186,14 +213,20 @@ impl Artist {
         self.works.insert(path, Work::InBackground(task));
     }
 
-    /// Returns what is finished.
+    /// Goes on with the pictures. Returns those that are finished. A single scene is
+    /// drawn at each frame, for the window to stay fluid.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene of the editor, for its plugins that draw. It is not what is
+    ///   drawn.
+    /// * `views` - What draws the scenes. `None` without a graphics card.
     fn go_on(
         &mut self,
         world: &World,
         mut views: Option<&mut Views>,
     ) -> Vec<(String, Origin, Option<ColorImage>)> {
         let mut finished = Vec::new();
-        // For the window to stay fluid.
         let mut has_drawn = false;
         for (path, work) in std::mem::take(&mut self.works) {
             let step = match work {
@@ -218,6 +251,12 @@ impl Artist {
         finished
     }
 
+    /// Goes on with a picture that the graphics card draws.
+    ///
+    /// # Arguments
+    ///
+    /// * `readback` - The picture, once it is drawn.
+    /// * `origin` - Where it comes from.
     fn look_at_card(&self, readback: Readback, origin: Origin) -> Step {
         match readback.take() {
             Some(Ok(pixels)) => Step::Goes(Work::InBackground(self.tasks.start(move || {
@@ -245,6 +284,11 @@ impl Artist {
     }
 }
 
+/// Goes on with what is done in the background.
+///
+/// # Arguments
+///
+/// * `task` - The work.
 fn look_at(task: Task<(Origin, Result<Found, String>)>) -> Step {
     match task.take() {
         Some(Ok((origin, Ok(Found::Picture(image))))) => Step::Ends(origin, Some(image)),
@@ -255,7 +299,14 @@ fn look_at(task: Task<(Origin, Result<Found, String>)>) -> Step {
     }
 }
 
-/// Without a card to draw with, there is no picture.
+/// Starts to draw a scene. Without a card to draw with, there is no picture.
+///
+/// # Arguments
+///
+/// * `world` - The scene of the editor, for its plugins that draw. It is not what is drawn.
+/// * `views` - What draws it. `None` without a graphics card.
+/// * `fill` - Puts what to show in an empty world.
+/// * `origin` - Where it comes from.
 fn draw_scene(world: &World, views: Option<&mut Views>, fill: Fill, origin: Origin) -> Step {
     let drawn = views.and_then(|views| views.draw_apart(world, fill, SIDE).ok());
     match drawn {

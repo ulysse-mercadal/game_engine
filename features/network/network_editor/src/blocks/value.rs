@@ -45,6 +45,12 @@ pub struct Slot<'a> {
 }
 
 impl<'a> Slot<'a> {
+    /// A place that has nothing before it.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The kind of what goes there.
+    /// * `name` - Its name.
     pub fn of(kind: ParameterKind, name: &'a str) -> Self {
         Self {
             kind,
@@ -55,6 +61,15 @@ impl<'a> Slot<'a> {
 }
 
 impl Canvas<'_> {
+    /// Draws a value, that the user can change or drop another one on.
+    ///
+    /// A value in brackets has no shape of its own: what is inside already has one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `value` - The value.
+    /// * `slot` - What the value is for.
     pub fn value(&mut self, ui: &mut Ui, value: &Expression, slot: Slot) {
         ui.push_id(slot.name, |ui| {
             let area = match &value.kind {
@@ -73,7 +88,6 @@ impl Canvas<'_> {
                     self.replace_menu(ui, value);
                 }),
                 ExpressionKind::Group(inner) => {
-                    // It is already in a shape of its own.
                     return self.value(ui, inner, slot);
                 }
                 ExpressionKind::Table(fields) if slot.kind == ParameterKind::MessageValues => {
@@ -101,6 +115,13 @@ impl Canvas<'_> {
         });
     }
 
+    /// A call that gives a value, in a shape of its own. Returns where it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `call` - The call.
+    /// * `span` - Where it is in the text.
     fn called(&mut self, ui: &mut Ui, call: &Call, span: &Range<usize>) -> Rect {
         let library = self.library;
         let Some(function) = library.called(call) else {
@@ -117,6 +138,13 @@ impl Canvas<'_> {
     }
 
     /// The words of a function, with its arguments where they go.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `function` - The function.
+    /// * `call` - The call.
+    /// * `span` - Where it is in the text.
     pub fn phrase(&mut self, ui: &mut Ui, function: &Function, call: &Call, span: &Range<usize>) {
         let mut rest = function.phrase.as_str();
         while let Some((before, after)) = rest.split_once('{') {
@@ -144,7 +172,14 @@ impl Canvas<'_> {
         word(ui, rest);
     }
 
-    /// Another message has other values.
+    /// Gives the values of a call the fields of a message, once the user chooses
+    /// another message.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - The call.
+    /// * `changed` - The position of the argument that may have changed.
+    /// * `span` - Where it is in the text.
     fn follow_message(&mut self, call: &Call, changed: usize, span: &Range<usize>) {
         if message_argument(call, self.library) != Some(changed) {
             return;
@@ -184,7 +219,14 @@ impl Canvas<'_> {
             .push(Edit::Replace(span.clone(), text.concat()));
     }
 
-    /// An argument that the script leaves out.
+    /// A control for an argument that the script leaves out. Only the first one has it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `function` - The function.
+    /// * `call` - The call.
+    /// * `index` - The position of the argument.
     fn missing(&mut self, ui: &mut Ui, function: &Function, call: &Call, index: usize) {
         let Some(end) = call.end.filter(|_| call.arguments.len() == index) else {
             return;
@@ -214,6 +256,15 @@ impl Canvas<'_> {
         }
     }
 
+    /// A list to choose a value.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `value` - The value.
+    /// * `slot` - What the value is for.
+    /// * `current` - The current value, without quotes.
+    /// * `all` - The values to choose from.
     fn choice(
         &mut self,
         ui: &mut Ui,
@@ -233,6 +284,12 @@ impl Canvas<'_> {
     }
 
     /// The text of a value, that the user can write.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `span` - Where it is in the text.
+    /// * `name` - The name of the field, for the user.
     fn written(&mut self, ui: &mut Ui, span: &Range<usize>, name: &str) {
         let current = self.script.part(span);
         if let Some(text) = field(ui, name, current) {
@@ -241,12 +298,24 @@ impl Canvas<'_> {
     }
 
     /// The name of a variable, or several ones.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `span` - Where it is in the text.
+    /// * `label` - The name of the field, for the user.
     pub fn name(&mut self, ui: &mut Ui, span: &Range<usize>, label: &str) {
         if let Some(text) = field(ui, label, self.script.part(span)) {
             self.result.edits.push(Edit::Replace(span.clone(), text));
         }
     }
 
+    /// A list to choose what an operation does.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `span` - Where the sign is in the text.
     fn operator(&mut self, ui: &mut Ui, span: &Range<usize>) {
         let current = self.script.part(span);
         let labels = OPERATORS.map(|(_, label)| tr(label));
@@ -259,6 +328,16 @@ impl Canvas<'_> {
     }
 
     /// Each value of a message, with its name.
+    ///
+    /// If they are not those of the message, because it changed since, a button uses
+    /// its fields.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `value` - The value.
+    /// * `fields` - The names and the values that the script gives.
+    /// * `slot` - What the value is for.
     fn message_values(
         &mut self,
         ui: &mut Ui,
@@ -285,7 +364,6 @@ impl Canvas<'_> {
         if has_all {
             return;
         }
-        // The message changed since.
         let fix = small_button(ui, Icon::Restart, tr("Use the fields of the message"));
         if fix {
             let known = fields.iter().map(|(name, value)| {
@@ -299,7 +377,12 @@ impl Canvas<'_> {
         }
     }
 
-    /// Something that can be dragged to a value.
+    /// A name that the user can drag to a value.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `name` - The name in the script.
     pub fn source(&mut self, ui: &mut Ui, name: &str) {
         let builder = UiBuilder::new().sense(Sense::drag()).id_salt(name);
         let shown = ui.scope_builder(builder, |ui| {
@@ -315,6 +398,11 @@ impl Canvas<'_> {
     }
 
     /// A small button to put something else in place of a value.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `value` - The value.
     fn replace_menu(&mut self, ui: &mut Ui, value: &Expression) {
         let (area, button) = ui.allocate_exact_size(vec2(14.0, size::ROW), Sense::click());
         let label = tr("Other value");
@@ -340,6 +428,13 @@ impl Canvas<'_> {
         button.on_hover_text(label);
     }
 
+    /// What can go in place of a value. Returns the one that the user clicks, as it is
+    /// written in the script.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `value` - The value.
     fn other_values(&self, ui: &mut Ui, value: &Expression) -> Option<String> {
         let mut chosen = None;
         let current = self.script.part(&value.span);
@@ -373,6 +468,10 @@ impl Canvas<'_> {
 }
 
 /// The words of a function, with a sign for its arguments.
+///
+/// # Arguments
+///
+/// * `function` - The function.
 pub fn plain_phrase(function: &Function) -> String {
     let words = function.phrase.split_whitespace();
     let words = words.map(|word| if word.starts_with('{') { "…" } else { word });
@@ -382,6 +481,12 @@ pub fn plain_phrase(function: &Function) -> String {
 }
 
 /// A value of several parts, in a shape. Returns where it is.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `category` - What gives its color.
+/// * `content` - Draws what is inside.
 fn pill(ui: &mut Ui, category: Category, content: impl FnOnce(&mut Ui)) -> Rect {
     let theme = Theme::of(ui);
     let frame = Frame::new()
@@ -396,7 +501,13 @@ fn pill(ui: &mut Ui, category: Category, content: impl FnOnce(&mut Ui)) -> Rect 
     frame.show(ui, line).response.rect
 }
 
-/// A field as wide as its text.
+/// A field as wide as its text, which cannot be empty. Returns the new text.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - The name of the field, for the user.
+/// * `current` - The current text.
 pub fn field(ui: &mut Ui, name: &str, current: &str) -> Option<String> {
     checked_field(ui, name, current, |text| {
         let is_empty = text.trim().is_empty();
@@ -404,14 +515,27 @@ pub fn field(ui: &mut Ui, name: &str, current: &str) -> Option<String> {
     })
 }
 
-/// The same for something that Lua has to understand as a name.
+/// A field for something that Lua has to understand as a name. Returns the new text.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - The name of the field, for the user.
+/// * `current` - The current text.
 pub fn name_field(ui: &mut Ui, name: &str, current: &str) -> Option<String> {
     checked_field(ui, name, current, |text| {
         (!is_name(text)).then_some(tr("Only letters without accents, digits and _"))
     })
 }
 
-/// `check` tells what is wrong with a text.
+/// A field as wide as its text. Returns the new text.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - The name of the field, for the user.
+/// * `current` - The current text.
+/// * `check` - Tells what is wrong with a text.
 fn checked_field(
     ui: &mut Ui,
     name: &str,
@@ -428,6 +552,13 @@ fn checked_field(
     shown.inner
 }
 
+/// A button with only an icon. Returns whether the user clicks it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `icon` - The icon.
+/// * `name` - What it does, for the user.
 pub fn small_button(ui: &mut Ui, icon: Icon, name: &str) -> bool {
     icon_button(ui, icon, name).clicked()
 }

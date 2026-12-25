@@ -1,7 +1,8 @@
+use crate::actions::PlaceUvs;
 use crate::motion::{Motion, MotionKind, Moved};
-use crate::panel::Work;
 use crate::shape::Shape;
 use edit_mesh_types::{EditMesh, ReplaceMesh};
+use editor_api::PanelContext;
 use editor_api::egui::{
     Align2, Area, CursorIcon, Event, FontId, Id, Key, Order, Pos2, Sense, Ui, vec2,
 };
@@ -19,6 +20,8 @@ pub const MOTIONS: [(MotionKind, Key, &str); 3] = [
 /// Points that follow the mouse. The mesh only shows them, until the user accepts.
 pub struct Gesture {
     motion: Motion,
+    /// How far it went.
+    moved: Moved,
     pub path: String,
     /// The mesh before.
     start: Arc<EditMesh>,
@@ -56,6 +59,7 @@ impl Gesture {
             start: shape.mesh.clone(),
             shown: shape.mesh.clone(),
             places: shape.points.places.clone(),
+            moved: Moved::default(),
             is_held,
         })
     }
@@ -80,14 +84,14 @@ impl Gesture {
     /// * `shape` - What the panel shows of the mesh.
     /// * `place` - Where the image is on the screen.
     /// * `pointer` - Where the mouse is, on the screen.
-    /// * `work` - What changes the mesh.
+    /// * `ctx` - What the editor gives to the panel.
     pub fn go_on(
         mut self,
         ui: &Ui,
         shape: &Shape,
         place: &ImagePlace,
         pointer: Option<Pos2>,
-        work: &mut Work,
+        ctx: &mut PanelContext,
     ) -> Option<Self> {
         self.read_keys(ui);
         let (is_done, is_canceled) = self.end(ui);
@@ -98,13 +102,18 @@ impl Gesture {
             self.follow(ui, shape, place, pointer);
         }
         if is_done {
-            let label = MOTIONS.iter().find(|(kind, ..)| *kind == self.motion.kind);
-            let is_moved = self.places != shape.points.places;
-            let mesh = is_moved.then(|| shape.with_places(&self.places));
-            work.run(label.map_or("", |(.., label)| label), mesh);
+            if self.places != shape.points.places {
+                ctx.commands.act(&PlaceUvs {
+                    by: self.moved.offset,
+                    angle: self.moved.angle.to_degrees(),
+                    scale: self.moved.scale,
+                    center: Some(self.motion.center / self.motion.size),
+                    ..PlaceUvs::default()
+                });
+            }
             return None;
         }
-        work.commands.hold(ReplaceMesh {
+        ctx.commands.hold(ReplaceMesh {
             path: self.path.clone(),
             mesh: Some(self.shown.clone()),
         });
@@ -146,6 +155,7 @@ impl Gesture {
         });
         let places: Vec<_> = places.collect();
         self.write(ui, place, &moved);
+        self.moved = moved;
         if places != self.places {
             self.shown = Arc::new(shape.with_places(&places));
             self.places = places;

@@ -42,6 +42,10 @@ pub struct ActionRequest {
     pub settings: Result<Value, String>,
     /// See [`Commands::act_during`].
     pub gesture: Option<Id>,
+    /// See [`Commands::act_as`].
+    pub label: Option<String>,
+    /// See [`Commands::act_late`].
+    pub is_late: bool,
 }
 
 impl ActionRequest {
@@ -56,6 +60,8 @@ impl ActionRequest {
             id: A::ID,
             settings: value_of(action),
             gesture,
+            label: None,
+            is_late: false,
         }
     }
 }
@@ -69,6 +75,33 @@ impl Commands {
     /// * `action` - What to do, with its settings.
     pub fn act<A: Action>(&mut self, action: &A) {
         self.actions.push(ActionRequest::new(action, None));
+    }
+
+    /// The same for what the user asked for earlier, once it is computed. It waits for the end of the
+    /// actions that are being run, when what the user asks for meanwhile is refused.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What to do, with its settings. It has to fail if what it is for changed.
+    pub fn act_late<A: Action>(&mut self, action: &A) {
+        self.actions.push(ActionRequest {
+            is_late: true,
+            ..ActionRequest::new(action, None)
+        });
+    }
+
+    /// The same with another name in the list of changes, when the user knows it as something more
+    /// precise.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads, already translated.
+    /// * `action` - What to do, with its settings.
+    pub fn act_as<A: Action>(&mut self, label: impl Into<String>, action: &A) {
+        self.actions.push(ActionRequest {
+            label: Some(label.into()),
+            ..ActionRequest::new(action, None)
+        });
     }
 
     /// The same for as long as the mouse is held, see [`Commands::drag`]. Each one is done on what
@@ -110,13 +143,24 @@ impl Commands {
         std::mem::take(&mut self.actions)
     }
 
+    /// Changes the scene, as something that the user can undo.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads when they undo it.
+    /// * `command` - The change.
     pub fn run(&mut self, label: impl Into<String>, command: impl Command + 'static) {
         self.push(label.into(), None, Box::new(command));
     }
 
-    /// For a change that goes on for as long as the mouse is held, such as a slider.
-    /// All the commands with the same `gesture`, usually the id of the widget, are
-    /// undone together.
+    /// Changes the scene for as long as the mouse is held, such as with a slider. All
+    /// the changes with the same gesture are undone together.
+    ///
+    /// # Arguments
+    ///
+    /// * `gesture` - What holds the mouse, usually the id of the widget.
+    /// * `label` - What the user reads when they undo it.
+    /// * `command` - The change.
     pub fn drag(&mut self, gesture: Id, label: impl Into<String>, command: impl Command + 'static) {
         self.push(label.into(), Some(gesture), Box::new(command));
     }
@@ -126,13 +170,22 @@ impl Commands {
     /// a change would do before the user accepts it. The panel takes it back by itself.
     ///
     /// Previews are made before the changes of the same frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - What shows it.
     pub fn preview(&mut self, command: impl Command + 'static) {
         self.previews.push(Box::new(command));
     }
 
-    /// The same for as long as the panel asks for it at each frame, always from the scene without
-    /// it. Then the editor takes it back by itself, and also before the scene is saved, played,
-    /// or changed by something else. So a gesture that is interrupted leaves nothing behind.
+    /// Shows something like [`preview`](Self::preview), for as long as the panel asks
+    /// for it at each frame, always from the scene without it. Then the editor takes it
+    /// back by itself, and also before the scene is saved, played, or changed by
+    /// something else. So a gesture that is interrupted leaves nothing behind.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - What shows it.
     pub fn hold(&mut self, command: impl Command + 'static) {
         self.kept.push(Box::new(command));
     }
@@ -154,6 +207,10 @@ impl Commands {
     }
 
     /// Keeps a shortcut for the panel until the next frame, when it means something else there.
+    ///
+    /// # Arguments
+    ///
+    /// * `shortcut` - The shortcut.
     pub fn hold_shortcut(&mut self, shortcut: KeyboardShortcut) {
         if let HeldShortcuts::These(shortcuts) = &mut self.held {
             shortcuts.push(shortcut);
@@ -165,8 +222,12 @@ impl Commands {
         std::mem::take(&mut self.held)
     }
 
-    /// Opens another scene, once the user decided what to do with the changes of this one.
-    /// `path` starts from the folder of the project.
+    /// Opens another scene, once the user decided what to do with the changes of this
+    /// one.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     pub fn open_scene(&mut self, path: impl Into<PathBuf>) {
         self.scene = Some(path.into());
     }
@@ -176,8 +237,12 @@ impl Commands {
         self.scene.take()
     }
 
-    /// Goes to another [`Workspace`](crate::Workspace), by id. Used to edit there what the user
-    /// chose here.
+    /// Goes to another [`Workspace`](crate::Workspace). Used to edit there what the
+    /// user chose here.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the workspace.
     pub fn open_workspace(&mut self, id: &'static str) {
         self.workspace = Some(id);
     }
@@ -187,8 +252,12 @@ impl Commands {
         self.workspace.take()
     }
 
-    /// Tells that files of the project were replaced or added, for what comes from them to
-    /// be read again. Paths start from the folder of the project.
+    /// Tells that files of the project were replaced or added, for what comes from them
+    /// to be read again.
+    ///
+    /// # Arguments
+    ///
+    /// * `paths` - The files, from the folder of the project.
     pub fn files_changed(&mut self, paths: impl IntoIterator<Item = String>) {
         self.changed_files.extend(paths);
     }
@@ -203,6 +272,13 @@ impl Commands {
         std::mem::take(&mut self.requests)
     }
 
+    /// Adds a change to those to do.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads when they undo it.
+    /// * `gesture` - What holds the mouse, if anything does.
+    /// * `command` - The change.
     fn push(&mut self, label: String, gesture: Option<Id>, command: Box<dyn Command>) {
         self.requests.push(Request {
             label,
@@ -213,6 +289,11 @@ impl Commands {
 }
 
 impl HeldShortcuts {
+    /// Whether a panel keeps this shortcut for itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `shortcut` - The shortcut.
     pub fn has(&self, shortcut: &KeyboardShortcut) -> bool {
         match self {
             Self::These(shortcuts) => shortcuts.contains(shortcut),

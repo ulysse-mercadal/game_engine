@@ -33,7 +33,9 @@ impl LogicPlugin for DisplacePlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.displace")]
 pub struct Displace {
+    /// What gives the distances.
     pub pattern: Pattern,
+    /// Where the vertices go.
     pub direction: Direction,
     /// How far the vertices go between the lowest and the highest values of the pattern.
     pub strength: f32,

@@ -26,7 +26,9 @@ impl LogicPlugin for DeformPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.deform")]
 pub struct Deform {
+    /// What happens to the mesh.
     pub kind: Kind,
+    /// The axis of the object that it happens along.
     pub axis: Axis,
     /// From one end to the other, to bend and to twist. In radians.
     pub angle: f32,
@@ -94,7 +96,13 @@ impl Modifier for Deform {
 }
 
 impl Deform {
-    /// X is along the axis, and `length` is the one of the mesh.
+    /// Where a vertex goes. When the mesh is stretched, it gets thinner in the middle,
+    /// as much as it gets longer.
+    ///
+    /// # Arguments
+    ///
+    /// * `position` - Where the vertex is, with X along the axis.
+    /// * `length` - The length of the mesh along the axis.
     fn moved(&self, position: Vec3, length: f32) -> Vec3 {
         let Vec3 { x, y, z } = position;
         let part = x / length;
@@ -114,7 +122,6 @@ impl Deform {
                 let scale = 1.0 + part * self.factor;
                 Vec3::new(x, y * scale, z * scale)
             }
-            // Thinner in the middle, as much as it gets longer.
             Kind::Stretch => {
                 let scale = 1.0
                     - self.factor * (0.25 - part * part).max(0.0) * 4.0 / (1.0 + self.factor.abs());
