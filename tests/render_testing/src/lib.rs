@@ -1,5 +1,7 @@
 //! Graphics cards and reference images for tests.
 
+#[cfg(windows)]
+mod crashes;
 mod images;
 
 pub use images::compare;
@@ -60,6 +62,10 @@ impl Drop for Loan {
 }
 
 fn open() -> Vec<Gpu> {
+    #[cfg(windows)]
+    if std::env::var_os("ENGINE_KEEP_CRASHES").is_some() {
+        crashes::keep();
+    }
     let required = std::env::var("ENGINE_TEST_BACKENDS").unwrap_or_default();
     let required = Backends::from_comma_list(&required);
     let known = [

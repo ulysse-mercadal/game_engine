@@ -60,7 +60,23 @@ fn script(copy: &Copy, path: &str) -> String {
 fn run_until(window: &mut Window, what: &str, is_done: impl Fn(&Window) -> bool) {
     let start = Instant::now();
     while !is_done(window) {
-        assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+        if start.elapsed() > Duration::from_secs(20) {
+            let party = window.state().party();
+            let games = party.games().iter();
+            let states =
+                games.map(|game| game.world.resource::<NetworkStatus>().map(|it| it.clone()));
+            let states: Vec<_> = states.collect();
+            let messages: Vec<_> = window
+                .state()
+                .messages()
+                .iter()
+                .map(|it| &it.text)
+                .collect();
+            let problem = window
+                .query_by_label("Aucun port de cet ordinateur n’est libre")
+                .is_some();
+            panic!("{what}: no port: {problem}, {messages:?}, {states:#?}");
+        }
         std::thread::sleep(Duration::from_millis(2));
         window.run_steps(1);
     }
