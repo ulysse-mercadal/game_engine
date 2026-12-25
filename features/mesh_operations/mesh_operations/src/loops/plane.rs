@@ -48,6 +48,10 @@ pub enum FlattenAlong {
 impl Operation for Flatten {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
+        let facing = self.view.inverse().transpose().z_axis.try_normalize();
+        if self.along == FlattenAlong::View && facing.is_none() {
+            return Err(OperationError::new("the axes of the view are flat"));
+        }
         let count = mesh.count(Domain::Vertex);
         let edges = selection.elements(Domain::Edge).filter(|_| self.each_part);
         let links = edges.map(|edge| mesh.edges()[edge as usize]);
@@ -63,7 +67,7 @@ impl Operation for Flatten {
         let normal = |vertices: &[u32]| match self.along {
             FlattenAlong::Closest => None,
             FlattenAlong::Normal => normal(mesh, &topology, &selection, vertices),
-            FlattenAlong::View => self.view.inverse().transpose().z_axis.try_normalize(),
+            FlattenAlong::View => facing,
         };
         let places = parts.values().flat_map(|vertices| {
             let points = vertices.iter().map(|vertex| mesh.position(*vertex));
@@ -80,7 +84,7 @@ impl Operation for Flatten {
                 .map(move |point| point - direction * ((point - center).dot(normal) * per_length));
             vertices.iter().copied().zip(places)
         });
-        Ok(moved(mesh, places, self.strength.clamp(0.0, 1.0)))
+        moved(mesh, places, self.strength)
     }
 }
 

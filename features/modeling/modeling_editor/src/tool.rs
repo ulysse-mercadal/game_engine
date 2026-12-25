@@ -145,6 +145,7 @@ fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
 fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
+    cursor::draw(ui, ctx);
     let ends_nothing = !std::mem::take(&mut state.ignores_mouse);
     if go_on(ui, ctx, state) {
         return true;
@@ -158,7 +159,6 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         run_on_objects(ui, ctx, state, action, "Duplicate");
     }
     cursor::follow_mouse(ui, ctx, state);
-    cursor::draw(ui, ctx);
     let is_over = ctx.view.contains_pointer() && keys::are_free(ui);
     let main = ctx.selection.main();
     if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {
@@ -174,7 +174,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         }
         None => {
             change_objects(ui, ctx, state, is_over);
-            state.is_placing_cursor
+            state.cursor_button.is_some()
         }
     }
 }

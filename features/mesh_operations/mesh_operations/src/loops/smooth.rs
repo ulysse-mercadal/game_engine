@@ -3,13 +3,13 @@ use super::curve::Curve;
 use super::moved;
 use crate::common::selected;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::{Operation, OperationError};
 
-const MOST_TIMES: u32 = 1000;
+const MOST_TIMES: u32 = 100;
 
 /// Leaves the same distance between the vertices of each selected line of edges. They stay on the
 /// line.
@@ -37,7 +37,7 @@ impl Operation for SpaceLoops {
             let places = spaced(points(mesh, &line.vertices), line.is_closed, self.is_round);
             line.vertices.into_iter().zip(places)
         });
-        Ok(moved(mesh, places, self.strength.clamp(0.0, 1.0)))
+        moved(mesh, places, self.strength)
     }
 }
 
@@ -91,14 +91,39 @@ impl Operation for RelaxLoops {
         let places = selected_lines(mesh)?.into_iter().flat_map(|line| {
             let mut points = points(mesh, &line.vertices);
             for _ in 0..self.repeat.min(MOST_TIMES) {
-                points = relaxed(&points, line.is_closed, self.is_round);
+                let old = points;
+                points = relaxed(&old, line.is_closed, self.is_round);
+                if line.is_closed {
+                    resize(&mut points, &old);
+                }
                 if self.is_even {
                     points = spaced(points, line.is_closed, self.is_round);
                 }
             }
             line.vertices.into_iter().zip(points)
         });
-        Ok(moved(mesh, places, 1.0))
+        moved(mesh, places, 1.0)
+    }
+}
+
+/// Gives back their size to points around something: as far from their middle as before.
+///
+/// # Arguments
+///
+/// * `points` - The points to change.
+/// * `old` - Where they were.
+fn resize(points: &mut [Vec3], old: &[Vec3]) {
+    let middle = |points: &[Vec3]| points.iter().sum::<Vec3>() / points.len() as f32;
+    let center = middle(points);
+    let size = |points: &[Vec3], center| {
+        let distances = points.iter().map(|point| point.distance(center));
+        distances.sum::<f32>()
+    };
+    let scale = size(old, middle(old)) / size(points, center);
+    if scale.is_finite() {
+        for point in points {
+            *point = center + (*point - center) * scale;
+        }
     }
 }
 
@@ -156,11 +181,15 @@ impl Operation for CurveLoops {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
-        let lines = chains(mesh, &topology, |_| true).into_iter();
+        let hidden = mesh.values::<bool>(Domain::Edge, names::HIDDEN);
+        let hidden = hidden.unwrap_or_default();
+        let is_seen = |edge: u32| hidden.get(edge as usize) != Some(&true);
+        let lines = chains(mesh, &topology, is_seen).into_iter();
+        let lines = lines.flat_map(|line| line.cut(|around| is_corner(mesh, &topology, around)));
         let places = lines.flat_map(|line| self.curved(mesh, &selection, line));
         let places: Vec<_> = places.collect();
         match places.is_empty() {
-            false => Ok(moved(mesh, places, self.strength.clamp(0.0, 1.0))),
+            false => moved(mesh, places, self.strength),
             true => Err(OperationError::new(
                 "select several vertices of the same line of edges, with others between them",
             )),
@@ -181,11 +210,12 @@ impl CurveLoops {
         if line.vertices.iter().filter(|it| is_known(it)).count() < 2 {
             return Vec::new();
         }
-        let line = starting_at_known(line, is_known);
+        let line = opened(line, is_known);
         let places = points(mesh, &line.vertices);
         let known = (0..).zip(&line.vertices);
         let known = known.filter(|(_, vertex)| is_known(vertex));
-        let through = Through::new(&places, known.map(|(index, _)| index), line.is_closed);
+        let known = known.map(|(index, _)| index).collect();
+        let through = Through::new(&places, known, line.is_closed);
         let old = Curve::new(places, line.is_closed, false);
         let share = |start: usize, index: usize, end: usize| match self.is_even {
             true => (index - start) as f32 / (end - start) as f32,
@@ -204,25 +234,42 @@ impl CurveLoops {
     }
 }
 
-/// A closed line that starts at a vertex that does not move. When there are only two of them, the
-/// shortest way from one to the other comes first.
+/// Whether the border of the mesh turns sharply at a vertex.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `around` - The vertex before it on the border, itself and the one after.
+fn is_corner(mesh: &EditMesh, topology: &Topology, around: [u32; 3]) -> bool {
+    let [before, place, after] = around.map(|vertex| mesh.position(vertex));
+    let sides = [place - before, after - place].map(Vec3::normalize_or_zero);
+    topology.vertex_faces(around[1]).count() == 1 && sides[0].dot(sides[1]) < 0.5
+}
+
+/// A closed line without its largest part that has nothing that is known, if this is most of it.
+/// Otherwise it stays closed, and starts at a vertex that is known.
 ///
 /// # Arguments
 ///
 /// * `line` - The line. An open one stays as it is.
-/// * `is_known` - Tells whether a vertex does not move.
-fn starting_at_known(mut line: Chain, is_known: impl Fn(&u32) -> bool) -> Chain {
+/// * `is_known` - Tells whether a vertex does not move. Several ones do not.
+fn opened(mut line: Chain, is_known: impl Fn(&u32) -> bool) -> Chain {
     if !line.is_closed {
         return line;
     }
-    let vertices = &mut line.vertices;
-    let first = vertices.iter().position(&is_known).unwrap_or(0);
-    vertices.rotate_left(first);
-    let count = vertices.iter().filter(|it| is_known(it)).count();
-    let second = vertices.iter().rposition(&is_known).unwrap_or(0);
-    if count == 2 && second > vertices.len() - second {
-        vertices.rotate_left(second);
-    }
+    let count = line.vertices.len();
+    let known = (0..count).filter(|index| is_known(&line.vertices[*index]));
+    let known: Vec<_> = known.collect();
+    let nexts = known.iter().skip(1).copied().chain([known[0] + count]);
+    let gaps = known.iter().zip(nexts).map(|(from, to)| (to - from, *from));
+    let (gap, from) = gaps.max().unwrap_or_default();
+    line.is_closed = gap * 2 <= count;
+    let start = match line.is_closed {
+        true => known[0],
+        false => from + gap.div_ceil(2),
+    };
+    line.vertices.rotate_left(start % count);
     line
 }
 
@@ -244,19 +291,15 @@ impl Through {
     /// * `places` - Where all the vertices of the line are.
     /// * `known` - The places in the line of those that do not move, at least two.
     /// * `is_closed` - Whether the line comes back to its first vertex, which then does not move.
-    fn new(places: &[Vec3], known: impl Iterator<Item = usize>, is_closed: bool) -> Self {
-        let mut known: Vec<_> = known.collect();
-        let count = places.len();
-        let is_whole = is_closed && known.len() > 2;
+    fn new(places: &[Vec3], mut known: Vec<usize>, is_closed: bool) -> Self {
         let [start, end] = [known[0], known[known.len() - 1]];
-        let is_there = |has: bool, index: usize| (has && !is_whole).then(|| places[index % count]);
-        let before = is_there(is_closed || start > 0, start + count - 1);
-        let after = is_there(is_closed || end + 1 < count, end + 1);
+        let before = start.checked_sub(1).map(|index| places[index]);
+        let after = places.get(end + 1).filter(|_| !is_closed).copied();
         let knots = known.iter().map(|index| places[*index]);
         let knots = before.into_iter().chain(knots).chain(after);
-        let curve = Curve::new(knots.collect(), is_whole, true).measured();
-        if is_whole {
-            known.push(count);
+        let curve = Curve::new(knots.collect(), is_closed, true).measured();
+        if is_closed {
+            known.push(places.len());
         }
         Self {
             known,

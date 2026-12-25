@@ -4,7 +4,7 @@ use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::Node;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
@@ -15,7 +15,7 @@ use modeling_editor_types::Cursor;
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
-use scene_types::{Hidden, MeshInstance, Transform};
+use scene_types::{GlobalTransform, Hidden, MeshInstance, Transform};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -810,25 +810,12 @@ fn align(window: &mut Window, line: &str) {
 fn the_cursor_is_placed_with_the_mouse_and_gathers_the_selection() {
     let mut window = edit_cube();
     let before = mesh(&mut window);
-    window.hover_at(CORNER);
-    let shift = editor_api::egui::Event::ModifiersChanged(Modifiers::SHIFT);
-    window.event(shift);
-    window.run_steps(1);
-    for pressed in [true, false] {
-        window.event(editor_api::egui::Event::PointerButton {
-            pos: CORNER,
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::SHIFT,
-        });
-        window.run_steps(2);
-    }
-    window.event(editor_api::egui::Event::ModifiersChanged(Modifiers::NONE));
-    window.run_steps(1);
+    drag_with(&mut window, Modifiers::SHIFT, Modifiers::SHIFT, &[CORNER]);
     let on_cube = cursor(&mut window);
-    assert!(on_cube.abs().max_element() < 1.001, "{on_cube}");
-    assert!((on_cube.abs().max_element() - 0.5).abs() < 0.51);
-    assert_ne!(on_cube, Vec3::ZERO);
+    let half = bounds(&before)[1];
+    let is_on_face = |axis: usize| (on_cube[axis].abs() - half[axis]).abs() < 1e-3;
+    assert!((0..3).any(is_on_face), "{on_cube}");
+    assert!((on_cube.abs() - half).max_element() < 1e-3, "{on_cube}");
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
     assert!(window.query_by_label("Lisser les sommets").is_none());
 
@@ -871,6 +858,109 @@ fn objects_go_to_the_cursor_and_the_cursor_to_objects() {
     undo(&mut window);
     undo(&mut window);
     assert_eq!(place(&mut window), Vec3::ZERO);
+}
+
+/// Drags the right button along a line, with keys that change once it is pressed.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `pressed` - The keys that are held when the button is pressed.
+/// * `then` - Those that are held after.
+/// * `line` - Where the mouse goes.
+fn drag_with(window: &mut Window, pressed: Modifiers, then: Modifiers, line: &[Pos2]) {
+    let button = |pos, pressed, modifiers| Event::PointerButton {
+        pos,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers,
+    };
+    window.hover_at(line[0]);
+    window.event(Event::ModifiersChanged(pressed));
+    window.run_steps(1);
+    window.event(button(line[0], true, pressed));
+    window.run_steps(1);
+    window.event(Event::ModifiersChanged(then));
+    window.run_steps(1);
+    for point in line {
+        window.hover_at(*point);
+        window.run_steps(1);
+    }
+    window.event(button(line[line.len() - 1], false, then));
+    window.run_steps(1);
+    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(2);
+}
+
+#[test]
+fn the_keys_of_the_first_press_say_what_a_drag_is_for() {
+    let mut window = edit_cube();
+    let to = OVER + vec2(60.0, 20.0);
+    let place = |window: &mut Window, at: Pos2| {
+        drag_with(window, Modifiers::SHIFT, Modifiers::SHIFT, &[at]);
+        cursor(window)
+    };
+    let known = place(&mut window, to);
+    window.state_mut().session().insert(Cursor(Vec3::ZERO));
+    drag_with(&mut window, Modifiers::SHIFT, Modifiers::NONE, &[OVER, to]);
+    assert_eq!(cursor(&mut window), known);
+    assert_eq!(place(&mut window, to), known);
+    drag_with(&mut window, Modifiers::NONE, Modifiers::SHIFT, &[OVER, to]);
+    assert_eq!(cursor(&mut window), known);
+    assert_ne!(place(&mut window, to), known);
+}
+
+#[test]
+fn parents_and_children_go_to_the_cursor_together() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let parent = main_object(&mut window);
+    let world = window.state_mut().world_mut();
+    let place = |x: f32| Transform {
+        translation: Vec3::new(x, 1.0, 0.0),
+        scale: Vec3::splat(2.0),
+        ..Transform::default()
+    };
+    world.insert(parent, place(1.0)).unwrap();
+    let [child, alone] = [4.0, 7.0].map(|x| world.spawn(place(x)).unwrap());
+    world.insert(child, ChildOf(parent)).unwrap();
+    window.run_steps(2);
+    let places = |window: &mut Window| {
+        window.run_steps(2);
+        let world = window.state().world();
+        let place = |it| world.get::<GlobalTransform>(it).unwrap().position();
+        [parent, child, alone].map(place)
+    };
+    let before = places(&mut window);
+    let point = Vec3::new(-1.0, 2.0, 0.5);
+    window.state_mut().session().insert(Cursor(point));
+    let select = |window: &mut Window, objects: &[Entity]| {
+        let selection = window.state_mut().selection();
+        selection.clear();
+        objects.iter().for_each(|object| selection.toggle(*object));
+        window.run_steps(1);
+    };
+    select(&mut window, &[child, parent, alone]);
+    align(&mut window, "Aligner sur le curseur");
+    for place in places(&mut window) {
+        assert!(place.distance(point) < 1e-4, "{place}");
+    }
+    undo(&mut window);
+    assert_eq!(places(&mut window), before);
+    select(&mut window, &[alone, parent, child]);
+    align(&mut window, "Aligner sur l'actif");
+    for place in places(&mut window) {
+        assert!(place.distance(before[1]) < 1e-4, "{place}");
+    }
+    undo(&mut window);
+    align(&mut window, "Aligner sur le curseur en bloc");
+    let together = places(&mut window);
+    let sum: Vec3 = together.iter().sum();
+    assert!((sum / 3.0).distance(point) < 1e-4);
+    for (new, old) in together.iter().zip(before) {
+        assert!((*new - old).distance(together[0] - before[0]) < 1e-4);
+    }
 }
 
 #[test]

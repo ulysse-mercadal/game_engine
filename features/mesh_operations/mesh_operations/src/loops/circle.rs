@@ -1,17 +1,18 @@
 use super::chain::{Chain, chains};
+use super::follow::follow;
 use super::moved;
+use super::patch::borders;
 use super::plane::plane_of;
-use crate::common::{across, groups, selected};
+use crate::common::{across, selected};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use engine_api::ecs::Component;
 use glam::{Mat3, Vec2, Vec3};
-use mesh_tools_types::{FlatFace, Selection};
 use modeling_types::{Operation, OperationError};
 use std::f32::consts::{PI, TAU};
 
-/// Turns closed lines of edges, and the border of the selected faces, into circles. What is selected
-/// inside follows.
+/// Turns closed lines of edges, and the border of the selected faces, into circles. The other selected
+/// vertices follow those that edges link them to.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.to_circle")]
 pub struct ToCircle {
@@ -40,26 +41,33 @@ impl Operation for ToCircle {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
-        let is_border = |edge: u32| {
-            let faces = topology.edge_faces(edge);
-            let inside = faces.filter(|face| selection.faces[*face as usize]).count();
-            selection.edges[edge as usize] && inside < 2
+        let has_faces = |edge: u32| {
+            let mut faces = topology.edge_faces(edge);
+            faces.any(|face| selection.faces[face as usize])
         };
-        let mut lines = chains(mesh, &topology, is_border);
+        let is_alone = |edge: u32| selection.edges[edge as usize] && !has_faces(edge);
+        let mut lines = chains(mesh, &topology, is_alone);
+        lines.extend(borders(mesh, &topology, &selection.faces));
         lines.retain(|line| line.is_closed && line.vertices.len() > 2);
         if lines.is_empty() {
             return Err(OperationError::new(
                 "select a closed line of edges, or faces",
             ));
         }
-        let circles: Vec<_> = lines.iter().map(|line| self.circle(mesh, line)).collect();
-        let mut places: Vec<_> = lines
-            .iter()
-            .zip(&circles)
-            .flat_map(|(line, circle)| line.vertices.iter().copied().zip(circle.iter().copied()))
-            .collect();
-        places.extend(inside(mesh, &selection, &lines, &circles));
-        Ok(moved(mesh, places, self.strength.clamp(0.0, 1.0)))
+        let circles = lines.iter().flat_map(|line| {
+            let places = self.circle(mesh, line);
+            line.vertices.iter().copied().zip(places)
+        });
+        let round = moved(mesh, circles, 1.0)?;
+        let mut known = vec![None; mesh.count(Domain::Vertex)];
+        for vertex in lines.iter().flat_map(|line| &line.vertices) {
+            known[*vertex as usize] = Some(round.position(*vertex) - mesh.position(*vertex));
+        }
+        let edges: Vec<_> = selection.elements(Domain::Edge).collect();
+        let moves = follow(mesh, &edges, &known);
+        let places = selection.elements(Domain::Vertex);
+        let places = places.map(|vertex| (vertex, mesh.position(vertex) + moves[vertex as usize]));
+        moved(mesh, places, self.strength)
     }
 }
 
@@ -111,8 +119,8 @@ impl ToCircle {
             angles[index] = angles[index - 1] + (turned + PI).rem_euclid(TAU) - PI;
         }
         let step = TAU / angles.len() as f32;
-        let starts = (0_u16..).zip(&angles);
-        let starts = starts.map(|(index, angle)| angle - step * f32::from(index));
+        let starts = angles.iter().enumerate();
+        let starts = starts.map(|(index, angle)| angle - step * index as f32);
         let start = starts.sum::<f32>() / angles.len() as f32;
         let indices = 0..angles.len();
         indices.map(|index| start + step * index as f32).collect()
@@ -141,45 +149,4 @@ fn circle_of(points: &[Vec2]) -> (Vec2, f32) {
     };
     let distances = points.iter().map(|point| point.distance(center));
     (center, distances.sum::<f32>() / count)
-}
-
-/// Where the selected vertices inside of circles go: they follow those around them.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `selection` - What is selected.
-/// * `lines` - The lines that became circles.
-/// * `circles` - Where the vertices of each line go.
-fn inside(
-    mesh: &EditMesh,
-    selection: &Selection,
-    lines: &[Chain],
-    circles: &[Vec<Vec3>],
-) -> Vec<(u32, Vec3)> {
-    let edges = selection.elements(Domain::Edge);
-    let links = edges.map(|edge| mesh.edges()[edge as usize]);
-    let part = groups(mesh.count(Domain::Vertex), links);
-    let mut is_on_line = vec![false; part.len()];
-    let vertices = lines.iter().flat_map(|line| &line.vertices);
-    vertices.for_each(|vertex| is_on_line[*vertex as usize] = true);
-    let mut found = Vec::new();
-    for (line, circle) in lines.iter().zip(circles) {
-        let points = line.vertices.iter().map(|vertex| mesh.position(*vertex));
-        let points: Vec<_> = points.collect();
-        let face = FlatFace::new(&points);
-        let is_inside = |vertex: &u32| {
-            !is_on_line[*vertex as usize]
-                && part[*vertex as usize] == part[line.vertices[0] as usize]
-                && face.contains(face.flatten(mesh.position(*vertex)))
-        };
-        for vertex in selection.elements(Domain::Vertex).filter(is_inside) {
-            let place = mesh.position(vertex);
-            let weights = face.weights(face.flatten(place));
-            let moves = circle.iter().zip(&points).zip(weights);
-            let moves = moves.map(|((new, old), weight)| (*new - *old) * weight);
-            found.push((vertex, place + moves.sum::<Vec3>()));
-        }
-    }
-    found
 }

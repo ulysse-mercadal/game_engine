@@ -1,6 +1,7 @@
 //! What puts the selection on a shape, a point or a grid.
 
 use crate::change::length;
+use crate::elements::{for_each, what};
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
 use std::f32::consts::TAU;
@@ -81,7 +82,7 @@ fn space_loops() -> OperationLook {
 
 fn relax_loops() -> OperationLook {
     OperationLook::new("mesh.relax_loops")
-        .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
+        .field(FieldLook::new("repeat", "Iterations").limits(1.0, 100.0))
         .field(is_round())
         .field(is_even())
         .entry(line("Relax the loops"))
@@ -121,11 +122,13 @@ fn snap_to() -> OperationLook {
     let targets = &[("Point", "At a point"), ("Active", "On the active one")];
     let to_cursor = |label| line(label).given("point", Given::Cursor);
     let together = to_cursor("Selection to the cursor, together");
-    OperationLook::new("mesh.snap_to")
+    let look = OperationLook::new("mesh.snap_to")
         .field(FieldLook::new("to", "Place").variants(targets))
         .field(length("point", "Point"))
         .field(FieldLook::new("keeps_shape", "Keep the shape"))
+        .field(what())
         .entry(to_cursor("Selection to the cursor"))
-        .entry(together.with("keeps_shape", true))
-        .entry(line("Selection to the active one").with("to", "Active"))
+        .entry(together.with("keeps_shape", true));
+    let to_active = line("Selection to the active one").with("to", "Active");
+    for_each(look, &to_active)
 }
