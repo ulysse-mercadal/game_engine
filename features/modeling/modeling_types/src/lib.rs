@@ -8,7 +8,7 @@ mod modifier;
 mod operation;
 mod step;
 
-pub use edited::EditedMesh;
+pub use edited::{EditedMesh, MeshInEdit};
 pub use files::{MeshFile, MeshFiles};
 pub use modified::{ApplyModifier, Modified, ModifiedMeshes, modifiers_of};
 pub use modifier::{

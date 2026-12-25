@@ -1,8 +1,8 @@
-use crate::common::selected;
+use crate::common::{agreeing, selected, with_selection};
 use bevy_reflect::Reflect;
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
-use mesh_tools_types::{Bevel, BevelTarget, bevel};
+use mesh_tools_types::{Bevel, BevelTarget, Selection, bevel};
 use modeling_types::{Gesture, Operation, OperationError};
 
 /// Cuts the selected edges, to make them round.
@@ -51,6 +51,21 @@ impl Default for BevelVertices {
     }
 }
 
+/// Selects the new faces.
+fn cut(
+    mesh: &EditMesh,
+    settings: &Bevel,
+    weight: impl Fn(u32) -> f32,
+) -> Result<EditMesh, OperationError> {
+    let beveled = bevel(mesh, settings, weight).ok_or_else(OperationError::too_large)?;
+    let (mesh, first) = (beveled.mesh, beveled.first_new_face);
+    if first as usize == mesh.count(Domain::Face) {
+        return Ok(agreeing(mesh));
+    }
+    let selection = Selection::of_faces(&mesh, |face| face >= first);
+    Ok(with_selection(mesh, &selection))
+}
+
 /// The wheel adds segments.
 fn segments(start: u32, gesture: &Gesture) -> u32 {
     start.saturating_add_signed(gesture.scrolled).clamp(1, 100)
@@ -78,7 +93,7 @@ impl Operation for BevelEdges {
             is_clamped: self.clamps,
         };
         let weight = |edge| f32::from(selection.edges[edge as usize]);
-        Ok(bevel(mesh, &settings, weight))
+        cut(mesh, &settings, weight)
     }
 }
 
@@ -101,6 +116,6 @@ impl Operation for BevelVertices {
             is_clamped: self.clamps,
         };
         let weight = |vertex| f32::from(selection.vertices[vertex as usize]);
-        Ok(bevel(mesh, &settings, weight))
+        cut(mesh, &settings, weight)
     }
 }

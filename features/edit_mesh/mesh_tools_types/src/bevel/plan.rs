@@ -1,5 +1,6 @@
 use super::{Bevel, BevelTarget};
 use edit_mesh_types::{Domain, EditMesh, Topology};
+use glam::Vec3;
 
 /// Where a corner of a face goes: how far along the side that comes before it, and the one that
 /// comes after, for a width of 1.
@@ -109,13 +110,24 @@ impl<'a> Plan<'a> {
         a.distance(b)
     }
 
+    /// The directions from a corner to the one before it and to the one after it.
+    fn directions(&self, corner: u32) -> [Vec3; 2] {
+        let place = |corner| self.mesh.position(self.mesh.corner_vertex(corner));
+        let ends = [self.topology.previous(corner), self.topology.next(corner)];
+        ends.map(|end| (place(end) - place(corner)).normalize_or_zero())
+    }
+
     /// Of the angle of a corner. Never close to 0, where vertices would go very far.
     fn sine(&self, corner: u32) -> f32 {
-        let place = |corner| self.mesh.position(self.mesh.corner_vertex(corner));
-        let at = place(corner);
-        let before = (place(self.topology.previous(corner)) - at).normalize_or_zero();
-        let after = (place(self.topology.next(corner)) - at).normalize_or_zero();
+        let [before, after] = self.directions(corner);
         before.cross(after).length().max(0.05)
+    }
+
+    /// Whether the face goes around its corner, like the inside of an L.
+    fn is_hollow(&self, corner: u32) -> bool {
+        let [before, after] = self.directions(corner);
+        let normal = self.mesh.face_normal(self.topology.corner_face(corner));
+        after.cross(before).dot(normal) < 0.0
     }
 
     pub fn moved(&self, corner: u32) -> Moved {
@@ -123,17 +135,48 @@ impl<'a> Plan<'a> {
         let [before, after] = self.sides(corner);
         let [cut_before, cut_after] = [before, after].map(|edge| self.edges[edge as usize]);
         let slide = |edge: u32| self.slides[edge as usize][self.end_of(edge, vertex)];
-        // At a distance from both sides: along each of them, to be far from the other.
-        Moved {
-            before: match cut_after > 0.0 {
-                true if cut_before > 0.0 => cut_after / self.sine(corner),
-                _ => slide(before),
-            },
-            after: match cut_before > 0.0 {
-                true if cut_after > 0.0 => cut_before / self.sine(corner),
-                _ => slide(after),
-            },
+        if cut_before > 0.0 && cut_after > 0.0 {
+            // At a distance from both sides: along each of them, to be far from the other.
+            // The inside of a hollow corner is behind it.
+            let side = if self.is_hollow(corner) { -1.0 } else { 1.0 };
+            let part = side / self.sine(corner);
+            return Moved {
+                before: cut_after * part,
+                after: cut_before * part,
+            };
         }
+        Moved {
+            before: slide(before),
+            after: slide(after),
+        }
+    }
+
+    /// How much of the sides before and after a corner is gone.
+    fn used(&self, corner: u32) -> [f32; 2] {
+        let Moved { before, after } = self.moved(corner);
+        let is_cut = self
+            .sides(corner)
+            .map(|edge| self.edges[edge as usize] > 0.0);
+        if is_cut == [false; 2] {
+            return [before, after];
+        }
+        // It only has one new vertex, so moving along a side also goes along the other one.
+        let [to_before, to_after] = self.directions(corner);
+        let shared = to_before.dot(to_after);
+        [before + after * shared, after + before * shared]
+    }
+
+    /// About how many faces there will be.
+    pub fn size(&self) -> usize {
+        let segments = self.bevel.segments.max(1) as usize;
+        let edges = self.edges.iter().filter(|width| **width > 0.0).count();
+        let vertices = (0..).zip(&self.is_cut).filter(|(_, is_cut)| **is_cut);
+        let corners = vertices.map(|(vertex, _)| self.topology.vertex_corners(vertex).len());
+        let corners: usize = corners.sum();
+        let of_corner = (segments / 2 + 1).saturating_mul(segments / 2 + 1);
+        let new = edges.saturating_mul(segments);
+        let new = new.saturating_add(corners.saturating_mul(of_corner));
+        new.saturating_add(self.mesh.count(Domain::Face))
     }
 
     /// Finds how wide it can be before two vertices of a side meet.
@@ -141,7 +184,7 @@ impl<'a> Plan<'a> {
         let mut scale = 1.0_f32;
         for corner in 0..self.mesh.count(Domain::Corner) as u32 {
             let edge = self.mesh.corner_edge(corner);
-            let used = self.moved(corner).after + self.moved(self.topology.next(corner)).before;
+            let used = self.used(corner)[1] + self.used(self.topology.next(corner))[0];
             if used > 0.0 {
                 scale = scale.min(self.length(edge) / used);
             }

@@ -1,7 +1,12 @@
-use edit_mesh_types::{Domain, names};
+use edit_mesh_types::{Domain, EditMesh, names};
 use glam::{Vec2, Vec3};
 use mesh_testing::{assert_ball, cube, grid, volume};
-use mesh_tools_types::{Bevel, BevelTarget, bevel, keep_faces, smooth, triangulate_faces, weld};
+use mesh_tools_types::{Bevel, BevelTarget, keep_faces, smooth, triangulate_faces, weld};
+
+fn bevel(mesh: &EditMesh, settings: &Bevel, weight: impl Fn(u32) -> f32) -> EditMesh {
+    let beveled = mesh_tools_types::bevel(mesh, settings, weight);
+    beveled.expect("it is not too large").mesh
+}
 
 const ROUND: Bevel = Bevel {
     target: BevelTarget::Edges,
@@ -186,4 +191,19 @@ fn smoothing_makes_a_mesh_smaller() {
     smooth(&mut mesh, |vertex| f32::from(vertex != 0), 2);
     assert_eq!(mesh.position(0), cube().position(0));
     assert!(volume(&mesh) < 4.0);
+}
+
+#[test]
+fn a_bevel_that_is_too_large_is_refused() {
+    let settings = Bevel {
+        segments: 100,
+        ..ROUND
+    };
+    assert!(mesh_tools_types::bevel(&grid(60), &settings, |_| 1.0).is_none());
+}
+
+#[test]
+fn vertices_without_a_face_are_kept() {
+    let loose = EditMesh::new(vec![Vec3::ZERO; 2], &[], &[]).unwrap();
+    assert_eq!(keep_faces(&loose, |_| false).count(Domain::Vertex), 2);
 }

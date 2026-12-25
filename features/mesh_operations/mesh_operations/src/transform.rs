@@ -2,11 +2,11 @@
 
 use crate::common::selected;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::{Mat3, Quat, Vec3};
-use mesh_tools_types::{smooth, thickness_directions};
-use modeling_types::{Gesture, Limit, Operation, OperationError};
+use mesh_tools_types::{Nearest, smooth, thickness_directions};
+use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
 
 /// Changes the vertices close to those that are selected too, less and less with the distance.
@@ -26,9 +26,13 @@ impl Spread {
         }
         let distances = match self.follows_edges {
             true => distances_along_edges(mesh, selected, self.radius),
-            false => distances(mesh, selected),
+            false => distances(mesh, selected, self.radius),
         };
-        let weights = distances.into_iter().map(|distance| {
+        let hidden = mesh.values::<bool>(Domain::Vertex, names::HIDDEN);
+        let weights = distances.into_iter().enumerate().map(|(vertex, distance)| {
+            if hidden.is_some_and(|hidden| hidden[vertex]) {
+                return 0.0;
+            }
             let near = (1.0 - distance / self.radius).clamp(0.0, 1.0);
             near * near * (3.0 - 2.0 * near)
         });
@@ -42,17 +46,15 @@ impl Spread {
     }
 }
 
-fn distances(mesh: &EditMesh, selected: &[bool]) -> Vec<f32> {
+fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     let positions = mesh.positions().iter().zip(selected);
-    let sources = positions.filter(|(_, is_selected)| **is_selected);
-    let sources: Vec<_> = sources.map(|(position, _)| *position).collect();
-    let nearest = |position: &Vec3| {
-        let distances = sources
-            .iter()
-            .map(|source| source.distance_squared(*position));
-        distances.fold(f32::INFINITY, f32::min).sqrt()
-    };
-    mesh.positions().iter().map(nearest).collect()
+    let sources = positions.clone().filter(|(_, is_selected)| **is_selected);
+    let sources = Nearest::new(sources.map(|(position, _)| *position).collect());
+    let distances = positions.map(|(position, is_selected)| match is_selected {
+        true => 0.0,
+        false => sources.distance(*position, longest),
+    });
+    distances.collect()
 }
 
 fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
@@ -154,19 +156,9 @@ impl Default for Rotate {
 
 impl Operation for Rotate {
     fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
-        let axis = match gesture.limit {
-            Some(Limit::Axis(axis) | Limit::Plane(axis)) => axis,
-            None => gesture.view,
-        };
-        // The mouse turns the way it is seen, even around an axis that goes away.
-        let side = if axis.dot(gesture.view) < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        let typed = gesture.typed.map(f32::to_radians);
+        let (axis, angle) = gesture.turn();
         Self {
-            angle: typed.unwrap_or(gesture.angle * side),
+            angle,
             axis,
             center: gesture.center,
             spread: self.spread.follow(gesture),

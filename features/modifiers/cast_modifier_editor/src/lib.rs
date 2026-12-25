@@ -22,7 +22,7 @@ impl EditorPlugin for CastEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Cast",
+            label: "Cast to a shape",
             group: ModifierLook::DEFORM,
         }));
     }

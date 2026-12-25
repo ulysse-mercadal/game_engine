@@ -1,4 +1,4 @@
-use crate::common::{agreeing, groups, selected};
+use crate::common::{Elements, agreeing, groups, selected};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
@@ -9,16 +9,8 @@ use std::collections::HashMap;
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.dissolve")]
 pub struct Dissolve {
-    pub what: Dissolved,
-}
-
-#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Dissolved {
-    #[default]
-    Vertices,
-    Edges,
-    /// The selected faces that touch each other become one.
-    Faces,
+    /// Selected faces that touch each other become one.
+    pub what: Elements,
 }
 
 impl Operation for Dissolve {
@@ -31,12 +23,12 @@ impl Operation for Dissolve {
             has_two_faces
                 && match self.what {
                     // A vertex between two edges leaves without changing any face.
-                    Dissolved::Vertices => [a, b]
+                    Elements::Vertices => [a, b]
                         .into_iter()
                         .zip(mesh.edges()[edge as usize])
                         .any(|(is_on, end)| is_on && topology.vertex_edges(end).len() > 2),
-                    Dissolved::Edges => selection.edges[edge as usize],
-                    Dissolved::Faces => topology
+                    Elements::Edges => selection.edges[edge as usize],
+                    Elements::Faces => topology
                         .edge_faces(edge)
                         .all(|face| selection.faces[face as usize]),
                 }
@@ -50,9 +42,9 @@ impl Operation for Dissolve {
             selection.vertices[vertex as usize]
                 && left == 2
                 && match self.what {
-                    Dissolved::Vertices => true,
-                    Dissolved::Edges => lost_some,
-                    Dissolved::Faces => false,
+                    Elements::Vertices => true,
+                    Elements::Edges => lost_some,
+                    Elements::Faces => false,
                 }
         };
         let vertices = 0..mesh.count(Domain::Vertex) as u32;

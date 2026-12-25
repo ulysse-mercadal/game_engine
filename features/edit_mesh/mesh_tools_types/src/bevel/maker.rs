@@ -1,6 +1,6 @@
 use super::dome::Dome;
 use super::plan::Plan;
-use super::{BevelTarget, curve};
+use super::{BevelTarget, Beveled, curve};
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
@@ -38,10 +38,11 @@ impl<'a> Maker<'a> {
         }
     }
 
-    pub fn make(mut self) -> EditMesh {
+    pub fn make(mut self) -> Beveled {
         self.add_vertices();
         self.add_edges();
         self.add_faces();
+        let first_new_face = self.builder.face_count() as u32;
         for edge in 0..self.plan.edges.len() as u32 {
             if self.plan.edges[edge as usize] > 0.0 {
                 self.cut_edge(edge);
@@ -52,7 +53,10 @@ impl<'a> Maker<'a> {
                 self.close(vertex);
             }
         }
-        self.builder.finish()
+        Beveled {
+            mesh: self.builder.finish(),
+            first_new_face,
+        }
     }
 
     fn add_vertices(&mut self) {

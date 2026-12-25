@@ -161,6 +161,10 @@ impl<'a> MeshBuilder<'a> {
         first
     }
 
+    pub fn face_count(&self) -> usize {
+        self.faces.len()
+    }
+
     pub fn finish(self) -> EditMesh {
         let attributes = self.source.attributes.iter();
         let attributes = attributes.map(|attribute| {

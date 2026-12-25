@@ -12,7 +12,7 @@ mod shape;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{EditorPlugin, EditorRegistrar, Place, Workspace, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::OperationLooks;
+use modeling_editor_types::{MODELING, OperationLooks};
 use panel::UvPanel;
 
 /// Id of the workspace, and of its panel.
@@ -37,9 +37,12 @@ impl EditorPlugin for UvEditor {
         registrar.workspace(
             Workspace::new(WORKSPACE, "UV", Icon::Grid)
                 .order(15)
+                .with_tools_of(MODELING)
+                .with_common_actions()
                 .panel("scene.viewport", Place::Center)
                 .split_panel(PANEL, Place::Left, 0.5)
                 .panel("scene.hierarchy", Place::Right)
+                .split_panel("modeling.operation", Place::Below("scene.hierarchy"), 0.45)
                 .panel("material.material", Place::Right),
         );
         registrar.workspace_panel(PANEL, UvPanel::default());

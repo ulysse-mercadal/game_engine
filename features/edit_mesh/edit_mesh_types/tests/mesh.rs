@@ -1,6 +1,6 @@
 use edit_mesh_types::{
     Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, ReplaceMesh, StoredMesh,
-    Topology, Values, Weight, Weights, names, triangulate,
+    Topology, Values, Weight, Weights, names, newell_normal, triangulate,
 };
 use engine_api::ecs::World;
 use engine_api::{Assets, Command};
@@ -307,4 +307,27 @@ fn a_selection_does_not_change_what_is_seen() {
     let mut heavier = mesh.clone();
     heavier.values_mut::<bool>(Domain::Edge, names::SEAM)[1] = true;
     assert!(!mesh.looks_like(&heavier));
+}
+
+#[test]
+fn a_face_with_many_sides_is_cut_quickly() {
+    let count = 5000;
+    let on_star = |index: usize| {
+        let angle = index as f32 / count as f32 * std::f32::consts::TAU;
+        let radius = if index % 100 < 50 { 1.0 } else { 0.8 };
+        Vec3::new(angle.cos(), angle.sin(), 0.0) * radius
+    };
+    let points: Vec<_> = (0..count).map(on_star).collect();
+    let start = std::time::Instant::now();
+    let triangles = triangulate(&points);
+    assert!(start.elapsed().as_secs() < 5);
+    assert_eq!(triangles.len(), count - 2);
+    let area = |[a, b, c]: &[usize; 3]| {
+        let [a, b, c] = [a, b, c].map(|index| points[*index]);
+        (b - a).cross(c - a).z / 2.0
+    };
+    let whole: f32 = newell_normal(points.iter().copied()).z / 2.0;
+    let sum: f32 = triangles.iter().map(area).sum();
+    assert!((sum - whole).abs() < 1e-2, "{sum} is not {whole}");
+    assert!(triangles.iter().all(|it| area(it) > -1e-4));
 }

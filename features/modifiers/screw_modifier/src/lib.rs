@@ -3,7 +3,7 @@
 mod outline;
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
+use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::{Quat, Vec3};
@@ -70,15 +70,13 @@ impl Default for Screw {
     }
 }
 
-/// More would fill the memory before the user can change their mind.
-const MAX_FACES: usize = 10_000_000;
-
 impl Modifier for Screw {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let steps = self.steps.max(1);
         let edges = outline(mesh);
-        if edges.len().saturating_mul(steps as usize) > MAX_FACES {
-            return Err(ModifierError::new("there would be too many faces"));
+        let elements = edges.len().max(mesh.count(Domain::Vertex));
+        if elements.saturating_mul(steps as usize) > LARGEST {
+            return Err(ModifierError::too_large());
         }
         let axis = self.axis.direction();
         // The last step is then the first one.

@@ -1,12 +1,12 @@
-use crate::stack::{Stack, StepResult, last, run};
+use crate::stack::{Stack, StepResult, hidden_faces, last, run};
 use edit_mesh_types::{EditableMesh, StoredMesh};
 use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, World, catch_panic};
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
-    Modified, ModifiedMeshes, ModifierStep, Modifiers, StackedModifier, modifiers_of,
+    MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, StackedModifier, modifiers_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// What is drawn for the meshes that can be edited.
@@ -102,6 +102,8 @@ impl Shapes {
         let Some(mut assets) = world.resource_mut::<Assets>() else {
             return Vec::new();
         };
+        let edited = world.resource::<MeshInEdit>();
+        let edited = edited.and_then(|edited| edited.0.clone());
         let mut before = std::mem::take(&mut self.shapes);
         let mut objects = Vec::new();
         for (object, mesh) in world.query::<(Entity, &EditableMesh)>().iter() {
@@ -118,6 +120,7 @@ impl Shapes {
             shape.wanted = Stack {
                 source: source.0.clone(),
                 steps: steps.unwrap_or_default(),
+                is_edited: edited.as_ref() == Some(&mesh.path),
             };
             objects.push((object, name));
         }
@@ -178,11 +181,9 @@ impl Shapes {
         }
         let before = world.resource_mut::<ModifiedMeshes>();
         let before = before.map(|mut it| std::mem::replace(&mut it.0, modified));
+        let with_mesh: HashSet<_> = objects.iter().map(|(object, _)| *object).collect();
         for object in before.into_iter().flat_map(HashMap::into_keys) {
-            if objects
-                .binary_search_by_key(&object, |(object, _)| *object)
-                .is_err()
-            {
+            if !with_mesh.contains(&object) {
                 _ = world.remove::<DrawnMeshes>(object);
             }
         }
@@ -218,19 +219,31 @@ impl Done {
         });
         let errors = errors.collect();
         // A mesh that cannot be drawn must not be tried again at each frame.
-        let parts = catch_panic(|| mesh.parts()).unwrap_or_default();
-        let instances = parts.iter().map(|part| MeshInstance {
-            mesh: format!("{name}#{}", part.material),
-            material: mesh
-                .materials()
-                .get(part.material)
-                .cloned()
-                .unwrap_or_default(),
-        });
+        let hidden = hidden_faces(&mesh, stack.is_edited);
+        let is_drawn = |face: u32| hidden.is_none_or(|hidden| !hidden[face as usize]);
+        let parts = catch_panic(|| mesh.parts_of(is_drawn)).unwrap_or_default();
+        let mut instances = Vec::with_capacity(parts.len());
+        let mut meshes = Vec::with_capacity(parts.len());
+        let mut sources = BTreeMap::new();
+        for part in parts {
+            let name = format!("{name}#{}", part.material);
+            let material = mesh.materials().get(part.material);
+            sources.insert(name.clone(), part.vertices);
+            meshes.push(part.mesh);
+            instances.push(MeshInstance {
+                mesh: name,
+                material: material.cloned().unwrap_or_default(),
+            });
+        }
+        let modified = Modified {
+            mesh,
+            sources,
+            errors,
+        };
         Self {
-            instances: instances.collect(),
-            meshes: parts.into_iter().map(|part| part.mesh).collect(),
-            modified: Arc::new(Modified { mesh, errors }),
+            instances,
+            meshes,
+            modified: Arc::new(modified),
             result: (stack, results),
         }
     }
