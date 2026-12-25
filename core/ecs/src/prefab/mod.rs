@@ -31,11 +31,19 @@ impl Prefab {
     pub const ROOT: u32 = 0;
 
     /// What stands for a node inside of the components of a prefab.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - Number of the node in the prefab.
     pub fn reference(node: u32) -> Entity {
         Entity::new(node, 0)
     }
 
     /// Follows components that got a new id. Each old id comes with the new one.
+    ///
+    /// # Arguments
+    ///
+    /// * `renamed` - New ids, by old id.
     pub(crate) fn rename_components(&mut self, renamed: &HashMap<&str, &str>) {
         if renamed.is_empty() {
             return;
