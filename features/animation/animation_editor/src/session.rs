@@ -27,6 +27,8 @@ pub struct Session {
     pub folded: HashSet<Id>,
     /// Lists every animated object, and not only the selected ones.
     pub shows_all: bool,
+    /// What the user changes gets keys.
+    pub records: bool,
     /// The last pass where a panel was moving keys.
     moved: Option<u64>,
     pub copied: Vec<Copied>,
@@ -83,6 +85,7 @@ impl Default for Session {
             hidden: CurveSet::default(),
             folded: HashSet::new(),
             shows_all: false,
+            records: false,
             moved: None,
             copied: Vec::new(),
         }

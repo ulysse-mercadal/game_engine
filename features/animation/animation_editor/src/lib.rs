@@ -10,6 +10,7 @@ mod keyboard;
 mod keying;
 mod list;
 mod menus;
+mod record;
 mod ruler;
 mod session;
 mod shown;
@@ -23,8 +24,8 @@ use dope_sheet::DopeSheet;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::{Icon, Language, tr};
 use editor_api::{
-    Action, ActionContext, ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Place,
-    Workspace, export_editor_plugin,
+    Action, ActionContext, ChangeFollowers, ComponentLook, EditorPlugin, EditorRegistrar,
+    FieldLook, Place, Workspace, export_editor_plugin,
 };
 use engine_api::Manifest;
 use engine_api::ecs::Component;
@@ -46,6 +47,7 @@ impl EditorPlugin for AnimationEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         register_looks(registrar);
+        registrar.provide::<ChangeFollowers>(Box::new(record::Recorder));
         registrar.workspace_panel("animation.dope_sheet", DopeSheet::default());
         registrar.workspace_panel("animation.graph", Graph::default());
         registrar.workspace_panel("animation.curve", CurvePanel);
