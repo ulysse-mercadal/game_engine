@@ -43,6 +43,9 @@ GitHub runs every check on each pull request, so nothing has to be run by hand b
 | macOS (compile only) | Compiles for macOS. The tests run there once in `dev`, and before `main` |
 | Miri | Looks for undefined behavior in the ECS, when it changes |
 
+GitHub sometimes has no macOS machine left and gives up after 15 minutes. "Re-run failed jobs" on
+the page of the run asks for another one.
+
 Each push to `dev` saves what it builds, and the next runs only build what changed since.
 
 ## Layout
