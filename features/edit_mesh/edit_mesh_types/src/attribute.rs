@@ -83,6 +83,18 @@ macro_rules! values {
                 }
             }
 
+            /// Whether two elements have the same value.
+            ///
+            /// # Arguments
+            ///
+            /// * `one` - The number of an element.
+            /// * `other` - The number of another one.
+            pub fn is_same(&self, one: u32, other: u32) -> bool {
+                match self {
+                    $(Self::$name(values) => values[one as usize] == values[other as usize]),*
+                }
+            }
+
             /// Values of the same type for new elements. Those made from nothing get the
             /// default value.
             pub(crate) fn mixed(&self, mixes: &[Mix]) -> Self {

@@ -1,7 +1,9 @@
-use edit_mesh_types::{Domain, EditMesh, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, names, newell_normal};
 use glam::{Vec2, Vec3};
 use mesh_testing::{assert_ball, cube, grid, volume};
-use mesh_tools_types::{Bevel, BevelTarget, keep_faces, smooth, triangulate_faces, weld};
+use mesh_tools_types::{
+    Bevel, BevelTarget, FaceMerger, keep_faces, smooth, triangulate_faces, weld,
+};
 
 fn bevel(mesh: &EditMesh, settings: &Bevel, weight: impl Fn(u32) -> f32) -> EditMesh {
     let beveled = mesh_tools_types::bevel(mesh, settings, weight);
@@ -206,4 +208,47 @@ fn a_bevel_that_is_too_large_is_refused() {
 fn vertices_without_a_face_are_kept() {
     let loose = EditMesh::new(vec![Vec3::ZERO; 2], &[], &[]).unwrap();
     assert_eq!(keep_faces(&loose, |_| false).count(Domain::Vertex), 2);
+}
+
+/// The area of a flat mesh that faces up.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn flat_area(mesh: &EditMesh) -> f32 {
+    let faces = mesh.faces().map(|face| {
+        let points = face.vertices().map(|vertex| mesh.position(vertex));
+        newell_normal(points).y / 2.0
+    });
+    faces.sum()
+}
+
+#[test]
+fn faces_that_are_merged_never_get_a_hole() {
+    let mesh = grid(3);
+    let topology = Topology::new(&mesh);
+    let mut merger = FaceMerger::new(&mesh, &topology);
+    let middle = 4;
+    let may_go = |edge: u32| topology.edge_faces(edge).all(|face| face != middle);
+    for edge in 0..mesh.count(Domain::Edge) as u32 {
+        if may_go(edge) {
+            merger.merge(edge, may_go);
+        }
+    }
+    let result = merger.finish(|_, _| false);
+    assert_eq!(result.count(Domain::Face), 3);
+    assert_eq!(flat_area(&result), 9.0);
+}
+
+#[test]
+fn vertices_that_nothing_needs_leave_merged_faces() {
+    let mesh = grid(4);
+    let topology = Topology::new(&mesh);
+    let mut merger = FaceMerger::new(&mesh, &topology);
+    for edge in 0..mesh.count(Domain::Edge) as u32 {
+        merger.merge(edge, |_| true);
+    }
+    let result = merger.finish(|_, _| true);
+    assert_eq!(result.count(Domain::Face), 1);
+    assert_eq!(result.count(Domain::Edge), 3, "a face keeps three sides");
 }
