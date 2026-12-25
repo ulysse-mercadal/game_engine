@@ -1,7 +1,7 @@
 //! Controls for the value of any type.
 
 use crate::file::{FileChoices, file_field};
-use crate::first_value::{first_value, first_variant, is_option};
+use crate::first_value::{first_item, first_value, first_variant, is_option};
 use crate::list_change::ListChange;
 use crate::numbers::{self, Angle};
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
@@ -55,7 +55,15 @@ pub struct Options {
     pub layers: Vec<String>,
     pub files: FileChoices,
     /// For each field that has some.
-    pub choices: Vec<(&'static str, Vec<(String, String)>)>,
+    pub choices: Vec<FieldChoices>,
+}
+
+/// What the user can choose in the fields with this name and this label.
+pub struct FieldChoices {
+    pub name: &'static str,
+    pub label: &'static str,
+    /// The value, and what the user reads.
+    pub all: Vec<(String, String)>,
 }
 
 impl Edit {
@@ -240,8 +248,8 @@ fn edit_choice(ui: &mut Ui, chosen: &mut String, field: Field) -> Option<Edit> {
 fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
     let look = field.look.filter(|look| look.choices.is_some())?;
     let mut all = field.options.choices.iter();
-    let (_, choices) = all.find(|(name, _)| *name == look.name)?;
-    Some(choices)
+    let found = all.find(|it| it.name == look.name && it.label == look.label)?;
+    Some(&found.all)
 }
 
 fn note(ui: &mut Ui, text: &str) -> Option<Edit> {
@@ -496,7 +504,7 @@ fn edit_list(ui: &mut Ui, items: &mut Vec<Value>, field: Field) -> Option<Edit> 
     let label = format!("{} ({})", field.label, items.len());
     let content = |ui: &mut Ui| edit_list_items(ui, items, field);
     let edit = group(ui, &label, field.indent, content);
-    let first = item_type(field.info, 0).and_then(first_value);
+    let first = item_type(field.info, 0).and_then(|info| first_item(info, field.look));
     let first = first.filter(|_| items.len() < MAX_ITEMS);
     let default = field.default.and_then(Value::as_array);
     let is_changed = default.is_some_and(|default| field.is_mixed() || default != items);

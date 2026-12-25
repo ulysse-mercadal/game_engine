@@ -38,7 +38,8 @@ pub struct FieldLook {
     pub kind: FieldKind,
     /// The smallest and the largest value.
     pub limits: Option<[f64; 2]>,
-    /// The number that an option gets when it is turned on.
+    /// The number that an option gets when it is turned on, and a new item of a list when it is
+    /// added. A switch is on unless it is 0.
     pub start: Option<f64>,
     /// What an option that is turned off shows, or an empty list. Empty for the usual text.
     pub absent: &'static str,
@@ -148,6 +149,11 @@ impl FieldLook {
     pub fn starts_at(mut self, start: f64) -> Self {
         self.start = Some(start);
         self
+    }
+
+    /// Turns on a switch in the new items of a list, see [`start`](Self::start).
+    pub fn starts_on(self) -> Self {
+        self.starts_at(1.0)
     }
 
     /// See [`absent`](Self::absent).
