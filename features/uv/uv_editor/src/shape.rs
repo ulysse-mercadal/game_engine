@@ -10,6 +10,7 @@ use uv_types::{UvPoints, names};
 
 /// The mesh of the selected object, if it can be edited.
 pub struct Edited {
+    pub object: Entity,
     pub path: String,
     pub mesh: Arc<EditMesh>,
     /// Name of the image that its material shows.
@@ -38,7 +39,12 @@ impl Edited {
         let assets = world.resource::<Assets>()?;
         let mesh = assets.get::<StoredMesh>(&path)?.0.clone();
         let image = image_of(world, &assets, object, &mesh);
-        Some(Self { path, mesh, image })
+        Some(Self {
+            object,
+            path,
+            mesh,
+            image,
+        })
     }
 
     /// The size of its image in pixels, or of a square without any.

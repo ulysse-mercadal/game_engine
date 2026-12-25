@@ -4,9 +4,8 @@ use crate::draw::draw;
 use crate::gesture::{Gesture, MOTIONS};
 use crate::looks::MENU;
 use crate::motion::MotionKind;
-use crate::operations;
+use crate::operations::{self, Running};
 use crate::shape::{Edited, Shape};
-use edit_mesh_types::ReplaceMesh;
 use editor_api::egui::{
     Align, Key, KeyboardShortcut, Layout, Modifiers, PointerButton, Popup, Pos2, Rect, Response,
     Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
@@ -16,7 +15,7 @@ use editor_api::{GameState, Level, Panel, PanelContext};
 use engine_api::Assets;
 use glam::UVec2;
 use material_editor_types::{ImagePlace, ImageView};
-use modeling_editor_types::RunningOperation;
+use modeling_editor_types::ReadyOperation;
 use scene_types::Image;
 use std::sync::Arc;
 use uv_types::Element;
@@ -41,7 +40,7 @@ pub struct UvPanel {
     gesture: Option<Gesture>,
     /// Where the user started a rectangle.
     corner: Option<Pos2>,
-    running: Option<RunningOperation>,
+    running: Option<Running>,
 }
 
 impl Panel for UvPanel {
@@ -346,22 +345,25 @@ impl UvPanel {
         if ctx.game != GameState::Stopped || self.gesture.is_some() {
             return false;
         }
-        let Some(result) = self.running.as_ref().and_then(RunningOperation::take) else {
+        let running = self.running.as_ref();
+        let Some(result) = running.and_then(|running| running.work.take()) else {
             return false;
         };
         let Some(running) = self.running.take() else {
             return false;
         };
-        let operation = running.operation();
+        let operation = running.work.operation();
         let label = tr(operation.label);
         match result {
             Ok(mesh) if operation.is_current(ctx.world) => {
-                let change = ReplaceMesh {
-                    path: operation.path.clone(),
-                    mesh: Some(mesh.clone()),
-                };
-                ctx.commands.run(label, change);
-                ctx.session.insert(running.into_last(mesh));
+                let action = running.action.clone();
+                ctx.session.insert(ReadyOperation {
+                    action: action.clone(),
+                    mesh: operation.result.clone(),
+                    base: operation.base.clone(),
+                    result: mesh,
+                });
+                ctx.commands.act(&action);
                 return true;
             }
             Ok(_) => {

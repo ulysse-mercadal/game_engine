@@ -12,6 +12,7 @@ const MAX_CUTS: u32 = 500;
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.subdivide")]
 pub struct Subdivide {
+    /// How many times each edge is cut.
     pub cuts: u32,
 }
 
@@ -43,6 +44,7 @@ impl Operation for Subdivide {
 pub struct LoopCut {
     /// The edge that is cut first. The line goes through the faces next to it.
     pub edge: u32,
+    /// How many lines there are.
     pub cuts: u32,
     /// From -1 to 1: how close the lines are to one end of the edges or to the other.
     pub slide: f32,

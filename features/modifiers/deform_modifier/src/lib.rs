@@ -26,7 +26,9 @@ impl LogicPlugin for DeformPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.deform")]
 pub struct Deform {
+    /// What happens to the mesh.
     pub kind: Kind,
+    /// The axis of the object that it happens along.
     pub axis: Axis,
     /// From one end to the other, to bend and to twist. In radians.
     pub angle: f32,

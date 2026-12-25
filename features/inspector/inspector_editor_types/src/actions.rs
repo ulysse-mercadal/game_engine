@@ -177,7 +177,11 @@ fn described<'a>(
 /// * `object` - The one to change.
 /// * `component` - What to change.
 /// * `given` - The fields to change.
-fn completed(
+///
+/// # Errors
+///
+/// Fails if one of them cannot have its new value.
+pub fn completed(
     ctx: &ActionContext,
     object: Entity,
     component: &ComponentDescriptor,

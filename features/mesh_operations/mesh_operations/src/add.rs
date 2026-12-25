@@ -59,9 +59,11 @@ impl Shape {
     }
 }
 
+/// Adds a flat square, that looks up.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_plane")]
 pub struct AddPlane {
+    /// The length of its sides, in meters.
     pub size: f32,
 }
 
@@ -81,8 +83,11 @@ impl Operation for AddPlane {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_grid")]
 pub struct AddGrid {
+    /// The length of its sides, in meters.
     pub size: f32,
+    /// How many squares there are along X.
     pub columns: u32,
+    /// How many squares there are along Z.
     pub rows: u32,
 }
 
@@ -125,9 +130,11 @@ fn grid(size: f32, columns: u32, rows: u32) -> Shape {
     shape
 }
 
+/// Adds a cube, with its middle at the center of the mesh.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_cube")]
 pub struct AddCube {
+    /// The length of its sides, in meters.
     pub size: f32,
 }
 
@@ -147,6 +154,7 @@ impl Operation for AddCube {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_round_cube")]
 pub struct AddRoundCube {
+    /// From the center to the surface, in meters.
     pub radius: f32,
     /// Squares along each side of the cube that it is made from.
     pub segments: u32,
@@ -217,11 +225,15 @@ fn cube(segments: u32, place: impl Fn(Vec3) -> Vec3) -> Shape {
     shape
 }
 
+/// Adds a flat circle: a line, or a face with many sides.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_circle")]
 pub struct AddCircle {
+    /// From the center to the line, in meters.
     pub radius: f32,
+    /// How many vertices the line has.
     pub vertices: u32,
+    /// Whether there is a face inside of the line.
     pub is_filled: bool,
 }
 
@@ -263,11 +275,15 @@ impl Operation for AddCircle {
     }
 }
 
+/// Adds a vertical cylinder, closed at both ends.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_cylinder")]
 pub struct AddCylinder {
+    /// From the axis to the side, in meters.
     pub radius: f32,
+    /// From one end to the other, in meters.
     pub height: f32,
+    /// How many vertices each end has.
     pub vertices: u32,
 }
 
@@ -287,13 +303,17 @@ impl Operation for AddCylinder {
     }
 }
 
-/// It is cut at the top when the second radius is not 0.
+/// Adds a vertical cone. It is cut at the top when the second radius is not 0.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_cone")]
 pub struct AddCone {
+    /// The one of the bottom, in meters.
     pub radius: f32,
+    /// The one of the top, in meters. 0 for a point.
     pub top_radius: f32,
+    /// From the bottom to the top, in meters.
     pub height: f32,
+    /// How many vertices the bottom has.
     pub vertices: u32,
 }
 
@@ -369,6 +389,7 @@ fn tube(bottom: f32, top: f32, height: f32, vertices: u32) -> Shape {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.add_sphere")]
 pub struct AddSphere {
+    /// From the center to the surface, in meters.
     pub radius: f32,
     /// Around the vertical axis.
     pub segments: u32,
@@ -437,6 +458,7 @@ pub struct AddTorus {
     pub radius: f32,
     /// Of the ring itself.
     pub thickness: f32,
+    /// How many parts there are around the hole.
     pub segments: u32,
     /// Around the thickness.
     pub sides: u32,

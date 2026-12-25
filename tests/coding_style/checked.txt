@@ -53,9 +53,13 @@ features/animation/animation_editor/src/key_actions.rs
 features/inspector/inspector_editor/src/summary.rs
 features/material
 features/material/material_editor/src/actions.rs
+features/modeling/modeling_editor/src/mesh_actions.rs
+features/modeling/modeling_editor/src/modifier_actions.rs
 features/modeling/modeling_editor/src/operation_panel.rs
 features/modeling/modeling_editor_types/src/actions.rs
 features/modeling/modeling_editor_types/src/last.rs
+features/modeling/modeling_editor_types/src/mesh.rs
+features/modeling/modeling_editor_types/src/operate.rs
 features/modeling/modeling_editor_types/src/running.rs
 features/modeling/modeling_types/src/own.rs
 features/network/network_editor/src/actions.rs

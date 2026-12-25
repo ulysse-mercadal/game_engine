@@ -11,6 +11,7 @@ use modeling_types::{Gesture, Operation, OperationError};
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.extrude")]
 pub struct Extrude {
+    /// How far it goes, in meters.
     pub offset: Vec3,
 }
 
@@ -231,6 +232,7 @@ impl<'a> Region<'a> {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.extrude_faces")]
 pub struct ExtrudeFaces {
+    /// How far each face goes, in meters. Below 0, it goes inside.
     pub distance: f32,
 }
 

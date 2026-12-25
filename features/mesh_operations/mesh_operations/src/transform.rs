@@ -113,10 +113,13 @@ fn move_vertices(
     Ok(mesh)
 }
 
+/// Moves what is selected.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.move")]
 pub struct Move {
+    /// How far along each axis of the mesh, in meters.
     pub offset: Vec3,
+    /// What else moves around the selection.
     pub spread: Spread,
 }
 
@@ -133,13 +136,17 @@ impl Operation for Move {
     }
 }
 
+/// Turns what is selected around a point.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.rotate")]
 pub struct Rotate {
     /// In radians.
     pub angle: f32,
+    /// What to turn around.
     pub axis: Vec3,
+    /// The point that does not move, in the mesh.
     pub center: Vec3,
+    /// What else moves around the selection.
     pub spread: Spread,
 }
 
@@ -174,12 +181,15 @@ impl Operation for Rotate {
     }
 }
 
+/// Makes what is selected larger or smaller, from a point.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.resize")]
 pub struct Resize {
     /// How much it grows along each axis: each line is where one of them goes.
     pub factors: Mat3,
+    /// The point that does not move, in the mesh.
     pub center: Vec3,
+    /// What else moves around the selection.
     pub spread: Spread,
 }
 
@@ -213,6 +223,7 @@ impl Operation for Resize {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.push_along_normals")]
 pub struct PushAlongNormals {
+    /// How far they go, in meters. Below 0, they go inside.
     pub distance: f32,
 }
 
@@ -239,7 +250,9 @@ impl Operation for PushAlongNormals {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.smooth")]
 pub struct SmoothVertices {
+    /// How far they go: 0 does nothing, 1 goes all the way.
     pub factor: f32,
+    /// How many times it is done.
     pub repeat: u32,
 }
 
