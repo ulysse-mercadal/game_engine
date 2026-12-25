@@ -66,6 +66,7 @@ impl Snapshot {
     pub(crate) fn put_back(self, world: &mut World) -> Vec<EcsError> {
         world.despawn_all();
         world.prefabs = self.prefabs;
+        world.follow_renamed_components();
         let mut errors = Vec::new();
         for entity in self.entities {
             errors.extend(world.restore(entity).err());
@@ -93,6 +94,15 @@ impl World {
             component: id.to_owned(),
             saved,
         }))
+    }
+
+    /// Prefabs name their components, and a plugin may have been compiled again since they were
+    /// kept.
+    fn follow_renamed_components(&mut self) {
+        let renamed = self.components.renamed();
+        for prefab in self.prefabs.values_mut() {
+            prefab.rename_components(&renamed);
+        }
     }
 
     /// Leaves nothing behind, not even what callbacks do when an entity is removed.
