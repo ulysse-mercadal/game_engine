@@ -201,7 +201,7 @@ pub fn name_tag(ui: &Ui, area: Rect, ctx: &PanelContext, projection: &Projection
 }
 
 fn top_of(ctx: &PanelContext, projection: &Projection, entity: Entity) -> Option<Pos2> {
-    let (center, radius) = bounds(ctx.world, entity)?;
+    let (center, radius) = bounds(ctx.world, ctx.extensions, entity)?;
     projection.point(center + Vec3::Y * radius * 0.6)
 }
 
