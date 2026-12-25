@@ -6,7 +6,7 @@ use engine_api::Assets;
 use engine_api::ecs::{Access, Entity, FnSystem, SystemContext, World};
 use scene_types::{Previewed, Transform};
 use skeleton_types::{
-    BlendedPose, Bone, Clip, ClipPlayer, ClipSample, PartialPlace, Rest, find_below,
+    BlendedPose, Bone, Clip, ClipPlayer, ClipSample, PartialPlace, Rest, all_below, find_below,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -110,8 +110,7 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
             if !player.is_playing {
                 return None;
             }
-            let samples = player.advance(delta, |clip| length(ctx, clip));
-            (!samples.is_empty()).then_some((entity, samples))
+            Some((entity, player.advance(delta, |clip| length(ctx, clip))))
         });
         let playing = playing.collect();
         show(ctx, playing);
@@ -140,33 +139,45 @@ fn show(ctx: &mut SystemContext<'_>, playing: Vec<Playing>) {
         return;
     }
     ctx.deferred().run(move |world| {
+        let mut shown: HashMap<Entity, PartialPlace> = HashMap::new();
         for (entity, samples) in &playing {
             let rest = |bone| {
-                let known = world.get::<Rest>(bone).map(|rest| rest.0);
-                known.or_else(|| world.get::<Transform>(bone).map(|it| *it))
+                let now = world.get::<Transform>(bone)?;
+                let rest = world.get::<Rest>(bone);
+                Some(rest.map_or(*now, |rest| rest.place(&now)))
             };
-            for (bone, place) in places(world, *entity, samples, rest) {
-                show_bone(world, bone, place);
+            let moved = all_below(world, *entity).into_iter();
+            for bone in moved.filter(|bone| world.has::<Rest>(*bone)) {
+                shown.entry(bone).or_default();
             }
+            for (bone, place) in places(world, *entity, samples, rest) {
+                let known = shown.entry(bone).or_default();
+                *known = place.or(*known);
+            }
+        }
+        for (bone, place) in shown {
+            show_bone(world, bone, place);
         }
     });
 }
 
-/// Moves a bone, and remembers where it was the first time.
+/// Moves a bone, and remembers its place without any clip.
 ///
 /// # Arguments
 ///
 /// * `world` - where the bone is
 /// * `bone` - the one to move
-/// * `place` - where it goes
+/// * `place` - where clips want it
 fn show_bone(world: &mut World, bone: Entity, place: PartialPlace) {
+    let rest = world.get::<Rest>(bone).map(|rest| *rest);
     let Some(mut transform) = world.get_mut::<Transform>(bone) else {
         return;
     };
-    let rest = Rest(*transform);
-    place.apply(&mut transform);
-    if !world.has::<Rest>(bone) {
-        world.insert(bone, rest).expect("the bone is alive");
+    let new = rest.unwrap_or_default().show(&place, &mut transform);
+    if let Some(new) = new {
+        world.insert(bone, new).expect("the bone is alive");
+    } else if rest.is_some() {
+        world.remove::<Rest>(bone);
     }
 }
 
@@ -190,7 +201,12 @@ fn places(
     let bones = find_below(world, entity);
     let mut pose = BlendedPose::default();
     for sample in samples {
-        let Some(clip) = assets.get::<Clip>(&sample.clip) else {
+        let nothing = Clip::default();
+        let clip = match sample.clip.as_str() {
+            "" => Some(&nothing),
+            name => assets.get::<Clip>(name),
+        };
+        let Some(clip) = clip else {
             continue;
         };
         let part = match sample.below.as_str() {

@@ -1,3 +1,4 @@
+use crate::PartialPlace;
 use bevy_reflect::Reflect;
 use engine_api::ecs::{ChildOf, Component, Entity, World};
 use scene_types::Transform;
@@ -41,10 +42,52 @@ pub fn find_below(links: &impl Links, entity: Entity) -> HashMap<String, Entity>
     found
 }
 
-/// Where a game found a bone. It goes back there once no clip moves it anymore.
+/// Where a bone of a game is without any clip. What clips moved goes back there once none of them
+/// moves it anymore.
 #[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
 #[component(id = "skeleton.rest", always_active, transient)]
-pub struct Rest(pub Transform);
+pub struct Rest {
+    /// The parts that no clip moved are out of date: a game can change them.
+    place: Transform,
+    /// Whether clips moved its position, its rotation and its scale.
+    moved: [bool; 3],
+}
+
+impl Rest {
+    /// The place of a bone without any clip.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - where the bone is
+    pub fn place(&self, now: &Transform) -> Transform {
+        let [translation, rotation, scale] = self.moved;
+        let pick = |is_moved: bool| if is_moved { &self.place } else { now };
+        Transform {
+            translation: pick(translation).translation,
+            rotation: pick(rotation).rotation,
+            scale: pick(scale).scale,
+        }
+    }
+
+    /// Moves a bone from its rest. Returns what to remember until the next frame, or `None` if
+    /// the bone is at rest.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - where clips want it
+    /// * `bone` - where it is
+    pub fn show(&self, shown: &PartialPlace, bone: &mut Transform) -> Option<Self> {
+        let place = self.place(bone);
+        *bone = place;
+        shown.apply(bone);
+        let moved = [
+            shown.translation.is_some(),
+            shown.rotation.is_some(),
+            shown.scale.is_some(),
+        ];
+        moved.contains(&true).then_some(Self { place, moved })
+    }
+}
 
 /// The bones with these names that are the closest to an entity: those of its own model, even
 /// if there are copies of it elsewhere. `None` for each one that does not exist.
