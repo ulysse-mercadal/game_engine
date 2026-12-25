@@ -519,6 +519,38 @@ fn what_is_written_in_lua_does_not_erase_the_work_of_another_program() {
     assert!(!is_shown(&window, "L’écrire"));
 }
 
+/// The game of the scene has its own undo, which goes away with it. What was being written when
+/// an AI started it waits until it stops, and can then be undone.
+#[test]
+fn the_protocol_waits_for_the_end_of_the_game_of_the_scene() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    let read = || std::fs::read_to_string(&path).unwrap();
+    let original = read();
+    choose_in(&mut window, "Montrer en", "Lua");
+    let code = window.get_by_role(Role::MultilineTextInput);
+    let place = code.rect().center_top() + vec2(0.0, 30.0);
+    click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "rate(2)");
+
+    let mut session = Session::of(copy, window);
+    session.get("control_game", json!({ "action": "start" }));
+    session.window.run_steps(3);
+    let notice = "Arrêtez le jeu pour le modifier.";
+    assert!(session.window.query_by_label(notice).is_some());
+    let code = session.window.get_by_role(Role::MultilineTextInput);
+    assert_eq!(code.value().as_deref(), Some("rate(2)"));
+    assert_eq!(read(), original);
+
+    session.get("control_game", json!({ "action": "stop" }));
+    session.window.run_steps(3);
+    assert_eq!(read(), "rate(2)");
+    undo(&mut session.window);
+    assert_eq!(read(), original);
+}
+
 /// What was not written still waits for its own file.
 #[test]
 fn a_text_that_was_refused_never_goes_in_the_file_of_another_scene() {

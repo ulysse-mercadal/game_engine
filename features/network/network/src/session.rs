@@ -68,7 +68,8 @@ pub struct Opening {
     /// Goes on from one session to the next one.
     time: Duration,
     joining_since: Option<Duration>,
-    door: Option<Door>,
+    /// What is already open. The one of the transport of the script is used.
+    doors: Vec<Door>,
     /// The player to be, or 0 for any.
     wanted: u32,
 }
@@ -138,7 +139,7 @@ impl Opening {
             launch,
             time: Duration::ZERO,
             joining_since: None,
-            door: None,
+            doors: Vec::new(),
         }
     }
 }
@@ -260,13 +261,14 @@ impl Session {
             launch,
             time,
             joining_since,
-            door,
+            doors,
             wanted,
         } = opening;
         let (script, protocol) = Script::load(&watch.path, text, extensions)?;
         let codec = Arc::new(Codec::new(protocol, extensions)?);
         let transport = &codec.protocol.transport;
-        let door = match door.filter(|door| door.transport == *transport) {
+        let mut doors = doors.into_iter();
+        let door = match doors.find(|door| door.transport == *transport) {
             Some(door) => door,
             None => Door::open(&launch, transport, extensions)?,
         };
@@ -350,9 +352,9 @@ impl Session {
     /// Tells when the next session starts. Fails if it could not start, while this one
     /// can still go on.
     ///
-    /// A server that keeps its transport only opens it once this session is over,
-    /// because its address is not free before. A client that plays waits for the server
-    /// to tell when, if it takes the new script too.
+    /// A server that keeps its transport also keeps its address open, see
+    /// [`Self::next_opening`]. A client that plays waits for the server to tell when, if it
+    /// takes the new script too.
     ///
     /// # Arguments
     ///
@@ -384,22 +386,48 @@ impl Session {
     /// How to start the session that takes the place of this one, once it is time.
     ///
     /// The server keeps the port that the system may have chosen, and everyone stays
-    /// who they were.
+    /// who they were. Its address stays open, so that no other program can take it meanwhile.
+    /// This session can only be dropped after that.
     pub fn next_opening(&mut self) -> Option<Opening> {
-        let is_time = self.restart.is_some_and(|time| time <= self.time);
-        is_time.then(|| Opening {
-            launch: match self.side {
-                Side::Server => Launch::Host(self.link.address()),
-                Side::Client => self.launch.clone(),
-            },
+        if self.restart.is_none_or(|time| time > self.time) {
+            return None;
+        }
+        let (launch, doors) = match self.side {
+            Side::Server => (Launch::Host(self.link.address()), self.take_doors()),
+            Side::Client => (self.launch.clone(), Vec::new()),
+        };
+        Some(Opening {
+            launch,
             time: self.time,
             joining_since: Some(match self.is_rejoining && self.player.is_none() {
                 true => self.joining_since,
                 false => self.time,
             }),
-            door: self.next_door.take(),
+            doors,
             wanted: self.player.unwrap_or(self.wanted),
         })
+    }
+
+    /// What is open, once everyone who uses it is gone: the transport of this session, and the
+    /// one that was asked for since then.
+    fn take_doors(&mut self) -> Vec<Door> {
+        self.say_goodbye();
+        let endpoint = self.link.take_endpoint();
+        let current = endpoint.map(|endpoint| Door {
+            transport: self.codec.protocol.transport.clone(),
+            endpoint,
+            is_stream: self.is_stream,
+            largest_packet: self.largest_packet,
+        });
+        current.into_iter().chain(self.next_door.take()).collect()
+    }
+
+    /// Tells the others that this session is over, so that they do not wait for nothing.
+    fn say_goodbye(&mut self) {
+        for (peer, other) in &self.others {
+            let goodbye = Packet::Goodbye.write(other.token);
+            self.link.send_now(*peer, &goodbye);
+        }
     }
 
     /// Runs one frame. After an error, the session is over. The script holds the world
@@ -981,11 +1009,7 @@ impl Session {
 }
 
 impl Drop for Session {
-    /// The others know it at once, instead of waiting for nothing.
     fn drop(&mut self) {
-        for (peer, other) in &self.others {
-            let goodbye = Packet::Goodbye.write(other.token);
-            self.link.send_now(*peer, &goodbye);
-        }
+        self.say_goodbye();
     }
 }
