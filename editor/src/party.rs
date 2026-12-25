@@ -1,15 +1,13 @@
 //! Runs several games next to the scene, as [`editor_api::Party`] asks.
 
 use crate::Editor;
+use crate::panels::Saver;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::tr_with;
-use editor_api::{
-    GameState, Level, Party, PartyGame, PartyMember, PartyRequest, SavesFiles, WorldView,
-};
+use editor_api::{GameState, Level, Party, PartyGame, PartyMember, PartyRequest, WorldView};
 use engine::{Engine, PluginState};
+use engine_api::apply_safely;
 use engine_api::ecs::Scene;
-use engine_api::{SharedExtension, apply_safely};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// The games that run.
@@ -104,14 +102,15 @@ impl RunningGame {
         member: PartyMember,
         editor: &Engine,
         scene: &Scene,
-        savers: &[Arc<SharedExtension<dyn SavesFiles>>],
+        savers: &[Saver],
     ) -> Result<Self, String> {
         let mut engine = editor.twin().map_err(|error| error.to_string())?;
         let world = engine.world_mut();
         world.load_scene(scene).map_err(|error| error.to_string())?;
         world.insert_resource(member.launch.clone());
         for saver in savers {
-            saver.call(|saver| saver.lend(WorldView::new(editor.world()), world));
+            let scene = WorldView::new(editor.world());
+            saver.item.call(|item| item.lend(scene, world));
         }
         engine.settle();
         engine.restart();

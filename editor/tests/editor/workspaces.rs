@@ -14,6 +14,7 @@ use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{Component, Resource, World};
 use engine_api::{Manifest, Spawn};
 use scene_types::Name;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SCENE: &str = "Espace de travail Scène";
 const PAINT: &str = "Espace de travail Painting";
@@ -254,6 +255,51 @@ fn what_a_stopped_plugin_keeps_is_still_saved() {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), count.to_string());
     }
     assert_eq!(window.state().messages().iter().count(), 1);
+}
+
+/// It stops when it learns that its files are saved, and gives no file from then on.
+#[test]
+fn a_stopped_plugin_that_fails_does_not_prevent_from_saving() {
+    #[derive(Default)]
+    struct Failing(AtomicBool);
+    impl SavesFiles for Failing {
+        fn files(&self, _: WorldView) -> Result<Vec<SavedFile>, String> {
+            match self.0.load(Ordering::Relaxed) {
+                true => Err("nothing works".to_owned()),
+                false => Ok(Vec::new()),
+            }
+        }
+
+        fn saved(&self, _: &mut World, _: &[SavedFile]) {
+            self.0.store(true, Ordering::Relaxed);
+            panic!("it is broken");
+        }
+    }
+    impl EditorPlugin for Failing {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("test.failing", "1.0.0")
+        }
+
+        fn register(&self, registrar: &mut EditorRegistrar) {
+            registrar.provide::<SavedFiles>(Box::new(Failing::default()));
+        }
+    }
+    let copy = Copy::new();
+    let mut editor = editor(&copy.project());
+    let installed = editor.install(Vec::new(), vec![Box::new(Failing::default())]);
+    installed.expect("the plugin starts");
+    let mut window = window(editor);
+    let mut before = copy.read("start.scene");
+    for _ in 0..2 {
+        click(&mut window, "Nouvel objet");
+        press(&mut window, Modifiers::COMMAND, Key::S);
+        let after = copy.read("start.scene");
+        assert!(after.len() > before.len(), "the scene is not saved");
+        before = after;
+    }
+    let messages = window.state().messages().iter();
+    let is_told = |text: &str| text.contains("nothing works");
+    assert_eq!(messages.filter(|it| is_told(&it.text)).count(), 1);
 }
 
 /// A menu is also called "Scène", so the line of the list is the last button with this
