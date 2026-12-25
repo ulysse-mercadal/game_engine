@@ -1,13 +1,13 @@
 use crate::area::Area;
 use crate::drag::Drag;
 use crate::object_drag::ObjectDrag;
-use crate::operations::LastOperation;
 use crate::pick::Cage;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::WorldView;
 use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
+use modeling_editor_types::LastOperation;
 use scene_types::GlobalTransform;
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ pub struct Modeling {
     pub drag: Option<Drag>,
     pub object_drag: Option<ObjectDrag>,
     pub area: Option<Area>,
+    /// What was just done, until the session gets it.
     pub last: Option<LastOperation>,
     /// The copies that were just asked for follow the mouse once they are selected.
     pub moves_copies: bool,

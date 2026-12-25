@@ -33,6 +33,7 @@ impl EditorPlugin for BevelEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Mesh)
+        .added_elsewhere()
         .field(
             FieldLook::new("target", "What to cut")
                 .variants(&[("Vertices", "Vertices"), ("Edges", "Edges")]),

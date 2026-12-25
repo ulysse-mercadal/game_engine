@@ -31,6 +31,7 @@ impl EditorPlugin for SolidifyEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Group)
+        .added_elsewhere()
         .field(
             FieldLook::new("thickness", "Thickness")
                 .unit("m")

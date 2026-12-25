@@ -15,3 +15,6 @@ engine_api.workspace = true
 glam.workspace = true
 scene_types.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

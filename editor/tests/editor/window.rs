@@ -32,19 +32,16 @@ pub fn editor(project: &Project) -> Editor {
         &overlay::ENGINE_PLUGIN,
         &debug_view::ENGINE_PLUGIN,
         &shadow::ENGINE_PLUGIN,
-        &animation::ENGINE_PLUGIN,
-        &easing::ENGINE_PLUGIN,
-        &curve_modifiers::ENGINE_PLUGIN,
-        &skeleton::ENGINE_PLUGIN,
-        &material::ENGINE_PLUGIN,
         &modeling::ENGINE_PLUGIN,
-        &rig::ENGINE_PLUGIN,
         &modeling_view::ENGINE_PLUGIN,
         &mesh_operations::ENGINE_PLUGIN,
         &array_modifier::ENGINE_PLUGIN,
         &bevel_modifier::ENGINE_PLUGIN,
+        &boolean_modifier::ENGINE_PLUGIN,
         &cast_modifier::ENGINE_PLUGIN,
+        &decimate_modifier::ENGINE_PLUGIN,
         &deform_modifier::ENGINE_PLUGIN,
+        &displace_modifier::ENGINE_PLUGIN,
         &mirror_modifier::ENGINE_PLUGIN,
         &screw_modifier::ENGINE_PLUGIN,
         &smooth_modifier::ENGINE_PLUGIN,
@@ -53,6 +50,16 @@ pub fn editor(project: &Project) -> Editor {
         &triangulate_modifier::ENGINE_PLUGIN,
         &weld_modifier::ENGINE_PLUGIN,
         &wireframe_modifier::ENGINE_PLUGIN,
+        &network::ENGINE_PLUGIN,
+        &network_effects::ENGINE_PLUGIN,
+        &network_library::ENGINE_PLUGIN,
+        &network_sockets::ENGINE_PLUGIN,
+        &animation::ENGINE_PLUGIN,
+        &easing::ENGINE_PLUGIN,
+        &curve_modifiers::ENGINE_PLUGIN,
+        &skeleton::ENGINE_PLUGIN,
+        &rig::ENGINE_PLUGIN,
+        &material::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
@@ -64,18 +71,15 @@ pub fn editor(project: &Project) -> Editor {
         &asset_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
         &import_editor::EDITOR_PLUGIN,
-        &animation_editor::EDITOR_PLUGIN,
-        &skeleton_editor::EDITOR_PLUGIN,
-        &material_editor::EDITOR_PLUGIN,
-        &brushes_editor::EDITOR_PLUGIN,
-        &paint_editor::EDITOR_PLUGIN,
         &modeling_editor::EDITOR_PLUGIN,
-        &rig_editor::EDITOR_PLUGIN,
         &mesh_operations_editor::EDITOR_PLUGIN,
         &array_modifier_editor::EDITOR_PLUGIN,
         &bevel_modifier_editor::EDITOR_PLUGIN,
+        &boolean_modifier_editor::EDITOR_PLUGIN,
         &cast_modifier_editor::EDITOR_PLUGIN,
+        &decimate_modifier_editor::EDITOR_PLUGIN,
         &deform_modifier_editor::EDITOR_PLUGIN,
+        &displace_modifier_editor::EDITOR_PLUGIN,
         &mirror_modifier_editor::EDITOR_PLUGIN,
         &screw_modifier_editor::EDITOR_PLUGIN,
         &smooth_modifier_editor::EDITOR_PLUGIN,
@@ -84,6 +88,13 @@ pub fn editor(project: &Project) -> Editor {
         &triangulate_modifier_editor::EDITOR_PLUGIN,
         &weld_modifier_editor::EDITOR_PLUGIN,
         &wireframe_modifier_editor::EDITOR_PLUGIN,
+        &network_editor::EDITOR_PLUGIN,
+        &animation_editor::EDITOR_PLUGIN,
+        &skeleton_editor::EDITOR_PLUGIN,
+        &rig_editor::EDITOR_PLUGIN,
+        &material_editor::EDITOR_PLUGIN,
+        &brushes_editor::EDITOR_PLUGIN,
+        &paint_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
     editor.set_language(Language::French);
@@ -237,6 +248,10 @@ pub fn choose_in(window: &mut Window, field: &str, entry: &str) {
 pub fn double_click(window: &mut Window, label: &str) {
     let button = window.get_by_role_and_label(Role::Button, label);
     let position = button.rect().center();
+    double_click_at(window, position);
+}
+
+pub fn double_click_at(window: &mut Window, position: Pos2) {
     window.hover_at(position);
     window.run_steps(1);
     // In a single frame, since the time of a test goes too fast for two clicks.
@@ -248,6 +263,11 @@ pub fn double_click(window: &mut Window, label: &str) {
     });
     window.input_mut().events.extend(events);
     window.run_steps(4);
+}
+
+pub fn is_shown(window: &Window, button: &str) -> bool {
+    let button = window.query_by_role_and_label(Role::Button, button);
+    button.is_some()
 }
 
 pub fn right_click(window: &mut Window, label: &str) {
@@ -309,6 +329,19 @@ pub fn write_number(window: &mut Window, field: &str, text: &str) {
     press(window, Modifiers::COMMAND, Key::A);
     type_text(window, text);
     press(window, Modifiers::NONE, Key::Enter);
+}
+
+/// Waits for what is done in the background, then lets the panels use it.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+pub fn finish_tasks(window: &mut Window) {
+    for _ in 0..2 {
+        let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
+        tasks.wait();
+        window.run_steps(3);
+    }
 }
 
 /// Drags the last number that starts with this text to the right.

@@ -85,8 +85,14 @@ jobs:
             build/macos-check
           key: macos-check-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
           restore-keys: macos-check-
+      # Lua is written in C, which the compiler of Linux cannot build for macOS.
+      - name: Install a C compiler for macOS
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - name: Check
-        run: cargo check --locked --workspace --target "$TARGET" --target-dir build/macos-check
+        run: cargo-zigbuild check --locked --workspace --target "$TARGET" --target-dir build/macos-check
 
   miri:
     name: miri
@@ -105,5 +111,6 @@ jobs:
         run: MIRIFLAGS="$MIRIFLAGS -Zmiri-tree-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --lib --test query --test world --test migration --test robustness --test groups --test relations
       # rayon::in_place_scope itself breaks the experimental aliasing rules when
       # a worker is slow to leave its last job. Races are still detected.
+      # So every test that runs systems is in this one.
       - name: Check the scheduler for data races
         run: MIRIFLAGS="$MIRIFLAGS -Zmiri-disable-stacked-borrows" cargo "+$TOOLCHAIN" miri test --locked -p ecs --test schedule

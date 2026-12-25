@@ -36,20 +36,27 @@ pub enum FileState {
     Failed(String),
 }
 
-/// Tells whether two contents are the same.
+/// Tells whether two contents are the same. This is the FNV-1a hash.
+///
+/// # Arguments
+///
+/// * `content` - The bytes of a file.
 pub fn digest(content: &[u8]) -> u64 {
-    // The FNV-1a hash.
     content.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-/// The same for two images with the same pixels, whatever their files.
+/// The same for two images with the same pixels, whatever their files. It is the same hash as
+/// [`digest`], but with 8 bytes at a time because images are large.
+///
+/// # Arguments
+///
+/// * `image` - The image.
 pub fn fingerprint(image: &Image) -> u64 {
     let size = image.size().map(u64::from);
     let (groups, end) = image.pixels().as_chunks::<8>();
     let groups = groups.iter().map(|group| u64::from_le_bytes(*group));
-    // The same as `digest`, but with 8 bytes at a time: images are large.
     let start = digest(end) ^ (size[0] << 32 | size[1]);
     groups.fold(start, |hash, group| {
         (hash ^ group)
@@ -59,34 +66,66 @@ pub fn fingerprint(image: &Image) -> u64 {
 }
 
 impl MaterialFiles {
+    /// What is known of a file. `None` if nothing needs it.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     pub fn state(&self, path: &str) -> Option<&FileState> {
         self.files.get(path).map(|file| &file.state)
     }
 
+    /// The files that are known.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.files.keys().map(String::as_str)
     }
 
     /// Adds a file that is only in memory, unless it is already known.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     pub fn add(&mut self, path: &str) {
         let file = self.files.entry(path.to_owned()).or_default();
         file.state = FileState::Ready;
     }
 
+    /// Forgets a file that nothing needs.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     pub fn forget(&mut self, path: &str) {
         self.files.remove(path);
     }
 
+    /// Tells that a file is being read.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     pub fn start_reading(&mut self, path: &str) {
         self.files.entry(path.to_owned()).or_default().state = FileState::Reading;
     }
 
+    /// Tells that a file cannot be read.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
+    /// * `error` - Why, for the user.
     pub fn fail(&mut self, path: &str, error: String) {
         self.files.entry(path.to_owned()).or_default().state = FileState::Failed(error);
     }
 
-    /// Tells that an asset is what the disk has. `digest` is the one of the file, and
-    /// `fingerprint` the one of the image, if it is one.
+    /// Tells that an asset is what the disk has.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `path` - The file, from the folder of the project.
+    /// * `digest` - The [`digest`] of the file.
+    /// * `fingerprint` - The [`fingerprint`] of the image, if it is one.
     pub fn set_read(&mut self, assets: &Assets, path: &str, digest: u64, fingerprint: Option<u64>) {
         let file = File {
             state: FileState::Ready,
@@ -98,21 +137,41 @@ impl MaterialFiles {
     }
 
     /// Remembers how an image is used until it is read.
+    ///
+    /// # Arguments
+    ///
+    /// * `image` - The file of the image.
+    /// * `usage` - How it goes on out of its borders, and between its pixels.
     pub fn set_use(&mut self, image: &str, usage: ImageUse) {
         self.uses.insert(image.to_owned(), usage);
     }
 
+    /// How an image is used, whether it is read or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `image` - The file of the image.
     pub fn use_of(&self, assets: &Assets, image: &str) -> ImageUse {
         let known = || self.uses.get(image).copied().unwrap_or_default();
         assets.get(image).map_or_else(known, ImageUse::of)
     }
 
     /// Whether the disk had this content the last time.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
+    /// * `digest` - The [`digest`] of the content.
     pub fn has_digest(&self, path: &str, digest: u64) -> bool {
         self.files.get(path).and_then(|file| file.on_disk) == Some(digest)
     }
 
     /// Forgets the changes that were taken back: the asset is the same as its file again.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
     pub fn refresh(&mut self, assets: &Assets) {
         let paths = self.paths().filter(|path| self.is_changed(assets, path));
         let same = paths.filter(|path| self.is_same(assets, path));
@@ -124,11 +183,23 @@ impl MaterialFiles {
         }
     }
 
+    /// Whether an asset is the same as its file.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `path` - The file, from the folder of the project.
     fn is_same(&self, assets: &Assets, path: &str) -> bool {
         let known = self.files.get(path).and_then(|file| file.fingerprint);
         known.is_some() && known == self.fingerprint(assets, path)
     }
 
+    /// The [`fingerprint`] of an image that is loaded.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `path` - The file, from the folder of the project.
     fn fingerprint(&self, assets: &Assets, path: &str) -> Option<u64> {
         match is_material_file(path) {
             true => Some(digest(&self.encode(assets, path).ok()??)),
@@ -137,6 +208,11 @@ impl MaterialFiles {
     }
 
     /// Whether the asset may not be the same as its file, see [`refresh`](Self::refresh).
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `path` - The file, from the folder of the project.
     pub fn is_changed(&self, assets: &Assets, path: &str) -> bool {
         let Some(file) = self.files.get(path) else {
             return false;
@@ -146,6 +222,14 @@ impl MaterialFiles {
     }
 
     /// What to write for the disk to be the same as the memory.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    ///
+    /// # Errors
+    ///
+    /// Fails if an image cannot be written in the format of its name.
     pub fn changed(&self, assets: &Assets) -> Result<Vec<(String, Vec<u8>)>, String> {
         let changed = self.paths().filter(|path| self.is_changed(assets, path));
         let mut contents = Vec::new();
@@ -157,7 +241,12 @@ impl MaterialFiles {
         Ok(contents)
     }
 
-    /// `None` if there is no such asset.
+    /// The content of the file of an asset. `None` if there is no such asset.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `path` - The file, from the folder of the project.
     fn encode(&self, assets: &Assets, path: &str) -> Result<Option<Vec<u8>>, String> {
         if is_material_file(path) {
             let material = assets.get::<Material>(path);
@@ -169,7 +258,12 @@ impl MaterialFiles {
         image.map(|image| encode_image(path, image)).transpose()
     }
 
-    /// Tells that what [`changed`](Self::changed) gave was written.
+    /// Tells that what [`changed`](Self::changed) gave was written. The others are as on the disk.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `written` - The path and the content of each file.
     pub fn mark_saved<'a>(
         &mut self,
         assets: &Assets,
@@ -180,12 +274,15 @@ impl MaterialFiles {
                 self.set_read(assets, path, digest(content), None);
             }
         }
-        // The others are as on the disk.
         self.refresh(assets);
     }
 
     /// Forgets the files that are not as on the disk, with their assets. They are read again
     /// when something needs them.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
     pub fn forget_changes(&mut self, assets: &mut Assets) {
         let changed = self.paths().filter(|path| self.is_changed(assets, path));
         let changed: Vec<_> = changed.map(str::to_owned).collect();
@@ -199,6 +296,12 @@ impl MaterialFiles {
     }
 }
 
+/// How many times an asset changed. `None` if it is not there.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `path` - The file, from the folder of the project.
 fn revision(assets: &Assets, path: &str) -> Option<u64> {
     match is_material_file(path) {
         true => Some(assets.get_with_revision::<Material>(path)?.1),
@@ -213,6 +316,11 @@ mod tests {
 
     const PATH: &str = "materials/a.material";
 
+    /// Assets with a single material.
+    ///
+    /// # Arguments
+    ///
+    /// * `roughness` - From 0 to 1.
     fn with_material(roughness: f32) -> Assets {
         let mut assets = Assets::default();
         let material = Material {
@@ -223,6 +331,7 @@ mod tests {
         assets
     }
 
+    /// A value that is put back is not a change.
     #[test]
     fn only_what_changed_is_written() {
         let mut assets = with_material(0.1);
@@ -239,7 +348,6 @@ mod tests {
         assets.edit(PATH, |it: &mut Material| it.roughness = 0.2);
         assert!(files.is_changed(&assets, PATH));
         assert_eq!(files.changed(&assets).unwrap().len(), 1);
-        // The disk already has it again.
         assets.edit(PATH, |it: &mut Material| it.roughness = 0.1);
         assert!(files.changed(&assets).unwrap().is_empty());
     }

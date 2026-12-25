@@ -183,11 +183,34 @@ pub enum GamepadButton {
     Right,
 }
 
-/// A key, named after what it writes on an American keyboard. It is a place rather than a
-/// letter: W is Z on a French one, so W, A, S and D are together everywhere.
-#[rustfmt::skip]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Key {
+macro_rules! keys {
+    ($(#[$attribute:meta])* $($name:ident,)*) => {
+        $(#[$attribute])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Key {
+            $($name,)*
+        }
+
+        impl Key {
+            pub const ALL: &[Self] = &[$(Self::$name,)*];
+
+            /// For files and scripts. It never changes.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$name => stringify!($name),)*
+                }
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|key| key.name() == name)
+            }
+        }
+    };
+}
+
+keys! {
+    /// A key, named after what it writes on an American keyboard. It is a place rather than a
+    /// letter: W is Z on a French one, so W, A, S and D are together everywhere.
     A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
     Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
     F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,

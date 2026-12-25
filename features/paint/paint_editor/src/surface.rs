@@ -22,7 +22,8 @@ pub struct Surfaces {
 
 #[derive(Clone, PartialEq)]
 struct ModelKey {
-    mesh: u64,
+    /// Revisions of the meshes that are painted, and of the others.
+    meshes: [Vec<u64>; 2],
     place: Affine3A,
     eye: Viewpoint,
     look: Look,
@@ -31,20 +32,32 @@ struct ModelKey {
     symmetry: [bool; 3],
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct SeamsKey {
-    mesh: u64,
+    meshes: Vec<u64>,
     cover: Cover,
     margin: u32,
 }
 
 impl Surfaces {
+    /// Keeps the image as it is shown flat, for the brush.
+    ///
+    /// # Arguments
+    ///
+    /// * `canvas` - Where the image is on the screen.
     pub fn flat(&mut self, canvas: FlatCanvas) -> &dyn Canvas {
         self.flat.insert(canvas)
     }
 
     /// One for the model, and one for each side that is painted along. None if there is no
     /// model to paint.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `projection` - Where the points of the world are on the screen.
+    /// * `target` - What is painted.
+    /// * `settings` - What the user chose to paint with.
     pub fn model(
         &mut self,
         world: WorldView,
@@ -62,14 +75,20 @@ impl Surfaces {
         self.model.as_ref().map_or(&[], |(_, canvases)| canvases)
     }
 
+    /// What follows the pixels that the model shows. It is only computed again when the model
+    /// changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `target` - What is painted.
+    /// * `margin` - How far it goes, in pixels.
     pub fn seams(&mut self, world: WorldView, target: &Target, margin: u32) -> Arc<Seams> {
         let find = || {
             let assets = world.resource::<Assets>()?;
-            let mesh = assets.get_with_revision::<Mesh>(&target.instance.mesh)?.1;
-            let cover = cover(&assets, target)?;
             Some(SeamsKey {
-                mesh,
-                cover,
+                meshes: revisions(&assets, &target.meshes),
+                cover: cover(&assets, target)?,
                 margin,
             })
         };
@@ -82,14 +101,42 @@ impl Surfaces {
             return seams.clone();
         }
         let assets = world.resource::<Assets>();
-        let mesh = assets.as_ref().and_then(|it| it.get(&target.instance.mesh));
-        let triangles = mesh.into_iter().flat_map(uv_triangles);
+        let assets = assets.as_deref();
+        let meshes = assets.map(|assets| meshes(assets, &target.meshes));
+        let triangles = meshes.into_iter().flatten().flat_map(uv_triangles);
         let seams = Arc::new(Seams::new(key.cover, triangles, margin));
         self.seams = Some((key, seams.clone()));
         seams
     }
 }
 
+/// The meshes that are loaded.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `names` - The meshes to find.
+fn meshes<'a>(assets: &'a Assets, names: &'a [String]) -> impl Iterator<Item = &'a Mesh> {
+    names.iter().filter_map(|name| assets.get(name))
+}
+
+/// How many times each mesh changed.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `names` - The meshes to look at.
+fn revisions(assets: &Assets, names: &[String]) -> Vec<u64> {
+    let known = |name: &String| Some(assets.get_with_revision::<Mesh>(name)?.1);
+    names.iter().filter_map(known).collect()
+}
+
+/// The size of the image that is painted, and how it goes on. `None` until it is read.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `target` - What is painted.
 fn cover(assets: &Assets, target: &Target) -> Option<Cover> {
     let image = assets.get::<Image>(target.image.as_ref().ok()?)?;
     Some(Cover {
@@ -99,6 +146,10 @@ fn cover(assets: &Assets, target: &Target) -> Option<Cover> {
 }
 
 /// Where the triangles of a mesh are in its images.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 pub fn uv_triangles(mesh: &Mesh) -> impl Iterator<Item = UvTriangle> {
     let corners = mesh.indices().chunks_exact(3);
     corners.map(|corners| {
@@ -108,12 +159,25 @@ pub fn uv_triangles(mesh: &Mesh) -> impl Iterator<Item = UvTriangle> {
 }
 
 /// Whether the mesh says where its images go.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 pub fn has_uvs(mesh: &Mesh) -> bool {
     let mut triangles = uv_triangles(mesh);
     triangles.any(|UvTriangle([a, b, c])| (b - a).perp_dot(c - a) != 0.0)
 }
 
 impl ModelKey {
+    /// What the model that is shown depends on. `None` if there is no image to paint. The back is
+    /// only painted if the material shows it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `projection` - Where the points of the world are on the screen.
+    /// * `target` - What is painted.
+    /// * `settings` - What the user chose to paint with.
     fn new(
         world: WorldView,
         projection: &Projection,
@@ -121,11 +185,14 @@ impl ModelKey {
         settings: &PaintSettings,
     ) -> Option<Self> {
         let assets = world.resource::<Assets>()?;
-        let mesh = assets.get_with_revision::<Mesh>(&target.instance.mesh)?.1;
+        let meshes = [&target.meshes, &target.others].map(|names| revisions(&assets, names));
+        if meshes[0].is_empty() {
+            return None;
+        }
         let area = projection.area();
         let eye = *projection.eye();
         Some(Self {
-            mesh,
+            meshes,
             place: world.get::<GlobalTransform>(target.object)?.affine,
             look: Look {
                 min: Vec2::new(area.min.x, area.min.y),
@@ -138,7 +205,6 @@ impl ModelKey {
             cover: cover(&assets, target)?,
             rules: Rules {
                 skips_hidden: settings.skips_hidden,
-                // Nobody sees the back otherwise.
                 skips_back: settings.skips_back || !target.material.double_sided,
                 fades_sides: settings.fades_sides,
             },
@@ -146,23 +212,35 @@ impl ModelKey {
         })
     }
 
+    /// Computes what the brush needs to paint the model.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `target` - What is painted.
     fn build(&self, world: WorldView, target: &Target) -> Vec<ModelCanvas> {
         let assets = world.resource::<Assets>();
-        let mesh = assets.as_ref().and_then(|it| it.get(&target.instance.mesh));
-        let Some(mesh) = mesh else {
+        let Some(assets) = assets.as_deref() else {
             return Vec::new();
         };
         let to_eye = Affine3A::from_mat4(self.eye.to_eye()) * self.place;
         let sides = mirrors(self.symmetry);
         let canvases = sides.map(|side| {
-            let triangles = triangles(mesh, to_eye * Affine3A::from_scale(side));
-            ModelCanvas::new(triangles, self.look, self.cover, self.rules)
+            let to_eye = to_eye * Affine3A::from_scale(side);
+            let triangles = |names| meshes(assets, names).flat_map(|it| triangles(it, to_eye));
+            let painted = triangles(&target.meshes).collect();
+            ModelCanvas::new(painted, self.look, self.cover, self.rules)
+                .with_others(triangles(&target.others))
         });
         canvases.collect()
     }
 }
 
 /// The scales that turn a model into each of the sides to paint, itself first.
+///
+/// # Arguments
+///
+/// * `symmetry` - Whether to paint the other side too, for each axis.
 fn mirrors(symmetry: [bool; 3]) -> impl Iterator<Item = Vec3> {
     let all = (0..8).filter(move |side| (0..3).all(|axis| side >> axis & 1 == 0 || symmetry[axis]));
     all.map(|side| {
@@ -171,6 +249,13 @@ fn mirrors(symmetry: [bool; 3]) -> impl Iterator<Item = Vec3> {
     })
 }
 
+/// The triangles of a mesh, from the eye. A mirror turns the triangles over, so their corners are
+/// put in the other order.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `to_eye` - From the mesh to the eye.
 fn triangles(mesh: &Mesh, to_eye: Affine3A) -> Vec<Triangle> {
     let of_normals = to_eye.matrix3.inverse().transpose();
     let corners = mesh.vertices().iter().map(|vertex| Corner {
@@ -179,7 +264,6 @@ fn triangles(mesh: &Mesh, to_eye: Affine3A) -> Vec<Triangle> {
         uv: vertex.uv.into(),
     });
     let corners: Vec<_> = corners.collect();
-    // A mirror turns the triangles over.
     let order = match to_eye.matrix3.determinant() < 0.0 {
         true => [0, 2, 1],
         false => [0, 1, 2],
@@ -189,6 +273,11 @@ fn triangles(mesh: &Mesh, to_eye: Affine3A) -> Vec<Triangle> {
     triangles.collect()
 }
 
+/// The same models, as something to paint on.
+///
+/// # Arguments
+///
+/// * `models` - The model, and its other sides.
 pub fn as_canvases(models: &[ModelCanvas]) -> Vec<&dyn Canvas> {
     models.iter().map(|model| model as &dyn Canvas).collect()
 }

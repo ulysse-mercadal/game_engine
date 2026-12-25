@@ -2,11 +2,12 @@
 
 mod read;
 
+use edit_mesh_types::{EditableMesh, StoredMesh};
 use engine_api::ecs::{Access, FnSystem, Phase, Resource, SystemContext};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, Task, Tasks, export_plugin};
 use material_types::{ImageUse, MaterialFiles, image_paths, is_image_file, is_material_file};
 use read::{Content, read};
-use scene_types::{Image, Material, MeshInstance};
+use scene_types::{DrawnMeshes, Image, Material, MeshInstance};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -21,10 +22,14 @@ impl LogicPlugin for MaterialPlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<MeshInstance>();
+        registrar.component::<DrawnMeshes>();
+        registrar.component::<EditableMesh>();
         registrar.resource(MaterialFiles::default());
         registrar.resource(Reading::default());
         let access = Access::new()
             .query::<&MeshInstance>()
+            .query::<&DrawnMeshes>()
+            .query::<&EditableMesh>()
             .read_resource::<Tasks>()
             .write_resource::<Assets>()
             .write_resource::<MaterialFiles>()
@@ -51,6 +56,11 @@ struct Reader {
     asset: Option<u64>,
 }
 
+/// Reads the materials that objects use, with their images, and follows their files.
+///
+/// # Arguments
+///
+/// * `ctx` - What the engine gives to a system.
 fn read_files(ctx: &mut SystemContext<'_>) {
     let resources = (
         ctx.resource::<Tasks>(),
@@ -68,10 +78,16 @@ fn read_files(ctx: &mut SystemContext<'_>) {
         reading: &mut reading,
     };
     reader.follow_disk();
-    for object in ctx.query::<&MeshInstance>().iter() {
-        if is_material_file(&object.material) {
-            reader.need(&object.material);
+    let own = ctx.query::<&MeshInstance>();
+    let computed = ctx.query::<&DrawnMeshes>();
+    let computed = computed.iter().flat_map(|meshes| &meshes.0);
+    for mesh in own.iter().chain(computed) {
+        if is_material_file(&mesh.material) {
+            reader.need(&mesh.material);
         }
+    }
+    for object in ctx.query::<&EditableMesh>().iter() {
+        reader.need_all(&object.path);
     }
     reader.need_images();
     reader.take_contents();
@@ -102,10 +118,27 @@ impl FileReader<'_> {
     }
 
     /// Reads a file for the first time.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     fn need(&mut self, path: &str) {
         if self.files.state(path).is_none() {
             self.files.start_reading(path);
             self.start(path);
+        }
+    }
+
+    /// The materials of a mesh, even those that no face has yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The file of the mesh.
+    fn need_all(&mut self, mesh: &str) {
+        let mesh = self.assets.get::<StoredMesh>(mesh).map(|it| it.0.clone());
+        let materials = mesh.iter().flat_map(|mesh| mesh.materials());
+        for material in materials.filter(|material| is_material_file(material)) {
+            self.need(material);
         }
     }
 
@@ -121,6 +154,11 @@ impl FileReader<'_> {
         }
     }
 
+    /// Reads a file in the background.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     fn start(&mut self, path: &str) {
         let usage = self.files.use_of(self.assets, path);
         let (folder, file) = (self.assets.folder.clone(), path.to_owned());
@@ -131,12 +169,20 @@ impl FileReader<'_> {
         self.reading.tasks.insert(path.to_owned(), reader);
     }
 
+    /// How many times an asset changed. `None` if it is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
     fn revision(&self, path: &str) -> Option<u64> {
         let material = self.assets.get_with_revision::<Material>(path);
         let image = self.assets.get_with_revision::<Image>(path);
         material.map(|it| it.1).or(image.map(|it| it.1))
     }
 
+    /// Images are used before materials, which change how they are used. What the user changed or
+    /// gave up since the reading started is left alone. When a file cannot be read again, what was
+    /// read before is kept.
     fn take_contents(&mut self) {
         let mut done = Vec::new();
         self.reading.tasks.retain(|path, reader| {
@@ -145,22 +191,26 @@ impl FileReader<'_> {
             done.extend(result.map(|result| (path.clone(), reader.asset, result)));
             !is_done
         });
-        // Materials change how images are used once these are there.
         done.sort_by_key(|(path, ..)| is_material_file(path));
         for (path, asset, result) in done {
-            // The user changed it, or gave it up, since the reading started.
             if self.revision(&path) != asset || self.files.state(&path).is_none() {
                 continue;
             }
             match result.unwrap_or_else(Err) {
                 Ok(content) => self.take(&path, content),
-                // What was read before is still good.
                 Err(_) if asset.is_some() => {}
                 Err(error) => self.files.fail(&path, error),
             }
         }
     }
 
+    /// Uses what was just read. A material may have changed how an image is used since the reading
+    /// started, so the last way counts.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
+    /// * `content` - What the file has.
     fn take(&mut self, path: &str, content: Content) {
         match content {
             Content::Material(digest, file) => {
@@ -177,7 +227,6 @@ impl FileReader<'_> {
                 if self.files.has_digest(path, digest) {
                     return;
                 }
-                // A material may have changed it since the reading started.
                 let ImageUse { wrap, filter } = self.files.use_of(self.assets, path);
                 (image.wrap, image.filter) = (wrap, filter);
                 self.assets.insert(path, image);
@@ -187,7 +236,13 @@ impl FileReader<'_> {
         }
     }
 
-    /// Follows what a material says about an image, which may already be there.
+    /// Follows what a material says about an image, which may already be there. This is not a
+    /// change of the user, so what is being read is still good.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
+    /// * `usage` - How the image goes on out of its borders, and between its pixels.
     fn use_image(&mut self, path: &str, usage: ImageUse) {
         self.files.set_use(path, usage);
         let image = self.assets.get::<Image>(path);
@@ -197,7 +252,6 @@ impl FileReader<'_> {
             let old = self.revision(path);
             self.assets.insert(path, image);
             self.files.refresh(self.assets);
-            // This is not a change of the user, so what is being read is still good.
             let new = self.revision(path);
             let reader = self.reading.tasks.get_mut(path);
             if let Some(reader) = reader.filter(|reader| reader.asset == old) {

@@ -10,7 +10,9 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
 use glam::Vec3;
 use mesh_tools_types::Selection;
-use modeling_types::{ModifiedMeshes, StackedModifier};
+use modeling_types::{
+    ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
+};
 use scene_types::{Hidden, MeshInstance, Transform};
 use std::sync::Arc;
 
@@ -28,11 +30,13 @@ fn open_modeling() -> Window {
     window
 }
 
-/// A new cube of a meter at the origin, whose mesh is edited.
+/// A new cube of a meter at the origin, whose mesh is edited. It is drawn first: the view goes
+/// around what is drawn.
 fn edit_cube() -> Window {
     let mut window = open_modeling();
     press(&mut window, Modifiers::SHIFT, Key::A);
     click(&mut window, "Cube");
+    wait(&mut window);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Period);
     press(&mut window, Modifiers::NONE, Key::Tab);
@@ -195,6 +199,62 @@ fn a_box_selects_what_is_seen_or_everything() {
 }
 
 #[test]
+fn a_lasso_adds_or_removes_without_moving_the_view() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    let around = [
+        pos2(300.0, 240.0),
+        pos2(1080.0, 240.0),
+        pos2(1080.0, 860.0),
+        pos2(300.0, 860.0),
+    ];
+    lasso(&mut window, Modifiers::COMMAND, &around);
+    let seen = selected(&mut window, Domain::Vertex);
+    assert!((4..8).contains(&seen), "{seen}");
+    let corner = [
+        vec2(-15.0, -15.0),
+        vec2(15.0, -15.0),
+        vec2(15.0, 15.0),
+        vec2(-15.0, 15.0),
+    ];
+    let corner = corner.map(|moved| CORNER + moved);
+    lasso(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, &corner);
+    assert_eq!(selected(&mut window, Domain::Vertex), seen - 1);
+    undo(&mut window);
+    assert_eq!(selected(&mut window, Domain::Vertex), seen);
+    no_message(&window);
+}
+
+/// Drags the right button along a line.
+///
+/// # Arguments
+///
+/// * `window` - The one of the editor.
+/// * `modifiers` - The keys that are held.
+/// * `line` - Where the mouse goes.
+fn lasso(window: &mut Window, modifiers: Modifiers, line: &[Pos2]) {
+    let button = |pos, pressed| editor_api::egui::Event::PointerButton {
+        pos,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers,
+    };
+    window.event(editor_api::egui::Event::ModifiersChanged(modifiers));
+    window.hover_at(line[0]);
+    window.run_steps(1);
+    window.event(button(line[0], true));
+    window.run_steps(1);
+    for point in line {
+        window.hover_at(*point);
+        window.run_steps(1);
+    }
+    window.event(button(line[line.len() - 1], false));
+    window.run_steps(1);
+    window.event(editor_api::egui::Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(3);
+}
+
+#[test]
 fn a_loop_is_cut_under_the_mouse_then_slides() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::COMMAND, Key::R);
@@ -227,6 +287,7 @@ fn the_settings_of_the_last_operation_do_it_again() {
     let mut window = edit_cube();
     // The shape that was just added is the last operation.
     write_number(&mut window, "Taille", "6");
+    finish_tasks(&mut window);
     let [low, high] = bounds(&mesh(&mut window));
     assert_eq!(high - low, Vec3::splat(6.0));
     undo(&mut window);
@@ -333,6 +394,34 @@ fn the_mesh_of_a_model_becomes_editable_and_is_saved() {
 }
 
 #[test]
+fn saving_the_scene_computes_the_meshes_for_the_game() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    open_tab(&mut window, MODELING);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::SHIFT, Key::A);
+    click(&mut window, "Cube");
+    click(&mut window, "Ajouter un modificateur");
+    click(&mut window, "Subdivision");
+    let object = main_object(&mut window);
+    let path = window.state().world().get::<EditableMesh>(object);
+    let path = path.unwrap().path.clone();
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    no_message(&window);
+
+    let mut window = copy.open();
+    wait(&mut window);
+    let world = window.state().world();
+    let objects = world.query::<(Entity, &EditableMesh)>();
+    let object = objects.iter().find(|(_, mesh)| mesh.path == path);
+    let recipe = Recipe::read(world, object.expect("it is saved").0).unwrap();
+    let key = ReadyKey::new(&recipe.source).with_steps(&describe(world, &recipe).unwrap());
+    let scene = copy.0.path().join("scenes/start.scene");
+    let ready = ReadyFile::new(ready_path(&scene)).read(key, &recipe.source);
+    assert_eq!(ready.unwrap().mesh.count(Domain::Face), 24);
+}
+
+#[test]
 fn keys_are_for_the_mesh_that_is_edited() {
     let mut window = edit_cube();
     let object = main_object(&mut window);
@@ -373,4 +462,28 @@ fn objects_are_deleted_from_the_hierarchy_too() {
     click(&mut window, "Crates");
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert!(count(&window) < before);
+}
+
+#[test]
+fn the_menus_go_to_the_next_line_in_a_narrow_view() {
+    let mut window = edit_cube();
+    let top = |window: &Window, name| window.get_by_label(name).rect();
+    let [first, last] = ["Ajouter", "Supprimer"].map(|name| top(&window, name));
+    assert_eq!(first.top(), last.top());
+    window.set_size(vec2(960.0, 900.0));
+    window.run_steps(3);
+    let [first, last] = ["Ajouter", "Supprimer"].map(|name| top(&window, name));
+    assert!(last.top() >= first.bottom(), "{first} {last}");
+    let axes = top(&window, "Tourner la vue");
+    for name in [
+        "Sélectionner",
+        "Maillage",
+        "Sommets",
+        "Arêtes",
+        "Faces",
+        "Supprimer",
+    ] {
+        assert!(!top(&window, name).intersects(axes), "{name}");
+    }
+    no_message(&window);
 }

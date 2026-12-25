@@ -17,8 +17,8 @@ members = [
     "features/*/*",
     "player",
     "tests/architecture",
-    "tests/coding_style",
     "tests/mesh_testing",
+    "tests/coding_style",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",
@@ -70,14 +70,6 @@ shadow = { path = "features/shadow/shadow" }
 debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
-material = { path = "features/material/material" }
-material_editor = { path = "features/material/material_editor" }
-material_editor_types = { path = "features/material/material_editor_types" }
-material_types = { path = "features/material/material_types" }
-brushes_editor = { path = "features/paint/brushes_editor" }
-paint_editor = { path = "features/paint/paint_editor" }
-paint_editor_types = { path = "features/paint/paint_editor_types" }
-paint_types = { path = "features/paint/paint_types" }
 mesh_tools_types = { path = "features/edit_mesh/mesh_tools_types" }
 mesh_operations_editor = { path = "features/mesh_operations/mesh_operations_editor" }
 mesh_operations = { path = "features/mesh_operations/mesh_operations" }
@@ -90,10 +82,16 @@ array_modifier = { path = "features/modifiers/array_modifier" }
 array_modifier_editor = { path = "features/modifiers/array_modifier_editor" }
 bevel_modifier = { path = "features/modifiers/bevel_modifier" }
 bevel_modifier_editor = { path = "features/modifiers/bevel_modifier_editor" }
+boolean_modifier = { path = "features/modifiers/boolean_modifier" }
+boolean_modifier_editor = { path = "features/modifiers/boolean_modifier_editor" }
 cast_modifier = { path = "features/modifiers/cast_modifier" }
 cast_modifier_editor = { path = "features/modifiers/cast_modifier_editor" }
+decimate_modifier = { path = "features/modifiers/decimate_modifier" }
+decimate_modifier_editor = { path = "features/modifiers/decimate_modifier_editor" }
 deform_modifier = { path = "features/modifiers/deform_modifier" }
 deform_modifier_editor = { path = "features/modifiers/deform_modifier_editor" }
+displace_modifier = { path = "features/modifiers/displace_modifier" }
+displace_modifier_editor = { path = "features/modifiers/displace_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }
 mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
 screw_modifier = { path = "features/modifiers/screw_modifier" }
@@ -110,6 +108,22 @@ weld_modifier = { path = "features/modifiers/weld_modifier" }
 weld_modifier_editor = { path = "features/modifiers/weld_modifier_editor" }
 wireframe_modifier = { path = "features/modifiers/wireframe_modifier" }
 wireframe_modifier_editor = { path = "features/modifiers/wireframe_modifier_editor" }
+material = { path = "features/material/material" }
+material_editor = { path = "features/material/material_editor" }
+material_editor_types = { path = "features/material/material_editor_types" }
+material_types = { path = "features/material/material_types" }
+brushes_editor = { path = "features/paint/brushes_editor" }
+paint_editor = { path = "features/paint/paint_editor" }
+paint_editor_types = { path = "features/paint/paint_editor_types" }
+paint_types = { path = "features/paint/paint_types" }
+network = { path = "features/network/network" }
+network_editor = { path = "features/network/network_editor" }
+network_editor_types = { path = "features/network/network_editor_types" }
+network_effects = { path = "features/network/network_effects" }
+network_library = { path = "features/network/network_library" }
+network_script_types = { path = "features/network/network_script_types" }
+network_sockets = { path = "features/network/network_sockets" }
+network_types = { path = "features/network/network_types" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 rig = { path = "features/rig/rig" }
@@ -125,6 +139,9 @@ shader_pass = { path = "features/shader_pass/shader_pass" }
 skeleton = { path = "features/skeleton/skeleton" }
 skeleton_editor = { path = "features/skeleton/skeleton_editor" }
 skeleton_types = { path = "features/skeleton/skeleton_types" }
+uv = { path = "features/uv/uv" }
+uv_editor = { path = "features/uv/uv_editor" }
+uv_types = { path = "features/uv/uv_types" }
 stats_editor = { path = "features/stats/stats_editor" }
 
 mesh_testing = { path = "tests/mesh_testing" }
@@ -139,6 +156,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }
 gilrs = "0.11"
 getrandom = "0.4"
+full_moon = { version = "3.2", default-features = false, features = ["lua54"] }
 # bevy_reflect decides the version.
 glam = "0.33"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "persistence", "wayland", "wgpu_no_default_features", "x11"] }
@@ -150,6 +168,7 @@ gltf = { version = "1.4", default-features = false, features = ["utils", "names"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libloading = "0.9.1"
+manifold-rust = "0.19"
 rayon = "1.12"
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
@@ -161,6 +180,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
 base64 = "0.22"
 urlencoding = "2"
+mlua = { version = "0.12", default-features = false, features = ["lua54", "send", "vendored"] }
 muda = { version = "0.22", default-features = false }
 png = "0.18"
 pollster = "0.4"
@@ -193,6 +213,10 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.material_types]
+opt-level = 3
+
+# It solves large systems of equations.
+[profile.dev.package.uv_types]
 opt-level = 3
 
 [profile.release]

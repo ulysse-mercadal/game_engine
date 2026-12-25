@@ -3,12 +3,11 @@ mod common;
 use bevy_reflect::Reflect;
 use common::{Name, Position};
 use ecs::{
-    Access, ChildOf, Component, ComponentDescriptor, EcsError, Entity, FnSystem, Host, Lifecycle,
-    MigrationError, Phase, Relation, Schedule, Value, World,
+    ChildOf, Component, ComponentDescriptor, EcsError, Entity, Host, Lifecycle, MigrationError,
+    Relation, Value, World,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 #[derive(Component, Reflect, Default)]
 #[component(id = "test.aims_at", relation = "detach")]
@@ -227,31 +226,6 @@ fn a_new_entity_can_have_children_right_away() {
     let child = deferred.spawn(ChildOf(parent));
     world.flush();
     assert_eq!(world.sources::<ChildOf>(parent), [child]);
-}
-
-#[test]
-fn systems_read_links_they_declared() {
-    let mut world = World::new();
-    let parent = world.spawn(()).unwrap();
-    let child = spawn_child(&mut world, parent);
-    let found = Arc::new(Mutex::new(Vec::<Entity>::new()));
-    let output = found.clone();
-    let mut schedule = Schedule::default();
-    let access = Access::new().query::<&ChildOf>();
-    let declared = FnSystem::new("declared", access, move |ctx| {
-        output
-            .lock()
-            .unwrap()
-            .extend(ctx.sources::<ChildOf>(parent));
-    });
-    let undeclared = FnSystem::new("undeclared", Access::new(), move |ctx| {
-        ctx.sources::<ChildOf>(parent);
-    });
-    schedule.add(Phase::Update, declared).unwrap();
-    schedule.add(Phase::Update, undeclared).unwrap();
-    schedule.run(&mut world, Duration::ZERO);
-    assert_eq!(*found.lock().unwrap(), [child]);
-    assert_eq!(schedule.take_failures().len(), 1);
 }
 
 fn rebuild<T: Component>(world: &mut World) {

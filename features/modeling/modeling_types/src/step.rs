@@ -1,7 +1,11 @@
-use crate::{ModifierError, ModifierKind, ModifierSettings, Modifiers, Places};
+use crate::{
+    Description, ModifiedMeshes, ModifierError, ModifierKind, ModifierSettings, Modifiers, Places,
+    modifiers_of,
+};
 use edit_mesh_types::EditMesh;
-use engine_api::ecs::{Entity, World};
+use engine_api::ecs::{Entity, Prefab, World};
 use engine_api::{Extensions, SharedExtension};
+use std::sync::Arc;
 
 /// One modifier of an object, ready to be applied on any thread.
 pub struct ModifierStep {
@@ -11,36 +15,135 @@ pub struct ModifierStep {
     settings: Box<dyn ModifierSettings>,
     places: Places,
     follows_objects: bool,
+    follows_meshes: bool,
+}
+
+type Settings = Box<dyn ModifierSettings>;
+
+/// Reads the settings of a modifier. `None` if it is not one that is known and enabled.
+///
+/// # Arguments
+///
+/// * `world` - Where the modifier is.
+/// * `extensions` - The plugins that bring the modifiers.
+/// * `modifier` - The entity with the settings.
+fn settings_of(
+    world: &World,
+    extensions: &Extensions,
+    modifier: Entity,
+) -> Option<(SharedExtension<dyn ModifierKind>, Settings)> {
+    let mut kinds = extensions.get::<Modifiers>();
+    kinds.find_map(|kind| {
+        let settings = kind.call(|kind| kind.settings(world, modifier)).flatten()?;
+        Some((kind.share(), settings))
+    })
+}
+
+/// The mesh of an object once its modifiers are applied. `None` if it is not there, or if one of
+/// these modifiers needs the mesh of another object: neither could be computed first.
+///
+/// # Arguments
+///
+/// * `world` - Where the objects are.
+/// * `extensions` - The plugins that bring the modifiers.
+/// * `object` - The one with the mesh.
+/// * `user` - The one that needs it.
+fn mesh_of(
+    world: &World,
+    extensions: &Extensions,
+    object: Entity,
+    user: Entity,
+) -> Option<Arc<EditMesh>> {
+    let mut seen = vec![object];
+    let mut index = 0;
+    while let Some(next) = seen.get(index).copied() {
+        if next == user {
+            return None;
+        }
+        for modifier in modifiers_of(world, next) {
+            let settings = settings_of(world, extensions, modifier);
+            let needed = settings.and_then(|(kind, settings)| kind.call(|_| settings.meshes()));
+            let needed = needed.unwrap_or_default().into_iter();
+            let needed: Vec<_> = needed.filter(|other| !seen.contains(other)).collect();
+            seen.extend(needed);
+        }
+        index += 1;
+    }
+    let modified = world.resource::<ModifiedMeshes>()?;
+    Some(modified.0.get(&object)?.mesh.clone())
 }
 
 impl ModifierStep {
-    /// `None` if the entity has no modifier that is known and enabled.
+    /// Reads a modifier. `None` if it is not one that is known and enabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifier is.
+    /// * `extensions` - The plugins that bring the modifiers.
+    /// * `object` - The one that has the modifier.
+    /// * `modifier` - The entity with the settings.
     pub fn read(
         world: &World,
         extensions: &Extensions,
         object: Entity,
         modifier: Entity,
     ) -> Option<Self> {
-        let mut kinds = extensions.get::<Modifiers>();
-        let (kind, settings) = kinds.find_map(|kind| {
-            let settings = kind.call(|kind| kind.settings(world, modifier)).flatten()?;
-            Some((kind.share(), settings))
-        })?;
+        let (kind, settings) = settings_of(world, extensions, modifier)?;
         let others = kind.call(|_| settings.objects()).unwrap_or_default();
+        let with_mesh = kind.call(|_| settings.meshes()).unwrap_or_default();
+        let mut places = Places::new(world, object, &others);
+        for other in &with_mesh {
+            if let Some(mesh) = mesh_of(world, extensions, *other, object) {
+                places = places.with_mesh(*other, mesh);
+            }
+        }
         Some(Self {
             modifier,
             kind,
             settings,
-            places: Places::new(world, object, &others),
+            places,
             follows_objects: !others.is_empty(),
+            follows_meshes: !with_mesh.is_empty(),
         })
     }
 
     /// Whether it gives the same mesh as another one, from the same one.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The one to compare with.
     pub fn is_same(&self, other: &Self) -> bool {
         self.modifier == other.modifier
             && self.settings.is_same(&*other.settings)
             && self.places == other.places
+    }
+
+    /// Adds everything that changes its result to a description, without the numbers that
+    /// entities have at the moment. `None` if the settings cannot be written.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifier is.
+    /// * `description` - What the modifiers before it wrote.
+    pub fn describe(&self, world: &World, description: &mut Description) -> Option<()> {
+        let others = self.kind.call(|_| self.settings.objects())?;
+        let number = |entity| {
+            let position = others.iter().position(|other| *other == entity);
+            position.map_or(Entity::default(), |it| Prefab::reference(it as u32))
+        };
+        let (id, revision) = self.kind.call(|kind| (kind.component(), kind.revision()))?;
+        let saved = world.save_component_with(self.modifier, id, &number)?;
+        let saved = saved.ok()?;
+        let places = others.iter().map(|other| self.places.get(*other));
+        let places = places.map(|place| Some(place?.to_cols_array().map(f32::to_bits)));
+        let places: Vec<_> = places.collect();
+        let meshes = self.kind.call(|_| self.settings.meshes())?;
+        let meshes = meshes.iter().map(|other| self.places.mesh(*other).cloned());
+        let (version, settings) = (saved.version, saved.value);
+        let text = format!("{id} {revision} {version} {settings} {places:?}\n");
+        description.text.push_str(&text);
+        description.meshes.extend(meshes);
+        Some(())
     }
 
     /// Whether it changes when other objects move.
@@ -48,6 +151,20 @@ impl ModifierStep {
         self.follows_objects
     }
 
+    /// Whether it changes when the meshes of other objects do.
+    pub fn follows_meshes(&self) -> bool {
+        self.follows_meshes
+    }
+
+    /// Applies the modifier, and returns the new mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifier refuses the mesh, or if it panics.
     pub fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
         let result = self.kind.call(|_| self.settings.apply(mesh, &self.places));
         result.unwrap_or_else(|| Err(ModifierError::new("the modifier stopped working")))

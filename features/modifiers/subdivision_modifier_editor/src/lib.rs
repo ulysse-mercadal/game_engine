@@ -31,6 +31,7 @@ impl EditorPlugin for SubdivisionEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Grid)
+        .added_elsewhere()
         .field(FieldLook::new("levels", "Levels").limits(0.0, 6.0))
         .field(FieldLook::new("is_simple", "Keep the shape"))
 }

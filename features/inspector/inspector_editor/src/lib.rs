@@ -447,7 +447,9 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &
         let looks = ctx.looks;
         let missing = ctx.world.components().filter(missing);
         let missing = missing.map(|component| (component, looks.get(component.id)));
-        let mut missing: Vec<_> = missing.filter(is_visible).collect();
+        let missing = missing.filter(is_visible);
+        let is_in_menu = |look: Option<&ComponentLook>| look.is_none_or(|look| look.is_in_menu);
+        let mut missing: Vec<_> = missing.filter(|(_, look)| is_in_menu(*look)).collect();
         missing.sort_by_key(|(component, _)| name(component));
         ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
             for (component, look) in missing {

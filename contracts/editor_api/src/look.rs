@@ -19,6 +19,8 @@ pub struct ComponentLook {
     pub is_always_on: bool,
     /// Whether objects with the component can have its icon.
     pub is_on_objects: bool,
+    /// Whether it is in the menu that adds a component.
+    pub is_in_menu: bool,
     pub fields: Vec<FieldLook>,
     pub outline: Option<Outline>,
 }
@@ -79,6 +81,7 @@ impl ComponentLook {
             is_hidden: false,
             is_always_on: false,
             is_on_objects: true,
+            is_in_menu: true,
             fields: Vec::new(),
             outline: None,
         }
@@ -102,6 +105,13 @@ impl ComponentLook {
     /// Keeps the icon out of the hierarchy, for a component that does not tell what an object is.
     pub fn without_object_icon(mut self) -> Self {
         self.is_on_objects = false;
+        self
+    }
+
+    /// Takes it out of the menu that adds a component: it does nothing alone, and has its own
+    /// button in another panel.
+    pub fn added_elsewhere(mut self) -> Self {
+        self.is_in_menu = false;
         self
     }
 
