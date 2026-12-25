@@ -18,16 +18,29 @@ pub struct Inactive;
 /// Activity of entities.
 impl World {
     /// Whether neither the entity nor one of its parents is [`Inactive`].
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn is_active(&self, entity: Entity) -> bool {
         !self.inactive.contains(&entity)
     }
 
     /// Whether this component can change which entities are active.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
     pub(crate) fn decides_activity(&self, component: usize) -> bool {
         matches!(self.components.id_of(component), Inactive::ID | ChildOf::ID)
     }
 
-    /// Call it after [`Inactive`] or the parent of an entity changed.
+    /// Works out again whether an entity and those below it are active. Call it after
+    /// [`Inactive`] or the parent of an entity changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub(crate) fn update_activity(&mut self, entity: Entity) {
         let mut waiting = vec![entity];
         while let Some(entity) = waiting.pop() {
@@ -46,6 +59,11 @@ impl World {
         }
     }
 
+    /// Whether an entity is turned off, or below one that is not active.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn should_be_inactive(&self, entity: Entity) -> bool {
         let parent = self.get::<ChildOf>(entity).map(|link| link.0);
         self.is_enabled::<Inactive>(entity) == Some(true)
@@ -53,6 +71,11 @@ impl World {
     }
 
     /// Applies the state of its entity to a component that was just attached.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
+    /// * `entity` - The entity.
     pub(crate) fn follow_activity(&mut self, component: usize, entity: Entity) {
         if !self.is_active(entity) {
             self.set_component_active(component, entity, false);
@@ -61,6 +84,10 @@ impl World {
 
     /// Same as [`World::follow_activity`] for a storage that was just rebuilt. Observers
     /// are not told, since nothing changed for them.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
     pub(crate) fn restore_activity(&mut self, component: usize) {
         if self.components.descriptor(component).is_always_active {
             return;
@@ -73,6 +100,14 @@ impl World {
         }
     }
 
+    /// Shows or hides a component of an entity from the queries. Nothing happens for
+    /// those that are always active.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
+    /// * `entity` - The entity.
+    /// * `active` - Whether the entity is active.
     fn set_component_active(&mut self, component: usize, entity: Entity, active: bool) {
         if self.components.descriptor(component).is_always_active {
             return;

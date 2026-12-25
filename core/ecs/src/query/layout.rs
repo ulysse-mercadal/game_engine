@@ -38,6 +38,10 @@ impl Layout {
     };
 
     /// For a term that needs the component of this column.
+    ///
+    /// # Arguments
+    ///
+    /// * `column` - The storage, if there is one.
     pub fn of_column<T>(column: Option<&Column<T>>) -> Self {
         let Some((group, members)) = column.and_then(Column::members) else {
             return Self::UNKNOWN;
@@ -61,6 +65,11 @@ impl Layout {
         self
     }
 
+    /// Layout of a query that needs both.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - Layout of the other part.
     pub fn and(self, other: Self) -> Self {
         let is_uniform = self.is_uniform && other.is_uniform;
         match (self.group, other.group) {
@@ -97,6 +106,10 @@ impl Layout {
     }
 
     /// Only one group can guide a query: prefer the one it needs the most of.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - Layout of the other part.
     fn larger_requirement(self, other: Self) -> Self {
         let missing = |layout: &Self| {
             let group = layout.group;
