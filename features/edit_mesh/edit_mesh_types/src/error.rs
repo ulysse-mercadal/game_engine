@@ -21,4 +21,10 @@ pub enum EditMeshError {
     },
     #[error("the vertex {0} has a weight for a group that does not exist")]
     UnknownGroup(usize),
+    #[error("it is not a mesh of the editor")]
+    NotAMesh,
+    #[error("it was made by a more recent version of the editor")]
+    TooRecent,
+    #[error("the file is damaged: {0}")]
+    Damaged(String),
 }

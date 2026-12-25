@@ -186,6 +186,39 @@ fn a_face_without_a_surface_is_not_added() {
 }
 
 #[test]
+fn a_file_keeps_everything() {
+    let mut mesh = cut(&square());
+    let loose = EditMesh::new(vec![Vec3::ZERO; 3], &[], &[[2, 0]]).unwrap();
+    for (name, values) in [("a", vec![1.5, -2.0]), ("b", vec![0.0, f32::MAX])] {
+        mesh.set_values(Domain::Face, name, values).unwrap();
+    }
+    mesh.set_drawn_uv(names::UV);
+    for mesh in [mesh, loose, cube(), EditMesh::default()] {
+        assert_eq!(EditMesh::from_bytes(&mesh.to_bytes()), Ok(mesh));
+    }
+}
+
+#[test]
+fn a_damaged_file_is_refused() {
+    let bytes = square().to_bytes();
+    for length in 0..bytes.len() {
+        assert!(EditMesh::from_bytes(&bytes[..length]).is_err(), "{length}");
+    }
+    let mut recent = bytes.clone();
+    recent[8] = 200;
+    assert_eq!(EditMesh::from_bytes(&recent), Err(EditMeshError::TooRecent));
+    assert_eq!(EditMesh::from_bytes(b"{}"), Err(EditMeshError::NotAMesh));
+    // Whatever byte is wrong, it must not panic.
+    for index in 0..bytes.len() {
+        let mut wrong = bytes.clone();
+        wrong[index] ^= 0xff;
+        if let Ok(mesh) = EditMesh::from_bytes(&wrong) {
+            mesh.parts();
+        }
+    }
+}
+
+#[test]
 fn values_with_another_type_are_replaced() {
     let mut mesh = square();
     mesh.values_mut::<f32>(Domain::Face, names::MATERIAL)[0] = 2.0;
