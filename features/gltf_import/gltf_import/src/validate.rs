@@ -167,9 +167,13 @@ pub fn view_range(view: &View) -> Result<std::ops::Range<usize>, ImportError> {
 }
 
 pub fn check_image(image: &gltf::json::Image) -> Result<(), ImportError> {
-    let is_embedded = image.buffer_view.is_some() && image.mime_type.is_some();
-    match (image.uri.is_some(), is_embedded) {
-        (false, false) => Err(ImportError::new("it does not say where its data is")),
-        _ => Ok(()),
+    // A view comes first, and needs a type. The file may also have an address.
+    let is_known = match image.buffer_view {
+        Some(_) => image.mime_type.is_some(),
+        None => image.uri.is_some(),
+    };
+    match is_known {
+        true => Ok(()),
+        false => Err(ImportError::new("it does not say where its data is")),
     }
 }

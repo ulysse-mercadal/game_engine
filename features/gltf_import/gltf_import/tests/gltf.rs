@@ -306,6 +306,7 @@ fn a_malformed_image_is_left_out() {
     for image in [
         json!({}),
         json!({ "bufferView": 0 }),
+        json!({ "bufferView": 0, "uri": "red.png" }),
         json!({ "bufferView": 0, "mimeType": "image/png" }),
     ] {
         let mut content = file(4, &[0, 1, 2]);
