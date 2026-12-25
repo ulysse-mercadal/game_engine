@@ -121,8 +121,18 @@ the window needs the library `xkbcommon-x11` under X11.
   Double-click it to add it to the scene, or to open it if it is a scene. `Import` copies
   files of the disk in the project, with those they need. So does dropping them on the
   window, except under Wayland.
+- Animate in the workspace `Animation`, with the gestures and the keys of Blender. Press I to
+  add keys where the selected objects are, or choose any other property in the list at the top
+  of the timeline. Then G moves the keys, S scales them, Shift+D duplicates them, T chooses the
+  interpolation and V the handles. The right button of the mouse opens the list of everything
+  else, and the tab `Curves` shows the values. Space plays the animation.
 - Go from one workspace to another with the tabs at the top, or with Ctrl+Page Up and
   Ctrl+Page Down. Each one has the panels that its task needs, arranged as you left them.
+- Give a material to an object in the panel `Material`. A material that comes with a model is
+  copied in a file of the project to be changed.
+- Paint textures in the workspace `Texture`, on the model or on the image beside it. Select an
+  object, choose what to paint, such as its color or its roughness, and hold the left button.
+  See [Painting](#painting) for the keys.
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
   theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
@@ -169,6 +179,29 @@ modifier, write a component that implements `Modifier`, and register it with
 `provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
 `ModifierLook`. An operation is the same with `provide_operation` and `OperationLook`, which
 also has its menus and its shortcuts.
+
+### Painting
+
+| Key | What it does |
+| --- | --- |
+| F, then move and click | Size of the brush |
+| Shift+F, then move and click | Strength of the brush |
+| `[` and `]` | Smaller and larger brush |
+| X | Swap the two colors |
+| Shift+X | Take the color under the mouse |
+| Ctrl while painting | Paint with the other color. With the clone brush, choose what to copy |
+| Shift while painting | Blur |
+| Escape while painting | Take the stroke back |
+| Alt and the left button, middle or right button | Turn around the model, or slide the image |
+| Home over the image | Show the whole image |
+
+A stroke is a single change to undo. The brush can copy what it does on the other side of the
+model, and spare what is hidden. Colors go past the borders of what the model shows, by the
+number of pixels of `Margin`, for seams not to be seen.
+
+Materials are files `.material`, and textures are images of the project. What was painted is
+written when the scene is saved. A file that another program changes meanwhile is read again,
+unless it was also changed here.
 
 ### Use it with an AI
 
@@ -220,6 +253,12 @@ Plugins of the editor complete each other as those of the engine do, with extens
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
 view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
 user chooses for several panels, such as the current tool, is in `PanelContext::session`.
+
+`paint_editor_types` has those of painting: brushes, blend modes and falloffs. All of the ones
+that come with the editor are in `brushes_editor`, so another plugin can bring its own in the
+same way. `MaterialSlots`, in `material_editor_types`, lists what a material can have an image
+for. A plugin that keeps files with the scene implements `SavesFiles`, which tells what to
+write when the user saves.
 
 ## Playing
 
@@ -294,6 +333,24 @@ To see a model with the default pipeline, without a window:
 ```sh
 build/dev/cargo/debug/snapshot model.glb image.png
 ```
+
+## Animating
+
+The component `Curves` gives the value of properties at each frame. A curve can drive any
+number, angle, vector or switch of any component, that the plugin `animation` finds from its
+type. In a game, `Playback` plays them, and `Timeline` holds the length and the rate of the
+scene.
+
+The ways to go from a key to the next one fill the extension point `Interpolations`, and what
+transforms a whole curve, such as noise or cycles, fills `CurveModifiers`. `easing` and
+`curve_modifiers` do only that. The editor builds the menus and the fields from them, so a new
+one needs nothing else.
+
+The bones and the animations of a glTF file come with its model. A bone is an object like any
+other, that a mesh with a `Skin` follows. Add a `ClipPlayer` to the model to choose which
+animation it plays: the Animation workspace shows it at the current frame, without changing the
+scene. When a game changes its clip, the new one comes little by little. Layers play over it,
+for the whole model or from one bone. While Record is on, whatever changes in the scene gets a key at that frame.
 
 ## Tests
 

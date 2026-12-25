@@ -1,19 +1,19 @@
 //! Finds which object is under the mouse.
 
 use editor_api::WorldView;
-use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity};
+use engine_api::{Assets, Extensions};
 use glam::{BVec3, Vec3};
-use scene_editor_types::Ray;
+use scene_editor_types::{MeshShapes, Ray};
 use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Material, Mesh, MeshInstance};
 
 /// The closest object on the way of a ray.
-pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
-    hit(world, ray).map(|(entity, _)| entity)
+pub fn pick(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<Entity> {
+    hit(world, extensions, ray).map(|(entity, _)| entity)
 }
 
 /// The same, with its distance.
-pub fn hit(world: WorldView, ray: Ray) -> Option<(Entity, f32)> {
+pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entity, f32)> {
     let assets = world.resource::<Assets>()?;
     let instances = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
     let computed = world.query::<(Entity, &DrawnMeshes, &GlobalTransform)>();
@@ -36,9 +36,12 @@ pub fn hit(world: WorldView, ray: Ray) -> Option<(Entity, f32)> {
             direction: to_mesh.transform_vector3(ray.direction),
             ..ray
         };
-        if !crosses_box(local, mesh.bounds()?) {
+        let corners = corners(world, extensions, entity, mesh)?;
+        if !crosses_box(local, corners) {
             return None;
         }
+        let shape = shape(world, extensions, entity, mesh);
+        let mesh = shape.as_ref().unwrap_or(mesh);
         let material = assets.get::<Material>(&object.material);
         let both_sides = material.is_some_and(|material| material.double_sided);
         let distance = distance_to_mesh(mesh, local, both_sides)?;
@@ -48,8 +51,14 @@ pub fn hit(world: WorldView, ray: Ray) -> Option<(Entity, f32)> {
 }
 
 /// Center and radius of a sphere around several objects.
-pub fn bounds_of_all(world: WorldView, entities: &[Entity]) -> Option<(Vec3, f32)> {
-    let spheres = entities.iter().filter_map(|entity| bounds(world, *entity));
+pub fn bounds_of_all(
+    world: WorldView,
+    extensions: &Extensions,
+    entities: &[Entity],
+) -> Option<(Vec3, f32)> {
+    let spheres = entities
+        .iter()
+        .filter_map(|entity| bounds(world, extensions, *entity));
     spheres.reduce(|(center, radius), (other, other_radius)| {
         let distance = center.distance(other);
         if distance + other_radius <= radius {
@@ -64,7 +73,7 @@ pub fn bounds_of_all(world: WorldView, entities: &[Entity]) -> Option<(Vec3, f32
 }
 
 /// Center and radius of a sphere around an object.
-pub fn bounds(world: WorldView, entity: Entity) -> Option<(Vec3, f32)> {
+pub fn bounds(world: WorldView, extensions: &Extensions, entity: Entity) -> Option<(Vec3, f32)> {
     let place = world.get::<GlobalTransform>(entity)?;
     let size = || {
         let assets = world.resource::<Assets>()?;
@@ -72,7 +81,10 @@ pub fn bounds(world: WorldView, entity: Entity) -> Option<(Vec3, f32)> {
         let computed = world.get::<DrawnMeshes>(entity);
         let computed = computed.iter().flat_map(|meshes| &meshes.0);
         let meshes = instance.as_deref().into_iter().chain(computed);
-        let boxes = meshes.filter_map(|it| assets.get::<Mesh>(&it.mesh)?.bounds());
+        let boxes = meshes.filter_map(|it| {
+            let mesh = assets.get::<Mesh>(&it.mesh)?;
+            corners(world, extensions, entity, mesh)
+        });
         let [low, high] = boxes.reduce(|[low, high], [a, b]| [low.min(a), high.max(b)])?;
         // Each corner takes each of its numbers from one of the two.
         let corners = (0..8).map(|index| {
@@ -90,6 +102,23 @@ pub fn bounds(world: WorldView, entity: Entity) -> Option<(Vec3, f32)> {
     };
     let is_valid = center.is_finite() && radius.is_finite() && radius > 0.0;
     is_valid.then_some((center, radius))
+}
+
+/// Around the mesh of an object, which a plugin may bend.
+fn corners(
+    world: WorldView,
+    extensions: &Extensions,
+    entity: Entity,
+    mesh: &Mesh,
+) -> Option<[Vec3; 2]> {
+    let shapes = extensions.get::<MeshShapes>();
+    let mut bent = shapes.filter_map(|it| it.call(|it| it.bounds(world, entity, mesh))?);
+    bent.next().or_else(|| mesh.bounds())
+}
+
+fn shape(world: WorldView, extensions: &Extensions, entity: Entity, mesh: &Mesh) -> Option<Mesh> {
+    let mut shapes = extensions.get::<MeshShapes>();
+    shapes.find_map(|it| it.call(|it| it.shape(world, entity, mesh))?)
 }
 
 /// Whether a ray goes through a box, which is much faster to know than for a mesh.
@@ -172,6 +201,10 @@ mod tests {
         world.spawn((object, GlobalTransform { affine })).unwrap()
     }
 
+    fn pick_ahead(world: &World) -> Option<Entity> {
+        pick(WorldView::new(world), &Extensions::default(), FORWARD)
+    }
+
     #[test]
     fn the_closest_object_is_picked_whatever_its_scale() {
         let mut world = world();
@@ -187,7 +220,7 @@ mod tests {
         );
         cube(&mut world, big);
         let small = cube(&mut world, small);
-        assert_eq!(pick(WorldView::new(&world), FORWARD), Some(small));
+        assert_eq!(pick_ahead(&world), Some(small));
     }
 
     #[test]
@@ -215,7 +248,7 @@ mod tests {
             &mut world,
             Affine3A::from_translation(Vec3::new(2.0, 0.0, -3.0)),
         );
-        assert_eq!(pick(WorldView::new(&world), FORWARD), None);
+        assert_eq!(pick_ahead(&world), None);
     }
 
     #[test]
@@ -225,7 +258,7 @@ mod tests {
         cube(&mut world, Affine3A::from_scale(Vec3::splat(20.0)));
         cube(&mut world, Affine3A::from_scale(Vec3::splat(0.05)));
         let far = cube(&mut world, Affine3A::from_translation(Vec3::NEG_Z * 3.0));
-        assert_eq!(pick(WorldView::new(&world), FORWARD), Some(far));
+        assert_eq!(pick_ahead(&world), Some(far));
     }
 
     #[test]
@@ -238,9 +271,9 @@ mod tests {
         world.insert(child, ChildOf(hidden)).unwrap();
         world.insert(hidden, Hidden).unwrap();
         world.insert(inactive, Inactive).unwrap();
-        assert_eq!(pick(WorldView::new(&world), FORWARD), Some(last));
+        assert_eq!(pick_ahead(&world), Some(last));
         world.remove::<Hidden>(hidden);
-        assert_eq!(pick(WorldView::new(&world), FORWARD), Some(hidden));
+        assert_eq!(pick_ahead(&world), Some(hidden));
     }
 
     #[test]

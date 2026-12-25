@@ -1,0 +1,268 @@
+use crate::settings::{PaintSettings, RADIUS};
+use crate::surface::has_uvs;
+use crate::target::{Missing, Target};
+use editor_api::egui::{ScrollArea, Ui};
+use editor_api::ui_kit::{
+    Button, ButtonKind, Icon, Number, Property, caption, check_row, choice, color, icon_button,
+    number, section, tr, tr_with,
+};
+use editor_api::{GameState, Panel, PanelContext};
+use engine_api::{Assets, Extensions};
+use material_editor_types::slots;
+use paint_editor_types::{Reach, blend_modes, falloffs};
+use scene_types::Mesh;
+
+/// Sides that a new image can have.
+const SIZES: [u32; 5] = [256, 512, 1024, 2048, 4096];
+
+/// The texture to paint, and how the brush does it.
+pub struct BrushPanel;
+
+impl Panel for BrushPanel {
+    fn title(&self) -> &str {
+        "Brush"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Brush
+    }
+
+    fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let mut settings = ctx.session.remove::<PaintSettings>().unwrap_or_default();
+        ScrollArea::vertical().show(ui, |ui| {
+            let id = ui.scope_id();
+            let target = Target::find(ctx.world, ctx.selection, &settings, ctx.extensions);
+            section(ui, id.with("texture"), tr("Texture"), 0.0, |ui| {
+                texture_fields(ui, ctx, &mut settings, target.as_ref());
+            });
+            let is_color = target.as_ref().is_ok_and(|it| it.part.is_color) || target.is_err();
+            section(ui, id.with("brush"), tr("Brush"), 0.0, |ui| {
+                brush_fields(ui, ctx.extensions, &mut settings, is_color);
+            });
+            section(ui, id.with("surface"), tr("On the model"), 0.0, |ui| {
+                surface_fields(ui, &mut settings);
+            });
+        });
+        ctx.session.insert(settings);
+    }
+}
+
+fn texture_fields(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    settings: &mut PaintSettings,
+    target: Result<&Target, &&'static str>,
+) {
+    choose_part(ui, ctx.extensions, settings);
+    let target = match target {
+        Ok(target) => target,
+        Err(hint) => return caption(ui, hint),
+    };
+    let mesh = &target.instance.mesh;
+    let assets = ctx.world.resource::<Assets>();
+    let is_flat =
+        assets.is_some_and(|assets| assets.get::<Mesh>(mesh).is_some_and(|it| !has_uvs(it)));
+    if is_flat {
+        return caption(
+            ui,
+            tr("This mesh does not say where its texture goes: it has no UV map."),
+        );
+    }
+    match target.image {
+        Err(Missing::Image) => {}
+        Err(Missing::Pixels) => return caption(ui, tr("The texture is not read.")),
+        Ok(_) => return,
+    }
+    // It would not be undone with the rest when the game stops.
+    if ctx.game != GameState::Stopped {
+        return caption(ui, tr("Stop the game to paint."));
+    }
+    let names = SIZES.map(|size| size.to_string());
+    let names = names.each_ref().map(String::as_str);
+    let current = SIZES.iter().position(|size| *size == settings.size);
+    let label = tr("Size");
+    let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);
+    if let Some(chosen) = Property::new(label).show(ui, field).0 {
+        settings.size = SIZES[chosen];
+    }
+    ui.add_space(4.0);
+    let button = Button::new(tr("Create the texture")).icon(Icon::Add);
+    if button.kind(ButtonKind::Main).wide().show(ui).clicked()
+        && let Some(change) = target.create_image(ctx.world, settings.size)
+    {
+        ctx.commands.run(tr("Create the texture"), change);
+    }
+}
+
+fn choose_part(ui: &mut Ui, extensions: &Extensions, settings: &mut PaintSettings) {
+    let all = slots(extensions);
+    let mut parts = Vec::new();
+    for slot in &all {
+        let of_slot = (0..).zip(slot.parts);
+        parts.extend(of_slot.map(|(index, part)| (slot.id, index, tr(part.label))));
+    }
+    let names: Vec<_> = parts.iter().map(|(_, _, name)| *name).collect();
+    let is_current =
+        |(slot, part, _): &(&str, usize, &str)| *slot == settings.slot && *part == settings.part;
+    let current = parts.iter().position(is_current).unwrap_or(0);
+    let label = tr("Painted");
+    let field = |ui: &mut Ui| choice(ui, label, names.get(current).copied(), &names);
+    if let Some(chosen) = Property::new(label).show(ui, field).0 {
+        let (slot, part, _) = parts[chosen];
+        settings.slot = slot.to_owned();
+        settings.part = part;
+    }
+}
+
+fn brush_fields(
+    ui: &mut Ui,
+    extensions: &Extensions,
+    settings: &mut PaintSettings,
+    is_color: bool,
+) {
+    let Some(kind) = settings.kind(extensions) else {
+        return caption(ui, tr("No plugin has a brush."));
+    };
+    if kind.has_color {
+        match is_color {
+            true => color_fields(ui, settings),
+            false => level_fields(ui, settings),
+        }
+    }
+    let mut values = settings.values(&kind);
+    let level = Number {
+        range: 0.0..=1.0,
+        has_gauge: true,
+        ..Number::default()
+    };
+    let circle = Number {
+        range: f64::from(*RADIUS.start())..=f64::from(*RADIUS.end()),
+        decimals: 0,
+        speed: 1.0,
+        unit: "px",
+        ..Number::default()
+    };
+    if kind.reach == Reach::Circle {
+        number_field(ui, tr("Radius"), &mut settings.radius, &circle);
+    }
+    number_field(ui, tr("Strength"), &mut values.strength, &level);
+    if kind.reach == Reach::Area {
+        number_field(ui, tr("Tolerance"), &mut settings.tolerance, &level);
+    }
+    if kind.has_color {
+        let modes = blend_modes(extensions).into_iter();
+        let modes = modes.map(|mode| (mode.id, mode.label));
+        choose(
+            ui,
+            tr("Blending"),
+            &modes.collect::<Vec<_>>(),
+            &mut values.blend,
+        );
+    }
+    if kind.reach == Reach::Circle {
+        let shapes = falloffs(extensions).into_iter();
+        let shapes = shapes.map(|shape| (shape.id, shape.label));
+        choose(
+            ui,
+            tr("Falloff"),
+            &shapes.collect::<Vec<_>>(),
+            &mut values.falloff,
+        );
+        let spacing = Number {
+            range: 0.01..=5.0,
+            ..Number::default()
+        };
+        number_field(ui, tr("Spacing"), &mut values.spacing, &spacing);
+        if kind.builds_up.is_none() {
+            check_field(ui, tr("Accumulate"), &mut values.builds_up);
+        }
+    }
+    if values != settings.values(&kind) {
+        *settings.values_mut(&kind) = values;
+    }
+    if kind.has_source {
+        caption(ui, tr("Ctrl + click chooses the place to copy."));
+    }
+}
+
+fn color_fields(ui: &mut Ui, settings: &mut PaintSettings) {
+    let labels = [tr("Color"), tr("Other color")];
+    for (label, value) in labels.into_iter().zip(&mut settings.colors) {
+        let edited = Property::new(label)
+            .show(ui, |ui| color(ui, label, *value))
+            .0;
+        if let Some(edited) = edited {
+            *value = edited.value;
+        }
+    }
+    if swap_button(ui) {
+        settings.colors.reverse();
+    }
+}
+
+/// Something that is not a color, such as how rough a surface is.
+fn level_fields(ui: &mut Ui, settings: &mut PaintSettings) {
+    let level = Number {
+        range: 0.0..=1.0,
+        has_gauge: true,
+        ..Number::default()
+    };
+    let labels = [tr("Value"), tr("Other value")];
+    for (label, value) in labels.into_iter().zip(&mut settings.levels) {
+        number_field(ui, label, value, &level);
+    }
+    if swap_button(ui) {
+        settings.levels.reverse();
+    }
+}
+
+fn swap_button(ui: &mut Ui) -> bool {
+    let name = tr("Swap");
+    let field = |ui: &mut Ui| icon_button(ui, Icon::Swap, name).clicked();
+    Property::new(name).show(ui, field).0
+}
+
+fn surface_fields(ui: &mut Ui, settings: &mut PaintSettings) {
+    for (axis, is_on) in ["X", "Y", "Z"].into_iter().zip(&mut settings.symmetry) {
+        check_field(ui, &tr_with("Symmetry {axis}", &[("axis", &axis)]), is_on);
+    }
+    check_field(ui, tr("Occlusion"), &mut settings.skips_hidden);
+    check_field(ui, tr("Front only"), &mut settings.skips_back);
+    check_field(ui, tr("Soft sides"), &mut settings.fades_sides);
+    let mut margin = settings.margin as f32;
+    let options = Number {
+        range: 0.0..=64.0,
+        decimals: 0,
+        speed: 0.2,
+        unit: "px",
+        ..Number::default()
+    };
+    number_field(ui, tr("Margin"), &mut margin, &options);
+    settings.margin = margin.round() as u32;
+}
+
+fn number_field(ui: &mut Ui, label: &str, value: &mut f32, options: &Number) {
+    let field = |ui: &mut Ui| number(ui, label, f64::from(*value), options);
+    if let Some(edited) = Property::new(label).show(ui, field).0 {
+        *value = edited.value as f32;
+    }
+}
+
+fn check_field(ui: &mut Ui, label: &str, value: &mut bool) {
+    if Property::new(label)
+        .show(ui, |ui| check_row(ui, label, *value))
+        .0
+    {
+        *value = !*value;
+    }
+}
+
+/// `all` has the id and the name of each one.
+fn choose(ui: &mut Ui, label: &str, all: &[(&'static str, &'static str)], id: &mut String) {
+    let names: Vec<_> = all.iter().map(|(_, label)| tr(label)).collect();
+    let current = all.iter().position(|(known, _)| known == id).unwrap_or(0);
+    let field = |ui: &mut Ui| choice(ui, label, names.get(current).copied(), &names);
+    if let Some(chosen) = Property::new(label).show(ui, field).0 {
+        *id = all[chosen].0.to_owned();
+    }
+}

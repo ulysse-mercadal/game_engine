@@ -1,10 +1,13 @@
 //! Uses the editor as someone with a mouse and a keyboard would.
 
+mod animation;
 mod assets;
 mod assistant;
 mod extensions;
 mod game;
+mod materials;
 mod modeling;
+mod painting;
 mod properties;
 mod scenes;
 mod selection;

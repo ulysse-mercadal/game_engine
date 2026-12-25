@@ -2,7 +2,7 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{Name, Position, Velocity};
-use ecs::{Component, EcsError, Entity, Event, Host, Lifecycle, Resource, World};
+use ecs::{Changed, ChildOf, Component, EcsError, Entity, Event, Host, Lifecycle, Resource, World};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -305,4 +305,39 @@ fn flush_limit_keeps_the_remaining_changes() {
     assert!(calls.load(Ordering::Relaxed) < 100);
     world.flush();
     assert_eq!(calls.load(Ordering::Relaxed), 100);
+}
+
+#[test]
+fn a_component_is_read_and_changed_without_its_type() {
+    let mut world = World::new();
+    let entity = world.spawn(Position(1.0)).unwrap();
+    let id = Position::ID;
+    let read = |world: &World| {
+        let mut value = None;
+        let is_there = world.inspect_by_id(entity, id, |position| {
+            value = position.try_downcast_ref::<Position>().map(|it| it.0);
+        });
+        assert!(is_there);
+        value
+    };
+    assert_eq!(read(&world), Some(1.0));
+
+    let before = world.moment();
+    assert!(!world.edit_by_id(entity, id, |_| false));
+    let changed = |world: &World| {
+        let changes = world.query_since::<(Entity, Changed<Position>)>(before);
+        changes.iter().count()
+    };
+    assert_eq!(changed(&world), 0);
+    assert!(world.edit_by_id(entity, id, |position| {
+        *position.try_downcast_mut::<Position>().unwrap() = Position(2.0);
+        true
+    }));
+    assert_eq!(read(&world), Some(2.0));
+    assert_eq!(changed(&world), 1);
+
+    assert!(!world.edit_by_id(entity, "test.unknown", |_| true));
+    assert!(!world.edit_by_id(entity, Name::ID, |_| true));
+    let child = world.spawn(ChildOf(entity)).unwrap();
+    assert!(!world.edit_by_id(child, ChildOf::ID, |_| true));
 }

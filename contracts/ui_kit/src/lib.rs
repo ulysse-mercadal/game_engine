@@ -38,7 +38,7 @@ pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
 pub use language::{Language, add_texts, language, set_language, tr, tr_with};
 pub use list::{ItemAction, ListAction, ListItems, list_buttons, next_line};
-pub use menu::{Entry, context_menu, menu, menu_at_pointer};
+pub use menu::{Entry, context_menu, menu, menu_at, menu_at_pointer};
 pub use number::{Edited, Number, number};
 pub use paint::{Truncated, line_text, line_top};
 pub use property::{Property, header, link_toggle, section};
