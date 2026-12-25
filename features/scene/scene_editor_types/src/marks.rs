@@ -58,4 +58,15 @@ pub trait MeshShape: Send + Sync {
     /// * `name` - The asset of the mesh, since an object can have several.
     /// * `mesh` - What this asset is.
     fn shape(&self, world: WorldView, entity: Entity, name: &str, mesh: &Mesh) -> Option<Mesh>;
+
+    /// A number that changes with the [`shape`](Self::shape), to know when to ask for it again.
+    /// `None` if the mesh keeps its shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where to look.
+    /// * `entity` - The object.
+    /// * `name` - The asset of the mesh, since an object can have several.
+    /// * `mesh` - What this asset is.
+    fn pose(&self, world: WorldView, entity: Entity, name: &str, mesh: &Mesh) -> Option<u64>;
 }

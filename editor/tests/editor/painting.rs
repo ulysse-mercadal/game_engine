@@ -7,9 +7,11 @@ use edit_mesh_types::{Domain, names};
 use editor_api::egui::accesskit::{Role, Toggled};
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
-use engine_api::ecs::Entity;
+use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
-use scene_types::{Image, Material, MeshInstance};
+use glam::{Affine3A, Vec3};
+use scene_types::{Image, Material, Mesh, MeshInstance, Transform};
+use skeleton_types::{Binding, Bone, Influence, Influences, SkeletonBone, Skin};
 
 const TEXTURE: &str = "Espace de travail Texture";
 
@@ -121,6 +123,42 @@ fn a_stroke_on_the_model_changes_its_texture_and_is_undone_at_once() {
     let file = std::fs::read(copy.0.path().join(name)).unwrap();
     let saved = image::load_from_memory(&file).unwrap().to_rgba8();
     assert_eq!(changed(&after, saved.as_raw()), 0);
+}
+
+/// A bone holds the whole model, and takes it out of the view.
+#[test]
+fn a_model_is_painted_where_its_bones_put_it() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Scène") + vec2(80.0, 0.0);
+    let name = "holder".to_owned();
+    let world = window.state_mut().world_mut();
+    let mesh = world.get::<MeshInstance>(object).unwrap().mesh.clone();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    let shape = assets.get::<Mesh>(&mesh).unwrap();
+    let pulls = vec![Influence::new([(0, 1.0)]); shape.vertices().len()];
+    let influences = Influences::new(shape, pulls).unwrap();
+    assets.insert(&mesh, influences);
+    drop(assets);
+    let bones = vec![SkeletonBone {
+        name: name.clone(),
+        from_mesh: Affine3A::IDENTITY,
+    }];
+    world.insert(object, Skin::default()).unwrap();
+    world.insert(object, Binding { bones }).unwrap();
+    let away = Transform::at(Vec3::X * 100.0);
+    let bone = world.spawn((Bone { name }, away, ChildOf(object))).unwrap();
+    window.run_steps(3);
+    drag(&mut window, center, center + vec2(40.0, 10.0));
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+
+    let world = window.state_mut().world_mut();
+    world.insert(bone, Transform::default()).unwrap();
+    window.run_steps(3);
+    drag(&mut window, center, center + vec2(40.0, 10.0));
+    assert!(changed(&before, &pixels(&window, object)) > 10);
+    no_message(&window);
 }
 
 /// The brush that fills changes all that has the same color as the corner.

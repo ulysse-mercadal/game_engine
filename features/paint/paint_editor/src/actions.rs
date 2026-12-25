@@ -2,7 +2,7 @@
 
 use crate::hand::{Painting, brush_of, new_stroke};
 use crate::settings::{Held, PaintSettings};
-use crate::surface::as_canvases;
+use crate::surface::{Scene, as_canvases};
 use crate::target::{Missing, Target};
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 use editor_api::egui::{Rect, pos2, vec2};
@@ -338,7 +338,11 @@ impl PaintStroke {
                 let nowhere = || ActionError::new(tr("The eye looks at its own place"));
                 let projection = projection.ok_or_else(nowhere)?;
                 let surfaces = &mut painting.surfaces;
-                as_canvases(surfaces.model(ctx.world, &projection, target, settings))
+                let scene = Scene {
+                    world: ctx.world,
+                    extensions: ctx.extensions,
+                };
+                as_canvases(surfaces.model(scene, &projection, target, settings))
             }
             None => vec![&flat],
         };
