@@ -4,7 +4,7 @@ mod bones;
 mod preview;
 mod shape;
 
-use editor_api::ui_kit::{Icon, Language};
+use editor_api::ui_kit::{Icon, Language, tr};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Previewers, WorldView,
     export_editor_plugin,
@@ -13,6 +13,7 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Manifest};
 use scene_editor_types::{MeshShapes, ViewMarks};
 use skeleton_types::{Bone, Clip, Links, Skeleton};
+use std::collections::BTreeSet;
 
 #[derive(Default)]
 struct SkeletonEditor;
@@ -29,7 +30,9 @@ impl EditorPlugin for SkeletonEditor {
         registrar.provide::<ViewMarks>(Box::new(bones::BoneMarks));
         registrar.provide::<MeshShapes>(Box::new(shape::BentShapes::default()));
         registrar.provide::<Previewers>(Box::new(preview::ClipPreviews));
-        registrar.component(ComponentLook::hidden("scene.previewed"));
+        for id in ["scene.previewed", "skeleton.rest"] {
+            registrar.component(ComponentLook::hidden(id));
+        }
         let name = FieldLook::new("name", "Name in the skeleton");
         registrar.component(
             ComponentLook::new("skeleton.bone", Icon::Bone)
@@ -43,9 +46,42 @@ impl EditorPlugin for SkeletonEditor {
                 .field(FieldLook::new("clip", "Clip").choices(clips))
                 .field(FieldLook::new("is_playing", "Playing"))
                 .field(FieldLook::new("repeats", "Repeats"))
-                .field(FieldLook::new("speed", "Speed").unit("×").decimals(2)),
+                .field(speed())
+                .field(FieldLook::new("fade", "Fade").unit("s").at_least(0.0))
+                .field(layers()),
         );
     }
+}
+
+/// The speed of a clip, for a player and for its layers.
+fn speed() -> FieldLook {
+    FieldLook::new("speed", "Speed").unit("×").decimals(2)
+}
+
+/// The clips over the main one.
+fn layers() -> FieldLook {
+    let weight = FieldLook::new("weight", "Strength").limits(0.0, 1.0);
+    let below = FieldLook::new("below", "Only from the bone").choices(bone_names);
+    FieldLook::new("layers", "Layers")
+        .field(FieldLook::new("clip", "Clip").choices(clips))
+        .field(weight.decimals(2).starts_at(1.0))
+        .field(speed().starts_at(1.0))
+        .field(FieldLook::new("repeats", "Repeats").starts_on())
+        .field(FieldLook::new("is_added", "Add to the others"))
+        .field(below)
+}
+
+/// The bones of the scene, that a layer can start from.
+///
+/// # Arguments
+///
+/// * `world` - where to look
+fn bone_names(world: WorldView) -> Vec<(String, String)> {
+    let bones = world.query::<&Bone>();
+    let names: BTreeSet<_> = bones.iter().map(|bone| bone.name.clone()).collect();
+    let names = names.into_iter().map(|name| (name.clone(), name));
+    let all = (String::new(), tr("Every bone").to_owned());
+    std::iter::once(all).chain(names).collect()
 }
 
 fn clips(world: WorldView) -> Vec<(String, String)> {
