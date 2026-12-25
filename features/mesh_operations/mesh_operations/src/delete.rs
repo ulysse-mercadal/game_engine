@@ -110,7 +110,8 @@ fn needed_edges(mesh: &EditMesh, selection: &Selection, keeps_face: &[bool]) -> 
     is_lost.into_iter().map(|is_lost| !is_lost).collect()
 }
 
-/// Every vertex, except those that lost their last edge.
+/// Whether each vertex stays: all of them, except the selected ones that no edge that
+/// stays uses.
 ///
 /// # Arguments
 ///

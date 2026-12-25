@@ -207,7 +207,9 @@ struct Cutter<'a> {
     mesh: &'a EditMesh,
     topology: &'a Topology,
     builder: MeshBuilder<'a>,
+    /// The vertices of each edge with those that are added, from its first end to the other.
     lines: &'a [Vec<u32>],
+    /// Where each of them is on its edge, from 0 to 1.
     parts: &'a [Vec<f32>],
     /// Edges across faces.
     new: Vec<u32>,

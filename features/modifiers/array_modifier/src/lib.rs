@@ -94,7 +94,8 @@ impl Modifier for Array {
 }
 
 impl Array {
-    /// What goes from a copy to the next one.
+    /// The transform that places a copy from the one before. An object that is not
+    /// found counts for nothing.
     ///
     /// # Arguments
     ///

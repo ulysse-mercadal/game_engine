@@ -13,8 +13,9 @@ use std::collections::{HashMap, HashSet};
 pub struct Fill;
 
 impl Operation for Fill {
-    /// Without a line, a new face goes through the selected vertices, but not if they
-    /// already have a selected face.
+    /// If the selected edges make no closed line, a new face goes through all the
+    /// selected vertices, unless a face is already selected: the surface goes through
+    /// them already.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
@@ -57,8 +58,8 @@ impl Operation for Fill {
 }
 
 /// The closed lines of selected edges. Edges with a face on both sides are left out:
-/// nothing can be filled there. A line stops at a vertex with more than two of these
-/// edges.
+/// nothing can be filled there. So are lines that do not close, and those with a vertex
+/// that has more than two of these edges.
 ///
 /// # Arguments
 ///
@@ -137,8 +138,11 @@ fn around_center(mesh: &EditMesh, selection: &Selection, vertices: &[u32]) -> Ve
     vertices
 }
 
-/// Turns a new face like those around it: it goes along each edge in the other way than
-/// the face that is there. Without a neighbor, it looks up.
+/// Turns a new face like those around it, and returns its vertices in the right order:
+/// it goes along each edge in the other way than the face that is there.
+///
+/// Without a neighbor, or if as many of them ask for each way, the sum of the
+/// coordinates of its normal is not below zero. A flat face then looks up.
 ///
 /// # Arguments
 ///
@@ -173,7 +177,7 @@ pub struct Bridge {
 }
 
 impl Operation for Bridge {
-    /// The selected faces, at the ends of the tunnel, leave.
+    /// The selected faces, at the ends of the tunnel, are removed.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
@@ -218,9 +222,9 @@ impl Operation for Bridge {
 }
 
 impl Bridge {
-    /// The second line, in the order that makes the shortest links. The distance
-    /// between both lines does not count, so that two of them around the same axis are
-    /// easy to match.
+    /// The second line, in the order that makes the shortest links, then turned by
+    /// `twist` vertices. The distance between both lines does not count, so that two of
+    /// them around the same axis are easy to match.
     ///
     /// # Arguments
     ///

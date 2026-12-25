@@ -109,7 +109,8 @@ impl Default for Gesture {
 }
 
 impl Gesture {
-    /// How far to go in space. A written number is a distance along an axis.
+    /// How far to go in space. A written number is a distance along the axis. It is
+    /// ignored when the movement is held to a plane.
     ///
     /// # Arguments
     ///
@@ -144,7 +145,8 @@ impl Gesture {
         self.typed.unwrap_or(self.away).max(0.0)
     }
 
-    /// The axis to turn around, and the angle in radians.
+    /// The axis to turn around, of length 1 if the view is, and the angle in radians. A
+    /// number that the user wrote is in degrees, and is followed as it is.
     ///
     /// The mouse turns the way it is seen, even around an axis that goes away.
     pub fn turn(&self) -> (Vec3, f32) {

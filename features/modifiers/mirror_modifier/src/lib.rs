@@ -77,7 +77,9 @@ impl Modifier for Mirror {
 impl Mirror {
     /// The mesh with its reflection.
     ///
-    /// A face that is in the plane is not copied, or it would be there twice.
+    /// A face whose vertices all become one with their reflection is in the plane. It
+    /// is not copied, or it would be there twice. Without `merge_distance`, every face
+    /// is copied.
     ///
     /// # Arguments
     ///

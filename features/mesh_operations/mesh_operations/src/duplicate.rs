@@ -61,7 +61,9 @@ fn copy_selected(builder: &mut MeshBuilder, selection: &Selection, offset: Vec3)
 pub struct Split;
 
 impl Operation for Split {
-    /// Only what the selected faces have leaves.
+    /// Only the selected faces are detached, with copies of the edges and the vertices
+    /// that they share with others. Edges and vertices that are selected without a face
+    /// stay where they are.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected_faces(mesh)?;
         let selection = Selection::of_faces(mesh, |face| selection.faces[face as usize]);

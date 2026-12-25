@@ -318,8 +318,8 @@ fn what_is_selected_is_deleted() {
     assert_eq!(counts(&delete(&all, Removed::Faces)), [0, 0, 0]);
 }
 
-/// A line across a cube leaves nothing behind it. Two faces that share all of their
-/// sides cannot make another one.
+/// Dissolving the line that was cut across a cube leaves nothing behind it. Faces all
+/// around another one cannot become a single face, because it would have a hole.
 #[test]
 fn what_is_selected_is_dissolved() {
     let dissolve = |mesh: &EditMesh, what| Dissolve { what }.apply(mesh);
