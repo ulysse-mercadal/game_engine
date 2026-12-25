@@ -25,7 +25,8 @@ pub fn pick(mesh: &mut EditMesh, domain: Domain, elements: &[u32]) {
     }
 }
 
-/// The selected elements that the user picked, from the first one to the last one.
+/// The selected elements that the user picked, from the first one to the last one. If something
+/// made several elements from one of them, none of these was picked.
 ///
 /// # Arguments
 ///
@@ -39,7 +40,9 @@ pub fn picks(mesh: &EditMesh, domain: Domain) -> Vec<u32> {
     let picked = ranks.filter(|((rank, is_selected), _)| **rank > 0 && **is_selected);
     let mut picked: Vec<_> = picked.map(|((rank, _), it)| (*rank, it)).collect();
     picked.sort_unstable();
-    picked.into_iter().map(|(_, element)| element).collect()
+    let alone = picked.chunk_by(|a, b| a.0 == b.0);
+    let alone = alone.filter(|same| same.len() == 1).flatten();
+    alone.map(|(_, element)| *element).collect()
 }
 
 /// The last selected element that the user picked.

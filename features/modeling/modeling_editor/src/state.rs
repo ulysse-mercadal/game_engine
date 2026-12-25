@@ -7,6 +7,8 @@ use editor_api::WorldView;
 use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
+use mesh_tools_types::Selection;
+use modeling_editor_types::LastOperation;
 use scene_types::GlobalTransform;
 use std::sync::Arc;
 
@@ -28,6 +30,8 @@ pub struct Modeling {
     /// The button of the mouse that ended something is not released yet.
     pub ignores_mouse: bool,
     pub cage: Cage,
+    /// What to select once an operation is done.
+    pub awaited: Option<Awaited>,
     /// Pixels in a point of the screen.
     pub scale: f32,
 }
@@ -44,12 +48,48 @@ impl Default for Modeling {
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
+            awaited: None,
             scale: 1.0,
         }
     }
 }
 
+/// An operation whose result may not be made of what the user selects.
+pub struct Awaited {
+    /// The mesh before it.
+    pub mesh: Arc<EditMesh>,
+    pub operation: &'static str,
+    /// The largest elements that it leaves selected.
+    pub result: Domain,
+}
+
 impl Modeling {
+    /// Selects smaller elements if the operation that just ended leaves none of those that the user
+    /// selects.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh now.
+    /// * `last` - The last operation that ended.
+    pub fn follow_result(&mut self, mesh: &Arc<EditMesh>, last: Option<&LastOperation>) {
+        let is_new = |awaited: &mut Awaited| !Arc::ptr_eq(&awaited.mesh, mesh);
+        let Some(awaited) = self.awaited.take_if(is_new) else {
+            return;
+        };
+        let is_result = |last: &LastOperation| {
+            last.look.id() == awaited.operation && Arc::ptr_eq(&last.result, mesh)
+        };
+        if !last.is_some_and(is_result) {
+            return;
+        }
+        let selection = Selection::of(mesh);
+        let largest = self.selects.min(awaited.result);
+        let smaller = [Domain::Face, Domain::Edge, Domain::Vertex].into_iter();
+        let mut smaller = smaller.filter(|it| *it <= largest);
+        let is_there = |domain: &Domain| selection.list(*domain).contains(&true);
+        self.selects = smaller.find(is_there).unwrap_or(self.selects);
+    }
+
     /// The mesh that the user changes. `None` if they work on the objects.
     ///
     /// # Arguments

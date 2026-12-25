@@ -8,6 +8,7 @@ use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
 use modeling_types::{Operation, OperationError};
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
 /// Selects the edges around the selected faces.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
@@ -134,11 +135,19 @@ impl Operation for SelectInside {
             true => order.sort_by_key(|region| Reverse(sizes[*region as usize])),
             false => order.sort_by_key(|region| sizes[*region as usize]),
         }
+        let mut around: HashMap<u32, Vec<usize>> = HashMap::new();
+        for (index, sides) in borders.iter().enumerate() {
+            for region in sides {
+                around.entry(*region).or_default().push(index);
+            }
+        }
+        let mut has_side = vec![false; borders.len()];
         let mut wanted = vec![false; faces];
         for region in order {
-            let count = borders.len();
-            borders.retain(|sides| !sides.contains(&region));
-            wanted[region as usize] = borders.len() < count;
+            for border in around.remove(&region).into_iter().flatten() {
+                let is_new = !std::mem::replace(&mut has_side[border], true);
+                wanted[region as usize] |= is_new;
+            }
         }
         if !wanted.contains(&true) {
             return Err(OperationError::new(

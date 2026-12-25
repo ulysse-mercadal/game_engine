@@ -7,14 +7,14 @@ use crate::menus::{bar, buttons, context_menu_id, entries};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, choices, menus, set};
 use crate::pick::Picker;
-use crate::state::{Edited, Modeling};
+use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::Domain;
 
 use editor_api::egui::{Id, Key, Modifiers, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::{context_menu, menu_at_pointer};
 use editor_api::{ActionSettings, Commands};
 use mesh_tools_types::active;
-use modeling_editor_types::{KeptSettings, Operate, Target};
+use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target};
 use scene_editor_types::ToolContext;
 
 /// What each key selects.
@@ -41,6 +41,7 @@ pub fn edit(
     edited: &Edited,
     is_over: bool,
 ) {
+    state.follow_result(&edited.mesh, ctx.session.get::<LastOperation>());
     let choices = choices(ctx.world, ctx.extensions);
     let choices: Vec<_> = choices
         .into_iter()
@@ -202,8 +203,9 @@ fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, 
         settings: ActionSettings(settings),
         ..Operate::default()
     });
-    state.selects = match choice.entry.result {
-        Some(result) => state.selects.min(result),
-        None => state.selects,
-    };
+    state.awaited = choice.entry.result.map(|result| Awaited {
+        mesh: edited.mesh.clone(),
+        operation: choice.look.id(),
+        result,
+    });
 }

@@ -172,8 +172,12 @@ impl Operation for SelectMirrored {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let old = selected(mesh)?;
         let domain = self.what.domain();
-        let farthest = mesh.positions().iter().map(|it| it.abs().max_element());
-        let reach = farthest.fold(0.0, f32::max) * MIRROR_REACH;
+        let places = || mesh.positions().iter().copied();
+        let low = places().reduce(Vec3::min).unwrap_or_default();
+        let high = places().reduce(Vec3::max).unwrap_or_default();
+        let size = (high - low).max_element();
+        let farthest = low.abs().max(high.abs()).max_element();
+        let reach = (size * MIRROR_REACH).max(farthest * 4.0 * f32::EPSILON);
         let sides = [self.x, self.y, self.z].map(|is_on| if is_on { -1.0 } else { 1.0 });
         let sides = Vec3::from_array(sides);
         let place = |element: u32| middle(mesh, self.what, element);
