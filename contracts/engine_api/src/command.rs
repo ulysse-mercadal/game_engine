@@ -20,6 +20,22 @@ pub trait Command: Send {
     fn bytes(&self) -> usize {
         0
     }
+
+    /// The components that it only gives a value to, whatever they were, or `None` if it does
+    /// anything else. During a gesture, only the first way back of each one is kept.
+    fn restores(&self) -> Option<Vec<(Entity, &str)>> {
+        None
+    }
+
+    /// Whether the world already is as this would leave it. A gesture that comes back to where it
+    /// started is not a change.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - What it would change.
+    fn is_done(&self, _world: &World) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -77,6 +93,15 @@ impl Command for Batch {
 
     fn bytes(&self) -> usize {
         self.0.iter().map(|command| command.bytes()).sum()
+    }
+
+    fn restores(&self) -> Option<Vec<(Entity, &str)>> {
+        let restored: Option<Vec<_>> = self.0.iter().map(|command| command.restores()).collect();
+        Some(restored?.concat())
+    }
+
+    fn is_done(&self, world: &World) -> bool {
+        self.0.iter().all(|command| command.is_done(world))
     }
 
     fn targets(&self) -> Vec<Entity> {
@@ -219,18 +244,26 @@ impl Command for DespawnAll {
 
 /// The entities whose removal also removes all the others.
 fn without_dependents(world: &World, entities: &[Entity]) -> Vec<Entity> {
-    let mut kept: Vec<(Entity, HashSet<Entity>)> = Vec::new();
+    let mut kept = HashSet::new();
+    let mut removed = HashSet::new();
     for entity in entities {
         // Entities can depend on each other: one of them is enough.
-        if kept.iter().any(|(_, removed)| removed.contains(entity)) {
+        if !removed.insert(*entity) {
             continue;
         }
-        let mut removed: HashSet<_> = world.dependents(*entity).into_iter().collect();
-        removed.insert(*entity);
-        kept.retain(|(other, _)| !removed.contains(other));
-        kept.push((*entity, removed));
+        let mut next = vec![*entity];
+        while let Some(entity) = next.pop() {
+            for dependent in world.direct_dependents(entity) {
+                match removed.insert(dependent) {
+                    true => next.push(dependent),
+                    false => _ = kept.remove(&dependent),
+                }
+            }
+        }
+        kept.insert(*entity);
     }
-    kept.into_iter().map(|(entity, _)| entity).collect()
+    let entities = entities.iter().copied();
+    entities.filter(|entity| kept.remove(entity)).collect()
 }
 
 /// Puts back entities under the handles they had, so that other commands can still
@@ -259,8 +292,9 @@ impl Respawn {
             let ids = world.component_ids(*entity).into_iter();
             ids.map(|id| (*entity, id))
         });
+        let removed: HashSet<_> = entities.iter().copied().collect();
         let links = entities.iter().flat_map(|it| world.relations_to(*it));
-        let links = links.filter(|(source, _)| !entities.contains(source));
+        let links = links.filter(|(source, _)| !removed.contains(source));
         Ok(Self {
             root,
             components: save_all(world, components)?,
@@ -306,6 +340,22 @@ impl SavedPart {
     }
 }
 
+/// About how much memory a value takes.
+fn bytes_of(value: &Value) -> usize {
+    let inside = match value {
+        Value::String(text) => text.len(),
+        Value::Array(values) => values.iter().map(bytes_of).sum(),
+        Value::Object(fields) => {
+            let fields = fields.iter();
+            fields
+                .map(|(name, value)| size_of::<String>() + name.len() + bytes_of(value))
+                .sum()
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+    };
+    size_of::<Value>() + inside
+}
+
 impl Command for Respawn {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         if let Some(taken) = self.entities.iter().find(|it| world.is_alive(**it)) {
@@ -318,6 +368,11 @@ impl Command for Respawn {
             return Err(error.into());
         }
         Ok(Box::new(Despawn(self.root)))
+    }
+
+    fn bytes(&self) -> usize {
+        let parts = self.components.iter().chain(&self.links);
+        parts.map(|part| bytes_of(&part.saved.value)).sum()
     }
 
     fn targets(&self) -> Vec<Entity> {
@@ -422,6 +477,19 @@ impl Command for RestoreComponent {
             }),
             None => Box::new(RemoveComponent { entity, component }),
         })
+    }
+
+    fn bytes(&self) -> usize {
+        bytes_of(&self.saved.value)
+    }
+
+    fn restores(&self) -> Option<Vec<(Entity, &str)>> {
+        Some(vec![(self.entity, &self.component)])
+    }
+
+    fn is_done(&self, world: &World) -> bool {
+        let current = world.save_component(self.entity, &self.component);
+        current.is_some_and(|current| current.as_ref() == Ok(&self.saved))
     }
 
     fn targets(&self) -> Vec<Entity> {

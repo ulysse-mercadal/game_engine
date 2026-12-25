@@ -2,6 +2,7 @@ use editor_api::Request;
 use editor_api::egui::Id;
 use engine_api::ecs::{Entity, World, catch_panic, drop_safely};
 use engine_api::{Batch, Command, CommandError, apply_safely};
+use std::collections::HashMap;
 
 /// The oldest changes are forgotten past this many.
 const MAX_LENGTH: usize = 1000;
@@ -26,8 +27,73 @@ struct Entry {
     number: u64,
     label: String,
     gesture: Option<Id>,
-    /// What takes the change back, or makes it again, in reverse order.
+    way_back: WayBack,
+}
+
+/// What takes a change back, or makes it again.
+#[derive(Default)]
+struct WayBack {
+    /// In reverse order.
     commands: Vec<Box<dyn Command>>,
+    /// About how much memory they take.
+    bytes: usize,
+    /// The components that the last commands give a value to, see [`Command::restores`].
+    restored: HashMap<Entity, Vec<String>>,
+}
+
+impl WayBack {
+    /// Adds what takes back the last change. Nothing if those before it do it anyway.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - What takes it back.
+    fn push(&mut self, command: Box<dyn Command>) {
+        if self.is_known(&*command) {
+            return drop_safely(command);
+        }
+        self.bytes += catch_panic(|| command.bytes()).unwrap_or_default();
+        self.commands.push(command);
+    }
+
+    /// Whether the commands before this one give a value to all that it does. If not, they will
+    /// for the next one.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - What would be added.
+    fn is_known(&mut self, command: &dyn Command) -> bool {
+        let Some(parts) = catch_panic(|| command.restores()).ok().flatten() else {
+            self.restored.clear();
+            return false;
+        };
+        let mut is_known = true;
+        for (entity, component) in parts {
+            let known = self.restored.entry(entity).or_default();
+            if !known.iter().any(|it| it == component) {
+                known.push(component.to_owned());
+                is_known = false;
+            }
+        }
+        is_known
+    }
+
+    /// Whether the world already is as it would leave it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - What was changed.
+    fn is_done(&self, world: &World) -> bool {
+        let mut commands = self.commands.iter();
+        commands.all(|command| catch_panic(|| command.is_done(world)).unwrap_or_default())
+    }
+}
+
+impl From<Box<dyn Command>> for WayBack {
+    fn from(command: Box<dyn Command>) -> Self {
+        let mut way_back = Self::default();
+        way_back.push(command);
+        way_back
+    }
 }
 
 /// Changes that will be undone as one, or taken back if one of them fails. See [`History::begin`].
@@ -93,12 +159,12 @@ impl History {
         self.last_number += 1;
         let is_open = std::mem::replace(&mut self.is_open, gesture.is_some());
         match self.done.last_mut() {
-            Some(last) if is_open && last.gesture == gesture => last.commands.push(inverse),
+            Some(last) if is_open && last.gesture == gesture => last.way_back.push(inverse),
             _ => self.done.push(Entry {
                 number: self.last_number,
                 label,
                 gesture,
-                commands: vec![inverse],
+                way_back: inverse.into(),
             }),
         }
         self.trim();
@@ -144,17 +210,23 @@ impl History {
         };
         group.undone.into_iter().for_each(drop_safely);
         let label = label.unwrap_or_else(|| first.label.clone());
-        let commands = entries.into_iter().flat_map(|entry| entry.commands);
+        let commands = entries
+            .into_iter()
+            .flat_map(|entry| entry.way_back.commands);
         match self.done.last_mut() {
             Some(last) if group.was_open && gesture.is_some() && last.gesture == gesture => {
-                last.commands.extend(commands);
+                commands.for_each(|command| last.way_back.push(command));
             }
-            _ => self.done.push(Entry {
-                number,
-                label,
-                gesture,
-                commands: commands.collect(),
-            }),
+            _ => {
+                let mut way_back = WayBack::default();
+                commands.for_each(|command| way_back.push(command));
+                self.done.push(Entry {
+                    number,
+                    label,
+                    gesture,
+                    way_back,
+                });
+            }
         }
         self.is_open = gesture.is_some();
         self.trim();
@@ -204,20 +276,28 @@ impl History {
     ) -> Result<(), CommandError> {
         let inverse = apply_safely(command, world)?;
         if let Some(last) = self.done.last_mut() {
-            last.commands.push(inverse);
+            last.way_back.push(inverse);
         }
         Ok(())
     }
 
     fn bytes(&self) -> usize {
-        let commands = self.done.iter().flat_map(|entry| &entry.commands);
-        commands.map(|command| command.bytes()).sum()
+        self.done.iter().map(|entry| entry.way_back.bytes).sum()
     }
 
     /// Nothing can be added to the last change anymore, see
-    /// [`Commands::drag`](editor_api::Commands::drag).
-    pub fn end_gesture(&mut self) {
-        self.is_open = false;
+    /// [`Commands::drag`](editor_api::Commands::drag). It is forgotten if it changed nothing in
+    /// the end.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - What was changed.
+    pub fn end_gesture(&mut self, world: &World) {
+        let was_open = std::mem::replace(&mut self.is_open, false);
+        let last = self.done.last();
+        if was_open && last.is_some_and(|entry| entry.way_back.is_done(world)) {
+            self.done.pop().into_iter().for_each(drop_safely);
+        }
     }
 
     pub fn undo(&mut self, world: &mut World) -> Result<Vec<Entity>, CommandError> {
@@ -265,17 +345,18 @@ fn play(
     to: &mut Vec<Entry>,
     world: &mut World,
 ) -> Result<Vec<Entity>, CommandError> {
-    let Some(mut entry) = from.pop() else {
+    let Some(entry) = from.pop() else {
         return Ok(Vec::new());
     };
-    entry.commands.reverse();
-    let inverse = apply_safely(Box::new(Batch(entry.commands)), world)?;
+    let mut commands = entry.way_back.commands;
+    commands.reverse();
+    let inverse = apply_safely(Box::new(Batch(commands)), world)?;
     let targets = targets(&*inverse);
     to.push(Entry {
         number: entry.number,
         label: entry.label,
         gesture: None,
-        commands: vec![inverse],
+        way_back: inverse.into(),
     });
     Ok(targets)
 }
@@ -288,7 +369,9 @@ fn targets(command: &dyn Command) -> Vec<Entity> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine_api::{CommandError, Spawn};
+    use engine_api::{CommandError, SetComponent, Spawn};
+    use glam::Vec3;
+    use scene_types::Transform;
 
     fn change(history: &mut History, world: &mut World) {
         let request = Request {
@@ -412,6 +495,67 @@ mod tests {
             history.run(&mut world, request).unwrap();
         }
         assert_eq!(history.done.len(), 2);
+    }
+
+    /// Moves objects to a place along x, as a part of a gesture.
+    fn move_to(history: &mut History, world: &mut World, objects: &[Entity], place: f32) {
+        let transform = Transform {
+            translation: Vec3::X * place,
+            ..Transform::default()
+        };
+        let places = objects.iter();
+        let request = Request {
+            label: String::new(),
+            gesture: Some(Id::unique("move")),
+            command: Box::new(Batch::of(
+                places.map(|object| SetComponent::new(*object, &transform)),
+            )),
+        };
+        history.run(world, request).unwrap();
+    }
+
+    fn places(world: &World, objects: &[Entity]) -> Vec<f32> {
+        let places = objects.iter();
+        places
+            .map(|object| world.get::<Transform>(*object).unwrap().translation.x)
+            .collect()
+    }
+
+    #[test]
+    fn a_gesture_keeps_one_way_back_for_each_object() {
+        let (mut history, mut world) = (History::default(), World::new());
+        let mut spawn = || world.spawn(Transform::default()).unwrap();
+        let objects = [spawn(), spawn(), spawn()];
+        for place in 1..=50 {
+            move_to(&mut history, &mut world, &objects[..2], place as f32);
+        }
+        for place in 51..=100 {
+            move_to(&mut history, &mut world, &objects, place as f32);
+        }
+        history.end_gesture(&world);
+        assert_eq!(history.done[0].way_back.commands.len(), 2);
+        history.undo(&mut world).unwrap();
+        assert_eq!(places(&world, &objects), [0.0; 3]);
+        history.redo(&mut world).unwrap();
+        assert_eq!(places(&world, &objects), [100.0; 3]);
+        history.undo(&mut world).unwrap();
+        assert_eq!(places(&world, &objects), [0.0; 3]);
+    }
+
+    #[test]
+    fn a_gesture_that_comes_back_is_not_a_change() {
+        let (mut history, mut world) = (History::default(), World::new());
+        let object = world.spawn(Transform::default()).unwrap();
+        history.mark_saved();
+        move_to(&mut history, &mut world, &[object], 1.0);
+        move_to(&mut history, &mut world, &[object], 0.0);
+        assert!(history.is_changed());
+        history.end_gesture(&world);
+        assert_eq!(history.next_undo(), None);
+        assert!(!history.is_changed());
+        move_to(&mut history, &mut world, &[object], 1.0);
+        history.end_gesture(&world);
+        assert_eq!(history.next_undo(), Some(""));
     }
 
     #[test]
