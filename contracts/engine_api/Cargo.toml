@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 ecs.workspace = true
+glam.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

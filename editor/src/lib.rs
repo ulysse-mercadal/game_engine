@@ -1,9 +1,13 @@
 //! The editor, without its window: a world, and the panels that show it.
 
+mod assistant;
 mod bars;
 mod dialogs;
 mod dock;
 mod editor;
+mod file_picker;
+mod game;
+mod game_input;
 mod history;
 mod libraries;
 mod menus;
@@ -12,11 +16,13 @@ mod messages;
 mod native_menu;
 mod panels;
 mod preferences;
-mod project;
+mod project_files;
+mod scenes;
+mod thumbnails;
 mod views;
 mod window;
+mod workspaces;
 
-pub use dock::Layout;
 pub use editor::Editor;
 pub use history::History;
 pub use libraries::Libraries;
@@ -24,3 +30,4 @@ pub use panels::Panels;
 pub use preferences::Preferences;
 pub use project::{Project, ProjectError, Settings};
 pub use window::run;
+pub use workspaces::Workspaces;

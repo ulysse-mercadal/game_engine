@@ -1,5 +1,5 @@
 use crate::paint::{line_text, outline, pill};
-use crate::{CHEVRON, Icon, SMALL, Theme, size};
+use crate::{CHEVRON, Icon, SMALL, Theme, size, tr};
 use egui::{Align2, FontId, Id, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 /// A row of a tree.
@@ -94,8 +94,8 @@ impl TreeRow<'_> {
         let place = Rect::from_center_size(center, Vec2::splat(20.0));
         let response = ui.interact(place, id.with("eye"), Sense::click());
         let (icon, action) = match is_visible {
-            true => (Icon::Visible, "Masquer"),
-            false => (Icon::Hidden, "Afficher"),
+            true => (Icon::Visible, tr("Hide")),
+            false => (Icon::Hidden, tr("Show")),
         };
         let name = format!("{action} {}", self.label);
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
@@ -117,8 +117,8 @@ impl TreeRow<'_> {
         };
         let theme = Theme::of(ui);
         let (icon, action) = match is_open {
-            true => (Icon::ChevronDown, "Replier"),
-            false => (Icon::ChevronRight, "Déplier"),
+            true => (Icon::ChevronDown, tr("Fold")),
+            false => (Icon::ChevronRight, tr("Unfold")),
         };
         let area = Rect::from_center_size(center, Vec2::splat(18.0));
         let response = ui.interact(area, id.with("chevron"), Sense::click());

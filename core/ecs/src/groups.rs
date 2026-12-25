@@ -33,7 +33,7 @@ impl_component_set!(A, B, C, D, E, F, G, H);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GroupId(u64);
 
-/// Entities that have every component of the group, all enabled, are its members.
+/// Entities that have every component of the group, all visible, are its members.
 /// They come first in the storage of each component, in the same order.
 pub(crate) struct Group {
     id: GroupId,

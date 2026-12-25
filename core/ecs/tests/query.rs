@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Name, Position, Velocity};
-use ecs::{Access, Added, Changed, Entity, With, Without, World};
+use ecs::{Access, Added, Changed, Entity, Inactive, Moment, With, Without, World};
 
 fn moving_world(count: u16) -> (World, Vec<Entity>) {
     let mut world = World::new();
@@ -80,7 +80,7 @@ fn disabled_components_are_hidden_but_kept() {
 #[test]
 fn only_written_components_count_as_changed() {
     let (mut world, entities) = moving_world(4);
-    let start = world.tick();
+    let start = world.moment();
 
     for mut position in &mut world.query::<&mut Position>() {
         if position.0 == 2.0 {
@@ -133,13 +133,48 @@ fn parallel_iteration_visits_each_entity_once() {
 fn enabled_component_counts_as_added() {
     let (mut world, entities) = moving_world(2);
     world.set_enabled::<Position>(entities[0], false);
-    let start = world.tick();
+    let start = world.moment();
     assert_eq!(world.query::<With<Position>>().iter().count(), 1);
 
     world.set_enabled::<Position>(entities[0], true);
     let added = world.query_since::<(Entity, Added<Position>)>(start);
     let added: Vec<_> = added.iter().map(|(entity, ())| entity).collect();
     assert_eq!(added, [entities[0]]);
+}
+
+#[test]
+fn a_component_that_queries_stop_to_see_is_lost() {
+    let (mut world, entities) = moving_world(4);
+    let start = world.moment();
+    assert!(!world.lost_since::<Position>(start));
+    assert!(!world.lost_since::<Position>(Moment::default()));
+
+    let changes: [&dyn Fn(&mut World); 4] = [
+        &|world| assert!(world.set_enabled::<Position>(entities[0], false)),
+        &|world| assert!(world.remove::<Position>(entities[1]).is_some()),
+        &|world| assert!(world.despawn(entities[2])),
+        &|world| assert!(world.insert(entities[3], Inactive).unwrap().is_none()),
+    ];
+    for change in changes {
+        let before = world.moment();
+        change(&mut world);
+        assert!(world.lost_since::<Position>(before));
+        assert!(!world.lost_since::<Position>(world.moment()));
+    }
+    let before = world.moment();
+    world.set_enabled::<Position>(entities[0], true);
+    assert!(!world.lost_since::<Position>(before));
+}
+
+#[test]
+fn the_moments_of_another_world_are_before_everything() {
+    let (world, _) = moving_world(3);
+    let other = World::new().moment();
+    assert!(world.knows(world.moment()) && !world.knows(other));
+    let changed = world.query_since::<Changed<Position>>(other);
+    assert_eq!(changed.iter().count(), 3);
+    let changed = world.query_since::<Changed<Position>>(world.moment());
+    assert_eq!(changed.iter().count(), 0);
 }
 
 #[test]

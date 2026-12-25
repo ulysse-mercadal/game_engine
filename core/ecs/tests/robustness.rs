@@ -6,8 +6,8 @@ mod common;
 use bevy_reflect::Reflect;
 use common::Position;
 use ecs::{
-    Access, Component, ComponentDescriptor, EcsError, Entity, Event, FnSystem, Lifecycle, Phase,
-    Resource, Schedule, World,
+    Access, Component, ComponentDescriptor, EcsError, Entity, Event, FnSystem, Host, Lifecycle,
+    Phase, Resource, Schedule, World,
 };
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -7,7 +7,8 @@ pub struct Ray {
     pub origin: Vec3,
     /// Not always of length 1: distances are counted in lengths of it.
     pub direction: Vec3,
-    /// Nothing is hit closer than this distance.
+    /// Nothing is hit closer than this distance. It is negative if the eye also sees what
+    /// is behind it.
     pub start: f32,
 }
 
@@ -57,7 +58,10 @@ impl Projection {
                 }
                 Lens::Orthographic { height, .. } => area.height() / height,
             },
-            near: eye.near.max(1e-4),
+            near: match eye.lens {
+                Lens::Perspective { .. } => eye.near.max(1e-4),
+                Lens::Orthographic { .. } => eye.near,
+            },
             center: area.center(),
         }
     }
@@ -69,7 +73,7 @@ impl Projection {
         Ray::through(&self.eye, inside, self.area.aspect_ratio())
     }
 
-    /// `None` for what is behind the eye.
+    /// `None` for what the eye cannot see, being behind it.
     pub fn point(&self, point: Vec3) -> Option<Pos2> {
         let seen = self.to_eye.transform_point3(point);
         (-seen.z >= self.near).then(|| self.on_screen(seen))
@@ -96,7 +100,7 @@ impl Projection {
     }
 
     /// The length in the world, at the depth of a point, that is one point of the screen.
-    /// `None` behind the eye.
+    /// `None` for what the eye cannot see, being behind it.
     pub fn length_at(&self, point: Vec3) -> Option<f32> {
         let depth = -self.to_eye.transform_point3(point).z;
         (depth >= self.near).then(|| 1.0 / self.scale_at(depth))

@@ -2,13 +2,14 @@ use crate::extension::{ExtensionPoint, Extensions};
 use crate::plugin::LogicPlugin;
 use ecs::{
     Component, ComponentDescriptor, ComponentSet, Deferred, Definition, EcsError, Entity, Event,
-    GroupId, Lifecycle, Phase, Resource, SubscriptionId, SystemConfig, World,
+    GroupId, Host, Lifecycle, Phase, Resource, SubscriptionId, SystemConfig, World,
 };
 
 type Subscribe = Box<dyn FnOnce(&mut World) -> Result<SubscriptionId, EcsError>>;
 type DeclareEvent = Box<dyn FnOnce(&mut World)>;
 /// Can be called again if the group was refused.
 pub type AddGroup = fn(&mut World) -> Result<GroupId, EcsError>;
+pub type Reset = Box<dyn Fn(&mut World) + Send + Sync>;
 type Provide = Box<dyn FnOnce(&mut Extensions, &'static str)>;
 
 /// Collects what a plugin brings to the engine. Nothing is applied until the
@@ -25,6 +26,8 @@ pub struct Registration {
     pub definitions: Vec<Definition>,
     pub components: Vec<ComponentDescriptor>,
     pub resources: Vec<ResourceSetup>,
+    /// See [`LogicRegistrar::game_resource`].
+    pub resets: Vec<Reset>,
     pub events: Vec<DeclareEvent>,
     pub groups: Vec<AddGroup>,
     pub systems: Vec<(Phase, SystemConfig)>,
@@ -46,10 +49,10 @@ impl LogicRegistrar {
         self.add_component(ComponentDescriptor::of::<T>());
     }
 
-    /// Asks to keep these components in the same order in memory, see
-    /// [`World::group`]. This also declares them.
+    /// Asks to keep these components in the same order in memory, which makes queries that
+    /// read them together faster. This also declares them.
     ///
-    /// It only makes queries faster. If another plugin already grouped one of them
+    /// Attaching and detaching them gets a little slower. If another plugin already grouped one of them
     /// differently, this group waits until that plugin is gone.
     pub fn group<S: ComponentSet>(&mut self) {
         for descriptor in S::descriptors() {
@@ -64,6 +67,16 @@ impl LogicRegistrar {
         self.own_resource::<R>(|world| {
             world.insert_resource(value);
         });
+    }
+
+    /// A resource that belongs to the game, such as the score. It goes back to this value
+    /// each time a game starts or stops, see [`LogicRegistrar::resource`] for the rest.
+    pub fn game_resource<R: Resource + Clone>(&mut self, value: R) {
+        let first = value.clone();
+        self.registration.resets.push(Box::new(move |world| {
+            world.insert_resource(first.clone());
+        }));
+        self.resource(value);
     }
 
     /// Declares a resource that the plugin inserts later, while it runs. It is
@@ -99,7 +112,8 @@ impl LogicRegistrar {
         self.registration.systems.push((phase, system));
     }
 
-    /// See [`World::subscribe`]. This also declares the event.
+    /// Calls `callback` for each event of this type, once the systems of the phase are done.
+    /// This also declares the event.
     pub fn subscribe<E: Event>(
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
@@ -109,7 +123,8 @@ impl LogicRegistrar {
         self.registration.callbacks.push(subscribe);
     }
 
-    /// See [`World::observe`]. This also declares the component.
+    /// Calls `callback` when a component is attached to or detached from an entity, once the
+    /// systems of the phase are done. This also declares the component.
     pub fn observe<T: Component>(
         &mut self,
         moment: Lifecycle,

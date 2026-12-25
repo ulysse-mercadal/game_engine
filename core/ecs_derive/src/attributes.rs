@@ -8,6 +8,7 @@ pub struct Attributes {
     pub migrate: Option<Path>,
     pub relation: Option<LitStr>,
     pub always_active: bool,
+    pub transient: bool,
 }
 
 impl Attributes {
@@ -19,6 +20,7 @@ impl Attributes {
             migrate: None,
             relation: None,
             always_active: false,
+            transient: false,
         };
         for attribute in &input.attrs {
             if attribute.path().is_ident(name) {
@@ -38,16 +40,13 @@ impl Attributes {
         let Some(key) = allowed.iter().find(|key| meta.path.is_ident(key)) else {
             return Err(meta.error(format!("expected one of: {}", allowed.join(", "))));
         };
-        if *key == "always_active" {
-            self.always_active = true;
-            return Ok(());
-        }
-        let value = meta.value()?;
         match *key {
-            "id" => self.id = value.parse::<LitStr>()?.value(),
-            "version" => self.version = parse_version(&value.parse()?)?,
-            "relation" => self.relation = Some(value.parse()?),
-            _ => self.migrate = Some(value.parse()?),
+            "always_active" => self.always_active = true,
+            "transient" => self.transient = true,
+            "id" => self.id = meta.value()?.parse::<LitStr>()?.value(),
+            "version" => self.version = parse_version(&meta.value()?.parse()?)?,
+            "relation" => self.relation = Some(meta.value()?.parse()?),
+            _ => self.migrate = Some(meta.value()?.parse()?),
         }
         Ok(())
     }

@@ -33,15 +33,6 @@ fn click_with(window: &mut Window, keys: Modifiers, label: &str) {
     window.run_steps(3);
 }
 
-fn write_number(window: &mut Window, field: &str, text: &str) {
-    let field = window.get_by_role_and_label(Role::SpinButton, field);
-    field.focus();
-    window.run_steps(2);
-    press(window, Modifiers::COMMAND, Key::A);
-    type_text(window, text);
-    press(window, Modifiers::NONE, Key::Enter);
-}
-
 fn selected(window: &mut Window) -> Vec<Entity> {
     window.state_mut().selection().entities().to_vec()
 }
@@ -69,12 +60,10 @@ fn a_change_goes_to_every_selected_object_and_leaves_the_rest() {
     click(&mut window, "A");
     click_with(&mut window, Modifiers::COMMAND, "B");
     // The intensity is the same: it moves for both.
-    drag_number(&mut window, "10");
-    let read = |window: &Window| {
-        lamps.map(|lamp| *window.state().world().get::<PointLight>(lamp).unwrap())
-    };
+    drag_number(&mut window, "120");
+    let read = |window: &Window| lamps.map(|lamp| light_of(window, lamp));
     let [first, second] = read(&window);
-    assert!(first.intensity > 10.0);
+    assert!(first.intensity > 120.0);
     assert_eq!(first.intensity, second.intensity);
     assert_eq!([first.range, second.range], [11.0, 12.0]);
 

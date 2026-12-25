@@ -1,6 +1,7 @@
-use crate::{Action, ComponentLook, Panel};
+use crate::{Action, ComponentLook, Panel, Workspace};
 use engine_api::ecs::Definition;
 use engine_api::{ExtensionPoint, Extensions, Manifest};
+use ui_kit::Language;
 
 /// The visible half of a feature.
 pub trait EditorPlugin: Send + Sync {
@@ -25,37 +26,68 @@ pub type Provide = Box<dyn FnOnce(&mut Extensions, &'static str)>;
 #[derive(Default)]
 pub struct EditorRegistration {
     pub panels: Vec<RegisteredPanel>,
+    pub workspaces: Vec<Workspace>,
     pub looks: Vec<ComponentLook>,
     pub actions: Vec<Action>,
     /// Extension points that it fills or reads.
     pub definitions: Vec<Definition>,
     pub extensions: Vec<Provide>,
+    /// See [`EditorRegistrar::texts`].
+    pub texts: Vec<(Language, &'static str)>,
 }
 
 pub struct RegisteredPanel {
     pub id: &'static str,
-    pub place: Place,
+    /// `None` if it is only in the workspaces that name it.
+    pub place: Option<Place>,
     pub panel: Box<dyn Panel>,
 }
 
-/// Where a panel is until the user moves it.
+/// A part of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Left,
     Center,
     Right,
     Bottom,
+    /// On the right of the panel with this id, or on the right of the window without it.
+    Beside(&'static str),
+    /// Below the panel with this id, or at the bottom of the window without it.
+    Below(&'static str),
 }
 
 impl EditorRegistrar {
+    /// Gives what the user reads in a language, as [`ui_kit::add_texts`] wants it: what the
+    /// plugin translates with [`ui_kit::tr`], and the names that it registers. Those are in
+    /// English, and the editor translates them.
+    pub fn texts(&mut self, language: Language, file: &'static str) {
+        self.registration.texts.push((language, file));
+    }
+
+    /// Adds a panel to the workspaces that have the common ones, such as the one of the scene.
+    /// Others can name it.
+    ///
     /// `id` is a stable name, prefixed by the plugin. The layout of the window is saved
     /// with it.
     pub fn panel(&mut self, id: &'static str, place: Place, panel: impl Panel + 'static) {
-        self.registration.panels.push(RegisteredPanel {
-            id,
-            place,
-            panel: Box::new(panel),
-        });
+        self.add_panel(id, Some(place), panel);
+    }
+
+    /// Adds a panel that is only in the workspaces that name it. The user can open it in the
+    /// others.
+    pub fn workspace_panel(&mut self, id: &'static str, panel: impl Panel + 'static) {
+        self.add_panel(id, None, panel);
+    }
+
+    fn add_panel(&mut self, id: &'static str, place: Option<Place>, panel: impl Panel + 'static) {
+        let panel = Box::new(panel);
+        let panels = &mut self.registration.panels;
+        panels.push(RegisteredPanel { id, place, panel });
+    }
+
+    /// Adds a tab at the top of the window, with panels arranged for a task.
+    pub fn workspace(&mut self, workspace: Workspace) {
+        self.registration.workspaces.push(workspace);
     }
 
     /// Tells how to show a component. The first look that an entity has gives its icon.
@@ -63,7 +95,7 @@ impl EditorRegistrar {
         self.registration.looks.push(look);
     }
 
-    /// Adds a line to the menu "Scène".
+    /// Adds a line to the menu "Scene".
     pub fn action(&mut self, action: Action) {
         self.registration.actions.push(action);
     }

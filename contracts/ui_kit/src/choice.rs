@@ -1,5 +1,6 @@
 use crate::menu::{Entry, menu};
 use crate::paint::{ink, outline, pill, strong, text_width};
+use crate::tr;
 use crate::{CHEVRON, Icon, SEVERAL, SMALL, Theme, semibold, size};
 use egui::{Popup, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
 
@@ -34,7 +35,7 @@ fn show(
     let enabled = ui.is_enabled();
     response.widget_info(|| {
         let mut info = WidgetInfo::labeled(Role::ComboBox, enabled, name);
-        info.current_text_value = Some(current.unwrap_or(SEVERAL).to_owned());
+        info.current_text_value = Some(current.unwrap_or(tr(SEVERAL)).to_owned());
         info
     });
     let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
@@ -54,7 +55,7 @@ fn show(
         label = area.with_min_x(area.left() + 33.0);
     }
     let label = label.with_max_x(area.right() - 26.0);
-    strong(ui, label, current.unwrap_or(SEVERAL), ink(ui));
+    strong(ui, label, current.unwrap_or(tr(SEVERAL)), ink(ui));
     let chevron = area.right_center() - vec2(16.0, 0.0);
     let color = if enabled {
         theme.secondary

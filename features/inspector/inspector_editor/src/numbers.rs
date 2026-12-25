@@ -1,4 +1,4 @@
-use crate::fields::Edit;
+use crate::fields::{Change, Edit};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Edited, Number as Control, color, number, vector};
 use editor_api::{FieldKind, FieldLook};
@@ -24,6 +24,12 @@ pub fn edit(
     let has_changed = is_mixed || new != *value;
     *value = new;
     has_changed.then(|| edit_of(edited))
+}
+
+/// What an option of the type `kind` gets when it is turned on, if its look tells it.
+pub fn start(look: &FieldLook, kind: &str) -> Option<Value> {
+    let start = look.start? / scale(Some(look));
+    to_number(start, &Number::from(0), kind).map(Value::Number)
 }
 
 /// Edits numbers that go together. `is_mixed` tells which ones stand for several values.
@@ -77,12 +83,12 @@ pub fn edit_rotation(
     angles[index] = edited.value as f32;
     ui.data_mut(|data| data.insert_temp(id, angles));
     items.clone_from_slice(&saved(from_angles(angles)));
-    let angle = Some(Angle {
+    let angle = Angle {
         axis: index,
         degrees: angles[index],
-    });
+    };
     Some(Edit {
-        angle,
+        change: Change::Angle(angle),
         ..edit_of(edited)
     })
 }
@@ -179,8 +185,11 @@ fn control(value: &Number, kind: &str, look: Option<&FieldLook>) -> Control {
         control.decimals = look.decimals.unwrap_or(control.decimals);
         if let Some([low, high]) = look.limits {
             control.range = low..=high;
-            control.has_gauge = true;
-            control.speed = (high - low) / 400.0;
+            // Without an end, there is nothing to fill.
+            if high.is_finite() {
+                control.has_gauge = true;
+                control.speed = (high - low) / 400.0;
+            }
         }
     }
     control

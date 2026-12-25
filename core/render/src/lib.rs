@@ -5,14 +5,20 @@ mod gpu;
 pub mod graph;
 mod memory;
 mod nodes;
+mod passes;
+mod present;
+mod readback;
 mod renderer;
 mod scene;
 mod shaders;
+mod timer;
 
 pub use error::{GraphError, Problem};
 pub use gpu::{Gpu, GpuError};
 pub use memory::Image;
-pub use renderer::Renderer;
+pub use present::Presenter;
+pub use readback::Readback;
+pub use renderer::{Renderer, SMOOTH_SENDING};
 pub use shaders::ShaderFolder;
 
 use engine_api::ExtensionPoint;

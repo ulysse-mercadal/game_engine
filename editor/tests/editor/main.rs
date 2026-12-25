@@ -1,27 +1,40 @@
 //! Uses the editor as someone with a mouse and a keyboard would.
 
+mod assets;
+mod assistant;
 mod extensions;
+mod game;
+mod properties;
+mod scenes;
 mod selection;
 mod tools;
 mod window;
+mod workspaces;
 
-use editor::Editor;
+use assets::open_models;
+use editor::{Editor, Project};
 use editor_api::Request;
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Event, Key, Modifiers, Theme, Vec2, pos2};
+use editor_api::egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Theme, TouchPhase,
+    Vec2, pos2, vec2,
+};
+use editor_api::ui_kit::tr;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_wgpu::{RendererOptions, WgpuSetupExisting};
 use engine_api::ecs::ChildOf;
 use engine_api::{Command, Despawn, Spawn};
 use glam::{IVec3, Vec3};
-use image::RgbaImage;
+use image::{Rgba, RgbaImage};
 use import_types::Model;
 use light_types::PointLight;
 use render::Gpu;
 use scene_types::{Name, Transform};
+use scenes::Copy;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 use window::*;
 
 #[test]
@@ -78,7 +91,7 @@ fn a_whole_drag_is_undone_at_once() {
     let mut window = open();
     click(&mut window, "Lamp");
     let lamp = find(window.state().world(), "Lamp");
-    let read = |window: &Window| *window.state().world().get::<PointLight>(lamp).unwrap();
+    let read = |window: &Window| light_of(window, lamp);
     let before = read(&window);
 
     drag_number(&mut window, "10");
@@ -272,19 +285,111 @@ fn the_window_is_drawn_with_the_scene() {
     let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/view.png");
     let _alone = use_gpu_alone();
     for gpu in render_testing::all() {
-        let project = project();
-        let mut editor = editor(&project);
-        let gpu = render_state(gpu);
-        editor.use_gpu(&project, gpu.clone()).unwrap();
-        let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu);
-        let mut window = Harness::builder()
-            .with_size(SIZE)
-            .renderer(renderer)
-            .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
-        window.run_steps(4);
+        let mut window = open_with_gpu(gpu);
         let image = window.render().expect("the window is drawn");
         let pixels = crop(&image, view);
         render_testing::compare(&pixels, [view[2], view[3]], &reference);
+        no_message(&window);
+    }
+}
+
+#[test]
+fn a_color_is_taken_from_the_window() {
+    let _alone = use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = open_with_gpu(gpu);
+        click(&mut window, "Lamp");
+        let lamp = find(window.state().world(), "Lamp");
+        let before = light_of(&window, lamp).color;
+        // A plank of a crate, far from the pointer when the eyedropper is taken.
+        let place = pos2(690.0, 300.0);
+
+        take_eyedropper(&mut window);
+        press(&mut window, Modifiers::NONE, Key::Escape);
+        click_at(&mut window, place);
+        assert_eq!(light_of(&window, lamp).color, before);
+
+        click(&mut window, "Lamp");
+        take_eyedropper(&mut window);
+        let image = window.render().expect("the window is drawn");
+        let [red, green, blue, _] = image.get_pixel(place.x as u32, place.y as u32).0;
+        click_at(&mut window, place);
+        assert_ne!(light_of(&window, lamp).color, before);
+        let code = format!("#{red:02X}{green:02X}{blue:02X}");
+        let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
+        assert_eq!(field.value().as_deref(), Some(&*code));
+        // The click did not reach the view.
+        assert!(window.state_mut().selection().contains(lamp));
+        undo(&mut window);
+        assert_eq!(light_of(&window, lamp).color, before);
+        no_message(&window);
+    }
+}
+
+/// The button is there when the pointer is over the field.
+fn take_eyedropper(window: &mut Window) {
+    let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
+    let position = field.rect().center();
+    window.hover_at(position);
+    window.run_steps(2);
+    click(window, "Prélever la couleur : Couleur");
+}
+
+/// A window with a picture. Call [`use_gpu_alone`] before.
+fn open_with_gpu(gpu: &Gpu) -> Window {
+    open_project_with_gpu(&project(), gpu)
+}
+
+fn open_project_with_gpu(project: &Project, gpu: &Gpu) -> Window {
+    let mut editor = editor(project);
+    let gpu = render_state(gpu);
+    editor.use_gpu(project, gpu.clone()).unwrap();
+    let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu);
+    let mut window = Harness::builder()
+        .with_size(SIZE)
+        .renderer(renderer)
+        .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
+    show_models(&mut window);
+    window
+}
+
+/// The color in the middle of the tile of a file.
+fn picture_color(window: &mut Window, name: &str) -> [u8; 3] {
+    let tile = window.get_by_role_and_label(Role::Button, name).rect();
+    let center = tile.center_top() + vec2(0.0, tile.width() / 2.0);
+    let image = window.render().expect("the window is drawn");
+    let [red, green, blue, _] = image.get_pixel(center.x as u32, center.y as u32).0;
+    [red, green, blue]
+}
+
+#[test]
+fn files_have_a_picture() {
+    let _alone = use_gpu_alone();
+    for gpu in render_testing::all() {
+        let copy = Copy::new();
+        let red = RgbaImage::from_pixel(8, 4, Rgba([255, 0, 0, 255]));
+        red.save(copy.0.path().join("models/red.png")).unwrap();
+        let mut window = open_project_with_gpu(&copy.project(), gpu);
+        open_models(&mut window);
+        let start = Instant::now();
+        // The crates are brown.
+        let is_ready = |window: &mut Window| {
+            let [red, _, blue] = picture_color(window, "crates.gltf");
+            picture_color(window, "red.png") == [255, 0, 0] && red > blue.saturating_add(40)
+        };
+        while !is_ready(&mut window) {
+            assert!(start.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(5));
+            window.run_steps(1);
+        }
+        // As another program does.
+        let blue = RgbaImage::from_pixel(9, 9, Rgba([0, 0, 255, 255]));
+        blue.save(copy.0.path().join("models/red.png")).unwrap();
+        while picture_color(&mut window, "red.png") != [0, 0, 255] {
+            assert!(start.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(20));
+            window.run_steps(1);
+        }
         no_message(&window);
     }
 }
@@ -346,18 +451,124 @@ fn each_way_to_draw_has_a_key() {
 }
 
 #[test]
-fn the_scene_is_seen_from_a_side() {
+fn two_fingers_turn_around_the_scene() {
     let mut window = open();
-    let shown = |window: &Window| {
-        let menu = window.get_by_role_and_label(Role::ComboBox, "Caméra");
-        menu.value().expect("the menu shows the camera")
+    look_from_the_front(&mut window);
+    let scroll = |window: &mut Window, unit, modifiers| {
+        window.hover_at(pos2(695.0, 397.0));
+        let wheel = Event::MouseWheel {
+            unit,
+            delta: Vec2::new(12.0, 6.0),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers,
+        };
+        window.event_modifiers(wheel, modifiers);
+        window.run_steps(3);
     };
+    // A wheel, and fingers that slide or get closer, still look from the front.
+    scroll(&mut window, MouseWheelUnit::Line, Modifiers::NONE);
+    scroll(&mut window, MouseWheelUnit::Point, Modifiers::SHIFT);
+    scroll(&mut window, MouseWheelUnit::Point, Modifiers::COMMAND);
+    assert_eq!(camera(&window), "Face");
+    scroll(&mut window, MouseWheelUnit::Point, Modifiers::NONE);
+    assert_eq!(camera(&window), "Orthographique");
+    no_message(&window);
+}
+
+#[test]
+fn a_drag_with_alt_turns_around_the_scene() {
+    let mut window = open();
+    look_from_the_front(&mut window);
+    let start = pos2(695.0, 397.0);
+    window.hover_at(start);
+    let press = Event::PointerButton {
+        pos: start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::ALT,
+    };
+    window.event_modifiers(press, Modifiers::ALT);
+    window.run_steps(1);
+    for step in 1..6 {
+        let moved = Event::PointerMoved(start + Vec2::new(step as f32 * 10.0, 0.0));
+        window.event_modifiers(moved, Modifiers::ALT);
+        window.run_steps(1);
+    }
+    assert_eq!(camera(&window), "Orthographique");
+}
+
+#[test]
+fn the_axes_in_the_corner_turn_the_view() {
+    let mut window = open();
+    let axes = |window: &Window| {
+        let axes = window.get_by_role_and_label(Role::Button, "Tourner la vue");
+        axes.rect().center()
+    };
+    look_from_the_front(&mut window);
+    // From there, X goes to the right.
+    let end = axes(&window) + Vec2::new(22.0, 0.0);
+    click_at(&mut window, end);
+    assert_eq!(camera(&window), "Droite");
+    let start = axes(&window);
+    window.hover_at(start);
+    window.drag_at(start);
+    window.run_steps(1);
+    window.hover_at(start + Vec2::new(30.0, 10.0));
+    window.run_steps(1);
+    window.drop_at(start + Vec2::new(30.0, 10.0));
+    window.run_steps(1);
+    assert_eq!(camera(&window), "Orthographique");
+    no_message(&window);
+}
+
+#[test]
+fn moving_the_view_leaves_the_camera_of_the_game() {
+    let mut window = open();
+    let place = |window: &Window| {
+        let world = window.state().world();
+        *world.get::<Transform>(find(world, "Camera")).unwrap()
+    };
+    let before = place(&window);
     window
         .get_by_role_and_label(Role::ComboBox, "Caméra")
         .click();
     window.run_steps(3);
-    click(&mut window, "Face");
-    assert_eq!(shown(&window), "Face");
+    click(&mut window, "Caméra du jeu");
+    window.hover_at(pos2(695.0, 397.0));
+    window.run_steps(3);
+    assert_eq!(camera(&window), "Caméra du jeu");
+    window.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, 1.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    });
+    window.run_steps(3);
+    assert_eq!(camera(&window), "Perspective");
+    assert_eq!(place(&window), before);
+    no_message(&window);
+}
+
+fn camera(window: &Window) -> String {
+    let menu = window.get_by_role_and_label(Role::ComboBox, "Caméra");
+    menu.value().expect("the menu shows the camera")
+}
+
+fn look_from_the_front(window: &mut Window) {
+    window
+        .get_by_role_and_label(Role::ComboBox, "Caméra")
+        .click();
+    window.run_steps(3);
+    click(window, "Face");
+    assert_eq!(camera(window), "Face");
+}
+
+#[test]
+fn the_scene_is_seen_from_a_side() {
+    let mut window = open();
+    look_from_the_front(&mut window);
     // The crates are still in the middle, and can be selected there.
     click_at(&mut window, pos2(695.0, 397.0));
     assert!(window.state_mut().selection().main().is_some());
@@ -456,7 +667,7 @@ fn escape_takes_back_a_drag() {
     let mut window = open();
     click(&mut window, "Lamp");
     let lamp = find(window.state().world(), "Lamp");
-    let read = |window: &Window| *window.state().world().get::<PointLight>(lamp).unwrap();
+    let read = |window: &Window| light_of(window, lamp);
     let before = read(&window);
     let start = window.get_by_label("Portée").rect().center();
     window.hover_at(start);
@@ -493,4 +704,26 @@ fn the_view_takes_its_place_back_once_it_is_opened_again() {
     window.run_steps(3);
     assert_eq!(left(&window, "Scène"), before);
     assert!(left(&window, "Scène") < left(&window, "Propriétés"));
+}
+
+#[test]
+fn nothing_stays_in_english() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    let world = window.state().world();
+    let names: Vec<_> = {
+        let names = world.query::<&Name>();
+        names.iter().map(|name| name.0.clone()).collect()
+    };
+    for tab in ["Statistiques", "Fichiers importés", "Messages", "Assets"] {
+        window.get_by_role_and_label(Role::Tab, tab).click();
+        window.run_steps(3);
+        for node in window.root().children_recursive() {
+            let node = node.accesskit_node();
+            for text in [node.label(), node.value()].into_iter().flatten() {
+                let is_name = names.contains(&text);
+                assert!(is_name || tr(&text) == text, "`{text}` in {tab}");
+            }
+        }
+    }
 }

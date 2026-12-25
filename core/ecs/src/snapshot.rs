@@ -1,0 +1,99 @@
+//! Keeps a world aside, to come back to it.
+
+use crate::entity::Entity;
+use crate::error::EcsError;
+use crate::prefab::{Prefab, SavedComponent};
+use crate::world::{Host, World};
+use std::collections::BTreeMap;
+
+/// Callbacks can add entities each time others are removed. Past this many rounds, they are
+/// not listened to anymore.
+const MAX_ROUNDS: usize = 8;
+
+/// Every entity of a world, as they were at some moment.
+pub struct Snapshot {
+    entities: Vec<Entity>,
+    /// Relations come last, once their targets are complete.
+    parts: Vec<Part>,
+    prefabs: BTreeMap<String, Prefab>,
+}
+
+struct Part {
+    entity: Entity,
+    component: String,
+    saved: SavedComponent,
+}
+
+impl Snapshot {
+    pub(crate) fn take(world: &mut World) -> Result<Self, EcsError> {
+        let entities: Vec<_> = world.entities().collect();
+        let mut parts = Vec::new();
+        for entity in &entities {
+            for id in world.component_ids(*entity) {
+                if world.descriptor(id)?.relation.is_none() {
+                    parts.extend(world.save_part(*entity, id)?);
+                }
+            }
+        }
+        for target in &entities {
+            // In this order, children keep the one they have.
+            for (source, id) in world.relations_to(*target) {
+                parts.extend(world.save_part(source, id)?);
+            }
+        }
+        for entity in &entities {
+            world.keep_handle(*entity);
+        }
+        Ok(Self {
+            entities,
+            parts,
+            prefabs: world.prefabs.clone(),
+        })
+    }
+
+    /// Returns what could not be brought back.
+    pub(crate) fn put_back(self, world: &mut World) -> Vec<EcsError> {
+        world.despawn_all();
+        world.prefabs = self.prefabs;
+        let mut errors = Vec::new();
+        for entity in self.entities {
+            errors.extend(world.restore(entity).err());
+        }
+        for part in self.parts {
+            let result = world.restore_component(part.entity, &part.component, part.saved);
+            errors.extend(result.err());
+        }
+        world.forget_changes();
+        errors
+    }
+}
+
+impl World {
+    fn save_part(&self, entity: Entity, id: &str) -> Result<Option<Part>, EcsError> {
+        let saved = self.save_component(entity, id).transpose()?;
+        Ok(saved.map(|saved| Part {
+            entity,
+            component: id.to_owned(),
+            saved,
+        }))
+    }
+
+    /// Leaves nothing behind, not even what callbacks do when an entity is removed.
+    fn despawn_all(&mut self) {
+        for _ in 0..MAX_ROUNDS {
+            self.flush();
+            if self.entity_count() == 0 {
+                break;
+            }
+            self.despawn_each();
+        }
+        self.despawn_each();
+        self.forget_changes();
+    }
+
+    fn despawn_each(&mut self) {
+        for entity in self.entities().collect::<Vec<_>>() {
+            self.despawn(entity);
+        }
+    }
+}

@@ -3,8 +3,8 @@ mod common;
 use bevy_reflect::Reflect;
 use common::{Name, Position};
 use ecs::{
-    Added, Component, ComponentDescriptor, EcsError, Entity, Lifecycle, MigrationError, Value,
-    World,
+    Added, Component, ComponentDescriptor, EcsError, Entity, Host, Lifecycle, MigrationError,
+    Value, World,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -36,7 +36,7 @@ fn data_moves_to_the_new_definition() {
     let a = world.spawn((Position(1.0), Name("a".into()))).unwrap();
     let b = world.spawn(Position(2.0)).unwrap();
     world.set_enabled::<Position>(b, false);
-    let start = world.tick();
+    let start = world.moment();
 
     replace::<PositionV2>(&mut world).unwrap();
 

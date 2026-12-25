@@ -1,0 +1,23 @@
+{
+  "Allocated graphics memory": "Mémoire graphique allouée",
+  "Average times": "Durées moyennes",
+  "Components": "Composants",
+  "Dashes: 16.7 ms (60 fps)": "Pointillé : 16.7 ms (60 i/s)",
+  "Draw calls": "Appels de dessin",
+  "GPU passes": "Passes GPU",
+  "Graphics card": "Carte graphique",
+  "Memory of the components": "Mémoire des composants",
+  "Memory of the rendered images": "Mémoire des images de rendu",
+  "Objects": "Objets",
+  "Panels": "Panneaux",
+  "Rendering, on the processor": "Rendu, côté processeur",
+  "Statistics": "Statistiques",
+  "Systems": "Systèmes",
+  "Time of the passes": "Durée des passes",
+  "Triangles": "Triangles",
+  "View · {title}": "Vue · {title}",
+  "not measured": "non mesuré",
+  "{pass}\nDraw calls: {calls}\nTriangles: {triangles}": "{pass}\nAppels de dessin : {calls}\nTriangles : {triangles}",
+  "{size} KiB": "{size} Kio",
+  "{size} MiB": "{size} Mio"
+}

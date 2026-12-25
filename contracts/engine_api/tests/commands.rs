@@ -1,5 +1,5 @@
 use bevy_reflect::Reflect;
-use engine_api::ecs::{ChildOf, Component, ComponentDescriptor, Entity, Value, World};
+use ecs::{ChildOf, Component, ComponentDescriptor, Entity, Host, Value, World};
 use engine_api::{
     Batch, Command, CommandError, Despawn, DespawnAll, Duplicate, EnableComponent, RemoveComponent,
     SetComponent, Spawn, SpawnThen,

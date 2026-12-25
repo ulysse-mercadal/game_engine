@@ -1,20 +1,23 @@
 use crate::messages::EditorPanels;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, add_texts};
 use editor_api::{
     Action, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
-    View,
+    PlacedPanel, View, Workspace,
 };
 use engine::{Engine, PluginError, PluginState};
 use engine_api::ecs::{Definition, catch_panic, drop_safely};
 use engine_api::{Extensions, Manifest};
 use plugin_host::Target;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Panels of every plugin of the editor.
 #[derive(Default)]
 pub struct Panels {
     plugins: Vec<Installed>,
+    /// Those of the plugins, with the panels that they get.
+    workspaces: Vec<Arc<Workspace>>,
     looks: Looks,
     /// Those that failed, by id.
     stopped_actions: BTreeSet<&'static str>,
@@ -25,6 +28,7 @@ pub struct Panels {
 struct Installed {
     manifest: Manifest,
     panels: Vec<PanelSlot>,
+    workspaces: Vec<Workspace>,
     looks: Vec<ComponentLook>,
     actions: Vec<Action>,
     definitions: Vec<Definition>,
@@ -46,7 +50,9 @@ pub struct PanelSlot {
     pub title: String,
     pub icon: Icon,
     pub is_full: bool,
-    pub place: Place,
+    pub takes_files: bool,
+    /// `None` if it is only in the workspaces that name it.
+    pub place: Option<Place>,
     pub view: View,
     panel: Box<dyn Panel>,
     /// Why it was stopped.
@@ -94,6 +100,27 @@ impl Panels {
             .flat_map(|plugin| &mut plugin.panels);
         let panel = panels.find(|panel| panel.id == id)?;
         Some((panel, &self.looks, &self.extensions))
+    }
+
+    /// In the order of their tabs. There is always one.
+    pub fn workspaces(&self) -> &[Arc<Workspace>] {
+        &self.workspaces
+    }
+
+    /// Where a panel goes in a workspace, even if it is made for others.
+    pub fn placed(&self, panel: &str, workspace: &Workspace) -> Option<PlacedPanel> {
+        let mut panels = self.placed_in(workspace).into_iter();
+        panels.find(|it| it.id == panel)
+    }
+
+    /// Where every panel goes in a workspace, those that it names first.
+    pub fn placed_in(&self, workspace: &Workspace) -> Vec<PlacedPanel> {
+        let mut panels = workspace.panels.clone();
+        for panel in self.iter() {
+            let place = panel.place.unwrap_or(Place::Right);
+            add_panel(&mut panels, panel.id, place);
+        }
+        panels
     }
 
     pub fn extensions(&self) -> &Extensions {
@@ -157,11 +184,31 @@ impl Panels {
         // The panels of the editor come after the others.
         self.plugins
             .sort_by_key(|plugin| plugin.manifest.id == EditorPanels::PLUGIN);
+        self.workspaces = self.collect_workspaces();
         self.looks = Looks::default();
         self.stopped_actions.clear();
         for plugin in &self.plugins {
             self.looks.extend(&plugin.looks);
         }
+    }
+
+    fn collect_workspaces(&self) -> Vec<Arc<Workspace>> {
+        let known = self.plugins.iter().flat_map(|plugin| &plugin.workspaces);
+        let mut known: Vec<_> = known.cloned().collect();
+        if !known.iter().any(|workspace| workspace.has_common_panels) {
+            // The messages tell why.
+            let id = EditorPanels::PLUGIN;
+            known.push(Workspace::new(id, "Panels", Icon::Plugin).with_common_panels());
+        }
+        known.sort_by_key(|workspace| (workspace.order, workspace.id));
+        for workspace in known.iter_mut().filter(|it| it.has_common_panels) {
+            for panel in self.iter() {
+                if let Some(place) = panel.place {
+                    add_panel(&mut workspace.panels, panel.id, place);
+                }
+            }
+        }
+        known.into_iter().map(Arc::new).collect()
     }
 
     /// Dependencies of the plugin of a panel that do not run.
@@ -194,6 +241,7 @@ impl Panels {
         };
         let kept = self.plugins.iter().filter(|plugin| !is_replaced(plugin));
         let mut owners: Vec<(&str, &'static str)> = Vec::new();
+        let mut workspaces: Vec<(&str, &'static str)> = Vec::new();
         let mut definitions: Vec<(Definition, &'static str)> = Vec::new();
         for plugin in kept.chain(added) {
             let id = plugin.manifest.id;
@@ -214,8 +262,23 @@ impl Panels {
                 }
                 owners.push((panel.id, id));
             }
+            for workspace in &plugin.workspaces {
+                let resource = workspace.id;
+                if let Some((_, owner)) = workspaces.iter().find(|(id, _)| *id == resource) {
+                    return Err(PluginError::ResourceConflict { resource, owner });
+                }
+                workspaces.push((resource, id));
+            }
         }
         Ok(())
+    }
+}
+
+/// Unless it is already there.
+fn add_panel(panels: &mut Vec<PlacedPanel>, id: &'static str, place: Place) {
+    if panels.iter().all(|panel| panel.id != id) {
+        let size = None;
+        panels.push(PlacedPanel { id, place, size });
     }
 }
 
@@ -231,12 +294,16 @@ impl Installed {
     fn new(plugin: Box<dyn EditorPlugin>) -> Result<Self, PluginError> {
         let created = catch_panic(|| {
             let registration = EditorRegistration::of(&*plugin);
+            for (language, file) in registration.texts {
+                add_texts(language, file);
+            }
             let panels = registration.panels.into_iter();
             let panels = panels.map(|registered| PanelSlot {
                 id: registered.id,
                 title: registered.panel.title().to_owned(),
                 icon: registered.panel.icon(),
                 is_full: registered.panel.is_full(),
+                takes_files: registered.panel.takes_files(),
                 place: registered.place,
                 view: View::default(),
                 panel: registered.panel,
@@ -245,12 +312,13 @@ impl Installed {
             (
                 plugin.manifest(),
                 panels.collect(),
+                registration.workspaces,
                 registration.looks,
                 registration.actions,
                 registration.definitions,
             )
         });
-        let (manifest, panels, looks, actions, definitions) =
+        let (manifest, panels, workspaces, looks, actions, definitions) =
             created.map_err(|message| PluginError::Panic {
                 plugin: "unknown",
                 message,
@@ -258,6 +326,7 @@ impl Installed {
         Ok(Self {
             manifest,
             panels,
+            workspaces,
             looks,
             actions,
             definitions,

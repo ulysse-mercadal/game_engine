@@ -1,14 +1,22 @@
 //! Controls for the value of any type.
 
+use crate::file::{FileChoices, file_field};
+use crate::first_value::{first_value, first_variant, is_option};
+use crate::list_change::ListChange;
 use crate::numbers::{self, Angle};
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
-use editor_api::ui_kit::{Property, Theme, check_box, check_row, choice, section, size, text};
+use editor_api::ui_kit::{
+    ItemAction, ListAction, ListItems, Property, Theme, check_box, check_row, choice, link_toggle,
+    list_buttons, next_line, section, size, text, tr,
+};
 use editor_api::{ComponentLook, FieldKind, FieldLook};
 use engine_api::ecs::Value;
+use scene_editor_types::layer_label;
 use serde_json::Map;
 use serde_json::value::Index;
+use std::cell::Cell;
 
 /// Longer lists would be slow to draw at each frame.
 const MAX_ITEMS: usize = 100;
@@ -22,8 +30,30 @@ pub struct Edit {
     pub gesture: Option<Id>,
     /// Where the part that changed is in the value, see [`Value::pointer`].
     pub path: String,
-    /// The part is a rotation, and only this changed.
-    pub angle: Option<Angle>,
+    pub change: Change,
+}
+
+/// What happened to the part that changed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Change {
+    /// It is another value.
+    #[default]
+    Value,
+    /// It is a rotation, and only this changed.
+    Angle(Angle),
+    /// It is a list, and only this changed.
+    List(ListChange),
+}
+
+/// What the user chose for every value.
+pub struct Options {
+    /// What angles are multiples of, in degrees.
+    pub angle_step: Option<f64>,
+    /// Whether the axes of a scale keep their proportions. The user can change it.
+    pub links_scale: Cell<bool>,
+    /// Names of the layers that can be chosen.
+    pub layers: Vec<String>,
+    pub files: FileChoices,
 }
 
 impl Edit {
@@ -46,12 +76,11 @@ struct Field<'a> {
     /// What differs between the values that this one stands for, see [`differences`].
     mixed: &'a Value,
     indent: f32,
-    /// What angles are multiples of, in degrees.
-    angle_step: Option<f64>,
+    options: &'a Options,
 }
 
 /// Shows the value of a component, whose type may be unknown, and lets the user change
-/// it. `mixed` comes from [`differences`]. Rotations go by `angle_step` degrees, if any.
+/// it. `mixed` comes from [`differences`].
 pub fn edit(
     ui: &mut Ui,
     value: &mut Value,
@@ -59,16 +88,16 @@ pub fn edit(
     default: Option<&Value>,
     look: Option<&ComponentLook>,
     mixed: &Value,
-    angle_step: Option<f64>,
+    options: &Options,
 ) -> Option<Edit> {
     let field = Field {
-        label: "Valeur",
+        label: tr("Value"),
         info,
         default,
         look: None,
         mixed,
         indent: 0.0,
-        angle_step,
+        options,
     };
     let looks = look.map_or(&[][..], |look| &look.fields);
     match (value, info) {
@@ -82,7 +111,7 @@ pub fn edit(
 /// A line for the value, and more below for what it holds.
 fn edit_field(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
     match field.info {
-        Some(TypeInfo::Enum(info)) if is_option(info) => {
+        Some(TypeInfo::Enum(info)) if is_option(info.type_path_table().module_path()) => {
             return edit_option(ui, value, field, info);
         }
         Some(TypeInfo::Enum(info)) => return edit_enum(ui, value, field, info),
@@ -95,9 +124,11 @@ fn edit_field(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
     }
     match value {
         Value::Object(fields) => {
-            let content = |ui: &mut Ui| edit_fields(ui, fields, field.inside(), &[]);
+            let looks = field.look.map_or(&[][..], |look| &look.fields);
+            let content = |ui: &mut Ui| edit_fields(ui, fields, field.inside(), looks);
             group(ui, field.label, field.indent, content)
         }
+        Value::Array(items) if is_list(field.info) => edit_list(ui, items, field),
         Value::Array(items) if !is_vector(items) => {
             let label = format!("{} ({})", field.label, items.len());
             let content = |ui: &mut Ui| edit_items(ui, items, field.inside());
@@ -114,16 +145,20 @@ fn edit_line(
     field: Field,
     control: impl FnOnce(&mut Ui, &mut Value) -> Option<Edit>,
 ) -> Option<Edit> {
-    let is_changed = field
-        .default
-        .is_some_and(|default| field.is_mixed() || default != value);
+    let place = next_line(ui, size::FIELD);
     let mut line = Property::new(field.label)
-        .changed(is_changed)
+        .changed(field.is_changed(value))
         .indent(field.indent);
     if value.is_array() && !is_color(field) {
         line = line.needs_room();
     }
     let (edit, is_reset) = line.show(ui, |ui| control(ui, value));
+    if is_scale(field) {
+        let links = &field.options.links_scale;
+        if link_toggle(ui, place, tr("Keep the proportions"), links.get()) {
+            links.set(!links.get());
+        }
+    }
     match field.default.filter(|_| is_reset) {
         Some(default) => {
             *value = default.clone();
@@ -146,13 +181,20 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
             is_clicked.then(Edit::default)
         }
         Value::Number(number) => numbers::edit(ui, label, number, is_mixed, path(info), field.look),
+        Value::String(layer) if is_layer(field) => edit_layer(ui, layer, field),
+        Value::String(path) if file_kind(field).is_some() => {
+            let shown = (!is_mixed).then_some(&**path);
+            let kind = file_kind(field).unwrap_or_default();
+            *path = file_field(ui, label, shown, kind, &field.options.files)?;
+            Some(Edit::default())
+        }
         Value::String(written) if !is_handle(info) => {
             let shown = (!is_mixed).then_some(&**written);
             *written = text(ui, label, shown, |_| None)?;
             Some(Edit::default())
         }
         Value::Array(items) if path(info) == "glam::Quat" => {
-            numbers::edit_rotation(ui, label, items, is_mixed, field.angle_step)
+            numbers::edit_rotation(ui, label, items, is_mixed, field.options.angle_step)
         }
         Value::Array(items) if is_color(field) => numbers::edit_color(ui, label, items, is_mixed),
         Value::Array(items) => {
@@ -162,8 +204,18 @@ fn control(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         }
         // The text of an entity means nothing to edit by hand.
         Value::String(text) => note(ui, text),
-        Value::Null | Value::Object(_) => note(ui, "Aucune valeur"),
+        Value::Null | Value::Object(_) => note(ui, tr("No value")),
     }
+}
+
+/// Chooses among the layers that objects are in.
+fn edit_layer(ui: &mut Ui, layer: &mut String, field: Field) -> Option<Edit> {
+    let names = &field.options.layers;
+    let labels: Vec<_> = names.iter().map(|name| layer_label(name)).collect();
+    let shown = (!field.is_mixed()).then(|| layer_label(layer));
+    let chosen = choice(ui, field.label, shown, &labels)?;
+    layer.clone_from(&names[chosen]);
+    Some(Edit::default())
 }
 
 fn note(ui: &mut Ui, text: &str) -> Option<Edit> {
@@ -238,6 +290,29 @@ impl<'a> Field<'a> {
         !self.mixed.is_null()
     }
 
+    /// Whether it is another value than the one of a new component.
+    fn is_changed(self, value: &Value) -> bool {
+        self.default
+            .is_some_and(|default| self.is_mixed() || default != value)
+    }
+
+    /// What to show when there is no value.
+    fn absent(self, usual: &'static str) -> &'static str {
+        let own = self.look.map(|look| tr(look.absent));
+        own.filter(|text| !text.is_empty()).unwrap_or(usual)
+    }
+
+    /// An item of a list.
+    fn item(self, index: usize, label: &'a str) -> Self {
+        Self {
+            label,
+            info: item_type(self.info, index),
+            default: self.default.and_then(|default| default.get(index)),
+            mixed: part(self.mixed, index),
+            ..self
+        }
+    }
+
     /// What its content starts from.
     fn inside(self) -> Self {
         Self {
@@ -267,6 +342,27 @@ fn is_handle(info: Option<&TypeInfo>) -> bool {
 
 fn is_color(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Color)
+}
+
+/// Of the file that a field refers to.
+fn file_kind(field: Field) -> Option<&'static str> {
+    match field.look?.kind {
+        FieldKind::File(kind) => Some(kind),
+        _ => None,
+    }
+}
+
+fn is_layer(field: Field) -> bool {
+    field.look.is_some_and(|look| look.kind == FieldKind::Layer)
+}
+
+fn is_scale(field: Field) -> bool {
+    field.look.is_some_and(|look| look.kind == FieldKind::Scale)
+}
+
+/// Whether the user can add and remove items.
+fn is_list(info: Option<&TypeInfo>) -> bool {
+    matches!(info, Some(TypeInfo::List(_)))
 }
 
 /// Whether the items fit in a single field.
@@ -327,7 +423,7 @@ fn edit_named(
     let mut result = None;
     for (name, value) in fields {
         let look = looks.iter().find(|look| look.name == name);
-        let label = look.map_or_else(|| label(name), |look| look.label.to_owned());
+        let label = look.map_or_else(|| label(name), |look| tr(look.label).to_owned());
         let field = Field {
             label: &label,
             info: type_of(name),
@@ -335,7 +431,7 @@ fn edit_named(
             look,
             mixed: part(owner.mixed, name),
             indent: owner.indent,
-            angle_step: owner.angle_step,
+            options: owner.options,
         };
         let edit = ui.push_id(name, |ui| edit_field(ui, value, field));
         result = result.or(edit.inner.map(|edit| edit.inside(name)));
@@ -353,29 +449,92 @@ fn label(name: &str) -> String {
 
 fn edit_items(ui: &mut Ui, items: &mut [Value], owner: Field) -> Option<Edit> {
     if items.is_empty() {
-        return note(ui, "Liste vide");
+        return note(ui, tr("Empty list"));
     }
     if items.len() > MAX_ITEMS {
-        return note(ui, "Trop d'éléments pour les afficher");
+        return note(ui, tr("Too many items to show them"));
     }
     let mut result = None;
     for (index, item) in items.iter_mut().enumerate() {
         let label = index.to_string();
-        let field = Field {
-            label: &label,
-            info: item_type(owner.info, index),
-            default: owner.default.and_then(|default| default.get(index)),
-            mixed: part(owner.mixed, index),
-            ..owner
-        };
+        let field = owner.item(index, &label);
         let edit = ui.push_id(index, |ui| edit_field(ui, item, field));
         result = result.or(edit.inner.map(|edit| edit.inside(&label)));
     }
     result
 }
 
-fn is_option(info: &EnumInfo) -> bool {
-    info.type_path_table().module_path() == Some("core::option")
+/// A list whose items can be added, removed and moved.
+fn edit_list(ui: &mut Ui, items: &mut Vec<Value>, field: Field) -> Option<Edit> {
+    let title = next_line(ui, size::ROW);
+    let label = format!("{} ({})", field.label, items.len());
+    let content = |ui: &mut Ui| edit_list_items(ui, items, field);
+    let edit = group(ui, &label, field.indent, content);
+    let first = item_type(field.info, 0).and_then(first_value);
+    let first = first.filter(|_| items.len() < MAX_ITEMS);
+    let default = field.default.and_then(Value::as_array);
+    let is_changed = default.is_some_and(|default| field.is_mixed() || default != items);
+    match list_buttons(ui, title, field.label, first.is_some(), is_changed) {
+        Some(ListAction::Add) => Some(change_list(items, ListChange::Add(first?))),
+        Some(ListAction::Reset) => {
+            items.clone_from(default?);
+            Some(Edit::default())
+        }
+        None => edit,
+    }
+}
+
+fn edit_list_items(ui: &mut Ui, items: &mut Vec<Value>, list: Field) -> Option<Edit> {
+    if items.is_empty() {
+        return list_note(ui, list, list.absent(tr("Empty list")));
+    }
+    if items.len() > MAX_ITEMS {
+        return list_note(ui, list, tr("Too many items to show them"));
+    }
+    // Items have no value of their own to go back to: they move.
+    let owner = Field {
+        default: None,
+        look: list.look,
+        ..list.inside()
+    };
+    let mut lines = ListItems::new(list.label, owner.indent, items.len());
+    let mut result = None;
+    for (index, item) in items.iter_mut().enumerate() {
+        let label = index.to_string();
+        let field = owner.item(index, &label);
+        let height = first_line(item, field.info);
+        let edit = lines.item(ui, height, |ui| edit_field(ui, item, field));
+        result = result.or(edit.map(|edit| edit.inside(&label)));
+    }
+    let change = match lines.end(ui) {
+        Some(ItemAction::Remove(index)) => ListChange::Remove(index),
+        Some(ItemAction::Move { from, to }) => ListChange::Move { from, to },
+        None => return result,
+    };
+    Some(change_list(items, change))
+}
+
+/// A text where the items would be.
+fn list_note(ui: &mut Ui, list: Field, text: &str) -> Option<Edit> {
+    let line = Property::new("").indent(list.inside().indent);
+    line.show(ui, |ui| note(ui, text)).0
+}
+
+fn change_list(items: &mut Vec<Value>, change: ListChange) -> Edit {
+    change.apply(items);
+    Edit {
+        change: Change::List(change),
+        ..Edit::default()
+    }
+}
+
+/// Height of the line that a value starts with: the title of a group or a field.
+fn first_line(value: &Value, info: Option<&TypeInfo>) -> f32 {
+    match info {
+        Some(TypeInfo::Enum(_)) => size::FIELD,
+        _ if is_group(value, info) => size::ROW,
+        _ => size::FIELD,
+    }
 }
 
 /// An option is saved as its content, or as nothing. A box tells whether there is
@@ -390,10 +549,11 @@ fn edit_option(
         Some(VariantInfo::Tuple(some)) => some.field_at(0).and_then(UnnamedField::type_info),
         _ => None,
     };
-    let first = info.and_then(first_value);
+    let start = field.look.and_then(|look| numbers::start(look, path(info)));
+    let first = start.or_else(|| info.and_then(first_value));
     let default = field.default.filter(|default| !default.is_null());
     let content = field.content(info, default);
-    let is_simple = !is_group(value);
+    let is_simple = !is_group(value, info) && !matches!(info, Some(TypeInfo::Enum(_)));
     let edit = edit_line(ui, value, field, |ui, value| {
         let is_some = !value.is_null();
         let can_change = is_some || first.is_some();
@@ -405,10 +565,11 @@ fn edit_option(
             *value = first.filter(|_| !is_some).unwrap_or(Value::Null);
             return Some(Edit::default());
         }
+        // An enum has a line of its own, with the list of its variants.
         match (is_some, is_simple) {
             (true, true) => control(ui, value, content),
             (true, false) => None,
-            (false, _) => note(ui, "Aucun"),
+            (false, _) => note(ui, field.absent(tr("None"))),
         }
     });
     if value.is_null() || is_simple {
@@ -416,7 +577,7 @@ fn edit_option(
     }
     edit.or_else(|| {
         let content = Field {
-            label: "Contenu",
+            label: tr("Content"),
             ..content.inside()
         };
         ui.push_id("content", |ui| edit_field(ui, value, content))
@@ -425,24 +586,11 @@ fn edit_option(
 }
 
 /// Whether a value takes more than a line.
-fn is_group(value: &Value) -> bool {
+fn is_group(value: &Value, info: Option<&TypeInfo>) -> bool {
     match value {
         Value::Object(_) => true,
-        Value::Array(items) => !is_vector(items),
+        Value::Array(items) => is_list(info) || !is_vector(items),
         _ => false,
-    }
-}
-
-/// What an option gets when it is turned on. `None` for the types that have no obvious
-/// value.
-fn first_value(info: &'static TypeInfo) -> Option<Value> {
-    match info.type_path() {
-        "bool" => Some(false.into()),
-        "f32" | "f64" => Some(0.0.into()),
-        "u8" | "u16" | "u32" | "u64" | "usize" => Some(0.into()),
-        "i8" | "i16" | "i32" | "i64" | "isize" => Some(0.into()),
-        "alloc::string::String" => Some("".into()),
-        _ => None,
     }
 }
 
@@ -458,13 +606,17 @@ fn edit_enum(
         Value::Object(content) => content.keys().next().cloned().unwrap_or_default(),
         _ => String::new(),
     };
-    // The content of the others would have to be made up.
-    let simple = info.iter().filter(|it| matches!(it, VariantInfo::Unit(_)));
-    let names: Vec<_> = simple.map(VariantInfo::name).collect();
+    let variants = info.iter().filter_map(|variant| {
+        let first = first_variant(variant)?;
+        Some((variant.name(), first))
+    });
+    let (names, mut firsts): (Vec<_>, Vec<_>) = variants.unzip();
+    let label = |name| field.look.map_or(name, |look| look.variant_label(name));
+    let labels: Vec<_> = names.into_iter().map(label).collect();
     let edit = edit_line(ui, value, field, |ui, value| {
-        let shown = (field.mixed != &Value::Bool(true)).then_some(&*current);
-        let chosen = choice(ui, field.label, shown, &names)?;
-        *value = Value::String(names[chosen].to_owned());
+        let shown = (field.mixed != &Value::Bool(true)).then(|| label(&current));
+        let chosen = choice(ui, field.label, shown, &labels)?;
+        *value = firsts.swap_remove(chosen);
         Some(Edit::default())
     });
     edit.or_else(|| {
@@ -496,7 +648,7 @@ fn edit_variant(
                 ui,
                 content,
                 Field {
-                    label: "Contenu",
+                    label: tr("Content"),
                     info,
                     ..field
                 },
@@ -507,11 +659,8 @@ fn edit_variant(
             for (index, item) in items.iter_mut().enumerate() {
                 let label = index.to_string();
                 let item_field = Field {
-                    label: &label,
                     info: info.field_at(index).and_then(UnnamedField::type_info),
-                    default: field.default.and_then(|default| default.get(index)),
-                    mixed: part(field.mixed, index),
-                    ..field
+                    ..field.item(index, &label)
                 };
                 let edit = ui.push_id(index, |ui| edit_field(ui, item, item_field));
                 result = result.or(edit.inner.map(|edit| edit.inside(&label)));

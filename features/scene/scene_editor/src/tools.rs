@@ -1,7 +1,7 @@
 //! The tools of the view, and their buttons in the toolbar.
 
 use editor_api::egui::{Key, Ui};
-use editor_api::ui_kit::{Icon, tool_toggle};
+use editor_api::ui_kit::{Icon, tool_toggle, tr};
 use editor_api::{ActionContext, ToolbarPart, is_shortcut_pressed};
 use engine_api::Extensions;
 use scene_editor_types::{SELECT, ToolContext, ToolSettings, ViewTools};
@@ -48,7 +48,7 @@ fn all(extensions: &Extensions) -> Vec<Tool> {
         tool.call(|tool| {
             let description = Tool {
                 id: tool.id(),
-                label: tool.label(),
+                label: tr(tool.label()),
                 icon: tool.icon(),
                 key: tool.key(),
             };
@@ -59,7 +59,7 @@ fn all(extensions: &Extensions) -> Vec<Tool> {
     added.sort_by_key(|(order, _)| *order);
     let select = Tool {
         id: SELECT,
-        label: "Sélectionner",
+        label: tr("Select"),
         icon: Icon::Select,
         key: Some(Key::Q),
     };

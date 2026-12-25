@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Position, Velocity};
-use ecs::{ChildOf, ComponentDescriptor, Entity, Inactive, Lifecycle, World};
+use ecs::{ChildOf, ComponentDescriptor, Entity, Host, Inactive, Lifecycle, World};
 use std::sync::{Arc, Mutex};
 
 fn seen(world: &World) -> Vec<Entity> {

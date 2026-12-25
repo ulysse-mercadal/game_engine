@@ -1,6 +1,7 @@
 use crate::{GpuImage, GpuMaterial, ImageKey, MaterialKey};
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::{Entity, Resource};
+use glam::Vec3;
 use render_api::wgpu::Buffer;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -13,9 +14,18 @@ pub struct SceneMeshes {
     /// One [`InstanceData`] for each object.
     pub instances: Buffer,
     /// The object of each instance.
-    pub entities: Vec<Entity>,
+    pub entities: Arc<Vec<Entity>>,
+    /// Around each instance, in the world.
+    pub bounds: Arc<Vec<Sphere>>,
     pub batches: Vec<Batch>,
     pub uploads: Uploads,
+}
+
+/// Around an object.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sphere {
+    pub center: Vec3,
+    pub radius: f32,
 }
 
 /// What the batches use, by revision of the assets. The next frame takes it from here
@@ -25,6 +35,9 @@ pub struct Uploads {
     pub meshes: HashMap<u64, Arc<GpuMesh>>,
     pub images: HashMap<ImageKey, Arc<GpuImage>>,
     pub materials: HashMap<MaterialKey, Arc<GpuMaterial>>,
+    /// By name of the asset. They stay until what replaces them is sent.
+    pub named_meshes: HashMap<String, Arc<GpuMesh>>,
+    pub named_materials: HashMap<String, Arc<GpuMaterial>>,
 }
 
 /// Objects with the same mesh and material, drawn together.
@@ -45,13 +58,17 @@ pub struct GpuMesh {
     /// Holds `u32`.
     pub indices: Buffer,
     pub index_count: u32,
+    /// Around the vertices.
+    pub bounds: Sphere,
     /// Of the asset.
     pub revision: u64,
 }
 
-/// Place of an object, as the three first rows of its matrix.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct InstanceData {
+    /// Place of the object, as the three first rows of its matrix.
     pub rows: [[f32; 4]; 3],
+    /// Bit of its layer.
+    pub layer: u32,
 }

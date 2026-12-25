@@ -7,10 +7,14 @@ mod plugins;
 pub use error::PluginError;
 pub use plugins::{PluginState, PluginStatus};
 
-use engine_api::ecs::{CallbackFailure, Schedule, SystemFailure, World};
-use engine_api::{Assets, ExtensionFailure, Extensions};
+use ecs::{CallbackFailure, Host, Schedule, SystemFailure, World};
+use engine_api::{Assets, Cursor, ExtensionFailure, Extensions, Input, Tasks};
 use plugins::Plugins;
+use std::ops::DerefMut;
 use std::time::Duration;
+
+/// The game slows down past this, instead of jumping ahead after the window was stuck.
+const LONGEST_FRAME: Duration = Duration::from_millis(100);
 
 /// A world, its systems and the plugins that fill them.
 pub struct Engine {
@@ -30,6 +34,9 @@ impl Engine {
         let mut world = World::new();
         world.insert_resource(Extensions::default());
         world.insert_resource(Assets::default());
+        world.insert_resource(Input::default());
+        world.insert_resource(Cursor::default());
+        world.insert_resource(Tasks::default());
         Self {
             world,
             schedule,
@@ -53,8 +60,12 @@ impl Engine {
     /// failures that no plugin is responsible for.
     pub fn update(&mut self, delta: Duration) -> Vec<Failure> {
         self.world.set_closed(true);
-        self.schedule.run(&mut self.world, delta);
+        self.schedule.run(&mut self.world, delta.min(LONGEST_FRAME));
         self.world.set_closed(false);
+        // While time stands still, the game did not see it yet.
+        if !delta.is_zero() {
+            self.input().end_frame();
+        }
 
         let (mut owned, mut unowned) = (Vec::new(), Vec::new());
         for failure in self.take_failures() {
@@ -66,6 +77,37 @@ impl Engine {
         self.plugins
             .fail(owned, &mut self.world, &mut self.schedule);
         unowned
+    }
+
+    /// What the player does, to fill before each frame.
+    pub fn input(&self) -> impl DerefMut<Target = Input> + '_ {
+        self.world.resource_mut().expect("it is always there")
+    }
+
+    /// Puts time and the resources of the game back to how they are before a game starts.
+    /// Entities stay as they are.
+    pub fn restart(&mut self) {
+        self.schedule.restart();
+        self.world.insert_resource(Input::default());
+        self.world.insert_resource(Cursor::default());
+        self.plugins.restart(&mut self.world, &mut self.schedule);
+    }
+
+    /// Runs frames in which time stands still, until one starts nothing in the background: the
+    /// files that the scene uses are read. Returns the failures of all these frames.
+    pub fn settle(&mut self) -> Vec<Failure> {
+        let mut failures = Vec::new();
+        loop {
+            let tasks = self.world.resource::<Tasks>().map(|tasks| tasks.clone());
+            let tasks = tasks.unwrap_or_default();
+            tasks.wait();
+            let started = tasks.started();
+            // Takes the results, and may start others.
+            failures.extend(self.update(Duration::ZERO));
+            if tasks.started() == started {
+                return failures;
+            }
+        }
     }
 
     fn take_failures(&mut self) -> Vec<Failure> {

@@ -1,6 +1,6 @@
 use crate::WorldView;
 use engine_api::ecs::Entity;
-use ui_kit::Icon;
+use ui_kit::{Icon, tr};
 
 /// How panels show a component. One that has none is still shown, from its type.
 ///
@@ -8,7 +8,7 @@ use ui_kit::Icon;
 /// # use editor_api::{ComponentLook, FieldLook};
 /// # use editor_api::ui_kit::Icon;
 /// ComponentLook::new("light.point", Icon::PointLight)
-///     .field(FieldLook::new("range", "Portée").unit("m"));
+///     .field(FieldLook::new("range", "Range").unit("m"));
 /// ```
 #[derive(Clone, Debug)]
 pub struct ComponentLook {
@@ -35,6 +35,14 @@ pub struct FieldLook {
     pub kind: FieldKind,
     /// The smallest and the largest value.
     pub limits: Option<[f64; 2]>,
+    /// The number that an option gets when it is turned on.
+    pub start: Option<f64>,
+    /// What an option that is turned off shows, or an empty list. Empty for the usual text.
+    pub absent: &'static str,
+    /// What a structure is made of.
+    pub fields: Vec<FieldLook>,
+    /// What the user reads for the variants of an enum: in the code, then in the editor.
+    pub variants: &'static [(&'static str, &'static str)],
 }
 
 /// What the numbers of a field mean.
@@ -46,6 +54,13 @@ pub enum FieldKind {
     Color,
     /// In radians. The user sees degrees.
     Angle,
+    /// A factor for each axis. The user can change them together.
+    Scale,
+    /// The name of a layer of the scene.
+    Layer,
+    /// The path of a file, from the folder of the assets. Its kind has this id, see the
+    /// panel of the assets.
+    File(&'static str),
 }
 
 impl ComponentLook {
@@ -95,6 +110,10 @@ impl FieldLook {
             decimals: None,
             kind: FieldKind::Plain,
             limits: None,
+            start: None,
+            absent: "",
+            fields: Vec::new(),
+            variants: &[],
         }
     }
 
@@ -108,10 +127,45 @@ impl FieldLook {
         self
     }
 
+    /// For a number that has no largest value.
+    pub fn at_least(self, lowest: f64) -> Self {
+        self.limits(lowest, f64::INFINITY)
+    }
+
     /// As the user sees them: in degrees for an angle.
     pub fn limits(mut self, lowest: f64, highest: f64) -> Self {
         self.limits = Some([lowest, highest]);
         self
+    }
+
+    /// See [`start`](Self::start). As the user sees it, like the limits.
+    pub fn starts_at(mut self, start: f64) -> Self {
+        self.start = Some(start);
+        self
+    }
+
+    /// See [`absent`](Self::absent).
+    pub fn absent(mut self, text: &'static str) -> Self {
+        self.absent = text;
+        self
+    }
+
+    /// Adds a part of a structure.
+    pub fn field(mut self, field: FieldLook) -> Self {
+        self.fields.push(field);
+        self
+    }
+
+    /// See [`variants`](Self::variants).
+    pub fn variants(mut self, names: &'static [(&'static str, &'static str)]) -> Self {
+        self.variants = names;
+        self
+    }
+
+    /// What the user reads for a variant.
+    pub fn variant_label<'a>(&self, name: &'a str) -> &'a str {
+        let known = self.variants.iter().find(|(known, _)| *known == name);
+        known.map_or(name, |(_, label)| tr(label))
     }
 
     pub fn kind(mut self, kind: FieldKind) -> Self {

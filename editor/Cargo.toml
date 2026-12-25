@@ -9,29 +9,41 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ai_link.workspace = true
+base64.workspace = true
+bevy_reflect.workspace = true
 chrono.workspace = true
 editor_api.workspace = true
+ecs.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 engine.workspace = true
 engine_api.workspace = true
+gamepads.workspace = true
+glam.workspace = true
+image.workspace = true
 plugin_host.workspace = true
+pollster.workspace = true
+project.workspace = true
+raw-window-handle.workspace = true
 render.workspace = true
 render_api.workspace = true
+rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sys-locale.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda.workspace = true
 
 [dev-dependencies]
-bevy_reflect.workspace = true
+asset_editor.workspace = true
+asset_editor_types.workspace = true
 egui_kittest.workspace = true
 forward.workspace = true
-glam.workspace = true
 gltf_import.workspace = true
-image.workspace = true
 import.workspace = true
 import_editor.workspace = true
 import_types.workspace = true
@@ -40,6 +52,7 @@ light.workspace = true
 light_editor.workspace = true
 light_types.workspace = true
 debug_view.workspace = true
+shadow.workspace = true
 debug_view_editor.workspace = true
 gizmo_editor.workspace = true
 overlay.workspace = true
@@ -50,3 +63,4 @@ scene_editor.workspace = true
 scene_types.workspace = true
 shader_pass.workspace = true
 stats_editor.workspace = true
+tempfile.workspace = true

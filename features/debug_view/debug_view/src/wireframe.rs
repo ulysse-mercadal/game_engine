@@ -123,6 +123,7 @@ impl RenderNode for WireframeNode {
             };
             pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
             pass.set_index_buffer(edges.indices.slice(..), IndexFormat::Uint32);
+            context.counts.add(0);
             pass.draw_indexed(0..edges.index_count, 0, batch.instances.clone());
         }
     }

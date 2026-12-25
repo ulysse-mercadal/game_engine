@@ -15,7 +15,7 @@ pub enum EcsError {
         given: &'static str,
     },
     /// Only happens while the world is closed, see
-    /// [`World::set_closed`](crate::World::set_closed).
+    /// [`Host::set_closed`](crate::Host::set_closed).
     #[error("component `{0}` was not declared by any plugin")]
     Undeclared(&'static str),
     #[error("component `{0}` already belongs to another group")]

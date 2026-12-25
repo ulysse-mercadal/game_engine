@@ -5,16 +5,22 @@ members = [
     "contracts/engine_api",
     "contracts/render_api",
     "contracts/ui_kit",
+    "core/ai_link",
     "core/ecs",
     "core/ecs_derive",
     "core/engine",
+    "core/gamepads",
     "core/plugin_host",
+    "core/project",
     "core/render",
     "editor",
     "features/*/*",
+    "player",
+    "tests/architecture",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",
+    "tests/texts",
     "tools/snapshot",
 ]
 
@@ -25,17 +31,22 @@ rust-version = "1.97"
 publish = false
 
 [workspace.dependencies]
+ai_link = { path = "core/ai_link" }
 editor_api = { path = "contracts/editor_api" }
 ecs = { path = "core/ecs" }
 ecs_derive = { path = "core/ecs_derive" }
 editor = { path = "editor" }
 engine = { path = "core/engine" }
 engine_api = { path = "contracts/engine_api" }
+project = { path = "core/project" }
+gamepads = { path = "core/gamepads" }
 plugin_host = { path = "core/plugin_host" }
 render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }
 ui_kit = { path = "contracts/ui_kit" }
 
+asset_editor = { path = "features/asset/asset_editor" }
+asset_editor_types = { path = "features/asset/asset_editor_types" }
 forward = { path = "features/forward/forward" }
 gltf_import = { path = "features/gltf_import/gltf_import" }
 import = { path = "features/import/import" }
@@ -46,6 +57,7 @@ light = { path = "features/light/light" }
 light_editor = { path = "features/light/light_editor" }
 light_render_types = { path = "features/light/light_render_types" }
 light_types = { path = "features/light/light_types" }
+shadow = { path = "features/shadow/shadow" }
 debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
@@ -69,6 +81,8 @@ bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"
 bytemuck = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }
+gilrs = "0.11"
+getrandom = "0.4"
 # bevy_reflect decides the version.
 glam = "0.33"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "persistence", "wayland", "wgpu_no_default_features", "x11"] }
@@ -77,18 +91,29 @@ egui_kittest = { version = "0.38", features = ["wgpu"] }
 egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
 egui = { version = "0.38", default-features = false, features = ["default_fonts", "serde"] }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "KHR_lights_punctual", "KHR_materials_emissive_strength"] }
+hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libloading = "0.9.1"
 rayon = "1.12"
+schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+sha2 = "0.11"
+proc-macro2 = "1"
+syn = "2"
+sys-locale = "0.3"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
 base64 = "0.22"
 urlencoding = "2"
 muda = { version = "0.22", default-features = false }
 png = "0.18"
 pollster = "0.4"
+rfd = "0.18"
+# winit decides the version.
+raw-window-handle = "0.6"
 thiserror = "2"
+# eframe decides the version.
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-csd-adwaita", "wayland-dlopen", "x11"] }
 # egui-wgpu decides the version: the editor shares its device with the engine.
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "metal", "dx12", "gles", "wgsl", "serde"] }
 

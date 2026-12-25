@@ -6,8 +6,14 @@
     "exposure": 1.0
   },
   "nodes": {
+    "shadows": {
+      "kind": "shadow.maps",
+      "settings": { "size": 4096 },
+      "fallbacks": [{ "kind": "shadow.maps", "settings": { "size": 2048 } }]
+    },
     "scene": {
       "kind": "forward.lit",
+      "inputs": { "shadows": "shadows.maps" },
       "values": {
         "background": { "parameter": "background" },
         "ambient": { "parameter": "ambient" }

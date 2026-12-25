@@ -1,7 +1,7 @@
 use super::{Changes, Contents, Stack, drag, inside, square};
 use editor_api::egui::{Color32, Id, Popup, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use editor_api::ui_kit::{
-    Entry, Icon, SMALL, Theme, badge, line_text, line_top, menu, semibold, size,
+    Entry, Icon, SMALL, Theme, badge, line_text, line_top, menu, semibold, size, tr_with,
 };
 
 /// What the tab of a panel shows.
@@ -21,9 +21,9 @@ const PADDING: f32 = 9.0;
 const TITLE: f32 = PADDING + SMALL + 5.0;
 /// For the button of the menu, and the one of the hidden tabs.
 const BUTTON_SPACE: f32 = 32.0;
-const MORE_SPACE: f32 = 34.0;
+pub const MORE_SPACE: f32 = 34.0;
 
-pub fn ui(
+pub(super) fn ui(
     ui: &mut Ui,
     area: Rect,
     id: Id,
@@ -95,7 +95,7 @@ fn tab(panel: &str, contents: &Contents) -> Tab {
 }
 
 /// Which tabs fit. The active one always does.
-fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
+pub fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
     let gaps = 2.0 * widths.len().saturating_sub(1) as f32;
     if widths.iter().sum::<f32>() + gaps <= room {
         return (0..widths.len()).collect();
@@ -113,7 +113,7 @@ fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
     visible
 }
 
-fn title_width(ui: &Ui, text: &str) -> f32 {
+pub fn title_width(ui: &Ui, text: &str) -> f32 {
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), semibold(12.0), Color32::WHITE);
@@ -203,7 +203,7 @@ fn close(ui: &Ui, area: Rect, id: Id, title: &str, fill: Color32) -> bool {
     let theme = Theme::of(ui);
     let place = square(area.right_center() - vec2(12.0, 0.0), 18.0);
     let response = ui.interact(place, id.with("close"), Sense::click());
-    let name = format!("Fermer {title}");
+    let name = tr_with("Close {title}", &[("title", &title)]);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
     ui.painter().circle_filled(place.center(), 11.0, fill);
     let ink = match response.hovered() {
@@ -215,13 +215,13 @@ fn close(ui: &Ui, area: Rect, id: Id, title: &str, fill: Color32) -> bool {
 }
 
 /// A menu with the tabs that do not fit. Returns the one that was chosen.
-fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<usize> {
+pub fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<usize> {
     let theme = Theme::of(ui);
     let id = ui.scope_id().with("more");
     let place = Rect::from_center_size(area.center(), vec2(area.width() - 4.0, size::ROW));
     let response = ui.interact(place, id, Sense::click());
     let text = format!("+{}", hidden.len());
-    let name = format!("{} autres onglets", hidden.len());
+    let name = tr_with("{count} other tabs", &[("count", &hidden.len())]);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
     let is_lit = response.hovered() || Popup::is_id_open(ui.ctx(), id);
     if is_lit {
@@ -249,10 +249,10 @@ fn options(ui: &mut Ui, bar: Rect, stack: &Stack, tabs: &[Tab], changes: &mut Ch
     };
     let place = square(bar.right_center() - vec2(18.0, 0.0), size::ROW);
     let mut inside = inside(ui, ui.scope_id().with("options"), place);
-    let name = format!("Options du panneau {}", tab.title);
+    let name = tr_with("Options of the panel {title}", &[("title", &tab.title)]);
     let button = editor_api::ui_kit::icon_button(&mut inside, Icon::Options, &name);
     menu(&button, |ui| {
-        let label = format!("Fermer {}", tab.title);
+        let label = tr_with("Close {title}", &[("title", &tab.title)]);
         if Entry::new(&label).icon(Icon::Close).show(ui).clicked() {
             changes.closed = Some(panel.clone());
         }

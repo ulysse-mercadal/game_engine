@@ -3,7 +3,7 @@ use crate::drag::Drag;
 use crate::gizmo::{Gizmo, Handle};
 use crate::shapes::{Drawn, handles, under};
 use editor_api::egui::{Id, Key, PointerButton, Pos2, Ui};
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, tr};
 use engine_api::{Batch, SetComponent};
 use scene_editor_types::{ToolContext, ToolSettings, ViewTool};
 use scene_types::{GlobalTransform, Transform};
@@ -29,9 +29,9 @@ impl ViewTool for TransformTool {
 
     fn label(&self) -> &'static str {
         match self.0 {
-            Kind::Move => "Déplacer",
-            Kind::Turn => "Tourner",
-            Kind::Scale => "Redimensionner",
+            Kind::Move => "Move",
+            Kind::Turn => "Rotate",
+            Kind::Scale => "Resize",
         }
     }
 
@@ -149,7 +149,7 @@ impl TransformTool {
         let changes = Batch::of(changes);
         if !changes.0.is_empty() {
             let gesture = Id::unique("gizmo");
-            ctx.commands.drag(gesture, self.label(), changes);
+            ctx.commands.drag(gesture, tr(self.label()), changes);
         }
     }
 }

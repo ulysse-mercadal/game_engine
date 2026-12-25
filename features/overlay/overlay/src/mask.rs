@@ -100,7 +100,7 @@ impl RenderNode for MaskNode {
         ] {
             for batch in &meshes.batches {
                 for instances in runs(&meshes.entities, batch.instances.clone(), entities) {
-                    pipelines.draw(&mut pass, meshes, batch, instances);
+                    pipelines.draw(&mut pass, meshes, batch, instances, context.counts);
                 }
             }
         }

@@ -4,13 +4,14 @@ mod camera;
 mod images;
 mod meshes;
 mod mipmaps;
+mod objects;
 mod transforms;
 mod uploads;
 
 use engine_api::ecs::{ChildOf, Inactive, Phase};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use render_api::Extractors;
-use scene_types::{Camera, GlobalTransform, Hidden, MeshInstance, Transform};
+use scene_types::{Camera, GlobalTransform, Hidden, Layer, MeshInstance, Transform};
 
 #[derive(Default)]
 struct ScenePlugin;
@@ -27,6 +28,7 @@ impl LogicPlugin for ScenePlugin {
         registrar.component::<ChildOf>();
         registrar.component::<Inactive>();
         registrar.component::<Hidden>();
+        registrar.component::<Layer>();
         registrar.component::<Camera>();
         registrar.component::<MeshInstance>();
         registrar.component::<Transform>();

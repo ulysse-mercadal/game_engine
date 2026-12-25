@@ -2,9 +2,9 @@
 
 use engine::Engine;
 use engine_api::Assets;
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use render::{Gpu, Renderer, ShaderFolder};
-use render_api::Pipeline;
+use render_api::{Lens, Pipeline, Viewpoint};
 use scene_types::{Camera, Material, Mesh, MeshInstance, Transform};
 use std::time::Duration;
 
@@ -13,6 +13,11 @@ const SIZE: [u32; 2] = [200, 200];
 /// The image of a red cube in the dark. The eye is in front of a face of 60 pixels, at 4
 /// meters from it.
 fn draw(gpu: &Gpu, pipeline: &str) -> Image {
+    draw_from(gpu, pipeline, None)
+}
+
+/// The same scene, from another place.
+fn draw_from(gpu: &Gpu, pipeline: &str, viewpoint: Option<Viewpoint>) -> Image {
     let mut engine = Engine::default();
     let plugins = [&scene::ENGINE_PLUGIN, &debug_view::ENGINE_PLUGIN];
     let plugins = plugins.map(|plugin| (plugin.create)()).into();
@@ -46,6 +51,7 @@ fn draw(gpu: &Gpu, pipeline: &str) -> Image {
     let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
     let loaded = renderer.load(pipeline, engine.world(), &ShaderFolder::new("."), SIZE);
     loaded.expect("the pipeline works");
+    renderer.viewpoint = viewpoint;
     let result = renderer.render(engine.world(), SIZE);
     result.expect("the frame is drawn");
     let image = renderer.image().expect("an image was drawn");
@@ -92,6 +98,26 @@ fn what_is_close_is_bright() {
         let [light, ..] = image.at([100, 100]);
         assert!((f32::from(light) - expected).abs() <= 2.0, "{light}");
         assert_eq!(image.at(CORNER), [0; 3]);
+    }
+}
+
+#[test]
+fn a_plan_has_a_depth_too() {
+    // The front face is at 4 meters, then behind the eye.
+    for (distance, expected) in [(4.5, 255.0 * 0.5_f32.powf(0.4)), (0.0, 255.0)] {
+        let viewpoint = Viewpoint {
+            place: Affine3A::from_translation(Vec3::Z * distance),
+            lens: Lens::Orthographic {
+                height: 2.0,
+                far: 1000.0,
+            },
+            near: -1000.0,
+        };
+        for gpu in render_testing::all() {
+            let depth = include_str!("../../debug_view_editor/src/depth.json");
+            let [light, ..] = draw_from(gpu, depth, Some(viewpoint)).at([100, 100]);
+            assert!((f32::from(light) - expected).abs() <= 2.0, "{light}");
+        }
     }
 }
 

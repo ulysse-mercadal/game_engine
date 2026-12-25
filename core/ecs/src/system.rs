@@ -1,4 +1,5 @@
 use crate::access::Access;
+use crate::component::Component;
 use crate::deferred::{Deferred, DeferredQueue};
 use crate::entity::Entity;
 use crate::event::{Event, EventCursors};
@@ -40,6 +41,13 @@ impl<'w> SystemContext<'w> {
     pub fn query<D: QueryData>(&self) -> Query<'w, D> {
         self.check(Access::new().query::<D>());
         Query::new(self.world, self.ticks)
+    }
+
+    /// Whether queries stopped seeing the component of some entity since the last run, see
+    /// [`World::lost_since`]. Panics if the system did not declare a query that reads it.
+    pub fn lost<T: Component>(&self) -> bool {
+        self.check(Access::new().query::<&T>());
+        self.world.lost_after::<T>(self.ticks.last_run)
     }
 
     /// See [`World::sources`]. Panics if the system did not declare a query that

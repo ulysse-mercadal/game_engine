@@ -18,6 +18,7 @@ import.workspace = true
 import_types.workspace = true
 light.workspace = true
 light_types.workspace = true
+shadow.workspace = true
 png.workspace = true
 render.workspace = true
 render_api.workspace = true

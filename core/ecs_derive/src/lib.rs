@@ -21,6 +21,7 @@ use syn::{Data, DeriveInput, Ident, LitStr, Member, Type, parse_macro_input};
 /// The first field is the target.
 ///
 /// `always_active` keeps it visible to queries on an entity that is `ecs::Inactive`.
+/// `transient` leaves it out of scenes, prefabs and copies.
 #[proc_macro_derive(Component, attributes(component))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     expand(input, expand_component)
@@ -58,14 +59,25 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
     let attributes = Attributes::parse(
         input,
         "component",
-        &["id", "version", "migrate", "relation", "always_active"],
+        &[
+            "id",
+            "version",
+            "migrate",
+            "relation",
+            "always_active",
+            "transient",
+        ],
     )?;
     let ecs = ecs_path();
     let name = &input.ident;
     let id = &attributes.id;
     let version = attributes.version;
     let schema = token::unique_token();
-    let always_active = attributes.always_active;
+    let Attributes {
+        always_active,
+        transient,
+        ..
+    } = attributes;
     let relation = attributes.relation;
     let relation = relation.map(|rule| expand_relation(input, &rule, &ecs));
     let (rule, relation) = relation.transpose()?.unzip();
@@ -83,6 +95,7 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
             const VERSION: u32 = #version;
             const SCHEMA: #ecs::Schema = #ecs::Schema::new(#schema);
             const ALWAYS_ACTIVE: bool = #always_active;
+            const TRANSIENT: bool = #transient;
             #rule
             #migrate
         }

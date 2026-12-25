@@ -1,15 +1,16 @@
+use crate::drop::{self, drop_below};
 use crate::edits::{self, Axis, add_entity, move_to};
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{
     Align, Id, Key, KeyboardShortcut, Label, Rect, RichText, ScrollArea, Sense, Ui,
 };
 use editor_api::ui_kit::{
-    Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search,
+    Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search, tr,
     write_over,
 };
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::SetComponent;
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::{ChildOf, Entity, SceneNumber};
 use scene_editor_types::{
     ancestors, is_any_active, is_any_visible, is_hidden, parent_of, set_active, set_hidden,
 };
@@ -31,7 +32,7 @@ const OPEN_DEPTH: usize = 2;
 
 impl Panel for Hierarchy {
     fn title(&self) -> &str {
-        "Hiérarchie"
+        "Hierarchy"
     }
 
     fn icon(&self) -> Icon {
@@ -81,12 +82,12 @@ impl Hierarchy {
             ui.spacing_mut().item_spacing.x = 4.0;
             let width = ui.available_width() - 28.0;
             ui.allocate_ui(editor_api::egui::vec2(width, 28.0), |ui| {
-                search(ui, "Rechercher un objet", &mut self.wanted);
+                search(ui, tr("Search for an object"), &mut self.wanted);
             });
             ui.with_layout(
                 editor_api::egui::Layout::right_to_left(Align::Center),
                 |ui| {
-                    if icon_button(ui, Icon::Add, "Nouvel objet").clicked() {
+                    if icon_button(ui, Icon::Add, tr("New object")).clicked() {
                         add_entity(ctx.commands, None);
                     }
                 },
@@ -136,7 +137,8 @@ impl Tree<'_> {
         }
         if state.is_open() {
             let is_root = |entity: &Entity| parent_of(ctx.world, *entity).is_none();
-            let roots: Vec<_> = ctx.world.entities().filter(is_root).collect();
+            let mut roots: Vec<_> = ctx.world.entities().filter(is_root).collect();
+            roots.sort_by_cached_key(|root| rank(ctx.world, *root));
             for root in roots {
                 self.entity(ui, ctx, root, 1);
             }
@@ -147,11 +149,11 @@ impl Tree<'_> {
         if below.clicked() || response.row.clicked() {
             ctx.selection.clear();
         }
-        remember_target(
-            ui,
-            id,
-            response.row.dnd_hover_payload::<Dragged>().is_some(),
-        );
+        let is_target = response.row.dnd_hover_payload::<Dragged>().is_some()
+            || drop::is_target(&response.row, ctx);
+        remember_target(ui, id, is_target);
+        drop_below(&below, ctx, None);
+        drop_below(&response.row, ctx, None);
         let dropped = below.dnd_release_payload::<Dragged>();
         let dropped = dropped.or_else(|| response.row.dnd_release_payload::<Dragged>());
         if let Some(dropped) = dropped {
@@ -162,7 +164,7 @@ impl Tree<'_> {
     fn entity(&mut self, ui: &mut Ui, ctx: &mut PanelContext, entity: Entity, depth: usize) {
         let mut children = ctx.world.sources::<ChildOf>(entity).to_vec();
         // The order of the links changes when a child is removed and put back.
-        children.sort_by_key(|child| child.index());
+        children.sort_by_cached_key(|child| rank(ctx.world, *child));
         let id = row_id(entity);
         let is_open = depth < OPEN_DEPTH;
         let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, is_open);
@@ -185,7 +187,7 @@ impl Tree<'_> {
         let found: Vec<_> = ctx.world.entities().filter(is_found).collect();
         if found.is_empty() {
             ui.add_space(8.0);
-            let text = RichText::new("Aucun objet ne porte ce nom.");
+            let text = RichText::new(tr("No object has this name."));
             let text = text.color(Theme::of(ui).muted);
             ui.vertical_centered(|ui| ui.add(Label::new(text).wrap()));
         }
@@ -255,7 +257,9 @@ impl Tree<'_> {
         }
         row.dnd_set_drag_payload::<Dragged>(concerned.clone());
         let dragged = row.dnd_hover_payload::<Dragged>();
-        let is_target = dragged.is_some_and(|dragged| !dragged.contains(&entity));
+        let is_target =
+            dragged.is_some_and(|dragged| !dragged.contains(&entity)) || drop::is_target(row, ctx);
+        drop_below(row, ctx, Some(entity));
         remember_target(ui, row_id(entity), is_target);
         if let Some(dropped) = row.dnd_release_payload::<Dragged>() {
             move_to(ctx.world, ctx.commands, &dropped, Some(entity));
@@ -334,7 +338,7 @@ impl Tree<'_> {
             && !new.trim().is_empty()
         {
             let command = SetComponent::new(entity, &Name(new));
-            ctx.commands.run("Renommer", command);
+            ctx.commands.run(tr("Rename"), command);
         }
     }
 }
@@ -358,26 +362,26 @@ fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
             choice = Some(value);
         }
     };
-    let add = Entry::new("Nouvel objet enfant").icon(Icon::Add);
+    let add = Entry::new(tr("New child object")).icon(Icon::Add);
     entry(ui, add, Choice::AddChild);
-    entry(ui, Entry::new("Renommer").shortcut("F2"), Choice::Rename);
-    let duplicate = Entry::new("Dupliquer").icon(Icon::Duplicate);
+    entry(ui, Entry::new(tr("Rename")).shortcut("F2"), Choice::Rename);
+    let duplicate = Entry::new(tr("Duplicate")).icon(Icon::Duplicate);
     let duplicate = duplicate.shortcut(keys(ui, &edits::DUPLICATE));
     entry(ui, duplicate, Choice::Duplicate);
-    let group = Entry::new("Grouper").icon(Icon::Group);
+    let group = Entry::new(tr("Make a group")).icon(Icon::Group);
     let group = group.shortcut(keys(ui, &edits::GROUP));
     entry(ui, group, Choice::Group);
     if entities.len() > 1 {
         Entry::separator(ui);
         for axis in Axis::ALL {
-            entry(ui, Entry::new(axis.label()), Choice::Align(axis));
+            entry(ui, Entry::new(tr(axis.label())), Choice::Align(axis));
         }
     }
     Entry::separator(ui);
     let hides = is_any_visible(world, entities);
     let (label, icon) = match hides {
-        true => ("Masquer", Icon::Hidden),
-        false => ("Afficher", Icon::Visible),
+        true => (tr("Hide"), Icon::Hidden),
+        false => (tr("Show"), Icon::Visible),
     };
     entry(
         ui,
@@ -385,20 +389,31 @@ fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
         Choice::Hide(hides),
     );
     let is_active = is_any_active(world, entities);
-    let label = if is_active { "Désactiver" } else { "Activer" };
+    let label = if is_active {
+        tr("Disable")
+    } else {
+        tr("Enable")
+    };
     entry(ui, Entry::new(label), Choice::Activate(!is_active));
     Entry::separator(ui);
     let has_parent = entities.iter().any(|it| parent_of(world, *it).is_some());
-    let to_root = Entry::new("Placer à la racine").enabled(has_parent);
+    let to_root = Entry::new(tr("Move to the root")).enabled(has_parent);
     entry(ui, to_root, Choice::MoveToRoot);
     Entry::separator(ui);
-    let delete = Entry::new("Supprimer").icon(Icon::Delete);
-    entry(ui, delete.shortcut("Suppr"), Choice::Delete);
+    let delete = Entry::new(tr("Delete")).icon(Icon::Delete);
+    entry(ui, delete.shortcut(tr("Del")), Choice::Delete);
     choice
 }
 
 fn keys(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
     ui.ctx().format_shortcut(shortcut)
+}
+
+/// Entities are shown as they are in the file, then those that were never saved. The order
+/// is the same once the scene is opened again.
+fn rank(world: WorldView, entity: Entity) -> (u32, u32) {
+    let number = world.get::<SceneNumber>(entity).map(|number| number.0);
+    (number.unwrap_or(u32::MAX), entity.index())
 }
 
 /// The same wherever the entity is in the tree.
@@ -429,5 +444,5 @@ fn open_parents(ui: &Ui, world: WorldView, entity: Entity) {
 pub fn name(world: WorldView, entity: Entity) -> String {
     let name = world.get::<Name>(entity).map(|name| name.0.clone());
     let name = name.filter(|name| !name.is_empty());
-    name.unwrap_or_else(|| format!("Objet {entity:?}"))
+    name.unwrap_or_else(|| format!("{} {entity:?}", tr("Object")))
 }

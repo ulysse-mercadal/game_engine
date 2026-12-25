@@ -1,11 +1,12 @@
 use super::dependencies::{find_cycle, split_ready};
 use super::{Footprint, Plugin, PluginState, Plugins};
 use crate::PluginError;
-use engine_api::ecs::{
-    ComponentDescriptor, Definition, Phase, Schedule, SystemConfig, SystemId, World, catch_panic,
-    drop_safely,
+use ecs::{
+    ComponentDescriptor, Definition, Host, Phase, Schedule, SystemConfig, SystemId, World,
+    catch_panic, drop_safely,
 };
-use engine_api::{Extensions, LogicPlugin, Manifest, Registration};
+use engine_api::host::Registration;
+use engine_api::{Extensions, LogicPlugin, Manifest};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -343,6 +344,7 @@ impl Footprint {
     ) -> Result<(), String> {
         self.definitions = registration.definitions;
         self.components = registration.components;
+        self.resets = registration.resets;
         for resource in registration.resources {
             self.resources.push(resource.id);
             world.declare_resource(resource.id);
@@ -372,8 +374,8 @@ impl Footprint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ecs::Resource;
     use engine_api::LogicRegistrar;
-    use engine_api::ecs::Resource;
 
     #[derive(Resource)]
     #[resource(id = "test.cache")]

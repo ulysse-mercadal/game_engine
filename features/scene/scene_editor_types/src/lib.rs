@@ -2,13 +2,15 @@
 //! draw, and what is drawn over the image.
 
 mod hierarchy;
+mod layers;
 mod overlay;
 mod projection;
 mod state;
 mod tool;
 
 pub use hierarchy::{ancestors, parent_of};
+pub use layers::{layer_label, layer_names, layer_of};
 pub use overlay::{ViewMode, ViewModes, ViewOverlay, ViewOverlays};
 pub use projection::{Projection, Ray};
-pub use state::{is_any_active, is_any_visible, is_hidden, set_active, set_hidden};
+pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
 pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ViewTool, ViewTools};

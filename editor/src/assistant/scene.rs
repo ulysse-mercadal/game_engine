@@ -1,0 +1,259 @@
+use super::values::{describe, merge};
+use super::{has, some_or};
+use crate::Editor;
+use ai_link::Change;
+use editor_api::Request;
+use editor_api::ui_kit::tr;
+use engine_api::ecs::{ChildOf, Entity, Value, World};
+use engine_api::{
+    Batch, Command, CommandError, Despawn, Duplicate, EnableComponent, RemoveComponent,
+    SetComponent, Spawn, apply_safely,
+};
+use serde_json::{Map, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Component that gives its name to an object. It belongs to a plugin, that a project can be
+/// without.
+const NAME: &str = "scene.name";
+
+impl Editor {
+    pub(super) fn list_objects(&self, search: Option<&str>) -> String {
+        let world = self.world();
+        let roots = world
+            .entities()
+            .filter(|it| world.get::<ChildOf>(*it).is_none());
+        let mut text = String::new();
+        // The last is the first to be shown.
+        let mut left: Vec<_> = roots.map(|root| (root, 0)).collect();
+        left.reverse();
+        while let Some((entity, depth)) = left.pop() {
+            let name = name_of(world, entity);
+            if has(&name, search) {
+                // A search gives a list, without what is around.
+                let space = "  ".repeat(if search.is_some() { 0 } else { depth });
+                let state = if world.is_active(entity) { "" } else { ", off" };
+                let components = world.component_ids(entity).join(" ");
+                text += &format!("{space}{entity:?} {name:?} [{components}]{state}\n");
+            }
+            let children = world.sources::<ChildOf>(entity).iter().rev();
+            left.extend(children.map(|child| (*child, depth + 1)));
+        }
+        some_or(text, "no object")
+    }
+
+    pub(super) fn read_objects(&self, objects: &[String]) -> Result<String, String> {
+        let world = self.world();
+        let objects = objects.iter().map(|id| {
+            let entity = find(world, &HashMap::new(), id).map_err(|error| error.to_string())?;
+            let components = world.component_ids(entity).into_iter().map(|component| {
+                let value = world.value(entity, component);
+                let value = value.unwrap_or(Ok(Value::Null));
+                let value = value.unwrap_or_else(|error| json!({ "cannot be read": error }));
+                let is_off = world.is_enabled_by_id(entity, component) == Some(false);
+                let name = format!("{component}{}", if is_off { " (off)" } else { "" });
+                (name, value)
+            });
+            Ok((id.clone(), Value::Object(components.collect())))
+        });
+        let objects = objects.collect::<Result<Map<_, _>, String>>()?;
+        Ok(format!("{:#}", Value::Object(objects)))
+    }
+
+    pub(super) fn list_components(&self, search: Option<&str>) -> String {
+        let components = self.world().component_descriptors();
+        let wanted = components.filter(|component| has(component.id, search));
+        let lines = wanted.map(|component| format!("{}\n", describe(component)));
+        some_or(lines.collect(), "no component")
+    }
+
+    pub(super) fn select_objects(&mut self, objects: &[String]) -> Result<String, String> {
+        let world = self.engine.world();
+        let found = objects.iter().map(|id| find(world, &HashMap::new(), id));
+        let found = found.collect::<Result<Vec<_>, _>>();
+        self.selection
+            .select_all(found.map_err(|error| error.to_string())?);
+        Ok("done".to_owned())
+    }
+
+    pub(super) fn change_scene(
+        &mut self,
+        label: String,
+        changes: Vec<Change>,
+    ) -> Result<String, String> {
+        let created = Arc::default();
+        let command = Changes {
+            changes,
+            created: Arc::clone(&created),
+        };
+        let request = Request {
+            label: format!("{label} ({})", tr("AI")),
+            gesture: None,
+            command: Box::new(command),
+        };
+        let result = self.history.run(self.engine.world_mut(), request);
+        let shown = result.map_err(|error| error.to_string())?;
+        self.finish_change(Ok(shown));
+        let created = created.lock().unwrap_or_else(PoisonError::into_inner);
+        let lines = created
+            .iter()
+            .map(|(key, entity)| format!("{key}: {entity:?}\n"));
+        let mut text = format!("done\n{}", lines.collect::<String>());
+        if self.game.is_some() {
+            text += "The game is started: this will be lost when it stops.\n";
+        }
+        Ok(text)
+    }
+}
+
+/// Changes of the scene, that can speak of the objects that those before created.
+struct Changes {
+    changes: Vec<Change>,
+    /// The new objects, with their key or a number, for the answer.
+    created: Arc<Mutex<Vec<(String, Entity)>>>,
+}
+
+impl Command for Changes {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let mut keys = HashMap::new();
+        let mut created = Vec::new();
+        let mut done: Vec<Box<dyn Command>> = Vec::new();
+        for (index, change) in self.changes.into_iter().enumerate() {
+            let key = match &change {
+                Change::Create { key, .. } => Some(key.clone()),
+                Change::Duplicate { .. } => Some(None),
+                _ => None,
+            };
+            let command = to_command(world, &keys, change);
+            match command.and_then(|command| apply_safely(command, world)) {
+                Ok(inverse) => {
+                    if let Some(key) = key {
+                        let entity = inverse.targets()[0];
+                        keys.extend(key.clone().map(|key| (key, entity)));
+                        let key = key.unwrap_or_else(|| format!("change {}", index + 1));
+                        created.push((key, entity));
+                    }
+                    done.push(inverse);
+                }
+                Err(error) => {
+                    done.reverse();
+                    Box::new(Batch(done)).apply(world)?;
+                    let text = format!("change {}: {error}. Nothing was changed.", index + 1);
+                    return Err(CommandError::new(text));
+                }
+            }
+        }
+        done.reverse();
+        *self.created.lock().unwrap_or_else(PoisonError::into_inner) = created;
+        Ok(Box::new(Batch(done)))
+    }
+}
+
+type Keys = HashMap<String, Entity>;
+
+fn to_command(
+    world: &World,
+    keys: &Keys,
+    change: Change,
+) -> Result<Box<dyn Command>, CommandError> {
+    let find = |object: &str| find(world, keys, object);
+    let link = |object, parent: &str| {
+        Ok::<_, CommandError>(SetComponent::new(object, &ChildOf(find(parent)?)))
+    };
+    Ok(match change {
+        Change::Create {
+            key,
+            name,
+            parent,
+            components,
+        } => {
+            if key.is_some_and(|key| keys.contains_key(&key)) {
+                return Err(CommandError::new("another object has the same key"));
+            }
+            let components = components.into_iter().map(|(component, value)| {
+                let value = first_value(world, &component, value)?;
+                Ok((component, value))
+            });
+            let mut spawn = Spawn(components.collect::<Result<_, CommandError>>()?);
+            if let Some(name) = name {
+                spawn.0.push((NAME.to_owned(), name.into()));
+            }
+            if let Some(parent) = parent {
+                spawn = spawn.with(&ChildOf(find(&parent)?));
+            }
+            Box::new(spawn)
+        }
+        Change::Delete { object } => Box::new(Despawn(find(&object)?)),
+        Change::Duplicate { object } => Box::new(Duplicate(vec![find(&object)?])),
+        Change::Set {
+            object,
+            component,
+            value,
+        } => {
+            let entity = find(&object)?;
+            let info = world.descriptor(&component)?.type_info;
+            let value = match world.value(entity, &component) {
+                Some(Ok(mut old)) if !value.is_null() => {
+                    let merged = merge(Some(info()), &mut old, value);
+                    merged.map_err(|error| CommandError::new(format!("{component}: {error}")))?;
+                    old
+                }
+                _ => first_value(world, &component, value)?,
+            };
+            Box::new(SetComponent {
+                entity,
+                component,
+                value,
+            })
+        }
+        Change::Remove { object, component } => Box::new(RemoveComponent {
+            entity: find(&object)?,
+            component,
+        }),
+        Change::Enable {
+            object,
+            component,
+            enabled,
+        } => Box::new(EnableComponent {
+            entity: find(&object)?,
+            component,
+            enabled,
+        }),
+        Change::Move { object, parent } => {
+            let entity = find(&object)?;
+            match parent {
+                Some(parent) => Box::new(link(entity, &parent)?),
+                None if world.get::<ChildOf>(entity).is_none() => Box::new(Batch(Vec::new())),
+                None => Box::new(RemoveComponent::new::<ChildOf>(entity)),
+            }
+        }
+    })
+}
+
+/// Of a component that is added, whose value may not be given.
+fn first_value(world: &World, component: &str, value: Value) -> Result<Value, CommandError> {
+    let descriptor = world.descriptor(component)?;
+    let default = (descriptor.default_value)();
+    let first = match value.is_null() {
+        true => default,
+        false => {
+            let mut first = default.unwrap_or_default();
+            merge(Some((descriptor.type_info)()), &mut first, value).map(|()| first)
+        }
+    };
+    first.map_err(|error| CommandError::new(format!("{component}: {error}")))
+}
+
+/// `object` is the id of an entity, or the key of one that was just created.
+fn find(world: &World, keys: &Keys, object: &str) -> Result<Entity, CommandError> {
+    let known = keys.get(object).copied();
+    let read = || serde_json::from_value(Value::from(object)).ok();
+    let entity = known.or_else(read).filter(|entity| world.is_alive(*entity));
+    entity.ok_or_else(|| CommandError::new(format!("no object has the id `{object}`")))
+}
+
+fn name_of(world: &World, entity: Entity) -> String {
+    let name = world.value(entity, NAME).and_then(Result::ok);
+    let name = name.as_ref().and_then(Value::as_str);
+    name.unwrap_or_default().to_owned()
+}

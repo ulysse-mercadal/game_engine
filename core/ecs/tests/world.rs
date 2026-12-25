@@ -2,7 +2,7 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{Name, Position, Velocity};
-use ecs::{Component, EcsError, Entity, Event, Lifecycle, Resource, World};
+use ecs::{Component, EcsError, Entity, Event, Host, Lifecycle, Resource, World};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 

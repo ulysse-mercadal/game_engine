@@ -5,7 +5,7 @@ use render_api::wgpu::{
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, Device, ShaderStages,
 };
 use render_api::{ExtractContext, Lens, Viewpoint};
-use scene_types::{Camera, GlobalTransform};
+use scene_types::{Camera, GlobalTransform, Layers};
 
 /// WGSL of `View`, the same as [`ViewUniform`]. [`MESH_SHADER`](crate::MESH_SHADER) already
 /// contains it.
@@ -27,6 +27,16 @@ pub fn camera_viewpoint(cameras: &Query<(Entity, &Camera, &GlobalTransform)>) ->
         },
         near: camera.near,
     })
+}
+
+/// Bits of the layers to draw: those of the active camera, or all of them if another
+/// viewpoint was asked for.
+pub fn visible_layers(ctx: &ExtractContext, layers: &Layers) -> u32 {
+    let camera = match ctx.viewpoint {
+        Some(_) => None,
+        None => Camera::active(&ctx.world.query()),
+    };
+    camera.map_or(u32::MAX, |(camera, _)| layers.mask(&camera.layers))
 }
 
 /// Objects that stand out in a view of the editor, along with their children. It is in the

@@ -1,4 +1,4 @@
-use crate::RenderError;
+use crate::{RenderError, SceneCounts, Sending};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Definition, World};
 use glam::camera::rh::proj::directx::{orthographic, perspective_infinite_reverse};
@@ -43,6 +43,8 @@ pub enum Lens {
         field_of_view: f32,
     },
     /// Everything keeps its size, as on a plan.
+    ///
+    /// The nearest distance can be negative, to show what is behind the eye.
     Orthographic {
         /// Of what is seen, in the world.
         height: f32,
@@ -93,6 +95,10 @@ pub struct ExtractContext<'a> {
     /// What else is only for this view, such as "outline this object".
     pub settings: &'a ResourceMap,
     pub inputs: &'a mut RenderInputs,
+    /// To ask before what is large is sent.
+    pub sending: &'a mut Sending,
+    /// What the user can read about this frame, empty at first.
+    pub counts: &'a mut SceneCounts,
 }
 
 /// Data of the scene on the GPU, by type. It is shared by every pass of a frame.

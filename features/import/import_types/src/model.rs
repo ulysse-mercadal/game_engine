@@ -27,7 +27,7 @@ pub struct ImportedNode {
     pub light: Option<ImportedLight>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ImportedLight {
     Point(PointLight),
     Directional(DirectionalLight),
