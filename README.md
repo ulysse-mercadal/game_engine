@@ -272,6 +272,63 @@ build/dev/cargo/debug/player
 It runs the project in `assets`, or another folder given as an argument, without the editor
 and what only the editor needs. `--backend` works as for the editor.
 
+A game for several players starts as a server or as a player of it:
+
+```sh
+build/dev/cargo/debug/player --host 0.0.0.0:7777
+build/dev/cargo/debug/player --join 192.168.1.20:7777
+```
+
+## Games for several players
+
+A scene with the component `network.game` has a protocol: a Lua file of the project, that the
+server and the players all run. `assets/scenes/network.scene` is an example, where each player
+moves an object with the arrow keys.
+
+```lua
+transport "udp"
+rate(30)
+
+message("move", {
+    from = "client",
+    ordered = true,
+    fields = { { "x", "i8" }, { "z", "i8" } },
+})
+
+on_tick("client", function()
+    send("move", { x = axis("Left", "Right"), z = axis("Up", "Down") })
+end)
+
+on_receive("move", function(values, player)
+    log(player .. " goes to " .. values.x)
+end)
+```
+
+- Messages are binary, and each field takes the bits of its kind. `reliable` sends a message
+  again until it arrives, and `ordered` drops those that arrive after a newer one. With `tcp`,
+  every message is both.
+- `on_start`, `on_tick` and `on_frame` are for `"client"` or `"server"`. `on_join` and
+  `on_leave` tell the server about its players.
+- A player only talks to the server, which decides what is true. A message that is not from
+  the side that can send it is refused.
+- `player_object(player)` gives the object that has the component `network.player` with this
+  number.
+- The script is read again when the file changes, while the game runs. If its messages change
+  too, players join again by themselves.
+- A script cannot read files, and one that never ends is stopped.
+
+The workspace `Network` of the editor runs a server and up to four players, and shows two of
+them side by side. Click in one to give it the keyboard. It edits the protocol as blocks or as
+Lua, which are two views of the same file, and lists the messages that go through. Each player
+has its own simulated network: delay, jitter, loss, duplicates and bandwidth. `Gap` tells how
+far the objects of a player are from those of the server.
+
+Everything there can be extended by a plugin, with the extension points of `network_types`:
+transports, kinds of fields, functions for the scripts and defects of the network. Those of
+`network_editor_types` tell how they look, and add ready-made blocks. Prediction and rollback have no functions yet.
+Neither have objects created during the game, since only those of the scene have a number that
+is the same for every player.
+
 ## Render pipelines
 
 A frame is drawn by a pipeline: a text file where each node is a pass, and each link

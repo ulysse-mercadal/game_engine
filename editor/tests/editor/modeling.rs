@@ -28,11 +28,13 @@ fn open_modeling() -> Window {
     window
 }
 
-/// A new cube of a meter at the origin, whose mesh is edited.
+/// A new cube of a meter at the origin, whose mesh is edited. It is drawn first: the view goes
+/// around what is drawn.
 fn edit_cube() -> Window {
     let mut window = open_modeling();
     press(&mut window, Modifiers::SHIFT, Key::A);
     click(&mut window, "Cube");
+    wait(&mut window);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Period);
     press(&mut window, Modifiers::NONE, Key::Tab);

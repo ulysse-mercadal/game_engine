@@ -233,9 +233,9 @@ mod tests {
         let affine = Affine3A::from_translation(Vec3::NEG_Z * 2.0);
         let meshes = DrawnMeshes(vec![mesh("nothing"), mesh("cube")]);
         let object = world.spawn((meshes, GlobalTransform { affine })).unwrap();
-        let view = WorldView::new(&world);
-        assert_eq!(pick(view, FORWARD), Some(object));
-        let (center, radius) = bounds(view, object).unwrap();
+        let (view, extensions) = (WorldView::new(&world), Extensions::default());
+        assert_eq!(pick(view, &extensions, FORWARD), Some(object));
+        let (center, radius) = bounds(view, &extensions, object).unwrap();
         assert_eq!(center, Vec3::NEG_Z * 2.0);
         assert!((radius - 0.75_f32.sqrt()).abs() < 1e-5);
     }

@@ -14,6 +14,7 @@ mod follow;
 mod look;
 mod message;
 mod panel;
+mod party;
 mod plugin;
 mod saving;
 mod scroll;
@@ -36,6 +37,7 @@ pub use follow::{ChangeFollower, ChangeFollowers, Follow, Previewer, Previewers,
 pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
 pub use panel::{GameState, Panel, PanelContext};
+pub use party::{Party, PartyGame, PartyMember, PartyRequest};
 pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };
