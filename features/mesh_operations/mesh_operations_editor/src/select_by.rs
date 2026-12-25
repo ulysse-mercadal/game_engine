@@ -43,7 +43,7 @@ pub fn looks() -> Vec<OperationLook> {
             .field(FieldLook::new("name", "Name"))
             .field(FieldLook::new("from", "At least").decimals(2))
             .field(adds())
-            .entry(entry("By attribute").leaves(Domain::Edge)),
+            .entry(entry("By attribute").leaves(Domain::Face)),
     ]);
     looks
 }
@@ -128,7 +128,8 @@ fn similar() -> Vec<OperationLook> {
                 FieldLook::new("reach", "Tolerance")
                     .at_least(0.0)
                     .decimals(3),
-            );
+            )
+            .field(angle());
         let entries = traits.iter().map(|(name, label)| {
             let entry = OperationEntry::new(label, &menus::SIMILAR);
             entry.with("by", *name).only_for(selects)

@@ -51,8 +51,8 @@ pub struct OperationEntry {
     pub follows_mouse: bool,
     /// What gives a value to one of the settings when it starts.
     pub target: Option<Target>,
-    /// What the operation leaves selected. If the user selects larger elements, such as faces for a
-    /// result made of edges, they select these from then on, to see it.
+    /// The largest elements that the operation leaves selected. If the user selects larger ones, such
+    /// as faces for a result made of edges, they select these from then on, to see it.
     pub result: Option<Domain>,
 }
 

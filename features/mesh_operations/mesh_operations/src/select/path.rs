@@ -171,7 +171,7 @@ impl SelectPath {
         let selected: Vec<_> = Selection::of(mesh).elements(domain).take(3).collect();
         let picked = picks(mesh, domain);
         match (&selected[..], &picked[..]) {
-            ([from, to], _) | (_, [.., from, to]) => Ok([*from, *to]),
+            (_, [.., from, to]) | ([from, to], _) => Ok([*from, *to]),
             _ => Err(OperationError::new("two elements must be selected")),
         }
     }

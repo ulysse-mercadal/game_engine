@@ -7,12 +7,12 @@ use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::Vec3;
 use modeling_types::{Operation, OperationError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// What vertices can have in common.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VertexTrait {
-    /// Where the surface looks, in radians.
+    /// Where the surface looks.
     #[default]
     Direction,
     /// How many faces they have.
@@ -29,11 +29,11 @@ pub enum EdgeTrait {
     /// Their length, in meters.
     #[default]
     Length,
-    /// Where they go, in radians.
+    /// Where they go.
     Direction,
     /// How many faces they have.
     Faces,
-    /// How much the surface turns there, in radians.
+    /// How much the surface turns there.
     Angle,
     /// How much they stay sharp in a subdivision.
     Crease,
@@ -57,7 +57,7 @@ pub enum FaceTrait {
     Sides,
     /// The length all around them, in meters.
     Perimeter,
-    /// Where they look, in radians.
+    /// Where they look.
     Direction,
     /// The plane that they are in.
     Plane,
@@ -75,6 +75,8 @@ pub struct SelectSimilarVertices {
     pub compare: Compare,
     /// How large a difference can be.
     pub reach: f32,
+    /// How large it can be between two angles or two directions, in radians.
+    pub angle: f32,
 }
 
 /// Selects the edges that are like a selected one.
@@ -87,6 +89,8 @@ pub struct SelectSimilarEdges {
     pub compare: Compare,
     /// How large a difference can be.
     pub reach: f32,
+    /// How large it can be between two angles or two directions, in radians.
+    pub angle: f32,
 }
 
 /// Selects the faces that are like a selected one.
@@ -99,9 +103,9 @@ pub struct SelectSimilarFaces {
     pub compare: Compare,
     /// How large a difference can be.
     pub reach: f32,
+    /// How large it can be between two angles or two directions, in radians.
+    pub angle: f32,
 }
-
-const REACH: f32 = 0.01;
 
 macro_rules! usual_settings {
     ($($operation:ident),*) => {
@@ -110,7 +114,8 @@ macro_rules! usual_settings {
                 Self {
                     by: Default::default(),
                     compare: Compare::Equal,
-                    reach: REACH,
+                    reach: 0.01,
+                    angle: 1.0_f32.to_radians(),
                 }
             }
         })*
@@ -164,12 +169,12 @@ impl Known {
             reach: reach.max(1e-6),
             boxes: HashMap::new(),
         };
+        let mut seen = HashSet::new();
         for traits in traits {
-            let alike = known.reach * 0.01;
-            let place = known.place(&traits);
-            let others = known.boxes.entry(place).or_default();
-            if !others.iter().any(|it| distance(it, &traits) <= alike) {
-                others.push(traits);
+            let alike = traits.map(|it| (it / known.reach * 100.0).floor() as i64);
+            if seen.insert(alike) {
+                let place = known.place(&traits);
+                known.boxes.entry(place).or_default().push(traits);
             }
         }
         known
@@ -218,6 +223,25 @@ fn distance(one: &Traits, other: &Traits) -> f32 {
     squares.sum::<f32>().sqrt()
 }
 
+/// Refuses to look for more or less of what has no order.
+///
+/// # Arguments
+///
+/// * `compare` - How the elements must be.
+///
+/// # Errors
+///
+/// Fails for more and less.
+fn check_order(compare: Compare) -> Result<(), OperationError> {
+    match compare {
+        Compare::Equal | Compare::Different => Ok(()),
+        Compare::More | Compare::Less => {
+            let message = "this can only be equal or different";
+            Err(OperationError::new(message))
+        }
+    }
+}
+
 /// Selects what is like one of the selected elements.
 ///
 /// # Arguments
@@ -241,10 +265,9 @@ fn similar(
     if chosen.peek().is_none() {
         return Err(OperationError::new("no such element is selected"));
     }
-    let compare = match compare {
-        Compare::More | Compare::Less if kind != Kind::Number => Compare::Equal,
-        compare => compare,
-    };
+    if kind != Kind::Number {
+        check_order(compare)?;
+    }
     let is_found: Box<dyn Fn(u32) -> bool> = match compare {
         Compare::Equal | Compare::Different => {
             let known = chosen.flat_map(|it| {
@@ -280,7 +303,8 @@ impl Operation for SelectSimilarVertices {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let topology = Topology::new(mesh);
         if self.by == VertexTrait::Groups {
-            return same_groups(mesh, self.compare != Compare::Different);
+            check_order(self.compare)?;
+            return same_groups(mesh, self.compare == Compare::Equal);
         }
         let direction = |vertex: u32| {
             let faces = topology.vertex_faces(vertex);
@@ -293,7 +317,7 @@ impl Operation for SelectSimilarVertices {
             VertexTrait::Direction | VertexTrait::Groups => direction(vertex),
         };
         let (kind, reach) = match self.by {
-            VertexTrait::Direction => (Kind::Whole, angle_reach(self.reach)),
+            VertexTrait::Direction => (Kind::Whole, angle_reach(self.angle)),
             _ => (Kind::Number, self.reach),
         };
         similar(mesh, Elements::Vertices, self.compare, reach, kind, traits)
@@ -351,7 +375,8 @@ impl Operation for SelectSimilarEdges {
             EdgeTrait::Sharp => mark(names::SHARP, edge),
         };
         let (kind, reach) = match self.by {
-            EdgeTrait::Direction => (Kind::BothWays, angle_reach(self.reach)),
+            EdgeTrait::Direction => (Kind::BothWays, angle_reach(self.angle)),
+            EdgeTrait::Angle => (Kind::Number, self.angle),
             _ => (Kind::Number, self.reach),
         };
         similar(mesh, Elements::Edges, self.compare, reach, kind, traits)
@@ -398,7 +423,7 @@ impl Operation for SelectSimilarFaces {
             }
         };
         let (kind, reach) = match self.by {
-            FaceTrait::Direction => (Kind::Whole, angle_reach(self.reach)),
+            FaceTrait::Direction => (Kind::Whole, angle_reach(self.angle)),
             FaceTrait::Plane => (Kind::Whole, self.reach),
             FaceTrait::Material => (Kind::Whole, self.reach.min(0.5)),
             _ => (Kind::Number, self.reach),

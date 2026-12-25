@@ -18,6 +18,9 @@ pub fn are_free(ui: &Ui) -> bool {
 /// Whether the user just pressed one of some keys, with exactly these modifiers. The
 /// caller knows that [keys are free](are_free).
 ///
+/// Shift does not count for a plus that is not on the numeric keypad: most keyboards need it to
+/// write this sign.
+///
 /// # Arguments
 ///
 /// * `ui` - Any part of the window.
@@ -29,10 +32,17 @@ pub fn is_pressed(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> bool {
             pressed: true,
             repeat: false,
             modifiers,
-            ..
-        } => shortcuts.iter().any(|shortcut| {
-            shortcut.logical_key == *key && modifiers.matches_exact(shortcut.modifiers)
-        }),
+            physical_key,
+        } => {
+            let is_written = *key == Key::Plus && *physical_key == Some(Key::Equals);
+            let held = Modifiers {
+                shift: modifiers.shift && !is_written,
+                ..*modifiers
+            };
+            shortcuts.iter().any(|shortcut| {
+                shortcut.logical_key == *key && held.matches_exact(shortcut.modifiers)
+            })
+        }
         _ => false,
     };
     ui.input(|input| input.events.iter().any(is_one))

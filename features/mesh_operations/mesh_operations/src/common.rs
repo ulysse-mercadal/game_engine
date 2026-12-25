@@ -119,13 +119,24 @@ pub fn with_found(
     is_found: impl Fn(u32) -> bool,
 ) -> EditMesh {
     let domain = what.domain();
-    let old = adds.then(|| Selection::of(mesh));
-    let was_selected = |it: u32| {
-        let old = old.as_ref();
-        old.is_some_and(|old| old.list(domain)[it as usize])
-    };
-    let selection = Selection::of_elements(mesh, domain, |it| was_selected(it) || is_found(it));
-    with_selection(mesh.clone(), &selection)
+    if !adds {
+        let selection = Selection::of_elements(mesh, domain, is_found);
+        return with_selection(mesh.clone(), &selection);
+    }
+    let old = Selection::of(mesh);
+    let was_selected = |it: u32| old.list(domain)[it as usize];
+    let mut new = Selection::of_elements(mesh, domain, |it| was_selected(it) || is_found(it));
+    let lists = [
+        (&mut new.vertices, &old.vertices),
+        (&mut new.edges, &old.edges),
+        (&mut new.faces, &old.faces),
+    ];
+    for (new, old) in lists {
+        for (is_selected, was_selected) in new.iter_mut().zip(old) {
+            *is_selected |= was_selected;
+        }
+    }
+    with_selection(mesh.clone(), &new)
 }
 
 /// The middle of an element.

@@ -363,6 +363,8 @@ fn elements_are_compared_with_the_selected_ones() {
     assert_eq!(count(EdgeTrait::Length, Compare::Less), 1);
     assert_eq!(count(EdgeTrait::Direction, Compare::Equal), 4);
     assert_eq!(count(EdgeTrait::Angle, Compare::Equal), 12);
+    let more = edges(EdgeTrait::Direction, Compare::More);
+    assert!(more.apply(&one).is_err(), "directions have no order");
     let one = picked(mesh, Domain::Face, &[0]);
     let faces = |by| SelectSimilarFaces {
         by,
@@ -405,4 +407,70 @@ fn regions_are_found_whatever_their_place() {
         found.iter().filter(|face| sides(**face) == 3).count(),
         triangles
     );
+}
+
+/// Every other face of a grid, then a large block of it: neither takes long.
+#[test]
+fn many_or_large_regions_are_compared_quickly() {
+    let sparse: Vec<_> = (0..100 * 100)
+        .filter(|face| face % 200 < 100 && face % 2 == 0)
+        .collect();
+    let mesh = grid(100);
+    let some = SelectBySides::default().apply(&mesh).unwrap();
+    assert_eq!(Selection::of(&some).elements(Domain::Face).count(), 10_000);
+    let mesh = picked(mesh, Domain::Face, &sparse);
+    assert_eq!(
+        found(&SelectSimilarRegions, &mesh, Domain::Face).len(),
+        10_000
+    );
+    let all = SelectAll::default().apply(&mesh).unwrap();
+    assert_eq!(
+        found(&SelectInside::default(), &all, Domain::Face).len(),
+        10_000
+    );
+}
+
+#[test]
+fn what_was_selected_stays_with_what_is_added() {
+    let mesh = picked(grid(3), Domain::Vertex, &[5]);
+    let faces = SelectBySides {
+        sides: 3,
+        ..SelectBySides::default()
+    };
+    assert_eq!(found(&faces, &mesh, Domain::Vertex), [5]);
+    assert_eq!(found(&SelectSharp::default(), &mesh, Domain::Vertex), [5]);
+}
+
+#[test]
+fn a_path_follows_the_order_of_the_picks() {
+    let mesh = picked(grid(6), Domain::Vertex, &[5, 0]);
+    let path = SelectPath {
+        skipped: 2,
+        ..SelectPath::default()
+    };
+    let after = path.apply(&mesh).unwrap();
+    assert_eq!(active(&after, Domain::Vertex), Some(0));
+    assert_eq!(found(&path, &mesh, Domain::Vertex), [0, 2, 5]);
+}
+
+#[test]
+fn a_mirror_is_exact_far_from_the_origin() {
+    let far = grid(20).joined(&EditMesh::default(), glam::Affine3A::IDENTITY);
+    let mut far = SelectAll::default().apply(&far).unwrap();
+    let start = far.positions().iter().copied().sum::<Vec3>() / far.positions().len() as f32;
+    for place in far.positions_mut() {
+        *place = (*place - start) * 0.05 + Vec3::Z * 1000.0;
+    }
+    let one = picked(far, Domain::Vertex, &[0]);
+    assert_eq!(
+        found(&SelectMirrored::default(), &one, Domain::Vertex).len(),
+        1
+    );
+}
+
+#[test]
+fn a_picked_face_that_is_cut_is_not_picked_anymore() {
+    let mesh = picked(cube(), Domain::Face, &[2]);
+    let cut = Subdivide::default().apply(&mesh).unwrap();
+    assert_eq!(active(&cut, Domain::Face), None);
 }

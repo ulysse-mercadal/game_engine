@@ -1,6 +1,7 @@
 //! Lines of edges that go on from one of them.
 
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{EditMesh, Topology};
+use std::collections::HashSet;
 
 /// The edge that goes on straight from this one, after one of its ends. It crosses vertices that
 /// have four edges, follows the border of the mesh, and goes along lines that have no faces.
@@ -49,10 +50,11 @@ pub fn next_in_loop(topology: &Topology, edge: u32, vertex: u32) -> Option<u32> 
 /// Panics if the mesh does not have this edge.
 pub fn edge_loop(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<u32> {
     let mut found = vec![edge];
+    let mut is_known = HashSet::from([edge]);
     for mut vertex in mesh.edges()[edge as usize] {
         let mut last = edge;
         while let Some(edge) = next_in_loop(topology, last, vertex) {
-            if found.contains(&edge) {
+            if !is_known.insert(edge) {
                 break;
             }
             found.push(edge);
@@ -82,8 +84,7 @@ pub fn edge_loop(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<u32> {
 ///
 /// Panics if the mesh does not have this edge.
 pub fn edge_ring(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<(u32, bool)> {
-    let mut is_known = vec![false; mesh.count(Domain::Edge)];
-    is_known[edge as usize] = true;
+    let mut is_known = HashSet::from([edge]);
     let mut found = vec![(edge, false)];
     let mut waiting = vec![(edge, false)];
     while let Some((edge, is_flipped)) = waiting.pop() {
@@ -93,7 +94,7 @@ pub fn edge_ring(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<(u32, b
             }
             let across = topology.next(topology.next(*corner));
             let other = mesh.corner_edge(across);
-            if std::mem::replace(&mut is_known[other as usize], true) {
+            if !is_known.insert(other) {
                 continue;
             }
             let starts = |corner| {

@@ -123,7 +123,7 @@ impl Operation for SelectSide {
 #[component(id = "mesh.select_by_attribute")]
 pub struct SelectByAttribute {
     /// The name of the values, such as `seam`, `sharp`, `smooth`, `crease` or `material`. The first
-    /// marks of the mesh if it is empty.
+    /// marks of the mesh if it is empty, or its first numbers.
     pub name: String,
     /// The number that is large enough.
     pub from: f32,
@@ -145,20 +145,16 @@ impl Operation for SelectByAttribute {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let whats = [Elements::Vertices, Elements::Edges, Elements::Faces];
         let seen = mesh.attributes().iter();
-        let mut seen = seen.filter(|it| !it.name.starts_with(names::FOR_TOOLS));
-        let found = seen.find_map(|attribute| {
-            let domain = attribute.domain;
-            let what = whats.into_iter().find(|it| it.domain() == domain)?;
-            let list = is_large_enough(mesh, domain, &attribute.name, self.from);
-            let is_mark = mesh.values::<bool>(domain, &attribute.name).is_some();
-            let is_wanted = match self.name.is_empty() {
-                true => is_mark,
-                false => attribute.name == self.name,
-            };
-            is_wanted.then_some((what, list?))
+        let seen = seen.filter(|it| !it.name.starts_with(names::FOR_TOOLS));
+        let wanted = seen.filter(|it| self.name.is_empty() || it.name == self.name);
+        let mut wanted: Vec<_> = wanted.collect();
+        wanted.sort_by_key(|it| mesh.values::<bool>(it.domain, &it.name).is_none());
+        let found = wanted.into_iter().find_map(|it| {
+            let what = whats.into_iter().find(|what| what.domain() == it.domain)?;
+            Some((what, is_large_enough(mesh, it.domain, &it.name, self.from)?))
         });
         let missing = || match self.name.is_empty() {
-            true => OperationError::new("nothing has a mark in the mesh"),
+            true => OperationError::new("the mesh has no marks nor numbers"),
             false => OperationError::new("the mesh has no such values"),
         };
         let (what, list) = found.ok_or_else(missing)?;
