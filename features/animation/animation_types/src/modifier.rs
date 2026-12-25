@@ -90,7 +90,8 @@ pub struct ModifiedCurve<'a> {
 }
 
 impl ModifiedCurve<'_> {
-    /// What the user chose. 0 for a name that is not a parameter.
+    /// What the user chose, or the default value of the parameter if nothing was
+    /// chosen. 0 for a name that is not a parameter.
     ///
     /// # Arguments
     ///

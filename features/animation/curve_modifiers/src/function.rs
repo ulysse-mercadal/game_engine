@@ -35,7 +35,8 @@ impl CurveModifier for Function {
         }
     }
 
-    /// Functions give 0 where they have no value.
+    /// The square root and the logarithm give 0 where they have no value, and the
+    /// normalized sine gives 1 at 0.
     fn value(&self, curve: &ModifiedCurve, frame: f32) -> f32 {
         let x = frame * curve.setting("speed") + curve.setting("phase");
         let result = match curve.setting("function") as u32 {

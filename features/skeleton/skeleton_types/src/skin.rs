@@ -77,7 +77,7 @@ impl Skeleton {
     /// # Arguments
     ///
     /// * `mesh` - Where the mesh is in the world.
-    /// * `places` - Where the bones are in the world. One that is missing leaves its vertices where they are.
+    /// * `places` - Where the bones are in the world, one for each bone of the skeleton and in the same order. `None` for one that is missing, which leaves its vertices where they are.
     pub fn moves(
         &self,
         mesh: &Affine3A,
@@ -118,11 +118,12 @@ pub struct InfluencesError {
 }
 
 impl Influence {
-    /// Keeps the four strongest bones. Weights then add up to one.
+    /// Keeps the four strongest bones. Their weights then add up to one, or stay at
+    /// zero if there is no bone left.
     ///
     /// # Arguments
     ///
-    /// * `all` - The bones with their weights. Those that are not above zero are left out.
+    /// * `all` - The bones with their weights. Those whose weight is not finite or not above zero are left out.
     pub fn new(all: impl IntoIterator<Item = (u32, f32)>) -> Self {
         let is_useful = |(_, weight): &(u32, f32)| weight.is_finite() && *weight > 0.0;
         let mut all: Vec<_> = all.into_iter().filter(is_useful).collect();
@@ -143,9 +144,7 @@ impl Influence {
         pulls.filter(|(_, weight)| *weight > 0.0)
     }
 
-    /// The move of a vertex that the bones pull. What nothing pulls stays there.
-    ///
-    /// What nothing pulls stays where it is.
+    /// The move of a vertex that the bones pull. What nothing pulls stays where it is.
     ///
     /// # Arguments
     ///
@@ -293,8 +292,9 @@ impl Influences {
         corners.reduce(|[low, high], [corner, _]| [low.min(corner), high.max(corner)])
     }
 
-    /// The mesh once bent, for who needs it without a graphics card. `None` if the mesh
-    /// was replaced by one with more vertices.
+    /// The mesh once bent, for who needs it without a graphics card. `None` if a
+    /// triangle uses a vertex that has no influence, which can happen if the mesh was
+    /// replaced by one with more vertices.
     ///
     /// # Arguments
     ///

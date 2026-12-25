@@ -179,8 +179,9 @@ impl Curve {
     }
 
     /// Changes keys, which can go anywhere: past others, or over them, which removes
-    /// those that did not move. One that gets a frame or a value that is not finite is
-    /// removed. Returns the new positions.
+    /// those that did not move. If several changed keys end up at the same frame, only
+    /// the last one stays. One that gets a frame or a value that is not finite is
+    /// removed. Returns the new positions of those that are left.
     ///
     /// # Arguments
     ///
@@ -201,7 +202,10 @@ impl Curve {
         self.arrange(all.collect())
     }
 
-    /// Adds keys over those that are there. Returns their positions.
+    /// Adds keys over those that are there, which removes the old ones at the same
+    /// frames. If several added keys are at the same frame, only the last one stays.
+    /// Those whose frame or value is not finite are left out. Returns the positions of
+    /// the added ones that are left.
     ///
     /// # Arguments
     ///
