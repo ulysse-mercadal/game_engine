@@ -14,6 +14,11 @@ use serde_json::{Value, json};
 use skeleton_types::{Bone, Clip, Influences, Skeleton, Skin};
 
 /// Imports a file written in a folder that also has the image `red paint.png`.
+///
+/// # Arguments
+///
+/// * `content` - The file.
+/// * `name` - Name of the file.
 fn import(content: &[u8], name: &str) -> Result<ImportedModel, ImportError> {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join(name), content).unwrap();
@@ -23,6 +28,10 @@ fn import(content: &[u8], name: &str) -> Result<ImportedModel, ImportError> {
 }
 
 /// Uses the plugin as the one that imports models does.
+///
+/// # Arguments
+///
+/// * `run` - What to do with it.
 fn with_importer<R>(run: impl FnOnce(&dyn Importer) -> R) -> R {
     let mut engine = Engine::default();
     let plugins = vec![
@@ -37,6 +46,11 @@ fn with_importer<R>(run: impl FnOnce(&dyn Importer) -> R) -> R {
     importer.call(run).expect("the plugin does not panic")
 }
 
+/// Imports a file made of text.
+///
+/// # Arguments
+///
+/// * `content` - The file.
 fn import_json(content: &Value) -> Result<ImportedModel, ImportError> {
     import(content.to_string().as_bytes(), "test.gltf")
 }
@@ -56,6 +70,11 @@ fn square() -> Vec<u8> {
 }
 
 /// A file with one mesh, drawn as `mode` with these corners of the square.
+///
+/// # Arguments
+///
+/// * `mode` - How the corners are linked, as a number of the format.
+/// * `corners` - Places of the corners in the square.
 fn file(mode: u32, corners: &[u8]) -> Value {
     let mut buffer = square();
     buffer.extend(corners);
@@ -90,6 +109,10 @@ fn file(mode: u32, corners: &[u8]) -> Value {
 }
 
 /// The front of every triangle must be towards +Z, and they must cover the square.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn assert_square(mesh: &Mesh) {
     let mut area = 0.0;
     for triangle in mesh.indices().chunks(3) {
@@ -259,6 +282,12 @@ fn a_file_that_cannot_work_is_refused() {
 }
 
 /// Changes one value of a file, or adds it.
+///
+/// # Arguments
+///
+/// * `content` - The file.
+/// * `pointer` - Where it is, such as `/nodes/0`.
+/// * `value` - The new value.
 fn change(content: &mut Value, pointer: &str, value: Value) {
     let (parent, key) = pointer.rsplit_once('/').unwrap();
     match content.pointer_mut(parent).unwrap() {
@@ -345,6 +374,7 @@ fn a_flattened_node_keeps_a_valid_place() {
     }
 }
 
+/// The default material of the format is a rough metal.
 #[test]
 fn names_come_from_the_file_unless_they_are_shared() {
     let mut content = file(4, &[0, 1, 2]);
@@ -358,7 +388,6 @@ fn names_come_from_the_file_unless_they_are_shared() {
         "test.gltf#default material",
     ];
     assert!(names.eq(expected));
-    // The default material of the format is a rough metal.
     let (name, material) = &model.materials[3];
     assert_eq!((material.roughness, material.metallic), (1.0, 1.0));
     assert_eq!(model.nodes[0].meshes[0].material, *name);
@@ -395,13 +424,14 @@ fn the_files_that_another_needs_are_listed() {
 }
 
 /// The square, pulled by the node `Arm`, which turns a quarter around Z in two seconds.
+///
+/// Its two matrices go one step back along X.
 fn bent_file() -> Value {
     let mut file = file(4, &[0, 1, 2, 0, 2, 3]);
     let mut data: Vec<u8> = [0_u8, 1, 0, 0].repeat(4);
     let numbers =
         |numbers: &[f32]| -> Vec<u8> { numbers.iter().flat_map(|it| it.to_le_bytes()).collect() };
     data.extend(numbers(&[0.25, 0.75, 0.0, 0.0].repeat(4)));
-    // Two matrices that go one step back along X.
     let mut matrix = [0.0; 16];
     (0..4).for_each(|i| matrix[i * 5] = 1.0);
     matrix[12] = -1.0;
@@ -462,6 +492,7 @@ fn bent_file() -> Value {
     file
 }
 
+/// The square has no normal, so each triangle gets its own vertices.
 #[test]
 fn bones_and_animations_are_read() {
     let model = import_json(&bent_file()).unwrap();
@@ -476,7 +507,6 @@ fn bones_and_animations_are_read() {
     let first = skeleton.bones[0].from_mesh.translation;
     assert_eq!(Vec3::from(first), Vec3::NEG_X);
 
-    // The square has no normal, so each triangle got its own vertices.
     let influences = assets.get::<Influences>(&model.meshes[0].0).unwrap();
     assert_eq!(influences.all().len(), 6);
     assert_eq!(influences.all()[5].bones[..2], [1, 0]);
@@ -499,6 +529,7 @@ fn bones_and_animations_are_read() {
     assert_eq!(node("Node 0").mesh_components, [skin]);
 }
 
+/// At the end, one of the lists goes out of the file.
 #[test]
 fn broken_bones_and_animations_are_left_out_with_a_warning() {
     let mut file = bent_file();
@@ -508,7 +539,6 @@ fn broken_bones_and_animations_are_left_out_with_a_warning() {
     let model = import_json(&file).unwrap();
     assert_eq!(model.warnings.len(), 3, "{:?}", model.warnings);
     assert_eq!(model.meshes.len(), 1);
-    // Out of the file.
     file["accessors"][5]["count"] = json!(1000);
     assert!(import_json(&file).is_ok());
 }

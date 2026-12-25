@@ -84,6 +84,11 @@ struct ModelNodes {
 /// What a file contains: its assets, and its objects.
 type Contents = (ImportedModel, Content);
 
+/// Reads the files of the models, and makes their children follow them.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn import_models(ctx: &mut SystemContext<'_>) {
     forget_old_files(ctx);
     read_new_files(ctx);
@@ -94,6 +99,10 @@ fn import_models(ctx: &mut SystemContext<'_>) {
 
 /// Every file is read again when a plugin that reads them comes, goes or is reloaded, and when
 /// files change: a model also depends on others, such as its images.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn forget_old_files(ctx: &SystemContext<'_>) {
     let resources = (
         ctx.resource::<Extensions>(),
@@ -112,6 +121,10 @@ fn forget_old_files(ctx: &SystemContext<'_>) {
 }
 
 /// Starts to read the files that no report mentions.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn read_new_files(ctx: &SystemContext<'_>) {
     let resources = (
         ctx.resource::<Extensions>(),
@@ -145,6 +158,11 @@ fn read_new_files(ctx: &SystemContext<'_>) {
 }
 
 /// The plugin that knows the format of a file.
+///
+/// # Arguments
+///
+/// * `extensions` - Where the importers are.
+/// * `path` - Path of the file.
 fn find_importer(
     extensions: &Extensions,
     path: &str,
@@ -161,6 +179,12 @@ fn find_importer(
     Ok(importer.ok_or_else(error)?.share())
 }
 
+/// Reads a file, on another thread.
+///
+/// # Arguments
+///
+/// * `importer` - The one that knows its format.
+/// * `file` - The file.
 fn read(
     importer: &SharedExtension<dyn Importer>,
     file: &SourceFile,
@@ -171,7 +195,11 @@ fn read(
     Ok((model, content))
 }
 
-/// Gives what was read to the engine.
+/// Gives what was read to the engine. A file that nobody asks for anymore is left out.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn take_contents(ctx: &SystemContext<'_>) {
     let resources = (
         ctx.resource_mut::<Assets>(),
@@ -185,7 +213,6 @@ fn take_contents(ctx: &SystemContext<'_>) {
         by_path, reading, ..
     } = &mut *nodes;
     reading.retain(|path, task| {
-        // Nobody asks for it anymore.
         if reports.0.get(path) != Some(&ImportReport::Reading) {
             return false;
         }
@@ -211,12 +238,23 @@ fn take_contents(ctx: &SystemContext<'_>) {
     });
 }
 
+/// Adds assets of one type.
+///
+/// # Arguments
+///
+/// * `assets` - The assets of the engine.
+/// * `items` - The new ones, with their names.
 fn add_all<A: Asset>(assets: &mut Assets, items: Vec<(String, A)>) {
     for (name, asset) in items {
         assets.insert(name, asset);
     }
 }
 
+/// Removes the children of what is not a model anymore.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn remove_leftovers(ctx: &mut SystemContext<'_>) {
     let leftovers = ctx.query::<Leftovers>();
     for (entity, ..) in leftovers.iter() {
@@ -225,6 +263,10 @@ fn remove_leftovers(ctx: &mut SystemContext<'_>) {
 }
 
 /// Gives the models the children that their file has now.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn fill_models(ctx: &mut SystemContext<'_>) {
     let Some(nodes) = ctx.resource::<ModelNodes>() else {
         return;

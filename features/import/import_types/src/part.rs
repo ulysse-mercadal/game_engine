@@ -14,6 +14,14 @@ pub struct ImportedComponent {
 
 trait Give: Send + Sync {
     fn reflect(&self) -> &dyn PartialReflect;
+
+    /// Adds a copy of the component to an entity. If the plugin of the component is
+    /// off, the object goes without it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
+    /// * `entity` - The entity.
     fn give(&self, world: &mut World, entity: Entity);
 }
 
@@ -23,12 +31,16 @@ impl<C: Component + PartialReflect + Clone> Give for C {
     }
 
     fn give(&self, world: &mut World, entity: Entity) {
-        // The plugin of the component may be off. The object then goes without it.
         _ = world.insert(entity, self.clone());
     }
 }
 
 impl ImportedComponent {
+    /// A component for an object of the model.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - The component.
     pub fn new(component: impl Component + PartialReflect + Clone) -> Self {
         fn id<C: Component>(_: &C) -> &'static str {
             C::ID
@@ -39,15 +51,22 @@ impl ImportedComponent {
         }
     }
 
+    /// Id of the component.
     pub fn id(&self) -> &'static str {
         self.id
     }
 
+    /// The value of the component.
     pub fn reflect(&self) -> &dyn PartialReflect {
         self.value.reflect()
     }
 
     /// Replaces the one that the entity has.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
+    /// * `entity` - The entity.
     pub fn insert(&self, world: &mut World, entity: Entity) {
         self.value.give(world, entity);
     }
@@ -76,6 +95,12 @@ pub struct ImportedAsset {
 }
 
 impl ImportedAsset {
+    /// An asset that only its importer knows.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Its full name, from [`ImportedModel::name`](crate::ImportedModel::name).
+    /// * `asset` - The asset.
     pub fn new<A: Asset + Clone>(name: impl Into<String>, asset: A) -> Self {
         Self {
             name: name.into(),
@@ -84,6 +109,11 @@ impl ImportedAsset {
         }
     }
 
+    /// Adds the asset.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The assets of the engine.
     pub fn insert(self, assets: &mut Assets) {
         (self.add)(assets, self.name);
     }

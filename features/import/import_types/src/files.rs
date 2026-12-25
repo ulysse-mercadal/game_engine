@@ -9,7 +9,12 @@ pub struct SourceFile {
 }
 
 impl SourceFile {
-    /// `path` starts from `folder`, and nothing outside of it can be read.
+    /// A file of the project. Nothing outside of the folder can be read.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Folder of the assets.
+    /// * `path` - Path from this folder.
     pub fn new(folder: impl Into<PathBuf>, path: impl Into<String>) -> Self {
         Self {
             folder: folder.into(),
@@ -17,22 +22,39 @@ impl SourceFile {
         }
     }
 
+    /// Path from the folder of the assets.
     pub fn path(&self) -> &str {
         &self.path
     }
 
+    /// What is in the file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read, or is outside of the folder of the assets.
     pub fn read(&self) -> Result<Vec<u8>, ImportError> {
         self.read_inside(Path::new(&self.path))
     }
 
-    /// Reads a file that this one refers to. `path` starts from the folder of this
-    /// one.
+    /// Reads a file that this one refers to.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Path from the folder of this one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read, or is outside of the folder of the assets.
     pub fn read_neighbor(&self, path: &str) -> Result<Vec<u8>, ImportError> {
         let parent = Path::new(&self.path).parent();
         self.read_inside(&parent.unwrap_or(Path::new("")).join(path))
     }
 
     /// Files may come from someone else, so they cannot reach the rest of the disk.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Path from the folder of the assets.
     fn read_inside(&self, path: &Path) -> Result<Vec<u8>, ImportError> {
         let shown = path.display();
         let inside = simplify(path);
@@ -45,6 +67,10 @@ impl SourceFile {
 }
 
 /// Resolves the `..` of a path. `None` if it leads out of its folder.
+///
+/// # Arguments
+///
+/// * `path` - The path.
 fn simplify(path: &Path) -> Option<PathBuf> {
     let mut simple = PathBuf::new();
     for part in path.components() {

@@ -9,7 +9,17 @@ use scene_types::{Camera, MeshInstance, Transform};
 use skeleton_types::{Bone, Skin};
 use std::collections::BTreeSet;
 
-/// Reads the main scene of the file, from the top of its tree.
+/// Reads the main scene of the file, from the top of its tree. A node that comes twice
+/// is an error, because going on could take forever.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `content` - The file.
+///
+/// # Errors
+///
+/// Fails if a node has several parents.
 pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), ImportError> {
     let document = &content.document;
     let scene = document.default_scene();
@@ -21,7 +31,6 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
     let mut is_done = vec![false; document.nodes().len()];
     let mut waiting: Vec<_> = scene.nodes().map(|node| (node, None)).collect();
     while let Some((node, parent)) = waiting.pop() {
-        // Going on could take forever.
         if std::mem::replace(&mut is_done[node.index()], true) {
             let message = format!("the node {} has several parents", node.index());
             return Err(ImportError::new(message));
@@ -34,6 +43,15 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
     Ok(())
 }
 
+/// Reads a node. What the engine does not know is a warning.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `content` - The file.
+/// * `node` - The node.
+/// * `parent` - Place of its parent in the model.
+/// * `bones` - Nodes that skins or animations use.
 fn convert(
     model: &mut ImportedModel,
     content: &FileContent,
@@ -56,6 +74,13 @@ fn convert(
     }
 }
 
+/// The bone of a node, if it is one.
+///
+/// # Arguments
+///
+/// * `content` - The file.
+/// * `node` - The node.
+/// * `bones` - Nodes that skins or animations use.
 fn find_bone(
     content: &FileContent,
     node: &Node,
@@ -68,6 +93,12 @@ fn find_bone(
     bone.into_iter().collect()
 }
 
+/// What makes bones pull the meshes of a node, if something does.
+///
+/// # Arguments
+///
+/// * `content` - The file.
+/// * `node` - The node.
 fn find_skin(content: &FileContent, node: &Node) -> Vec<ImportedComponent> {
     let skin = node.skin().map(|skin| {
         let skeleton = content.names.skins[skin.index()].clone();
@@ -76,10 +107,16 @@ fn find_skin(content: &FileContent, node: &Node) -> Vec<ImportedComponent> {
     skin.into_iter().collect()
 }
 
+/// The place of a node. A matrix that flattens the node has no rotation, and dividing
+/// by 0 would not give one.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `node` - The node.
 fn convert_transform(model: &mut ImportedModel, node: &Node) -> Transform {
     let (translation, rotation, scale) = node.transform().decomposed();
     let rotation = Quat::from_array(rotation);
-    // A matrix that flattens the node has no rotation, and dividing by 0 gives NaN.
     let length = rotation.length();
     let has_rotation = length.is_finite() && length > 0.0;
     if !has_rotation {
@@ -96,6 +133,12 @@ fn convert_transform(model: &mut ImportedModel, node: &Node) -> Transform {
     }
 }
 
+/// The meshes of a node, one for each primitive.
+///
+/// # Arguments
+///
+/// * `content` - The file.
+/// * `node` - The node.
 fn find_meshes(content: &FileContent, node: &Node) -> Vec<MeshInstance> {
     let Some(mesh) = node.mesh() else {
         return Vec::new();
@@ -107,12 +150,18 @@ fn find_meshes(content: &FileContent, node: &Node) -> Vec<MeshInstance> {
     instances.collect()
 }
 
+/// The camera of a node. `None` if it has no perspective. The game keeps its own camera
+/// if it has one, because this one comes after it.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `camera` - The camera.
 fn convert_camera(model: &mut ImportedModel, camera: &gltf::Camera) -> Option<Camera> {
     match camera.projection() {
         Projection::Perspective(lens) => Some(Camera {
             field_of_view: lens.yfov(),
             near: lens.znear(),
-            // The game keeps its own camera if it has one.
             priority: -1,
             ..Camera::default()
         }),
@@ -123,6 +172,12 @@ fn convert_camera(model: &mut ImportedModel, camera: &gltf::Camera) -> Option<Ca
     }
 }
 
+/// The light of a node. `None` if it is of a kind that the engine does not have.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `light` - The light.
 fn convert_light(
     model: &mut ImportedModel,
     light: &gltf::khr_lights_punctual::Light,
@@ -149,6 +204,10 @@ fn convert_light(
 }
 
 /// Distance from which a light gives less than a hundredth of a lux.
+///
+/// # Arguments
+///
+/// * `candela` - Intensity of the light.
 fn visible_range(candela: f32) -> f32 {
     (candela / 0.01).sqrt()
 }

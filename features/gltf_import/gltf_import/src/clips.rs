@@ -9,6 +9,11 @@ use skeleton_types::{Clip, Moves, Track, Values};
 use std::collections::BTreeMap;
 
 /// Each animation becomes a clip.
+///
+/// # Arguments
+///
+/// * `model` - Where to add the clips.
+/// * `content` - The file.
 pub fn import(model: &mut ImportedModel, content: &FileContent) {
     let mut left = MAX_KEYS;
     for animation in content.document.animations() {
@@ -37,6 +42,10 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) {
 }
 
 /// When the last key of a track is.
+///
+/// # Arguments
+///
+/// * `track` - The track.
 fn end(track: &Track) -> f32 {
     let ends = [
         track.translation.as_ref().map(|it| it.seconds()),
@@ -47,6 +56,15 @@ fn end(track: &Track) -> f32 {
     ends.copied().fold(0.0, f32::max)
 }
 
+/// Adds a channel to the track of its node. A rotation that is empty becomes one that
+/// does nothing, or the object would disappear.
+///
+/// # Arguments
+///
+/// * `channel` - What moves a node.
+/// * `content` - The file.
+/// * `track` - The track.
+/// * `left` - How many keys can still be read.
 fn read(
     channel: &Channel,
     content: &FileContent,
@@ -65,7 +83,6 @@ fn read(
         }
         ReadOutputs::Rotations(values) => {
             let values = values.into_f32().map(Quat::from_array).collect();
-            // One that is empty would make the object disappear.
             let unit = |it: Quat| match it.length_squared() > 0.0 && it.is_finite() {
                 true => it.normalize(),
                 false => Quat::IDENTITY,
@@ -81,7 +98,14 @@ fn read(
     Ok(())
 }
 
-/// `clean` is for the values, not for the slopes.
+/// The values of a track, of the kind that the file asks for.
+///
+/// # Arguments
+///
+/// * `kind` - What is between two keys.
+/// * `seconds` - When each key is.
+/// * `values` - What the file gives.
+/// * `clean` - What to do with each value, but not with the slopes.
 fn build<T: Copy + skeleton_types::Pose>(
     kind: Interpolation,
     seconds: Vec<f32>,
@@ -103,6 +127,13 @@ fn build<T: Copy + skeleton_types::Pose>(
 /// For a whole file. Without it, a tiny one could ask for all the memory.
 const MAX_KEYS: usize = 1 << 24;
 
+/// Refuses a channel that cannot be read. Integers are only for rotations, where they
+/// count from -1 to 1.
+///
+/// # Arguments
+///
+/// * `channel` - What moves a node.
+/// * `left` - How many keys can still be read.
 fn check(channel: &Channel, left: &mut usize) -> Result<(), ImportError> {
     let sampler = channel.sampler();
     let input = sampler.input();
@@ -123,7 +154,6 @@ fn check(channel: &Channel, left: &mut usize) -> Result<(), ImportError> {
         Property::Translation | Property::Scale => {
             is_float && output.dimensions() == Dimensions::Vec3
         }
-        // Integers count from -1 to 1.
         Property::Rotation => {
             let is_small = [DataType::I8, DataType::U8, DataType::I16, DataType::U16];
             let is_known = is_float || is_small.contains(&output.data_type());

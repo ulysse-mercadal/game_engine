@@ -21,6 +21,8 @@ type Content = Result<LightMask, ImportError>;
 /// When all the light goes through.
 const MOST: f32 = u16::MAX as f32;
 
+/// The system that reads the masks of the lights. It runs after the one of the models,
+/// which forgets the reports of the files that changed.
 pub fn system() -> SystemConfig {
     let access = Access::new()
         .query::<&PointLight>()
@@ -29,10 +31,15 @@ pub fn system() -> SystemConfig {
         .write_resource::<ImportReports>()
         .write_resource::<ReadingMasks>();
     let system = FnSystem::new("import.masks", access, import_masks);
-    // It forgets the reports of the files that changed.
     SystemConfig::new(system).after("import.models")
 }
 
+/// Reads the masks that lights ask for. If the files changed while one was read, it is
+/// left out.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn import_masks(ctx: &mut SystemContext<'_>) {
     let resources = (
         ctx.resource::<Tasks>(),
@@ -55,7 +62,6 @@ fn import_masks(ctx: &mut SystemContext<'_>) {
         reports.0.insert(path.clone(), ImportReport::Reading);
     }
     reading.0.retain(|path, task| {
-        // Files changed since.
         if reports.0.get(path) != Some(&ImportReport::Reading) {
             return false;
         }
@@ -78,12 +84,22 @@ fn import_masks(ctx: &mut SystemContext<'_>) {
     });
 }
 
+/// Reads a mask, on another thread.
+///
+/// # Arguments
+///
+/// * `file` - The file.
 fn read(file: &SourceFile) -> Content {
     let image = decode_image(&file.read()?)?;
     mask(&image).ok_or_else(|| ImportError::new("the image cannot be made into a mask"))
 }
 
-/// Averages are made with the light that goes through, not with the values of a screen.
+/// A mask with all its levels. `None` if the image cannot be one. Averages are made
+/// with the light that goes through, not with the values of a screen.
+///
+/// # Arguments
+///
+/// * `image` - The image.
 fn mask(image: &Image) -> Option<LightMask> {
     let [width, height] = image.size();
     let image = ImageBuffer::from_raw(width, height, image.pixels())?;
@@ -96,7 +112,12 @@ fn mask(image: &Image) -> Option<LightMask> {
     LightMask::new(levels.collect())
 }
 
-/// Nothing stops the light where the image is transparent.
+/// The light that goes through each pixel. Nothing stops it where the image is
+/// transparent.
+///
+/// # Arguments
+///
+/// * `image` - The image.
 fn to_light(image: &ImageBuffer<Rgba<u8>, &[u8]>) -> LightImage {
     let values: [f32; 256] = std::array::from_fn(|value| linear(value as f32 / 255.0));
     ImageBuffer::from_fn(image.width(), image.height(), |x, y| {
@@ -108,6 +129,11 @@ fn to_light(image: &ImageBuffer<Rgba<u8>, &[u8]>) -> LightImage {
     })
 }
 
+/// The same image, with the values of a screen.
+///
+/// # Arguments
+///
+/// * `image` - The image.
 fn to_screen(image: &LightImage) -> Vec<u8> {
     let pixels = image.pixels().flat_map(|pixel| {
         let shown = |value: u16| encoded(f32::from(value) / MOST) * 255.0;
@@ -116,6 +142,11 @@ fn to_screen(image: &LightImage) -> Vec<u8> {
     pixels.collect()
 }
 
+/// The light that a screen gives.
+///
+/// # Arguments
+///
+/// * `value` - The value of the screen, from 0 to 1.
 fn linear(value: f32) -> f32 {
     match value <= 0.040_45 {
         true => value / 12.92,
@@ -123,6 +154,11 @@ fn linear(value: f32) -> f32 {
     }
 }
 
+/// The value for which a screen gives this light.
+///
+/// # Arguments
+///
+/// * `value` - The light, from 0 to 1.
 fn encoded(value: f32) -> f32 {
     match value <= 0.003_130_8 {
         true => value * 12.92,
@@ -134,16 +170,21 @@ fn encoded(value: f32) -> f32 {
 mod tests {
     use super::*;
 
+    /// An image of two rows of two pixels.
+    ///
+    /// # Arguments
+    ///
+    /// * `pixels` - Its pixels, from the top left.
     fn image(pixels: [[u8; 4]; 4]) -> Image {
         Image::new([2, 2], pixels.concat()).unwrap()
     }
 
+    /// The last level lets half of the light through, as a screen shows it.
     #[test]
     fn a_mask_seen_from_far_away_lets_the_same_light_through() {
         let [black, white] = [[0, 0, 0, 255], [255; 4]];
         let mask = mask(&image([black, white, white, black])).unwrap();
         let last = mask.levels().last().unwrap();
-        // Half of the light, as a screen shows it.
         assert!(last.chunks(4).all(|it| it[0].abs_diff(188) < 6), "{last:?}");
     }
 
