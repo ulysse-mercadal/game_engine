@@ -348,6 +348,7 @@ impl SceneView {
             commands: ctx.commands,
             selection: ctx.selection,
             session: ctx.session,
+            extensions: ctx.extensions,
             projection: &projection,
             view: response,
         };

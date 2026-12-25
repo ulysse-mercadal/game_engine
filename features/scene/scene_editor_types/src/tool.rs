@@ -2,8 +2,8 @@ use crate::Projection;
 use editor_api::egui::{Key, Response, Ui};
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, Selection, WorldView};
-use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
+use engine_api::{Extensions, ResourceMap};
 
 engine_api::extension_point! {
     /// Tools of the view, in the toolbar.
@@ -52,6 +52,8 @@ pub struct ToolContext<'a> {
     pub selection: &'a mut Selection,
     /// See [`PanelContext::session`](editor_api::PanelContext::session).
     pub session: &'a mut ResourceMap,
+    /// See [`PanelContext::extensions`](editor_api::PanelContext::extensions).
+    pub extensions: &'a Extensions,
     /// Where the points of the world are on the screen.
     pub projection: &'a Projection,
     /// The whole image. It can be clicked and dragged.
