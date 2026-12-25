@@ -25,4 +25,14 @@ core/ecs/src/storage/mask.rs
 core/ecs/src/storage/sparse_index.rs
 core/ecs/tests/copy.rs
 core/plugin_host
+core/render/src/error.rs
+core/render/src/graph/check.rs
+core/render/src/graph/description.rs
+core/render/src/graph/mod.rs
+core/render/src/graph/order.rs
+core/render/src/graph/passes.rs
+core/render/src/nodes.rs
+core/render/src/scene.rs
+core/render/src/shaders.rs
+core/render/tests/graph.rs
 tests/coding_style

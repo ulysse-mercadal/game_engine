@@ -32,6 +32,12 @@ pub struct Capabilities {
 }
 
 impl Capabilities {
+    /// Reads what a GPU can do.
+    ///
+    /// # Arguments
+    ///
+    /// * `adapter` - GPU that was chosen
+    /// * `device` - connection to it, which may allow less than the GPU does
     pub fn new(adapter: &Adapter, device: &Device) -> Self {
         let features = device.features();
         let follows_adapter = features.contains(Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
@@ -44,6 +50,11 @@ impl Capabilities {
     }
 
     /// Whether a texture of this format can be used in this way.
+    ///
+    /// # Arguments
+    ///
+    /// * `format` - format of the texture
+    /// * `usage` - what the texture is used for
     pub fn supports(&self, format: TextureFormat, usage: TextureUsages) -> bool {
         let supported = match &self.adapter {
             Some(adapter) => adapter.get_texture_format_features(format),
@@ -54,6 +65,10 @@ impl Capabilities {
     }
 
     /// What a node needs that the GPU does not have.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - what the node says about itself
     pub fn missing(&self, node: &NodeDesc) -> Option<Problem> {
         let features = node.features - self.features;
         if !features.is_empty() {
@@ -69,6 +84,11 @@ impl Capabilities {
         missing
     }
 
+    /// The first output whose format does not work on the GPU.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - what the node says about itself
     fn missing_format(&self, node: &NodeDesc) -> Option<Problem> {
         node.outputs.iter().find_map(|port| match &port.content {
             Output::Texture(TextureDesc {
@@ -84,10 +104,19 @@ impl Capabilities {
     }
 }
 
-/// Orders the passes of a pipeline for an image of `size` pixels.
+/// Orders the passes of a pipeline, and gives a texture or a buffer to each output.
 ///
-/// `nodes` describes each node, and `parameters` holds the current value of each
-/// parameter. Returns every error found, not only the first one.
+/// # Arguments
+///
+/// * `pipeline` - pipeline to run
+/// * `nodes` - description of each node
+/// * `parameters` - current value of each parameter
+/// * `capabilities` - what the GPU can do
+/// * `size` - size of the image, in pixels
+///
+/// # Errors
+///
+/// Every error found by the first check that fails, not only the first one.
 pub fn compile(
     pipeline: &Pipeline,
     nodes: &BTreeMap<String, NodeDesc>,
@@ -103,6 +132,12 @@ pub fn compile(
 }
 
 /// Name of an output, for error messages.
+///
+/// # Arguments
+///
+/// * `node` - node that has the output
+/// * `output` - name of the output
+/// * `previous` - whether the link reads the previous frame
 fn link(node: &str, output: &str, previous: bool) -> Link {
     Link {
         previous,
@@ -110,6 +145,11 @@ fn link(node: &str, output: &str, previous: bool) -> Link {
     }
 }
 
+/// Whether a texture of this format holds colors, not a depth.
+///
+/// # Arguments
+///
+/// * `format` - format of the texture
 fn is_color(format: TextureFormat) -> bool {
     !format.is_depth_stencil_format()
 }
