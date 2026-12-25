@@ -41,7 +41,7 @@ fn look() -> ComponentLook {
                 .unit("°")
                 .decimals(1),
         )
-        .field(FieldLook::new("steps", "Steps").limits(1.0, 1_000.0))
+        .field(FieldLook::new("steps", "Segments").limits(1.0, 1_000.0))
         .field(FieldLook::new("height", "Height").unit("m").decimals(3))
         .field(FieldLook::new("flips", "Flip the faces"))
 }
