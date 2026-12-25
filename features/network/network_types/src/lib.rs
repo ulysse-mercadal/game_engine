@@ -10,6 +10,7 @@ mod protocol;
 mod script;
 mod status;
 mod transport;
+mod wanted;
 
 pub use bits::{BitReader, BitWriter};
 pub use components::{NetworkGame, NetworkPlayer};
@@ -22,6 +23,7 @@ pub use status::{
     Direction, LinkState, LoggedMessage, NetworkProblem, NetworkStatus, PeerStatus, Traffic,
 };
 pub use transport::{Endpoint, Peer, Transport, TransportEvent, Transports};
+pub use wanted::WantedPlayer;
 
 /// Why something of the network does not work, for the user to read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

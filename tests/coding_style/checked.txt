@@ -40,6 +40,7 @@ features/material
 features/modeling/modeling_editor/src/operation_panel.rs
 features/modeling/modeling_editor_types/src/last.rs
 features/modeling/modeling_editor_types/src/running.rs
+features/network/network_types/src/wanted.rs
 features/paint
 features/uv
 tests/coding_style
