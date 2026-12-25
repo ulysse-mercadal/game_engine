@@ -93,7 +93,8 @@ impl AssetKind for SceneFiles {
 fn looks() -> [ComponentLook; 11] {
     let layers = FieldLook::new("layers", "Visible layers")
         .kind(FieldKind::Layer)
-        .absent("All layers");
+        .absent("All layers")
+        .closed();
     let angle = FieldLook::new("field_of_view", "Field of view")
         .kind(FieldKind::Angle)
         .limits(1.0, 179.0)
@@ -101,15 +102,18 @@ fn looks() -> [ComponentLook; 11] {
         .decimals(1);
     [
         ComponentLook::new("scene.transform", Icon::Transform)
+            .named("Placement")
             .always_on()
             .without_object_icon()
             .field(FieldLook::new("translation", "Position").decimals(3))
             .field(FieldLook::new("rotation", "Rotation"))
             .field(FieldLook::new("scale", "Scale").kind(FieldKind::Scale)),
         ComponentLook::new("scene.mesh_instance", Icon::Mesh)
+            .named("Mesh")
             .field(FieldLook::new("mesh", "Mesh"))
             .field(FieldLook::new("material", "Material")),
         ComponentLook::new("scene.camera", Icon::Camera)
+            .named("Camera")
             .field(angle)
             .field(FieldLook::new("near", "Near plane").unit("m"))
             .field(FieldLook::new("priority", "Priority"))

@@ -221,7 +221,15 @@ pub fn register(registrar: &mut EditorRegistrar) {
         registrar.provide::<LinkPresets>(Box::new(preset.clone()));
     }
     let script = FieldLook::new("script", "Protocol").kind(FieldKind::File(ScriptFiles::ID));
-    registrar.component(ComponentLook::new("network.game", Icon::Link).field(script));
+    registrar.component(
+        ComponentLook::new("network.game", Icon::Link)
+            .named("Network game")
+            .field(script),
+    );
     let number = FieldLook::new("number", "Player");
-    registrar.component(ComponentLook::new("network.player", Icon::StartPoint).field(number));
+    registrar.component(
+        ComponentLook::new("network.player", Icon::StartPoint)
+            .named("Network player")
+            .field(number),
+    );
 }

@@ -157,6 +157,31 @@ fn from_screen(shown: u8) -> f64 {
     }
 }
 
+/// A number as its field shows it, for a summary.
+///
+/// # Arguments
+///
+/// * `value` - What is saved.
+/// * `kind` - Its Rust type.
+/// * `look` - The one of its field.
+pub fn number_text(value: &Number, kind: &str, look: Option<&FieldLook>) -> String {
+    let shown = value.as_f64().unwrap_or_default() * scale(look);
+    let Control { unit, decimals, .. } = control(value, kind, look);
+    let space = if matches!(unit, "" | "°") { "" } else { " " };
+    format!("{shown:.decimals$}{space}{unit}")
+}
+
+/// A linear color as its field shows it, for a summary.
+///
+/// # Arguments
+///
+/// * `items` - Red, green and blue.
+pub fn color_text(items: &[Value]) -> String {
+    let parts = items.iter().filter_map(Value::as_f64).map(to_screen);
+    let digits: Vec<_> = parts.map(|part| format!("{part:02X}")).collect();
+    format!("#{}", digits.concat())
+}
+
 /// From what is saved to what the user sees.
 fn scale(look: Option<&FieldLook>) -> f64 {
     match look.map(|look| look.kind) {
