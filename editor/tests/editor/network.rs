@@ -46,6 +46,8 @@ fn run_until(window: &mut Window, what: &str, is_done: impl Fn(&Window) -> bool)
 
 fn start(window: &mut Window) {
     click(window, "Lancer les jeux");
+    let has_started = !window.state().party().games().is_empty();
+    assert!(has_started, "no port was found, or the games failed");
     run_until(window, "the players join", |window| {
         let party = window.state().party();
         let players = party.games().iter().skip(1);
