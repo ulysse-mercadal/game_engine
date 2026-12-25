@@ -18,6 +18,10 @@ pub struct PluginEntry<P: ?Sized + 'static = dyn LogicPlugin> {
 
 impl PluginEntry {
     /// Name of the exported symbol, for a library built from `crate_name`.
+    ///
+    /// # Arguments
+    ///
+    /// * `crate_name` - Name of the crate of the plugin.
     pub fn symbol(crate_name: &str) -> String {
         format!("engine_plugin_{crate_name}")
     }
