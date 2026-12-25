@@ -4,25 +4,13 @@
 mod common;
 
 use bevy_reflect::Reflect;
-use common::Position;
+use common::{Bomb, Position};
 use ecs::{
     Access, Component, ComponentDescriptor, EcsError, Entity, Event, FnSystem, Host, Lifecycle,
     Phase, Resource, Schedule, World,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
-
-const FRAME: Duration = Duration::from_millis(16);
-
-/// Panics when dropped. Two of them in the same call would abort the process.
-struct Bomb;
-
-impl Drop for Bomb {
-    fn drop(&mut self) {
-        panic!("boom");
-    }
-}
 
 #[derive(Resource)]
 #[resource(id = "test.bomb")]
@@ -68,23 +56,6 @@ fn panicking_destructors_are_contained() {
         let _ = &bomb;
     });
     assert!(world.unsubscribe(subscription));
-}
-
-#[test]
-fn panicking_destructor_of_a_dropped_change_is_contained() {
-    let (mut world, mut schedule) = (World::new(), Schedule::default());
-    let system = FnSystem::new("broken", Access::new(), |ctx| {
-        let bomb = Bomb;
-        ctx.deferred().run(move |_| {
-            let _bomb = bomb;
-        });
-        ctx.emit(BombEvent(Bomb));
-        ctx.emit(BombEvent(Bomb));
-        panic!("no config");
-    });
-    schedule.add(Phase::Update, system).unwrap();
-    schedule.run(&mut world, FRAME);
-    assert_eq!(schedule.take_failures()[0].message, "no config");
 }
 
 #[test]
