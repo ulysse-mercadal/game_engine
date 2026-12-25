@@ -12,6 +12,7 @@ use scene_editor_types::ToolSettings;
 use scene_types::MeshInstance;
 use skeleton_types::{Bone, Skin};
 
+/// Every action of the plugin.
 pub fn all() -> [Action; 5] {
     let shortcut = |modifiers, key| Some(KeyboardShortcut::new(modifiers, key));
     [

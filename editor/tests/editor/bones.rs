@@ -10,16 +10,31 @@ use skeleton_types::{Binding, Bone, Skin};
 /// Where the bottom crate is in the view.
 const CRATE: Pos2 = pos2(695.0, 420.0);
 
+/// The last selected object.
+///
+/// # Arguments
+///
+/// * `window` - the window of the editor
 fn selected(window: &mut Window) -> Entity {
     let main = window.state_mut().selection().main();
     main.expect("something is selected")
 }
 
+/// How many bones the scene has.
+///
+/// # Arguments
+///
+/// * `window` - the window of the editor
 fn bones(window: &Window) -> usize {
     window.state().world().query::<&Bone>().iter().count()
 }
 
 /// Adds a bone with the keyboard and the mouse, after the selected one.
+///
+/// # Arguments
+///
+/// * `window` - the window of the editor
+/// * `place` - where to click
 fn add_bone(window: &mut Window, place: Pos2) -> Entity {
     window.hover_at(place);
     window.run_steps(1);

@@ -174,7 +174,7 @@ unless it was also changed here.
 `edit_mesh_types` has the mesh that the tools of the editor change, `EditMesh`. Faces have
 any number of sides, and vertices, edges, faces and corners have named attributes: texture
 coordinates are a `Vec2` for each corner of a face, and seams a `bool` for each edge. Weights
-for bones are in named groups. A tool that makes a new mesh says which elements each new one
+for bones are in named groups, that follow the bones with the same names. A tool that makes a new mesh says which elements each new one
 comes from, with a `Mix`, and every attribute follows, those of other plugins included.
 
 They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
@@ -354,6 +354,12 @@ other, that a mesh with a `Skin` follows. Add a `ClipPlayer` to the model to cho
 animation it plays: the Animation workspace shows it at the current frame, without changing the
 scene. When a game changes its clip, the new one comes little by little. Layers play over it,
 for the whole model or from one bone. While Record is on, whatever changes in the scene gets a key at that frame.
+
+The tool `Bones` (B) makes skeletons in the view. E starts a bone after the selected one, that
+follows the mouse until a click. Select a mesh and a bone, then `Attach to the bones` (Ctrl+P):
+each vertex follows the bones around it. A mesh can be attached again once its bones moved,
+and it keeps its weights with `Attach again in this pose`. A bone needs a name that no other one
+of its skeleton has.
 
 ## Tests
 
