@@ -135,7 +135,7 @@ impl EditMesh {
         };
         let attributes = self.attributes.iter().map(|it| &it.values);
         let attributes = attributes.filter(|values| !is_shared(values));
-        let attributes = attributes.map(|values| values.len() * size_of::<Vec2>());
+        let attributes = attributes.map(|values| values.bytes());
         let weights = match Arc::ptr_eq(&self.weights, &other.weights) {
             true => 0,
             false => self.weights.bytes(),

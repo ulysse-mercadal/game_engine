@@ -4,7 +4,7 @@ use crate::window::*;
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, Pos2, Vec2, pos2, vec2};
 use editor_api::ui_kit::view;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::ChildOf;
 use glam::Vec3;
 use scene_types::Transform;
@@ -118,6 +118,8 @@ fn escape_takes_back_what_a_tool_did() {
     window.run_steps(2);
     drop(&mut window, start);
     assert_eq!(crate_place(&mut window), old);
+    let undo = window.get_by_role_and_label(Role::Button, "Annuler");
+    assert!(undo.accesskit_node().is_disabled());
     no_message(&window);
 }
 

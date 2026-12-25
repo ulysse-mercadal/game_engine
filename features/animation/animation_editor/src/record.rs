@@ -5,6 +5,7 @@ use crate::session::Session;
 use animation_types::{Channels, Curves, Playback, Playhead, Timeline, properties};
 use editor_api::{ChangeFollower, Follow, UserChange, WorldView};
 use engine_api::ecs::{Component, Entity};
+use std::collections::BTreeMap;
 
 /// Those with the button that records.
 const PANELS: [&str; 2] = ["animation.dope_sheet", "animation.graph"];
@@ -12,7 +13,7 @@ const PANELS: [&str; 2] = ["animation.dope_sheet", "animation.graph"];
 pub struct Recorder;
 
 /// The properties of a component of an entity.
-type Values = ((Entity, &'static str), Vec<(String, Channels)>);
+type Values = BTreeMap<(Entity, &'static str), Vec<(String, Channels)>>;
 
 impl ChangeFollower for Recorder {
     fn watch(&self, change: &UserChange) -> Option<Follow> {
@@ -28,23 +29,23 @@ impl ChangeFollower for Recorder {
         let frame = session.frame;
         let before = read(world, change.entities);
         Some(Box::new(move |world| {
-            let entities: Vec<_> = before.iter().map(|((entity, _), _)| *entity).collect();
+            let entities: Vec<_> = before.keys().map(|(entity, _)| *entity).collect();
             let wanted = changes(&before, &read(world, &entities));
             insert(world, frame, &wanted).write(world)
         }))
     }
 }
 
-fn read(world: WorldView, entities: &[Entity]) -> Vec<Values> {
-    let mut found: Vec<Values> = Vec::new();
+fn read(world: WorldView, entities: &[Entity]) -> Values {
+    let mut found = Values::new();
     for entity in entities {
         for id in world.components_of(*entity) {
-            let is_known = found.iter().any(|(place, _)| *place == (*entity, id));
+            let is_known = found.contains_key(&(*entity, id));
             if is_known || [Curves::ID, Playback::ID, Timeline::ID].contains(&id) {
                 continue;
             }
             world.inspect(*entity, id, |component| {
-                found.push(((*entity, id), properties(component)));
+                found.insert((*entity, id), properties(component));
             });
         }
     }
@@ -52,11 +53,10 @@ fn read(world: WorldView, entities: &[Entity]) -> Vec<Values> {
 }
 
 /// The properties that are there before and after, with other values.
-fn changes(before: &[Values], after: &[Values]) -> Vec<Wanted> {
+fn changes(before: &Values, after: &Values) -> Vec<Wanted> {
     let mut changed = Vec::new();
     for ((entity, id), old) in before {
-        let new = after.iter().find(|(place, _)| *place == (*entity, *id));
-        let new = new.map_or(&[][..], |(_, new)| new);
+        let new = after.get(&(*entity, *id)).map_or(&[][..], Vec::as_slice);
         for (path, values) in new {
             let was = old.iter().find(|(other, _)| other == path);
             if was.is_some_and(|(_, was)| was != values) {

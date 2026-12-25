@@ -84,7 +84,7 @@ fn bytes_apart(mesh: Option<&EditMesh>, other: Option<&EditMesh>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Weight, Weights};
+    use crate::{Domain, Weight, Weights};
     use glam::Vec3;
 
     #[test]
@@ -108,5 +108,12 @@ mod tests {
             3 * (size_of::<Vec<Weight>>() + size_of::<Weight>())
         );
         assert!(replace(&EditMesh::default()) > 3 * size_of::<Vec3>());
+        let mut selected = mesh.clone();
+        let selection = vec![true; 3];
+        selected
+            .set_values(Domain::Vertex, "selected", selection)
+            .unwrap();
+        replace(&selected);
+        assert_eq!(replace(&mesh), 3);
     }
 }
