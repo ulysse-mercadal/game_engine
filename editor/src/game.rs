@@ -28,6 +28,7 @@ impl Editor {
     }
 
     pub(crate) fn start_game(&mut self) {
+        self.release();
         if self.game.is_some() {
             return;
         }
