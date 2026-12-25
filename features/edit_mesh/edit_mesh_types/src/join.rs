@@ -23,12 +23,10 @@ impl EditMesh {
         }
         other.share_uv(self);
         let mut joined = self.clone();
-        if !other.materials.is_empty() {
-            joined.share_materials(&mut other);
-        }
+        joined.share_materials(&mut other);
         let [vertices, edges, corners] =
             [Domain::Vertex, Domain::Edge, Domain::Corner].map(|it| self.count(it) as u32);
-        joined.attributes = joined_attributes(self, &other);
+        joined.attributes = joined_attributes(&joined, &other);
         joined.weights = Arc::new(joined_weights(self, &other));
         Arc::make_mut(&mut joined.positions).extend(other.positions.iter());
         let ends = other
@@ -88,12 +86,18 @@ impl EditMesh {
         map.into_iter().for_each(|map| map.name.clone_from(&wanted));
     }
 
-    /// Adds the materials of another mesh that are missing, and makes its faces use this list.
+    /// Adds the materials of another mesh that are missing, and makes the faces of both use this
+    /// list. They keep the material that they are drawn with. Faces without any get the first
+    /// one.
     ///
     /// # Arguments
     ///
     /// * `other` - The mesh that comes after this one.
     fn share_materials(&mut self, other: &mut Self) {
+        if self.materials.is_empty() && other.materials.is_empty() {
+            return;
+        }
+        self.use_materials(|material| material);
         if self.materials.is_empty() {
             self.materials.push(String::new());
         }
@@ -105,10 +109,19 @@ impl EditMesh {
             })
         });
         let places: Vec<_> = places.collect();
-        let faces = 0..other.count(Domain::Face) as u32;
-        let used = faces.map(|face| places[other.face_material(face).min(places.len() - 1)] as i32);
+        other.use_materials(|material| places.get(material).copied().unwrap_or(0));
+    }
+
+    /// Gives another material to each face.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the material that a face is drawn with is now, in the list.
+    fn use_materials(&mut self, place: impl Fn(usize) -> usize) {
+        let faces = 0..self.count(Domain::Face) as u32;
+        let used = faces.map(|face| place(self.face_material(face)) as i32);
         let used: Vec<_> = used.collect();
-        let values = other.values_mut::<i32>(Domain::Face, names::MATERIAL);
+        let values = self.values_mut::<i32>(Domain::Face, names::MATERIAL);
         values.copy_from_slice(&used);
     }
 }

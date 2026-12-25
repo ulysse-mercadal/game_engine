@@ -159,3 +159,40 @@ fn nothing_changes_without_another_object() {
     };
     assert!(gone.apply(&cube(), &Places::default()).is_err());
 }
+
+#[test]
+fn a_mesh_that_looks_inside_is_a_volume_too() {
+    let place = at(1.0, 1.0, 1.0);
+    let mut inside_out = Vec::new();
+    let turned = cube();
+    for face in turned.faces() {
+        inside_out.push(face.vertices().rev().collect());
+    }
+    let turned = EditMesh::new(turned.positions().to_vec(), &inside_out, &[]).unwrap();
+    let cut = combine(Volumes::Difference, &cube(), turned.clone(), place).unwrap();
+    assert_volume(&cut, 7.0);
+    let room = combine(Volumes::Union, &turned, cube(), place).unwrap();
+    assert_volume(&room, -15.0);
+}
+
+#[test]
+fn faces_keep_the_material_that_they_are_drawn_with() {
+    let (mut mesh, mut other) = (cube(), cube());
+    mesh.set_materials(vec!["wood".into()]);
+    mesh.values_mut::<i32>(Domain::Face, names::MATERIAL)
+        .fill(1);
+    other.set_materials(vec!["steel".into()]);
+    let place = at(1.0, 1.0, 1.0);
+    let result = combine(Volumes::Difference, &mesh, other, place).unwrap();
+    let materials = (0..9).map(|face| result.face_material(face));
+    assert_eq!(materials.filter(|it| *it == 0).count(), 6);
+
+    let mut plain = cube();
+    plain
+        .values_mut::<i32>(Domain::Face, names::MATERIAL)
+        .fill(1);
+    mesh.set_materials(vec!["wood".into(), "gold".into()]);
+    let result = combine(Volumes::Difference, &mesh, plain, place).unwrap();
+    let materials = (0..9).map(|face| result.face_material(face));
+    assert_eq!(materials.filter(|it| *it == 0).count(), 3);
+}
