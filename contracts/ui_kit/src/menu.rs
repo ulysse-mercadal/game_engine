@@ -16,15 +16,6 @@ pub fn context_menu(target: &Response, content: impl FnOnce(&mut Ui)) {
     show(Popup::context_menu(target), content);
 }
 
-/// Opens a menu at a point of the window, for one that a key opens. Returns whether it is still
-/// open. The caller calls this at each frame until then.
-pub fn menu_at(ui: &Ui, id: Id, position: Pos2, content: impl FnOnce(&mut Ui)) -> bool {
-    let mut is_open = true;
-    let popup = Popup::new(id, ui.ctx().clone(), position, ui.layer_id());
-    show(popup.kind(PopupKind::Menu).open_bool(&mut is_open), content);
-    is_open
-}
-
 /// Opens a menu under the mouse when `opens` is true, for a shortcut. To call at each frame.
 pub fn menu_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut Ui)) {
     let anchor = PopupAnchor::PointerFixed;
@@ -33,6 +24,15 @@ pub fn menu_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut U
     let layout = Layout::top_down_justified(Align::Min);
     let opening = opens.then_some(SetOpenCommand::Bool(true));
     show(popup.layout(layout).open_memory(opening), content);
+}
+
+/// Opens a menu at a point of the window, for one that a key opens. Returns whether it is still
+/// open. The caller calls this at each frame until then.
+pub fn menu_at(ui: &Ui, id: Id, position: Pos2, content: impl FnOnce(&mut Ui)) -> bool {
+    let mut is_open = true;
+    let popup = Popup::new(id, ui.ctx().clone(), position, ui.layer_id());
+    show(popup.kind(PopupKind::Menu).open_bool(&mut is_open), content);
+    is_open
 }
 
 /// Left above and below a menu that is as high as the window.

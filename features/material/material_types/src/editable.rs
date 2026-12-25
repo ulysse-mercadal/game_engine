@@ -3,24 +3,17 @@
 use crate::{
     EXTENSION, IMAGE_FOLDER, MATERIAL_FOLDER, PutImage, PutMaterial, image_paths, is_material_file,
 };
-use engine_api::ecs::Entity;
-use engine_api::{Assets, Batch, Command, SetComponent};
-use scene_types::{Image, Material, MaterialImages, MeshInstance};
+use engine_api::{Assets, Batch, Command};
+use scene_types::{Image, Material, MaterialImages};
 use std::collections::BTreeMap;
 
 /// Whether the user can change this material: those of a model are read again with it.
+///
+/// # Arguments
+///
+/// * `material` - Its name.
 pub fn is_editable(material: &str) -> bool {
     is_material_file(material)
-}
-
-/// The objects that have a material, among all of them.
-pub fn users_of<'a>(
-    objects: impl IntoIterator<Item = (Entity, &'a MeshInstance)>,
-    material: &str,
-) -> Vec<(Entity, MeshInstance)> {
-    let objects = objects.into_iter();
-    let users = objects.filter(|(_, object)| object.material == material);
-    users.map(|(entity, it)| (entity, it.clone())).collect()
 }
 
 /// A material to add to the project.
@@ -31,11 +24,18 @@ pub struct NewMaterial {
     pub changes: Batch,
 }
 
-/// Gives the objects a copy of their material that is a file of the project, with its images.
+/// Adds a copy of a material that is a file of the project, with its images. The name of the
+/// material comes first in the name of its images, because models often give them a number alone.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `material` - The name of the material to copy.
+/// * `assign` - Gives the copy to what uses the material, from its path.
 pub fn make_editable(
     assets: &Assets,
-    users: &[(Entity, MeshInstance)],
     material: &str,
+    assign: impl FnOnce(&str) -> Vec<Box<dyn Command>>,
 ) -> NewMaterial {
     let path = free_path(assets, MATERIAL_FOLDER, short_name(material), EXTENSION);
     let mut copy = assets
@@ -52,7 +52,6 @@ pub fn make_editable(
         let Some(image) = assets.get::<Image>(&name) else {
             continue;
         };
-        // Models often give them a number alone.
         let label = format!("{} {}", short_name(material), short_name(&name));
         let copy = free_path_among(assets, IMAGE_FOLDER, &label, "png", copies.values());
         changes.push(Box::new(PutImage {
@@ -66,7 +65,7 @@ pub fn make_editable(
         path: path.clone(),
         material: Some(copy.clone()),
     }));
-    changes.extend(assign(users, &path));
+    changes.extend(assign(&path));
     NewMaterial {
         path,
         material: copy,
@@ -74,15 +73,23 @@ pub fn make_editable(
     }
 }
 
-/// Gives a new material to an object.
-pub fn new_material(assets: &Assets, object: Entity, instance: &MeshInstance) -> NewMaterial {
+/// Adds a plain material that is a file of the project.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `assign` - Gives it to what will use it, from its path.
+pub fn new_material(
+    assets: &Assets,
+    assign: impl FnOnce(&str) -> Vec<Box<dyn Command>>,
+) -> NewMaterial {
     let path = free_path(assets, MATERIAL_FOLDER, "Material", EXTENSION);
     let material = Material::default();
     let mut changes: Vec<Box<dyn Command>> = vec![Box::new(PutMaterial {
         path: path.clone(),
         material: Some(material.clone()),
     })];
-    changes.extend(assign(&[(object, instance.clone())], &path));
+    changes.extend(assign(&path));
     NewMaterial {
         path,
         material,
@@ -90,18 +97,12 @@ pub fn new_material(assets: &Assets, object: Entity, instance: &MeshInstance) ->
     }
 }
 
-fn assign(users: &[(Entity, MeshInstance)], material: &str) -> Vec<Box<dyn Command>> {
-    let changes = users.iter().map(|(entity, instance)| -> Box<dyn Command> {
-        let instance = MeshInstance {
-            material: material.to_owned(),
-            ..instance.clone()
-        };
-        Box::new(SetComponent::new(*entity, &instance))
-    });
-    changes.collect()
-}
-
 /// An image that is missing keeps its name, so that the user is told about it.
+///
+/// # Arguments
+///
+/// * `images` - Those of the material. They are changed.
+/// * `names` - The new name of each image.
 fn rename_images(images: &mut MaterialImages, names: &BTreeMap<String, String>) {
     let all = [
         &mut images.color,
@@ -118,16 +119,36 @@ fn rename_images(images: &mut MaterialImages, names: &BTreeMap<String, String>) 
 }
 
 /// What comes last in the name of an asset, without the extension of a file.
+///
+/// # Arguments
+///
+/// * `name` - A path, or a part of a model.
 fn short_name(name: &str) -> &str {
     let last = name.rsplit(['/', '#']).next().unwrap_or(name);
     last.rsplit_once('.').map_or(last, |(start, _)| start)
 }
 
 /// A path that no asset and no file has. It looks like `name`.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `folder` - Where the file will be, in the folder of the project.
+/// * `name` - What it should look like.
+/// * `extension` - Without the dot.
 pub fn free_path(assets: &Assets, folder: &str, name: &str, extension: &str) -> String {
     free_path_among(assets, folder, name, extension, [])
 }
 
+/// The same, when other paths are taken too.
+///
+/// # Arguments
+///
+/// * `assets` - The files of the project that are loaded.
+/// * `folder` - Where the file will be, in the folder of the project.
+/// * `name` - What it should look like.
+/// * `extension` - Without the dot.
+/// * `taken` - The paths to avoid.
 fn free_path_among<'a>(
     assets: &Assets,
     folder: &str,
@@ -147,7 +168,11 @@ fn free_path_among<'a>(
     paths.find(is_free).expect("there is always another number")
 }
 
-/// Without what a file cannot have in its name.
+/// A name without what a file cannot have in its own.
+///
+/// # Arguments
+///
+/// * `name` - Any text.
 fn file_name(name: &str) -> String {
     let is_refused = |letter: char| letter.is_control() || r#"/\:*?"<>|."#.contains(letter);
     let name = name.replace(is_refused, "_");
@@ -161,10 +186,17 @@ fn file_name(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::MaterialFiles;
-    use engine_api::ecs::World;
+    use engine_api::SetComponent;
+    use engine_api::ecs::{Entity, World};
+    use scene_types::MeshInstance;
 
     const WOOD: &str = "models/crate.gltf#material/Wood";
 
+    /// A scene with an object that has a material.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder of the project.
     fn world(folder: &std::path::Path) -> (World, Entity) {
         let mut world = World::new();
         let mut assets = Assets::default();
@@ -200,10 +232,12 @@ mod tests {
         std::fs::create_dir(folder.path().join("materials")).unwrap();
         std::fs::write(folder.path().join("materials/Wood.material"), "").unwrap();
         let (mut world, entity) = world(folder.path());
-        let query = world.query::<(Entity, &MeshInstance)>();
-        let users = users_of(query.iter(), WOOD);
-        drop(query);
-        let new = make_editable(&world.resource::<Assets>().unwrap(), &users, WOOD);
+        let assign = |path: &str| -> Vec<Box<dyn Command>> {
+            let mut object = world.get::<MeshInstance>(entity).unwrap().clone();
+            path.clone_into(&mut object.material);
+            vec![Box::new(SetComponent::new(entity, &object))]
+        };
+        let new = make_editable(&world.resource::<Assets>().unwrap(), WOOD, assign);
         let (path, change) = (new.path, new.changes);
         assert_eq!(
             path, "materials/Wood 2.material",

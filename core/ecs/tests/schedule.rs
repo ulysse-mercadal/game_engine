@@ -1,14 +1,18 @@
 mod common;
 
-use common::{Position, Velocity};
+use common::{Bomb, Position, Velocity};
 use ecs::{
-    Access, Entity, Event, FixedStep, FnSystem, Phase, Schedule, ScheduleError, SystemConfig, World,
+    Access, ChildOf, Entity, Event, FixedStep, FnSystem, Phase, Schedule, ScheduleError,
+    SystemConfig, World,
 };
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::Duration;
 
 const FRAME: Duration = Duration::from_millis(10);
+
+#[derive(Event)]
+struct BombEvent(#[allow(dead_code)] Bomb);
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -371,4 +375,46 @@ fn another_game_starts_from_zero() {
     schedule.run(&mut world, FRAME / 2);
     schedule.run(&mut world, FRAME / 2);
     assert_eq!(*times.lock().unwrap(), [FRAME / 2, FRAME, FRAME]);
+}
+
+#[test]
+fn systems_read_links_they_declared() {
+    let mut world = World::new();
+    let parent = world.spawn(()).unwrap();
+    let child = world.spawn(ChildOf(parent)).unwrap();
+    let found = Arc::new(Mutex::new(Vec::<Entity>::new()));
+    let output = found.clone();
+    let mut schedule = Schedule::default();
+    let access = Access::new().query::<&ChildOf>();
+    let declared = FnSystem::new("declared", access, move |ctx| {
+        output
+            .lock()
+            .unwrap()
+            .extend(ctx.sources::<ChildOf>(parent));
+    });
+    let undeclared = FnSystem::new("undeclared", Access::new(), move |ctx| {
+        ctx.sources::<ChildOf>(parent);
+    });
+    schedule.add(Phase::Update, declared).unwrap();
+    schedule.add(Phase::Update, undeclared).unwrap();
+    schedule.run(&mut world, Duration::ZERO);
+    assert_eq!(*found.lock().unwrap(), [child]);
+    assert_eq!(schedule.take_failures().len(), 1);
+}
+
+#[test]
+fn panicking_destructor_of_a_dropped_change_is_contained() {
+    let (mut world, mut schedule) = (World::new(), Schedule::default());
+    let system = FnSystem::new("broken", Access::new(), |ctx| {
+        let bomb = Bomb;
+        ctx.deferred().run(move |_| {
+            let _bomb = bomb;
+        });
+        ctx.emit(BombEvent(Bomb));
+        ctx.emit(BombEvent(Bomb));
+        panic!("no config");
+    });
+    schedule.add(Phase::Update, system).unwrap();
+    schedule.run(&mut world, FRAME);
+    assert_eq!(schedule.take_failures()[0].message, "no config");
 }

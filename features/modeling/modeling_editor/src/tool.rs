@@ -1,5 +1,6 @@
 //! What the mouse and the keys do in the view of the workspace.
 
+use crate::area::Mode;
 use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit};
 use crate::hint::show_motion;
@@ -9,7 +10,9 @@ use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
 use crate::objects;
 use crate::pick::Picker;
 use crate::state::Modeling;
-use editor_api::egui::{Area, Id, Key, KeyboardShortcut, Modifiers, Order, Sense, Ui};
+use editor_api::egui::{
+    Area, Id, Key, KeyboardShortcut, Modifiers, Order, PointerButton, Sense, Ui,
+};
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, WorldView};
 use engine_api::ResourceMap;
@@ -54,6 +57,16 @@ impl ViewTool for ModelingTool {
         is_editing && (key == Key::F || DOMAINS.iter().any(|(used, _)| *used == key))
     }
 
+    fn uses_drag(
+        &self,
+        button: PointerButton,
+        modifiers: Modifiers,
+        session: &ResourceMap,
+    ) -> bool {
+        let is_editing = session.get::<Modeling>().is_some_and(|it| it.is_editing);
+        is_editing && button == PointerButton::Secondary && Mode::of_lasso(modifiers).is_some()
+    }
+
     fn is_busy(&self, session: &ResourceMap) -> bool {
         session.get::<Modeling>().is_some_and(Modeling::is_busy)
     }
@@ -83,6 +96,9 @@ impl ViewTool for ModelingTool {
         }
         let edited = state.edited(ctx.world, ctx.selection.main());
         show_as_edited(ctx, edited.map(|edited| edited.path));
+        if let Some(last) = state.last.take() {
+            ctx.session.insert(last);
+        }
         ctx.session.insert(state);
         is_taken
     }

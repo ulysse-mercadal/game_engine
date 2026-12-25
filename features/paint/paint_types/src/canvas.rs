@@ -11,6 +11,10 @@ pub struct Dab {
 
 impl Dab {
     /// From 0 at the center to 1 at the border. `None` out of the brush.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     pub fn distance(&self, place: Vec2) -> Option<f32> {
         let distance = place.distance(self.center) / self.radius;
         (distance < 1.0).then_some(distance)
@@ -33,13 +37,28 @@ pub struct Touched {
 /// Something on the screen that shows an image.
 pub trait Canvas {
     /// Finds the pixels under a brush. The same one may come several times.
+    ///
+    /// # Arguments
+    ///
+    /// * `dab` - Where the brush is, and its size.
+    /// * `found` - Gets each pixel.
     fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched));
 
     /// The point of the image at a place of the screen, in pixels from its top left. `None` if
     /// the image is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     fn at(&self, place: Vec2) -> Option<Vec2>;
 
     /// The pixels around one of them that go together, such as those with a similar color.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Where to start from, in pixels from the top left of the image.
+    /// * `pixels` - The colors of the image.
+    /// * `tolerance` - How far a color can be from the first one, from 0 to 1.
     fn area(&self, start: Vec2, pixels: &Pixels, tolerance: f32) -> Vec<u32>;
 }
 

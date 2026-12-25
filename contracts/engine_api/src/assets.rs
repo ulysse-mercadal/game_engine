@@ -41,6 +41,9 @@ pub struct Assets {
     entries: HashMap<&'static str, HashMap<String, Entry>>,
     /// Where the files of the game are. Paths written in scenes start from there.
     pub folder: PathBuf,
+    /// The file of the scene that a game runs, from the folder. Next to it can be what was
+    /// computed ahead of time for this scene. `None` in the editor, where everything can change.
+    pub scene: Option<PathBuf>,
     files_revision: u64,
 }
 
@@ -49,6 +52,7 @@ impl Default for Assets {
         Self {
             entries: HashMap::new(),
             folder: PathBuf::from("assets"),
+            scene: None,
             files_revision: 0,
         }
     }

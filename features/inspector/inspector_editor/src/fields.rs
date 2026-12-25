@@ -60,14 +60,6 @@ pub struct Options<'a> {
     pub choices: Vec<FieldChoices>,
 }
 
-/// What the user can choose in the fields with this name and this label.
-pub struct FieldChoices {
-    pub name: &'static str,
-    pub label: &'static str,
-    /// The value, and what the user reads.
-    pub all: Vec<(String, String)>,
-}
-
 impl<'a> Options<'a> {
     /// What the fields of a value need.
     pub fn read(
@@ -84,31 +76,41 @@ impl<'a> Options<'a> {
             layers: layer_names(ctx.world),
             objects: ObjectChoices::new(ctx.world),
             files,
-            choices: all_choices(ctx.world, look),
+            choices: FieldChoices::read(ctx.world, look),
         }
     }
 }
 
-/// What the texts of a component can be, even those inside of a structure.
-///
-/// # Arguments
-///
-/// * `world` - where to look
-/// * `look` - the one of the component
-fn all_choices(world: WorldView, look: Option<&ComponentLook>) -> Vec<FieldChoices> {
-    let mut found = Vec::new();
-    let mut waiting: Vec<_> = look.into_iter().flat_map(|look| &look.fields).collect();
-    while let Some(field) = waiting.pop() {
-        waiting.extend(&field.fields);
-        if let Some(choices) = field.choices {
-            found.push(FieldChoices {
-                name: field.name,
-                label: field.label,
-                all: choices(world),
-            });
+/// What the user can choose in the fields with this name and this label.
+pub struct FieldChoices {
+    pub name: &'static str,
+    pub label: &'static str,
+    /// The value, and what the user reads.
+    pub all: Vec<(String, String)>,
+}
+
+impl FieldChoices {
+    /// What the texts of a component can be, even those inside of a structure.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - where to look
+    /// * `look` - the one of the component
+    pub fn read(world: WorldView, look: Option<&ComponentLook>) -> Vec<Self> {
+        let mut found = Vec::new();
+        let mut waiting: Vec<_> = look.into_iter().flat_map(|look| &look.fields).collect();
+        while let Some(field) = waiting.pop() {
+            waiting.extend(&field.fields);
+            if let Some(choices) = field.choices {
+                found.push(Self {
+                    name: field.name,
+                    label: field.label,
+                    all: choices(world),
+                });
+            }
         }
+        found
     }
-    found
 }
 
 impl Edit {

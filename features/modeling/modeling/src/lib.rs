@@ -3,7 +3,6 @@
 
 mod files;
 mod shapes;
-mod stack;
 
 use edit_mesh_types::EditableMesh;
 use engine_api::ecs::{Access, ChildOf, FnSystem, Phase};

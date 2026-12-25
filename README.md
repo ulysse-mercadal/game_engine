@@ -136,6 +136,8 @@ the window needs the library `xkbcommon-x11` under X11.
 - Paint textures in the workspace `Texture`, on the model or on the image beside it. Select an
   object, choose what to paint, such as its color or its roughness, and hold the left button.
   See [Painting](#painting) for the keys.
+- Say where the image goes on a mesh that can be edited in the workspace `UV`. See
+  [Texture coordinates](#texture-coordinates).
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
   theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
@@ -169,6 +171,34 @@ Materials are files `.material`, and textures are images of the project. What wa
 written when the scene is saved. A file that another program changes meanwhile is read again,
 unless it was also changed here.
 
+A mesh that can be edited has several materials if its faces need them. The panel `Material`
+adds and removes them, and gives one to the selected faces. The brush paints the images of the
+one that is chosen.
+
+### Texture coordinates
+
+The panel `UV` shows the faces of the mesh over its image, where each one takes its colors. It
+shows those that are selected on the model, or all of them if none is. The menu `UV` unfolds
+the faces along the seams, projects the image on them, and packs the islands so that they do
+not cover each other. Mark the seams on the model first, as the cuts to lay it flat.
+
+The tools of the workspace `Modeling` are in the view beside it, to choose faces and mark seams.
+The panel `Last operation` changes the settings of what was just done, such as the margin
+between the islands.
+
+| Key over the image | What it does |
+| --- | --- |
+| 1, 2, 3 and 4 | Select points, edges, faces or whole islands |
+| Click, or drag a rectangle | Select. Shift adds, and Ctrl with a rectangle takes away |
+| A, Alt+A and Ctrl+I | Select everything, nothing, or the rest |
+| L and Shift+L | Select the island under the mouse, or leave it out |
+| G, R and S | Move, turn and resize, until a click. Escape gives up |
+| X or Y meanwhile | Along this axis only |
+| A number meanwhile | By exactly this much. Ctrl goes by steps |
+| V | Stitch the selected edges to the faces that they touch on the model |
+| M | Join the points into one |
+| P and Alt+P | Pin points, which stay in place when their faces are unfolded, and free them |
+
 ### Editable meshes
 
 `edit_mesh_types` has the mesh that the tools of the editor change, `EditMesh`. Faces have
@@ -180,6 +210,10 @@ comes from, with a `Mix`, and every attribute follows, those of other plugins in
 They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
 What is drawn is computed from it.
 
+Saving a scene also writes what is drawn once the modifiers are applied, in a file `.meshes`
+next to the scene. Games read it instead of computing it. Each mesh there is found by what it
+was computed from, so a file that is out of date only makes the game compute what changed.
+
 ### Modeling
 
 The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is over the view.
@@ -187,7 +221,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - Shift+A adds an object. Tab goes from the objects to the mesh of the one that is selected,
   and back. An object with an imported mesh gets a copy of it to edit.
 - 1, 2 and 3 choose vertices, edges or faces. Select them with a click, with a box by
-  dragging or after B, or with a brush after C. Alt and a click select a loop.
+  dragging or after B, with a lasso by dragging with Ctrl and the right button, or with a
+  brush after C. With Shift too, the lasso removes. Alt and a click select a loop.
 - G, R and S move, turn and resize. E extrudes, I insets, Ctrl+B bevels and Ctrl+R cuts a
   loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis. A click or
   Enter accepts, a right click or Escape cancels.
@@ -257,6 +292,10 @@ points. `editor_api` has one for the toolbar, and `scene_editor_types` has those
 view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
 user chooses for several panels, such as the current tool, is in `PanelContext::session`.
 
+`uv_types` has the calculations on texture coordinates: islands, unfolding, projections and
+packing. The plugin `uv` makes operations of them, in the extension points of
+`modeling_types`, and the menu `UV` shows any operation that asks to be in it.
+
 `paint_editor_types` has those of painting: brushes, blend modes and falloffs. All of the ones
 that come with the editor are in `brushes_editor`, so another plugin can bring its own in the
 same way. `MaterialSlots`, in `material_editor_types`, lists what a material can have an image
@@ -271,6 +310,63 @@ build/dev/cargo/debug/player
 
 It runs the project in `assets`, or another folder given as an argument, without the editor
 and what only the editor needs. `--backend` works as for the editor.
+
+A game for several players starts as a server or as a player of it:
+
+```sh
+build/dev/cargo/debug/player --host 0.0.0.0:7777
+build/dev/cargo/debug/player --join 192.168.1.20:7777
+```
+
+## Games for several players
+
+A scene with the component `network.game` has a protocol: a Lua file of the project, that the
+server and the players all run. `assets/scenes/network.scene` is an example, where each player
+moves an object with the arrow keys.
+
+```lua
+transport "udp"
+rate(30)
+
+message("move", {
+    from = "client",
+    ordered = true,
+    fields = { { "x", "i8" }, { "z", "i8" } },
+})
+
+on_tick("client", function()
+    send("move", { x = axis("Left", "Right"), z = axis("Up", "Down") })
+end)
+
+on_receive("move", function(values, player)
+    log(player .. " goes to " .. values.x)
+end)
+```
+
+- Messages are binary, and each field takes the bits of its kind. `reliable` sends a message
+  again until it arrives, and `ordered` drops those that arrive after a newer one. With `tcp`,
+  every message is both.
+- `on_start`, `on_tick` and `on_frame` are for `"client"` or `"server"`. `on_join` and
+  `on_leave` tell the server about its players.
+- A player only talks to the server, which decides what is true. A message that is not from
+  the side that can send it is refused.
+- `player_object(player)` gives the object that has the component `network.player` with this
+  number.
+- The script is read again when the file changes, while the game runs. If its messages change
+  too, players join again by themselves.
+- A script cannot read files, and one that never ends is stopped.
+
+The workspace `Network` of the editor runs a server and up to four players, and shows two of
+them side by side. Click in one to give it the keyboard. It edits the protocol as blocks or as
+Lua, which are two views of the same file, and lists the messages that go through. Each player
+has its own simulated network: delay, jitter, loss, duplicates and bandwidth. `Gap` tells how
+far the objects of a player are from those of the server.
+
+Everything there can be extended by a plugin, with the extension points of `network_types`:
+transports, kinds of fields, functions for the scripts and defects of the network. Those of
+`network_editor_types` tell how they look, and add ready-made blocks. Prediction and rollback have no functions yet.
+Neither have objects created during the game, since only those of the scene have a number that
+is the same for every player.
 
 ## Render pipelines
 

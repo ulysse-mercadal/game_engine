@@ -4,8 +4,9 @@ use crate::Editor;
 use crate::dialogs::Dialog;
 use crate::menus::Choice;
 use crate::project_files::{self, write_whole};
+use editor_api::Level;
 use editor_api::egui::{Context, ViewportCommand};
-use editor_api::ui_kit::tr;
+use editor_api::ui_kit::{tr, tr_with};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use project::{Project, ProjectError, file_name, read_scene};
@@ -116,6 +117,7 @@ impl Editor {
 
     /// Forgets the scene that these entities are from.
     fn start_scene(&mut self, old: Vec<Entity>, path: Option<PathBuf>) {
+        self.stop_party();
         self.forget_files();
         for entity in old {
             self.world_mut().despawn(entity);
@@ -168,14 +170,23 @@ impl Editor {
 
     /// `path` starts from the folder of the project.
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
+        self.release();
         // First, since the scene may use them.
         self.save_files()?;
         let previews = self.hide_previews();
         let written = self.write_scene(&path);
+        let computed = written.is_ok().then(|| self.save_computed(&path));
         self.apply_quietly(previews);
         written?;
         self.set_path(Some(path));
         self.history.mark_saved();
+        if let Some(Err(error)) = computed {
+            let text = tr_with(
+                "The scene is saved, but not what games read to start faster: {error}",
+                &[("error", &error.to_string())],
+            );
+            self.messages.add(Level::Warning, "scene", text);
+        }
         Ok(())
     }
 
@@ -191,6 +202,7 @@ impl Editor {
 
     /// Stops the game, then asks what to do with the changes if there are some.
     pub(crate) fn leave_scene(&mut self, ctx: &Context, next: Next) {
+        self.release();
         self.stop_game();
         match self.is_changed() {
             true => self.dialog = Some(Dialog::Unsaved(next)),

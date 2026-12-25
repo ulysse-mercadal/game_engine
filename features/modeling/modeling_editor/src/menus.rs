@@ -7,13 +7,22 @@ use editor_api::egui::{Align, Layout, Rect, Response, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{Button, Entry, menu, size, tr};
 use modeling_editor_types::menus;
 
-/// A line of buttons over the image, below those of the view.
+/// The room that the axes of the view take on the right.
+const AXES: f32 = 80.0;
+
+/// Buttons over the image, below those of the view. They go to the next line when the view is
+/// narrow.
+///
+/// # Arguments
+///
+/// * `ui` - The one of the view.
+/// * `view` - Where the image is.
 pub fn bar(ui: &mut Ui, view: Rect) -> Ui {
-    let space = vec2(view.width() - 20.0, size::FIELD);
+    let space = vec2(view.width() - 20.0 - AXES, size::FIELD);
     let place = Rect::from_min_size(view.min + vec2(10.0, 46.0), space);
-    let layout = Layout::left_to_right(Align::Center);
+    let layout = Layout::left_to_right(Align::Center).with_main_wrap(true);
     let mut bar = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
-    bar.spacing_mut().item_spacing.x = 4.0;
+    bar.spacing_mut().item_spacing = vec2(4.0, 4.0);
     bar
 }
 

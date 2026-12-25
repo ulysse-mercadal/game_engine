@@ -9,35 +9,64 @@ pub struct Pixels {
 
 impl Pixels {
     /// `bytes` holds red, green, blue and alpha, row by row from the top.
+    /// There must be as many as the size asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - In pixels.
+    /// * `bytes` - From 0 to 255.
     pub fn new(size: [u32; 2], bytes: Vec<u8>) -> Self {
         let size = UVec2::from(size);
         assert_eq!(bytes.len(), (size.x * size.y) as usize * 4);
         Self { size, bytes }
     }
 
+    /// The size of the image, in pixels.
     pub fn size(&self) -> UVec2 {
         self.size
     }
 
+    /// Red, green, blue and alpha, row by row from the top.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
 
+    /// The number of a pixel, row by row from the top.
+    ///
+    /// # Arguments
+    ///
+    /// * `pixel` - Its column and its row.
     pub fn index(&self, pixel: UVec2) -> u32 {
         pixel.y * self.size.x + pixel.x
     }
 
+    /// The column and the row of a pixel.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the pixel, row by row from the top.
     pub fn pixel(&self, index: u32) -> UVec2 {
         UVec2::new(index % self.size.x, index / self.size.x)
     }
 
+    /// The color of a pixel, with levels from 0 to 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the pixel, row by row from the top.
     pub fn get(&self, index: u32) -> Vec4 {
         let start = index as usize * 4;
         let bytes: [u8; 4] = self.bytes[start..start + 4].try_into().expect("it has 4");
         Vec4::from(bytes.map(f32::from)) / 255.0
     }
 
-    /// Only the channels that are asked for.
+    /// Changes the color of a pixel, for the channels that are asked for only.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the pixel, row by row from the top.
+    /// * `color` - Red, green, blue and alpha, from 0 to 1.
+    /// * `channels` - Whether to change each of them.
     pub fn set(&mut self, index: u32, color: Vec4, channels: [bool; 4]) {
         let start = index as usize * 4;
         let new = (color.clamp(Vec4::ZERO, Vec4::ONE) * 255.0).round();
@@ -49,13 +78,23 @@ impl Pixels {
         }
     }
 
+    /// Gives a pixel the color of another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - The number of the pixel to copy.
+    /// * `to` - The number of the pixel to change.
     pub fn copy(&mut self, from: u32, to: u32) {
         let start = from as usize * 4;
         self.bytes.copy_within(start..start + 4, to as usize * 4);
     }
 
-    /// The color at a point of the image, between the pixels around it. Out of the image, it is
-    /// the one of the border.
+    /// The color at a point of the image, between the pixels around it. Out of the image, it is the
+    /// one of the border. What is transparent has no color to give.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - In pixels, from the top left of the image.
     pub fn at(&self, point: Vec2) -> Vec4 {
         let point = point - 0.5;
         let low = point.floor();
@@ -65,7 +104,6 @@ impl Pixels {
             let pixel = (low.as_ivec2() + glam::IVec2::new(x, y)).clamp(glam::IVec2::ZERO, last);
             self.get(self.index(pixel.as_uvec2()))
         };
-        // What is transparent has no color to give.
         mix([
             (near(0, 0), (1.0 - part.x) * (1.0 - part.y)),
             (near(1, 0), part.x * (1.0 - part.y)),
@@ -75,6 +113,11 @@ impl Pixels {
     }
 
     /// Average of the pixels up to this distance.
+    ///
+    /// # Arguments
+    ///
+    /// * `pixel` - Its column and its row.
+    /// * `distance` - In pixels, on each axis.
     pub fn around(&self, pixel: UVec2, distance: u32) -> Vec4 {
         let low = pixel.saturating_sub(UVec2::splat(distance));
         let high = (pixel + distance).min(self.size - 1);
@@ -84,6 +127,10 @@ impl Pixels {
 }
 
 /// Average of colors that count more or less.
+///
+/// # Arguments
+///
+/// * `colors` - With how much each one counts.
 fn mix(colors: impl IntoIterator<Item = (Vec4, f32)>) -> Vec4 {
     let (mut sum, mut plain, mut weight) = (Vec4::ZERO, Vec4::ZERO, 0.0);
     for (color, amount) in colors {

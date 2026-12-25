@@ -30,6 +30,7 @@ impl EditorPlugin for CastEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::World)
+        .added_elsewhere()
         .field(FieldLook::new("shape", "Towards").variants(&[
             ("Sphere", "Sphere"),
             ("Cylinder", "Cylinder"),

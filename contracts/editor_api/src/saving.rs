@@ -1,5 +1,6 @@
 use crate::WorldView;
 use engine_api::ecs::World;
+use std::path::Path;
 
 engine_api::extension_point! {
     /// Files that are written with the scene.
@@ -13,6 +14,22 @@ pub trait SavesFiles: Send + Sync {
     /// Called when the user saves the scene. Those that are the same on the disk are not
     /// written.
     fn files(&self, world: WorldView) -> Result<Vec<SavedFile>, String>;
+
+    /// What a game would have to compute for the scene, so that it only has to read it. Called
+    /// each time the scene is saved, even if nothing changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene, as it is saved.
+    /// * `scene` - Its file, from the folder of the assets.
+    ///
+    /// # Errors
+    ///
+    /// Fails if something cannot be computed. The scene is saved anyway.
+    fn computed(&self, world: &World, scene: &Path) -> Result<Vec<SavedFile>, String> {
+        _ = (world, scene);
+        Ok(Vec::new())
+    }
 
     /// Tells that everything that [`files`](Self::files) gave is on the disk.
     fn saved(&self, world: &mut World, files: &[SavedFile]) {

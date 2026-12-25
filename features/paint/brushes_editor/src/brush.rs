@@ -77,12 +77,20 @@ pub const ALL: [BrushKind; 5] = [
 ];
 
 /// Takes along what was where the brush comes from.
+///
+/// # Arguments
+///
+/// * `sample` - What the brush knows about the pixel.
 fn smear(sample: &Sample) -> Option<Vec4> {
     let from = sample.canvas.at(sample.place - sample.motion)?;
     Some(sample.pixels.at(from))
 }
 
-/// From the image as it was, or a stroke that crosses its source would copy itself.
+/// Copies the image as it was, or a stroke that crosses its source would copy itself.
+///
+/// # Arguments
+///
+/// * `sample` - What the brush knows about the pixel.
 fn copy(sample: &Sample) -> Option<Vec4> {
     let from = sample.canvas.at(sample.place + sample.source?)?;
     Some(sample.before.at(from))
@@ -102,6 +110,11 @@ mod tests {
     }
 
     /// Red of the pixels of a row, after a stroke from left to right.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The brush.
+    /// * `source` - From the brush to what it copies.
     fn painted(id: &str, source: Option<Vec2>) -> Vec<u8> {
         let canvas = FlatCanvas {
             size: UVec2::new(32, 8),
@@ -130,6 +143,7 @@ mod tests {
         row.map(|pixel| pixel[0]).collect()
     }
 
+    /// Without a source, or out of the image, nothing is copied.
     #[test]
     fn each_brush_has_its_effect() {
         let draw = painted("brushes.draw", None);
@@ -141,11 +155,15 @@ mod tests {
         assert!(smear[18] > 200, "{smear:?}");
         let copy = painted("brushes.clone", Some(Vec2::new(-10.0, 0.0)));
         assert_eq!((copy[20], copy[28]), (255, 0));
-        // Without a source, or out of the image, nothing is copied.
         assert_eq!(painted_or_none(None), 0);
         assert_eq!(painted_or_none(Some(Vec2::new(0.0, 90.0))), 0);
     }
 
+    /// How many pixels the brush that copies changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - From the brush to what it copies.
     fn painted_or_none(source: Option<Vec2>) -> usize {
         let canvas = FlatCanvas {
             size: UVec2::new(32, 8),
