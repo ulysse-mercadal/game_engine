@@ -39,7 +39,6 @@ pub struct Projection {
     eye: Viewpoint,
     area: Rect,
     to_eye: Mat4,
-    /// Points for a length of 1, at a distance of 1 if it depends on it.
     scale: f32,
     near: f32,
     center: Pos2,
@@ -64,6 +63,20 @@ impl Projection {
             },
             center: area.center(),
         }
+    }
+
+    pub fn eye(&self) -> &Viewpoint {
+        &self.eye
+    }
+
+    /// Where the image is on the screen.
+    pub fn area(&self) -> Rect {
+        self.area
+    }
+
+    /// Points for a length of 1, at a distance of 1 if it depends on it.
+    pub fn scale(&self) -> f32 {
+        self.scale
     }
 
     /// From the eye, through a point of the screen.
