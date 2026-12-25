@@ -110,7 +110,7 @@ impl AttachToBones {
 impl Command for KeepPose {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let place = place(world, self.0)?;
-        let old = known_bones(world, self.0).ok_or_else(|| not_attached())?;
+        let old = known_bones(world, self.0).ok_or_else(not_attached)?;
         let names = old.iter().map(|bone| bone.name.as_str());
         let found = find_around(world, self.0, names);
         let bones = old.iter().zip(found).map(|(old, bone)| {

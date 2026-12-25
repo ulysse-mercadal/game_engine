@@ -9,7 +9,7 @@ pub fn all() -> impl Iterator<Item = FalloffShape> {
         ("brushes.smoother", "Smoother", smoother),
         ("brushes.sphere", "Sphere", sphere),
         ("brushes.root", "Root", |distance| (1.0 - distance).sqrt()),
-        ("brushes.sharp", "Sharp", |distance| {
+        ("brushes.sharp", "Pointed", |distance| {
             (1.0 - distance).powi(2)
         }),
         ("brushes.linear", "Linear", |distance| 1.0 - distance),
