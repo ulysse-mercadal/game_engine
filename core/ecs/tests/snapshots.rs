@@ -2,7 +2,9 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{Name, Position};
-use ecs::{ChildOf, Component, Entity, Host, Inactive, Lifecycle, World};
+use ecs::{
+    ChildOf, Component, ComponentDescriptor, Entity, Host, Inactive, Lifecycle, Prefab, World,
+};
 
 #[derive(Component, Reflect, Default, Clone, Copy, PartialEq, Debug)]
 #[component(id = "test.follows")]
@@ -80,4 +82,31 @@ fn what_cannot_come_back_is_told() {
     assert_eq!(world.go_back(snapshot).len(), 1);
     assert!(world.has::<Position>(entity));
     assert!(!world.has::<after::Speed>(entity));
+}
+
+/// A plugin can be compiled again while a game runs.
+#[test]
+fn prefabs_that_come_back_follow_renamed_components() {
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.place")]
+    struct Place(f32);
+
+    let mut world = World::new();
+    let mut old = ComponentDescriptor::of::<Place>();
+    old.id = "test.old_place";
+    world.register_descriptor(old).unwrap();
+    let text = r#"{ "nodes": { "0": { "parent": null, "components": {
+        "test.old_place": { "version": 1, "enabled": true, "value": 3.0 }
+    } } } }"#;
+    let prefab: Prefab = serde_json::from_str(text).unwrap();
+    world.set_prefab("light", prefab).unwrap();
+    let snapshot = world.snapshot().unwrap();
+    let descriptor = ComponentDescriptor::of::<Place>();
+    let prepared = world.prepare_components(&[descriptor]).unwrap();
+    world.commit_components(prepared);
+
+    assert!(world.go_back(snapshot).is_empty());
+    let root = &world.prefab("light").unwrap().nodes[&Prefab::ROOT];
+    let ids: Vec<_> = root.components.keys().map(String::as_str).collect();
+    assert_eq!(ids, ["test.place"]);
 }

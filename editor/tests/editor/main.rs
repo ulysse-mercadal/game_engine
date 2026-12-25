@@ -117,10 +117,10 @@ fn a_component_is_added_from_the_menu() {
     let entity = find(window.state().world(), "Objet");
     click(&mut window, "Ajouter un composant");
     window
-        .get_by_role_and_label(Role::Button, "PointLight")
+        .get_by_role_and_label(Role::Button, "Lumière ponctuelle")
         .scroll_to_me();
     window.run_steps(3);
-    click(&mut window, "PointLight");
+    click(&mut window, "Lumière ponctuelle");
     assert!(window.state().world().has::<PointLight>(entity));
     undo(&mut window);
     assert!(!window.state().world().has::<PointLight>(entity));

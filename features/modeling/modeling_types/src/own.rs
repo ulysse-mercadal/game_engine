@@ -2,9 +2,12 @@ use edit_mesh_types::{EditMesh, EditableMesh, FILE_EXTENSION, ReplaceMesh, Store
 use engine_api::ecs::{Entity, Query, World};
 use engine_api::{Assets, Batch, Command, CommandError, Extensions, RemoveComponent, SetComponent};
 use scene_types::{Mesh, MeshInstance, Name};
+use std::collections::BTreeSet;
 
 /// Where new meshes are saved, in the folder of the assets.
 const FOLDER: &str = "meshes";
+/// Bytes of the name of a new file. Disks refuse more than 255, with the number and the extension.
+const LONGEST_NAME: usize = 200;
 
 engine_api::extension_point! {
     /// What knows the groups of the vertices of meshes that come from a file, such as those that
@@ -134,7 +137,7 @@ fn weights(world: &World, object: Entity, mesh: &str) -> Option<Weights> {
     sources.find_map(|source| source.call(|it| it.weights(world, object, mesh))?)
 }
 
-/// A path that no mesh has, on the disk or in memory.
+/// A path that no mesh has, on the disk or in memory, even with other capitals.
 ///
 /// # Arguments
 ///
@@ -142,11 +145,13 @@ fn weights(world: &World, object: Entity, mesh: &str) -> Option<Weights> {
 /// * `name` - what the user calls it
 /// * `taken` - the paths that were just given
 pub fn free_path(assets: Option<&Assets>, name: &str, taken: &[String]) -> String {
-    let is_known = |assets: &Assets, path: &str| {
-        assets.folder.join(path).exists() || assets.get::<StoredMesh>(path).is_some()
-    };
+    let known = assets.map(|assets| assets.names::<StoredMesh>());
+    let known = known.into_iter().flatten();
+    let known = known.chain(taken.iter().map(String::as_str));
+    let known: BTreeSet<_> = known.map(str::to_lowercase).collect();
+    let is_on_disk = |path: &str| assets.is_some_and(|it| it.folder.join(path).exists());
     first_free(name, |path| {
-        !taken.iter().any(|it| it == path) && !assets.is_some_and(|it| is_known(it, path))
+        !known.contains(&path.to_lowercase()) && !is_on_disk(path)
     })
 }
 
@@ -159,7 +164,8 @@ pub fn free_path(assets: Option<&Assets>, name: &str, taken: &[String]) -> Strin
 fn first_free(name: &str, is_free: impl Fn(&str) -> bool) -> String {
     let allowed = |it: char| it.is_alphanumeric() || matches!(it, ' ' | '-' | '_');
     let name: String = name.chars().filter(|it| allowed(*it)).collect();
-    let name = match name.trim() {
+    let name = name.trim();
+    let name = match name[..name.floor_char_boundary(LONGEST_NAME)].trim_end() {
         "" => "mesh",
         name => name,
     };
@@ -180,5 +186,21 @@ mod tests {
         assert_eq!(path("Cube"), "meshes/Cube 3.mesh");
         assert_eq!(path("Tête/../a:b"), "meshes/Têteab.mesh");
         assert_eq!(path("?"), "meshes/mesh.mesh");
+    }
+
+    /// Some disks do not tell `Cube` from `cube`, and refuse names of more than 255 bytes.
+    #[test]
+    fn a_new_name_works_on_every_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut assets = Assets::default();
+        assets.folder = folder.path().to_owned();
+        assets.insert("meshes/Cube.mesh", StoredMesh::default());
+        let path = free_path(Some(&assets), "cube", &[]);
+        assert_eq!(path, "meshes/cube 2.mesh");
+        let taken = ["meshes/Ball.mesh".to_owned()];
+        assert_eq!(free_path(None, "ball", &taken), "meshes/ball 2.mesh");
+        let path = free_path(Some(&assets), &"é".repeat(300), &[]);
+        std::fs::create_dir(folder.path().join(FOLDER)).unwrap();
+        std::fs::write(folder.path().join(path), "").unwrap();
     }
 }

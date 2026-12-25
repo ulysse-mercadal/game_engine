@@ -39,7 +39,7 @@ pub use engine_api;
 pub use entry::{BUILD_ID, symbol};
 pub use files::{DraggedFile, FilePicker, FileQuestion};
 pub use follow::{ChangeFollower, ChangeFollowers, Follow, Previewer, Previewers, UserChange};
-pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
+pub use look::{ComponentLook, FieldGroup, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
 pub use panel::{GameState, Panel, PanelContext};
 pub use party::{Party, PartyGame, PartyMember, PartyRequest};

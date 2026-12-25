@@ -218,7 +218,7 @@ fn lens_shape(texture: &TextureHandle, lens: Rect, [x, y]: [usize; 2]) -> RectSh
 }
 
 fn code(painter: &Painter, area: Rect, color: Color32, ink: Color32) {
-    let text = crate::color::code_of([color.r(), color.g(), color.b()]);
+    let text = crate::color::color_code([color.r(), color.g(), color.b()]);
     let font = FontId::monospace(11.0);
     painter.text(area.center(), Align2::CENTER_CENTER, text, font, ink);
 }

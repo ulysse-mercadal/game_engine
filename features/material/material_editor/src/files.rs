@@ -6,6 +6,7 @@ use editor_api::{SavedFile, SavesFiles, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::World;
 use material_types::{EXTENSION, MaterialFiles};
+use scene_types::{Image, Material};
 
 /// Saves those that the user changed.
 pub struct SavedMaterials;
@@ -32,6 +33,29 @@ impl SavesFiles for SavedMaterials {
         if let (Some(mut files), Some(assets)) = resources {
             let written = written.iter().map(|file| (&*file.path, &*file.content));
             files.mark_saved(&assets, written);
+        }
+    }
+
+    fn lend(&self, world: WorldView, game: &mut World) {
+        let resources = (
+            world.resource::<MaterialFiles>(),
+            world.resource::<Assets>(),
+            game.resource_mut::<MaterialFiles>(),
+            game.resource_mut::<Assets>(),
+        );
+        let (Some(files), Some(assets), Some(mut game_files), Some(mut game_assets)) = resources
+        else {
+            return;
+        };
+        for path in files.paths().filter(|path| files.is_changed(&assets, path)) {
+            if let Some(material) = assets.get::<Material>(path) {
+                game_assets.insert(path, material.clone());
+                game_files.add(path);
+            }
+            if let Some(image) = assets.get::<Image>(path) {
+                game_assets.insert(path, image.clone());
+                game_files.add(path);
+            }
         }
     }
 

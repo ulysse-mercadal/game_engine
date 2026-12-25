@@ -28,6 +28,18 @@ impl LogicPlugin for CurveModifiersPlugin {
     }
 }
 
+/// The same setting, among those that are rarely changed.
+///
+/// # Arguments
+///
+/// * `setting` - The setting.
+const fn detail(setting: Parameter) -> Parameter {
+    Parameter {
+        is_detail: true,
+        ..setting
+    }
+}
+
 const fn number(name: &'static str, label: &'static str, default: f32) -> Parameter {
     at_least(name, label, default, f32::NEG_INFINITY)
 }
@@ -38,6 +50,7 @@ const fn value(name: &'static str, label: &'static str, default: f32) -> Paramet
         label,
         default,
         kind: ParameterKind::Value,
+        is_detail: false,
     }
 }
 
@@ -48,6 +61,7 @@ const fn at_least(name: &'static str, label: &'static str, default: f32, lowest:
         label,
         default,
         kind: ParameterKind::Number { lowest, highest },
+        is_detail: false,
     }
 }
 
@@ -57,6 +71,7 @@ const fn toggle(name: &'static str, label: &'static str) -> Parameter {
         label,
         default: 0.0,
         kind: ParameterKind::Toggle,
+        is_detail: false,
     }
 }
 
@@ -71,5 +86,6 @@ const fn one_of(
         label,
         default,
         kind: ParameterKind::Choice(names),
+        is_detail: false,
     }
 }
