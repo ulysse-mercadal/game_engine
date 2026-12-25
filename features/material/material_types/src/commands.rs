@@ -40,7 +40,13 @@ impl Command for PutImage {
     }
 }
 
-/// Returns what was there.
+/// Puts an asset in the place of another one, and returns what was there.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `path` - The file, from the folder of the project.
+/// * `asset` - What to put. `None` takes away what is there.
 fn put<A: Asset + Clone>(
     world: &mut World,
     path: &str,
@@ -62,6 +68,11 @@ fn put<A: Asset + Clone>(
     Ok(old)
 }
 
+/// A resource that the command needs.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 fn resource<R: Resource>(
     world: &World,
 ) -> Result<impl std::ops::DerefMut<Target = R> + '_, CommandError> {
@@ -104,6 +115,15 @@ impl Command for ReplacePixels {
 
 /// Puts the patches in the image, and what was there in the patches. Nothing changes on
 /// error.
+///
+/// # Arguments
+///
+/// * `image` - The image.
+/// * `patches` - The squares to change.
+///
+/// # Errors
+///
+/// Fails if a patch does not fit in the image.
 pub fn swap_pixels(image: &mut Image, patches: &mut [Patch]) -> Result<(), CommandError> {
     let [width, height] = image.size();
     let fits = |patch: &Patch| {
@@ -133,11 +153,22 @@ mod tests {
         world
     }
 
+    /// The pixels of the image. `None` if it is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     fn pixels(world: &World) -> Option<Vec<u8>> {
         let assets = world.resource::<Assets>().unwrap();
         Some(assets.get::<Image>("a.png")?.pixels().to_vec())
     }
 
+    /// A square of a single level.
+    ///
+    /// # Arguments
+    ///
+    /// * `min` - Its top left corner, in pixels.
+    /// * `value` - The level of each channel.
     fn patch(min: [u32; 2], value: u8) -> Patch {
         Patch {
             area: Area { min, size: [1, 1] },

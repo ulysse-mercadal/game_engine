@@ -56,7 +56,7 @@ impl EditorPlugin for ModelingEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.workspace(workspace());
-        registrar.workspace_panel(OPERATION, OperationPanel);
+        registrar.workspace_panel(OPERATION, OperationPanel::default());
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<ModifierLooks>();

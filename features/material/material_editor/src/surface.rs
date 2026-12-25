@@ -12,6 +12,11 @@ const CUTOFF: f32 = 0.5;
 pub type Change = (Material, Option<Id>);
 
 /// Returns the new material if the user changed something.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `material` - The material.
 pub fn surface_fields(ui: &mut Ui, material: &Material) -> Option<Change> {
     let mut form = Form {
         material: material.clone(),
@@ -57,17 +62,38 @@ struct Form {
 }
 
 impl Form {
+    /// Changes the material if the user changed a field.
+    ///
+    /// # Arguments
+    ///
+    /// * `edited` - What the user did to the field.
+    /// * `set` - Puts the new value in the material.
     fn take<T>(&mut self, edited: Edited<T>, set: impl FnOnce(&mut Material, T)) {
         set(&mut self.material, edited.value);
         self.gesture = edited.gesture;
         self.is_changed = true;
     }
 
+    /// Changes the material at once, for a value that is not dragged.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The new value.
+    /// * `set` - Puts it in the material.
     fn reset<T>(&mut self, value: T, set: impl FnOnce(&mut Material, T)) {
         let gesture = None;
         self.take(Edited { value, gesture }, set);
     }
 
+    /// A line with a number.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `label` - Its name, in the language of the user.
+    /// * `options` - Its limits and its unit.
+    /// * `new` - The value of a new material, to go back to.
+    /// * `field` - Where it is in the material.
     fn number(
         &mut self,
         ui: &mut Ui,
@@ -88,6 +114,11 @@ impl Form {
         }
     }
 
+    /// The line for the color.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
     fn color(&mut self, ui: &mut Ui) {
         let label = tr("Color");
         let current = to_screen(self.material.color);
@@ -101,7 +132,12 @@ impl Form {
         }
     }
 
-    /// The color and the strength are one value for the engine.
+    /// The color and the strength are one value for the engine. Something that did not glow starts
+    /// to when a color is chosen.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
     fn emission(&mut self, ui: &mut Ui) {
         let strength = self.material.emission.max_element();
         let tint = match strength > 0.0 {
@@ -113,7 +149,6 @@ impl Form {
             .show(ui, |ui| color(ui, label, to_screen(tint)))
             .0;
         if let Some(edited) = edited {
-            // Something that did not glow starts to.
             let strength = if strength > 0.0 { strength } else { 1.0 };
             self.take(edited, |material, value| {
                 material.emission = to_linear(value) * strength;
@@ -137,6 +172,12 @@ impl Form {
         }
     }
 
+    /// The lines about what is behind.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `level` - The limits of a number from 0 to 1.
     fn transparency(&mut self, ui: &mut Ui, level: &Number) {
         let current = self.material.transparency;
         let names = [tr("Opaque"), tr("With holes"), tr("Blended")];
@@ -169,6 +210,11 @@ impl Form {
         }
     }
 
+    /// The line to show both sides of the faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
     fn sides(&mut self, ui: &mut Ui) {
         let label = tr("Double sided");
         let value = self.material.double_sided;
@@ -181,6 +227,10 @@ impl Form {
 }
 
 /// From a linear color to the bytes of an image or of a picker.
+///
+/// # Arguments
+///
+/// * `color` - Red, green and blue, from 0 to 1.
 pub fn to_screen(color: Vec3) -> [u8; 3] {
     let encode = |value: f32| match value {
         value if value <= 0.003_130_8 => value * 12.92,
@@ -190,6 +240,11 @@ pub fn to_screen(color: Vec3) -> [u8; 3] {
     color.map(|value| (encode(value) * 255.0).round() as u8)
 }
 
+/// From the bytes of a picker to a linear color.
+///
+/// # Arguments
+///
+/// * `color` - Red, green and blue.
 fn to_linear(color: [u8; 3]) -> Vec3 {
     let decode = |value: f32| match value {
         value if value <= 0.040_45 => value / 12.92,

@@ -1726,6 +1726,7 @@ dependencies = [
  "material_types",
  "mesh_operations",
  "mesh_operations_editor",
+ "mesh_testing",
  "mesh_tools_types",
  "mirror_modifier",
  "mirror_modifier_editor",
@@ -1776,6 +1777,9 @@ dependencies = [
  "thiserror 2.0.24",
  "triangulate_modifier",
  "triangulate_modifier_editor",
+ "uv",
+ "uv_editor",
+ "uv_types",
  "weld_modifier",
  "weld_modifier_editor",
  "wireframe_modifier",
@@ -3308,6 +3312,7 @@ dependencies = [
 name = "material"
 version = "0.1.0"
 dependencies = [
+ "edit_mesh_types",
  "engine",
  "engine_api",
  "glam",
@@ -3323,11 +3328,14 @@ name = "material_editor"
 version = "0.1.0"
 dependencies = [
  "asset_editor_types",
+ "edit_mesh_types",
  "editor_api",
  "engine_api",
  "glam",
  "material_editor_types",
  "material_types",
+ "mesh_testing",
+ "mesh_tools_types",
  "scene_types",
 ]
 
@@ -3335,9 +3343,12 @@ dependencies = [
 name = "material_editor_types"
 version = "0.1.0"
 dependencies = [
+ "edit_mesh_types",
+ "editor_api",
  "engine_api",
  "glam",
  "material_types",
+ "mesh_testing",
  "scene_types",
  "tempfile",
 ]
@@ -3540,6 +3551,8 @@ dependencies = [
  "edit_mesh_types",
  "editor_api",
  "engine_api",
+ "mesh_tools_types",
+ "modeling_types",
 ]
 
 [[package]]
@@ -6041,6 +6054,47 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d90d96a7f8195eef73b28dbfe2934da0b4c8b605407bf8c6abd58d7e00ed68cb"
 dependencies = [
  "getrandom",
+]
+
+[[package]]
+name = "uv"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+ "uv_types",
+]
+
+[[package]]
+name = "uv_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "material_editor_types",
+ "mesh_tools_types",
+ "modeling_editor_types",
+ "modeling_types",
+ "scene_types",
+ "uv_types",
+]
+
+[[package]]
+name = "uv_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "glam",
+ "mesh_testing",
+ "scene_types",
 ]
 
 [[package]]

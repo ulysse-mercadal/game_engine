@@ -77,6 +77,11 @@ pub struct ImageUse {
 }
 
 impl ImageUse {
+    /// How an image is used now.
+    ///
+    /// # Arguments
+    ///
+    /// * `image` - The image.
     pub fn of(image: &Image) -> Self {
         Self {
             wrap: image.wrap,
@@ -92,7 +97,12 @@ impl Default for MaterialFile {
 }
 
 impl MaterialFile {
-    /// `find` tells how an image is used, by name.
+    /// What to save of a material.
+    ///
+    /// # Arguments
+    ///
+    /// * `material` - The material.
+    /// * `find` - How an image is used, from its name.
     pub fn new(material: &Material, find: impl Fn(&str) -> ImageUse) -> Self {
         let images = &material.images;
         let save = |name: &Option<String>| {
@@ -129,6 +139,15 @@ impl MaterialFile {
         }
     }
 
+    /// Reads the content of a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `content` - The bytes of the file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is not a material.
     pub fn parse(content: &[u8]) -> Result<Self, String> {
         let file: Self = serde_json::from_slice(content).map_err(|error| error.to_string())?;
         match file.version {
@@ -137,11 +156,17 @@ impl MaterialFile {
         }
     }
 
+    /// The content of the file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a value cannot be saved.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         let text = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
         Ok((text + "\n").into_bytes())
     }
 
+    /// The material, as the engine uses it.
     pub fn material(&self) -> Material {
         let path = |image: &Option<SavedImage>| image.as_ref().map(|it| it.path.clone());
         Material {
@@ -189,6 +214,11 @@ impl MaterialFile {
     }
 }
 
+/// How an image goes on, as it is saved.
+///
+/// # Arguments
+///
+/// * `wrap` - How the image goes on out of its borders.
 fn save_wrap(wrap: Wrap) -> SavedWrap {
     match wrap {
         Wrap::Repeat => SavedWrap::Repeat,
@@ -197,6 +227,11 @@ fn save_wrap(wrap: Wrap) -> SavedWrap {
     }
 }
 
+/// How an image goes on, as the engine knows it.
+///
+/// # Arguments
+///
+/// * `wrap` - What was saved.
 fn read_wrap(wrap: SavedWrap) -> Wrap {
     match wrap {
         SavedWrap::Repeat => Wrap::Repeat,
@@ -206,6 +241,10 @@ fn read_wrap(wrap: SavedWrap) -> Wrap {
 }
 
 /// Names of the images of a material, each one once.
+///
+/// # Arguments
+///
+/// * `images` - Those of the material.
 pub fn image_paths(images: &MaterialImages) -> Vec<&str> {
     let all = [
         &images.color,
@@ -222,6 +261,15 @@ pub fn image_paths(images: &MaterialImages) -> Vec<&str> {
 
 /// The content of an image file, in the format that its name asks for. JPEG loses the
 /// opacity.
+///
+/// # Arguments
+///
+/// * `path` - The file. Its extension gives the format.
+/// * `image` - The image.
+///
+/// # Errors
+///
+/// Fails if the format is not known, or cannot have this image.
 pub fn encode_image(path: &str, image: &Image) -> Result<Vec<u8>, String> {
     let [width, height] = image.size();
     let mut content = Vec::new();

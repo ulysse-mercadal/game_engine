@@ -32,7 +32,8 @@
     "animation",
     "easing",
     "curve_modifiers",
-    "material"
+    "material",
+    "uv"
   ],
   "editor_logic": ["overlay", "debug_view", "modeling_view"],
   "editor_plugins": [
@@ -67,7 +68,8 @@
     "animation_editor",
     "material_editor",
     "brushes_editor",
-    "paint_editor"
+    "paint_editor",
+    "uv_editor"
   ],
   "pipeline": "pipelines/forward.json",
   "scene": "scenes/start.scene"

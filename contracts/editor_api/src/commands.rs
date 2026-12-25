@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub struct Commands {
     requests: Vec<Request>,
     previews: Vec<Box<dyn Command>>,
+    kept: Vec<Box<dyn Command>>,
     scene: Option<PathBuf>,
     changed_files: Vec<String>,
     workspace: Option<&'static str>,
@@ -48,6 +49,18 @@ impl Commands {
     /// Previews are made before the changes of the same frame.
     pub fn preview(&mut self, command: impl Command + 'static) {
         self.previews.push(Box::new(command));
+    }
+
+    /// The same for as long as the panel asks for it at each frame, always from the scene without
+    /// it. Then the editor takes it back by itself, and also before the scene is saved, played,
+    /// or changed by something else. So a gesture that is interrupted leaves nothing behind.
+    pub fn hold(&mut self, command: impl Command + 'static) {
+        self.kept.push(Box::new(command));
+    }
+
+    /// Takes what is held, for the editor.
+    pub fn take_held(&mut self) -> Vec<Box<dyn Command>> {
+        std::mem::take(&mut self.kept)
     }
 
     /// Takes the previews, for the editor.

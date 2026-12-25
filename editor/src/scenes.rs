@@ -170,6 +170,7 @@ impl Editor {
 
     /// `path` starts from the folder of the project.
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
+        self.release();
         // First, since the scene may use them.
         self.save_files()?;
         let previews = self.hide_previews();
@@ -201,6 +202,7 @@ impl Editor {
 
     /// Stops the game, then asks what to do with the changes if there are some.
     pub(crate) fn leave_scene(&mut self, ctx: &Context, next: Next) {
+        self.release();
         self.stop_game();
         match self.is_changed() {
             true => self.dialog = Some(Dialog::Unsaved(next)),
