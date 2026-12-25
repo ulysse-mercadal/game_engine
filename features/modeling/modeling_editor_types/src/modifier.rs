@@ -3,14 +3,12 @@ engine_api::extension_point! {
     pub ModifierLooks("modeling.modifier_looks"): ModifierLook
 }
 
-/// A modifier, in the menu that adds one. Its settings are shown with the
-/// [`ComponentLook`](editor_api::ComponentLook) of its component, which also has its icon.
+/// A modifier, in the menu that adds one. The [`ComponentLook`](editor_api::ComponentLook) of its
+/// component has its name and its icon, and tells how its settings are shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModifierLook {
     /// Id of the component.
     pub component: &'static str,
-    /// What the user reads.
-    pub label: &'static str,
     /// Those that do the same kind of things are together, with this title.
     pub group: &'static str,
 }

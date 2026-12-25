@@ -28,7 +28,8 @@ use engine_api::Manifest;
 use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use fields::{Change, Edit, Options, differences};
 use inspector_editor_types::{
-    AddComponent, EnableComponents, RemoveComponents, SetComponents, ValueEditors,
+    AddComponent, EnableComponents, ObjectTitle, ObjectTitles, RemoveComponents, SetComponents,
+    ValueEditors,
 };
 use layer::layer_field;
 use proportions::Proportions;
@@ -36,6 +37,7 @@ use scene_editor_types::{
     ActivateObjects, DeleteObjects, DuplicateObjects, RenameObject, ToolSettings, is_inactive,
 };
 use scene_types::Name;
+use serde_json::Map;
 use values::ValueFields;
 
 #[derive(Default)]
@@ -53,6 +55,7 @@ impl EditorPlugin for InspectorEditor {
         registrar.panel("inspector.entity", Place::Right, Inspector);
         registrar.extension_point::<AssetKinds>();
         registrar.provide::<ValueEditors>(Box::new(ValueFields));
+        registrar.provide::<ObjectTitles>(Box::new(TitleLine));
         registrar.action(ActionLook::<SetComponents>::new("Change a component"));
         registrar.action(ActionLook::<AddComponent>::new("Add a component"));
         registrar.action(ActionLook::<RemoveComponents>::new("Remove a component"));
@@ -97,6 +100,15 @@ impl Panel for Inspector {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.push_id(main, |ui| entities_ui(ui, ctx, &entities));
         });
+    }
+}
+
+/// The first line of the panel, for the others too.
+struct TitleLine;
+
+impl ObjectTitle for TitleLine {
+    fn show(&self, ui: &mut Ui, ctx: &mut PanelContext, objects: &[Entity]) {
+        title(ui, ctx, objects);
     }
 }
 
@@ -476,9 +488,28 @@ fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     match &edit.change {
         Change::Value => parts.for_each(|part| part.clone_from(new)),
         Change::Angle(angle) => parts.for_each(|part| angle.set(part)),
+        Change::Fields(names) => {
+            let fields = parts.filter_map(Value::as_object_mut);
+            fields.for_each(|fields| copy_fields(new, fields, names));
+        }
         Change::List(change) => {
             let lists = parts.filter_map(Value::as_array_mut);
             lists.for_each(|items| change.apply(items));
+        }
+    }
+}
+
+/// Copies some of the fields of a structure.
+///
+/// # Arguments
+///
+/// * `from` - The structure that has the new values.
+/// * `to` - The fields of the other one.
+/// * `names` - The fields to copy.
+fn copy_fields(from: &Value, to: &mut Map<String, Value>, names: &[String]) {
+    for name in names {
+        if let (Some(new), Some(old)) = (from.get(name), to.get_mut(name)) {
+            old.clone_from(new);
         }
     }
 }

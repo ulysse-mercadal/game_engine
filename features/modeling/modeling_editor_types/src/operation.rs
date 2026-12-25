@@ -105,6 +105,18 @@ impl OperationLook {
         self
     }
 
+    /// Puts settings together below a title that starts closed.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - The title, in English.
+    /// * `fields` - The names of the settings, in the code.
+    #[must_use]
+    pub fn group(mut self, label: &'static str, fields: &'static [&'static str]) -> Self {
+        self.settings = self.settings.group(label, fields);
+        self
+    }
+
     /// Adds a way to start the operation.
     ///
     /// # Arguments
