@@ -1,6 +1,6 @@
 use crate::mesh::Corner;
 use crate::{Attribute, Domain, EditMesh, Mix};
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -22,6 +22,8 @@ use std::sync::Arc;
 /// }
 /// ```
 pub struct MeshBuilder<'a> {
+    /// The faces that go somewhere else than those that they come from, with how they turn.
+    turns: HashMap<u32, Mat3>,
     source: &'a EditMesh,
     positions: Vec<Vec3>,
     ends: Vec<[u32; 2]>,
@@ -63,6 +65,7 @@ impl<'a> MeshBuilder<'a> {
     /// * `source` - The mesh that the new one is made from.
     pub fn new(source: &'a EditMesh) -> Self {
         Self {
+            turns: HashMap::new(),
             source,
             positions: Vec::new(),
             ends: Vec::new(),
@@ -237,6 +240,17 @@ impl<'a> MeshBuilder<'a> {
         self.face(corners, Mix::copy(face))
     }
 
+    /// Makes the directions that light sees on a new face follow the way that it was turned. They are
+    /// those of the source without it, and the other ones if the corners are in the opposite order.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The new face.
+    /// * `turn` - What turned, stretched or reflected the places of the vertices.
+    pub fn turn_normals(&mut self, face: u32, turn: Mat3) {
+        self.turns.insert(face, turn);
+    }
+
     /// Copies the whole source, and returns the first new vertex: the others follow it in the
     /// same order.
     ///
@@ -283,7 +297,7 @@ impl<'a> MeshBuilder<'a> {
                 values: Arc::new(attribute.values.mixed(mixes)),
             }
         });
-        EditMesh {
+        let mut mesh = EditMesh {
             attributes: attributes.collect(),
             weights: Arc::new(self.source.weights.mixed(&self.vertices)),
             positions: Arc::new(self.positions),
@@ -292,7 +306,9 @@ impl<'a> MeshBuilder<'a> {
             corners: Arc::new(self.sides),
             materials: self.source.materials.clone(),
             drawn_uv: self.source.drawn_uv.clone(),
-        }
+        };
+        mesh.take_normals(self.source, &self.corners, &self.faces, &self.turns);
+        mesh
     }
 }
 

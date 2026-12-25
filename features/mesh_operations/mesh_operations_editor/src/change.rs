@@ -39,8 +39,6 @@ pub fn looks() -> Vec<OperationLook> {
         extrude_faces(),
         OperationLook::new("mesh.triangulate")
             .entry(face("Triangulate").shortcut(Modifiers::COMMAND, Key::T)),
-        OperationLook::new("mesh.flip").entry(face("Flip")),
-        make_consistent(),
     ]);
     looks
 }
@@ -258,16 +256,4 @@ fn extrude_faces() -> OperationLook {
     OperationLook::new("mesh.extrude_faces")
         .field(length("distance", "Distance"))
         .entry(entry.only_for(Domain::Face).follows_mouse())
-}
-
-fn make_consistent() -> OperationLook {
-    let inside = Modifiers::COMMAND.plus(Modifiers::SHIFT);
-    OperationLook::new("mesh.make_consistent")
-        .field(FieldLook::new("inside", "Towards the inside"))
-        .entry(face("Turn outside").shortcut(Modifiers::SHIFT, Key::N))
-        .entry(
-            face("Turn inside")
-                .shortcut(inside, Key::N)
-                .with("inside", true),
-        )
 }

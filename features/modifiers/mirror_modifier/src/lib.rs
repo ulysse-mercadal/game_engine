@@ -4,7 +4,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::swap_groups;
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
@@ -114,6 +114,7 @@ impl Mirror {
             builder.edge(*ends, Mix::copy(edge));
             builder.edge(ends.map(|end| others[end as usize]), Mix::copy(edge));
         }
+        let turn = Mat3::from(reflection.matrix3);
         for (index, face) in (0..).zip(mesh.faces()) {
             builder.copy_face(index, |vertex| vertex);
             if face.vertices().all(is_merged) {
@@ -121,7 +122,9 @@ impl Mirror {
             }
             let corners = face.vertices().zip(face.indices()).rev();
             let corners = corners.map(|(old, corner)| (others[old as usize], Mix::copy(corner)));
-            builder.face(corners, Mix::copy(index));
+            if let Some(other) = builder.face(corners, Mix::copy(index)) {
+                builder.turn_normals(other, turn);
+            }
         }
         let count = mesh.count(Domain::Vertex) as u32;
         let mut result = builder.finish();

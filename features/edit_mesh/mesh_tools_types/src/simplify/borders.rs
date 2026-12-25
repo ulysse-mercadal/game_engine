@@ -4,7 +4,8 @@ use edit_mesh_types::{Attribute, Domain, EditMesh, Mix, Topology, names};
 
 /// Finds the corners of each vertex that have the same attributes. Returns what each group is
 /// made from, and the group of each corner. What only tools use does not count, nor does the diagonal
-/// that a face is drawn along: they do not show on the surface.
+/// that a face is drawn along: they do not show on the surface. The directions that were chosen for
+/// the light do not either, because they are along axes of their own at each corner.
 ///
 /// # Arguments
 ///
@@ -14,7 +15,8 @@ pub fn shared_corners(mesh: &EditMesh, topology: &Topology) -> (Vec<Mix>, Vec<u3
     let attributes = mesh.attributes().iter();
     let attributes = attributes.filter(|attribute| {
         let is_seen = !attribute.name.starts_with(names::FOR_TOOLS);
-        attribute.domain == Domain::Corner && is_seen && attribute.name != names::DIAGONAL
+        let counts = ![names::DIAGONAL, names::NORMAL].contains(&attribute.name.as_str());
+        attribute.domain == Domain::Corner && is_seen && counts
     });
     let attributes: Vec<&Attribute> = attributes.collect();
     let is_same = |one: u32, other: u32| {

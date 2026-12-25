@@ -43,7 +43,7 @@ impl Operation for Flip {
     }
 }
 
-/// The mesh with some faces turned over.
+/// The mesh with some faces that have their corners in the opposite order.
 ///
 /// # Arguments
 ///
@@ -57,14 +57,15 @@ pub(crate) fn turned(mesh: &EditMesh, faces: &[bool]) -> EditMesh {
     for (edge, ends) in (0..).zip(mesh.edges()) {
         builder.edge(*ends, Mix::copy(edge));
     }
-    for (index, face) in (0..).zip(mesh.faces()) {
-        if faces[index as usize] {
-            let corners = face.vertices().zip(face.indices()).rev();
-            let corners = corners.map(|(vertex, corner)| (vertex, Mix::copy(corner)));
-            builder.face(corners, Mix::copy(index));
-        } else {
+    for (index, is_turned) in (0..).zip(faces) {
+        if !is_turned {
             builder.copy_face(index, |vertex| vertex);
+            continue;
         }
+        let face = mesh.face(index);
+        let corners = face.vertices().zip(face.indices()).rev();
+        let corners = corners.map(|(vertex, corner)| (vertex, Mix::copy(corner)));
+        builder.face(corners, Mix::copy(index));
     }
     builder.finish()
 }

@@ -22,6 +22,12 @@ pub mod names {
     /// Corners: the two opposite ones that the cut of a face with four sides goes through when it is
     /// drawn. Without two of them, it goes where it is best.
     pub const DIAGONAL: &str = "diagonal";
+    /// Corners, `Vec3`: where light sees that the surface looks, when the user chose it. It is from
+    /// the direction that the shape gives, to follow the shape when it changes: use
+    /// [`EditMesh::set_normals`](crate::EditMesh::set_normals).
+    pub const NORMAL: &str = "normal";
+    /// Faces, `i32` from -1 to 1: how much they count for the light, beside those around.
+    pub const STRENGTH: &str = "strength";
     /// Faces, `i32`: position in [`EditMesh::materials`](crate::EditMesh::materials).
     pub const MATERIAL: &str = "material";
     /// Vertices, edges and faces, `bool`: what tools work on.

@@ -1,5 +1,5 @@
 use boolean_modifier::{Boolean, Volumes};
-use edit_mesh_types::{Domain, EditMesh, Weight, Weights, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, Weight, Weights, names};
 use engine_api::ecs::Prefab;
 use glam::{Affine3A, Vec2, Vec3};
 use mesh_testing::{assert_closed, ball, cube, grid, volume};
@@ -195,4 +195,29 @@ fn faces_keep_the_material_that_they_are_drawn_with() {
     let result = combine(Volumes::Difference, &mesh, plain, place).unwrap();
     let materials = (0..9).map(|face| result.face_material(face));
     assert_eq!(materials.filter(|it| *it == 0).count(), 3);
+}
+
+/// What is dug looks inside, and so does the light that was chosen for the shape that digs.
+#[test]
+fn a_hole_is_lit_from_inside() {
+    let topology = Topology::new(&cube());
+    let mut other = cube();
+    let places = other.corner_vertices();
+    let round = (0..)
+        .zip(places)
+        .map(|(corner, vertex)| (corner, Some(cube().position(vertex))));
+    other.set_normals(&topology, round);
+    let place = at(0.7, 0.6, 0.5);
+    let center = Vec3::from(place.translation);
+    let dug = combine(Volumes::Difference, &cube(), other, place).unwrap();
+    let corner = center - Vec3::ONE;
+    let normals = dug.corner_normals(&Topology::new(&dug));
+    let normals = (0..)
+        .zip(normals)
+        .filter(|(index, _)| dug.position(dug.corner_vertex(*index)).distance(corner) < 1e-3);
+    let normals: Vec<_> = normals.collect();
+    assert_eq!(normals.len(), 3);
+    for (_, normal) in normals {
+        assert!(normal.distance(Vec3::ONE.normalize()) < 1e-3, "{normal}");
+    }
 }

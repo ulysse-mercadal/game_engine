@@ -24,7 +24,7 @@ pub fn thickness_directions(
         let corners = corners.filter(|corner| takes(topology.corner_face(**corner)));
         let corners = corners.map(|corner| {
             let normal = normals[topology.corner_face(*corner) as usize];
-            (normal, corner_angle(mesh, topology, *corner))
+            (normal, mesh.corner_angle(topology, *corner))
         });
         let sum: Vec3 = corners.clone().map(|(normal, angle)| normal * angle).sum();
         let average = sum.normalize_or_zero();
@@ -35,26 +35,6 @@ pub fn thickness_directions(
     };
     let vertices = 0..mesh.count(Domain::Vertex) as u32;
     vertices.map(direction).collect()
-}
-
-/// The angle between the two sides of a face that meet at a corner, in radians. 0 if
-/// a side has no length.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `topology` - The topology of `mesh`.
-/// * `corner` - The corner.
-///
-/// # Panics
-///
-/// Panics if the mesh does not have this corner.
-pub fn corner_angle(mesh: &EditMesh, topology: &Topology, corner: u32) -> f32 {
-    let [before, after] = sides(mesh, topology, corner);
-    match before.length_squared() * after.length_squared() > 0.0 {
-        true => before.angle_between(after),
-        false => 0.0,
-    }
 }
 
 /// The place of a corner once every side of its face moved inside by a distance. Sides
