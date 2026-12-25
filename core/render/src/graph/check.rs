@@ -10,6 +10,17 @@ use std::collections::BTreeMap;
 type Nodes = BTreeMap<String, NodeDesc>;
 type Parameters = BTreeMap<String, Value>;
 
+/// Checks that a pipeline and the descriptions of its nodes agree.
+///
+/// # Arguments
+///
+/// * `pipeline` - pipeline to check
+/// * `nodes` - description of every node of the pipeline
+/// * `parameters` - current value of each parameter
+///
+/// # Errors
+///
+/// Every mistake found, not only the first one.
 pub fn check(
     pipeline: &Pipeline,
     nodes: &Nodes,
@@ -37,6 +48,15 @@ pub fn check(
     none_or(errors)
 }
 
+/// Checks that each link leads to an output of the right type, and that no required
+/// input is left alone.
+///
+/// # Arguments
+///
+/// * `node` - node to check, as the pipeline writes it
+/// * `desc` - what the node says about itself
+/// * `nodes` - description of every node of the pipeline
+/// * `problems` - list where what is wrong is added
 fn check_inputs(node: &PipelineNode, desc: &NodeDesc, nodes: &Nodes, problems: &mut Vec<Problem>) {
     for (input, link) in &node.inputs {
         let Some(port) = desc.input(input) else {
@@ -58,6 +78,14 @@ fn check_inputs(node: &PipelineNode, desc: &NodeDesc, nodes: &Nodes, problems: &
     }
 }
 
+/// Checks that the node has each value that is set, and accepts what it is set to.
+///
+/// # Arguments
+///
+/// * `node` - node to check, as the pipeline writes it
+/// * `desc` - what the node says about itself
+/// * `parameters` - current value of each parameter
+/// * `problems` - list where what is wrong is added
 fn check_values(
     node: &PipelineNode,
     desc: &NodeDesc,
@@ -88,6 +116,14 @@ fn check_values(
     }
 }
 
+/// Checks that the switch of a node is a boolean, and that its bypass is possible.
+///
+/// # Arguments
+///
+/// * `node` - node to check, as the pipeline writes it
+/// * `desc` - what the node says about itself
+/// * `parameters` - current value of each parameter
+/// * `problems` - list where what is wrong is added
 fn check_switch(
     node: &PipelineNode,
     desc: &NodeDesc,
@@ -106,6 +142,13 @@ fn check_switch(
     }
 }
 
+/// Checks how many times a node is repeated, and what links one time to the next.
+///
+/// # Arguments
+///
+/// * `repeat` - how the node is repeated
+/// * `desc` - what the node says about itself
+/// * `problems` - list where what is wrong is added
 fn check_repeat(repeat: &Repeat, desc: &NodeDesc, problems: &mut Vec<Problem>) {
     if !(1..=MAX_REPEAT).contains(&repeat.times) {
         problems.push(Problem::WrongRepeat {
@@ -116,6 +159,13 @@ fn check_repeat(repeat: &Repeat, desc: &NodeDesc, problems: &mut Vec<Problem>) {
 }
 
 /// Checks that an input and an output of the same node can stand for each other.
+///
+/// # Arguments
+///
+/// * `desc` - what the node says about itself
+/// * `output` - name of the output
+/// * `input` - name of the input
+/// * `problems` - list where what is wrong is added
 fn check_replacement(desc: &NodeDesc, output: &str, input: &str, problems: &mut Vec<Problem>) {
     let input_is_texture = desc.input(input).map(|port| port.kind != InputKind::Buffer);
     let output_is_texture = is_texture(desc, output);
@@ -132,6 +182,12 @@ fn check_replacement(desc: &NodeDesc, output: &str, input: &str, problems: &mut 
     }
 }
 
+/// Reports a buffer where a texture is expected, or the opposite.
+///
+/// # Arguments
+///
+/// * `input` - name of the input
+/// * `output` - what the input is linked to
 fn wrong_type(input: &str, output: &str) -> Problem {
     Problem::WrongType {
         input: input.to_owned(),
@@ -140,10 +196,21 @@ fn wrong_type(input: &str, output: &str) -> Problem {
 }
 
 /// Whether a link gives a texture or a buffer. `None` if it leads nowhere.
+///
+/// # Arguments
+///
+/// * `nodes` - description of every node of the pipeline
+/// * `link` - link to follow
 fn output_type(nodes: &Nodes, link: &Link) -> Option<bool> {
     is_texture(nodes.get(&link.node)?, &link.output)
 }
 
+/// Whether an output is a texture or a buffer. `None` if the node does not have it.
+///
+/// # Arguments
+///
+/// * `desc` - what the node says about itself
+/// * `output` - name of the output
 fn is_texture(desc: &NodeDesc, output: &str) -> Option<bool> {
     match &desc.output(output)?.content {
         Output::Texture(_) => Some(true),

@@ -11,6 +11,12 @@ pub struct GraphError {
 }
 
 impl GraphError {
+    /// Reports a problem of one node.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - name of the node in the pipeline
+    /// * `problem` - what went wrong
     pub(crate) fn on(node: &str, problem: Problem) -> Self {
         Self {
             node: Some(node.to_owned()),
@@ -18,6 +24,11 @@ impl GraphError {
         }
     }
 
+    /// Reports a problem of the pipeline as a whole.
+    ///
+    /// # Arguments
+    ///
+    /// * `problem` - what went wrong
     pub(crate) fn global(problem: Problem) -> Self {
         Self {
             node: None,
@@ -27,6 +38,10 @@ impl GraphError {
 }
 
 /// Fails if there is any error.
+///
+/// # Arguments
+///
+/// * `errors` - what was found so far
 pub(crate) fn none_or(errors: Vec<GraphError>) -> Result<(), Vec<GraphError>> {
     if errors.is_empty() {
         Ok(())

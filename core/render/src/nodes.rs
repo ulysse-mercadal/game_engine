@@ -57,6 +57,17 @@ impl DerefMut for SafeNode {
 
 /// Creates the nodes of a pipeline. The description of each is available even if it
 /// is off for now.
+///
+/// # Arguments
+///
+/// * `pipeline` - pipeline to load
+/// * `extensions` - what the plugins provide
+/// * `shaders` - where the nodes read their shaders
+/// * `capabilities` - what the GPU can do
+///
+/// # Errors
+///
+/// One error for each node that could not be created.
 pub fn create_nodes(
     pipeline: &Pipeline,
     extensions: &Extensions,
@@ -82,20 +93,28 @@ pub fn create_nodes(
 
 /// Uses the first variant that the GPU supports. If there is none, tells why the
 /// preferred one does not work.
+///
+/// Every variant is looked up, or a missing fallback would only be noticed on the
+/// machines that need it. The number of passes is only kept within its limits: it is
+/// checked later, with the rest of the pipeline.
+///
+/// # Arguments
+///
+/// * `node` - node to create, as the pipeline writes it
+/// * `extensions` - what the plugins provide
+/// * `shaders` - where the nodes read their shaders
+/// * `capabilities` - what the GPU can do
 fn create_node(
     node: &PipelineNode,
     extensions: &Extensions,
     shaders: &dyn ShaderSource,
     capabilities: &Capabilities,
 ) -> Result<LoadedNode, Problem> {
-    // The number of passes is checked later, along with the rest of the pipeline.
     let times = node.repeat.as_ref().map_or(1, |repeat| repeat.times);
     let times = times.clamp(1, crate::graph::MAX_REPEAT);
     let fallbacks = node.fallbacks.iter();
     let variants = std::iter::once((&node.kind, &node.settings))
         .chain(fallbacks.map(|variant| (&variant.kind, &variant.settings)));
-    // All of them are looked up, or a missing fallback would only be noticed on the
-    // machines that need it.
     let variants = variants.map(|(kind, settings)| Ok((find_kind(kind, extensions)?, settings)));
     let variants = variants.collect::<Result<Vec<_>, _>>()?;
     let mut unsupported = None;
@@ -120,6 +139,12 @@ fn create_node(
 /// A kind of node, with the name that pipelines give it.
 type NamedKind<'a> = (&'a str, Extension<'a, dyn NodeKind>);
 
+/// Finds the plugin that provides a kind of node.
+///
+/// # Arguments
+///
+/// * `kind` - name of the kind of node
+/// * `extensions` - what the plugins provide
 fn find_kind<'a>(kind: &'a str, extensions: &'a Extensions) -> Result<NamedKind<'a>, Problem> {
     let providers = extensions.get::<RenderNodes>();
     let mut matching: Vec<_> = providers
@@ -138,6 +163,13 @@ fn find_kind<'a>(kind: &'a str, extensions: &'a Extensions) -> Result<NamedKind<
     }
 }
 
+/// Creates the node of one pass.
+///
+/// # Arguments
+///
+/// * `kind` - name of the kind of node
+/// * `provider` - plugin that provides it
+/// * `context` - what the node is created from
 fn create_pass(
     (kind, provider): &NamedKind,
     context: &CreateContext,
@@ -157,6 +189,14 @@ fn create_pass(
 }
 
 /// Runs code of a plugin.
+///
+/// # Arguments
+///
+/// * `run` - code to run
+///
+/// # Errors
+///
+/// If the code panics.
 pub fn call<R>(run: impl FnOnce() -> R) -> Result<R, Problem> {
     catch_panic(run).map_err(|message| Problem::Failed(format!("panicked: {message}")))
 }

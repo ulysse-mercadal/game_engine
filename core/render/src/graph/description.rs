@@ -5,6 +5,15 @@ use crate::error::{GraphError, Problem, none_or};
 use render_api::{Format, InputKind, NodeDesc, Output, Size, TextureDesc};
 use std::collections::{BTreeMap, HashSet};
 
+/// Checks that the description of each node makes sense on its own.
+///
+/// # Arguments
+///
+/// * `nodes` - description of each node
+///
+/// # Errors
+///
+/// One error for each node that is wrong.
 pub fn check(nodes: &BTreeMap<String, NodeDesc>) -> Result<(), Vec<GraphError>> {
     let mut errors = Vec::new();
     for (name, desc) in nodes {
@@ -15,6 +24,11 @@ pub fn check(nodes: &BTreeMap<String, NodeDesc>) -> Result<(), Vec<GraphError>> 
     none_or(errors)
 }
 
+/// Checks the description of one node.
+///
+/// # Arguments
+///
+/// * `desc` - what the node says about itself
 fn check_node(desc: &NodeDesc) -> Result<(), String> {
     check_unique("inputs", desc.inputs.iter().map(|port| &port.name))?;
     check_unique("outputs", desc.outputs.iter().map(|port| &port.name))?;
@@ -30,6 +44,12 @@ fn check_node(desc: &NodeDesc) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks that no two ports have the same name.
+///
+/// # Arguments
+///
+/// * `what` - what the names are for, in the plural
+/// * `names` - names to compare
 fn check_unique<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Result<(), String> {
     let mut seen = HashSet::new();
     for name in names {
@@ -40,6 +60,12 @@ fn check_unique<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Resu
     Ok(())
 }
 
+/// Checks that an output only depends on inputs that exist, and has a possible size.
+///
+/// # Arguments
+///
+/// * `desc` - what the node says about itself
+/// * `output` - what the output holds
 fn check_output(desc: &NodeDesc, output: &Output) -> Result<(), String> {
     match output {
         Output::Buffer(_) => Ok(()),
@@ -51,6 +77,12 @@ fn check_output(desc: &NodeDesc, output: &Output) -> Result<(), String> {
     }
 }
 
+/// Checks the format and the size of a texture.
+///
+/// # Arguments
+///
+/// * `desc` - what the node says about itself
+/// * `texture` - texture that the node writes
 fn check_texture(desc: &NodeDesc, texture: &TextureDesc) -> Result<(), String> {
     if let Format::Input(input) = &texture.format {
         check_followed(desc, input)?;
@@ -73,6 +105,12 @@ fn check_texture(desc: &NodeDesc, texture: &TextureDesc) -> Result<(), String> {
     }
 }
 
+/// Checks that a texture can take its format or its size from an input.
+///
+/// # Arguments
+///
+/// * `desc` - what the node says about itself
+/// * `input` - name of the input
 fn check_followed(desc: &NodeDesc, input: &str) -> Result<(), String> {
     match desc.input(input) {
         Some(port) if port.kind != InputKind::Buffer => Ok(()),
