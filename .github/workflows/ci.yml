@@ -12,11 +12,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # What it writes only helps the next build of the same files, and is large to keep.
+  CARGO_INCREMENTAL: 0
+
+# Only dev saves its caches. Pull requests can read them, and their own ones would push them
+# out of the room that GitHub gives.
 jobs:
   build:
     name: ${{ matrix.os }} ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +50,9 @@ jobs:
         run: sudo apt-get install -y mesa-vulkan-drivers libegl1 libgl1-mesa-dri
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
-      - uses: actions/cache@v5
+      - name: Restore the cache
+        id: cache
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.cargo/registry
@@ -60,10 +68,20 @@ jobs:
         if: runner.os == 'Linux' && matrix.preset == 'dev'
         run: cmake --build --preset lint
       - name: Test
+        id: test
         env:
           ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
           RUST_BACKTRACE: 1
         run: ctest --preset ${{ matrix.preset }}
+      - name: Save the cache
+        if: github.ref == 'refs/heads/dev' && !cancelled() && steps.test.outcome != 'skipped' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            build/${{ matrix.preset }}/cargo
+            build/${{ matrix.preset }}/cargo-test
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   macos-check:
     name: macOS compile check
@@ -79,7 +97,9 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add "$TARGET"
-      - uses: actions/cache@v5
+      - name: Restore the cache
+        id: cache
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.cargo/registry
@@ -94,6 +114,14 @@ jobs:
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - name: Check
         run: cargo-zigbuild check --locked --workspace --target "$TARGET" --target-dir build/macos-check
+      - name: Save the cache
+        if: github.ref == 'refs/heads/dev' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            build/macos-check
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   miri:
     name: miri
