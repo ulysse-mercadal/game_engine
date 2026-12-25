@@ -7,10 +7,12 @@ use editor_api::ui_kit::{
     section, size, tr, tr_with,
 };
 use editor_api::{GameState, Panel, PanelContext, PartyGame, PartyMember, WorldView};
-use engine_api::ecs::{SceneNumber, World};
+use engine_api::ecs::{Resource, SceneNumber, World};
 use engine_api::{Command, CommandError, Extensions, Launch};
 use network_editor_types::{EffectLooks, LinkPresets};
-use network_types::{LinkConditions, LinkEffects, LinkState, NetworkStatus, PeerStatus};
+use network_types::{
+    LinkConditions, LinkEffects, LinkState, NetworkStatus, PeerStatus, WantedPlayer,
+};
 use scene_types::{Name, Transform};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, TcpListener, UdpSocket};
@@ -179,13 +181,16 @@ impl LinkPanel {
             .start(std::iter::once(server).chain(players).collect());
         for player in 0..self.players {
             self.apply(player, ctx);
+            // The first one to join is not always the first one of the list.
+            let wanted = WantedPlayer(player as u32 + 1);
+            ctx.party.change(player + 1, SetResource(wanted));
         }
     }
 
     /// Gives its link to the game of a player.
     fn apply(&self, player: usize, ctx: &mut PanelContext) {
         let conditions = self.conditions[player].clone();
-        ctx.party.change(player + 1, SetConditions(conditions));
+        ctx.party.change(player + 1, SetResource(conditions));
     }
 
     fn conditions(
@@ -288,9 +293,9 @@ fn free_port() -> Option<u16> {
     (0..PORT_TRIES).find_map(|_| try_one())
 }
 
-struct SetConditions(LinkConditions);
+struct SetResource<R>(R);
 
-impl Command for SetConditions {
+impl<R: Resource + Default> Command for SetResource<R> {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let before = world.insert_resource(self.0);
         Ok(Box::new(Self(before.unwrap_or_default())))
