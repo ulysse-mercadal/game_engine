@@ -177,10 +177,16 @@ fn set(host: Host, arguments: &[Value]) -> Result {
     let id = text(&arguments[1])?;
     let mut component = component(host, entity, id)?;
     let place = find(&mut component, &arguments[2])?;
-    if *place == arguments[3] {
+    // Lua writes an empty list and an empty table in the same way.
+    let is_empty = arguments[3].as_object().is_some_and(|it| it.is_empty());
+    let value = match place.is_array() && is_empty {
+        true => Value::Array(Vec::new()),
+        false => arguments[3].clone(),
+    };
+    if *place == value {
         return Ok(Value::Null);
     }
-    *place = arguments[3].clone();
+    *place = value;
     let inserted = host.world_mut().insert_value(entity, id, component);
     inserted.map_err(|error| NetworkError::new(error.to_string()))?;
     Ok(Value::Null)
