@@ -36,7 +36,7 @@ use render_api::Pipeline;
 use scene_editor_types::{ViewOverlay, ViewOverlays, ViewTools};
 use std::sync::Arc;
 use tool::ModelingTool;
-use toolbar::{EditModes, OperationMenus};
+use toolbar::EditModes;
 
 const OPERATION: &str = "modeling.operation";
 const MODIFIERS: &str = "modeling.modifiers";
@@ -63,7 +63,6 @@ impl EditorPlugin for ModelingEditor {
         registrar.extension_point::<ValueEditors>();
         registrar.provide::<ViewTools>(Box::new(ModelingTool));
         registrar.provide::<ToolbarParts>(Box::new(EditModes));
-        registrar.provide::<ToolbarParts>(Box::new(OperationMenus));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
         registrar.provide::<ViewOverlays>(Box::new(cage()));

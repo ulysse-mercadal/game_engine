@@ -2,8 +2,8 @@
 
 use crate::area::{Area, Mode, selected, write};
 use crate::drag::Drag;
-use crate::keys::{is_key_pressed, is_pressed};
-use crate::menus::{context_menu_id, entries};
+use crate::keys::{is_key_pressed, is_pressed, leave_controls};
+use crate::menus::{bar, buttons, context_menu_id, entries};
 use crate::operations::{Choice, apply, choices, commit, menus, refuse, set};
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
@@ -35,7 +35,7 @@ pub fn edit(
         .into_iter()
         .filter(|choice| choice.is_for(state.selects))
         .collect();
-    let mut chosen = state.asked.take();
+    let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &choices);
     if is_over {
         for (key, domain) in DOMAINS {
             if is_key_pressed(ui, key) {
@@ -82,6 +82,7 @@ pub fn edit(
         state.area = Some(Area::Box { start, mode });
     }
     if let Some(choice) = chosen {
+        leave_controls(ui);
         start(ui, ctx, state, edited, choice);
     }
 }
