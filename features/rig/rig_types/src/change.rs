@@ -1,12 +1,16 @@
-use crate::attach::stored;
 use crate::place::real_transform;
-use edit_mesh_types::{EditMesh, ReplaceMesh};
+use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
 use engine_api::ecs::{ChildOf, Entity, World};
-use engine_api::{Batch, Command, CommandError, Despawn, RemoveComponent, SetComponent, Spawn};
+use engine_api::{
+    Assets, Batch, Command, CommandError, Despawn, RemoveComponent, SetComponent, Spawn,
+};
 use glam::{Affine3A, Vec3};
+use modeling_types::free_path;
 use scene_types::{GlobalTransform, Name, Transform};
 use skeleton_types::{Binding, Bone, find_around};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
+use std::path::Path;
 
 /// Adds a bone, at the end of another one or of a new skeleton. Its name is not the one of any
 /// other bone.
@@ -132,7 +136,7 @@ impl RemoveBone {
         let parent = world.get::<ChildOf>(self.0);
         let next = parent.and_then(|parent| name(parent.0));
         let mut changes: Vec<Box<dyn Command>> = Vec::new();
-        let mut done = HashSet::new();
+        let mut users: BTreeMap<String, Vec<Entity>> = BTreeMap::new();
         for (object, binding) in world.query::<(Entity, &Binding)>().iter() {
             let found = find_around(world, object, [gone.as_str()].into_iter());
             let is_bent = binding.bones.iter().any(|bone| bone.name == gone);
@@ -142,18 +146,54 @@ impl RemoveBone {
             let mut binding = binding.clone();
             binding.bones.retain(|bone| bone.name != gone);
             changes.push(Box::new(SetComponent::new(object, &binding)));
-            let Ok((path, mesh)) = stored(world, object) else {
-                continue;
-            };
-            if done.insert(path.clone()) {
-                changes.push(Box::new(ReplaceMesh::new(
-                    path,
-                    merged(&mesh, &gone, next.as_deref()),
-                )));
+            if let Some(mesh) = world.get::<EditableMesh>(object) {
+                users.entry(mesh.path.clone()).or_default().push(object);
             }
+        }
+        for (path, objects) in users {
+            changes.extend(merge_in(world, &path, &objects, &gone, next.as_deref()));
         }
         changes
     }
+}
+
+/// Merges the weights of a bone in the mesh of some objects. If other objects draw the same mesh,
+/// with their own bones, these get a copy of it.
+///
+/// # Arguments
+///
+/// * `world` - where the objects are
+/// * `path` - the file of the mesh
+/// * `objects` - those that follow the bone
+/// * `gone` - the name of the bone
+/// * `next` - the name of the one that gets the weights
+fn merge_in(
+    world: &World,
+    path: &str,
+    objects: &[Entity],
+    gone: &str,
+    next: Option<&str>,
+) -> Vec<Box<dyn Command>> {
+    let Some(assets) = world.resource::<Assets>() else {
+        return Vec::new();
+    };
+    let Some(mesh) = assets.get::<StoredMesh>(path) else {
+        return Vec::new();
+    };
+    let mesh = merged(&mesh.0, gone, next);
+    let all = world.query::<(Entity, &EditableMesh)>();
+    let mut all = all.iter().filter(|(_, mesh)| mesh.path == path);
+    if all.all(|(object, _)| objects.contains(&object)) {
+        return vec![Box::new(ReplaceMesh::new(path, mesh))];
+    }
+    let name = Path::new(path).file_stem().and_then(OsStr::to_str);
+    let path = free_path(Some(&assets), name.unwrap_or_default(), &[]);
+    let mut changes: Vec<Box<dyn Command>> = vec![Box::new(ReplaceMesh::new(&path, mesh))];
+    changes.extend(objects.iter().map(|object| {
+        let path = path.clone();
+        Box::new(SetComponent::new(*object, &EditableMesh { path })) as Box<dyn Command>
+    }));
+    changes
 }
 
 /// A mesh where the weights of a bone go to another one.
