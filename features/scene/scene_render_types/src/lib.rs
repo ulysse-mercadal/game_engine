@@ -2,6 +2,7 @@
 
 mod copy;
 mod deform;
+mod frustum;
 mod material;
 mod meshes;
 mod pass;
@@ -9,6 +10,7 @@ mod view;
 
 pub use copy::CopyImage;
 pub use deform::{DeformedMesh, DeformedMeshes, MeshDeformer, MeshDeformers};
+pub use frustum::Frustum;
 pub use material::{
     GpuImage, GpuMaterial, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, SURFACE_SHADER,
     material_layout,
