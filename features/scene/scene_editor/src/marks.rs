@@ -1,0 +1,73 @@
+//! The objects without a mesh that plugins show in the view.
+
+use editor_api::PanelContext;
+use editor_api::egui::{Pos2, Shape, Ui};
+use editor_api::ui_kit::{Theme, view};
+use engine_api::ecs::Entity;
+use scene_editor_types::{Projection, ViewMarks};
+
+/// How far from a line the mouse can be, in points.
+const REACH: f32 = 6.0;
+
+/// What is on the screen.
+pub struct Marks(Vec<(Entity, Vec<[Pos2; 2]>)>);
+
+impl Marks {
+    pub fn read(ctx: &PanelContext, projection: &Projection) -> Self {
+        let selected = ctx.selection.entities();
+        let marks = ctx.extensions.get::<ViewMarks>();
+        let marks = marks.filter_map(|it| it.call(|it| it.marks(ctx.world, selected)));
+        let marks = marks.flatten().map(|mark| {
+            let lines = mark.lines.iter();
+            let lines = lines.filter_map(|ends| projection.line(*ends));
+            (mark.entity, lines.collect())
+        });
+        Self(marks.collect())
+    }
+
+    /// The one under the mouse.
+    pub fn at(&self, pointer: Pos2) -> Option<Entity> {
+        let distances = self.0.iter().map(|(entity, lines)| {
+            let distances = lines.iter().map(|ends| distance(pointer, *ends));
+            (*entity, distances.fold(f32::INFINITY, f32::min))
+        });
+        let closest = distances.min_by(|(_, a), (_, b)| a.total_cmp(b));
+        closest.filter(|(_, it)| *it <= REACH).map(|(it, _)| it)
+    }
+
+    pub fn show(&self, ui: &Ui, ctx: &PanelContext) {
+        let usual = Theme::of(ui).text.gamma_multiply(0.6);
+        for (entity, lines) in &self.0 {
+            let is_hovered = ctx.selection.hovered() == Some(*entity);
+            let stroke = match ctx.selection.contains(*entity) {
+                true => (1.5, view::SELECTION),
+                false if is_hovered => (1.5, Theme::of(ui).text),
+                false => (1.0, usual),
+            };
+            let shapes = lines.iter().map(|ends| Shape::line_segment(*ends, stroke));
+            ui.painter().extend(shapes);
+        }
+    }
+}
+
+/// From a point to a segment.
+fn distance(point: Pos2, [start, end]: [Pos2; 2]) -> f32 {
+    let along = end - start;
+    let length = along.length_sq().max(f32::EPSILON);
+    let ratio = (point - start).dot(along) / length;
+    point.distance(start + along * ratio.clamp(0.0, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::egui::pos2;
+
+    #[test]
+    fn the_distance_stops_at_the_ends_of_a_line() {
+        let line = [pos2(0.0, 0.0), pos2(10.0, 0.0)];
+        assert_eq!(distance(pos2(5.0, 3.0), line), 3.0);
+        assert_eq!(distance(pos2(13.0, 4.0), line), 5.0);
+        assert_eq!(distance(pos2(3.0, 4.0), [line[0]; 2]), 5.0);
+    }
+}

@@ -2,8 +2,8 @@ use crate::paint::{line_text, pill, text_width};
 use crate::{Icon, SMALL, Theme, size};
 use egui::containers::menu::menu_style;
 use egui::{
-    Align, Align2, FontId, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind, Rect,
-    Response, Role, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, FontId, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind, Pos2,
+    Rect, Response, Role, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// Opens a menu below a button when it is clicked.
@@ -24,6 +24,15 @@ pub fn menu_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut U
     let layout = Layout::top_down_justified(Align::Min);
     let opening = opens.then_some(SetOpenCommand::Bool(true));
     show(popup.layout(layout).open_memory(opening), content);
+}
+
+/// Opens a menu at a point of the window, for one that a key opens. Returns whether it is still
+/// open. The caller calls this at each frame until then.
+pub fn menu_at(ui: &Ui, id: Id, position: Pos2, content: impl FnOnce(&mut Ui)) -> bool {
+    let mut is_open = true;
+    let popup = Popup::new(id, ui.ctx().clone(), position, ui.layer_id());
+    show(popup.kind(PopupKind::Menu).open_bool(&mut is_open), content);
+    is_open
 }
 
 fn show(popup: Popup, content: impl FnOnce(&mut Ui)) {

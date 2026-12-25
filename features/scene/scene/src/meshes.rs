@@ -1,11 +1,11 @@
 use crate::objects::Objects;
 use crate::uploads::Uploader;
 use bytemuck::cast_slice;
-use engine_api::Assets;
 use engine_api::ecs::Definition;
+use engine_api::{Assets, Extensions};
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
-use scene_render_types::{Batch, InstanceData, SceneMeshes};
+use scene_render_types::{Batch, DeformedMeshes, InstanceData, MeshDeformers, SceneMeshes};
 use scene_types::DRAWN_OBJECTS;
 use std::ops::Range;
 
@@ -17,6 +17,7 @@ impl Extractor for ExtractMeshes {
     }
 
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
+        let deformed = deform(ctx)?;
         let assets = ctx.world.resource::<Assets>();
         let assets = assets.ok_or_else(|| RenderError::new("the world has no assets"))?;
         let old = ctx.inputs.remove::<SceneMeshes>();
@@ -27,7 +28,7 @@ impl Extractor for ExtractMeshes {
         let mut uploader = Uploader::new(ctx.device, ctx.queue, sending, uploads);
 
         let mut objects = ctx.inputs.remove::<Objects>().unwrap_or_default();
-        let changed = objects.update(ctx, |name| uploader.mesh(&assets, name));
+        let changed = objects.update(ctx, &deformed, |name| uploader.mesh(&assets, name));
         let batches = objects.groups.iter().filter_map(|group| {
             Some(Batch {
                 mesh: group.uploaded.clone()?,
@@ -51,6 +52,19 @@ impl Extractor for ExtractMeshes {
         ctx.inputs.insert(objects);
         Ok(())
     }
+}
+
+/// The meshes that plugins replace. If several want the same one, the last wins.
+fn deform(ctx: &mut ExtractContext) -> Result<DeformedMeshes, RenderError> {
+    let mut all = DeformedMeshes::new();
+    let extensions = ctx.world.resource::<Extensions>();
+    let deformers = extensions.iter().flat_map(|it| it.get::<MeshDeformers>());
+    for deformer in deformers {
+        let deformed = deformer.call(|it| it.deform(ctx));
+        let panicked = || RenderError::new(format!("`{}` panicked", deformer.plugin()));
+        all.extend(deformed.ok_or_else(panicked)??);
+    }
+    Ok(all)
 }
 
 /// Sends the rows that changed to the buffer of the frame before, or all of them to a new one

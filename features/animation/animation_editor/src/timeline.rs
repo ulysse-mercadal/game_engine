@@ -1,0 +1,101 @@
+//! The moment that is shown, and the frames that the animation lasts.
+
+use crate::session::Session;
+use animation_types::{Playhead, ShowFrame, Timeline};
+use editor_api::egui::{Id, Ui};
+use editor_api::ui_kit::tr;
+use editor_api::{GameState, PanelContext, WorldView};
+use engine_api::ecs::{Entity, World};
+use engine_api::{Command, CommandError, SetComponent, Spawn};
+use scene_types::Name;
+
+/// The longest time that a frame of the editor counts for, in seconds.
+const LONGEST: f32 = 0.1;
+
+/// The one of the scene, and the entity that has it.
+pub fn of(world: WorldView) -> (Option<Entity>, Timeline) {
+    let timelines = world.query::<(Entity, &Timeline)>();
+    let found = timelines.iter().next().map(|(it, value)| (it, *value));
+    match found {
+        Some((entity, timeline)) => (Some(entity), timeline),
+        None => (None, Timeline::default()),
+    }
+}
+
+/// Changes the one of the scene, which may not have any yet.
+pub fn change(ctx: &mut PanelContext, gesture: Option<Id>, timeline: &Timeline) {
+    let label = tr("Change the length of the animation");
+    let change: Box<dyn Command> = match of(ctx.world).0 {
+        Some(entity) => Box::new(SetComponent::new(entity, timeline)),
+        None => {
+            let name = Name(tr("Animation").to_owned());
+            Box::new(Spawn::default().with(&name).with(timeline))
+        }
+    };
+    let change = Quiet(change);
+    match gesture {
+        Some(gesture) => ctx.commands.drag(gesture, label, change),
+        None => ctx.commands.run(label, change),
+    }
+}
+
+/// A change that does not select what it changes: the animated objects stay selected.
+struct Quiet(Box<dyn Command>);
+
+impl Command for Quiet {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        Ok(Box::new(Self(self.0.apply(world)?)))
+    }
+}
+
+/// Makes time go by, and shows the current frame in the scene. Every panel calls it, and the
+/// first one of each frame does the work. Returns whether it is this one.
+pub fn update(ui: &Ui, ctx: &mut PanelContext, session: &mut Session) -> bool {
+    let pass = ui.ctx().cumulative_pass_nr();
+    let last = std::mem::replace(&mut session.pass, pass);
+    if last == pass {
+        return false;
+    }
+    // A game has its own time. Nobody looks at the animation while no panel is drawn.
+    if ctx.game != GameState::Stopped || last + 1 != pass {
+        session.stop();
+    }
+    if ctx.game != GameState::Stopped {
+        return true;
+    }
+    if session.is_playing {
+        let delta = ui.input(|input| input.stable_dt).min(LONGEST);
+        session.frame = advance(&of(ctx.world).1, session.frame, delta);
+        ui.request_repaint();
+    }
+    let shown = ctx.world.resource::<Playhead>().and_then(|it| it.0);
+    if shown != Some(session.frame) {
+        ctx.commands.preview(ShowFrame(Some(session.frame)));
+    }
+    true
+}
+
+/// The frame to show some seconds later. It starts again after the last one.
+fn advance(timeline: &Timeline, frame: f32, seconds: f32) -> f32 {
+    let start = timeline.start as f32;
+    let since_start = frame - start + seconds * timeline.frames_per_second;
+    start + since_start.rem_euclid(timeline.length())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_starts_again_after_the_last_frame() {
+        let timeline = Timeline {
+            start: 1,
+            end: 10,
+            frames_per_second: 10.0,
+        };
+        assert_eq!(advance(&timeline, 1.0, 0.5), 6.0);
+        assert_eq!(advance(&timeline, 10.0, 0.2), 2.0);
+        // Out of the animation, it comes back.
+        assert_eq!(advance(&timeline, 24.0, 0.1), 5.0);
+    }
+}

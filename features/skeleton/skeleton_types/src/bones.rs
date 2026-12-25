@@ -1,0 +1,188 @@
+use crate::PartialPlace;
+use bevy_reflect::Reflect;
+use engine_api::ecs::{ChildOf, Component, Entity, World};
+use scene_types::Transform;
+use std::collections::{HashMap, HashSet};
+
+/// An object that bends skins or that clips move. They look for its name, which is unique in a
+/// model, and stays the same when the user renames the object.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[component(id = "skeleton.bone", always_active)]
+pub struct Bone {
+    pub name: String,
+}
+
+/// What finding bones needs from a world, whether it is the one of a game or of a panel.
+pub trait Links {
+    fn parent(&self, entity: Entity) -> Option<Entity>;
+    fn children(&self, entity: Entity) -> &[Entity];
+    /// `None` if it is not a bone.
+    fn bone(&self, entity: Entity) -> Option<String>;
+}
+
+impl Links for World {
+    fn parent(&self, entity: Entity) -> Option<Entity> {
+        self.get::<ChildOf>(entity).map(|link| link.0)
+    }
+
+    fn children(&self, entity: Entity) -> &[Entity] {
+        self.sources::<ChildOf>(entity)
+    }
+
+    fn bone(&self, entity: Entity) -> Option<String> {
+        self.get::<Bone>(entity).map(|bone| bone.name.clone())
+    }
+}
+
+/// Every bone below an entity, itself included. The first one wins if several have the same
+/// name.
+pub fn find_below(links: &impl Links, entity: Entity) -> HashMap<String, Entity> {
+    let mut found = HashMap::new();
+    collect(links, entity, None, &mut found);
+    found
+}
+
+/// Where a bone of a game is without any clip. What clips moved goes back there once none of them
+/// moves it anymore.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
+#[component(id = "skeleton.rest", always_active, transient)]
+pub struct Rest {
+    /// The parts that no clip moved are out of date: a game can change them.
+    place: Transform,
+    /// Whether clips moved its position, its rotation and its scale.
+    moved: [bool; 3],
+}
+
+impl Rest {
+    /// The place of a bone without any clip.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - where the bone is
+    pub fn place(&self, now: &Transform) -> Transform {
+        let [translation, rotation, scale] = self.moved;
+        let pick = |is_moved: bool| if is_moved { &self.place } else { now };
+        Transform {
+            translation: pick(translation).translation,
+            rotation: pick(rotation).rotation,
+            scale: pick(scale).scale,
+        }
+    }
+
+    /// Moves a bone from its rest. Returns what to remember until the next frame, or `None` if
+    /// the bone is at rest.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - where clips want it
+    /// * `bone` - where it is
+    pub fn show(&self, shown: &PartialPlace, bone: &mut Transform) -> Option<Self> {
+        let place = self.place(bone);
+        *bone = place;
+        shown.apply(bone);
+        let moved = [
+            shown.translation.is_some(),
+            shown.rotation.is_some(),
+            shown.scale.is_some(),
+        ];
+        moved.contains(&true).then_some(Self { place, moved })
+    }
+}
+
+/// The bones with these names that are the closest to an entity: those of its own model, even
+/// if there are copies of it elsewhere. `None` for each one that does not exist.
+pub fn find_around<'a>(
+    links: &impl Links,
+    entity: Entity,
+    names: impl Iterator<Item = &'a str> + Clone,
+) -> Vec<Option<Entity>> {
+    let mut found: HashMap<String, Entity> = HashMap::new();
+    let wanted: HashSet<_> = names.clone().collect();
+    let mut done = None;
+    let mut top = Some(entity);
+    while let Some(entity) = top {
+        let mut more = HashMap::new();
+        collect(links, entity, done, &mut more);
+        more.retain(|name, _| wanted.contains(name.as_str()));
+        // It has another copy, so what is missing here is not there.
+        if more.keys().any(|name| found.contains_key(name)) {
+            break;
+        }
+        found.extend(more);
+        if found.len() == wanted.len() {
+            break;
+        }
+        done = Some(entity);
+        top = links.parent(entity);
+    }
+    names.map(|name| found.get(name).copied()).collect()
+}
+
+fn collect(
+    links: &impl Links,
+    top: Entity,
+    done: Option<Entity>,
+    found: &mut HashMap<String, Entity>,
+) {
+    for entity in below(links, top, done) {
+        if let Some(name) = links.bone(entity) {
+            found.entry(name).or_insert(entity);
+        }
+    }
+}
+
+/// Every bone below an entity, itself included, even those with the same name.
+pub fn all_below(links: &impl Links, entity: Entity) -> Vec<Entity> {
+    let mut all = below(links, entity, None);
+    all.retain(|entity| links.bone(*entity).is_some());
+    all
+}
+
+fn below(links: &impl Links, top: Entity, done: Option<Entity>) -> Vec<Entity> {
+    let mut found = Vec::new();
+    let mut waiting = vec![top];
+    while let Some(entity) = waiting.pop() {
+        if Some(entity) != done {
+            found.push(entity);
+            waiting.extend(links.children(entity).iter().rev());
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bone(world: &mut World, name: &str, parent: Entity) -> Entity {
+        let name = name.to_owned();
+        world.spawn((Bone { name }, ChildOf(parent))).unwrap()
+    }
+
+    #[test]
+    fn copies_of_a_model_keep_their_own_bones() {
+        let mut world = World::new();
+        let scene = world.spawn(()).unwrap();
+        let models = [(); 2].map(|()| {
+            let model = world.spawn(ChildOf(scene)).unwrap();
+            let hip = bone(&mut world, "hip", model);
+            let leg = bone(&mut world, "leg", hip);
+            let mesh = world.spawn(ChildOf(model)).unwrap();
+            (model, mesh, hip, leg)
+        });
+        for (model, mesh, hip, leg) in models {
+            let names = ["leg", "hip", "tail"];
+            let found = find_around(&world, mesh, names[..2].iter().copied());
+            assert_eq!(found, [Some(leg), Some(hip)]);
+            let found = find_around(&world, mesh, names.into_iter());
+            assert_eq!(found, [Some(leg), Some(hip), None]);
+            assert_eq!(find_below(&world, model)["leg"], leg);
+        }
+        assert_eq!(all_below(&world, scene).len(), 4);
+        // What one copy lost is not taken from the other.
+        let (_, mesh, hip, leg) = models[0];
+        world.despawn(leg);
+        let found = find_around(&world, mesh, ["leg", "hip"].into_iter());
+        assert_eq!(found, [None, Some(hip)]);
+    }
+}

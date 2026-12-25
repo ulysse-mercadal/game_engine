@@ -10,6 +10,15 @@ pub struct Stamp {
 }
 
 impl Stamp {
+    /// Reads the current stamp of a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file to look at.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file is not there or cannot be read.
     pub fn of(path: &Path) -> io::Result<Self> {
         let metadata = path.metadata()?;
         Ok(Self {

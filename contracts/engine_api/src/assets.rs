@@ -119,6 +119,15 @@ impl Assets {
         Some((current.value.downcast_ref()?, current.revision))
     }
 
+    /// The names of every asset of a type, sorted.
+    pub fn names<A: Asset>(&self) -> Vec<&str> {
+        let assets = self.entries.get(A::KIND).into_iter().flatten();
+        let current = assets.filter(|(_, entry)| entry.schema == A::SCHEMA);
+        let mut names: Vec<_> = current.map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        names
+    }
+
     /// Tells that files of the folder changed, so what was read from them is old.
     pub fn files_changed(&mut self) {
         self.files_revision = next_revision();

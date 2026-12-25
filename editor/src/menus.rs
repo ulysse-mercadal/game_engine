@@ -339,7 +339,7 @@ impl Editor {
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
         // Something that the mouse is still doing cannot be undone, nor left half done.
         let is_dragging = ui.input(|input| input.pointer.primary_down());
-        if self.dialog.is_some() || is_dragging {
+        if self.dialog.is_some() || self.panels.are_busy() || is_dragging {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();
@@ -369,6 +369,8 @@ impl Editor {
         shortcuts.retain(|(shortcut, _)| !self.held_shortcuts.has(shortcut));
         // A text being written has its own undo, for instance.
         shortcuts.retain(|(_, choice)| !is_writing || choice.is_about_files());
+        let taken = self.panels.shortcuts(ui.ctx());
+        shortcuts.retain(|(shortcut, _)| !taken.contains(shortcut));
         let mut shortcuts = shortcuts.into_iter();
         let pressed =
             shortcuts.find(|(shortcut, _)| ui.input_mut(|input| consume(input, shortcut)));
