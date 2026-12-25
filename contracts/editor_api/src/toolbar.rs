@@ -11,6 +11,12 @@ pub trait ToolbarPart: Send + Sync {
     /// The one with the smallest number comes first.
     fn order(&self) -> i32;
 
+    /// The only [`Workspace`](crate::Workspace) where it is, by id. `None` for all those
+    /// that do not have [their own tools](crate::Workspace::with_own_tools).
+    fn workspace(&self) -> Option<&str> {
+        None
+    }
+
     /// Called at each frame. Controls follow each other from left to right. What the user
     /// chooses there is usually kept in [`ActionContext::session`].
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext);

@@ -12,6 +12,9 @@ pub struct Action {
     pub icon: Option<Icon>,
     /// Ignored while the user writes.
     pub shortcut: Option<KeyboardShortcut>,
+    /// The only one where it works, by id. `None` for all those
+    /// that do not have [their own tools](crate::Workspace::with_own_tools).
+    pub workspace: Option<&'static str>,
     /// Whether it means something now.
     pub is_enabled: fn(&ActionContext) -> bool,
     pub run: fn(&mut ActionContext),
@@ -25,4 +28,6 @@ pub struct ActionContext<'a> {
     pub extensions: &'a Extensions,
     /// See [`PanelContext::session`](crate::PanelContext::session).
     pub session: &'a mut ResourceMap,
+    /// Id of the current [`Workspace`](crate::Workspace).
+    pub workspace: &'a str,
 }

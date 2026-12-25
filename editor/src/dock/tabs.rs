@@ -21,9 +21,9 @@ const PADDING: f32 = 9.0;
 const TITLE: f32 = PADDING + SMALL + 5.0;
 /// For the button of the menu, and the one of the hidden tabs.
 const BUTTON_SPACE: f32 = 32.0;
-const MORE_SPACE: f32 = 34.0;
+pub const MORE_SPACE: f32 = 34.0;
 
-pub fn ui(
+pub(super) fn ui(
     ui: &mut Ui,
     area: Rect,
     id: Id,
@@ -95,7 +95,7 @@ fn tab(panel: &str, contents: &Contents) -> Tab {
 }
 
 /// Which tabs fit. The active one always does.
-fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
+pub fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
     let gaps = 2.0 * widths.len().saturating_sub(1) as f32;
     if widths.iter().sum::<f32>() + gaps <= room {
         return (0..widths.len()).collect();
@@ -113,7 +113,7 @@ fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
     visible
 }
 
-fn title_width(ui: &Ui, text: &str) -> f32 {
+pub fn title_width(ui: &Ui, text: &str) -> f32 {
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), semibold(12.0), Color32::WHITE);
@@ -215,7 +215,7 @@ fn close(ui: &Ui, area: Rect, id: Id, title: &str, fill: Color32) -> bool {
 }
 
 /// A menu with the tabs that do not fit. Returns the one that was chosen.
-fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<usize> {
+pub fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<usize> {
     let theme = Theme::of(ui);
     let id = ui.scope_id().with("more");
     let place = Rect::from_center_size(area.center(), vec2(area.width() - 4.0, size::ROW));
