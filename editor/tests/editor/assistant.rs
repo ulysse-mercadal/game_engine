@@ -5,8 +5,10 @@ use crate::window::*;
 use ai_link::{Client, Content, Place, Reply};
 use editor_api::egui::{Key, Modifiers};
 use engine_api::Input;
-use engine_api::ecs::ChildOf;
+use engine_api::ecs::{ChildOf, Entity};
+use scene_types::MeshInstance;
 use serde_json::{Value, json};
+use skeleton_types::Binding;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -413,6 +415,48 @@ fn an_action_that_fails_takes_back_those_before() {
     }
     let described = session.get("describe_editor", json!({}));
     assert!(described.contains("\"has unsaved changes\": false"));
+}
+
+/// Any object of the scene that shows a mesh.
+fn object_with_mesh(window: &Window) -> Entity {
+    let meshes = window.state().world().query::<(Entity, &MeshInstance)>();
+    meshes.iter().next().expect("the scene has a mesh").0
+}
+
+#[test]
+fn an_ai_makes_a_skeleton_and_attaches_a_mesh() {
+    let mut session = Session::new();
+    let bone = |parent, y| {
+        let settings = json!({ "parent": parent, "place": [0.0, y, 0.0], "name": "Leg" });
+        json!({ "action": "rig.add_bone", "settings": settings })
+    };
+    let object = object_with_mesh(&session.window);
+    let attach = json!({ "objects": [format!("{object:?}")], "bone": "$1" });
+    let actions = json!([
+        bone(json!(null), 0.0),
+        bone(json!("$1"), 1.0),
+        { "action": "rig.attach", "settings": attach },
+    ]);
+    session.get(
+        "run_actions",
+        json!({ "label": "Un os", "actions": actions }),
+    );
+    let world = session.window.state().world();
+    let [first, second] = ["Leg", "Leg 2"].map(|name| find(world, name));
+    assert_eq!(world.get::<ChildOf>(second).unwrap().0, first);
+    assert_eq!(world.get::<Binding>(object).unwrap().bones.len(), 2);
+
+    let twice = json!([{ "action": "rig.keep_pose", "settings": { "objects": ["$2"] } }]);
+    session.refused("run_actions", json!({ "label": "Non", "actions": twice }));
+    undo(&mut session.window);
+    assert!(
+        session
+            .window
+            .state()
+            .world()
+            .get::<Binding>(object)
+            .is_none()
+    );
 }
 
 /// Every plugin of the project must say what its actions and their settings are for.
