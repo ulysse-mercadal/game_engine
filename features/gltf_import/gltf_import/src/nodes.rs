@@ -108,7 +108,7 @@ fn find_skin(content: &FileContent, node: &Node) -> Vec<ImportedComponent> {
 }
 
 /// The place of a node. A matrix that flattens the node has no rotation, and dividing
-/// by 0 would not give one.
+/// by its length, 0, would give NaN: the node is then not turned, with a warning.
 ///
 /// # Arguments
 ///

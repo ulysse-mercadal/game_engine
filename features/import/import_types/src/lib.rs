@@ -48,7 +48,8 @@ pub trait Importer: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails if there is nothing to use in the file.
+    /// Fails if the file cannot be read, is not valid, or needs something that the
+    /// importer does not support.
     fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError>;
 }
 

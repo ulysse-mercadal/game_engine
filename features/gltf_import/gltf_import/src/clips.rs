@@ -56,8 +56,8 @@ fn end(track: &Track) -> f32 {
     ends.copied().fold(0.0, f32::max)
 }
 
-/// Adds a channel to the track of its node. A rotation that is empty becomes one that
-/// does nothing, or the object would disappear.
+/// Adds a channel to the track of its node. A rotation whose length is 0 or not finite
+/// becomes one that does nothing, or the object would disappear.
 ///
 /// # Arguments
 ///
@@ -133,7 +133,7 @@ const MAX_KEYS: usize = 1 << 24;
 /// # Arguments
 ///
 /// * `channel` - What moves a node.
-/// * `left` - How many keys can still be read.
+/// * `left` - How many values can still be read. Those of this channel are taken off.
 fn check(channel: &Channel, left: &mut usize) -> Result<(), ImportError> {
     let sampler = channel.sampler();
     let input = sampler.input();

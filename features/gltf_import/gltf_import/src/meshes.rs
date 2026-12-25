@@ -62,7 +62,8 @@ pub fn name(content: &FileContent, mesh: &gltf::Mesh, primitive: &Primitive) -> 
     format!("{name}/{}", primitive.index())
 }
 
-/// Tangents are not in the list: the shader finds them by itself.
+/// Warns about what the file has for a primitive and the engine ignores. Tangents are
+/// not in the list: the shader finds them by itself.
 ///
 /// # Arguments
 ///

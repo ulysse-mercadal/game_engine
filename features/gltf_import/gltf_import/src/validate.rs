@@ -19,7 +19,8 @@ const MAX_COUNT: usize = 1 << 26;
 ///
 /// # Errors
 ///
-/// Fails if something has another type than expected, or is out of its buffer.
+/// Fails if something has another type than expected, is empty or too long, or is out
+/// of its buffer.
 pub fn check_primitive(primitive: &Primitive) -> Result<(), ImportError> {
     let is_float = |accessor: &Accessor| accessor.data_type() == DataType::F32;
     for (semantic, accessor) in primitive.attributes() {
@@ -91,8 +92,8 @@ pub fn check_weights(primitive: &Primitive, set: u32, count: usize) -> Result<bo
 ///
 /// # Errors
 ///
-/// Fails if they are not, if the list is empty or too long, or if it is out of its
-/// buffer.
+/// Fails if the values do not have the expected type, if the list is empty or too long,
+/// or if it is out of its buffer.
 pub fn check_accessor(accessor: &Accessor, has_expected_type: bool) -> Result<(), ImportError> {
     let index = accessor.index();
     if !has_expected_type {
@@ -164,7 +165,7 @@ pub fn view_range(view: &View) -> Result<std::ops::Range<usize>, ImportError> {
     })
 }
 
-/// Checks that an image can be read.
+/// Checks that an image says where its data is. The data itself is not checked.
 ///
 /// # Arguments
 ///
@@ -172,7 +173,7 @@ pub fn view_range(view: &View) -> Result<std::ops::Range<usize>, ImportError> {
 ///
 /// # Errors
 ///
-/// Fails if it does not say where its data is.
+/// Fails if the image has no address, and no buffer view with the type of the image.
 pub fn check_image(image: &gltf::json::Image) -> Result<(), ImportError> {
     let is_embedded = image.buffer_view.is_some() && image.mime_type.is_some();
     match (image.uri.is_some(), is_embedded) {
