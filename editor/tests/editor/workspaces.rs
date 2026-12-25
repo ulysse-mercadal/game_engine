@@ -1,12 +1,17 @@
 use crate::choose;
+use crate::scenes::Copy;
 use crate::window::*;
-use editor::Editor;
+use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Key, Modifiers, Ui};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui, Vec2};
 use editor_api::ui_kit::{Icon, Language};
-use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, Workspace};
+use editor_api::{
+    Action, ActionContext, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, SavedFile,
+    SavedFiles, SavesFiles, Workspace, WorldView,
+};
 use egui_kittest::kittest::Queryable;
-use engine_api::Manifest;
+use engine_api::{Manifest, Spawn};
+use scene_types::Name;
 
 const SCENE: &str = "Espace de travail Scène";
 const PAINT: &str = "Espace de travail Painting";
@@ -27,6 +32,39 @@ impl EditorPlugin for Paint {
                 .with_own_tools(),
         );
         registrar.workspace_panel("test.brushes", Brushes);
+        registrar.provide::<SavedFiles>(Box::new(Painting));
+        for (id, modifiers) in [("Paint", Modifiers::NONE), ("Fill", Modifiers::ALT)] {
+            registrar.action(Action {
+                id,
+                label: id,
+                icon: None,
+                shortcut: Some(KeyboardShortcut::new(modifiers, Key::Delete)),
+                workspace: Some("test.paint"),
+                is_enabled: |_| true,
+                run: match id {
+                    "Paint" => |ctx| add(ctx, "Paint"),
+                    _ => |ctx| add(ctx, "Fill"),
+                },
+            });
+        }
+    }
+}
+
+fn add(ctx: &mut ActionContext, name: &str) {
+    let object = Spawn::default().with(&Name(name.to_owned()));
+    ctx.commands.run(name, object);
+}
+
+/// A file with the number of objects.
+struct Painting;
+
+impl SavesFiles for Painting {
+    fn files(&self, world: WorldView) -> Result<Vec<SavedFile>, String> {
+        let count = world.query::<&Name>().iter().count();
+        Ok(vec![SavedFile {
+            path: "paintings/count.txt".into(),
+            content: count.to_string().into_bytes(),
+        }])
     }
 }
 
@@ -42,14 +80,18 @@ impl Panel for Brushes {
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        if ui.button(ctx.workspace).clicked() {
+        if ui.button(ctx.workspace.id).clicked() {
             ctx.commands.open_workspace("scene");
         }
     }
 }
 
 fn open_with_paint() -> Window {
-    let mut editor = editor(&project());
+    open_project(&project())
+}
+
+fn open_project(project: &Project) -> Window {
+    let mut editor = editor(project);
     let installed = editor.install(Vec::new(), vec![Box::new(Paint)]);
     installed.expect("the plugin starts");
     window(editor)
@@ -104,10 +146,42 @@ fn a_workspace_with_its_own_tools_turns_the_others_off() {
     open_tab(&mut window, PAINT);
     assert!(!has_magnet(&window));
     press(&mut window, Modifiers::NONE, Key::Delete);
-    assert_eq!(count(&window), before);
+    find(window.state().world(), "Paint");
+    press(&mut window, Modifiers::ALT, Key::Delete);
+    find(window.state().world(), "Fill");
+    assert_eq!(count(&window), before + 2);
     open_tab(&mut window, SCENE);
+    press(&mut window, Modifiers::ALT, Key::Delete);
+    assert_eq!(count(&window), before + 2);
     press(&mut window, Modifiers::NONE, Key::Delete);
-    assert!(count(&window) < before);
+    assert!(count(&window) < before + 2);
+}
+
+#[test]
+fn what_a_plugin_keeps_is_saved_with_the_scene() {
+    let copy = Copy::new();
+    let mut window = open_project(&copy.project());
+    open_tab(&mut window, PAINT);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let count = window.state().world().query::<&Name>().iter().count();
+    let file = copy.0.path().join("paintings/count.txt");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), count.to_string());
+}
+
+#[test]
+fn the_current_workspace_is_shown_even_in_a_small_window() {
+    let mut window = open_with_paint();
+    open_tab(&mut window, PAINT);
+    window.set_size(Vec2::new(620.0, 560.0));
+    window.run_steps(3);
+    assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
+    click(&mut window, "1 autres onglets");
+    // There is a menu with the same name.
+    let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
+    entries.last().expect("it is in the list").click();
+    window.run_steps(3);
+    assert!(has_tab(&window, SCENE) && !has_tab(&window, PAINT));
 }
 
 #[test]

@@ -50,6 +50,10 @@ pub enum Place {
     Center,
     Right,
     Bottom,
+    /// On the right of the panel with this id, or on the right of the window without it.
+    Beside(&'static str),
+    /// Below the panel with this id, or at the bottom of the window without it.
+    Below(&'static str),
 }
 
 impl EditorRegistrar {

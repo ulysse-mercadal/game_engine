@@ -1,4 +1,5 @@
 use crate::Place;
+use serde::{Deserialize, Serialize};
 use ui_kit::Icon;
 
 /// Panels arranged for a task, such as modeling. The user goes from one to another with the
@@ -11,6 +12,7 @@ use ui_kit::Icon;
 ///     .order(30)
 ///     .panel("paint.view", Place::Center)
 ///     .wide_panel("paint.image", Place::Left, 600.0)
+///     .split_panel("paint.brushes", Place::Below("paint.image"), 0.3)
 ///     .panel("asset.browser", Place::Bottom);
 /// ```
 #[derive(Clone, Debug, PartialEq)]
@@ -19,7 +21,7 @@ pub struct Workspace {
     pub id: &'static str,
     pub label: &'static str,
     pub icon: Icon,
-    /// The one with the smallest number comes first, and is the one where the editor opens.
+    /// The one with the smallest number comes first, and is the one that a new user sees.
     pub order: i32,
     /// The user can open the others from the menu.
     pub panels: Vec<PlacedPanel>,
@@ -34,8 +36,17 @@ pub struct Workspace {
 pub struct PlacedPanel {
     pub id: &'static str,
     pub place: Place,
-    /// Width, or height at the bottom, in points. `None` for the usual one.
-    pub size: Option<f32>,
+    /// `None` for the usual one.
+    pub size: Option<Size>,
+}
+
+/// Width of a panel, or height of one that is below others.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Size {
+    /// The same whatever the window, in points.
+    Points(f32),
+    /// From 0 to 1, of the room that it takes a part of.
+    Share(f32),
 }
 
 impl Workspace {
@@ -64,9 +75,17 @@ impl Workspace {
         self
     }
 
-    /// Same as [`panel`](Self::panel), with the size that its place gets.
+    /// Same as [`panel`](Self::panel), with the size that its place gets, in points.
     pub fn wide_panel(mut self, id: &'static str, place: Place, size: f32) -> Self {
-        let size = Some(size);
+        let size = Some(Size::Points(size));
+        self.panels.push(PlacedPanel { id, place, size });
+        self
+    }
+
+    /// Same as [`panel`](Self::panel), with the share of the room that its place gets, from 0
+    /// to 1. It stays the same when the window changes.
+    pub fn split_panel(mut self, id: &'static str, place: Place, share: f32) -> Self {
+        let size = Some(Size::Share(share));
         self.panels.push(PlacedPanel { id, place, size });
         self
     }

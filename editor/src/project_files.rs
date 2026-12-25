@@ -56,7 +56,7 @@ pub fn inside(project: &Path, path: &str) -> Result<PathBuf, String> {
 }
 
 /// Nobody ever sees a file that is only written in part.
-pub fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn write_whole(path: &Path, content: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -66,7 +66,7 @@ pub fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     _ = std::fs::remove_file(&draft);
     let write = || {
         let mut file = File::create_new(&draft)?;
-        file.write_all(text.as_bytes())?;
+        file.write_all(content)?;
         // On the disk before the name, or a power cut could leave an empty file.
         file.sync_all()?;
         std::fs::rename(&draft, path)
