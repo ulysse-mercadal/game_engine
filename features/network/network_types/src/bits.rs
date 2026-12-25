@@ -43,6 +43,14 @@ impl BitWriter {
         }
     }
 
+    /// How many bits were written.
+    pub fn size(&self) -> usize {
+        match self.used {
+            0 => self.bytes.len() * 8,
+            used => (self.bytes.len() - 1) * 8 + used as usize,
+        }
+    }
+
     /// The last byte is completed with zeros.
     pub fn finish(self) -> Vec<u8> {
         self.bytes

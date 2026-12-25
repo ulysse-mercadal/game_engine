@@ -1,4 +1,6 @@
-use network_script_types::{Block, BlockKind, Edit, ExpressionKind, Path, Script, message_text};
+use network_script_types::{
+    Block, BlockKind, Call, Edit, ExpressionKind, Path, Script, message_text,
+};
 use network_types::Moment;
 
 const EXAMPLE: &str = include_str!("../../../../assets/network/move.lua");
@@ -87,6 +89,16 @@ fn values_have_their_kind() {
     assert!(matches!(right.kind, ExpressionKind::Call(_)));
     assert_eq!(fields[2].1.kind, ExpressionKind::Bool(true));
     assert_eq!(fields[3].1.kind, ExpressionKind::Code);
+}
+
+#[test]
+fn a_value_goes_to_its_last_sign() {
+    let script = parse("wishes[player] = places[values.object]");
+    let BlockKind::Assign { name, value } = &script.body().blocks[0].kind else {
+        panic!("it changes a variable");
+    };
+    assert_eq!(script.part(name), "wishes[player]");
+    assert_eq!(script.part(&value.span), "places[values.object]");
 }
 
 #[test]
@@ -213,6 +225,21 @@ fn a_change_that_is_not_lua_is_refused() {
     let edit = Edit::Value(4..5, "a.b".to_owned());
     assert_eq!(script.edit(&edit).unwrap().text(), "log(a.b)");
     assert!(script.edit(&Edit::Remove(Path::top(9))).is_err());
+}
+
+#[test]
+fn a_message_changes_its_name_everywhere() {
+    let script = parse(EXAMPLE);
+    let argument = |call: &Call| (call.function == "send").then_some(0);
+    let uses = script.uses_of_message("place", argument);
+    let parts = uses.into_iter().map(|it| (it, "\"spot\"".to_owned()));
+    let new = script.edit(&Edit::Several(parts.collect())).unwrap();
+    assert_eq!(
+        new.text(),
+        EXAMPLE
+            .replace("send(\"place\"", "send(\"spot\"")
+            .replace("receive(\"place\"", "receive(\"spot\"")
+    );
 }
 
 #[test]

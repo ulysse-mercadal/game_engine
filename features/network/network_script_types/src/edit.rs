@@ -9,6 +9,8 @@ use std::ops::Range;
 pub enum Edit {
     /// Another text for a part.
     Replace(Range<usize>, String),
+    /// The same for several parts, which do not touch.
+    Several(Vec<(Range<usize>, String)>),
     /// The same for a value, which stays a single one.
     Value(Range<usize>, String),
     /// A new block before the one that is there, or after the last one.
@@ -27,6 +29,15 @@ impl Script {
             Edit::Replace(span, new) => {
                 self.text.get(span.clone()).ok_or_else(missing)?;
                 text.replace_range(span.clone(), new);
+            }
+            Edit::Several(parts) => {
+                let mut parts = parts.clone();
+                // The last ones first, not to move the others.
+                parts.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+                for (span, new) in parts {
+                    text.get(span.clone()).ok_or_else(missing)?;
+                    text.replace_range(span, &new);
+                }
             }
             Edit::Value(span, new) => {
                 if !parse::is_value(new) {
