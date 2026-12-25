@@ -186,8 +186,13 @@ impl SceneView {
     }
 
     fn navigate(&mut self, ui: &Ui, response: &Response, tool: Option<&Item>, ctx: &PanelContext) {
-        let is_held = |button| response.dragged_by(button);
-        let (shift, alt) = ui.input(|input| (input.modifiers.shift, input.modifiers.alt));
+        let modifiers = ui.input(|input| input.modifiers);
+        let (shift, alt) = (modifiers.shift, modifiers.alt);
+        let is_used = |tool: &Item, button| {
+            tool.call(|tool| tool.uses_drag(button, modifiers, ctx.session)) == Some(true)
+        };
+        let is_held =
+            |button| response.dragged_by(button) && !tool.is_some_and(|tool| is_used(tool, button));
         let moved = in_view(response.drag_delta(), response.rect);
         let is_moving = is_held(PointerButton::Middle)
             || is_held(PointerButton::Secondary)

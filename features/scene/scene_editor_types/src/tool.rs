@@ -1,5 +1,5 @@
 use crate::Projection;
-use editor_api::egui::{Key, Response, Ui};
+use editor_api::egui::{Key, Modifiers, PointerButton, Response, Ui};
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, Selection, WorldView};
 use engine_api::ecs::Resource;
@@ -35,6 +35,23 @@ pub trait ViewTool: Send + Sync {
     /// Whether the view must leave a key to the tool.
     fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
         _ = (key, session);
+        false
+    }
+
+    /// Whether the view must not turn or slide when the user drags with a button.
+    ///
+    /// # Arguments
+    ///
+    /// * `button` - The one that is held.
+    /// * `modifiers` - The keys that are held with it.
+    /// * `session` - What the tool remembers.
+    fn uses_drag(
+        &self,
+        button: PointerButton,
+        modifiers: Modifiers,
+        session: &ResourceMap,
+    ) -> bool {
+        _ = (button, modifiers, session);
         false
     }
 

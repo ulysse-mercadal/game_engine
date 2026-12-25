@@ -197,6 +197,62 @@ fn a_box_selects_what_is_seen_or_everything() {
 }
 
 #[test]
+fn a_lasso_adds_or_removes_without_moving_the_view() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    let around = [
+        pos2(300.0, 240.0),
+        pos2(1080.0, 240.0),
+        pos2(1080.0, 860.0),
+        pos2(300.0, 860.0),
+    ];
+    lasso(&mut window, Modifiers::COMMAND, &around);
+    let seen = selected(&mut window, Domain::Vertex);
+    assert!((4..8).contains(&seen), "{seen}");
+    let corner = [
+        vec2(-15.0, -15.0),
+        vec2(15.0, -15.0),
+        vec2(15.0, 15.0),
+        vec2(-15.0, 15.0),
+    ];
+    let corner = corner.map(|moved| CORNER + moved);
+    lasso(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, &corner);
+    assert_eq!(selected(&mut window, Domain::Vertex), seen - 1);
+    undo(&mut window);
+    assert_eq!(selected(&mut window, Domain::Vertex), seen);
+    no_message(&window);
+}
+
+/// Drags the right button along a line.
+///
+/// # Arguments
+///
+/// * `window` - The one of the editor.
+/// * `modifiers` - The keys that are held.
+/// * `line` - Where the mouse goes.
+fn lasso(window: &mut Window, modifiers: Modifiers, line: &[Pos2]) {
+    let button = |pos, pressed| editor_api::egui::Event::PointerButton {
+        pos,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers,
+    };
+    window.event(editor_api::egui::Event::ModifiersChanged(modifiers));
+    window.hover_at(line[0]);
+    window.run_steps(1);
+    window.event(button(line[0], true));
+    window.run_steps(1);
+    for point in line {
+        window.hover_at(*point);
+        window.run_steps(1);
+    }
+    window.event(button(line[line.len() - 1], false));
+    window.run_steps(1);
+    window.event(editor_api::egui::Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(3);
+}
+
+#[test]
 fn a_loop_is_cut_under_the_mouse_then_slides() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::COMMAND, Key::R);
@@ -403,4 +459,28 @@ fn objects_are_deleted_from_the_hierarchy_too() {
     click(&mut window, "Crates");
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert!(count(&window) < before);
+}
+
+#[test]
+fn the_menus_go_to_the_next_line_in_a_narrow_view() {
+    let mut window = edit_cube();
+    let top = |window: &Window, name| window.get_by_label(name).rect();
+    let [first, last] = ["Ajouter", "Supprimer"].map(|name| top(&window, name));
+    assert_eq!(first.top(), last.top());
+    window.set_size(vec2(960.0, 900.0));
+    window.run_steps(3);
+    let [first, last] = ["Ajouter", "Supprimer"].map(|name| top(&window, name));
+    assert!(last.top() >= first.bottom(), "{first} {last}");
+    let axes = top(&window, "Tourner la vue");
+    for name in [
+        "Sélectionner",
+        "Maillage",
+        "Sommets",
+        "Arêtes",
+        "Faces",
+        "Supprimer",
+    ] {
+        assert!(!top(&window, name).intersects(axes), "{name}");
+    }
+    no_message(&window);
 }
