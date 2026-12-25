@@ -1,3 +1,4 @@
+use engine_api::ecs::Resource;
 use render_api::wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindingResource, Color, CommandEncoder,
     CommandEncoderDescriptor, Device, FilterMode, FragmentState, LoadOp, Operations, Queue,
@@ -7,6 +8,8 @@ use render_api::wgpu::{
 };
 
 /// Draws the smaller versions of images, each one half the size of the one before.
+#[derive(Resource)]
+#[resource(id = "scene.mipmapper")]
 pub struct Mipmapper {
     color: RenderPipeline,
     number: RenderPipeline,

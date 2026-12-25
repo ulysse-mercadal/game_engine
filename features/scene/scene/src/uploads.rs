@@ -26,11 +26,18 @@ pub struct Uploader<'a> {
     old: Uploads,
     used: Uploads,
     layout: BindGroupLayout,
-    mipmapper: Option<Mipmapper>,
+    /// Made once, when the first image is sent.
+    mipmapper: &'a mut Option<Mipmapper>,
 }
 
 impl<'a> Uploader<'a> {
-    pub fn new(device: &'a Device, queue: &'a Queue, sending: Sending, old: Uploads) -> Self {
+    pub fn new(
+        device: &'a Device,
+        queue: &'a Queue,
+        sending: Sending,
+        old: Uploads,
+        mipmapper: &'a mut Option<Mipmapper>,
+    ) -> Self {
         Self {
             device,
             queue,
@@ -38,7 +45,7 @@ impl<'a> Uploader<'a> {
             old,
             used: Uploads::default(),
             layout: material_layout(device),
-            mipmapper: None,
+            mipmapper,
         }
     }
 
@@ -123,7 +130,7 @@ impl<'a> Uploader<'a> {
 
     fn image(&mut self, slot: Slot) -> Option<Arc<GpuImage>> {
         let (device, queue) = (self.device, self.queue);
-        let mipmapper = &mut self.mipmapper;
+        let mipmapper = &mut *self.mipmapper;
         let create_mipmapper = || Mipmapper::new(device);
         let (used, old) = (&mut self.used.images, &mut self.old.images);
         let sent = share(used, old, slot.key, || {
