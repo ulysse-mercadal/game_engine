@@ -103,6 +103,8 @@ jobs:
         env:
           ENGINE_KEEP_CRASHES: 1
           ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
+          # With threads, the software OpenGL of Mesa sometimes gives pixels before they are drawn.
+          LP_NUM_THREADS: 0
           RUST_BACKTRACE: 1
         run: ctest --preset ${{ matrix.preset }}
       - name: Show where it crashed
