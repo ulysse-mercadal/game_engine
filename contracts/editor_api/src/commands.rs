@@ -7,6 +7,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub struct Commands {
     requests: Vec<Request>,
+    previews: Vec<Box<dyn Command>>,
     scene: Option<PathBuf>,
     changed_files: Vec<String>,
     workspace: Option<&'static str>,
@@ -30,6 +31,20 @@ impl Commands {
     /// undone together.
     pub fn drag(&mut self, gesture: Id, label: impl Into<String>, command: impl Command + 'static) {
         self.push(label.into(), Some(gesture), Box::new(command));
+    }
+
+    /// Shows something without changing the scene, as far as the user knows: it cannot be
+    /// undone, and there is nothing more to save. For the moment of an animation, or for what
+    /// a change would do before the user accepts it. The panel takes it back by itself.
+    ///
+    /// Previews are made before the changes of the same frame.
+    pub fn preview(&mut self, command: impl Command + 'static) {
+        self.previews.push(Box::new(command));
+    }
+
+    /// Takes the previews, for the editor.
+    pub fn take_previews(&mut self) -> Vec<Box<dyn Command>> {
+        std::mem::take(&mut self.previews)
     }
 
     /// Opens another scene, once the user decided what to do with the changes of this one.
