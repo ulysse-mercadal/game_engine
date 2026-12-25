@@ -6,7 +6,7 @@ use modeling_types::{
     MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, StackedModifier, modifiers_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// What is drawn for the meshes that can be edited.
@@ -222,18 +222,28 @@ impl Done {
         let hidden = hidden_faces(&mesh, stack.is_edited);
         let is_drawn = |face: u32| hidden.is_none_or(|hidden| !hidden[face as usize]);
         let parts = catch_panic(|| mesh.parts_of(is_drawn)).unwrap_or_default();
-        let instances = parts.iter().map(|part| MeshInstance {
-            mesh: format!("{name}#{}", part.material),
-            material: mesh
-                .materials()
-                .get(part.material)
-                .cloned()
-                .unwrap_or_default(),
-        });
+        let mut instances = Vec::with_capacity(parts.len());
+        let mut meshes = Vec::with_capacity(parts.len());
+        let mut sources = BTreeMap::new();
+        for part in parts {
+            let name = format!("{name}#{}", part.material);
+            let material = mesh.materials().get(part.material);
+            sources.insert(name.clone(), part.vertices);
+            meshes.push(part.mesh);
+            instances.push(MeshInstance {
+                mesh: name,
+                material: material.cloned().unwrap_or_default(),
+            });
+        }
+        let modified = Modified {
+            mesh,
+            sources,
+            errors,
+        };
         Self {
-            instances: instances.collect(),
-            meshes: parts.into_iter().map(|part| part.mesh).collect(),
-            modified: Arc::new(Modified { mesh, errors }),
+            instances,
+            meshes,
+            modified: Arc::new(modified),
             result: (stack, results),
         }
     }
