@@ -1,8 +1,11 @@
 //! The images that a material uses.
 
 use asset_editor_types::{Listing, name_of, picture};
-use editor_api::egui::{Response, ScrollArea, Ui};
-use editor_api::ui_kit::{Entry, FileField, Icon, Property, caption, choice, menu, tr, tr_with};
+use editor_api::egui::{Id, Response, ScrollArea, Ui};
+use editor_api::ui_kit::{
+    Entry, FileField, Icon, Property, beside, caption, choice, menu, placeholder, section, size,
+    tr, tr_with,
+};
 use editor_api::{DraggedFile, PanelContext};
 use engine_api::{Assets, Batch, Command};
 use material_editor_types::{MaterialSlot, add_image};
@@ -28,7 +31,7 @@ pub struct Edited<'a> {
     pub listing: Option<&'a Listing>,
 }
 
-/// A field to choose the image, and how it covers the surface.
+/// A small field to choose an image, after the value that it goes with.
 ///
 /// # Arguments
 ///
@@ -36,9 +39,15 @@ pub struct Edited<'a> {
 /// * `ctx` - What the editor gives to the panel.
 /// * `edited` - The material, and what uses it.
 /// * `slot` - Which image of the material it is.
-pub fn image_field(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot) {
+/// * `label` - The name of the value, in the language of the user.
+pub fn image_button(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    edited: &Edited,
+    slot: &MaterialSlot,
+    label: &str,
+) {
     let current = slot.image_of(edited.material);
-    let label = tr(slot.label);
     let shown = current.as_deref();
     let picture = shown.and_then(|path| picture(ctx, path));
     let problem = shown.and_then(|path| problem(ctx, path));
@@ -50,10 +59,9 @@ pub fn image_field(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &
         problem: problem.as_deref(),
         is_target: false,
     };
-    let response = Property::new(label).show(ui, |ui| field.show(ui)).0;
-    let mut wish = response.is_removed.then_some(Wish::Use(None));
-    wish = wish.or(dropped(&response.field));
-    menu(&response.field, |ui| {
+    let field = field.show_small(ui);
+    let mut wish = dropped(&field);
+    menu(&field, |ui| {
         if let Some(chosen) = image_menu(ui, shown, edited) {
             wish = Some(chosen);
         }
@@ -61,8 +69,113 @@ pub fn image_field(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &
     if let Some(wish) = wish {
         fulfil(ctx, edited, slot, wish);
     }
-    if let Some(path) = shown {
-        coverage(ui, ctx, path);
+}
+
+/// A line for an image that has no value beside it.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `edited` - The material, and what uses it.
+/// * `slot` - Which image of the material it is.
+pub fn image_line(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot) {
+    let label = tr(slot.label);
+    let image = slot.image_of(edited.material);
+    let text = image.as_deref().map_or(tr("No image"), name_of);
+    Property::new(label).show(ui, |ui| {
+        beside(
+            ui,
+            size::FIELD,
+            |ui| placeholder(ui, text),
+            |ui| image_button(ui, ctx, edited, slot, label),
+        )
+    });
+}
+
+/// The settings that are written with the images: how they go on out of their borders, and between
+/// their pixels.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `material` - The one that uses the images.
+/// * `slots` - The images that a material can have.
+pub fn image_settings(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    material: &Material,
+    slots: &[MaterialSlot],
+) {
+    for slot in slots {
+        if let Some(path) = slot.image_of(material) {
+            let id = Id::unique(("material.image", slot.id));
+            section(ui, id, tr(slot.label), 0.0, |ui| coverage(ui, ctx, &path));
+        }
+    }
+}
+
+/// What the block of these settings says while it is closed.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `material` - The one that uses the images.
+/// * `slots` - The images that a material can have.
+pub fn settings_summary(ctx: &PanelContext, material: &Material, slots: &[MaterialSlot]) -> String {
+    let Some(assets) = ctx.world.resource::<Assets>() else {
+        return String::new();
+    };
+    let paths = slots.iter().filter_map(|slot| slot.image_of(material));
+    let mut texts: Vec<_> = paths
+        .filter_map(|path| assets.get::<Image>(&path).map(coverage_text))
+        .collect();
+    texts.sort();
+    texts.dedup();
+    match &texts[..] {
+        [] => tr("No image").to_owned(),
+        [text] => text.clone(),
+        _ => tr("Several").to_owned(),
+    }
+}
+
+/// How an image goes on out of its borders, and between its pixels.
+///
+/// # Arguments
+///
+/// * `image` - The image.
+fn coverage_text(image: &Image) -> String {
+    let [across, down] = image.wrap;
+    let borders = match across == down {
+        true => wrap_name(across),
+        false => tr("Several"),
+    };
+    format!("{borders} · {}", filter_name(image.filter))
+}
+
+/// What the user reads for the borders of an image.
+///
+/// # Arguments
+///
+/// * `wrap` - What is out of the borders.
+fn wrap_name(wrap: Wrap) -> &'static str {
+    match wrap {
+        Wrap::Repeat => tr("Repeated"),
+        Wrap::Mirror => tr("Mirrored"),
+        Wrap::Clamp => tr("Stretched"),
+    }
+}
+
+/// What the user reads for the pixels of an image.
+///
+/// # Arguments
+///
+/// * `filter` - What is between the pixels.
+fn filter_name(filter: Filter) -> &'static str {
+    match filter {
+        Filter::Smooth => tr("Smoothed"),
+        Filter::Pixelated => tr("Pixelated"),
     }
 }
 
@@ -108,6 +221,12 @@ fn image_menu(ui: &mut Ui, current: Option<&str>, edited: &Edited) -> Option<Wis
         .into_iter()
         .flat_map(|listing| &listing.files);
     let mut files = files.filter(|path| is_image_file(path)).peekable();
+    if current.is_some() {
+        let entry = Entry::new(tr("Take the image away")).icon(Icon::Delete);
+        if entry.show(ui).clicked() {
+            wish = Some(Wish::Use(None));
+        }
+    }
     if files.peek().is_some() {
         Entry::separator(ui);
     }
@@ -186,7 +305,7 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
         .show(ui, |ui| caption(ui, &size));
     let mut new = None;
     let wraps = [Wrap::Repeat, Wrap::Mirror, Wrap::Clamp];
-    let names = [tr("Repeated"), tr("Mirrored"), tr("Stretched")];
+    let names = wraps.map(wrap_name);
     let position = |wrap| wraps.iter().position(|it| *it == wrap);
     let is_same = image.wrap[0] == image.wrap[1];
     let current = position(image.wrap[0]).filter(|_| is_same);
@@ -197,7 +316,7 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
         new.get_or_insert_with(|| image.clone()).wrap = [wraps[chosen]; 2];
     }
     let filters = [Filter::Smooth, Filter::Pixelated];
-    let names = [tr("Smoothed"), tr("Pixelated")];
+    let names = filters.map(filter_name);
     let current = filters.iter().position(|it| *it == image.filter);
     let label = tr("Pixels");
     let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);

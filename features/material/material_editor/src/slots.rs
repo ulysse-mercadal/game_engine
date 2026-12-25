@@ -4,12 +4,18 @@ use crate::surface::to_screen;
 use glam::Vec3;
 use material_editor_types::{MaterialSlot, SlotPart};
 
+pub const COLOR: &str = "material.color";
+pub const ROUGHNESS_METALLIC: &str = "material.roughness_metallic";
+pub const RELIEF: &str = "material.normal";
+pub const OCCLUSION: &str = "material.occlusion";
+pub const EMISSION: &str = "material.emission";
+
 /// The color of a relief that does not go out of the surface.
 const FLAT_RELIEF: [u8; 4] = [128, 128, 255, 255];
 
 pub const ALL: [MaterialSlot; 5] = [
     MaterialSlot {
-        id: "material.color",
+        id: COLOR,
         label: "Color",
         order: 0,
         parts: &[SlotPart {
@@ -26,7 +32,7 @@ pub const ALL: [MaterialSlot; 5] = [
         prepare: |material| material.color = Vec3::ONE,
     },
     MaterialSlot {
-        id: "material.roughness_metallic",
+        id: ROUGHNESS_METALLIC,
         label: "Roughness and metallic",
         order: 10,
         parts: &[
@@ -50,7 +56,7 @@ pub const ALL: [MaterialSlot; 5] = [
         prepare: |material| (material.roughness, material.metallic) = (1.0, 1.0),
     },
     MaterialSlot {
-        id: "material.normal",
+        id: RELIEF,
         label: "Relief",
         order: 20,
         parts: &[SlotPart {
@@ -64,7 +70,7 @@ pub const ALL: [MaterialSlot; 5] = [
         prepare: |_| {},
     },
     MaterialSlot {
-        id: "material.occlusion",
+        id: OCCLUSION,
         label: "Occlusion",
         order: 30,
         parts: &[SlotPart {
@@ -78,7 +84,7 @@ pub const ALL: [MaterialSlot; 5] = [
         prepare: |_| {},
     },
     MaterialSlot {
-        id: "material.emission",
+        id: EMISSION,
         label: "Emission",
         order: 40,
         parts: &[SlotPart {

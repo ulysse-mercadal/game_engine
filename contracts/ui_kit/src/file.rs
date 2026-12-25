@@ -79,6 +79,45 @@ impl FileField<'_> {
         }
     }
 
+    /// The same in a square, beside the value that the file goes with. Without a file it only
+    /// shows an icon, and the menu of the field is the place to take the file away.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    pub fn show_small(&self, ui: &mut Ui) -> Response {
+        let (area, response) = ui.allocate_exact_size(Vec2::splat(size::FIELD), Sense::click());
+        let path = self.path.unwrap_or_default();
+        let enabled = ui.is_enabled();
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, enabled, self.name);
+            info.current_text_value = Some(path.to_owned());
+            info
+        });
+        self.background(ui, area, &response);
+        let theme = Theme::of(ui);
+        match self.picture.filter(|_| self.problem.is_none()) {
+            Some(picture) => {
+                let place = Rect::from_center_size(area.center(), Vec2::splat(PICTURE));
+                ui.painter().add(image_shape(picture, place, 5.0));
+            }
+            None => {
+                let color = match (self.problem, path.is_empty()) {
+                    (Some(_), _) => theme.error,
+                    (None, true) => theme.muted,
+                    (None, false) => ink(ui),
+                };
+                self.icon.paint(ui, area.center(), SMALL, color);
+            }
+        }
+        let shown = match (self.problem, path.is_empty()) {
+            (Some(problem), _) => format!("{path}\n{problem}"),
+            (None, true) => tr("No image").to_owned(),
+            (None, false) => path.to_owned(),
+        };
+        response.on_hover_text(shown)
+    }
+
     fn background(&self, ui: &Ui, area: Rect, response: &Response) {
         let theme = Theme::of(ui);
         field(ui, area, response);

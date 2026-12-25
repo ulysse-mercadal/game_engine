@@ -1,5 +1,5 @@
 use crate::WorldView;
-use engine_api::ecs::Entity;
+use engine_api::ecs::{ComponentDescriptor, Entity};
 use ui_kit::{Icon, tr};
 
 /// How panels show a component. One that has none is still shown, from its type.
@@ -13,6 +13,8 @@ use ui_kit::{Icon, tr};
 #[derive(Clone, Debug)]
 pub struct ComponentLook {
     pub id: &'static str,
+    /// What the user reads. Empty for the name of its type, see [`Looks::title`].
+    pub label: &'static str,
     /// Also the one of the entities that have this component, see [`Looks::icon`].
     pub icon: Icon,
     pub is_hidden: bool,
@@ -22,6 +24,8 @@ pub struct ComponentLook {
     /// Whether it is in the menu that adds a component.
     pub is_in_menu: bool,
     pub fields: Vec<FieldLook>,
+    /// Those that are rarely needed, out of the way.
+    pub groups: Vec<FieldGroup>,
     pub outline: Option<Outline>,
 }
 
@@ -30,6 +34,16 @@ pub type Outline = fn(WorldView, Entity) -> Vec<Vec<[f32; 3]>>;
 
 /// Values that a text can take, with what the user reads for each one.
 pub type Choices = fn(WorldView) -> Vec<(String, String)>;
+
+/// Fields of a component that show together below a title. It starts closed, with a summary of
+/// their values. This changes nothing in how the component is saved.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldGroup {
+    /// What the user reads.
+    pub label: &'static str,
+    /// The names of the fields, in the code.
+    pub fields: &'static [&'static str],
+}
 
 #[derive(Clone, Debug)]
 pub struct FieldLook {
@@ -53,6 +67,8 @@ pub struct FieldLook {
     pub choices: Option<Choices>,
     /// What the user reads for the variants of an enum: in the code, then in the editor.
     pub variants: &'static [(&'static str, &'static str)],
+    /// Whether a structure or a list starts closed, with a summary of its values.
+    pub is_closed: bool,
 }
 
 /// What the numbers of a field mean.
@@ -77,14 +93,26 @@ impl ComponentLook {
     pub fn new(id: &'static str, icon: Icon) -> Self {
         Self {
             id,
+            label: "",
             icon,
             is_hidden: false,
             is_always_on: false,
             is_on_objects: true,
             is_in_menu: true,
             fields: Vec::new(),
+            groups: Vec::new(),
             outline: None,
         }
+    }
+
+    /// Gives it a name that the user understands.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - The name, in English. It is translated like the other texts of the plugin.
+    pub fn named(mut self, label: &'static str) -> Self {
+        self.label = label;
+        self
     }
 
     /// For a component that plugins keep for themselves, or that has its own place in
@@ -120,6 +148,17 @@ impl ComponentLook {
         self
     }
 
+    /// Puts fields together, see [`FieldGroup`]. The group is where the last of them would be.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - Its title, in English.
+    /// * `fields` - The names of the fields, in the code.
+    pub fn group(mut self, label: &'static str, fields: &'static [&'static str]) -> Self {
+        self.groups.push(FieldGroup { label, fields });
+        self
+    }
+
     pub fn outline(mut self, outline: Outline) -> Self {
         self.outline = Some(outline);
         self
@@ -140,6 +179,7 @@ impl FieldLook {
             fields: Vec::new(),
             choices: None,
             variants: &[],
+            is_closed: false,
         }
     }
 
@@ -199,6 +239,12 @@ impl FieldLook {
         self
     }
 
+    /// Closes a structure or a list until the user opens it.
+    pub fn closed(mut self) -> Self {
+        self.is_closed = true;
+        self
+    }
+
     /// What the user reads for a variant.
     pub fn variant_label<'a>(&self, name: &'a str) -> &'a str {
         let known = self.variants.iter().find(|(known, _)| *known == name);
@@ -220,6 +266,20 @@ pub struct Looks {
 impl Looks {
     pub fn get(&self, component: &str) -> Option<&ComponentLook> {
         self.all.iter().find(|look| look.id == component)
+    }
+
+    /// The name of a component for the user, in their language. Without a look that gives one, it is
+    /// the name of its type.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - The one to name.
+    pub fn title(&self, component: &ComponentDescriptor) -> &'static str {
+        let label = self.get(component.id).map_or("", |look| look.label);
+        match label.is_empty() {
+            true => (component.type_info)().type_path_table().short_path(),
+            false => tr(label),
+        }
     }
 
     /// The one of the first component that has a look and tells what the entity is, in the order

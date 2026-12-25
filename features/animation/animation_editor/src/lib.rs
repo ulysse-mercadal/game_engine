@@ -68,12 +68,14 @@ fn register_looks(registrar: &mut EditorRegistrar) {
     registrar.component(ComponentLook::hidden(Curves::ID));
     registrar.component(
         ComponentLook::new(Playback::ID, Icon::Animation)
+            .named("Playback")
             .field(FieldLook::new("is_playing", "Plays"))
             .field(FieldLook::new("repeats", "Repeats"))
             .field(FieldLook::new("speed", "Speed").unit("×")),
     );
     registrar.component(
         ComponentLook::new(Timeline::ID, Icon::Animation)
+            .named("Timeline")
             .field(FieldLook::new("start", "Start"))
             .field(FieldLook::new("end", "End"))
             .field(FieldLook::new("frames_per_second", "Frames per second").limits(1.0, 1000.0)),
