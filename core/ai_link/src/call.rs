@@ -40,6 +40,24 @@ pub enum Call {
         label: String,
         changes: Vec<Change>,
     },
+    /// Looks for something that the editor can do, in every feature: arrange objects, edit a mesh,
+    /// add a modifier, animate... Start here to change something: it is faster and more precise
+    /// than the mouse. Without words, lists the ids of everything.
+    SearchActions {
+        /// What to do, in English, in a few words such as `round the edges`.
+        #[serde(default)]
+        words: Option<String>,
+    },
+    /// Tells what actions do and the settings that they take. Read it before you run one for the
+    /// first time.
+    DescribeActions { actions: Vec<ActionName> },
+    /// Runs actions in order, all of them or none. The user can undo them as one. Each one works on
+    /// what those before left, selection included. Gives what each one changed or found.
+    RunActions {
+        /// What the user reads in the menu to undo, in a few words.
+        label: String,
+        actions: Vec<ActionCall>,
+    },
     /// Selects objects, as if the user clicked on them. None to select nothing.
     SelectObjects { objects: Vec<String> },
     /// Lists the items of the menus, with their id and whether they can be used now. They
@@ -150,6 +168,30 @@ pub enum Call {
     /// models, shaders and the open scene again, but `project.json` and the pipeline only when
     /// it is opened.
     WriteFile { path: String, content: String },
+}
+
+/// An action to read about.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ActionName {
+    /// Id given by `search_actions`.
+    pub action: String,
+    /// The one of its kinds to read about, when it has some.
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+/// An action to run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ActionCall {
+    /// Id given by `search_actions`.
+    pub action: String,
+    /// See `describe_actions`. Those that are missing have their default value. The text `$1`
+    /// stands for the object that the first action of this call made or changed, `$2` for the one
+    /// of the second.
+    #[serde(default)]
+    pub settings: Map<String, Value>,
 }
 
 /// One change of the scene. `object` is the id of an object, such as `4v1`, or the `key` of one

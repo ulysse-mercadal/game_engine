@@ -1,3 +1,6 @@
+contracts/editor_api/src/action_look.rs
+contracts/editor_api/src/check.rs
+contracts/editor_api/src/registered_action.rs
 contracts/render_api/src/error.rs
 contracts/render_api/src/node.rs
 contracts/render_api/src/pipeline.rs
@@ -36,8 +39,12 @@ core/render/src/nodes.rs
 core/render/src/scene.rs
 core/render/src/shaders.rs
 core/render/tests/graph.rs
+editor/src/actions.rs
+editor/src/assistant/actions.rs
+editor/tests/editor/actions.rs
 editor/tests/editor/bones.rs
 editor/tests/editor/weights.rs
+features/animation/animation_editor/src/actions.rs
 features/material
 features/modeling/modeling_editor/src/operation_panel.rs
 features/modeling/modeling_editor_types/src/last.rs
@@ -46,7 +53,9 @@ features/modeling/modeling_types/src/own.rs
 features/network/network_types/src/wanted.rs
 features/paint
 features/rig
+features/scene/scene_editor/src/actions.rs
 features/scene/scene_editor_types/src/hint.rs
 features/skeleton/skeleton/src/clips.rs
 features/uv
+tests/architecture/tests/actions.rs
 tests/coding_style
