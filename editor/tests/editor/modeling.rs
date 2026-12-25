@@ -11,7 +11,7 @@ use engine_api::{Assets, Tasks};
 use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::{ModifiedMeshes, StackedModifier};
-use scene_types::{MeshInstance, Transform};
+use scene_types::{Hidden, MeshInstance, Transform};
 use std::sync::Arc;
 
 const MODELING: &str = "Espace de travail Modélisation";
@@ -328,4 +328,25 @@ fn the_mesh_of_a_model_becomes_editable_and_is_saved() {
     drop(assets);
     undo(&mut window);
     no_message(&window);
+}
+
+#[test]
+fn keys_are_for_the_mesh_that_is_edited() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(window.query_by_label("Dissoudre les faces").is_some());
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    press(&mut window, Modifiers::NONE, Key::H);
+    let world = window.state().world();
+    assert!(world.is_alive(object) && world.get::<Hidden>(object).is_none());
+    let mesh = mesh(&mut window);
+    assert!(
+        Selection::of(&mesh)
+            .elements(Domain::Vertex)
+            .next()
+            .is_none()
+    );
+    undo(&mut window);
+    assert_eq!(selected(&mut window, Domain::Vertex), 8);
 }
