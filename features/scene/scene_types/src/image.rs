@@ -69,8 +69,8 @@ impl Image {
     pub fn new(size: [u32; 2], pixels: impl Into<Arc<[u8]>>) -> Result<Self, ImageError> {
         let pixels = pixels.into();
         let [width, height] = size;
-        let expected = u64::from(width) * u64::from(height) * 4;
-        if expected == 0 || expected != pixels.len() as u64 {
+        let expected = (u64::from(width) * u64::from(height)).checked_mul(4);
+        if pixels.is_empty() || expected != Some(pixels.len() as u64) {
             let bytes = pixels.len();
             return Err(ImageError {
                 width,
@@ -199,6 +199,12 @@ mod tests {
         assert_eq!(image.copy(CORNER), [9; 16]);
         assert_eq!(image.replace(CORNER, &old).unwrap(), [9; 16]);
         assert_eq!(image.pixels(), start);
+    }
+
+    #[test]
+    fn a_size_that_overflows_is_refused() {
+        assert!(Image::new([1 << 31, 1 << 31], vec![]).is_err());
+        assert!(Image::new([1 << 31, (1 << 31) + 1], vec![]).is_err());
     }
 
     #[test]
