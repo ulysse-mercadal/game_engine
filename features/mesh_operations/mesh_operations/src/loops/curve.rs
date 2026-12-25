@@ -16,6 +16,32 @@ pub struct Curve {
     fineness: usize,
 }
 
+/// What is between two points of a line.
+struct Part {
+    ends: [Vec3; 2],
+    /// Where the line goes at both ends, if it is round.
+    slopes: Option<[Vec3; 2]>,
+}
+
+impl Part {
+    /// Where one of its points is.
+    ///
+    /// # Arguments
+    ///
+    /// * `along` - How far it is, from 0 to 1.
+    fn at(&self, along: f32) -> Vec3 {
+        let [start, end] = self.ends;
+        let Some(slopes) = self.slopes else {
+            return start.lerp(end, along);
+        };
+        let rest = 1.0 - along;
+        start * (rest * rest * (1.0 + 2.0 * along))
+            + slopes[0] * (rest * rest * along)
+            + end * (along * along * (3.0 - 2.0 * along))
+            - slopes[1] * (along * along * rest)
+    }
+}
+
 impl Curve {
     /// A line through points.
     ///
@@ -48,8 +74,10 @@ impl Curve {
             return self.clone();
         }
         let parts = 0..self.distances.len() - 1;
-        let steps = parts.flat_map(|part| (0..FINE).map(move |step| (part, step)));
-        let points = steps.map(|(part, step)| self.on_part(part, step as f32 / FINE as f32));
+        let points = parts.flat_map(|part| {
+            let part = self.part(part);
+            (0..FINE).map(move |step| part.at(step as f32 / FINE as f32))
+        });
         let last = self.points.last().filter(|_| !self.is_closed);
         let points = points.chain(last.copied()).collect();
         Self {
@@ -103,31 +131,23 @@ impl Curve {
         let part = self.distances.partition_point(|it| *it <= distance);
         let part = part.clamp(1, self.distances.len() - 1) - 1;
         let [start, end] = [self.distances[part], self.distances[part + 1]];
-        self.on_part(
-            part,
-            (distance - start) / (end - start).max(f32::MIN_POSITIVE),
-        )
+        let along = (distance - start) / (end - start).max(f32::MIN_POSITIVE);
+        self.part(part).at(along)
     }
 
-    /// Where a point between two of the line is.
+    /// What is between two points of the line.
     ///
     /// # Arguments
     ///
     /// * `part` - The number of the first of both.
-    /// * `along` - How far it is, from 0 to 1.
-    fn on_part(&self, part: usize, along: f32) -> Vec3 {
+    fn part(&self, part: usize) -> Part {
         let next = (part + 1) % self.points.len();
-        let [start, end] = [self.points[part], self.points[next]];
-        if !self.is_round {
-            return start.lerp(end, along);
-        }
         let length = self.distances[part + 1] - self.distances[part];
-        let slopes = [part, next].map(|point| self.slope(point) * length);
-        let rest = 1.0 - along;
-        start * (rest * rest * (1.0 + 2.0 * along))
-            + slopes[0] * (rest * rest * along)
-            + end * (along * along * (3.0 - 2.0 * along))
-            - slopes[1] * (along * along * rest)
+        let slopes = || [part, next].map(|point| self.slope(point) * length);
+        Part {
+            ends: [part, next].map(|point| self.points[point]),
+            slopes: self.is_round.then(slopes),
+        }
     }
 
     /// Where a round line goes at one of its points.

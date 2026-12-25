@@ -4,18 +4,19 @@ use crate::state::Modeling;
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::Domain;
-use editor_api::egui::{Color32, Modifiers, PointerButton, Stroke, Ui, Vec2, vec2};
+use editor_api::egui::{Color32, Modifiers, PointerButton, Response, Stroke, Ui, Vec2, vec2};
 use editor_api::ui_kit::{Icon, tr};
 use editor_api::{
     Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, WorldView,
 };
 use engine_api::ecs::{Component, Entity};
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use mesh_tools_types::{Selection, active};
 use modeling_editor_types::{Cursor, MenuAction, MenuActions, WorkOn, menus};
-use scene_editor_types::{ObjectBefore, ObjectChange, ToolContext, ToolSettings, place_objects};
-use scene_types::GlobalTransform;
+use scene_editor_types::{ToolContext, ToolSettings, ancestors, place_objects};
+use scene_types::{GlobalTransform, Transform};
 use serde_json::json;
+use std::collections::HashMap;
 
 /// Adds the actions and their lines in the menus.
 ///
@@ -233,15 +234,15 @@ impl Action for SnapObjects {
         };
         let center = center_of(ctx.world, &objects).ok_or_else(no_place)?;
         let together = target(center) - center;
-        let places = ObjectBefore::of_all(ctx.world, &objects).into_iter();
-        let places = places.filter_map(|object| {
-            let place = center_of(ctx.world, &[object.entity])?;
-            let moved = match self.is_together {
-                true => together,
-                false => target(place) - place,
+        let wanted = objects.iter().filter_map(|object| {
+            let place = center_of(ctx.world, &[*object])?;
+            let wanted = match self.is_together {
+                true => place + together,
+                false => target(place),
             };
-            Some((object.entity, object.after(ObjectChange::Move(moved))))
+            Some((*object, wanted))
         });
+        let places = moved_to(ctx.world, wanted.collect());
         if let Some(changes) = place_objects(ctx.world, places) {
             ctx.commands.run(tr("Align objects"), changes);
         }
@@ -249,12 +250,60 @@ impl Action for SnapObjects {
     }
 }
 
-/// Whether the user holds the mouse to place the cursor.
+/// The places of objects from their parents, for them to be at some points of the world. The parents
+/// can be among them.
 ///
 /// # Arguments
 ///
-/// * `button` - The button that they hold.
-/// * `modifiers` - The keys.
+/// * `world` - Where they are.
+/// * `wanted` - The objects, with the point where each one goes.
+fn moved_to(world: WorldView, mut wanted: Vec<(Entity, Vec3)>) -> HashMap<Entity, Transform> {
+    wanted.sort_by_cached_key(|(object, _)| ancestors(world, *object).count());
+    let mut moved = HashMap::new();
+    for (object, point) in wanted {
+        let mut above = ancestors(world, object);
+        let is_carried = above.any(|parent| moved.contains_key(&parent));
+        let is_there = center_of(world, &[object]) == Some(point);
+        let Some(transform) = world
+            .get::<Transform>(object)
+            .filter(|_| is_carried || !is_there)
+        else {
+            continue;
+        };
+        let translation = parent_place(world, object, &moved).inverse();
+        let translation = translation.transform_point3(point);
+        if translation.is_finite() {
+            let transform = Transform {
+                translation,
+                ..*transform
+            };
+            moved.insert(object, transform);
+        }
+    }
+    moved
+}
+
+/// Where the parent of an object is once some others moved.
+///
+/// # Arguments
+///
+/// * `world` - Where they are.
+/// * `object` - The object.
+/// * `moved` - The new places of those that moved, from their parents.
+fn parent_place(world: WorldView, object: Entity, moved: &HashMap<Entity, Transform>) -> Affine3A {
+    let places = ancestors(world, object).map_while(|parent| {
+        let known = moved.get(&parent).copied();
+        known.or_else(|| world.get::<Transform>(parent).map(|it| *it))
+    });
+    places.fold(Affine3A::IDENTITY, |place, parent| parent.affine() * place)
+}
+
+/// Whether the user presses a button of the mouse to place the cursor.
+///
+/// # Arguments
+///
+/// * `button` - The button.
+/// * `modifiers` - The keys that are held.
 /// * `state` - What the user is doing.
 pub fn is_for_cursor(button: PointerButton, modifiers: Modifiers, state: &Modeling) -> bool {
     match button {
@@ -264,8 +313,35 @@ pub fn is_for_cursor(button: PointerButton, modifiers: Modifiers, state: &Modeli
     }
 }
 
+/// The button of the mouse that is for the cursor: it was pressed in the view for that, and was not
+/// released before this frame.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `view` - What the mouse does in it.
+/// * `state` - What the user is doing.
+fn cursor_button(ui: &Ui, view: &Response, state: &Modeling) -> Option<PointerButton> {
+    let is_held = |button: &PointerButton| {
+        ui.input(|input| {
+            input.pointer.button_down(*button) || input.pointer.button_released(*button)
+        })
+    };
+    let is_new = |button: &PointerButton| {
+        let is_on_view = view.is_pointer_button_down_on() || view.clicked_by(*button);
+        is_on_view
+            && ui.input(|input| {
+                let is_pressed = input.pointer.button_pressed(*button);
+                is_pressed && is_for_cursor(*button, input.modifiers, state)
+            })
+    };
+    let buttons = [PointerButton::Primary, PointerButton::Secondary];
+    let new = || buttons.into_iter().find(is_new);
+    state.cursor_button.filter(is_held).or_else(new)
+}
+
 /// Puts the cursor under the mouse, on what is there or else as far as it was. It follows the mouse
-/// while the button is held.
+/// until the button is released, whatever the keys become.
 ///
 /// # Arguments
 ///
@@ -273,16 +349,9 @@ pub fn is_for_cursor(button: PointerButton, modifiers: Modifiers, state: &Modeli
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
 pub fn follow_mouse(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
-    let modifiers = ui.input(|input| input.modifiers);
-    let buttons = [PointerButton::Primary, PointerButton::Secondary];
-    let mut buttons = buttons.into_iter();
-    let is_held = buttons.any(|button| {
-        let is_used = ctx.view.clicked_by(button) || ctx.view.dragged_by(button);
-        is_used && is_for_cursor(button, modifiers, state)
-    });
-    state.is_placing_cursor = is_held;
+    state.cursor_button = cursor_button(ui, ctx.view, state);
     let pointer = ui.input(|input| input.pointer.latest_pos());
-    let Some(pointer) = pointer.filter(|_| is_held) else {
+    let Some(pointer) = pointer.filter(|_| state.cursor_button.is_some()) else {
         return;
     };
     let known = ctx.session.get_or_default::<Cursor>().0;

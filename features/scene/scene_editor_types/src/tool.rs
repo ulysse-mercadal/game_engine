@@ -46,7 +46,8 @@ pub trait ViewTool: Send + Sync {
         false
     }
 
-    /// Whether the view must not turn or slide when the user drags with a button.
+    /// Whether the view must not turn or slide when the user drags with a button. It is asked when
+    /// they press it.
     ///
     /// # Arguments
     ///

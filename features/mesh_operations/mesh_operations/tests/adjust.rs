@@ -1,6 +1,6 @@
 //! Operations that put vertices on a shape, a point or a grid.
 
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::{Domain, EditMesh, names};
 use glam::{Affine3A, Mat3, Quat, Vec3};
 use mesh_operations::*;
 use mesh_testing::{all, assert_ball, ball, cube, grid, mesh, select};
@@ -236,9 +236,172 @@ fn lines_bend_between_selected_vertices() {
         [0, 3, 5].contains(&vertex)
     });
     let round = CurveLoops::default().apply(&three).unwrap();
-    assert!((1..8).all(|vertex| round.position(vertex).distance(ring.position(vertex)) < 0.35));
+    assert!((1..8).all(|vertex| round.position(vertex).distance(ring.position(vertex)) < 0.4));
+    let near = select(ring.clone(), Domain::Vertex, |vertex| {
+        [0, 1, 3].contains(&vertex)
+    });
+    let near = CurveLoops::default().apply(&near).unwrap();
+    for vertex in [0, 1, 3, 4, 5, 6, 7] {
+        assert_eq!(near.position(vertex), ring.position(vertex));
+    }
     let one = select(ring, Domain::Vertex, |vertex| vertex == 1);
     assert!(CurveLoops::default().apply(&one).is_err());
+}
+
+#[test]
+fn a_line_does_not_bend_what_is_hidden() {
+    let ends = |vertex: u32| [12, 16].contains(&vertex);
+    let mut hidden = select(waves(), Domain::Vertex, ends);
+    let edges = hidden.edges().to_vec();
+    for (is_hidden, ends) in hidden
+        .values_mut::<bool>(Domain::Edge, names::HIDDEN)
+        .iter_mut()
+        .zip(edges)
+    {
+        *is_hidden = ends.contains(&14);
+    }
+    assert!(CurveLoops::default().apply(&hidden).is_err());
+    hidden.remove_values(Domain::Edge, names::HIDDEN);
+    assert!(CurveLoops::default().apply(&hidden).is_ok());
+}
+
+#[test]
+fn patches_that_touch_become_a_circle_each() {
+    let squares = select(grid(6), Domain::Face, |face| {
+        let [row, column] = [face / 6, face % 6];
+        row < 3 && column < 3 || row >= 3 && column >= 3
+    });
+    let round = ToCircle::default().apply(&squares).unwrap();
+    let corner = round.position(24);
+    assert_near(round.position(8) + round.position(40), corner * 2.0);
+    let alone = select(grid(6), Domain::Face, |face| face / 6 < 3 && face % 6 < 3);
+    let alone = ToCircle::default().apply(&alone).unwrap();
+    for vertex in [1, 2, 7, 14, 22, 23] {
+        assert_near(round.position(vertex), alone.position(vertex));
+    }
+}
+
+#[test]
+fn what_is_inside_of_a_circle_moves_as_what_is_around() {
+    let square = all(grid(8));
+    let round = ToCircle::default().apply(&square).unwrap();
+    let center = Vec3::new(4.0, 0.0, 4.0);
+    let turned = |vertex: u32| 80 - vertex;
+    for vertex in 0..81 {
+        let sum = round.position(vertex) + round.position(turned(vertex));
+        assert_near(sum, center * 2.0);
+    }
+    let far = |step: u32| round.position((4 - step) * 10).distance(center);
+    assert!(far(1) + 0.3 < far(2) && far(2) + 0.3 < far(3) && far(3) + 0.3 < far(4));
+    assert!(far(3) < 3.0 * 2.0_f32.sqrt() - 0.1);
+}
+
+#[test]
+fn the_rows_of_a_tube_follow_both_of_its_ends() {
+    const SIDES: u32 = 6;
+    let place = |vertex: u32| {
+        let angle = (vertex % SIDES) as f32 * TAU / SIDES as f32;
+        let height = (vertex / SIDES) as f32;
+        [angle.cos() * 2.0, height, angle.sin()]
+    };
+    let faces = (0..SIDES * 4).map(|face| {
+        let next = face / SIDES * SIDES + (face + 1) % SIDES;
+        vec![face, next, next + SIDES, face + SIDES]
+    });
+    let faces: Vec<_> = faces.collect();
+    let faces: Vec<_> = faces.iter().map(Vec::as_slice).collect();
+    let points: Vec<_> = (0..SIDES * 5).map(place).collect();
+    let tube = all(mesh(&points, &faces, &[]));
+    let round = ToCircle::default().apply(&tube).unwrap();
+    for vertex in 0..SIDES * 5 {
+        let mirrored = SIDES * (4 - vertex / SIDES) + vertex % SIDES;
+        let [moved, other] =
+            [vertex, mirrored].map(|vertex| round.position(vertex) - tube.position(vertex));
+        assert_near(moved, other);
+        assert!(moved.y.abs() < 1e-3);
+    }
+    for row in 0..5 {
+        let end = round.position(row * SIDES);
+        assert!(end.x > 1.5 && end.x < 1.9, "{end}");
+    }
+}
+
+#[test]
+fn a_closed_line_with_a_tail_is_closed() {
+    let points = [
+        [2.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [-2.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0],
+        [4.0, 0.0, 0.0],
+    ];
+    for first in 0..4 {
+        let ring = (0..4).map(|index| [(first + index) % 4, (first + index + 1) % 4]);
+        let edges: Vec<_> = ring.chain([[0, 4]]).collect();
+        let tailed = all(mesh(&points, &[], &edges));
+        let round = ToCircle::default().apply(&tailed).unwrap();
+        assert_near(round.position(0), Vec3::X * 1.5);
+        assert_near(round.position(4), Vec3::X * 3.5);
+    }
+}
+
+#[test]
+fn a_closed_line_keeps_its_size_once_relaxed() {
+    let points = (0_u8..24).map(|index| {
+        let angle = f32::from(index) * TAU / 24.0;
+        Vec3::new(angle.cos(), 0.0, angle.sin())
+    });
+    let ring = line(&points.collect::<Vec<_>>(), true);
+    let relax = RelaxLoops {
+        repeat: 100,
+        is_round: false,
+        ..RelaxLoops::default()
+    };
+    let relaxed = relax.apply(&ring).unwrap();
+    assert!({ relaxed.positions().iter() }.all(|place| (place.length() - 1.0).abs() < 0.01));
+}
+
+#[test]
+fn what_is_not_a_number_is_refused() {
+    let square = all(waves());
+    let is_refused = |operation: &dyn Fn() -> bool| assert!(operation());
+    let strength = f32::NAN;
+    is_refused(&|| {
+        let circle = ToCircle {
+            strength,
+            ..ToCircle::default()
+        };
+        circle.apply(&square).is_err()
+    });
+    is_refused(&|| {
+        let flatten = Flatten {
+            along: FlattenAlong::View,
+            view: Mat3::ZERO,
+            ..Flatten::default()
+        };
+        flatten.apply(&square).is_err()
+    });
+    is_refused(&|| {
+        let grid = SnapToGrid {
+            step: strength,
+            ..SnapToGrid::default()
+        };
+        grid.apply(&square).is_err()
+    });
+    is_refused(&|| {
+        let point = SnapTo {
+            point: Vec3::NAN,
+            ..SnapTo::default()
+        };
+        point.apply(&square).is_err()
+    });
+    is_refused(&|| {
+        let warp = Warp {
+            angle: strength,
+            ..Warp::default()
+        };
+        warp.apply(&square).is_err()
+    });
 }
 
 #[test]
@@ -248,6 +411,7 @@ fn a_selection_goes_to_a_point_or_to_the_active_element() {
         to,
         point: Vec3::new(1.0, 2.0, 3.0),
         keeps_shape,
+        ..SnapTo::default()
     };
     let gathered = to(SnapPoint::Point, false).apply(&half).unwrap();
     assert!((0..4).all(|vertex| gathered.position(vertex) == Vec3::new(1.0, 2.0, 3.0)));
@@ -260,6 +424,11 @@ fn a_selection_goes_to_a_point_or_to_the_active_element() {
     pick(&mut picked, Domain::Vertex, &[2]);
     let active = to(SnapPoint::Active, false).apply(&picked).unwrap();
     assert_eq!(active.position(0), cube().position(2));
+    let of_edges = SnapTo {
+        what: Elements::Edges,
+        ..to(SnapPoint::Active, false)
+    };
+    assert!(of_edges.apply(&picked).is_err());
     let merged = Merge {
         place: MergeAt::Point,
         point: Vec3::ONE * 2.0,

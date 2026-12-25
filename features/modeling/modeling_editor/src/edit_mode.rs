@@ -55,7 +55,7 @@ pub fn edit(
         chosen = chosen.or(keys(ui, ctx, state, &lines));
     }
     chosen = menus_at_pointer(ui, &lines, is_over).or(chosen);
-    if !state.is_placing_cursor {
+    if state.cursor_button.is_none() {
         context_menu(ctx.view, |ui| {
             chosen = entries(ui, &lines, context_menu_id(state.selects)).or(chosen.take());
         });

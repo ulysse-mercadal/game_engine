@@ -1,6 +1,6 @@
 //! Puts the selection on something else.
 
-use crate::common::{selected, with_selection};
+use crate::common::{Elements, middle, selected, with_selection};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
@@ -14,6 +14,8 @@ use modeling_types::{ObjectSpace, Operation, OperationError};
 pub struct SnapTo {
     /// What gives the point.
     pub to: SnapPoint,
+    /// The kind of the active element.
+    pub what: Elements,
     /// The point, in the mesh, when it is given.
     pub point: Vec3,
     /// Moves everything by the same distance, for the middle of the selection to be at the point.
@@ -37,33 +39,17 @@ impl Operation for SnapTo {
         let point = match self.to {
             SnapPoint::Point => self.point,
             SnapPoint::Active => {
-                let place = active_place(mesh);
+                let active = active(mesh, self.what.domain());
+                let place = active.map(|element| middle(mesh, self.what, element));
                 place.ok_or_else(|| OperationError::new("click an element first"))?
             }
         };
         let offset = point - selection.center(mesh);
-        Ok(placed(mesh, &selection, |place| match self.keeps_shape {
+        placed(mesh, &selection, |place| match self.keeps_shape {
             true => place + offset,
             false => point,
-        }))
+        })
     }
-}
-
-/// The middle of the last element that the user picked: a face, or else an edge or a vertex.
-/// `None` if they picked none.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn active_place(mesh: &EditMesh) -> Option<Vec3> {
-    let edge = |edge: u32| {
-        let [a, b] = mesh.edges()[edge as usize].map(|end| mesh.position(end));
-        a.midpoint(b)
-    };
-    let face = active(mesh, Domain::Face).map(|face| mesh.face_center(face));
-    let edge = || active(mesh, Domain::Edge).map(edge);
-    let vertex = || active(mesh, Domain::Vertex).map(|vertex| mesh.position(vertex));
-    face.or_else(edge).or_else(vertex)
 }
 
 /// Puts each selected vertex on the closest point of a grid of the world.
@@ -90,13 +76,13 @@ impl Operation for SnapToGrid {
         let selection = selected(mesh)?;
         let place = self.object.affine();
         let to_mesh = place.inverse();
-        if self.step <= 0.0 || !to_mesh.is_finite() {
+        if !(self.step > 0.0 && self.step.is_finite()) || !to_mesh.is_finite() {
             return Err(OperationError::new("the grid has no size"));
         }
-        Ok(placed(mesh, &selection, |vertex| {
+        placed(mesh, &selection, |vertex| {
             let on_grid = place.transform_point3(vertex) / self.step;
             to_mesh.transform_point3(on_grid.round() * self.step)
-        }))
+        })
     }
 }
 
@@ -141,12 +127,12 @@ impl Operation for Warp {
         if !to_view.is_finite() || width <= 0.0 {
             return Err(OperationError::new("the selection has no width to bend"));
         }
-        Ok(placed(mesh, &selection, |place| {
+        placed(mesh, &selection, |place| {
             let seen = seen(place);
             let angle = self.start + ((seen.x - low) / width - 0.5) * self.angle;
             let (right, up) = angle.sin_cos();
             self.center + self.view * Vec3::new(right * seen.y, up * seen.y, seen.z)
-        }))
+        })
     }
 }
 
@@ -157,12 +143,23 @@ impl Operation for Warp {
 /// * `mesh` - The mesh.
 /// * `selection` - What is selected.
 /// * `place` - Gives the new place of a vertex from the old one.
-fn placed(mesh: &EditMesh, selection: &Selection, place: impl Fn(Vec3) -> Vec3) -> EditMesh {
+///
+/// # Errors
+///
+/// Fails if a new place is not a number.
+fn placed(
+    mesh: &EditMesh,
+    selection: &Selection,
+    place: impl Fn(Vec3) -> Vec3,
+) -> Result<EditMesh, OperationError> {
     let mut new = mesh.clone();
     for (position, _) in (new.positions_mut().iter_mut().zip(&selection.vertices))
         .filter(|(_, is_selected)| **is_selected)
     {
         *position = place(*position);
+        if !position.is_finite() {
+            return Err(OperationError::new("a setting is not a number"));
+        }
     }
-    with_selection(new, selection)
+    Ok(with_selection(new, selection))
 }

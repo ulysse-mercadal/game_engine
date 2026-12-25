@@ -10,6 +10,57 @@ pub struct Chain {
     pub is_closed: bool,
 }
 
+impl Chain {
+    /// A line that is closed if it comes back to its first vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertices` - The vertices in order. The first one is also the last if the line is closed.
+    pub fn new(mut vertices: Vec<u32>) -> Self {
+        let is_closed = vertices.len() > 3 && vertices.first() == vertices.last();
+        if is_closed {
+            vertices.pop();
+        }
+        Self {
+            vertices,
+            is_closed,
+        }
+    }
+
+    /// The parts of the line between some of its vertices. They are open, and have these vertices as
+    /// their ends.
+    ///
+    /// # Arguments
+    ///
+    /// * `cuts` - Tells whether to cut at a vertex, from the one before, itself and the one after.
+    pub fn cut(mut self, cuts: impl Fn([u32; 3]) -> bool) -> Vec<Self> {
+        let count = self.vertices.len();
+        let is_cut = |index: usize| {
+            let is_inside = self.is_closed || (index > 0 && index + 1 < count);
+            let around = [index + count - 1, index, index + 1];
+            is_inside && cuts(around.map(|it| self.vertices[it % count]))
+        };
+        let mut places: Vec<_> = (0..count).filter(|index| is_cut(*index)).collect();
+        let Some(first) = places.first().copied() else {
+            return vec![self];
+        };
+        if self.is_closed {
+            self.vertices.rotate_left(first);
+            self.vertices.push(self.vertices[0]);
+            places.iter_mut().for_each(|place| *place -= first);
+            places.push(count);
+        } else {
+            places.insert(0, 0);
+            places.push(count - 1);
+        }
+        let parts = places.windows(2).map(|ends| Self {
+            vertices: self.vertices[ends[0]..=ends[1]].to_vec(),
+            is_closed: false,
+        });
+        parts.collect()
+    }
+}
+
 /// Puts edges in lines. Where more than two of them meet, a line goes straight on or stops.
 ///
 /// # Arguments
@@ -49,17 +100,10 @@ impl Walker<'_> {
         }
         let [first, second] = self.mesh.edges()[edge as usize];
         let mut vertices = self.follow(edge, first);
-        let is_closed = vertices.last() == Some(&second);
         vertices.reverse();
-        vertices.push(first);
-        if !is_closed {
-            vertices.push(second);
-            vertices.extend(self.follow(edge, second));
-        }
-        Some(Chain {
-            vertices,
-            is_closed,
-        })
+        vertices.extend([first, second]);
+        vertices.extend(self.follow(edge, second));
+        Some(Chain::new(vertices))
     }
 
     /// The vertices that come after an edge, until the line stops or is back at the edge.
