@@ -18,8 +18,11 @@ pub(super) struct Graph {
 }
 
 impl Graph {
-    /// Links the systems whose accesses conflict. `systems` must already be in
-    /// an order that respects the explicit constraints.
+    /// Links the systems whose accesses conflict.
+    ///
+    /// # Arguments
+    ///
+    /// * `systems` - The systems, already in an order that respects the explicit constraints.
     pub fn new(systems: &[SystemSlot]) -> Self {
         let mut graph = Self {
             dependents: vec![Vec::new(); systems.len()],
@@ -39,6 +42,10 @@ impl Graph {
 }
 
 /// Order that respects `before` and `after`, and otherwise follows the ranks.
+///
+/// # Arguments
+///
+/// * `systems` - The systems.
 pub(super) fn execution_order(systems: &[SystemSlot]) -> Result<Vec<usize>, ScheduleError> {
     let mut remaining: Vec<usize> = (0..systems.len()).collect();
     remaining.sort_by_key(|index| systems[*index].rank);
@@ -60,6 +67,12 @@ pub(super) fn execution_order(systems: &[SystemSlot]) -> Result<Vec<usize>, Sche
     Ok(order)
 }
 
+/// Whether one of two systems asks for this order.
+///
+/// # Arguments
+///
+/// * `first` - The system that would run first.
+/// * `second` - The system that would run after it.
 fn must_precede(first: &SystemSlot, second: &SystemSlot) -> bool {
     first.config.before.contains(&second.config.name)
         || second.config.after.contains(&first.config.name)
