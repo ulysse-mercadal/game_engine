@@ -1,0 +1,78 @@
+use crate::groups::Groups;
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use glam::Vec2;
+
+/// Coordinates closer than this are the same point of the image.
+const SAME_PLACE: f32 = 1e-5;
+
+/// Two sides of faces that lie on the same edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Fold {
+    /// The corners at one end of the edge, then those at the other.
+    pub ends: [[u32; 2]; 2],
+    pub faces: [u32; 2],
+}
+
+/// `None` for the border of a surface, and where more than two faces meet.
+pub(crate) fn fold(mesh: &EditMesh, topology: &Topology, edge: u32) -> Option<Fold> {
+    let [one, other] = topology.edge_corners(edge).try_into().ok()?;
+    let ends = [other, topology.next(other)];
+    // The faces turn in opposite directions, unless one of them is inside out.
+    let is_same = mesh.corner_vertex(one) == mesh.corner_vertex(other);
+    let [facing_one, facing_next] = if is_same { ends } else { [ends[1], ends[0]] };
+    Some(Fold {
+        ends: [[one, facing_one], [topology.next(one), facing_next]],
+        faces: [one, other].map(|corner| topology.corner_face(corner)),
+    })
+}
+
+/// Groups the faces that go together until a seam or the border of these faces.
+pub fn islands_of_seams(mesh: &EditMesh, topology: &Topology, faces: &[u32]) -> Vec<Vec<u32>> {
+    let seams = mesh.values::<bool>(Domain::Edge, names::SEAM);
+    join(mesh, topology, faces, |edge, _| {
+        !seams.is_some_and(|seams| seams[edge as usize])
+    })
+}
+
+/// Groups the faces that are together in the image.
+pub fn islands_in_map(
+    mesh: &EditMesh,
+    topology: &Topology,
+    uvs: &[Vec2],
+    faces: &[u32],
+) -> Vec<Vec<u32>> {
+    join(mesh, topology, faces, |_, fold| is_same_fold(uvs, fold))
+}
+
+/// Whether two faces are together in the image.
+pub(crate) fn is_same_fold(uvs: &[Vec2], fold: &Fold) -> bool {
+    let is_same = |[a, b]: [u32; 2]| is_same_place(uvs[a as usize], uvs[b as usize]);
+    fold.ends.into_iter().all(is_same)
+}
+
+pub(crate) fn is_same_place(one: Vec2, other: Vec2) -> bool {
+    one.abs_diff_eq(other, SAME_PLACE)
+}
+
+pub(crate) fn join(
+    mesh: &EditMesh,
+    topology: &Topology,
+    faces: &[u32],
+    is_joined: impl Fn(u32, &Fold) -> bool,
+) -> Vec<Vec<u32>> {
+    let mut is_chosen = vec![false; mesh.count(Domain::Face)];
+    for face in faces {
+        is_chosen[*face as usize] = true;
+    }
+    let mut groups = Groups::new(is_chosen.len());
+    for edge in 0..mesh.count(Domain::Edge) as u32 {
+        let Some(fold) = fold(mesh, topology, edge) else {
+            continue;
+        };
+        let is_between = fold.faces.iter().all(|face| is_chosen[*face as usize]);
+        if is_between && is_joined(edge, &fold) {
+            groups.join(fold.faces[0], fold.faces[1]);
+        }
+    }
+    groups.lists(faces)
+}
