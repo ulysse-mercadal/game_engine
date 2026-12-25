@@ -1,11 +1,12 @@
 //! Adds keys with the current values of the objects.
 
 use crate::edit::Edit;
+use crate::key_actions::check_property;
 use animation_types::{
     Curves, Evaluator, Target, ValueKind, nearest_angles, read, simplest_angles,
 };
 use bevy_reflect::Reflect;
-use editor_api::WorldView;
+use editor_api::{ActionError, WorldView};
 use engine_api::Extensions;
 use engine_api::ecs::Entity;
 use std::collections::BTreeSet;
@@ -39,6 +40,19 @@ impl Wanted {
             channel: Some(target.channel),
             ..Self::whole(entity, &target.component, &target.property)
         }
+    }
+
+    /// Refuses a property that the object does not have, or that has no curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the object is.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the object is not there anymore, or without this component.
+    pub fn check(&self, world: WorldView) -> Result<(), ActionError> {
+        check_property(world, self.object, &self.target(0))
     }
 
     pub fn target(&self, channel: u32) -> Target {
