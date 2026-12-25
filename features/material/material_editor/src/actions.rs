@@ -12,10 +12,11 @@ use material_editor_types::{
     ChosenPart, MaterialPart, MaterialSlot, add_image, assign, parts_of, parts_with, slots,
 };
 use material_types::{
-    MaterialFiles, NewMaterial, PutImage, PutMaterial, image_paths, is_editable, make_editable,
-    new_material,
+    MaterialFiles, NewMaterial, PutImage, PutMaterial, image_paths, is_editable, is_image_file,
+    make_editable, new_material,
 };
 use scene_types::{Filter, Image, Material, Transparency, Wrap};
+use std::path::Path;
 use std::sync::Arc;
 
 /// Below this opacity there is a hole, until the user chooses.
@@ -93,30 +94,33 @@ pub enum Blending {
 }
 
 impl ChangeMaterial {
-    /// Gives all of its values to a material.
+    /// Gives a material the values that are not as before. The others may be out of the limits, when
+    /// the material comes from a model.
     ///
     /// # Arguments
     ///
     /// * `path` - The file of the material.
-    /// * `new` - The values.
-    pub fn whole(path: &str, new: &Material) -> Self {
-        let (transparency, cutoff) = match new.transparency {
+    /// * `old` - The material as it is.
+    /// * `new` - The material as the user wants it.
+    pub fn between(path: &str, old: &Material, new: &Material) -> Self {
+        let blending = |material: &Material| match material.transparency {
             Transparency::None => (Blending::Opaque, None),
             Transparency::Holes(cutoff) => (Blending::Holes, Some(cutoff)),
             Transparency::Blended => (Blending::Blended, None),
         };
+        let ((was, old_cutoff), (is, cutoff)) = (blending(old), blending(new));
         Self {
             material: Some(path.to_owned()),
-            color: Some(new.color),
-            roughness: Some(new.roughness),
-            metallic: Some(new.metallic),
-            emission: Some(new.emission),
-            transparency: Some(transparency),
-            opacity: Some(new.opacity),
-            cutoff,
-            relief: Some(new.relief),
-            occlusion: Some(new.occlusion),
-            double_sided: Some(new.double_sided),
+            color: different(old.color, new.color),
+            roughness: different(old.roughness, new.roughness),
+            metallic: different(old.metallic, new.metallic),
+            emission: different(old.emission, new.emission),
+            transparency: different(was, is),
+            opacity: different(old.opacity, new.opacity),
+            cutoff: different(old_cutoff, cutoff).flatten(),
+            relief: different(old.relief, new.relief),
+            occlusion: different(old.occlusion, new.occlusion),
+            double_sided: different(old.double_sided, new.double_sided),
         }
     }
 
@@ -152,6 +156,16 @@ impl ChangeMaterial {
             images: old.images.clone(),
         }
     }
+}
+
+/// The new value, if it is not the old one.
+///
+/// # Arguments
+///
+/// * `old` - The old value.
+/// * `new` - The new one.
+fn different<T: PartialEq>(old: T, new: T) -> Option<T> {
+    (old != new).then_some(new)
 }
 
 impl Action for ChangeMaterial {
@@ -260,6 +274,7 @@ pub struct ChooseImage {
 impl Action for ChooseImage {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         slot_of(ctx, &self.slot)?;
+        self.image.as_deref().map_or(Ok(()), check_image)?;
         editable(ctx, self.material.as_deref()).map(drop)
     }
 
@@ -341,6 +356,7 @@ pub enum Borders {
 
 impl Action for ChangeImage {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
+        check_image(&self.image)?;
         ctx.check_stopped()
     }
 
@@ -537,6 +553,23 @@ fn editable(ctx: &ActionContext, given: Option<&str>) -> Result<(String, Materia
         ActionError::new(text)
     })?;
     Ok((path, material))
+}
+
+/// Refuses an image that is not a file of the project, such as one inside a model: it would be written
+/// next to the model.
+///
+/// # Arguments
+///
+/// * `path` - The one of the settings.
+fn check_image(path: &str) -> Result<(), ActionError> {
+    let is_plain = |part| matches!(part, std::path::Component::Normal(_));
+    match is_image_file(path) && Path::new(path).components().all(is_plain) {
+        true => Ok(()),
+        false => {
+            let text = tr_with("{path} is not an image of the project", &[("path", &path)]);
+            Err(ActionError::new(text))
+        }
+    }
 }
 
 /// Finds which image of a material it is.

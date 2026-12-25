@@ -125,8 +125,8 @@ impl MaterialPanel {
             self.choose_size(ui);
             image_settings(ui, ctx, &material, &slots);
         });
-        if let Some((material, gesture)) = form.change() {
-            let change = ChangeMaterial::whole(path, &material);
+        if let Some((new, gesture)) = form.change() {
+            let change = ChangeMaterial::between(path, &material, &new);
             match gesture {
                 Some(gesture) => ctx.commands.act_during(gesture, &change),
                 None => ctx.commands.act(&change),
