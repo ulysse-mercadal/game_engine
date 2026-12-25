@@ -14,6 +14,7 @@ mod look;
 mod message;
 mod panel;
 mod plugin;
+mod saving;
 mod selection;
 mod shortcut;
 mod stats;
@@ -36,6 +37,7 @@ pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };
 pub use render_api::{FrameStats, Lens, PassTime, Viewpoint};
+pub use saving::{SavedFile, SavedFiles, SavesFiles};
 pub use selection::Selection;
 pub use shortcut::is_shortcut_pressed;
 pub use stats::{CountLabel, CountLabels, Stats, ViewStats};
@@ -43,5 +45,5 @@ pub use thumbnails::{Drawing, Thumbnail, Thumbnails};
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
 pub use view::{PlayerView, View, ViewRequest};
-pub use workspace::{PlacedPanel, Workspace};
+pub use workspace::{PlacedPanel, Size, Workspace};
 pub use world::WorldView;

@@ -118,5 +118,9 @@
   "{panel} stopped: {error}": "{panel} s'est arrêté : {error}",
   "{plugin} stopped: {error}": "{plugin} s'est arrêté : {error}",
   "{title} stopped": "{title} s'est arrêté",
-  "“{action}” failed: {error}": "« {action} » a échoué : {error}"
+  "“{action}” failed: {error}": "« {action} » a échoué : {error}",
+  "Next workspace": "Espace de travail suivant",
+  "Previous workspace": "Espace de travail précédent",
+  "Ctrl + Page Down": "Ctrl + Page suivante",
+  "Ctrl + Page Up": "Ctrl + Page précédente"
 }

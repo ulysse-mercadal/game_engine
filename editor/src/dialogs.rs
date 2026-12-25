@@ -160,6 +160,8 @@ impl Editor {
             Some((item.label, shortcut))
         });
         let mouse = [
+            ("Next workspace", "Ctrl + Page Down"),
+            ("Previous workspace", "Ctrl + Page Up"),
             ("Rename the object, in the hierarchy", "F2"),
             ("Add to the selection", "Ctrl or Shift + click"),
             ("Select, move, rotate, resize", "Q W E R"),
