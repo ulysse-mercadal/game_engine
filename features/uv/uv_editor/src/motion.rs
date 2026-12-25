@@ -1,0 +1,189 @@
+use glam::Vec2;
+
+/// How far a movement goes at once while Ctrl is held: a part of the image, degrees, and a part
+/// of the size.
+const STEPS: [f32; 3] = [1.0 / 16.0, 5.0, 0.1];
+
+/// What the user does to the selected points with the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionKind {
+    Move,
+    Turn,
+    Resize,
+}
+
+/// A change that follows the mouse until the user accepts it. Places are in pixels of the
+/// image, for things to keep their shape when it is not a square.
+#[derive(Clone, Debug)]
+pub struct Motion {
+    pub kind: MotionKind,
+    /// Size of the image.
+    pub size: Vec2,
+    pub start: Vec2,
+    /// What it turns and grows around.
+    pub center: Vec2,
+    /// The only axis that changes: 0 for the horizontal one, and 1 for the other.
+    pub axis: Option<usize>,
+    /// The number that the user writes.
+    pub typed: String,
+}
+
+/// Where points go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Change {
+    pub offset: Vec2,
+    /// In radians.
+    pub angle: f32,
+    pub scale: Vec2,
+}
+
+impl Motion {
+    /// `start` and `center` are texture coordinates.
+    pub fn new(kind: MotionKind, size: Vec2, start: Vec2, center: Vec2) -> Self {
+        Self {
+            kind,
+            size,
+            start: start * size,
+            center: center * size,
+            axis: None,
+            typed: String::new(),
+        }
+    }
+
+    /// Limits the change to an axis, or frees it if it already was.
+    pub fn hold(&mut self, axis: usize) {
+        self.axis = (self.axis != Some(axis)).then_some(axis);
+    }
+
+    /// Takes what can be a part of a number.
+    pub fn write(&mut self, text: &str) {
+        for letter in text.chars() {
+            match letter {
+                '-' if self.typed.starts_with('-') => _ = self.typed.remove(0),
+                '-' => self.typed.insert(0, '-'),
+                ',' | '.' if !self.typed.contains('.') => self.typed.push('.'),
+                '0'..='9' => self.typed.push(letter),
+                _ => {}
+            }
+        }
+    }
+
+    /// What the mouse asks for, at these texture coordinates.
+    pub fn change(&self, mouse: Vec2, by_steps: bool) -> Change {
+        let mouse = mouse * self.size;
+        let typed = self.typed.parse::<f32>().ok();
+        let step = |value: f32, step: f32| match by_steps {
+            true => (value / step).round() * step,
+            false => value,
+        };
+        let mut change = Change {
+            offset: Vec2::ZERO,
+            angle: 0.0,
+            scale: Vec2::ONE,
+        };
+        let [from, to] = [self.start, mouse].map(|place| place - self.center);
+        match self.kind {
+            MotionKind::Move => {
+                let moved = (mouse - self.start) / self.size;
+                let moved = moved.map(|it| step(it, STEPS[0]));
+                // A number is for the horizontal axis if the user did not choose.
+                let moved = typed.map_or(moved, |it| match self.axis {
+                    None => Vec2::new(it, 0.0),
+                    Some(_) => Vec2::splat(it),
+                });
+                change.offset = self.limit(moved, Vec2::ZERO);
+            }
+            MotionKind::Turn => {
+                let turned = from.angle_to(to).to_degrees();
+                let turned = if turned.is_finite() { turned } else { 0.0 };
+                change.angle = typed.unwrap_or(step(turned, STEPS[1])).to_radians();
+            }
+            MotionKind::Resize => {
+                let scale = to.length() / from.length().max(1.0);
+                let scale = typed.unwrap_or(step(scale, STEPS[2]));
+                change.scale = self.limit(Vec2::splat(scale), Vec2::ONE);
+            }
+        }
+        change
+    }
+
+    /// Texture coordinates of a point once it is changed.
+    pub fn apply(&self, change: &Change, uv: Vec2) -> Vec2 {
+        let from_center = (uv * self.size - self.center) * change.scale;
+        let turned = Vec2::from_angle(change.angle).rotate(from_center);
+        (self.center + turned) / self.size + change.offset
+    }
+
+    fn limit(&self, value: Vec2, usual: Vec2) -> Vec2 {
+        match self.axis {
+            Some(0) => Vec2::new(value.x, usual.y),
+            Some(_) => Vec2::new(usual.x, value.y),
+            None => value,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Vec2 = Vec2::new(200.0, 100.0);
+    const CENTER: Vec2 = Vec2::splat(0.5);
+
+    fn motion(kind: MotionKind) -> Motion {
+        Motion::new(kind, SIZE, Vec2::new(0.6, 0.5), CENTER)
+    }
+
+    fn moved(motion: &Motion, mouse: [f32; 2], by_steps: bool) -> Vec2 {
+        let change = motion.change(mouse.into(), by_steps);
+        motion.apply(&change, Vec2::new(0.75, 0.5))
+    }
+
+    fn assert_near(found: Vec2, expected: [f32; 2]) {
+        assert!(found.distance(expected.into()) < 1e-5, "{found}");
+    }
+
+    #[test]
+    fn points_follow_the_mouse() {
+        let mut motion = motion(MotionKind::Move);
+        assert_near(moved(&motion, [0.7, 0.7], false), [0.85, 0.7]);
+        assert_near(moved(&motion, [0.66, 0.5], true), [0.8125, 0.5]);
+        motion.hold(1);
+        assert_near(moved(&motion, [0.7, 0.7], false), [0.75, 0.7]);
+        motion.write("0.1x-");
+        assert_near(moved(&motion, [0.7, 0.7], false), [0.75, 0.4]);
+        motion.write("-");
+        motion.hold(1);
+        assert_near(moved(&motion, [0.7, 0.7], false), [0.85, 0.5]);
+    }
+
+    /// A quarter of the width is half of the height here.
+    #[test]
+    fn points_turn_without_getting_out_of_shape() {
+        let mut motion = motion(MotionKind::Turn);
+        assert_near(moved(&motion, [0.5, 0.9], false), [0.5, 1.0]);
+        motion.write("180");
+        assert_near(moved(&motion, [0.0, 0.0], false), [0.25, 0.5]);
+        // The mouse is on the center.
+        assert_near(
+            moved(
+                &super::Motion {
+                    typed: String::new(),
+                    ..motion
+                },
+                [0.5, 0.5],
+                false,
+            ),
+            [0.75, 0.5],
+        );
+    }
+
+    #[test]
+    fn points_go_away_from_the_center() {
+        let mut motion = motion(MotionKind::Resize);
+        assert_near(moved(&motion, [0.7, 0.5], false), [1.0, 0.5]);
+        assert_near(moved(&motion, [0.654, 0.5], true), [0.875, 0.5]);
+        motion.hold(1);
+        assert_near(moved(&motion, [0.7, 0.5], false), [0.75, 0.5]);
+    }
+}

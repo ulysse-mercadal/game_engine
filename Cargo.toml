@@ -114,6 +114,7 @@ scene_types = { path = "features/scene/scene_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
 
 uv = { path = "features/uv/uv" }
+uv_editor = { path = "features/uv/uv_editor" }
 uv_types = { path = "features/uv/uv_types" }
 stats_editor = { path = "features/stats/stats_editor" }
 
