@@ -150,50 +150,62 @@ impl RemoveBone {
                 users.entry(mesh.path.clone()).or_default().push(object);
             }
         }
+        let mut taken = Vec::new();
         for (path, objects) in users {
-            changes.extend(merge_in(world, &path, &objects, &gone, next.as_deref()));
+            let merge = MergeWeights {
+                path: &path,
+                objects: &objects,
+                gone: &gone,
+                next: next.as_deref(),
+            };
+            changes.extend(merge.changes(world, &mut taken));
         }
         changes
     }
 }
 
-/// Merges the weights of a bone in the mesh of some objects. If other objects draw the same mesh,
-/// with their own bones, these get a copy of it.
-///
-/// # Arguments
-///
-/// * `world` - where the objects are
-/// * `path` - the file of the mesh
-/// * `objects` - those that follow the bone
-/// * `gone` - the name of the bone
-/// * `next` - the name of the one that gets the weights
-fn merge_in(
-    world: &World,
-    path: &str,
-    objects: &[Entity],
-    gone: &str,
-    next: Option<&str>,
-) -> Vec<Box<dyn Command>> {
-    let Some(assets) = world.resource::<Assets>() else {
-        return Vec::new();
-    };
-    let Some(mesh) = assets.get::<StoredMesh>(path) else {
-        return Vec::new();
-    };
-    let mesh = merged(&mesh.0, gone, next);
-    let all = world.query::<(Entity, &EditableMesh)>();
-    let mut all = all.iter().filter(|(_, mesh)| mesh.path == path);
-    if all.all(|(object, _)| objects.contains(&object)) {
-        return vec![Box::new(ReplaceMesh::new(path, mesh))];
+/// Merges the weights of a bone in the mesh of some objects.
+struct MergeWeights<'a> {
+    /// The file of the mesh.
+    path: &'a str,
+    /// Those that follow the bone.
+    objects: &'a [Entity],
+    /// The name of the bone.
+    gone: &'a str,
+    /// The name of the one that gets the weights.
+    next: Option<&'a str>,
+}
+
+impl MergeWeights<'_> {
+    /// Changes the mesh. If other objects draw it too, with their own bones, these get a copy.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - where the objects are
+    /// * `taken` - the paths of the copies that were just made. The new one is added
+    fn changes(&self, world: &World, taken: &mut Vec<String>) -> Vec<Box<dyn Command>> {
+        let Some(assets) = world.resource::<Assets>() else {
+            return Vec::new();
+        };
+        let Some(mesh) = assets.get::<StoredMesh>(self.path) else {
+            return Vec::new();
+        };
+        let mesh = merged(&mesh.0, self.gone, self.next);
+        let all = world.query::<(Entity, &EditableMesh)>();
+        let mut users = all.iter().filter(|(_, mesh)| mesh.path == self.path);
+        if users.all(|(object, _)| self.objects.contains(&object)) {
+            return vec![Box::new(ReplaceMesh::new(self.path, mesh))];
+        }
+        let name = Path::new(self.path).file_stem().and_then(OsStr::to_str);
+        let path = free_path(Some(&assets), name.unwrap_or_default(), taken);
+        taken.push(path.clone());
+        let mut changes: Vec<Box<dyn Command>> = vec![Box::new(ReplaceMesh::new(&path, mesh))];
+        changes.extend(self.objects.iter().map(|object| {
+            let path = path.clone();
+            Box::new(SetComponent::new(*object, &EditableMesh { path })) as Box<dyn Command>
+        }));
+        changes
     }
-    let name = Path::new(path).file_stem().and_then(OsStr::to_str);
-    let path = free_path(Some(&assets), name.unwrap_or_default(), &[]);
-    let mut changes: Vec<Box<dyn Command>> = vec![Box::new(ReplaceMesh::new(&path, mesh))];
-    changes.extend(objects.iter().map(|object| {
-        let path = path.clone();
-        Box::new(SetComponent::new(*object, &EditableMesh { path })) as Box<dyn Command>
-    }));
-    changes
 }
 
 /// A mesh where the weights of a bone go to another one.
