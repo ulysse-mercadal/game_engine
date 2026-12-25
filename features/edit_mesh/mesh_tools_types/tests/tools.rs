@@ -1,88 +1,7 @@
-use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use edit_mesh_types::{Domain, names};
 use glam::{Vec2, Vec3};
+use mesh_testing::{assert_ball, cube, grid, volume};
 use mesh_tools_types::{Bevel, BevelTarget, bevel, keep_faces, smooth, triangulate_faces, weld};
-
-/// From -1 to 1 on each axis.
-fn cube() -> EditMesh {
-    let positions = (0..8).map(|index| {
-        let side = |axis: u32| if index >> axis & 1 == 1 { 1.0 } else { -1.0 };
-        Vec3::new(side(0), side(1), side(2))
-    });
-    let faces = [
-        vec![0, 2, 3, 1],
-        vec![4, 5, 7, 6],
-        vec![0, 1, 5, 4],
-        vec![2, 6, 7, 3],
-        vec![0, 4, 6, 2],
-        vec![1, 3, 7, 5],
-    ];
-    EditMesh::new(positions.collect(), &faces, &[]).unwrap()
-}
-
-/// Flat squares, facing up, with texture coordinates that follow the positions.
-fn grid(size: u32) -> EditMesh {
-    let positions =
-        (0..=size).flat_map(|z| (0..=size).map(move |x| Vec3::new(x as f32, 0.0, z as f32)));
-    let index = |x: u32, z: u32| z * (size + 1) + x;
-    let faces = (0..size).flat_map(|z| {
-        (0..size).map(move |x| {
-            vec![
-                index(x, z),
-                index(x, z + 1),
-                index(x + 1, z + 1),
-                index(x + 1, z),
-            ]
-        })
-    });
-    let mut mesh = EditMesh::new(positions.collect(), &faces.collect::<Vec<_>>(), &[]).unwrap();
-    let uv = (0..mesh.count(Domain::Corner) as u32).map(|corner| {
-        let position = mesh.position(mesh.corner_vertex(corner));
-        Vec2::new(position.x, position.z)
-    });
-    let uv: Vec<_> = uv.collect();
-    mesh.values_mut(Domain::Corner, names::UV)
-        .copy_from_slice(&uv);
-    mesh
-}
-
-fn volume(mesh: &EditMesh) -> f32 {
-    let parts = mesh.faces().map(|face| {
-        let points: Vec<_> = face
-            .vertices()
-            .map(|vertex| mesh.position(vertex))
-            .collect();
-        let sides = points.windows(2).skip(1);
-        sides
-            .map(|side| points[0].dot(side[0].cross(side[1])))
-            .sum::<f32>()
-            / 6.0
-    });
-    parts.sum()
-}
-
-/// Every edge has two faces that turn the same way, and there is no hole.
-fn assert_closed(mesh: &EditMesh) {
-    let topology = Topology::new(mesh);
-    for edge in 0..mesh.count(Domain::Edge) as u32 {
-        let starts = topology.edge_corners(edge).iter();
-        let starts: Vec<_> = starts.map(|corner| mesh.corner_vertex(*corner)).collect();
-        assert_eq!(
-            starts.len(),
-            2,
-            "the edge {edge} has {} faces",
-            starts.len()
-        );
-        assert_ne!(
-            starts[0], starts[1],
-            "the faces of the edge {edge} turn the same way"
-        );
-    }
-    let count = |domain| mesh.count(domain) as i32;
-    assert_eq!(
-        count(Domain::Vertex) - count(Domain::Edge) + count(Domain::Face),
-        2
-    );
-}
 
 const ROUND: Bevel = Bevel {
     target: BevelTarget::Edges,
@@ -98,7 +17,7 @@ fn a_cube_gets_round_edges() {
     for segments in 1..=6 {
         let settings = Bevel { segments, ..ROUND };
         let round = bevel(&cube, &settings, |_| 1.0);
-        assert_closed(&round);
+        assert_ball(&round);
         assert!(
             volume(&round) < 8.0 && volume(&round) > 7.3,
             "{}",
@@ -130,7 +49,7 @@ fn a_bevel_can_be_flat_or_keep_the_edge() {
             ..ROUND
         };
         let round = bevel(&cube, &settings, |_| 1.0);
-        assert_closed(&round);
+        assert_ball(&round);
         volume(&round)
     };
     let cut = self::volume(&bevel(&cube, &ROUND, |_| 1.0));
@@ -145,7 +64,7 @@ fn some_edges_can_be_cut_alone() {
         for segments in [1, 2, 3] {
             let settings = Bevel { segments, ..ROUND };
             let cut = bevel(&cube, &settings, |edge| f32::from(edge < count));
-            assert_closed(&cut);
+            assert_ball(&cut);
             assert!(volume(&cut) < 8.0 && volume(&cut) > 7.3);
         }
     }
@@ -164,10 +83,10 @@ fn corners_can_be_cut() {
             ..ROUND
         };
         let cut = bevel(&cube, &settings, |_| 1.0);
-        assert_closed(&cut);
+        assert_ball(&cut);
         assert!(volume(&cut) < 8.0 && volume(&cut) > 7.9);
         let one = bevel(&cube, &settings, |vertex| f32::from(vertex == 3));
-        assert_closed(&one);
+        assert_ball(&one);
     }
 }
 
@@ -231,7 +150,7 @@ fn vertices_at_the_same_place_are_merged() {
     assert_eq!(apart.count(Domain::Vertex), 24);
     let whole = weld(&apart, 1e-4, |_| true);
     assert_eq!(whole.count(Domain::Vertex), 8);
-    assert_closed(&whole);
+    assert_ball(&whole);
     assert_eq!(
         weld(&apart, 1e-4, |vertex| vertex < 4).count(Domain::Vertex),
         24
@@ -243,7 +162,7 @@ fn vertices_at_the_same_place_are_merged() {
 fn faces_are_cut_in_triangles() {
     let triangles = triangulate_faces(&cube(), |_| true);
     assert_eq!(triangles.count(Domain::Face), 12);
-    assert_closed(&triangles);
+    assert_ball(&triangles);
     assert!((volume(&triangles) - 8.0).abs() < 1e-4);
     assert_eq!(
         triangulate_faces(&cube(), |face| face == 0).count(Domain::Face),

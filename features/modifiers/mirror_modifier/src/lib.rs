@@ -1,0 +1,108 @@
+//! Copies a mesh on the other side of a plane.
+
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
+use engine_api::ecs::{Component, Entity};
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use glam::{Affine3A, Vec3};
+use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
+
+#[derive(Default)]
+struct MirrorPlugin;
+
+export_plugin!(MirrorPlugin);
+
+impl LogicPlugin for MirrorPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("mirror_modifier", env!("CARGO_PKG_VERSION")).depends_on("modeling")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        provide_modifier::<Mirror>(registrar);
+    }
+}
+
+/// The mesh and its reflection.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "modifier.mirror")]
+pub struct Mirror {
+    pub x: bool,
+    pub y: bool,
+    pub z: bool,
+    /// The middle is this object instead of the center of the mesh.
+    pub object: Option<Entity>,
+    /// Vertices closer than this distance to their reflection become one.
+    pub merge_distance: Option<f32>,
+}
+
+impl Default for Mirror {
+    fn default() -> Self {
+        Self {
+            x: true,
+            y: false,
+            z: false,
+            object: None,
+            merge_distance: Some(0.001),
+        }
+    }
+}
+
+impl Modifier for Mirror {
+    fn objects(&self) -> Vec<Entity> {
+        self.object.into_iter().collect()
+    }
+
+    fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
+        let place = self.object.and_then(|object| places.get(object));
+        let place = place.unwrap_or_default();
+        if !place.inverse().is_finite() {
+            return Err(ModifierError::new("the object of the mirror is flat"));
+        }
+        let axes = [(self.x, Vec3::X), (self.y, Vec3::Y), (self.z, Vec3::Z)];
+        let axes = axes.into_iter().filter(|(is_used, _)| *is_used);
+        Ok(axes.fold(mesh.clone(), |mesh, (_, axis)| {
+            let reflection = Affine3A::from_scale(Vec3::ONE - axis * 2.0);
+            let reflection = place * reflection * place.inverse();
+            self.reflect(&mesh, reflection)
+        }))
+    }
+}
+
+impl Mirror {
+    fn reflect(&self, mesh: &EditMesh, reflection: Affine3A) -> EditMesh {
+        let reflected = |vertex| reflection.transform_point3(mesh.position(vertex));
+        let is_merged = |vertex| {
+            let distance = mesh.position(vertex).distance(reflected(vertex));
+            self.merge_distance.is_some_and(|merged| distance <= merged)
+        };
+        let vertices = 0..mesh.count(Domain::Vertex) as u32;
+        let mut builder = MeshBuilder::new(mesh);
+        for vertex in vertices.clone() {
+            let position = match is_merged(vertex) {
+                true => mesh.position(vertex).midpoint(reflected(vertex)),
+                false => mesh.position(vertex),
+            };
+            builder.vertex(position, Mix::copy(vertex));
+        }
+        let others = vertices.map(|vertex| match is_merged(vertex) {
+            true => vertex,
+            false => builder.vertex(reflected(vertex), Mix::copy(vertex)),
+        });
+        let others: Vec<_> = others.collect();
+        for (edge, ends) in (0..).zip(mesh.edges()) {
+            builder.edge(*ends, Mix::copy(edge));
+            builder.edge(ends.map(|end| others[end as usize]), Mix::copy(edge));
+        }
+        for (index, face) in (0..).zip(mesh.faces()) {
+            builder.copy_face(index, |vertex| vertex);
+            // One that is in the plane would be there twice.
+            if face.vertices().all(is_merged) {
+                continue;
+            }
+            let corners = face.vertices().zip(face.indices()).rev();
+            let corners = corners.map(|(old, corner)| (others[old as usize], Mix::copy(corner)));
+            builder.face(corners, Mix::copy(index));
+        }
+        builder.finish()
+    }
+}

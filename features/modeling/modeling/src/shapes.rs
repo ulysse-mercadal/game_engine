@@ -161,7 +161,7 @@ impl Shapes {
         for (object, name) in objects {
             let old = before.remove(object);
             let is_ready = self.shapes[name].done.is_some();
-            let Some(name) = Some(name.clone()).filter(|_| is_ready).or(old) else {
+            let Some(name) = is_ready.then(|| name.clone()).or(old) else {
                 continue;
             };
             let done = self.shapes.get(&name).and_then(|shape| shape.done.as_ref());

@@ -17,6 +17,7 @@ members = [
     "features/*/*",
     "player",
     "tests/architecture",
+    "tests/mesh_testing",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
     "tests/render_testing",
@@ -65,6 +66,18 @@ gizmo_editor = { path = "features/gizmo/gizmo_editor" }
 mesh_tools_types = { path = "features/edit_mesh/mesh_tools_types" }
 modeling = { path = "features/modeling/modeling" }
 modeling_types = { path = "features/modeling/modeling_types" }
+array_modifier = { path = "features/modifiers/array_modifier" }
+bevel_modifier = { path = "features/modifiers/bevel_modifier" }
+cast_modifier = { path = "features/modifiers/cast_modifier" }
+deform_modifier = { path = "features/modifiers/deform_modifier" }
+mirror_modifier = { path = "features/modifiers/mirror_modifier" }
+screw_modifier = { path = "features/modifiers/screw_modifier" }
+smooth_modifier = { path = "features/modifiers/smooth_modifier" }
+solidify_modifier = { path = "features/modifiers/solidify_modifier" }
+subdivision_modifier = { path = "features/modifiers/subdivision_modifier" }
+triangulate_modifier = { path = "features/modifiers/triangulate_modifier" }
+weld_modifier = { path = "features/modifiers/weld_modifier" }
+wireframe_modifier = { path = "features/modifiers/wireframe_modifier" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 scene = { path = "features/scene/scene" }
@@ -76,6 +89,7 @@ shader_pass = { path = "features/shader_pass/shader_pass" }
 
 stats_editor = { path = "features/stats/stats_editor" }
 
+mesh_testing = { path = "tests/mesh_testing" }
 render_testing = { path = "tests/render_testing" }
 fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
 

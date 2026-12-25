@@ -18,9 +18,6 @@ engine_api::extension_point! {
 /// It is a component with its settings, on a child of the object that also has a
 /// [`StackedModifier`]. The editor shows its fields like those of any component.
 pub trait Modifier: Component + Clone + PartialEq + Default {
-    /// Its name in menus, in English.
-    const LABEL: &'static str;
-
     /// Other objects whose place matters. It can only use those in [`Modifier::apply`].
     fn objects(&self) -> Vec<Entity> {
         Vec::new()
@@ -78,8 +75,6 @@ pub struct StackedModifier {
 
 /// Any [`Modifier`], without knowing its type.
 pub trait ModifierKind: Send + Sync {
-    fn label(&self) -> &'static str;
-
     /// Id of the component that has its settings.
     fn component(&self) -> &'static str;
 
@@ -119,10 +114,6 @@ impl<T: Modifier> ModifierSettings for T {
 struct Kind<T>(PhantomData<fn() -> T>);
 
 impl<T: Modifier> ModifierKind for Kind<T> {
-    fn label(&self) -> &'static str {
-        T::LABEL
-    }
-
     fn component(&self) -> &'static str {
         T::ID
     }

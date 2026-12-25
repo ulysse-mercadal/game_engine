@@ -23,8 +23,6 @@ struct Push {
 }
 
 impl Modifier for Push {
-    const LABEL: &'static str = "Push";
-
     fn objects(&self) -> Vec<Entity> {
         self.toward.into_iter().collect()
     }
