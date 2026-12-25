@@ -7,7 +7,6 @@ use engine_api::{Assets, Batch, Command, CommandError, Duplicate};
 use modeling_types::OwnMeshes;
 use scene_types::{Mesh, MeshInstance};
 use std::collections::HashSet;
-use std::sync::Arc;
 
 /// Whether the user can change the mesh of an object, maybe once it is
 /// [made editable](modeling_editor_types::MakeMeshEditable).
@@ -78,6 +77,7 @@ mod tests {
     use crate::state::stored;
     use engine_api::ecs::ChildOf;
     use scene_types::Name;
+    use std::sync::Arc;
 
     #[test]
     fn a_copy_has_its_own_mesh() {

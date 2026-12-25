@@ -100,7 +100,7 @@ impl Action for AddModifier {
         let kinds = looks.filter_map(|look| {
             Some(ActionKind {
                 label: look.label,
-                settings: ctx.world.component(look.component)?.clone(),
+                settings: *ctx.world.component(look.component)?,
                 look: ctx.looks.get(look.component).cloned(),
             })
         });
