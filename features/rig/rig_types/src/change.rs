@@ -1,3 +1,4 @@
+use crate::attach::known_bones;
 use crate::place::real_transform;
 use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
 use engine_api::ecs::{ChildOf, Entity, World};
@@ -7,7 +8,7 @@ use engine_api::{
 use glam::{Affine3A, Vec3};
 use modeling_types::free_path;
 use scene_types::{GlobalTransform, Name, Transform};
-use skeleton_types::{Binding, Bone, find_around};
+use skeleton_types::{Binding, Bone, SkeletonBone, Skin, find_around};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::path::Path;
@@ -137,18 +138,21 @@ impl RemoveBone {
         let next = parent.and_then(|parent| name(parent.0));
         let mut changes: Vec<Box<dyn Command>> = Vec::new();
         let mut users: BTreeMap<String, Vec<Entity>> = BTreeMap::new();
-        for (object, binding) in world.query::<(Entity, &Binding)>().iter() {
+        for (object, _) in world.query::<(Entity, &Skin)>().iter() {
+            let mut bones = known_bones(world, object).unwrap_or_default();
             let found = find_around(world, object, [gone.as_str()].into_iter());
-            let is_bent = binding.bones.iter().any(|bone| bone.name == gone);
+            let is_bent = bones.iter().any(|bone| bone.name == gone);
             if !is_bent || found != [Some(self.0)] {
                 continue;
             }
-            let mut binding = binding.clone();
-            binding.bones.retain(|bone| bone.name != gone);
-            changes.push(Box::new(SetComponent::new(object, &binding)));
-            if let Some(mesh) = world.get::<EditableMesh>(object) {
-                users.entry(mesh.path.clone()).or_default().push(object);
+            match world.get::<EditableMesh>(object) {
+                Some(mesh) => {
+                    bones.retain(|bone| bone.name != gone);
+                    users.entry(mesh.path.clone()).or_default().push(object);
+                }
+                None => self.follow_next(world, &mut bones, &gone, next.as_deref()),
             }
+            changes.push(Box::new(SetComponent::new(object, &Binding { bones })));
         }
         let mut taken = Vec::new();
         for (path, objects) in users {
@@ -161,6 +165,35 @@ impl RemoveBone {
             changes.extend(merge.changes(world, &mut taken));
         }
         changes
+    }
+
+    /// Makes what followed the bone in the mesh of a file follow the one before. The mesh cannot
+    /// change and knows its bones by their positions, so none of them leaves.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the bones are.
+    /// * `bones` - Those that the mesh is attached to.
+    /// * `gone` - The name of the bone.
+    /// * `next` - The name of the one before.
+    fn follow_next(
+        &self,
+        world: &World,
+        bones: &mut [SkeletonBone],
+        gone: &str,
+        next: Option<&str>,
+    ) {
+        let Some(next) = next else {
+            return;
+        };
+        let known = bones.iter().find(|bone| bone.name == next).cloned();
+        let from_next = real_transform(world, self.0);
+        for bone in bones.iter_mut().filter(|bone| bone.name == gone) {
+            *bone = known.clone().unwrap_or_else(|| SkeletonBone {
+                name: next.to_owned(),
+                from_mesh: from_next * bone.from_mesh,
+            });
+        }
     }
 }
 

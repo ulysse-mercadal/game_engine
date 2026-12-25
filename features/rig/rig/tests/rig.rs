@@ -88,9 +88,13 @@ impl Fixture {
     /// The corners around what is drawn, in the world. `None` if no bone pulls it.
     fn bounds(&self) -> Option<[Vec3; 2]> {
         let world = self.world();
-        let drawn = world.get::<DrawnMeshes>(self.post)?;
+        let drawn = world.get::<DrawnMeshes>(self.post);
         let assets = world.resource::<Assets>()?;
-        let name = &drawn.0[0].mesh;
+        let name = match &drawn {
+            Some(drawn) => drawn.0[0].mesh.clone(),
+            None => world.get::<MeshInstance>(self.post)?.mesh.clone(),
+        };
+        let name = &name;
         let (mesh, influences) = (assets.get::<Mesh>(name)?, assets.get::<Influences>(name)?);
         let (skin, binding) = (world.get::<Skin>(self.post)?, world.get(self.post));
         let skeleton = Skeleton::of(&assets, &skin, binding.as_deref(), influences)?;
@@ -218,14 +222,14 @@ fn two_bones_with_the_same_name_are_refused() {
     assert!(fixture.world().has::<MeshInstance>(fixture.post));
 }
 
-#[test]
-fn a_mesh_of_a_file_keeps_its_bones_once_editable() {
+/// The post, as if it came from a file with its bones: `high` holds the top, and `low` the rest.
+fn post_of_a_file() -> Fixture {
     let mut fixture = Fixture::new();
     let post = fixture.post;
     let mut assets = fixture.world().resource_mut::<Assets>().unwrap();
-    let bones = ["high", "low"].map(|name| SkeletonBone {
+    let bones = [("high", Vec3::ZERO), ("low", Vec3::Y)].map(|(name, place)| SkeletonBone {
         name: name.to_owned(),
-        from_mesh: Affine3A::IDENTITY,
+        from_mesh: Affine3A::from_translation(place),
     });
     let bones = bones.to_vec();
     assets.insert("post", Skeleton { bones });
@@ -240,7 +244,38 @@ fn a_mesh_of_a_file_keeps_its_bones_once_editable() {
     let skin = Skin {
         skeleton: "post".to_owned(),
     };
-    fixture.engine.world_mut().insert(post, skin).unwrap();
+    let world = fixture.engine.world_mut();
+    let model = world.spawn(Transform::default()).unwrap();
+    world.insert(fixture.low, ChildOf(model)).unwrap();
+    world.insert(post, ChildOf(model)).unwrap();
+    world.insert(post, skin).unwrap();
+    fixture.update();
+    fixture
+}
+
+#[test]
+fn a_bone_removed_from_a_file_gives_its_vertices_to_the_one_before() {
+    let mut fixture = post_of_a_file();
+    let undo = fixture.run(RemoveBone(fixture.high)).unwrap();
+    fixture.move_low();
+    assert!(is_close(fixture.bounds(), moved_box()));
+
+    let make_editable = modeling_types::MakeEditable(fixture.post);
+    let make_file = fixture.run(make_editable).unwrap();
+    assert_eq!(fixture.stored().weights().groups(), ["low"]);
+    assert!(is_close(fixture.bounds(), moved_box()));
+
+    make_file.apply(fixture.engine.world_mut()).unwrap();
+    undo.apply(fixture.engine.world_mut()).unwrap();
+    fixture.update();
+    assert!(!fixture.world().has::<Binding>(fixture.post));
+    assert!(is_close(fixture.bounds(), moved_box()));
+}
+
+#[test]
+fn a_mesh_of_a_file_keeps_its_bones_once_editable() {
+    let mut fixture = post_of_a_file();
+    let post = fixture.post;
     fixture.run(modeling_types::MakeEditable(post)).unwrap();
     let mesh = fixture.stored();
     assert_eq!(mesh.weights().groups(), ["high", "low"]);
@@ -380,7 +415,13 @@ fn add_copy(fixture: &mut Fixture, mesh: &EditableMesh, binding: &Binding) -> En
         parent = world.spawn(bone).unwrap();
     }
     let place = Transform::default();
-    let copy = (mesh.clone(), binding.clone(), place, ChildOf(model));
+    let copy = (
+        mesh.clone(),
+        Skin::default(),
+        binding.clone(),
+        place,
+        ChildOf(model),
+    );
     world.spawn(copy).unwrap()
 }
 
@@ -433,7 +474,8 @@ fn removing_a_bone_copies_each_shared_mesh_apart() {
     Box::new(replace).apply(world).unwrap();
     let shared = EditableMesh { path };
     let place = (Transform::at(Vec3::Y), ChildOf(fixture.low));
-    let other = (shared.clone(), binding.clone(), place.0, place.1);
+    let skin = Skin::default();
+    let other = (shared.clone(), skin, binding.clone(), place.0, place.1);
     let other = world.spawn(other).unwrap();
     for mesh in [&first, &shared] {
         add_copy(&mut fixture, mesh, &binding);
