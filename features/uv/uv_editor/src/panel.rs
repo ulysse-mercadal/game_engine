@@ -1,17 +1,19 @@
 use crate::changes::{ChangeLook, EDIT, SELECT};
+use crate::draw::draw;
+use crate::gesture::{Gesture, MOTIONS};
 use crate::looks::MENU;
-use crate::motion::{Motion, MotionKind};
-use crate::operations;
+use crate::motion::MotionKind;
+use crate::operations::{self, Running};
 use crate::shape::{Edited, Shape};
 use edit_mesh_types::{EditMesh, ReplaceMesh};
 use editor_api::egui::{
-    Align, Align2, Color32, CursorIcon, Event, FontId, Key, KeyboardShortcut, Layout, Mesh,
-    Modifiers, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
+    Align, Key, KeyboardShortcut, Layout, Modifiers, PointerButton, Popup, Pos2, Rect, Response,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Button, Entry, Icon, Theme, empty_state, menu, tool_button, tr};
 use editor_api::{Commands, GameState, Level, Panel, PanelContext};
 use engine_api::Assets;
-use glam::{UVec2, Vec2};
+use glam::UVec2;
 use material_editor_types::{ImagePlace, ImageView};
 use scene_types::Image;
 use std::sync::Arc;
@@ -19,8 +21,6 @@ use uv_types::Element;
 
 /// How close the mouse has to be, in points.
 const REACH: f32 = 10.0;
-/// More points than this are only drawn when the user looks closer.
-const MAX_POINTS: usize = 5_000;
 /// Of the place where an image would be, in pixels.
 const NO_IMAGE: UVec2 = UVec2::splat(1024);
 const ELEMENTS: [(Element, Key, &str); 4] = [
@@ -28,11 +28,6 @@ const ELEMENTS: [(Element, Key, &str); 4] = [
     (Element::Edge, Key::Num2, "Edges"),
     (Element::Face, Key::Num3, "Faces"),
     (Element::Island, Key::Num4, "Islands"),
-];
-const MOTIONS: [(MotionKind, Key, &str); 3] = [
-    (MotionKind::Move, Key::G, "Move"),
-    (MotionKind::Turn, Key::R, "Turn"),
-    (MotionKind::Resize, Key::S, "Resize"),
 ];
 
 /// The texture coordinates of the mesh that is edited.
@@ -44,29 +39,22 @@ pub struct UvPanel {
     gesture: Option<Gesture>,
     /// Where the user started a rectangle.
     corner: Option<Pos2>,
-}
-
-/// Points that follow the mouse.
-struct Gesture {
-    motion: Motion,
-    path: String,
-    /// What the user sees meanwhile.
-    shown: Arc<EditMesh>,
-    places: Vec<Vec2>,
-    /// It ends when the button goes up, instead of with a click.
-    is_held: bool,
+    running: Option<Running>,
 }
 
 /// What a panel needs to change the mesh.
-struct Work<'a> {
-    commands: &'a mut Commands,
-    path: &'a str,
+pub struct Work<'a> {
+    pub commands: &'a mut Commands,
+    pub path: &'a str,
 }
 
 impl Work<'_> {
-    fn run(&mut self, label: &str, mesh: EditMesh) {
-        self.commands
-            .run(tr(label), ReplaceMesh::new(self.path, mesh));
+    /// Nothing if there is no new mesh.
+    pub fn run(&mut self, label: &str, mesh: Option<EditMesh>) {
+        if let Some(mesh) = mesh {
+            let change = ReplaceMesh::new(self.path, mesh);
+            self.commands.run(tr(label), change);
+        }
     }
 }
 
@@ -94,13 +82,20 @@ impl Panel for UvPanel {
         let Some(place) = self.image(ui, ctx, &response, &edited) else {
             return;
         };
-        self.draw(ui, &place);
+        if let Some(shape) = &self.shape {
+            let gesture = self.gesture.as_ref();
+            let places = gesture.map_or(&shape.points.places, |gesture| &gesture.places);
+            draw(ui, &place, shape, places);
+        }
         if ctx.game == GameState::Stopped {
             let mut work = Work {
                 commands: ctx.commands,
                 path: &edited.path,
             };
             self.work(ui, &response, &place, &mut work);
+        } else {
+            self.gesture = None;
+            self.corner = None;
         }
         self.controls(ui, ctx, area, &edited);
     }
@@ -112,10 +107,11 @@ impl UvPanel {
         let Some(edited) = edited else {
             self.shape = None;
             self.gesture = None;
+            self.corner = None;
             return;
         };
         if let Some(gesture) = &self.gesture {
-            if Arc::ptr_eq(&gesture.shown, &edited.mesh) {
+            if gesture.path == edited.path && gesture.knows(&edited.mesh) {
                 return;
             }
             // Something else changed it: what the user was doing makes no sense anymore.
@@ -123,6 +119,7 @@ impl UvPanel {
         }
         let is_known = |shape: &Shape| Arc::ptr_eq(&shape.mesh, &edited.mesh);
         if !self.shape.as_ref().is_some_and(is_known) {
+            self.corner = None;
             self.shape = Shape::new(edited.mesh.clone());
         }
     }
@@ -141,70 +138,6 @@ impl UvPanel {
         let place = self.view.follow(ui, response, size);
         self.view.draw(ui, &place, &assets, name);
         Some(place)
-    }
-
-    fn draw(&self, ui: &Ui, place: &ImagePlace) {
-        let painter = ui.painter_at(place.area);
-        let theme = Theme::of(ui);
-        painter.rect_stroke(
-            place.rect(),
-            0.0,
-            Stroke::new(1.0, theme.outline),
-            StrokeKind::Outside,
-        );
-        let Some(shape) = &self.shape else {
-            return;
-        };
-        let places = self.gesture.as_ref().map(|gesture| &gesture.places);
-        let places = places.unwrap_or(&shape.points.places);
-        let on_screen: Vec<_> = places.iter().map(|uv| place.on_screen(*uv)).collect();
-        let is_selected = |point: u32| shape.selected[point as usize];
-        let mut faces = Mesh::default();
-        let fill = theme.green.gamma_multiply(0.25);
-        for face in shape.points.faces() {
-            let points = shape.points.face_points(&shape.mesh, *face);
-            if points.clone().all(is_selected) {
-                let first = faces.vertices.len() as u32;
-                points
-                    .clone()
-                    .for_each(|it| faces.colored_vertex(on_screen[it as usize], fill));
-                for corner in 2..points.count() as u32 {
-                    faces.add_triangle(first, first + corner - 1, first + corner);
-                }
-            }
-        }
-        painter.add(faces);
-        for side in shape.points.sides() {
-            let ends = side.points.map(|point| on_screen[point as usize]);
-            if !Rect::from_two_pos(ends[0], ends[1]).intersects(place.area) {
-                continue;
-            }
-            let line = match side {
-                _ if side.points.into_iter().all(is_selected) => Stroke::new(2.0, theme.green),
-                side if side.is_cut => Stroke::new(1.5, theme.warning),
-                _ => Stroke::new(1.0, Color32::from_white_alpha(130)),
-            };
-            painter.line_segment(ends, line);
-        }
-        let seen = on_screen
-            .iter()
-            .zip(0..)
-            .filter(|(it, _)| place.area.contains(**it));
-        if seen.clone().take(MAX_POINTS + 1).count() <= MAX_POINTS {
-            for (center, point) in seen {
-                let color = match () {
-                    () if is_selected(point) => theme.green,
-                    () if shape.pinned[point as usize] => theme.error,
-                    () => Color32::WHITE,
-                };
-                let radius = if shape.pinned[point as usize] {
-                    4.0
-                } else {
-                    2.5
-                };
-                painter.circle(*center, radius, color, Stroke::new(1.0, Color32::BLACK));
-            }
-        }
     }
 
     /// The mouse and the keyboard.
@@ -277,8 +210,8 @@ impl UvPanel {
             let is_pressed = look
                 .key
                 .is_some_and(|(modifiers, key)| is_pressed(ui, modifiers, key));
-            if is_pressed && let Some(mesh) = look.change.apply(shape) {
-                return work.run(look.label, mesh);
+            if is_pressed {
+                return work.run(look.label, look.change.apply(shape));
             }
         }
     }
@@ -328,9 +261,23 @@ impl UvPanel {
     }
 
     /// What the plugins bring to the menu.
-    fn operations(&self, ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, is_enabled: bool) {
+    fn operations(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &mut PanelContext,
+        edited: &Edited,
+        is_enabled: bool,
+    ) {
+        let is_hovered = ui.rect_contains_pointer(ui.clip_rect());
+        self.take_result(ctx, edited);
+        let is_enabled = is_enabled && self.running.is_none();
+        let button = Button::new(tr(MENU.label)).show(ui);
+        let mut keys = MENU.shortcuts.iter();
+        if is_hovered && keys.any(|it| is_pressed(ui, it.modifiers, it.logical_key)) {
+            Popup::open_id(ui.ctx(), Popup::default_response_id(&button));
+        }
         let mut chosen = None;
-        menu(&Button::new(tr(MENU.label)).show(ui), |ui| {
+        menu(&button, |ui| {
             for (id, entry) in operations::entries(ctx.extensions, &MENU) {
                 let line = Entry::new(tr(entry.label)).enabled(is_enabled);
                 if line.show(ui).clicked() {
@@ -338,134 +285,36 @@ impl UvPanel {
                 }
             }
         });
-        let Some((id, entry)) = chosen else {
+        if let Some((id, entry)) = chosen {
+            match Running::start(ctx.world, edited, id, &entry) {
+                Ok(running) => self.running = Some(running),
+                Err(error) => ctx.messages.add(Level::Error, tr(entry.label), error),
+            }
+        }
+        if self.running.is_some() {
+            ui.spinner();
+        }
+    }
+
+    /// Uses what an operation gave, unless the mesh changed meanwhile.
+    fn take_result(&mut self, ctx: &mut PanelContext, edited: &Edited) {
+        let Some(result) = self.running.as_ref().and_then(Running::result) else {
             return;
         };
-        match operations::run(ctx.world, &edited.mesh, id, &entry) {
-            Ok(mesh) => {
-                let change = ReplaceMesh::new(edited.path.as_str(), mesh);
-                ctx.commands.run(tr(entry.label), change);
-            }
-            Err(error) => ctx.messages.add(Level::Error, tr(entry.label), error),
-        }
-    }
-}
-
-impl Gesture {
-    /// `None` if nothing is selected.
-    fn new(
-        kind: MotionKind,
-        shape: &Shape,
-        place: &ImagePlace,
-        start: Pos2,
-        path: &str,
-        is_held: bool,
-    ) -> Option<Self> {
-        let [low, high] = shape.selected_box()?;
-        let size = place.size.as_vec2();
-        Some(Self {
-            motion: Motion::new(kind, size, place.uv(start), (low + high) / 2.0),
-            path: path.to_owned(),
-            shown: shape.mesh.clone(),
-            places: shape.points.places.clone(),
-            is_held,
-        })
-    }
-
-    /// Returns `None` once it is over.
-    fn go_on(
-        mut self,
-        ui: &Ui,
-        shape: &Shape,
-        place: &ImagePlace,
-        pointer: Option<Pos2>,
-        work: &mut Work,
-    ) -> Option<Self> {
-        self.read_keys(ui);
-        let (is_done, is_canceled, by_steps) = ui.input(|input| {
-            let is_done = match self.is_held {
-                true => !input.pointer.primary_down(),
-                false => input.pointer.primary_pressed() || input.key_pressed(Key::Enter),
-            };
-            let is_canceled = input.key_pressed(Key::Escape) || input.pointer.secondary_pressed();
-            (is_done, is_canceled, input.modifiers.command)
-        });
-        let is_elsewhere = self.path != work.path;
-        if is_canceled || is_elsewhere {
-            self.show(shape.mesh.clone(), work);
-            return None;
-        }
-        if let Some(pointer) = pointer {
-            let change = self.motion.change(place.uv(pointer), by_steps);
-            let places = shape.points.places.iter().zip(&shape.selected);
-            let places = places.map(|(old, is_selected)| match is_selected {
-                true => self.motion.apply(&change, *old),
-                false => *old,
-            });
-            let places: Vec<_> = places.collect();
-            self.write(ui, place, &change);
-            if places != self.places {
-                self.places = places;
-                self.show(Arc::new(shape.with_places(&self.places)), work);
-            }
-        }
-        if !is_done {
-            ui.ctx().set_cursor_icon(CursorIcon::Move);
-            return Some(self);
-        }
-        if self.places != shape.points.places {
-            self.show(shape.mesh.clone(), work);
-            let label = MOTIONS.iter().find(|(kind, ..)| *kind == self.motion.kind);
-            let label = label.map_or("", |(.., label)| label);
-            work.run(label, shape.with_places(&self.places));
-        }
-        None
-    }
-
-    fn read_keys(&mut self, ui: &Ui) {
-        ui.input(|input| {
-            for (axis, key) in [Key::X, Key::Y].into_iter().enumerate() {
-                if input.key_pressed(key) {
-                    self.motion.hold(axis);
-                }
-            }
-            for event in &input.events {
-                match event {
-                    Event::Text(text) => self.motion.write(text),
-                    Event::Key {
-                        key: Key::Backspace,
-                        pressed: true,
-                        ..
-                    } => _ = self.motion.typed.pop(),
-                    _ => {}
-                }
-            }
-        });
-    }
-
-    fn show(&mut self, mesh: Arc<EditMesh>, work: &mut Work) {
-        self.shown = mesh.clone();
-        work.commands.preview(ReplaceMesh {
-            path: self.path.clone(),
-            mesh: Some(mesh),
-        });
-    }
-
-    /// Says how far it went, at the bottom of the image.
-    fn write(&self, ui: &Ui, place: &ImagePlace, change: &crate::motion::Change) {
-        let text = match self.motion.kind {
-            MotionKind::Move => format!("{:.3}  {:.3}", change.offset.x, change.offset.y),
-            MotionKind::Turn => format!("{:.1}°", change.angle.to_degrees()),
-            MotionKind::Resize => format!("{:.3}  {:.3}", change.scale.x, change.scale.y),
+        let Some(running) = self.running.take() else {
+            return;
         };
-        let theme = Theme::of(ui);
-        let painter = ui.painter_at(place.area);
-        let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), theme.text);
-        let bottom = place.area.center_bottom() - vec2(0.0, 24.0);
-        let area = Align2::CENTER_CENTER.anchor_size(bottom, galley.size());
-        let around = area.expand2(vec2(14.0, 7.0));
-        painter.rect_filled(around, around.height() / 2.0, theme.header);
-        painter.galley(area.min, galley, theme.text);
+        match result {
+            Ok(mesh) if running.is_for(edited) => {
+                let change = ReplaceMesh::new(edited.path.as_str(), mesh);
+                ctx.commands.run(tr(running.label), change);
+            }
+            Ok(_) => {
+                let text = tr("The mesh changed meanwhile, so nothing was done.");
+                ctx.messages.add(Level::Warning, tr(running.label), text);
+            }
+            Err(error) => ctx.messages.add(Level::Error, tr(running.label), error),
+        }
     }
 }
 
@@ -507,9 +356,7 @@ fn drag_box(
         _ => is_in,
     });
     let selected: Vec<_> = selected.collect();
-    if selected != shape.selected {
-        work.run("Select", shape.with_selected(&selected));
-    }
+    work.run("Select", shape.with_selected(&selected));
     None
 }
 

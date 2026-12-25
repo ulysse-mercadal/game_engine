@@ -75,16 +75,18 @@ impl Change {
         let selected = &shape.selected;
         let marks = |is_on: &dyn Fn(usize) -> bool| (0..count).map(is_on).collect::<Vec<_>>();
         let new = match self {
-            Self::SelectAll => shape.with_selected(&vec![true; count]),
-            Self::SelectNothing => shape.with_selected(&vec![false; count]),
-            Self::Invert => shape.with_selected(&marks(&|point| !selected[point])),
+            Self::SelectAll => shape.with_selected(&vec![true; count])?,
+            Self::SelectNothing => shape.with_selected(&vec![false; count])?,
+            Self::Invert => shape.with_selected(&marks(&|point| !selected[point]))?,
             Self::SelectLinked => {
                 let linked = shape.points.linked(&shape.mesh, &shape.topology, selected);
-                shape.with_selected(&linked)
+                shape.with_selected(&linked)?
             }
-            Self::Pin => shape.with_pinned(&marks(&|point| shape.pinned[point] || selected[point])),
+            Self::Pin => {
+                shape.with_pinned(&marks(&|point| shape.pinned[point] || selected[point]))?
+            }
             Self::Unpin => {
-                shape.with_pinned(&marks(&|point| shape.pinned[point] && !selected[point]))
+                shape.with_pinned(&marks(&|point| shape.pinned[point] && !selected[point]))?
             }
             Self::Stitch => {
                 let uvs = shape
@@ -108,11 +110,7 @@ impl Change {
                 shape.moved(|place, middle| Vec2::new(place.x, 2.0 * middle.y - place.y))?
             }
         };
-        (!new.looks_like(&shape.mesh) || self.selects()).then_some(new)
-    }
-
-    fn selects(self) -> bool {
-        SELECT.iter().any(|look| look.change == self)
+        Some(new).filter(|new| *new != *shape.mesh)
     }
 }
 

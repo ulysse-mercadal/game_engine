@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, Topology, triangulate};
 use editor_api::{Selection, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
@@ -29,8 +29,11 @@ impl Edited {
 
 /// The color of the first material that is found: the one of a selected face, or the first.
 fn image_of(world: WorldView, assets: &Assets, object: Entity, mesh: &EditMesh) -> Option<String> {
-    let face = Selected::of(mesh).elements(Domain::Face).next();
-    let material = mesh.materials().get(mesh.face_material(face.unwrap_or(0)));
+    let selected = Selected::of(mesh).elements(Domain::Face).next();
+    let face = selected.or((mesh.count(Domain::Face) > 0).then_some(0));
+    let material = mesh
+        .materials()
+        .get(face.map_or(0, |face| mesh.face_material(face)));
     let own = world
         .get::<MeshInstance>(object)
         .map(|it| it.material.clone());
@@ -45,6 +48,8 @@ pub struct Shape {
     pub map: String,
     pub topology: Topology,
     pub points: UvPoints,
+    /// The points of the triangles of the faces.
+    pub triangles: Vec<[u32; 3]>,
     /// For each point.
     pub selected: Vec<bool>,
     pub pinned: Vec<bool>,
@@ -64,6 +69,7 @@ impl Shape {
         Some(Self {
             selected: list(names::SELECTED),
             pinned: list(names::PINNED),
+            triangles: triangles_of(&mesh, &points),
             map,
             topology,
             points,
@@ -71,14 +77,14 @@ impl Shape {
         })
     }
 
-    /// The mesh with other points selected.
-    pub fn with_selected(&self, selected: &[bool]) -> EditMesh {
-        self.with_marks(names::SELECTED, selected)
+    /// The mesh with other points selected. `None` if they are already.
+    pub fn with_selected(&self, selected: &[bool]) -> Option<EditMesh> {
+        (selected != self.selected).then(|| self.with_marks(names::SELECTED, selected))
     }
 
     /// The mesh with other points that unfolding leaves in place.
-    pub fn with_pinned(&self, pinned: &[bool]) -> EditMesh {
-        self.with_marks(names::PINNED, pinned)
+    pub fn with_pinned(&self, pinned: &[bool]) -> Option<EditMesh> {
+        (pinned != self.pinned).then(|| self.with_marks(names::PINNED, pinned))
     }
 
     fn with_marks(&self, name: &str, points: &[bool]) -> EditMesh {
@@ -102,6 +108,20 @@ impl Shape {
         let places = places.filter_map(|(place, is_in)| is_in.then_some([*place; 2]));
         places.reduce(|[low, high], [place, _]| [low.min(place), high.max(place)])
     }
+}
+
+/// As the surface is cut, so that the faces that are drawn are the ones of the model.
+fn triangles_of(mesh: &EditMesh, points: &UvPoints) -> Vec<[u32; 3]> {
+    let triangles = points.faces().iter().flat_map(|face| {
+        let around = mesh.face(*face);
+        let places = around.vertices().map(|vertex| mesh.position(vertex));
+        let triangles = triangulate(&places.collect::<Vec<_>>());
+        let around: Vec<_> = points.face_points(mesh, *face).collect();
+        triangles
+            .into_iter()
+            .map(move |triangle| triangle.map(|corner| around[corner]))
+    });
+    triangles.collect()
 }
 
 /// The faces that the user selected on the model, or all those that are not hidden.
