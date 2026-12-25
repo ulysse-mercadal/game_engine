@@ -5,7 +5,9 @@ mod read;
 use edit_mesh_types::{EditableMesh, StoredMesh};
 use engine_api::ecs::{Access, FnSystem, Phase, Resource, SystemContext};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, Task, Tasks, export_plugin};
-use material_types::{ImageUse, MaterialFiles, image_paths, is_image_file, is_material_file};
+use material_types::{
+    FileState, ImageUse, MaterialFiles, image_paths, is_image_file, is_material_file,
+};
 use read::{Content, read};
 use scene_types::{DrawnMeshes, Image, Material, MeshInstance};
 use std::collections::BTreeMap;
@@ -196,12 +198,33 @@ impl FileReader<'_> {
             if self.revision(&path) != asset || self.files.state(&path).is_none() {
                 continue;
             }
+            let is_first = self.files.state(&path) == Some(&FileState::Reading);
             match result.unwrap_or_else(Err) {
+                Ok(content) if is_first && asset.is_some() => self.compare(&path, content),
                 Ok(content) => self.take(&path, content),
+                Err(_) if is_first && asset.is_some() => self.files.add(&path),
                 Err(_) if asset.is_some() => {}
                 Err(error) => self.files.fail(&path, error),
             }
         }
+    }
+
+    /// Keeps an asset that was there before the first reading: the user may have changed it before
+    /// this plugin started again.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the project.
+    /// * `content` - What the file has.
+    fn compare(&mut self, path: &str, content: Content) {
+        let (digest, fingerprint) = match content {
+            Content::Material(digest, file) => match file.to_bytes() {
+                Ok(written) => (digest, material_types::digest(&written)),
+                Err(_) => return self.files.add(path),
+            },
+            Content::Image(digest, fingerprint, _) => (digest, fingerprint),
+        };
+        self.files.keep(self.assets, path, digest, fingerprint);
     }
 
     /// Uses what was just read. A material may have changed how an image is used since the reading
