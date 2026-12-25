@@ -1,5 +1,5 @@
 use crate::picks::forget_picks;
-use edit_mesh_types::{Domain, EditMesh, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::Vec3;
 
 /// What is selected in a mesh. What is hidden never is.
@@ -175,6 +175,24 @@ impl Selection {
     pub fn elements(&self, domain: Domain) -> impl Iterator<Item = u32> + '_ {
         let list = (0..).zip(self.list(domain));
         list.filter_map(|(index, is_selected)| is_selected.then_some(index))
+    }
+
+    /// The corners of the selected faces, and those of the selected vertices that no selected face
+    /// touches.
+    ///
+    /// # Arguments
+    ///
+    /// * `topology` - The topology of the mesh that the selection is for.
+    pub fn corners(&self, topology: &Topology) -> Vec<u32> {
+        let is_taken = |face: u32| self.faces[face as usize];
+        let corners = self.elements(Domain::Vertex).flat_map(|vertex| {
+            let any_face = !topology.vertex_faces(vertex).any(is_taken);
+            let corners = topology.vertex_corners(vertex).iter().copied();
+            corners.filter(move |corner| any_face || is_taken(topology.corner_face(*corner)))
+        });
+        let mut corners: Vec<_> = corners.collect();
+        corners.sort_unstable();
+        corners
     }
 
     /// Whether no vertex is selected.

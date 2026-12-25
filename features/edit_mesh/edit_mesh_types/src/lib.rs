@@ -15,6 +15,7 @@ mod join;
 mod mesh;
 mod mix;
 mod near;
+mod normals;
 pub mod numbers;
 mod polygon;
 mod render;

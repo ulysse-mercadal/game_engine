@@ -5,7 +5,7 @@ use crate::merge::merge_with_others;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
-use glam::{Mat3, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::{Nearest, smooth, smooth_in_place, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
@@ -28,9 +28,6 @@ impl Spread {
     /// * `mesh` - The mesh.
     /// * `selected` - Whether each vertex is selected.
     fn weights(self, mesh: &EditMesh, selected: &[bool]) -> Vec<f32> {
-        if self.radius <= 0.0 {
-            return selected.iter().map(|it| f32::from(*it)).collect();
-        }
         let distances = match self.follows_edges {
             true => distances_along_edges(mesh, selected, self.radius),
             false => distances(mesh, selected, self.radius),
@@ -129,7 +126,7 @@ fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Ve
 /// * `spread` - How the vertices around follow.
 /// * `merge_closer_than` - How close the selected vertices have to end to others to become one with
 ///   them. 0 never does.
-/// * `change` - Gives the new position of a vertex from the old one.
+/// * `place` - Where the vertices go, from where they are.
 ///
 /// # Errors
 ///
@@ -138,20 +135,32 @@ fn move_vertices(
     mesh: &EditMesh,
     spread: Spread,
     merge_closer_than: f32,
-    change: impl Fn(Vec3) -> Vec3,
+    place: Affine3A,
 ) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
-    let weights = spread.weights(mesh, &selection.vertices);
     let mut mesh = mesh.clone();
-    for (position, weight) in mesh.positions_mut().iter_mut().zip(weights) {
-        if weight > 0.0 {
-            *position = position.lerp(change(*position), weight);
+    if spread.radius > 0.0 {
+        let weights = spread.weights(&mesh, &selection.vertices);
+        for (position, weight) in mesh.positions_mut().iter_mut().zip(weights) {
+            *position = position.lerp(place.transform_point3(*position), weight);
         }
+    } else {
+        mesh.transform(place, |vertex| selection.vertices[vertex as usize]);
     }
     Ok(match merge_closer_than > 0.0 {
         true => merge_with_others(mesh, &selection, merge_closer_than),
         false => mesh,
     })
+}
+
+/// Turns or stretches the places around a point.
+///
+/// # Arguments
+///
+/// * `center` - The point, which does not move.
+/// * `turn` - What turns or stretches.
+fn around(center: Vec3, turn: Mat3) -> Affine3A {
+    Affine3A::from_mat3_translation(turn, center - turn * center)
 }
 
 /// Moves what is selected.
@@ -177,9 +186,8 @@ impl Operation for Move {
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        move_vertices(mesh, self.spread, self.merge_closer_than, |position| {
-            position + self.offset
-        })
+        let place = Affine3A::from_translation(self.offset);
+        move_vertices(mesh, self.spread, self.merge_closer_than, place)
     }
 }
 
@@ -190,7 +198,7 @@ impl Operation for Move {
 /// * `axis` - What to turn around, in the mesh and of length 1.
 /// * `angle` - In radians.
 /// * `stretch` - How the object stretches the mesh.
-fn turn(axis: Vec3, angle: f32, stretch: Option<Mat3>) -> Mat3 {
+pub(crate) fn turn(axis: Vec3, angle: f32, stretch: Option<Mat3>) -> Mat3 {
     let even = Mat3::from_axis_angle(axis, angle);
     let Some(stretch) = stretch else {
         return even;
@@ -250,9 +258,8 @@ impl Operation for Rotate {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
         let turn = turn(axis, self.angle, self.stretch);
-        move_vertices(mesh, self.spread, self.merge_closer_than, |position| {
-            self.center + turn * (position - self.center)
-        })
+        let place = around(self.center, turn);
+        move_vertices(mesh, self.spread, self.merge_closer_than, place)
     }
 }
 
@@ -293,9 +300,8 @@ impl Operation for Resize {
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        move_vertices(mesh, self.spread, self.merge_closer_than, |position| {
-            self.center + self.factors * (position - self.center)
-        })
+        let place = around(self.center, self.factors);
+        move_vertices(mesh, self.spread, self.merge_closer_than, place)
     }
 }
 

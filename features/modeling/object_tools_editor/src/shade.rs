@@ -103,13 +103,15 @@ impl ShadeObjects {
     /// * `mesh` - The mesh.
     fn shaded(&self, mesh: &EditMesh) -> EditMesh {
         let mut shaded = mesh.clone();
-        let smooth = shaded.values_mut::<bool>(Domain::Face, names::SMOOTH);
-        smooth.fill(self.shading != Shading::Flat);
-        if self.shading == Shading::SmoothByAngle {
-            let sharp = sharp_edges(mesh, self.angle.to_radians());
-            let marks = shaded.values_mut::<bool>(Domain::Edge, names::SHARP);
-            marks.copy_from_slice(&sharp);
-        }
+        shaded.keep_normals(|shaded| {
+            let smooth = shaded.values_mut::<bool>(Domain::Face, names::SMOOTH);
+            smooth.fill(self.shading != Shading::Flat);
+            if self.shading == Shading::SmoothByAngle {
+                let sharp = sharp_edges(mesh, self.angle.to_radians());
+                let marks = shaded.values_mut::<bool>(Domain::Edge, names::SHARP);
+                marks.copy_from_slice(&sharp);
+            }
+        });
         shaded
     }
 }

@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bevy_reflect.workspace = true
 edit_mesh_types.workspace = true
 glam.workspace = true
 
