@@ -18,6 +18,7 @@ mod menus;
 mod messages;
 #[cfg(target_os = "macos")]
 mod native_menu;
+mod panel_frame;
 mod panels;
 mod party;
 mod preferences;
