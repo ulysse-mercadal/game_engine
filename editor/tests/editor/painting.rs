@@ -3,7 +3,7 @@
 use crate::scenes::Copy;
 use crate::window::*;
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Key, Modifiers, Pos2, Rect, pos2, vec2};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
@@ -265,4 +265,84 @@ fn a_material_that_cannot_be_read_is_left_alone() {
     open_tab(&mut window, TEXTURE);
     let create = window.query_by_role_and_label(Role::Button, "Créer la texture");
     assert!(create.is_none());
+}
+
+/// Everything that the mouse does during a single frame, as when the computer is busy. The left
+/// button goes down at the first place of each stroke, and up at the last one.
+fn draw_in_a_frame(window: &mut Window, strokes: &[&[Pos2]]) {
+    let button = |pos: Pos2, pressed: bool| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let events = &mut window.input_mut().events;
+    for stroke in strokes {
+        events.push(Event::PointerMoved(stroke[0]));
+        events.push(button(stroke[0], true));
+        events.extend(stroke.iter().map(|place| Event::PointerMoved(*place)));
+        events.push(button(stroke[stroke.len() - 1], false));
+    }
+    window.run_steps(4);
+}
+
+/// How many pixels a stroke changes, on a new texture.
+fn painted_by(strokes: &[&[Vec2]]) -> usize {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Scène") + vec2(80.0, 0.0);
+    let strokes: Vec<Vec<_>> = strokes
+        .iter()
+        .map(|stroke| stroke.iter().map(|place| center + *place).collect())
+        .collect();
+    let strokes: Vec<_> = strokes.iter().map(Vec::as_slice).collect();
+    draw_in_a_frame(&mut window, &strokes);
+    no_message(&window);
+    changed(&before, &pixels(&window, object))
+}
+
+#[test]
+fn every_place_of_the_mouse_is_painted_even_in_a_slow_frame() {
+    let [left, top, right] = [vec2(-60.0, 40.0), vec2(0.0, -40.0), vec2(60.0, 40.0)];
+    let dot = painted_by(&[&[left]]);
+    assert!(dot > 0);
+    // It goes up then down.
+    let curve = painted_by(&[&[left, top, right]]);
+    let side = painted_by(&[&[left, top]]);
+    let line = painted_by(&[&[left, right]]);
+    assert!(
+        side > dot && curve > side && curve > line,
+        "{dot} {side} {line} {curve}"
+    );
+    // Two strokes are not joined.
+    let ends = painted_by(&[&[left], &[right]]);
+    assert!(ends > dot && ends < line, "{dot} {ends} {line}");
+}
+
+/// A click there would select this other object, which must not stop a stroke.
+#[test]
+fn a_stroke_can_start_on_another_object() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Scène");
+    let places = [vec2(80.0, 0.0), vec2(-110.0, 260.0)].map(|place| center + place);
+    let is_other = |window: &mut Window, place: Pos2| {
+        window.hover_at(place);
+        window.run_steps(2);
+        let hovered = window.state_mut().selection().hovered();
+        hovered.is_some_and(|it| it != object)
+    };
+    let is_first = is_other(&mut window, places[0]);
+    let [start, end] = if is_first {
+        places
+    } else {
+        [places[1], places[0]]
+    };
+    assert!(is_other(&mut window, start));
+    let before = pixels(&window, object);
+    drag(&mut window, start, end);
+    assert!(changed(&before, &pixels(&window, object)) > 10);
+    assert_eq!(window.state_mut().selection().main(), Some(object));
+    no_message(&window);
 }
