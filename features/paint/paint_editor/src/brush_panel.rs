@@ -376,7 +376,7 @@ fn level_fields(ui: &mut Ui, settings: &mut PaintSettings) {
 /// * `settings` - What the user chose to paint with.
 fn surface_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     let label = tr("Symmetry");
-    let field = |ui: &mut Ui| axis_toggles(ui, label, settings.symmetry);
+    let field = |ui: &mut Ui| axis_toggles(ui, label, settings.symmetry.map(Some));
     if let Some(axis) = Property::new(label).show(ui, field).0 {
         settings.symmetry[axis] = !settings.symmetry[axis];
     }
