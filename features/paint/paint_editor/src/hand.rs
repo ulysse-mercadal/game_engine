@@ -1,17 +1,19 @@
 //! What the mouse and the keyboard do with a brush, in the view as on the image.
 
-use crate::moves::{Move, by_press, from_press, has_release, is_drag, moves};
-use crate::settings::{Adjusted, Adjusting, Held, PaintSettings, RADIUS, Source};
+use crate::settings::{Held, PaintSettings, Source};
 use crate::surface::Surfaces;
 use crate::target::Target;
-use editor_api::egui::{Color32, CursorIcon, Key, Modifiers, Pos2, Response, Stroke as Line, Ui};
+use editor_api::egui::{CursorIcon, Key, Modifiers, Pos2, Response, Ui};
 use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::Resource;
 use engine_api::{Assets, Extensions};
 use glam::{Vec2, Vec4};
 use material_types::ReplacePixels;
-use paint_editor_types::{Reach, brushes};
+use paint_editor_types::{
+    Adjusted, Adjusting, Move, Reach, brushes, by_press, draw_circles, from_press, has_release,
+    is_drag, is_pressed, is_pressed_on, moves, resized,
+};
 use paint_types::{Brush, Canvas, Pixels, Stroke};
 use scene_types::Image;
 
@@ -124,22 +126,6 @@ pub fn to_vec(place: Pos2) -> Vec2 {
     Vec2::new(place.x, place.y)
 }
 
-/// Whether the user just pressed a key with exactly these modifiers, not while writing.
-///
-/// # Arguments
-///
-/// * `ui` - Where it is drawn.
-/// * `modifiers` - The keys to hold, and no others.
-/// * `key` - The key to press.
-fn is_pressed(ui: &Ui, modifiers: Modifiers, key: Key) -> bool {
-    let is_busy = ui.ctx().text_edit_focused() || ui.memory(|it| it.top_modal_layer().is_some());
-    !is_busy
-        && ui.input(|input| {
-            let is_exact = input.modifiers.matches_exact(modifiers);
-            input.key_pressed(key) && is_exact && !input.pointer.any_down()
-        })
-}
-
 impl Hand<'_> {
     /// Does what the mouse and the keyboard ask for. Returns whether the mouse is for the brush.
     /// The frame where the button goes up is still for the brush.
@@ -209,39 +195,13 @@ impl Hand<'_> {
             if let Some(Move::Press(place, _)) = part.first().copied() {
                 let is_click = has_release(&part) && !is_drag(&part);
                 is_click_elsewhere = is_click && shown.selects_at(place);
-                is_for_brush = !is_click_elsewhere && self.is_ours(ui, place);
+                is_for_brush = !is_click_elsewhere && is_pressed_on(ui, self.response, place);
             }
             if is_for_brush {
                 all.extend(part);
             }
         }
         (all, is_click_elsewhere)
-    }
-
-    /// Whether the button went down on what shows the image, and nothing over it.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - Where the image is shown.
-    /// * `place` - Where the button went down, on the screen.
-    fn is_ours(&self, ui: &Ui, place: Pos2) -> bool {
-        let Response { id, layer_id, .. } = *self.response;
-        if !self.response.rect.contains(place) || ui.ctx().layer_id_at(place) != Some(layer_id) {
-            return false;
-        }
-        let is_over = |margin: f32| {
-            ui.ctx().viewport(|viewport| {
-                let widgets = viewport.prev_pass.widgets.get_layer(layer_id);
-                let mut above = widgets.skip_while(|it| it.id != id).skip(1);
-                above.any(|it| {
-                    let is_interactive = it.sense.senses_click() || it.sense.senses_drag();
-                    is_interactive && it.interact_rect.expand(margin).contains(place)
-                })
-            })
-        };
-        let is_given = self.response.is_pointer_button_down_on() || self.response.clicked();
-        let reach = ui.style().interaction.interact_radius;
-        !is_over(0.0) && (is_given || !is_over(reach))
     }
 
     /// Keeps what starts with a press for the next frame.
@@ -308,44 +268,25 @@ impl Hand<'_> {
     /// * `shown` - What is under the mouse.
     /// * `pointer` - Where the mouse is, on the screen.
     fn keys(&mut self, ui: &Ui, shown: &impl Shown, pointer: Pos2) {
-        let plain = Modifiers::NONE;
         let kind = self.settings.kind(self.extensions);
-        for (modifiers, value) in [
-            (plain, Adjusted::Radius),
-            (Modifiers::SHIFT, Adjusted::Strength),
-        ] {
-            if let Some(kind) = kind.filter(|_| is_pressed(ui, modifiers, Key::F)) {
-                self.settings.adjusting = Some(Adjusting {
-                    value,
-                    start: pointer,
-                    old: match value {
-                        Adjusted::Radius => self.settings.radius,
-                        Adjusted::Strength => self.settings.values(&kind).strength,
-                    },
-                });
-            }
+        if let Some((kind, value)) = kind.zip(Adjusted::asked(ui)) {
+            self.settings.adjusting = Some(Adjusting {
+                value,
+                start: pointer,
+                old: match value {
+                    Adjusted::Radius => self.settings.radius,
+                    Adjusted::Strength => self.settings.values(&kind).strength,
+                },
+            });
         }
-        for (key, factor) in [(Key::OpenBracket, 1.0 / 1.2), (Key::CloseBracket, 1.2)] {
-            if is_pressed(ui, plain, key) {
-                self.set_radius(self.settings.radius * factor);
-            }
-        }
-        if is_pressed(ui, plain, Key::X) {
+        self.settings.radius = resized(ui, self.settings.radius);
+        if is_pressed(ui, Modifiers::NONE, Key::X) {
             self.settings.colors.reverse();
             self.settings.levels.reverse();
         }
         if is_pressed(ui, Modifiers::SHIFT, Key::X) {
             self.take_color(shown, to_vec(pointer));
         }
-    }
-
-    /// Changes the size of the brush, in its limits.
-    ///
-    /// # Arguments
-    ///
-    /// * `radius` - In points of the screen.
-    fn set_radius(&mut self, radius: f32) {
-        self.settings.radius = radius.clamp(*RADIUS.start(), *RADIUS.end());
     }
 
     /// The mouse changes the size or the strength of the brush, until a click. Returns whether it
@@ -361,25 +302,16 @@ impl Hand<'_> {
         if !self.response.rect.contains(adjusting.start) {
             return false;
         }
-        let (pointer, is_done, is_canceled) = ui.input(|input| {
-            (
-                input.pointer.latest_pos().unwrap_or(adjusting.start),
-                input.pointer.primary_pressed() || input.key_pressed(Key::Enter),
-                input.key_pressed(Key::Escape) || input.pointer.secondary_pressed(),
-            )
-        });
-        let moved = pointer.x - adjusting.start.x;
-        let moved = if is_canceled { 0.0 } else { moved };
+        let adjusted = adjusting.follow(ui);
         match adjusting.value {
-            Adjusted::Radius => self.set_radius(adjusting.old + moved),
+            Adjusted::Radius => self.settings.radius = adjusted.value,
             Adjusted::Strength => {
                 if let Some(kind) = self.settings.kind(self.extensions) {
-                    let strength = adjusting.old + moved / 200.0;
-                    self.settings.values_mut(&kind).strength = strength.clamp(0.0, 1.0);
+                    self.settings.values_mut(&kind).strength = adjusted.value;
                 }
             }
         }
-        if is_done || is_canceled {
+        if adjusted.is_over {
             self.settings.adjusting = None;
             self.painting.is_held = true;
         }
@@ -676,8 +608,7 @@ impl Hand<'_> {
         }
     }
 
-    /// A circle for its size, and one for its strength. Each circle is dark and light, to be seen
-    /// on any color.
+    /// Shows the brush under the mouse.
     ///
     /// # Arguments
     ///
@@ -691,16 +622,8 @@ impl Hand<'_> {
         if kind.reach == Reach::Area {
             return;
         }
-        let painter = ui.painter_at(self.response.rect);
-        let radius = self.settings.radius;
         let strength = self.settings.values(&kind).strength;
-        let dark = Line::new(2.5, Color32::from_black_alpha(110));
-        let light = Line::new(1.2, Color32::from_white_alpha(230));
-        painter.circle_stroke(center, radius, dark);
-        painter.circle_stroke(center, radius, light);
-        if strength < 1.0 {
-            let faint = Line::new(1.0, Color32::from_white_alpha(120));
-            painter.circle_stroke(center, radius * strength, faint);
-        }
+        let painter = ui.painter_at(self.response.rect);
+        draw_circles(&painter, center, self.settings.radius, strength);
     }
 }
