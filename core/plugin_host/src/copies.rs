@@ -20,11 +20,21 @@ pub struct Copies {
 }
 
 impl Copies {
+    /// Prepares a directory for the copies of this run, and removes those of past runs.
+    ///
+    /// Two engines may start together, and a new directory looks unused until its own
+    /// lock is held. So a lock shared by all of them is held in the meantime.
+    ///
+    /// # Arguments
+    ///
+    /// * `libraries` - Directory where the build puts the libraries.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the directory cannot be created or locked.
     pub fn new(libraries: &Path) -> io::Result<Self> {
         let parent = libraries.join(DIRECTORY);
         fs::create_dir_all(&parent)?;
-        // Two engines may start together. Until its own lock is held, the new
-        // directory looks unused.
         let starting = File::create(parent.join(LOCK))?;
         starting.lock()?;
         remove_unused(&parent)?;
@@ -42,6 +52,15 @@ impl Copies {
     ///
     /// Each copy has its own name, or the system would hand back the library that
     /// is already loaded.
+    ///
+    /// # Arguments
+    ///
+    /// * `library` - The original, where the build puts it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read or copied, or if it changed during the copy:
+    /// loading an incomplete library would crash the process.
     pub fn copy(&mut self, library: &Path) -> Result<(PathBuf, Stamp), HostError> {
         let io_error = |source| HostError::Io {
             path: library.to_owned(),
@@ -54,7 +73,6 @@ impl Copies {
 
         let stamp = Stamp::of(library).map_err(io_error)?;
         fs::copy(library, &copy).map_err(io_error)?;
-        // Loading an incomplete library crashes the process.
         if Stamp::of(library).map_err(io_error)? != stamp {
             return Err(HostError::BeingWritten(library.to_owned()));
         }
@@ -64,17 +82,27 @@ impl Copies {
 
 /// Removes what crashed engines left behind, and what Windows could not delete
 /// while the libraries were loaded.
+///
+/// One that cannot be removed is left there, and tried again next time.
+///
+/// # Arguments
+///
+/// * `parent` - Directory that contains one directory for each run.
 fn remove_unused(parent: &Path) -> io::Result<()> {
     for entry in fs::read_dir(parent)? {
         let path = entry?.path();
         if path.is_dir() && !is_in_use(&path) {
-            // Not worth failing: it will be tried again next time.
             let _ = fs::remove_dir_all(&path);
         }
     }
     Ok(())
 }
 
+/// Whether an engine that still runs holds the lock of a directory.
+///
+/// # Arguments
+///
+/// * `directory` - Directory of one run.
 fn is_in_use(directory: &Path) -> bool {
     File::open(directory.join(LOCK)).is_ok_and(|lock| lock.try_lock().is_err())
 }
