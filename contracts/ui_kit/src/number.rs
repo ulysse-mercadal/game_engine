@@ -257,8 +257,9 @@ fn rest(
 
 /// Follows the drag of a number. Returns the new one when it changes.
 ///
-/// The exact value is kept apart, because the one that is dragged is rounded, here or
-/// by the caller. The drag may already be over in the frame where Escape is pressed.
+/// The exact value is kept apart, because the one that is dragged is rounded, here or by
+/// the caller. Escape is looked at first, because egui may already have ended the drag in
+/// the frame where it is pressed.
 ///
 /// # Arguments
 ///
@@ -312,8 +313,8 @@ fn drag(ui: &Ui, response: &Response, value: f64, options: &Number) -> Option<Ed
 /// # Arguments
 ///
 /// * `value` - The exact one.
-/// * `options` - How to show it.
-/// * `is_slow` - Whether shift is held. It gives one more decimal.
+/// * `options` - Its step, or how many decimals it has.
+/// * `is_slow` - Whether shift is held. Without a step, it gives one more decimal.
 fn round(value: f64, options: &Number, is_slow: bool) -> f64 {
     if let Some(step) = options.step {
         return (value / step).round() * step;
@@ -331,7 +332,8 @@ fn round(value: f64, options: &Number, is_slow: bool) -> f64 {
 /// * `area` - Where to write.
 /// * `value` - The number.
 /// * `options` - How to show it.
-/// * `is_unit_near` - Whether the unit is right after the number, as for an angle, and not apart in another color.
+/// * `is_unit_near` - Whether the unit is right after the number, as in a vector, and not
+///   apart.
 fn draw_value(ui: &Ui, area: Rect, value: f64, options: &Number, is_unit_near: bool) {
     let font = FontId::monospace(11.0);
     let mut space = area;

@@ -66,8 +66,8 @@ const MARGIN: f32 = 24.0;
 ///
 /// # Arguments
 ///
-/// * `popup` - where the menu goes
-/// * `content` - draws the entries
+/// * `popup` - Where the menu goes.
+/// * `content` - What draws the entries.
 fn show(popup: Popup, content: impl FnOnce(&mut Ui)) {
     let popup = popup.gap(4.0);
     popup

@@ -63,8 +63,9 @@ struct Texts {
 }
 
 impl Texts {
-    /// Adds texts to a language. Those that are already there are left alone, since a
-    /// plugin that is reloaded gives them again.
+    /// Adds texts to a language. A text that is already there with the same translation is
+    /// left alone, since a plugin that is reloaded gives it again. Another translation
+    /// replaces the old one.
     ///
     /// # Arguments
     ///
@@ -114,7 +115,7 @@ pub fn set_language(language: Language) {
     texts.language = language;
 }
 
-/// Adds the texts of a plugin.
+/// Adds the texts of a plugin, or of the editor.
 ///
 /// # Arguments
 ///
@@ -123,7 +124,7 @@ pub fn set_language(language: Language) {
 ///
 /// # Panics
 ///
-/// Panics if the file is not valid, because it is a part of the plugin.
+/// Panics if the file is not valid, because it is a part of the program.
 pub fn add_texts(language: Language, file: &str) {
     let mut texts = TEXTS.write().unwrap_or_else(PoisonError::into_inner);
     texts.add(language, file);

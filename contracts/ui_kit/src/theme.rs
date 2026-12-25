@@ -276,9 +276,11 @@ impl Theme {
         style
     }
 
-    /// How egui draws what this library does not. The color of a selection is only seen
-    /// behind text, since rows and tabs are drawn here, disabled controls have their
-    /// own colors, and nothing moves under the mouse.
+    /// How egui draws what this library does not.
+    ///
+    /// The color of a selection is only seen behind text, since rows and tabs are drawn by
+    /// this library. Disabled controls are not faded, since they have their own colors.
+    /// Controls do not grow under the mouse, since nothing moves there.
     fn visuals(&self) -> Visuals {
         let mut visuals = match self.is_dark {
             true => Visuals::dark(),
