@@ -2,6 +2,7 @@ use crate::mesh::Corner;
 use crate::{Attribute, Domain, EditMesh, Mix};
 use glam::Vec3;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
 /// Makes a mesh from another one. Each new element tells which old ones it is made from, and
@@ -30,7 +31,28 @@ pub struct MeshBuilder<'a> {
     edges: Vec<Mix>,
     faces: Vec<Mix>,
     corners: Vec<Mix>,
-    edge_of: HashMap<[u32; 2], u32>,
+    /// By the numbers of both ends.
+    edge_of: HashMap<u64, u32, BuildHasherDefault<EndsHasher>>,
+}
+
+/// Mixes the ends of an edge. The usual one also resists to numbers that are chosen to be slow,
+/// which takes most of the time that a large mesh needs.
+#[derive(Default)]
+struct EndsHasher(u64);
+
+impl Hasher for EndsHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|byte| self.write_u64((*byte).into()));
+    }
+
+    fn write_u64(&mut self, ends: u64) {
+        let mixed = (self.0 ^ ends).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 = mixed ^ (mixed >> 32);
+    }
 }
 
 impl<'a> MeshBuilder<'a> {
@@ -50,7 +72,10 @@ impl<'a> MeshBuilder<'a> {
             edges: Vec::new(),
             faces: Vec::new(),
             corners: Vec::new(),
-            edge_of: HashMap::new(),
+            edge_of: HashMap::with_capacity_and_hasher(
+                source.count(Domain::Edge),
+                Default::default(),
+            ),
         }
     }
 
@@ -142,8 +167,9 @@ impl<'a> MeshBuilder<'a> {
             return None;
         }
         let ends = [a.min(b), a.max(b)];
+        let key = u64::from(ends[0]) << 32 | u64::from(ends[1]);
         let next = self.ends.len() as u32;
-        let edge = *self.edge_of.entry(ends).or_insert(next);
+        let edge = *self.edge_of.entry(key).or_insert(next);
         if edge == next {
             self.ends.push(ends);
             self.edges.push(from);

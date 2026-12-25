@@ -216,7 +216,7 @@ impl Links for View<'_> {
         self.0.sources::<ChildOf>(entity)
     }
 
-    fn bone(&self, entity: Entity) -> Option<String> {
-        self.0.get::<Bone>(entity).map(|bone| bone.name.clone())
+    fn bone<R>(&self, entity: Entity, read: impl FnOnce(&str) -> R) -> Option<R> {
+        self.0.get::<Bone>(entity).map(|bone| read(&bone.name))
     }
 }
