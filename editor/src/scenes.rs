@@ -93,8 +93,9 @@ impl Editor {
     }
 
     /// Replaces the scene with one of the project. `path` starts from its folder. The open
-    /// scene stays on error. The plugins that the new one uses must be there.
+    /// scene stays on error. The plugins that the new one uses must be there, and no game can run.
     pub fn open_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
+        self.check_stopped(path)?;
         let full = self.file.folder.join(path);
         let scene = read_scene(&full)?;
         let old: Vec<_> = self.world().entities().collect();
@@ -168,8 +169,9 @@ impl Editor {
         }
     }
 
-    /// `path` starts from the folder of the project.
+    /// `path` starts from the folder of the project. Fails while a game runs, which changes the scene.
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
+        self.check_stopped(&path)?;
         self.release();
         // First, since the scene may use them.
         self.save_files()?;
@@ -188,6 +190,18 @@ impl Editor {
             self.messages.add(Level::Warning, "scene", text);
         }
         Ok(())
+    }
+
+    /// Refuses to replace a scene, or its file, by the one of a game.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The scene.
+    fn check_stopped(&self, path: &Path) -> Result<(), ProjectError> {
+        match self.game {
+            None => Ok(()),
+            Some(_) => Err(ProjectError::new(path, tr("Stop the game first."))),
+        }
     }
 
     fn write_scene(&mut self, path: &Path) -> Result<(), ProjectError> {

@@ -332,7 +332,8 @@ impl Editor {
     /// For a menu that is not drawn by egui, and takes the shortcuts for itself.
     #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
     pub(crate) fn choose_from_system(&mut self, ctx: &Context, item: Item) {
-        if self.dialog.is_some() && item.choice != Choice::Quit {
+        let is_taken = self.dialog.is_some() || self.is_in_gesture(ctx);
+        if is_taken && item.choice != Choice::Quit {
             return;
         }
         let shortcut = item.shortcut.filter(|_| ctx.text_edit_focused());
@@ -343,10 +344,18 @@ impl Editor {
         }
     }
 
+    /// Whether the user is in the middle of a change, such as moving an object: it cannot be undone,
+    /// saved nor left half done.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    pub(crate) fn is_in_gesture(&self, ctx: &Context) -> bool {
+        self.panels.are_busy() || ctx.input(|input| input.pointer.primary_down())
+    }
+
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
-        // Something that the mouse is still doing cannot be undone, nor left half done.
-        let is_dragging = ui.input(|input| input.pointer.primary_down());
-        if self.dialog.is_some() || self.panels.are_busy() || is_dragging {
+        if self.dialog.is_some() || self.is_in_gesture(ui.ctx()) {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();

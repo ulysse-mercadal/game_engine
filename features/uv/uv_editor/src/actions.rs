@@ -5,7 +5,7 @@ use crate::shape::{Edited, Shape};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, ReplaceMesh};
 use editor_api::ui_kit::tr;
-use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, GameState};
+use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
 use glam::Vec2;
 use serde_json::json;
@@ -242,9 +242,7 @@ impl PlaceUvs {
 /// * `ctx` - What runs the action.
 /// * `object` - The one of the settings.
 fn shape_of(ctx: &ActionContext, object: Option<Entity>) -> Result<(String, Shape), ActionError> {
-    if ctx.game != GameState::Stopped {
-        return Err(ActionError::new(tr("Stop the game to change it.")));
-    }
+    ctx.check_stopped()?;
     let edited = Edited::of(ctx.world, ctx.object(object)?);
     let no_mesh = || ActionError::new(tr("Select an object whose mesh can be edited."));
     let edited = edited.ok_or_else(no_mesh)?;
