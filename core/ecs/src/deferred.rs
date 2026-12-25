@@ -19,11 +19,20 @@ pub(crate) struct DeferredQueue {
 }
 
 impl DeferredQueue {
+    /// Whether there is nothing to apply.
     pub fn is_empty(&self) -> bool {
         self.operations.is_empty() && self.events.iter().all(|(_, batch)| batch.is_empty())
     }
 
     /// Runs every change, even if some fail, and returns the first error.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to change.
+    ///
+    /// # Errors
+    ///
+    /// Returns the message of the first change that failed or panicked.
     pub fn apply(&mut self, world: &mut World) -> Result<(), String> {
         let mut result = Ok(());
         for operation in self.operations.drain(..) {
@@ -46,6 +55,7 @@ impl DeferredQueue {
         &mut *self.events[position].1
     }
 
+    /// Drops the events that were not sent yet.
     pub fn clear_events(&mut self) {
         for (_, mut batch) in self.events.drain(..) {
             batch.clear();
@@ -53,6 +63,10 @@ impl DeferredQueue {
     }
 
     /// Drops every change, including the entities already reserved.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world where the entities were reserved.
     pub fn discard(&mut self, world: &mut World) {
         self.operations.drain(..).for_each(drop_safely);
         self.clear_events();
@@ -62,6 +76,12 @@ impl DeferredQueue {
     }
 }
 
+/// Runs one change, and turns an error or a panic into a message.
+///
+/// # Arguments
+///
+/// * `operation` - The change.
+/// * `world` - The world to change.
 fn run_operation(operation: Operation, world: &mut World) -> Result<(), String> {
     catch_panic(|| operation(world))?.map_err(|error| error.to_string())
 }
@@ -69,6 +89,12 @@ fn run_operation(operation: Operation, world: &mut World) -> Result<(), String> 
 /// Inserts all of the bundle, or nothing. Another change may have been applied
 /// between the moment this one was asked for and now, so an entity that died or a
 /// cycle is not an error. Returns whether the bundle is there.
+///
+/// # Arguments
+///
+/// * `world` - The world to change.
+/// * `entity` - The entity.
+/// * `bundle` - The components to insert.
 fn insert_late(world: &mut World, entity: Entity, bundle: impl Bundle) -> Result<bool, EcsError> {
     world.entities.flush();
     match bundle.check(world, entity) {
@@ -91,14 +117,22 @@ pub struct Deferred<'a> {
 }
 
 impl<'a> Deferred<'a> {
+    /// Makes the interface that systems use on top of a queue.
+    ///
+    /// # Arguments
+    ///
+    /// * `entities` - Where to reserve handles.
+    /// * `queue` - Receives the changes.
     pub(crate) fn new(entities: &'a Entities, queue: &'a mut DeferredQueue) -> Self {
         Self { entities, queue }
     }
 
-    /// The handle can be used right away in other deferred changes.
+    /// Creates an entity, and returns its handle, which can be used right away in other
+    /// deferred changes.
     ///
-    /// Systems running at the same time get their handles in any order, so the
-    /// same frame may number its entities differently from one run to the next.
+    /// # Arguments
+    ///
+    /// * `bundle` - Its components.
     pub fn spawn(&mut self, bundle: impl Bundle) -> Entity {
         let entity = self.entities.reserve();
         self.queue.reserved.push(entity);
@@ -111,6 +145,10 @@ impl<'a> Deferred<'a> {
     }
 
     /// Returns the root of the new instance, see [`World::spawn_prefab`].
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
     pub fn spawn_prefab(&mut self, name: impl Into<String>) -> Entity {
         let name = name.into();
         let root = self.entities.reserve();
@@ -125,28 +163,56 @@ impl<'a> Deferred<'a> {
         root
     }
 
+    /// Removes an entity and those that depend on it.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn despawn(&mut self, entity: Entity) {
         self.run(move |world| {
             world.despawn(entity);
         });
     }
 
+    /// Adds components to an entity, or replaces them. Nothing happens if it died in
+    /// the meantime.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `bundle` - The components.
     pub fn insert(&mut self, entity: Entity, bundle: impl Bundle) {
         self.push(move |world| insert_late(world, entity, bundle).map(|_| ()));
     }
 
+    /// Removes a component from an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn remove<T: Component>(&mut self, entity: Entity) {
         self.run(move |world| {
             world.remove::<T>(entity);
         });
     }
 
+    /// Turns a component of an entity on or off, and keeps its value.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `enabled` - Whether queries find it.
     pub fn set_enabled<T: Component>(&mut self, entity: Entity, enabled: bool) {
         self.run(move |world| {
             world.set_enabled::<T>(entity, enabled);
         });
     }
 
+    /// Sends an event, which can be read once the changes are applied.
+    ///
+    /// # Arguments
+    ///
+    /// * `event` - The event.
     pub fn emit<E: Event>(&mut self, event: E) {
         self.queue
             .batch::<E>()
@@ -158,6 +224,10 @@ impl<'a> Deferred<'a> {
 
     /// Runs any other change to the world, except adding subscribers and observers
     /// while the world is closed.
+    ///
+    /// # Arguments
+    ///
+    /// * `operation` - The change.
     pub fn run(&mut self, operation: impl FnOnce(&mut World) + Send + Sync + 'static) {
         self.push(move |world| {
             operation(world);
@@ -165,6 +235,11 @@ impl<'a> Deferred<'a> {
         });
     }
 
+    /// Adds a change that may fail to the queue.
+    ///
+    /// # Arguments
+    ///
+    /// * `operation` - The change.
     fn push(
         &mut self,
         operation: impl FnOnce(&mut World) -> Result<(), EcsError> + Send + Sync + 'static,
@@ -181,6 +256,12 @@ struct SpawnGuard<'a> {
 }
 
 impl<'a> SpawnGuard<'a> {
+    /// Watches over an entity until its components are there.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to change.
+    /// * `entity` - The entity that was reserved.
     fn new(world: &'a mut World, entity: Entity) -> Self {
         Self {
             world,
@@ -201,6 +282,11 @@ impl Drop for SpawnGuard<'_> {
 trait EventBatch: Send + Sync {
     fn as_any_mut(&mut self) -> &mut dyn Any;
     fn is_empty(&self) -> bool;
+    /// Sends the events of the batch, which is then empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `events` - Receives them.
     fn move_to(&mut self, events: &mut Events);
     fn clear(&mut self);
 }

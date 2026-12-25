@@ -29,6 +29,7 @@ pub struct Access {
 }
 
 impl Access {
+    /// Declares nothing.
     pub fn new() -> Self {
         Self::default()
     }
@@ -68,12 +69,14 @@ impl Access {
         reads.chain(writes)
     }
 
+    /// Declares that a resource is read.
     pub fn read_resource<R: Resource>(mut self) -> Self {
         self.define(Definition::resource::<R>());
         self.add_read(Target::Resource(R::ID));
         self
     }
 
+    /// Declares that a resource is read and changed.
     pub fn write_resource<R: Resource>(mut self) -> Self {
         self.define(Definition::resource::<R>());
         self.add_write(Target::Resource(R::ID));
@@ -85,6 +88,12 @@ impl Access {
         &self.definitions
     }
 
+    /// Whether two systems with these accesses cannot run at the same time: one writes
+    /// what the other uses.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other access.
     pub fn conflicts_with(&self, other: &Self) -> bool {
         self.writes.iter().any(|target| other.touches(target))
             || other.writes.iter().any(|target| self.touches(target))
@@ -102,6 +111,10 @@ impl Access {
     }
 
     /// First access requested by `other` that is not declared here.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - What is asked for.
     pub(crate) fn first_missing(&self, other: &Self) -> Option<MissingAccess> {
         let write = other
             .writes
@@ -120,22 +133,42 @@ impl Access {
         })
     }
 
+    /// Remembers the definition of a resource, once.
+    ///
+    /// # Arguments
+    ///
+    /// * `definition` - The definition.
     fn define(&mut self, definition: Definition) {
         if !self.definitions.contains(&definition) {
             self.definitions.push(definition);
         }
     }
 
+    /// Whether this is read or written.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The resource or the component.
     fn touches(&self, target: &Target) -> bool {
         self.reads.contains(target) || self.writes.contains(target)
     }
 
+    /// Declares that this is read, once.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The resource or the component.
     fn add_read(&mut self, target: Target) {
         if !self.reads.contains(&target) {
             self.reads.push(target);
         }
     }
 
+    /// Declares that this is written, once.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The resource or the component.
     fn add_write(&mut self, target: Target) {
         if !self.writes.contains(&target) {
             self.writes.push(target);

@@ -9,6 +9,13 @@ use std::sync::{Mutex, PoisonError};
 
 /// Runs every system once, on Rayon's shared thread pool. The last system to
 /// finish before another one can start is the one that starts it.
+///
+/// # Arguments
+///
+/// * `systems` - The systems, in an order that respects the graph.
+/// * `graph` - Which system waits for which.
+/// * `world` - The world that they run on.
+/// * `time` - Time of this run.
 pub(super) fn run(systems: &mut [SystemSlot], graph: &Graph, world: &World, time: Time) {
     if let [system] = systems {
         return system.run(world, time);
@@ -48,6 +55,11 @@ struct Execution<'a> {
 }
 
 impl<'a> Execution<'a> {
+    /// Sends the systems that wait for nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `scope` - Where to start work on the pool.
     fn start<'s>(&'s self, scope: &Scope<'s>) {
         for (system, count) in self.graph.dependency_counts.iter().enumerate() {
             if *count == 0 {
@@ -57,6 +69,11 @@ impl<'a> Execution<'a> {
     }
 
     /// Sends a ready system to a thread that may run it.
+    ///
+    /// # Arguments
+    ///
+    /// * `system` - Index of the system.
+    /// * `scope` - Where to start work on the pool.
     fn dispatch<'s>(&'s self, system: usize, scope: &Scope<'s>) {
         if self.lock(system).main_thread() {
             self.main_thread
@@ -69,6 +86,11 @@ impl<'a> Execution<'a> {
 
     /// Runs a system, then goes on with one of those it unblocked, to save a
     /// trip through the pool.
+    ///
+    /// # Arguments
+    ///
+    /// * `first` - Index of the first system.
+    /// * `scope` - Where to start work on the pool.
     fn run_chain<'s>(&'s self, first: usize, scope: &Scope<'s>) {
         let mut next = Some(first);
         while let Some(system) = next.take() {
@@ -84,7 +106,11 @@ impl<'a> Execution<'a> {
         }
     }
 
-    /// Returns whether the system is tied to the main thread.
+    /// Runs a system, and returns whether it is tied to the main thread.
+    ///
+    /// # Arguments
+    ///
+    /// * `system` - Index of the system.
     fn run_system(&self, system: usize) -> bool {
         let mut slot = self.lock(system);
         slot.run(self.world, self.time);
@@ -92,6 +118,10 @@ impl<'a> Execution<'a> {
     }
 
     /// Systems that were only waiting for this one.
+    ///
+    /// # Arguments
+    ///
+    /// * `system` - Index of the system.
     fn unblocked_by(&self, system: usize) -> impl Iterator<Item = usize> + '_ {
         self.graph.dependents[system]
             .iter()
@@ -99,6 +129,12 @@ impl<'a> Execution<'a> {
             .filter(|dependent| self.waiting_for[*dependent].fetch_sub(1, Ordering::AcqRel) == 1)
     }
 
+    /// Takes a system for this thread. Nobody else runs it, so this never waits for
+    /// long.
+    ///
+    /// # Arguments
+    ///
+    /// * `system` - Index of the system.
     fn lock(&self, system: usize) -> std::sync::MutexGuard<'_, &'a mut SystemSlot> {
         self.slots[system]
             .lock()
@@ -108,6 +144,10 @@ impl<'a> Execution<'a> {
 
 /// Waits for a system. A thread that belongs to the pool keeps working in the
 /// meantime, or systems could wait for it forever.
+///
+/// # Arguments
+///
+/// * `requests` - Systems that are ready to run on this thread.
 fn receive(requests: &Receiver<usize>) -> usize {
     loop {
         match requests.try_recv() {

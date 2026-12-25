@@ -29,14 +29,22 @@ impl Entity {
     /// Limits what a corrupt scene file can make the engine allocate.
     pub const MAX_INDEX: u32 = (1 << 24) - 1;
 
+    /// Makes a handle from its two parts. The entity may not exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Place of the entity.
+    /// * `generation` - How many entities had this index before it.
     pub const fn new(index: u32, generation: u32) -> Self {
         Self { index, generation }
     }
 
+    /// Place of the entity, which another one can take after it.
     pub const fn index(self) -> u32 {
         self.index
     }
 
+    /// What tells apart the entities that had the same index.
     pub const fn generation(self) -> u32 {
         self.generation
     }
@@ -125,12 +133,15 @@ pub(crate) struct Entities {
 }
 
 impl Entities {
+    /// Creates an entity.
     pub fn spawn(&mut self) -> Entity {
         let entity = self.reserve();
         self.flush();
         entity
     }
 
+    /// Gives the handle of an entity that is alive after the next [`Entities::flush`].
+    /// Several threads can call it at once.
     pub fn reserve(&self) -> Entity {
         let available = self.available.fetch_sub(1, Ordering::Relaxed);
         if available > 0 {
@@ -159,6 +170,14 @@ impl Entities {
     }
 
     /// Respawns an entity under the exact handle it had before.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the handle is not valid, or if its index is in use.
     pub fn restore(&mut self, entity: Entity) -> Result<(), EcsError> {
         if entity.index > Entity::MAX_INDEX || entity.generation == u32::MAX {
             return Err(EcsError::InvalidEntity(entity));
@@ -180,6 +199,11 @@ impl Entities {
         Ok(())
     }
 
+    /// Kills an entity, and returns whether it was alive.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn despawn(&mut self, entity: Entity) -> bool {
         self.flush();
         if !self.is_alive(entity) {
@@ -197,6 +221,10 @@ impl Entities {
 
     /// Never gives the index of an entity to another one, so that it can always be
     /// restored. Does nothing if it is dead.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn keep(&mut self, entity: Entity) {
         self.flush();
         if self.is_alive(entity) {
@@ -204,16 +232,23 @@ impl Entities {
         }
     }
 
+    /// Whether this very entity is alive, and not another one with the same index.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn is_alive(&self, entity: Entity) -> bool {
         self.slots
             .get(entity.index as usize)
             .is_some_and(|slot| slot.alive && slot.generation == entity.generation)
     }
 
+    /// Number of entities that are alive.
     pub fn len(&self) -> usize {
         self.alive
     }
 
+    /// Every entity that is alive, by index.
     pub fn iter(&self) -> impl Iterator<Item = Entity> + '_ {
         self.slots
             .iter()
@@ -222,6 +257,11 @@ impl Entities {
             .map(|(index, slot)| Entity::new(index as u32, slot.generation))
     }
 
+    /// Makes room for an index.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The index that must exist.
     fn grow_to(&mut self, index: u32) {
         for new_index in self.slots.len() as u32..=index {
             self.slots.push(Slot::default());
@@ -229,12 +269,21 @@ impl Entities {
         }
     }
 
+    /// Makes an index available.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The index, which nobody uses.
     fn push_free(&mut self, index: u32) {
         self.slots[index as usize].free_position = self.free.len() as u32;
         self.free.push(index);
     }
 
     /// Takes an index out of the free list, unless its generations ran out.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The index.
     fn take_free(&mut self, index: u32) {
         let position = self.slots[index as usize].free_position as usize;
         if self.free.get(position) != Some(&index) {
@@ -251,6 +300,15 @@ impl Entities {
     }
 }
 
+/// Checks that an index is within the limit.
+///
+/// # Arguments
+///
+/// * `index` - The index.
+///
+/// # Panics
+///
+/// Panics over [`Entity::MAX_INDEX`].
 fn checked_index(index: i64) -> u32 {
     u32::try_from(index)
         .ok()

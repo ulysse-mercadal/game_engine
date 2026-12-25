@@ -20,6 +20,11 @@ struct Entry {
 }
 
 impl Entry {
+    /// Stores a value with its type.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The value.
     fn new<R: Resource>(value: R) -> Self {
         Self {
             schema: R::SCHEMA,
@@ -53,26 +58,55 @@ pub(crate) struct Resources {
 }
 
 impl Resources {
+    /// Allows a resource, once only declared ones are.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the resource.
     pub fn declare(&mut self, id: &'static str) {
         self.declared.insert(id);
     }
 
+    /// Adds a resource, and returns the one that it replaces.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The resource.
+    ///
+    /// # Panics
+    ///
+    /// Panics if resources must be declared, and this one was not.
     pub fn insert<R: Resource>(&mut self, value: R) -> Option<R> {
         self.check_declared(R::ID);
         self.values.insert(R::ID, Entry::new(value))?.into_inner()
     }
 
+    /// Takes a resource out.
+    ///
+    /// # Panics
+    ///
+    /// Panics if resources must be declared, and this one was not.
     pub fn remove<R: Resource>(&mut self) -> Option<R> {
         self.check_declared(R::ID);
         self.cell::<R>()?;
         self.values.remove(R::ID)?.into_inner()
     }
 
+    /// Whether a resource is there.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the resource.
     pub fn contains(&self, id: &str) -> bool {
         self.values.contains_key(id)
     }
 
-    /// Also forgets that it was declared.
+    /// Removes a resource, and returns whether it was there. It also has to be declared
+    /// again.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the resource.
     pub fn remove_by_id(&mut self, id: &str) -> bool {
         self.declared.remove(id);
         let removed = self.values.remove(id);
@@ -81,6 +115,15 @@ impl Resources {
         was_there
     }
 
+    /// Refuses a resource that nothing declared, once only declared ones are allowed.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the resource.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the resource is refused.
     fn check_declared(&self, id: &str) {
         assert!(
             !self.closed || self.declared.contains(id),
@@ -88,6 +131,11 @@ impl Resources {
         );
     }
 
+    /// Borrows a resource. `None` if it is not there.
+    ///
+    /// # Panics
+    ///
+    /// Panics if something is changing it.
     pub fn get<R: Resource>(&self) -> Option<AtomicRef<'_, R>> {
         let cell = self.cell::<R>()?;
         Some(
@@ -96,6 +144,11 @@ impl Resources {
         )
     }
 
+    /// Borrows a resource, to change it. `None` if it is not there.
+    ///
+    /// # Panics
+    ///
+    /// Panics if something else is using it.
     pub fn get_mut<R: Resource>(&self) -> Option<AtomicRefMut<'_, R>> {
         let cell = self.cell::<R>()?;
         let guard = cell.try_borrow_mut();
@@ -107,6 +160,11 @@ impl Resources {
     }
 }
 
+/// Stops a system that asks for a resource that another one is using.
+///
+/// # Arguments
+///
+/// * `id` - Id of the resource.
 fn already_borrowed(id: &str) -> ! {
     panic!("resource `{id}` is already borrowed")
 }
