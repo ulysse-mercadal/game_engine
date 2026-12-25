@@ -1,6 +1,6 @@
 //! What the mouse and the keyboard do with a brush, in the view as on the image.
 
-use crate::moves::{Move, from_press, has_release, is_drag, moves};
+use crate::moves::{Move, by_press, from_press, has_release, is_drag, moves};
 use crate::settings::{Adjusted, Adjusting, Held, PaintSettings, RADIUS, Source};
 use crate::surface::Surfaces;
 use crate::target::Target;
@@ -26,13 +26,13 @@ pub struct Painting {
     waiting: Option<Waiting>,
 }
 
-/// Moves that a later frame will use: a stroke that starts in the frame where another one ends,
+/// Moves that the next frame will use: a stroke that starts in the frame where another one ends,
 /// or a press on another object until the mouse goes away from there.
 struct Waiting {
     place: Place,
+    image: String,
     moves: Vec<Move>,
-    /// They would select another object if they were a click.
-    may_select: bool,
+    frame: u64,
 }
 
 /// A stroke that goes on.
@@ -90,6 +90,13 @@ pub trait Shown {
 
     /// Where a source is on the screen, if it is there.
     fn place_of(&self, source: &Source) -> Option<Vec2>;
+
+    /// Whether a click selects something else instead of painting.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - where the click is, on the screen.
+    fn selects_at(&self, place: Pos2) -> bool;
 }
 
 pub fn to_vec(place: Pos2) -> Vec2 {
@@ -113,24 +120,24 @@ impl Hand<'_> {
         if self.adjust(ui) {
             return true;
         }
-        let waiting = self.painting.waiting.take_if(|it| it.place == self.place);
-        let is_free = is_free && !waiting.as_ref().is_some_and(|it| it.may_select);
-        let moves = self.moves(ui, waiting);
+        let waiting = self.take_waiting(ui);
+        let is_free = is_free && waiting.is_empty();
+        let (moves, is_click_elsewhere) = self.moves(ui, shown, waiting);
         if self.has_stroke() {
             self.go_on(ui, shown, moves);
-            return true;
+            return !is_click_elsewhere;
         }
         let is_down = ui.input(|input| input.pointer.primary_down());
         // The frame where the button goes up is still for the brush.
         let was_held = self.painting.is_held;
         self.painting.is_held = was_held && is_down;
-        let is_taken = self.press(ui, shown, moves, is_free) || was_held;
+        let is_taken = self.press(ui, shown, moves) || was_held;
         let pointer = self.response.hover_pos();
         if let Some(pointer) = pointer.filter(|_| is_taken || is_free) {
             self.keys(ui, shown, pointer);
             self.draw_brush(ui, pointer);
         }
-        is_taken
+        is_taken && !is_click_elsewhere
     }
 
     fn has_stroke(&self) -> bool {
@@ -138,47 +145,101 @@ impl Hand<'_> {
         stroke.is_some_and(|stroke| stroke.place == self.place)
     }
 
-    /// Those of this frame, after those that wait.
-    fn moves(&self, ui: &Ui, waiting: Option<Waiting>) -> Vec<Move> {
-        let new = moves(ui);
-        if waiting.is_none() && !self.has_stroke() && !self.is_ours(ui, &new) {
-            return Vec::new();
+    /// What the last frame left for this one, if the same image is still there.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - where the image is shown.
+    fn take_waiting(&mut self, ui: &Ui) -> Vec<Move> {
+        let waiting = self.painting.waiting.take_if(|it| it.place == self.place);
+        let is_current = |it: &Waiting| {
+            let is_recent = it.frame + 1 >= ui.ctx().cumulative_frame_nr();
+            is_recent && self.target.image.as_ref() == Ok(&it.image)
+        };
+        waiting
+            .filter(is_current)
+            .map_or_else(Vec::new, |it| it.moves)
+    }
+
+    /// The moves of this frame that are for the brush, after those that wait. Also returns whether
+    /// the last thing that the user did was a click to select something else.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - where the image is shown.
+    /// * `shown` - what is under the mouse.
+    /// * `waiting` - what the last frame left.
+    fn moves(&self, ui: &Ui, shown: &impl Shown, waiting: Vec<Move>) -> (Vec<Move>, bool) {
+        let mut all = waiting;
+        let mut is_click_elsewhere = false;
+        let mut is_for_brush = !all.is_empty() || self.has_stroke();
+        for part in by_press(moves(ui)) {
+            if let Some(Move::Press(place, _)) = part.first().copied() {
+                let is_click = has_release(&part) && !is_drag(&part);
+                is_click_elsewhere = is_click && shown.selects_at(place);
+                is_for_brush = !is_click_elsewhere && self.is_ours(ui, place);
+            }
+            if is_for_brush {
+                all.extend(part);
+            }
         }
-        let mut all = waiting.map_or_else(Vec::new, |it| it.moves);
-        all.extend(new);
-        all
+        (all, is_click_elsewhere)
     }
 
     /// Whether the button went down on what shows the image, and nothing over it.
-    fn is_ours(&self, ui: &Ui, moves: &[Move]) -> bool {
-        if self.response.is_pointer_button_down_on() || self.response.clicked() {
-            return true;
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - where the image is shown.
+    /// * `place` - where the button went down, on the screen.
+    fn is_ours(&self, ui: &Ui, place: Pos2) -> bool {
+        let Response { id, layer_id, .. } = *self.response;
+        if !self.response.rect.contains(place) || ui.ctx().layer_id_at(place) != Some(layer_id) {
+            return false;
         }
-        // The response does not tell about a drag that is over within a frame.
-        let moves = from_press(moves.to_vec());
-        let start = moves.first().map(Move::place).filter(|_| is_drag(&moves));
-        start.is_some_and(|start| {
-            let layer = ui.ctx().layer_id_at(start);
-            self.response.rect.contains(start) && layer == Some(self.response.layer_id)
-        })
+        let is_over = |margin: f32| {
+            ui.ctx().viewport(|viewport| {
+                let widgets = viewport.prev_pass.widgets.get_layer(layer_id);
+                let mut above = widgets.skip_while(|it| it.id != id).skip(1);
+                above.any(|it| {
+                    let is_interactive = it.sense.senses_click() || it.sense.senses_drag();
+                    is_interactive && it.interact_rect.expand(margin).contains(place)
+                })
+            })
+        };
+        let is_given = self.response.is_pointer_button_down_on() || self.response.clicked();
+        let reach = ui.style().interaction.interact_radius;
+        !is_over(0.0) && (is_given || !is_over(reach))
     }
 
     /// Keeps what starts with a press for the next frame.
-    fn wait(&mut self, ui: &Ui, moves: Vec<Move>, may_select: bool) {
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - where the image is shown.
+    /// * `moves` - what the user did, all of it for the brush.
+    fn wait(&mut self, ui: &Ui, moves: Vec<Move>) {
         let moves = from_press(moves);
-        if !moves.is_empty() {
-            let place = self.place;
-            self.painting.waiting = Some(Waiting {
-                place,
-                moves,
-                may_select,
-            });
-            ui.ctx().request_repaint();
-        }
+        let Some(image) = self
+            .target
+            .image
+            .as_ref()
+            .ok()
+            .filter(|_| !moves.is_empty())
+        else {
+            return;
+        };
+        self.painting.waiting = Some(Waiting {
+            place: self.place,
+            image: image.clone(),
+            moves,
+            frame: ui.ctx().cumulative_frame_nr(),
+        });
+        ui.ctx().request_repaint();
     }
 
     /// Starts a stroke if the button went down. Returns whether it was for the brush.
-    fn press(&mut self, ui: &Ui, shown: &impl Shown, moves: Vec<Move>, is_free: bool) -> bool {
+    fn press(&mut self, ui: &Ui, shown: &impl Shown, moves: Vec<Move>) -> bool {
         let moves = from_press(moves);
         let Some(Move::Press(place, modifiers)) = moves.first().copied() else {
             return false;
@@ -189,10 +250,10 @@ impl Hand<'_> {
         if modifiers.alt || is_lost {
             return false;
         }
-        if !is_free && !is_drag(&moves) {
+        if !is_drag(&moves) && shown.selects_at(place) {
             // A click selects what is there, but a stroke may start there.
             if !has_release(&moves) {
-                self.wait(ui, moves, true);
+                self.wait(ui, moves);
             }
             return false;
         }
@@ -291,7 +352,7 @@ impl Hand<'_> {
         if held.kind.has_source && modifiers.command {
             let source = shown.source_at(&mut self.painting.surfaces, self.settings, place);
             self.settings.source = source;
-            return;
+            return self.wait(ui, moves);
         }
         let source = self.settings.source.as_ref();
         let source = source.and_then(|source| Some(shown.place_of(source)? - place));
@@ -309,6 +370,7 @@ impl Hand<'_> {
                 let tolerance = self.settings.tolerance;
                 active.stroke.fill(place, tolerance, &brush, &canvases);
                 self.finish(active);
+                self.wait(ui, moves);
             }
         }
     }
@@ -416,12 +478,13 @@ impl Hand<'_> {
         }
         self.show(&mut active);
         // The button may have gone up out of the window.
-        let is_down = ui.input(|input| input.pointer.primary_down()) || !later.is_empty();
+        let is_down = ui.input(|input| input.pointer.primary_down());
         if end.is_none() && is_down {
             self.painting.stroke = Some(active);
         } else {
             self.finish(active);
-            self.wait(ui, later.to_vec(), false);
+            self.painting.is_held = false;
+            self.wait(ui, later.to_vec());
         }
     }
 

@@ -49,6 +49,22 @@ pub fn from_press(mut moves: Vec<Move>) -> Vec<Move> {
     moves.split_off(start)
 }
 
+/// Cuts moves before each press. The first part may have none.
+///
+/// # Arguments
+///
+/// * `moves` - in the order of the frame.
+pub fn by_press(moves: Vec<Move>) -> Vec<Vec<Move>> {
+    let mut parts = vec![Vec::new()];
+    for step in moves {
+        if matches!(step, Move::Press(..)) {
+            parts.push(Vec::new());
+        }
+        parts.last_mut().expect("there is a part").push(step);
+    }
+    parts
+}
+
 /// Whether the mouse went too far for a click before the button went up. The first move is the
 /// press.
 pub fn is_drag(moves: &[Move]) -> bool {
@@ -80,6 +96,13 @@ mod tests {
         assert!(!is_drag(&[press(0.0), to(3.0)]));
         assert!(is_drag(&[press(0.0), to(3.0), to(10.0)]));
         assert!(!is_drag(&[press(0.0), release, to(30.0)]));
+    }
+
+    #[test]
+    fn moves_are_cut_before_each_press() {
+        let all = vec![to(1.0), press(2.0), to(3.0), press(4.0)];
+        let parts = [vec![to(1.0)], vec![press(2.0), to(3.0)], vec![press(4.0)]];
+        assert_eq!(by_press(all), parts);
     }
 
     #[test]
