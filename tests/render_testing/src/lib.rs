@@ -20,6 +20,10 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 /// several threads create pipelines from it on the same device:
 /// <https://github.com/gfx-rs/wgpu/pull/10805>.
 ///
+/// Devices are opened one after the other. The part of Windows that converts shaders,
+/// `dxilconv.dll`, prepares itself during the first conversion, and wgpu converts one when
+/// it opens a device. Two first conversions at the same time make the program crash.
+///
 /// # Panics
 ///
 /// The APIs listed in `ENGINE_TEST_BACKENDS` must work, so that the CI notices when
@@ -48,8 +52,9 @@ static FREE: Mutex<Vec<&'static [Gpu]>> = Mutex::new(Vec::new());
 
 impl Loan {
     fn new() -> Self {
-        let free = FREE.lock().unwrap_or_else(PoisonError::into_inner).pop();
-        let gpus = free.unwrap_or_else(|| Box::leak(open().into_boxed_slice()));
+        let mut free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
+        let gpus = free.pop();
+        let gpus = gpus.unwrap_or_else(|| Box::leak(open().into_boxed_slice()));
         Self { gpus }
     }
 }
