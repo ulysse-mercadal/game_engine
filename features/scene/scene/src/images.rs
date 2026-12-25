@@ -5,7 +5,8 @@ use render_api::wgpu::{
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
 use scene_render_types::GpuImage;
-use scene_types::{Filter, Image, Wrap};
+use scene_types::{Area, Filter, Image, Wrap};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Sends an image and smaller versions of it, which are used from far away. Without an
 /// image, it is a white pixel.
@@ -23,14 +24,48 @@ pub fn upload_image(
         TextureFormat::Rgba8Unorm
     };
     let texture = create_texture(device, size, format);
-    write_pixels(queue, &texture, pixels);
+    let whole = Area { min: [0, 0], size };
+    write_area(queue, &texture, whole, pixels);
     mipmapper.fill(device, queue, &texture);
     let wrap = image.map_or([Wrap::default(); 2], |image| image.wrap);
     let filter = image.map_or(Filter::default(), |image| image.filter);
     GpuImage {
         view: texture.create_view(&Default::default()),
+        texture,
         sampler: create_sampler(device, wrap, filter),
+        edits: AtomicU64::new(image.map_or(0, Image::edits)),
     }
+}
+
+/// What must be sent again for a texture to be like its image. Nothing if it already is.
+pub fn missing_areas(sent: &GpuImage, image: &Image) -> Vec<Area> {
+    let whole = Area {
+        min: [0, 0],
+        size: image.size(),
+    };
+    let changes = image.changes_since(sent.edits.load(Ordering::Relaxed));
+    let changes: Option<Vec<_>> = changes.map(Iterator::collect);
+    let is_small = |areas: &Vec<Area>| {
+        let count: usize = areas.iter().map(|area| area.pixel_count()).sum();
+        count < whole.pixel_count()
+    };
+    changes.filter(is_small).unwrap_or_else(|| vec![whole])
+}
+
+/// Sends parts of an image again, and draws the smaller versions of it.
+pub fn update_image(
+    device: &Device,
+    queue: &Queue,
+    mipmapper: &Mipmapper,
+    sent: &GpuImage,
+    image: &Image,
+    areas: &[Area],
+) {
+    for area in areas {
+        write_area(queue, &sent.texture, *area, &image.copy(*area));
+    }
+    mipmapper.fill(device, queue, &sent.texture);
+    sent.edits.store(image.edits(), Ordering::Relaxed);
 }
 
 fn create_texture(device: &Device, [width, height]: [u32; 2], format: TextureFormat) -> Texture {
@@ -53,19 +88,26 @@ fn create_texture(device: &Device, [width, height]: [u32; 2], format: TextureFor
     })
 }
 
-fn write_pixels(queue: &Queue, texture: &Texture, pixels: &[u8]) {
+fn write_area(queue: &Queue, texture: &Texture, area: Area, pixels: &[u8]) {
+    let [x, y] = area.min;
+    let [width, height] = area.size;
     let target = TexelCopyTextureInfo {
         texture,
         mip_level: 0,
-        origin: Origin3d::ZERO,
+        origin: Origin3d { x, y, z: 0 },
         aspect: TextureAspect::All,
     };
     let layout = TexelCopyBufferLayout {
         offset: 0,
-        bytes_per_row: Some(texture.width() * 4),
+        bytes_per_row: Some(width * 4),
         rows_per_image: None,
     };
-    queue.write_texture(target, pixels, layout, texture.size());
+    let size = Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    queue.write_texture(target, pixels, layout, size);
 }
 
 fn create_sampler(device: &Device, wrap: [Wrap; 2], filter: Filter) -> Sampler {
