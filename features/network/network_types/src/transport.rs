@@ -18,10 +18,27 @@ pub trait Transport: Send + Sync {
     fn largest_packet(&self) -> usize;
 
     /// Waits for others at an address, such as `0.0.0.0:7777`. It must not block.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - Where to wait.
+    ///
+    /// # Errors
+    ///
+    /// Fails if nobody can listen at this address, for example because someone already
+    /// does.
     fn listen(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError>;
 
     /// Goes to the one that listens at an address. It may take time, and must not block for
     /// more than a moment.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - The address of the server.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the address makes no sense, or if the system refuses.
     fn connect(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError>;
 }
 
@@ -35,12 +52,25 @@ pub trait Endpoint: Send + Sync {
     fn address(&self) -> String;
 
     /// A packet for someone who is gone is lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `peer` - Who gets it.
+    /// * `packet` - The packet, not larger than [`Transport::largest_packet`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if this end can no longer send.
     fn send(&mut self, peer: Peer, packet: &[u8]) -> Result<(), NetworkError>;
 
     /// What happened since the last call.
     fn receive(&mut self) -> Vec<TransportEvent>;
 
     /// Forgets someone.
+    ///
+    /// # Arguments
+    ///
+    /// * `peer` - The one to forget.
     fn close(&mut self, peer: Peer);
 }
 

@@ -51,7 +51,18 @@ const REMOVED: [&str; 6] = [
 ];
 
 impl Script {
-    /// `name` is the path of the file, for errors.
+    /// Reads a script, and what it declares. Only text is accepted, because the binary
+    /// form of Lua could do anything.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Path of the file, for errors.
+    /// * `text` - What is in the file.
+    /// * `extensions` - Where the functions of the plugins are.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the script has a mistake, or waits for something that does not exist.
     pub fn load(
         name: &str,
         text: &str,
@@ -59,7 +70,6 @@ impl Script {
     ) -> Result<(Self, Protocol), NetworkError> {
         let lua = create_lua(extensions).map_err(problem)?;
         lua.set_app_data(Declared::default());
-        // Not the binary form, which could do anything.
         let chunk = lua.load(text).set_name(format!("@{name}"));
         let result = chunk.set_mode(mlua::chunk::ChunkMode::Text).exec();
         let declared = lua.remove_app_data::<Declared>().unwrap_or_default();
@@ -70,14 +80,24 @@ impl Script {
     }
 
     /// Lets the functions of the script use the game, until [`Self::leave`].
+    ///
+    /// # Arguments
+    ///
+    /// * `host` - The game.
     pub fn enter(&self, host: Host) {
         self.lua.set_app_data(host);
     }
 
+    /// Takes the game back. `None` if it was not there.
     pub fn leave(&self) -> Option<Host> {
         self.lua.remove_app_data()
     }
 
+    /// Changes the game that the functions of the script use. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - What to do with it.
     pub fn host<R>(&self, change: impl FnOnce(&mut Host) -> R) -> Option<R> {
         self.lua
             .app_data_mut::<Host>()
@@ -85,6 +105,12 @@ impl Script {
     }
 
     /// Calls what the script gave for a moment. One that fails does not stop the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `moment` - When it happens.
+    /// * `choice` - The side or the message that the function was declared for, if the moment has one.
+    /// * `given` - What to give to the function.
     pub fn run(&self, moment: Moment, choice: Option<&str>, given: &[Value]) -> Vec<NetworkError> {
         let is_for = |it: &&Handler| it.moment == moment && it.choice.as_deref() == choice;
         let mut problems = Vec::new();
@@ -99,8 +125,13 @@ impl Script {
     }
 }
 
+/// A state of Lua with nothing that reaches the disk or the system. A script that takes
+/// too much memory or too long fails.
+///
+/// # Arguments
+///
+/// * `extensions` - Where the functions of the plugins are.
 fn create_lua(extensions: &Extensions) -> mlua::Result<Lua> {
-    // Nothing that reaches the disk or the system.
     let libraries = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8;
     let lua = Lua::new_with(libraries, LuaOptions::default())?;
     lua.set_memory_limit(MOST_MEMORY)?;
@@ -135,7 +166,12 @@ fn create_lua(extensions: &Extensions) -> mlua::Result<Lua> {
     Ok(lua)
 }
 
-/// Nothing can stop a finalizer that never ends.
+/// A `setmetatable` that refuses finalizers: nothing can stop one that never ends.
+///
+/// # Arguments
+///
+/// * `lua` - The state of Lua.
+/// * `globals` - What every script can use.
 fn safe_setmetatable(lua: &Lua, globals: &Table) -> mlua::Result<Function> {
     let set: Function = globals.raw_get("setmetatable")?;
     lua.create_function(move |_, (table, meta): (LuaValue, LuaValue)| {
@@ -149,6 +185,12 @@ fn safe_setmetatable(lua: &Lua, globals: &Table) -> mlua::Result<Function> {
 }
 
 /// A function of a plugin, as Lua calls it.
+///
+/// # Arguments
+///
+/// * `lua` - The state of Lua.
+/// * `name` - Name in scripts.
+/// * `function` - The function.
 fn wrap(
     lua: &Lua,
     name: &'static str,
@@ -175,7 +217,12 @@ fn wrap(
     })
 }
 
-/// The functions that only work while the file is read.
+/// Adds the functions that only work while the file is read, and `print`.
+///
+/// # Arguments
+///
+/// * `lua` - The state of Lua.
+/// * `globals` - What every script can use.
 fn add_declarations(lua: &Lua, globals: &Table) -> mlua::Result<()> {
     let transport = lua.create_function(|lua, name: String| {
         declare(lua, |declared| {
@@ -222,12 +269,24 @@ fn add_declarations(lua: &Lua, globals: &Table) -> mlua::Result<()> {
     globals.raw_set("print", print)
 }
 
+/// Changes what the script declares. Fails if the file is already read.
+///
+/// # Arguments
+///
+/// * `lua` - The state of Lua.
+/// * `change` - What to do with it.
 fn declare(lua: &Lua, change: impl FnOnce(&mut Declared) -> mlua::Result<()>) -> mlua::Result<()> {
     let late = "it can only be declared at the start, outside of functions";
     let declared = lua.app_data_mut::<Declared>();
     change(&mut *declared.ok_or_else(|| mlua::Error::runtime(late))?)
 }
 
+/// A message, from the table that describes it.
+///
+/// # Arguments
+///
+/// * `name` - Its name.
+/// * `content` - The table.
 fn read_message(name: String, content: &Table) -> mlua::Result<Message> {
     let known = ["from", "reliable", "ordered", "fields"];
     for pair in content.pairs::<String, LuaValue>() {
@@ -254,7 +313,11 @@ fn read_message(name: String, content: &Table) -> mlua::Result<Message> {
     })
 }
 
-/// `{ "name", "kind", option = number }`
+/// A field, from a table such as `{ "name", "kind", option = number }`.
+///
+/// # Arguments
+///
+/// * `content` - The table.
 fn read_field(content: &Table) -> mlua::Result<Field> {
     let part = |index: i64| {
         let part = content.get::<Option<String>>(index)?;
@@ -279,6 +342,12 @@ fn read_field(content: &Table) -> mlua::Result<Field> {
     })
 }
 
+/// A function to call, from what the script gave.
+///
+/// # Arguments
+///
+/// * `moment` - When it happens.
+/// * `given` - What the script gave: a choice if the moment has one, then the function.
 fn read_handler(moment: Moment, given: &[LuaValue]) -> mlua::Result<Handler> {
     let name = moment.function();
     let (choice, run) = match (moment.choice(), given) {
@@ -303,7 +372,13 @@ fn read_handler(moment: Moment, given: &[LuaValue]) -> mlua::Result<Handler> {
     })
 }
 
-/// A wrong name would never do anything, without a word.
+/// Refuses functions that wait for something that does not exist. They would never do
+/// anything, without a word.
+///
+/// # Arguments
+///
+/// * `protocol` - The messages that exist.
+/// * `handlers` - The functions.
 fn check_handlers(protocol: &Protocol, handlers: &[Handler]) -> Result<(), NetworkError> {
     for handler in handlers {
         let choice = handler.choice.as_deref().unwrap_or_default();

@@ -17,7 +17,16 @@ pub struct Watch {
 const PERIOD: Duration = Duration::from_millis(200);
 
 impl Watch {
-    /// Also gives what is in the file.
+    /// Starts to follow a file. Also gives what is in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Path of the file, from the folder of the assets.
+    /// * `file` - The file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read.
     pub fn new(path: String, file: ScriptFile) -> Result<(Self, String), NetworkError> {
         let stamp = file.stamp();
         let text = file.read()?;
@@ -31,14 +40,18 @@ impl Watch {
         Ok((watch, text))
     }
 
-    /// What is in the file, if it changed since the last time.
+    /// What is in the file, if it changed since the last time. It is only read once it
+    /// stops changing, because another program may still be writing it.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the start of the session.
     pub fn read(&mut self, now: Duration) -> Option<Result<String, NetworkError>> {
         if now < self.next {
             return None;
         }
         self.next = now + PERIOD;
         let stamp = self.file.stamp();
-        // Another program may still be writing it.
         let is_stable = std::mem::replace(&mut self.seen, stamp) == stamp;
         if !is_stable || stamp == self.known || stamp.is_none() {
             return None;

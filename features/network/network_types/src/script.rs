@@ -40,6 +40,11 @@ impl Moment {
         }
     }
 
+    /// The moment of a function such as `on_tick`. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the function.
     pub fn from_function(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|it| it.function() == name)
     }
@@ -74,8 +79,16 @@ pub struct ScriptFile {
 pub struct Stamp(SystemTime, u64);
 
 impl ScriptFile {
-    /// `path` starts from the folder of the assets, and cannot lead out of it: scenes may come
-    /// from someone else.
+    /// A script of the project, which may not exist yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Folder of the assets.
+    /// * `path` - Path from this folder. It cannot lead out of it: scenes may come from someone else.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the path is empty, or leads out of the folder.
     pub fn new(folder: &Path, path: &str) -> Result<Self, NetworkError> {
         let relative = Path::new(path);
         let is_plain = |part| matches!(part, Component::Normal(_));
@@ -88,10 +101,16 @@ impl ScriptFile {
         Ok(Self { full })
     }
 
+    /// Where the file is on the disk.
     pub fn path(&self) -> &Path {
         &self.full
     }
 
+    /// What is in the file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read.
     pub fn read(&self) -> Result<String, NetworkError> {
         let text = std::fs::read_to_string(&self.full);
         text.map_err(|error| self.problem("read", &error))
@@ -103,7 +122,16 @@ impl ScriptFile {
         Some(Stamp(file.modified().ok()?, file.len()))
     }
 
-    /// Nobody ever sees a file that is only written in part.
+    /// Replaces what is in the file. Nobody ever sees a file that is only written in
+    /// part.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - What to write.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be written.
     pub fn write(&self, text: &str) -> Result<(), NetworkError> {
         let write = || {
             if let Some(folder) = self.full.parent() {
@@ -120,6 +148,12 @@ impl ScriptFile {
         write().map_err(|error: std::io::Error| self.problem("written", &error))
     }
 
+    /// Tells what could not be done with the file.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What was tried, such as `read`.
+    /// * `error` - What the system answered.
     fn problem(&self, action: &str, error: &std::io::Error) -> NetworkError {
         let path = self.full.display();
         NetworkError::new(format!("`{path}` cannot be {action}: {error}"))
