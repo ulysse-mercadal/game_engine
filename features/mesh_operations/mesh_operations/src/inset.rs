@@ -1,4 +1,4 @@
-use crate::common::{region_border, selected_faces, with_selection};
+use crate::common::{groups, region_border, selected_faces, with_selection};
 use crate::extrude::ring_faces;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
@@ -45,39 +45,53 @@ impl Operation for Inset {
 impl Inset {
     fn region(&self, mesh: &EditMesh, topology: &Topology, selection: &Selection) -> EditMesh {
         let border = region_border(topology, &selection.faces, mesh.count(Domain::Edge));
+        // Faces that only touch each other at a vertex each have their own one inside.
+        let fan_of = fans(mesh, topology, &selection.faces);
         let mut inward: HashMap<u32, Vec<Vec3>> = HashMap::new();
         for corner in &border {
-            let ends = [*corner, topology.next(*corner)].map(|it| mesh.corner_vertex(it));
-            let side = mesh.position(ends[1]) - mesh.position(ends[0]);
+            let ends = [*corner, topology.next(*corner)];
+            let [start, end] = ends.map(|it| mesh.position(mesh.corner_vertex(it)));
             let normal = mesh.face_normal(topology.corner_face(*corner));
-            let direction = normal.cross(side).normalize_or_zero();
-            ends.iter()
-                .for_each(|end| inward.entry(*end).or_default().push(direction));
+            let direction = normal.cross(end - start).normalize_or_zero();
+            for end in ends {
+                let fan = fan_of[end as usize];
+                inward.entry(fan).or_default().push(direction);
+            }
         }
-        let mut lift = vec![Vec3::ZERO; mesh.count(Domain::Vertex)];
-        for face in selection.elements(Domain::Face) {
-            let normal = mesh.face_normal(face);
-            let face = mesh.face(face);
-            face.vertices()
-                .for_each(|vertex| lift[vertex as usize] += normal);
+        let corners = selection.elements(Domain::Face);
+        let corners = corners.flat_map(|face| mesh.face(face).indices());
+        let corners: Vec<_> = corners.collect();
+        let mut lift: HashMap<u32, Vec3> = HashMap::new();
+        for corner in &corners {
+            let normal = mesh.face_normal(topology.corner_face(*corner));
+            *lift.entry(fan_of[*corner as usize]).or_default() += normal;
         }
         let mut builder = MeshBuilder::new(mesh);
         for vertex in 0..mesh.count(Domain::Vertex) as u32 {
             builder.copy_vertex(vertex);
         }
         // Vertices of the border are there twice, and those inside only move.
-        let mut inside: Vec<_> = (0..mesh.count(Domain::Vertex) as u32).collect();
-        for vertex in selection.elements(Domain::Vertex) {
-            let depth = lift[vertex as usize].normalize_or_zero() * self.depth;
-            let place = mesh.position(vertex) + depth;
-            match inward.get(&vertex) {
+        let mut inside: HashMap<u32, u32> = HashMap::new();
+        for corner in &corners {
+            let fan = fan_of[*corner as usize];
+            if inside.contains_key(&fan) {
+                continue;
+            }
+            let vertex = mesh.corner_vertex(*corner);
+            let place = mesh.position(vertex) + lift[&fan].normalize_or_zero() * self.depth;
+            let new = match inward.get(&fan) {
                 Some(directions) => {
                     let place = place + meeting(directions) * self.thickness;
-                    inside[vertex as usize] = builder.vertex(place, Mix::copy(vertex));
+                    builder.vertex(place, Mix::copy(vertex))
                 }
-                None => builder.set_position(vertex, place),
-            }
+                None => {
+                    builder.set_position(vertex, place);
+                    vertex
+                }
+            };
+            inside.insert(fan, new);
         }
+        let inside = |corner: u32| inside[&fan_of[corner as usize]];
         for (edge, ends) in (0..).zip(mesh.edges()) {
             let mut faces = topology.edge_faces(edge).peekable();
             let is_outside = |face| !selection.faces[face as usize];
@@ -86,8 +100,14 @@ impl Inset {
             }
         }
         for index in 0..mesh.count(Domain::Face) as u32 {
+            let face = mesh.face(index);
+            let moved = |vertex: u32| {
+                let mut corners = face.vertices().zip(face.indices());
+                let found = corners.find(|(other, _)| *other == vertex);
+                found.map_or(vertex, |(_, corner)| inside(corner))
+            };
             match selection.faces[index as usize] {
-                true => builder.copy_face(index, |vertex| inside[vertex as usize]),
+                true => builder.copy_face(index, moved),
                 false => builder.copy_face(index, |vertex| vertex),
             };
         }
@@ -97,8 +117,8 @@ impl Inset {
             let ring = [
                 (a, *corner),
                 (b, next),
-                (inside[b as usize], next),
-                (inside[a as usize], *corner),
+                (inside(next), next),
+                (inside(*corner), *corner),
             ];
             let ring = ring.map(|(vertex, corner)| (vertex, Mix::copy(corner)));
             let edge = mesh.corner_edge(*corner);
@@ -111,6 +131,27 @@ impl Inset {
         let selection = Selection::of_faces(&mesh, is_selected);
         with_selection(mesh, &selection)
     }
+}
+
+/// Gives a number to each corner, the same for those of a vertex whose faces are selected and
+/// linked by edges.
+fn fans(mesh: &EditMesh, topology: &Topology, faces: &[bool]) -> Vec<u32> {
+    let edges = 0..mesh.count(Domain::Edge) as u32;
+    let links = edges.flat_map(|edge| {
+        let sides = topology.edge_corners(edge).iter().copied();
+        let mut sides = sides.filter(|corner| faces[topology.corner_face(*corner) as usize]);
+        let first = sides.next();
+        let pairs = sides.filter_map(move |other| Some([first?, other]));
+        pairs.flat_map(|pair| {
+            let [one, other] = pair.map(|corner| [corner, topology.next(corner)]);
+            one.map(|corner| {
+                let vertex = mesh.corner_vertex(corner);
+                let is_same = mesh.corner_vertex(other[0]) == vertex;
+                [corner, other[usize::from(!is_same)]]
+            })
+        })
+    });
+    groups(mesh.count(Domain::Corner), links)
 }
 
 /// A move that goes one meter along each direction.

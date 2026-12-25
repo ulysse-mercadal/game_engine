@@ -20,9 +20,10 @@ pub use add::{
     AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddPlane, AddRoundCube, AddSphere, AddTorus,
 };
 pub use bevel::{BevelEdges, BevelVertices};
+pub use common::Elements;
 pub use cut::{LoopCut, Subdivide};
 pub use delete::{Delete, Removed};
-pub use dissolve::{Dissolve, Dissolved};
+pub use dissolve::Dissolve;
 pub use duplicate::{Duplicate, Split};
 pub use extrude::{Extrude, ExtrudeFaces};
 pub use faces::{Flip, MakeConsistent, Triangulate};

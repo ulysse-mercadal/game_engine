@@ -2,9 +2,10 @@ use crate::common::{across, membership, selected, with_selection};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, newell_normal};
 use engine_api::ecs::Component;
+use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::{Operation, OperationError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Makes an edge between two vertices, or a face between more.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
@@ -24,10 +25,14 @@ impl Operation for Fill {
             _ => {
                 let rings = rings(mesh, &topology, &selection);
                 let rings = match rings.is_empty() {
+                    // The surface goes through these vertices already.
+                    true if selection.faces.contains(&true) => Vec::new(),
                     true => vec![around_center(mesh, &selection, &vertices)],
                     false => rings,
                 };
-                let faces = rings.into_iter().map(|ring| {
+                let rings = rings.into_iter();
+                let rings = rings.filter(|ring| !is_face(mesh, &topology, ring));
+                let faces = rings.map(|ring| {
                     let ring = turned_like_neighbors(mesh, &topology, ring);
                     let corners = ring.into_iter().map(|vertex| {
                         let corner = topology.vertex_corners(vertex).first();
@@ -80,6 +85,15 @@ fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec
     found
 }
 
+/// Whether a face already has these vertices, and no other.
+fn is_face(mesh: &EditMesh, topology: &Topology, ring: &[u32]) -> bool {
+    let vertices: HashSet<_> = ring.iter().copied().collect();
+    topology.vertex_faces(ring[0]).any(|face| {
+        let face = mesh.face(face);
+        face.len() == vertices.len() && face.vertices().all(|vertex| vertices.contains(&vertex))
+    })
+}
+
 /// Vertices that no line links, in the order that they have around their middle.
 fn around_center(mesh: &EditMesh, selection: &Selection, vertices: &[u32]) -> Vec<u32> {
     let center = selection.center(mesh);
@@ -87,11 +101,13 @@ fn around_center(mesh: &EditMesh, selection: &Selection, vertices: &[u32]) -> Ve
         .iter()
         .map(|vertex| mesh.position(*vertex) - center)
         .collect();
-    let crosses = places
-        .iter()
-        .flat_map(|a| places.iter().map(|b| a.cross(*b)));
-    let normal = crosses.max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
-    let normal = normal.unwrap_or_default().normalize_or(glam::Vec3::Y);
+    let longest = |vectors: &mut dyn Iterator<Item = Vec3>| {
+        let longest = vectors.max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+        longest.unwrap_or_default()
+    };
+    let farthest = longest(&mut places.iter().copied());
+    let normal = longest(&mut places.iter().map(|place| farthest.cross(*place)));
+    let normal = normal.normalize_or(Vec3::Y);
     let [right, up] = across(normal);
     let angle = |vertex: &u32| {
         let place = mesh.position(*vertex) - center;
@@ -184,7 +200,7 @@ impl Bridge {
         reversed.reverse();
         // Lines that go around the same axis are closer to each other without their distance.
         let middle = |ring: &[u32]| {
-            let sum: glam::Vec3 = ring.iter().map(|vertex| mesh.position(*vertex)).sum();
+            let sum: Vec3 = ring.iter().map(|vertex| mesh.position(*vertex)).sum();
             sum / ring.len() as f32
         };
         let moved = middle(first) - middle(second);

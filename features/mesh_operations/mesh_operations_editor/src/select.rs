@@ -1,5 +1,6 @@
 //! What to work on.
 
+use crate::elements::{BY_ELEMENTS, what};
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
@@ -15,13 +16,13 @@ pub fn looks() -> Vec<OperationLook> {
                     .shortcut(Modifiers::ALT, Key::A)
                     .with("is_selected", false),
             ),
-        OperationLook::new("mesh.invert_selection")
-            .entry(entry("Invert").shortcut(Modifiers::COMMAND, Key::I)),
+        invert(),
         OperationLook::new("mesh.grow")
             .entry(entry("More").shortcut(Modifiers::COMMAND, Key::Plus)),
         OperationLook::new("mesh.shrink")
             .entry(entry("Less").shortcut(Modifiers::COMMAND, Key::Minus)),
         OperationLook::new("mesh.select_linked")
+            .field(FieldLook::new("from", "From the vertex"))
             .entry(entry("Linked").shortcut(Modifiers::COMMAND, Key::L))
             .entry(
                 OperationEntry::hidden("Linked under the mouse")
@@ -36,6 +37,15 @@ fn entry(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::SELECT)
 }
 
+fn invert() -> OperationLook {
+    let look = OperationLook::new("mesh.invert_selection").field(what());
+    let entries = BY_ELEMENTS.into_iter().map(|(what, selects)| {
+        let entry = entry("Invert").shortcut(Modifiers::COMMAND, Key::I);
+        entry.with("what", what).only_for(selects)
+    });
+    entries.fold(look, OperationLook::entry)
+}
+
 /// Lines of edges, and of faces while the user selects these.
 fn loops() -> OperationLook {
     let click = |modifiers| {
@@ -45,6 +55,7 @@ fn loops() -> OperationLook {
     };
     let ring = Modifiers::ALT.plus(Modifiers::COMMAND);
     let mut look = OperationLook::new("mesh.select_loop")
+        .field(FieldLook::new("edge", "Edge"))
         .field(FieldLook::new("is_ring", "Side by side"))
         .field(FieldLook::new("faces", "Faces"))
         .field(FieldLook::new("adds", "Add to the selection"));

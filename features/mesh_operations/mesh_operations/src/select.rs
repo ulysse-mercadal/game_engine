@@ -1,6 +1,6 @@
 //! What to work on. The mesh stays the same.
 
-use crate::common::{selected, with_selection, without_selection};
+use crate::common::{Elements, selected, with_selection, without_selection};
 use crate::faces::parts;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
@@ -31,16 +31,16 @@ impl Operation for SelectAll {
 /// Selects what was not.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.invert_selection")]
-pub struct InvertSelection;
+pub struct InvertSelection {
+    pub what: Elements,
+}
 
 impl Operation for InvertSelection {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let old = Selection::of(mesh);
-        // With faces, those next to the selected ones share their vertices.
-        let selection = match old.faces.contains(&true) {
-            true => Selection::of_faces(mesh, |face| !old.faces[face as usize]),
-            false => Selection::of_vertices(mesh, |vertex| !old.vertices[vertex as usize]),
-        };
+        let domain = self.what.domain();
+        let list = old.list(domain);
+        let selection = Selection::of_elements(mesh, domain, |it| !list[it as usize]);
         Ok(with_selection(mesh.clone(), &selection))
     }
 }
@@ -173,10 +173,12 @@ impl Operation for SelectLoop {
     }
 }
 
-/// Puts what is selected away, or the rest, to work without seeing it.
+/// Puts what is selected away, or the rest, to work without seeing it. What needs it goes too,
+/// and so do the ends of edges and the sides of faces that nothing visible uses.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.hide")]
 pub struct HideSelected {
+    pub what: Elements,
     pub others: bool,
 }
 
@@ -185,39 +187,55 @@ const DOMAINS: [Domain; 3] = [Domain::Vertex, Domain::Edge, Domain::Face];
 impl Operation for HideSelected {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
-        let mut mesh = mesh.clone();
-        let gone = selection
-            .vertices
-            .iter()
-            .map(|is_selected| *is_selected != self.others);
-        let gone: Vec<_> = gone.collect();
-        let edges: Vec<_> = (mesh.edges().iter().enumerate())
-            .map(|(edge, ends)| match self.others {
-                true => ends.iter().any(|end| gone[*end as usize]),
-                false => selection.edges[edge] || ends.iter().all(|end| gone[*end as usize]),
-            })
-            .collect();
-        let faces: Vec<_> = (mesh.faces().enumerate())
-            .map(|(index, face)| match self.others {
-                true => !selection.faces[index],
-                false => {
-                    selection.faces[index] || face.vertices().all(|vertex| gone[vertex as usize])
-                }
-            })
-            .collect();
-        // Vertices that something visible still uses stay.
-        let mut vertices = gone;
-        for (index, ends) in mesh.edges().iter().enumerate() {
-            if !edges[index] {
-                ends.iter().for_each(|end| vertices[*end as usize] = false);
+        let topology = Topology::new(mesh);
+        let hidden = |domain: Domain| {
+            let hidden = mesh.values::<bool>(domain, names::HIDDEN);
+            let hidden = hidden.map_or_else(|| vec![false; mesh.count(domain)], <[bool]>::to_vec);
+            let selected = selection.list(domain).iter();
+            let is_wanted = domain == self.what.domain();
+            let hidden = hidden.into_iter().zip(selected);
+            // The rest also has what the wanted elements never use.
+            let is_alone = |element: u32| match domain {
+                Domain::Vertex => topology.vertex_edges(element).is_empty(),
+                Domain::Edge => topology.edge_corners(element).is_empty(),
+                _ => false,
+            };
+            let hidden = (0..)
+                .zip(hidden)
+                .map(|(element, (is_hidden, is_selected))| {
+                    let is_gone = is_wanted || self.others && is_alone(element);
+                    is_hidden || is_gone && *is_selected != self.others
+                });
+            hidden.collect::<Vec<_>>()
+        };
+        let [mut vertices, mut edges, mut faces] = DOMAINS.map(hidden);
+        if self.what == Elements::Vertices {
+            for (is_hidden, ends) in edges.iter_mut().zip(mesh.edges()) {
+                *is_hidden |= ends.iter().any(|end| vertices[*end as usize]);
             }
         }
-        for (domain, new) in DOMAINS.into_iter().zip([vertices, edges, faces]) {
-            let hidden = mesh.values_mut::<bool>(domain, names::HIDDEN);
-            hidden
-                .iter_mut()
-                .zip(new)
-                .for_each(|(hidden, new)| *hidden |= new);
+        for (is_hidden, face) in faces.iter_mut().zip(mesh.faces()) {
+            *is_hidden |= face.edges().any(|edge| edges[edge as usize]);
+        }
+        let is_left = |hidden: &[bool], users: &mut dyn Iterator<Item = u32>| {
+            let mut users = users.peekable();
+            users.peek().is_some() && users.all(|user| hidden[user as usize])
+        };
+        if self.what == Elements::Faces {
+            for (edge, is_hidden) in (0..).zip(&mut edges) {
+                *is_hidden |= is_left(&faces, &mut topology.edge_faces(edge));
+            }
+        }
+        if self.what != Elements::Vertices {
+            for (vertex, is_hidden) in (0..).zip(&mut vertices) {
+                let users = topology.vertex_edges(vertex).iter().copied();
+                *is_hidden |= is_left(&edges, &mut { users });
+            }
+        }
+        let mut mesh = mesh.clone();
+        for (domain, hidden) in DOMAINS.into_iter().zip([vertices, edges, faces]) {
+            let values = mesh.values_mut::<bool>(domain, names::HIDDEN);
+            values.copy_from_slice(&hidden);
         }
         Ok(without_selection(mesh))
     }

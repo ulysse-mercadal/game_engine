@@ -123,7 +123,11 @@ fn kind(values: &Values) -> Kind {
 impl Header {
     fn read(self, mut numbers: Reader) -> Result<EditMesh, EditMeshError> {
         let positions = numbers.vectors(self.vertices)?;
-        let positions = positions.into_iter().map(Vec3::from_array).collect();
+        let positions: Vec<_> = positions.into_iter().map(Vec3::from_array).collect();
+        if !positions.iter().all(|position| position.is_finite()) {
+            let message = "a vertex is nowhere".to_owned();
+            return Err(EditMeshError::Damaged(message));
+        }
         let edges = numbers.integers(self.edges.saturating_mul(2))?;
         let edges: Vec<[u32; 2]> = edges.chunks_exact(2).map(|it| [it[0], it[1]]).collect();
         let sizes = numbers.integers(self.faces)?;

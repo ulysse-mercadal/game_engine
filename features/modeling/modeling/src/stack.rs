@@ -1,4 +1,4 @@
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh, names};
 use modeling_types::ModifierStep;
 use std::sync::Arc;
 
@@ -7,6 +7,8 @@ use std::sync::Arc;
 pub(crate) struct Stack {
     pub source: Arc<EditMesh>,
     pub steps: Arc<Vec<ModifierStep>>,
+    /// What the user hid is not drawn while they edit the mesh.
+    pub is_edited: bool,
 }
 
 impl Stack {
@@ -16,6 +18,13 @@ impl Stack {
         (source || self.source.looks_like(&other.source))
             && self.same_steps(other) == self.steps.len()
             && self.steps.len() == other.steps.len()
+            && self.has_same_hidden(other, source)
+    }
+
+    fn has_same_hidden(&self, other: &Self, has_same_source: bool) -> bool {
+        self.is_edited == other.is_edited && (has_same_source || !self.is_edited)
+            || hidden_faces(&self.source, self.is_edited)
+                == hidden_faces(&other.source, other.is_edited)
     }
 
     /// How many steps are the same from the first one.
@@ -28,6 +37,12 @@ impl Stack {
             .take_while(|(step, other)| step.is_same(other))
             .count()
     }
+}
+
+/// The faces that are not drawn. `None` if all of them are.
+pub(crate) fn hidden_faces(mesh: &EditMesh, is_edited: bool) -> Option<&[bool]> {
+    let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
+    hidden.filter(|hidden| is_edited && hidden.contains(&true))
 }
 
 /// What came out of each modifier: its mesh, or why it was skipped.

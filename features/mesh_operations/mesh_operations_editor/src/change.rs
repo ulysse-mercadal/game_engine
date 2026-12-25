@@ -6,7 +6,8 @@ use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{OperationEntry, OperationLook, Target, menus};
 
-const SPREAD: &str = "spread";
+/// The setting that changes what is around the selection.
+pub const SPREAD: &str = "spread";
 
 pub fn looks() -> Vec<OperationLook> {
     let transforms = [move_selected(), rotate(), resize()];
@@ -158,6 +159,7 @@ fn bevel_edges() -> OperationLook {
 fn loop_cut() -> OperationLook {
     let entry = edge("Loop cut").shortcut(Modifiers::COMMAND, Key::R);
     OperationLook::new("mesh.loop_cut")
+        .field(FieldLook::new("edge", "Edge"))
         .field(FieldLook::new("cuts", "Cuts").limits(1.0, 500.0))
         .field(
             FieldLook::new("slide", "Slide")

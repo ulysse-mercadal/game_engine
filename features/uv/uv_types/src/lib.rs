@@ -25,7 +25,7 @@ pub use unfold::{Method, Unfolding, unfold};
 /// Attributes that the tools of texture coordinates add to a mesh.
 pub mod names {
     /// Corners, `bool`: what the user chose in the image.
-    pub const SELECTED: &str = "uv.selected";
+    pub const SELECTED: &str = ".uv.selected";
     /// Corners, `bool`: unfolding leaves them where they are.
-    pub const PINNED: &str = "uv.pinned";
+    pub const PINNED: &str = ".uv.pinned";
 }

@@ -24,7 +24,7 @@ pub use builder::MeshBuilder;
 pub use component::{EditableMesh, ReplaceMesh, StoredMesh};
 pub use error::EditMeshError;
 pub use file::FILE_EXTENSION;
-pub use mesh::{EditMesh, FaceCorners};
+pub use mesh::{EditMesh, FaceCorners, LARGEST};
 pub use mix::Mix;
 pub use near::NearPoints;
 pub use polygon::{newell_normal, triangulate};

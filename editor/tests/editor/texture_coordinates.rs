@@ -27,7 +27,7 @@ pub fn squares() -> EditMesh {
 /// An object that has this mesh is selected.
 pub fn editor_of(project: &Project, mesh: EditMesh) -> (Editor, Entity) {
     let mut editor = editor(project);
-    let logic = [&modeling::ENGINE_PLUGIN, &uv::ENGINE_PLUGIN];
+    let logic = [&uv::ENGINE_PLUGIN];
     let logic = logic.map(|plugin| (plugin.create)()).into();
     let panels = vec![(uv_editor::EDITOR_PLUGIN.create)()];
     editor.install(logic, panels).expect("the plugins start");
@@ -297,4 +297,46 @@ fn selecting_everything_twice_is_a_single_change() {
     press(&mut window, Modifiers::NONE, Key::L);
     undo(&mut window);
     assert!(selected(&window).is_empty());
+}
+
+/// The operation of the panel can be adjusted beside it, as those of the view.
+#[test]
+fn the_settings_of_an_operation_of_the_panel_can_be_changed() {
+    let mut window = open_mesh(squares());
+    click(&mut window, "UV");
+    click(&mut window, "Ranger les îlots");
+    finish_tasks(&mut window);
+    let packed = places(&window);
+    write_number(&mut window, "Marge", "0,15");
+    let spread = places(&window);
+    assert_ne!(spread, packed);
+    let bounds = |places: &[Vec2]| {
+        let [low, high] = [Vec2::min, Vec2::max].map(|it| places.iter().copied().reduce(it));
+        (high.unwrap() - low.unwrap()).max_element()
+    };
+    assert!(bounds(&spread) < bounds(&packed));
+    undo(&mut window);
+    assert_eq!(places(&window), packed);
+    no_message(&window);
+}
+
+/// The tools of the workspace "Modeling" are in this one too.
+#[test]
+fn faces_are_chosen_in_the_view_then_unfolded_from_there() {
+    let mut window = open_mesh(mesh_testing::cube());
+    window.hover_at(pos2(840.0, 420.0));
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    press(&mut window, Modifiers::NONE, Key::A);
+    assert_eq!(
+        Selection::of(&mesh(&window)).elements(Domain::Face).count(),
+        6
+    );
+    press(&mut window, Modifiers::NONE, Key::U);
+    click(&mut window, "Découper et projeter");
+    finish_tasks(&mut window);
+    let places = places(&window);
+    assert!(places.iter().any(|place| place.length() > 0.1));
+    let is_inside = |place: &Vec2| place.min_element() >= 0.0 && place.max_element() <= 1.0;
+    assert!(places.iter().all(is_inside));
+    no_message(&window);
 }

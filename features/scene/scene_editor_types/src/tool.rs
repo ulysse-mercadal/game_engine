@@ -33,8 +33,8 @@ pub trait ViewTool: Send + Sync {
     }
 
     /// Whether the view must leave a key to the tool.
-    fn uses_key(&self, key: Key) -> bool {
-        _ = key;
+    fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
+        _ = (key, session);
         false
     }
 

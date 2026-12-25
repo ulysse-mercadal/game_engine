@@ -1,12 +1,12 @@
 use bevy_reflect::Reflect;
-use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, names};
 use engine::Engine;
 use engine_api::ecs::{ChildOf, Component, Entity, World};
-use engine_api::{Assets, Command, LogicPlugin, LogicRegistrar, Manifest, Tasks};
+use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::Vec3;
 use modeling_types::{
-    ApplyModifier, MeshFile, MeshFiles, Modified, ModifiedMeshes, Modifier, ModifierError, Places,
-    StackedModifier, provide_modifier,
+    ApplyModifier, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
+    ModifierError, Places, StackedModifier, provide_modifier,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -127,7 +127,8 @@ impl Fixture {
     fn changed(&self) -> usize {
         let world = self.engine.world();
         let files = world.resource::<MeshFiles>().unwrap();
-        files.changed(world).len()
+        let assets = world.resource::<Assets>().unwrap();
+        files.changed(&assets, &world.query()).len()
     }
 }
 
@@ -148,6 +149,7 @@ fn a_file_is_read_and_drawn() {
     let drawn = it.drawn(objects[0]);
     assert_eq!(drawn.len(), 1);
     assert_eq!(drawn, it.drawn(objects[1]), "the same mesh is sent once");
+    assert_eq!(it.modified(objects[0]).sources[&drawn[0]], [0, 1, 2]);
     let assets = it.engine.world().resource::<Assets>().unwrap();
     assert_eq!(assets.get::<Mesh>(&drawn[0]).unwrap().vertices().len(), 3);
     drop(assets);
@@ -160,6 +162,24 @@ fn a_file_is_read_and_drawn() {
     assert!(it.engine.world().get::<DrawnMeshes>(objects[0]).is_none());
     let assets = it.engine.world().resource::<Assets>().unwrap();
     assert!(assets.get::<Mesh>(&drawn[0]).is_none());
+}
+
+#[test]
+fn removing_an_object_keeps_the_others_drawn() {
+    let mut it = Fixture::new();
+    let objects = [(); 4].map(|_| it.object());
+    it.update();
+    let undo = Box::new(Despawn(objects[0])).apply(it.world()).unwrap();
+    let is_drawn = |it: &Fixture, object: Entity| {
+        let drawn = it.engine.world().get::<DrawnMeshes>(object);
+        drawn.is_some_and(|drawn| drawn.0.len() == 1)
+    };
+    it.update();
+    it.update();
+    assert!(objects[1..].iter().all(|object| is_drawn(&it, *object)));
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert!(objects.iter().all(|object| is_drawn(&it, *object)));
 }
 
 #[test]
@@ -358,4 +378,24 @@ fn a_modifier_that_panics_is_stopped_alone() {
     }
     assert_eq!(it.x(object), 0.0, "the mesh stays");
     assert!(it.modified(object).errors.is_empty(), "it is gone");
+}
+
+#[test]
+fn hidden_faces_are_only_left_out_while_the_mesh_is_edited() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    let mut mesh = triangle(0.0);
+    mesh.values_mut::<bool>(Domain::Face, names::HIDDEN)[0] = true;
+    let hide = ReplaceMesh::new(PATH, mesh);
+    Box::new(hide).apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.drawn(object).len(), 1);
+    let edited = MeshInEdit(Some(PATH.to_owned()));
+    let undo = Box::new(edited).apply(it.world()).unwrap();
+    it.update();
+    assert!(it.drawn(object).is_empty());
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.drawn(object).len(), 1);
 }

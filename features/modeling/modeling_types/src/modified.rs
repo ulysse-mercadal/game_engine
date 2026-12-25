@@ -15,6 +15,9 @@ pub struct ModifiedMeshes(pub HashMap<Entity, Arc<Modified>>);
 pub struct Modified {
     /// The mesh that is drawn.
     pub mesh: Arc<EditMesh>,
+    /// For each mesh that the renderer gets, by name, the vertex of `mesh` that each of its
+    /// vertices comes from.
+    pub sources: BTreeMap<String, Vec<u32>>,
     /// Why some of the modifiers were skipped.
     pub errors: BTreeMap<Entity, String>,
 }
