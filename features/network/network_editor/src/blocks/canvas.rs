@@ -28,7 +28,7 @@ pub struct Canvas<'a> {
 /// What the user did.
 #[derive(Default)]
 pub struct Outcome {
-    pub edit: Option<Edit>,
+    pub edits: Vec<Edit>,
     /// Set while the mouse is held, when more changes are likely to follow.
     pub gesture: Option<Id>,
     pub dragged: Option<Dragged>,
@@ -135,12 +135,12 @@ impl<'a> Canvas<'a> {
         context_menu(&response, |ui| {
             let duplicate = Entry::new(tr("Duplicate")).icon(Icon::Duplicate).show(ui);
             if duplicate.clicked() {
-                let text = self.script.part(&block.span).to_owned();
-                self.result.edit = Some(Edit::Insert(path.after(1), text));
+                let text = self.script.copy_of(block);
+                self.result.edits.push(Edit::Insert(path.after(1), text));
             }
             let delete = Entry::new(tr("Delete")).icon(Icon::Delete).show(ui);
             if delete.clicked() {
-                self.result.edit = Some(Edit::Remove(path.clone()));
+                self.result.edits.push(Edit::Remove(path.clone()));
             }
         });
     }
@@ -150,7 +150,7 @@ impl<'a> Canvas<'a> {
             BlockKind::Transport(_) | BlockKind::Rate(_) | BlockKind::Message(_) => Category::Cyan,
             BlockKind::Event { .. } => Category::Yellow,
             BlockKind::Call(call) => {
-                let function = self.library.function(&call.function);
+                let function = self.library.called(call);
                 function.map_or(Category::Purple, |function| function.category)
             }
             BlockKind::Local { .. } | BlockKind::Assign { .. } => Category::Purple,
@@ -315,7 +315,7 @@ impl<'a> Canvas<'a> {
 
     /// A call that does something.
     fn call(&mut self, ui: &mut Ui, call: &Call, span: &std::ops::Range<usize>) {
-        match self.library.function(&call.function) {
+        match self.library.called(call) {
             Some(function) => self.phrase(ui, function, call, span),
             None => {
                 let text = RichText::new(self.script.part(span)).monospace();

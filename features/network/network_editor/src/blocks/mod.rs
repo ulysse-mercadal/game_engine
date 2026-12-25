@@ -12,7 +12,7 @@ use editor_api::egui::{
     Align2, FontId, Id, LayerId, Order, Pos2, Rect, ScrollArea, Sense, StrokeKind, Ui, UiBuilder,
     vec2,
 };
-use editor_api::ui_kit::{Category, Theme, text_width, tr_with};
+use editor_api::ui_kit::{Category, Theme, text_width, tr, tr_with};
 use library::Library;
 use network_script_types::{Block, BlockKind, Edit, Path, Script};
 use network_types::NetworkError;
@@ -29,6 +29,8 @@ pub struct BlockEditor {
     selected: Option<Path>,
     /// Why the last change was refused.
     problem: Option<String>,
+    /// The script during the last frame.
+    known: String,
 }
 
 /// What the mouse carries.
@@ -67,6 +69,11 @@ pub struct Edited {
 
 impl BlockEditor {
     pub fn ui(&mut self, ui: &mut Ui, script: &Script, ctx: &PanelContext) -> Edited {
+        // Blocks are not where they were.
+        if self.known != script.text() {
+            script.text().clone_into(&mut self.known);
+            (self.dragged, self.problem) = (None, None);
+        }
         if let Some(problem) = &self.problem {
             ui.colored_label(Theme::of(ui).error, problem);
         }
@@ -81,7 +88,8 @@ impl BlockEditor {
         let area = ui.available_rect_before_wrap();
         let palette = area.with_max_x(area.left() + PALETTE);
         let mut inside = ui.new_child(UiBuilder::new().max_rect(palette).id_salt("palette"));
-        let mut edit = self.palette(&mut inside, script, &library);
+        let mut edits: Vec<_> = Vec::new();
+        edits.extend(self.palette(&mut inside, script, &library));
         let space = area.with_min_x(palette.right() + 12.0);
         let mut inside = ui.new_child(UiBuilder::new().max_rect(space).id_salt("blocks"));
         inside.set_clip_rect(space.intersect(ui.clip_rect()));
@@ -92,18 +100,22 @@ impl BlockEditor {
         let result = canvas.finish();
         self.selected = result.selected;
         self.dragged = result.dragged.or(self.dragged.take());
-        edit = edit.or(result.edit);
-        edit = edit.or(self.drop(ui, palette, space, &result.places));
+        // A text can be left with a click on something else, which counts too.
+        edits.extend(result.edits);
+        edits.extend(self.drop(ui, palette, space, &result.places));
         ui.allocate_rect(area, Sense::hover());
         Edited {
-            text: edit.and_then(|edit| self.apply(script, &edit)),
+            text: self.apply(script, &edits),
             gesture: result.gesture,
             wants_code: result.wants_code,
         }
     }
 
-    fn apply(&mut self, script: &Script, edit: &Edit) -> Option<String> {
-        let result: Result<_, NetworkError> = script.edit(edit);
+    fn apply(&mut self, script: &Script, edits: &[Edit]) -> Option<String> {
+        if edits.is_empty() {
+            return None;
+        }
+        let result: Result<_, NetworkError> = script.edit_all(edits);
         self.problem = result.as_ref().err().map(|error| {
             let problem = [("problem", error as _)];
             tr_with("This is not possible: {problem}", &problem)
@@ -122,9 +134,13 @@ impl BlockEditor {
         let Item::New(text) = chosen.dragged.item else {
             return None;
         };
-        let place = match &self.selected {
-            Some(selected) if chosen.rank == Rank::Action => selected.after(1),
-            _ => usual_place(script, chosen.rank)?,
+        let selected = self.selected.as_ref();
+        let selected = selected.filter(|_| chosen.rank == Rank::Action);
+        let place = selected.and_then(|selected| next_place(script, selected));
+        let Some(place) = place.or_else(|| usual_place(script, chosen.rank)) else {
+            let help = tr("Add an event first, for this block to go in it");
+            self.problem = Some(help.to_owned());
+            return None;
         };
         self.selected = Some(place.clone());
         Some(Edit::Insert(place, text))
@@ -135,15 +151,23 @@ impl BlockEditor {
         let dragged = self.dragged.as_ref()?;
         let (pointer, is_down) = ui.input(|input| {
             let pointer = &input.pointer;
-            (pointer.latest_pos(), pointer.any_down())
+            (pointer.interact_pos(), pointer.any_down())
         });
-        let pointer = pointer?;
+        let Some(pointer) = pointer else {
+            // The mouse is out of the window. A drag that ended there does nothing.
+            if !is_down {
+                self.dragged = None;
+            }
+            return None;
+        };
         show_carried(ui, pointer, dragged);
         let is_over = space.contains(pointer);
         let edit = match &dragged.item {
             Item::Value(text) => {
-                let mut values = places.values.iter().rev();
-                let value = values.find(|(_, area)| is_over && area.contains(pointer));
+                let values = places.values.iter();
+                let values = values.filter(|(_, area)| is_over && area.contains(pointer));
+                // Those that hold others are larger.
+                let value = values.min_by(|a, b| a.1.area().total_cmp(&b.1.area()));
                 value.map(|(span, area)| {
                     mark(ui, *area);
                     Edit::Value(span.clone(), text.clone())
@@ -173,6 +197,17 @@ impl BlockEditor {
         self.selected = None;
         edit
     }
+}
+
+/// Where an action goes after another block. Nothing if it would be out of the events.
+fn next_place(script: &Script, selected: &Path) -> Option<Path> {
+    if *selected != Path::top(selected.index) {
+        return Some(selected.after(1));
+    }
+    let block = script.block(selected)?;
+    let is_event = matches!(block.kind, BlockKind::Event { .. });
+    let body = block.bodies().next().filter(|_| is_event)?;
+    Some(selected.inside(0, body.blocks.len()))
 }
 
 /// Where a block of a rank makes sense. Nothing for an action if there is no event.

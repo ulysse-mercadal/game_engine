@@ -1,7 +1,7 @@
 //! Values inside of blocks. Each one can be written, chosen, or replaced by another block.
 
 use super::canvas::{Canvas, word};
-use super::library::{Function, Library, message_argument};
+use super::library::{Function, Library, message_argument, values_argument};
 use super::{Dragged, Item};
 use editor_api::egui::{
     Align, CornerRadius, FontId, Frame, Layout, Margin, Rect, Role, ScrollArea, Sense, Ui,
@@ -11,7 +11,7 @@ use editor_api::ui_kit::{
     CHEVRON, Category, Entry, Icon, Theme, icon_button, menu, size, small_choice, text, text_width,
     tr,
 };
-use network_script_types::{Call, Edit, Expression, ExpressionKind, text_literal};
+use network_script_types::{Call, Edit, Expression, ExpressionKind, is_name, text_literal};
 use network_types::ParameterKind;
 use std::ops::Range;
 
@@ -42,8 +42,6 @@ pub struct Slot<'a> {
     name: &'a str,
     /// The arguments that come before.
     before: &'a [Expression],
-    /// A value made of several ones needs parentheses there.
-    is_part: bool,
 }
 
 impl<'a> Slot<'a> {
@@ -52,7 +50,6 @@ impl<'a> Slot<'a> {
             kind,
             name,
             before: &[],
-            is_part: false,
         }
     }
 }
@@ -61,22 +58,19 @@ impl Canvas<'_> {
     pub fn value(&mut self, ui: &mut Ui, value: &Expression, slot: Slot) {
         ui.push_id(slot.name, |ui| {
             let area = match &value.kind {
-                ExpressionKind::Call(call) if self.library.function(&call.function).is_some() => {
-                    self.called(ui, call, &value.span, slot)
+                ExpressionKind::Call(call) if self.library.called(call).is_some() => {
+                    self.called(ui, call, &value.span)
                 }
                 ExpressionKind::Operation {
                     left,
                     operator,
                     right,
                 } => pill(ui, Category::Green, |ui| {
-                    let part = |name| Slot {
-                        is_part: true,
-                        ..Slot::of(ParameterKind::Any, name)
-                    };
+                    let part = |name| Slot::of(ParameterKind::Any, name);
                     self.value(ui, left, part("left"));
                     self.operator(ui, operator);
                     self.value(ui, right, part("right"));
-                    self.replace_menu(ui, value, slot);
+                    self.replace_menu(ui, value);
                 }),
                 ExpressionKind::Group(inner) => {
                     // It is already in a shape of its own.
@@ -97,7 +91,7 @@ impl Canvas<'_> {
                         }
                         None => {
                             self.written(ui, &value.span, slot.name);
-                            self.replace_menu(ui, value, slot);
+                            self.replace_menu(ui, value);
                         }
                     });
                     shown.response.rect
@@ -107,9 +101,9 @@ impl Canvas<'_> {
         });
     }
 
-    fn called(&mut self, ui: &mut Ui, call: &Call, span: &Range<usize>, slot: Slot) -> Rect {
+    fn called(&mut self, ui: &mut Ui, call: &Call, span: &Range<usize>) -> Rect {
         let library = self.library;
-        let Some(function) = library.function(&call.function) else {
+        let Some(function) = library.called(call) else {
             return ui.min_rect();
         };
         let value = Expression {
@@ -118,7 +112,7 @@ impl Canvas<'_> {
         };
         pill(ui, function.category, |ui| {
             self.phrase(ui, function, call, span);
-            self.replace_menu(ui, &value, slot);
+            self.replace_menu(ui, &value);
         })
     }
 
@@ -140,7 +134,6 @@ impl Canvas<'_> {
                         kind,
                         name,
                         before: &call.arguments[..index],
-                        is_part: false,
                     };
                     self.value(ui, argument, slot);
                     self.follow_message(call, index, span);
@@ -157,11 +150,13 @@ impl Canvas<'_> {
             return;
         }
         let argument = &call.arguments[changed].span;
-        let Some(Edit::Value(edited, name)) = &self.result.edit else {
+        let Some(Edit::Value(edited, name)) = self.result.edits.last() else {
             return;
         };
         let message = self.library.message(name.trim_matches('"'));
-        let values = call.arguments.get(changed + 1);
+        let values = values_argument(call, self.library);
+        let values = values.and_then(|index| call.arguments.get(index));
+        let values = values.filter(|values| values.span.start > argument.end);
         let (Some(message), Some(values), true) = (message, values, edited == argument) else {
             return;
         };
@@ -183,7 +178,10 @@ impl Canvas<'_> {
             values_text,
             part(values.span.end..span.end),
         ];
-        self.result.edit = Some(Edit::Replace(span.clone(), text.concat()));
+        self.result.edits.pop();
+        self.result
+            .edits
+            .push(Edit::Replace(span.clone(), text.concat()));
     }
 
     /// An argument that the script leaves out.
@@ -194,14 +192,25 @@ impl Canvas<'_> {
         let Some(parameter) = function.parameters.get(index) else {
             return;
         };
+        let comma = if index == 0 { "" } else { ", " };
         let choices = self.library.choices(parameter.kind, &call.arguments);
-        let choices = choices.unwrap_or_default();
+        let Some(choices) = choices else {
+            if small_button(ui, Icon::Add, tr("Add a value")) {
+                let texts = call.arguments.iter();
+                let texts: Vec<_> = texts
+                    .map(|it| self.script.part(&it.span).to_owned())
+                    .collect();
+                let text = self.library.new_argument(function, parameter, &texts);
+                let edit = Edit::Replace(end..end, format!("{comma}{text}"));
+                self.result.edits.push(edit);
+            }
+            return;
+        };
         let labels: Vec<_> = choices.iter().map(String::as_str).collect();
         let chosen = small_choice(ui, parameter.name, tr("everything"), &labels);
         if let Some(chosen) = chosen {
-            let comma = if index == 0 { "" } else { ", " };
             let text = format!("{comma}{}", text_literal(&choices[chosen]));
-            self.result.edit = Some(Edit::Replace(end..end, text));
+            self.result.edits.push(Edit::Replace(end..end, text));
         }
     }
 
@@ -217,7 +226,9 @@ impl Canvas<'_> {
         let labels: Vec<_> = all.iter().map(|it| label(it)).collect();
         if let Some(chosen) = small_choice(ui, slot.name, label(current), &labels) {
             let text = text_literal(&all[chosen]);
-            self.result.edit = Some(Edit::Value(value.span.clone(), text));
+            self.result
+                .edits
+                .push(Edit::Value(value.span.clone(), text));
         }
     }
 
@@ -225,14 +236,14 @@ impl Canvas<'_> {
     fn written(&mut self, ui: &mut Ui, span: &Range<usize>, name: &str) {
         let current = self.script.part(span);
         if let Some(text) = field(ui, name, current) {
-            self.result.edit = Some(Edit::Value(span.clone(), text));
+            self.result.edits.push(Edit::Value(span.clone(), text));
         }
     }
 
     /// The name of a variable, or several ones.
     pub fn name(&mut self, ui: &mut Ui, span: &Range<usize>, label: &str) {
         if let Some(text) = field(ui, label, self.script.part(span)) {
-            self.result.edit = Some(Edit::Replace(span.clone(), text));
+            self.result.edits.push(Edit::Replace(span.clone(), text));
         }
     }
 
@@ -243,7 +254,7 @@ impl Canvas<'_> {
         let shown = known.map_or(current, |known| labels[known]);
         if let Some(chosen) = small_choice(ui, tr("Operation"), shown, &labels) {
             let text = OPERATORS[chosen].0.to_owned();
-            self.result.edit = Some(Edit::Replace(span.clone(), text));
+            self.result.edits.push(Edit::Operator(span.clone(), text));
         }
     }
 
@@ -282,7 +293,9 @@ impl Canvas<'_> {
                 (name.clone(), text)
             });
             let text = self.library.new_values(message, &known.collect::<Vec<_>>());
-            self.result.edit = Some(Edit::Value(value.span.clone(), text));
+            self.result
+                .edits
+                .push(Edit::Value(value.span.clone(), text));
         }
     }
 
@@ -302,7 +315,7 @@ impl Canvas<'_> {
     }
 
     /// A small button to put something else in place of a value.
-    fn replace_menu(&mut self, ui: &mut Ui, value: &Expression, slot: Slot) {
+    fn replace_menu(&mut self, ui: &mut Ui, value: &Expression) {
         let (area, button) = ui.allocate_exact_size(vec2(14.0, size::ROW), Sense::click());
         let label = tr("Other value");
         button.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
@@ -320,13 +333,9 @@ impl Canvas<'_> {
             });
         });
         if let Some(text) = chosen {
-            let is_group = |text: &str| text.starts_with('(');
-            let text = if slot.is_part && text.contains(" + ") && !is_group(&text) {
-                format!("({text})")
-            } else {
-                text
-            };
-            self.result.edit = Some(Edit::Value(value.span.clone(), text));
+            self.result
+                .edits
+                .push(Edit::Value(value.span.clone(), text));
         }
         button.on_hover_text(label);
     }
@@ -344,7 +353,11 @@ impl Canvas<'_> {
             entry(ui, name, name.clone());
         }
         Entry::separator(ui);
-        entry(ui, tr("An operation"), format!("{current} + 1"));
+        let operation = match value.kind {
+            ExpressionKind::Operation { .. } => format!("({current}) + 1"),
+            _ => format!("{current} + 1"),
+        };
+        entry(ui, tr("An operation"), operation);
         entry(ui, tr("A number"), "0".to_owned());
         entry(ui, tr("A text"), "\"\"".to_owned());
         entry(ui, tr("Yes"), "true".to_owned());
@@ -385,14 +398,32 @@ fn pill(ui: &mut Ui, category: Category, content: impl FnOnce(&mut Ui)) -> Rect 
 
 /// A field as wide as its text.
 pub fn field(ui: &mut Ui, name: &str, current: &str) -> Option<String> {
+    checked_field(ui, name, current, |text| {
+        let is_empty = text.trim().is_empty();
+        is_empty.then_some(tr("Write something"))
+    })
+}
+
+/// The same for something that Lua has to understand as a name.
+pub fn name_field(ui: &mut Ui, name: &str, current: &str) -> Option<String> {
+    checked_field(ui, name, current, |text| {
+        (!is_name(text)).then_some(tr("Only letters without accents, digits and _"))
+    })
+}
+
+/// `check` tells what is wrong with a text.
+fn checked_field(
+    ui: &mut Ui,
+    name: &str,
+    current: &str,
+    check: impl Fn(&str) -> Option<&'static str>,
+) -> Option<String> {
     let width = text_width(ui, current, FontId::proportional(12.0));
     let space = vec2(width.clamp(16.0, 320.0) + 34.0, size::FIELD);
     let layout = Layout::left_to_right(Align::Center);
     let shown = ui.allocate_ui_with_layout(space, layout, |ui| {
         ui.set_max_width(space.x);
-        text(ui, name, current, |text| {
-            text.trim().is_empty().then_some(tr("Write something"))
-        })
+        text(ui, name, current, check)
     });
     shown.inner
 }

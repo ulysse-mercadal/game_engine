@@ -233,7 +233,9 @@ end)
   the side that can send it is refused.
 - `player_object(player)` gives the object that has the component `network.player` with this
   number.
-- The script is read again when the file changes, while the game runs.
+- The script is read again when the file changes, while the game runs. If its messages change
+  too, players join again by themselves.
+- A script cannot read files, and one that never ends is stopped.
 
 The workspace `Network` of the editor runs a server and up to four players, and shows two of
 them side by side. Click in one to give it the keyboard. It edits the protocol as blocks or as
@@ -243,7 +245,7 @@ far the objects of a player are from those of the server.
 
 Everything there can be extended by a plugin, with the extension points of `network_types`:
 transports, kinds of fields, functions for the scripts and defects of the network. Those of
-`network_editor_types` tell how they look. Prediction and rollback have no functions yet.
+`network_editor_types` tell how they look, and add ready-made blocks. Prediction and rollback have no functions yet.
 Neither have objects created during the game, since only those of the scene have a number that
 is the same for every player.
 

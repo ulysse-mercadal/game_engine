@@ -19,11 +19,10 @@ pub struct SceneScript {
     pub path: String,
     folder: PathBuf,
     stamp: Option<Stamp>,
-    pub text: String,
+    /// `None` if there is no file.
+    pub text: Option<String>,
     /// The same as blocks, or why it is not Lua. With the line, as `2: ...`.
     pub script: Result<Script, String>,
-    /// Changes with the text.
-    pub revision: u64,
 }
 
 impl Default for SceneScript {
@@ -32,9 +31,8 @@ impl Default for SceneScript {
             path: String::new(),
             folder: PathBuf::new(),
             stamp: None,
-            text: String::new(),
+            text: None,
             script: Err(String::new()),
-            revision: 0,
         }
     }
 }
@@ -58,26 +56,19 @@ impl SceneScript {
         let (text, script) = match text {
             Ok(text) => {
                 let script = Script::parse(&*text).map_err(|error| error.to_string());
-                (text, script)
+                (Some(text), script)
             }
-            Err(error) => (String::new(), Err(error.to_string())),
+            Err(error) => (None, Err(error.to_string())),
         };
         self.folder.clone_from(&assets.folder);
         (self.path, self.stamp) = (path, stamp);
-        if text != self.text || script.is_err() {
-            self.revision += 1;
-        }
         (self.text, self.script) = (text, script);
         true
     }
 
     /// The command that writes another text.
     pub fn write(&self, text: String) -> WriteScript {
-        WriteScript {
-            path: self.path.clone(),
-            expected: Some(self.text.clone()),
-            text: Some(text),
-        }
+        WriteScript::new(self.path.clone(), self.text.clone(), text)
     }
 }
 
@@ -88,6 +79,17 @@ pub struct WriteScript {
     /// What must be there, not to lose the work of another program. `None` for no file.
     expected: Option<String>,
     text: Option<String>,
+}
+
+impl WriteScript {
+    /// `expected` is what the user saw in the file.
+    pub fn new(path: String, expected: Option<String>, text: String) -> Self {
+        Self {
+            path,
+            expected,
+            text: Some(text),
+        }
+    }
 }
 
 impl Command for WriteScript {
