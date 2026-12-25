@@ -17,6 +17,8 @@ pub struct ComponentLook {
     pub icon: Icon,
     pub is_hidden: bool,
     pub is_always_on: bool,
+    /// Whether it is in the menu that adds a component.
+    pub is_in_menu: bool,
     pub fields: Vec<FieldLook>,
     pub outline: Option<Outline>,
 }
@@ -76,6 +78,7 @@ impl ComponentLook {
             icon,
             is_hidden: false,
             is_always_on: false,
+            is_in_menu: true,
             fields: Vec::new(),
             outline: None,
         }
@@ -93,6 +96,13 @@ impl ComponentLook {
     /// Takes away the box that turns the component off.
     pub fn always_on(mut self) -> Self {
         self.is_always_on = true;
+        self
+    }
+
+    /// Takes it out of the menu that adds a component: it does nothing alone, and has its own
+    /// button in another panel.
+    pub fn added_elsewhere(mut self) -> Self {
+        self.is_in_menu = false;
         self
     }
 

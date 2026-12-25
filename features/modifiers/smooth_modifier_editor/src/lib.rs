@@ -31,10 +31,11 @@ impl EditorPlugin for SmoothEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Sky)
+        .added_elsewhere()
         .field(
             FieldLook::new("factor", "Strength")
                 .limits(0.0, 1.0)
                 .decimals(2),
         )
-        .field(FieldLook::new("repeat", "Repeat").limits(0.0, 1_000.0))
+        .field(FieldLook::new("repeat", "Repeats").limits(0.0, 1_000.0))
 }
