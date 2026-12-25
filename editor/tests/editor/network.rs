@@ -120,6 +120,9 @@ fn each_player_moves_its_object_in_every_game() {
 fn a_player_can_have_a_bad_network() {
     let copy = Copy::new();
     let mut window = open_network(&copy);
+    let groups = window.get_all_by_role_and_label(Role::Button, "Défauts simulés");
+    let place = groups.map(|it| it.rect().center()).next().unwrap();
+    click_at(&mut window, place);
     // The first one, of the first player.
     let field = |window: &Window| {
         let mut fields = window.get_all_by_role_and_label(Role::SpinButton, "Délai");
