@@ -266,6 +266,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "array_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -536,6 +545,15 @@ dependencies = [
  "mesh_testing",
  "mesh_tools_types",
  "modeling_types",
+]
+
+[[package]]
+name = "bevel_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -876,6 +894,15 @@ dependencies = [
  "glam",
  "mesh_testing",
  "modeling_types",
+]
+
+[[package]]
+name = "cast_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -1247,6 +1274,15 @@ dependencies = [
  "glam",
  "mesh_testing",
  "modeling_types",
+]
+
+[[package]]
+name = "deform_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -2580,9 +2616,18 @@ dependencies = [
  "editor_api",
  "engine_api",
  "glam",
+ "inspector_editor_types",
  "scene_editor_types",
  "scene_types",
  "serde_json",
+]
+
+[[package]]
+name = "inspector_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
 ]
 
 [[package]]
@@ -2933,6 +2978,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mesh_operations_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "mesh_testing"
 version = "0.1.0"
 dependencies = [
@@ -2983,6 +3038,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mirror_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "modeling"
 version = "0.1.0"
 dependencies = [
@@ -2999,6 +3063,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "modeling_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+]
+
+[[package]]
+name = "modeling_editor_types"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+]
+
+[[package]]
 name = "modeling_types"
 version = "0.1.0"
 dependencies = [
@@ -3008,6 +3089,30 @@ dependencies = [
  "glam",
  "scene_types",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "modeling_view"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "debug_view",
+ "edit_mesh_types",
+ "engine",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling",
+ "modeling_types",
+ "overlay",
+ "render",
+ "render_api",
+ "render_testing",
+ "scene",
+ "scene_render_types",
+ "scene_types",
+ "serde",
 ]
 
 [[package]]
@@ -4370,6 +4475,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "screw_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "sctk-adwaita"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4686,6 +4800,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "smooth_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "snapshot"
 version = "0.1.0"
 dependencies = [
@@ -4719,6 +4842,15 @@ dependencies = [
  "mesh_testing",
  "mesh_tools_types",
  "modeling_types",
+]
+
+[[package]]
+name = "solidify_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -4778,6 +4910,15 @@ dependencies = [
  "glam",
  "mesh_testing",
  "modeling_types",
+]
+
+[[package]]
+name = "subdivision_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -5090,6 +5231,15 @@ dependencies = [
  "mesh_testing",
  "mesh_tools_types",
  "modeling_types",
+]
+
+[[package]]
+name = "triangulate_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -5536,6 +5686,15 @@ dependencies = [
  "mesh_testing",
  "mesh_tools_types",
  "modeling_types",
+]
+
+[[package]]
+name = "weld_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -6049,6 +6208,15 @@ dependencies = [
  "mesh_testing",
  "mesh_tools_types",
  "modeling_types",
+]
+
+[[package]]
+name = "wireframe_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
