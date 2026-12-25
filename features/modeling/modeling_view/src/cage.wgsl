@@ -13,10 +13,13 @@ struct Cage {
 const SELECTED: u32 = 1u;
 const SEAM: u32 = 2u;
 const SHARP: u32 = 4u;
+const ACTIVE: u32 = 8u;
 
 // The image takes linear colors: #2BD96A for the selection, #FF5A4D for seams, #4DC3FF for
 // sharp edges.
 const SELECTED_COLOR: vec3f = vec3f(0.0242, 0.6939, 0.1441);
+// The last element that was picked.
+const ACTIVE_COLOR: vec3f = vec3f(1.0);
 const SEAM_COLOR: vec3f = vec3f(1.0, 0.1022, 0.0742);
 const SHARP_COLOR: vec3f = vec3f(0.0742, 0.5457, 1.0);
 const EDGE_COLOR: vec3f = vec3f(0.004);
@@ -94,6 +97,10 @@ struct Line {
     @location(3) @interpolate(flat, either) flags: u32,
 }
 
+fn selected_color(flags: u32) -> vec3f {
+    return select(SELECTED_COLOR, ACTIVE_COLOR, (flags & ACTIVE) != 0u);
+}
+
 fn half_width(flags: u32) -> f32 {
     let is_marked = (flags & (SEAM | SHARP)) != 0u;
     return select(LINE_WIDTH, MARK_WIDTH, is_marked) * cage.scale / 2.0;
@@ -151,7 +158,7 @@ fn line(in: Line) -> @location(0) vec4f {
     } else if (in.flags & SHARP) != 0u {
         color = SHARP_COLOR;
     }
-    color = mix(color, SELECTED_COLOR, in.selected);
+    color = mix(color, selected_color(in.flags), in.selected);
     let covered = saturate(half_width(in.flags) + 0.5 - abs(in.from_middle));
     let middle = in.clip.xy - in.across * in.from_middle;
     return vec4f(color, covered * shown(middle, in.clip.z));
@@ -185,7 +192,7 @@ fn point_vertex(
 @fragment
 fn point(in: Point) -> @location(0) vec4f {
     let is_selected = (in.flags & SELECTED) != 0u;
-    let color = select(EDGE_COLOR, SELECTED_COLOR, is_selected);
+    let color = select(EDGE_COLOR, selected_color(in.flags), is_selected);
     let half = POINT_SIZE * cage.scale / 2.0;
     let covered = saturate(half + 0.5 - length(in.from_middle));
     return vec4f(color, covered * shown(in.middle, in.clip.z));
