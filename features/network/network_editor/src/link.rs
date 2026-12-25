@@ -1,6 +1,7 @@
 //! Starts the games, and simulates the network between them.
 
 use crate::file::SceneScript;
+use crate::ports::free_port;
 use editor_api::egui::{Id, Rect, RichText, ScrollArea, Sense, Ui};
 use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Number, Property, Theme, caption, choice, icon_button, number,
@@ -15,11 +16,9 @@ use network_types::{
 };
 use scene_types::{Name, Transform};
 use std::collections::HashMap;
-use std::net::{Ipv4Addr, TcpListener, UdpSocket};
+use std::net::Ipv4Addr;
 
 const MOST_PLAYERS: usize = 4;
-/// Another program can take a port between two looks.
-const PORT_TRIES: usize = 20;
 
 pub struct LinkPanel {
     script: SceneScript,
@@ -280,17 +279,6 @@ fn effects(ctx: &PanelContext) -> Vec<Effect> {
     let mut effects: Vec<_> = effects.collect();
     effects.sort_by_key(|effect| (effect.order, effect.id));
     effects
-}
-
-/// A port that no program uses, whatever the transport.
-fn free_port() -> Option<u16> {
-    let try_one = || {
-        let first = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
-        let port = first.local_addr().ok()?.port();
-        UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).ok()?;
-        Some(port)
-    };
-    (0..PORT_TRIES).find_map(|_| try_one())
 }
 
 struct SetResource<R>(R);
