@@ -1,0 +1,174 @@
+//! The images that a material uses.
+
+use asset_editor_types::{Listing, name_of, picture};
+use editor_api::egui::{Response, ScrollArea, Ui};
+use editor_api::ui_kit::{Entry, FileField, Icon, Property, caption, choice, menu, tr, tr_with};
+use editor_api::{DraggedFile, PanelContext};
+use engine_api::{Assets, Batch, Command};
+use material_editor_types::{MaterialSlot, add_image};
+use material_types::{FileState, MaterialFiles, PutImage, PutMaterial, is_image_file};
+use scene_types::{Filter, Image, Material, Wrap};
+
+/// Sides that a new image can have.
+pub const SIZES: [u32; 5] = [256, 512, 1024, 2048, 4096];
+
+/// What the user wants for the image of a slot.
+enum Wish {
+    /// `None` to remove it.
+    Use(Option<String>),
+    Create,
+}
+
+/// A material that can be changed.
+pub struct Edited<'a> {
+    pub path: &'a str,
+    pub material: &'a Material,
+    /// Side of new images.
+    pub size: u32,
+    pub listing: Option<&'a Listing>,
+}
+
+/// A field to choose the image, and how it covers the surface.
+pub fn image_field(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot) {
+    let current = slot.image_of(edited.material);
+    let label = tr(slot.label);
+    let shown = current.as_deref();
+    let picture = shown.and_then(|path| picture(ctx, path));
+    let problem = shown.and_then(|path| problem(ctx, path));
+    let field = FileField {
+        name: label,
+        icon: Icon::Texture,
+        picture,
+        path: Some(shown.unwrap_or_default()),
+        problem: problem.as_deref(),
+        is_target: false,
+    };
+    let response = Property::new(label).show(ui, |ui| field.show(ui)).0;
+    let mut wish = response.is_removed.then_some(Wish::Use(None));
+    wish = wish.or(dropped(&response.field));
+    menu(&response.field, |ui| {
+        if let Some(chosen) = image_menu(ui, shown, edited) {
+            wish = Some(chosen);
+        }
+    });
+    if let Some(wish) = wish {
+        fulfil(ctx, edited, slot, wish);
+    }
+    if let Some(path) = shown {
+        coverage(ui, ctx, edited, path);
+    }
+}
+
+/// Why the image does not show.
+fn problem(ctx: &PanelContext, path: &str) -> Option<String> {
+    let files = ctx.world.resource::<MaterialFiles>()?;
+    match files.state(path) {
+        Some(FileState::Failed(_)) => Some(tr("The file cannot be read").to_owned()),
+        _ => None,
+    }
+}
+
+fn dropped(field: &Response) -> Option<Wish> {
+    let file = field.dnd_release_payload::<DraggedFile>()?;
+    is_image_file(&file.path).then(|| Wish::Use(Some(file.path.clone())))
+}
+
+fn image_menu(ui: &mut Ui, current: Option<&str>, edited: &Edited) -> Option<Wish> {
+    let mut wish = None;
+    let size = tr_with("New image, {size} pixels", &[("size", &edited.size)]);
+    if Entry::new(&size).icon(Icon::Add).show(ui).clicked() {
+        wish = Some(Wish::Create);
+    }
+    let files = edited
+        .listing
+        .into_iter()
+        .flat_map(|listing| &listing.files);
+    let mut files = files.filter(|path| is_image_file(path)).peekable();
+    if files.peek().is_some() {
+        Entry::separator(ui);
+    }
+    ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+        for path in files {
+            let entry = Entry::new(name_of(path)).checked(current == Some(path));
+            if entry.show(ui).on_hover_text(path).clicked() {
+                wish = Some(Wish::Use(Some(path.clone())));
+            }
+        }
+    });
+    wish
+}
+
+fn fulfil(ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot, wish: Wish) {
+    match wish {
+        Wish::Create => {
+            let Some(assets) = ctx.world.resource::<Assets>() else {
+                return;
+            };
+            let new = add_image(&assets, edited.path, slot, [edited.size; 2]);
+            if let Some((_, change)) = new {
+                ctx.commands.run(tr("New image"), change);
+            }
+        }
+        Wish::Use(image) => {
+            let mut material = edited.material.clone();
+            *(slot.image)(&mut material.images) = image;
+            let change = PutMaterial {
+                path: edited.path.to_owned(),
+                material: Some(material),
+            };
+            ctx.commands.run(tr("Image of a material"), change);
+        }
+    }
+}
+
+/// How the image goes on out of its borders, and between its pixels.
+fn coverage(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, path: &str) {
+    let Some(assets) = ctx.world.resource::<Assets>() else {
+        return;
+    };
+    let Some(image) = assets.get::<Image>(path) else {
+        return;
+    };
+    let [width, height] = image.size();
+    let size = tr_with(
+        "{width} × {height} pixels",
+        &[("width", &width), ("height", &height)],
+    );
+    caption(ui, &size);
+    let mut new = None;
+    let wraps = [Wrap::Repeat, Wrap::Mirror, Wrap::Clamp];
+    let names = [tr("Repeated"), tr("Mirrored"), tr("Stretched")];
+    let position = |wrap| wraps.iter().position(|it| *it == wrap);
+    // Several values if the axes are not the same.
+    let is_same = image.wrap[0] == image.wrap[1];
+    let current = position(image.wrap[0]).filter(|_| is_same);
+    let label = tr("Out of the image");
+    let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);
+    let chosen = Property::new(label).indent(12.0).show(ui, field).0;
+    if let Some(chosen) = chosen {
+        new.get_or_insert_with(|| image.clone()).wrap = [wraps[chosen]; 2];
+    }
+    let filters = [Filter::Smooth, Filter::Pixelated];
+    let names = [tr("Smooth"), tr("Pixelated")];
+    let current = filters.iter().position(|it| *it == image.filter);
+    let label = tr("Pixels");
+    let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);
+    let chosen = Property::new(label).indent(12.0).show(ui, field).0;
+    if let Some(chosen) = chosen {
+        new.get_or_insert_with(|| image.clone()).filter = filters[chosen];
+    }
+    if let Some(image) = new {
+        let changes: Vec<Box<dyn Command>> = vec![
+            Box::new(PutImage {
+                path: path.to_owned(),
+                image: Some(image),
+            }),
+            // Its file is where this is written.
+            Box::new(PutMaterial {
+                path: edited.path.to_owned(),
+                material: Some(edited.material.clone()),
+            }),
+        ];
+        ctx.commands.run(tr("Image of a material"), Batch(changes));
+    }
+}

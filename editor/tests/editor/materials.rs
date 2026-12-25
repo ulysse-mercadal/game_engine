@@ -1,0 +1,94 @@
+//! Materials and their images, changed in the panel "Matériau".
+
+use crate::scenes::Copy;
+use crate::window::*;
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Key, Modifiers};
+use egui_kittest::kittest::Queryable;
+use engine_api::Assets;
+use engine_api::ecs::Entity;
+use scene_types::{Image, Material, MeshInstance};
+
+/// Selects an object of the model that comes with the project.
+fn select_crate(window: &mut Window) -> Entity {
+    let object = {
+        let objects = window.state().world().query::<(Entity, &MeshInstance)>();
+        objects.iter().next().expect("the model has objects").0
+    };
+    window.state_mut().selection().select(object);
+    window.run_steps(3);
+    open_tab(window, "Matériau");
+    object
+}
+
+fn material_of(window: &Window, object: Entity) -> (String, Material) {
+    let world = window.state().world();
+    let path = world.get::<MeshInstance>(object).unwrap().material.clone();
+    let assets = world.resource::<Assets>().unwrap();
+    let material = assets.get::<Material>(&path).unwrap().clone();
+    (path, material)
+}
+
+fn choose_in(window: &mut Window, field: &str, entry: &str) {
+    let field = window.get_by_role_and_label(Role::ComboBox, field);
+    field.click();
+    window.run_steps(3);
+    click(window, entry);
+}
+
+#[test]
+fn a_material_of_a_model_is_copied_then_changed_and_saved() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    let object = select_crate(&mut window);
+    let (old, _) = material_of(&window, object);
+    assert!(old.starts_with("models/"), "{old}");
+    click(&mut window, "Rendre modifiable");
+    let (path, _) = material_of(&window, object);
+    assert!(path.starts_with("materials/"), "{path}");
+
+    write_number(&mut window, "Rugosité", "0.25");
+    choose_in(&mut window, "Couleur", "Nouvelle image, 1024 pixels");
+    let (_, material) = material_of(&window, object);
+    assert_eq!(material.roughness, 0.25);
+    let image = material.images.color.expect("it was added");
+    assert!(!copy.0.path().join(&path).exists(), "it is not saved yet");
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert!(copy.0.path().join(&image).exists());
+    no_message(&window);
+
+    let mut again = copy.open();
+    let object = select_crate(&mut again);
+    let (found, material) = material_of(&again, object);
+    assert_eq!((found, material.roughness), (path, 0.25));
+    let assets = again.state().world().resource::<Assets>().unwrap();
+    assert_eq!(assets.get::<Image>(&image).unwrap().size(), [1024, 1024]);
+}
+
+#[test]
+fn what_is_not_saved_is_given_up_with_the_scene() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    let object = select_crate(&mut window);
+    click(&mut window, "Rendre modifiable");
+    let (path, _) = material_of(&window, object);
+    press(&mut window, Modifiers::COMMAND, Key::N);
+    click(&mut window, "Ne pas enregistrer");
+    let assets = window.state().world().resource::<Assets>().unwrap();
+    assert!(assets.get::<Material>(&path).is_none());
+    assert!(!copy.0.path().join(&path).exists());
+}
+
+#[test]
+fn an_object_can_get_a_new_material_and_lose_it() {
+    let mut window = open();
+    let object = select_crate(&mut window);
+    let (old, _) = material_of(&window, object);
+    choose_in(&mut window, "Matériau", "Nouveau matériau");
+    let (path, material) = material_of(&window, object);
+    assert_eq!(path, "materials/Material.material");
+    assert_eq!(material, Material::default());
+    undo(&mut window);
+    assert_eq!(material_of(&window, object).0, old);
+    no_message(&window);
+}

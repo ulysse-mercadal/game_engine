@@ -32,6 +32,7 @@ pub fn editor(project: &Project) -> Editor {
         &overlay::ENGINE_PLUGIN,
         &debug_view::ENGINE_PLUGIN,
         &shadow::ENGINE_PLUGIN,
+        &material::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
@@ -43,6 +44,7 @@ pub fn editor(project: &Project) -> Editor {
         &asset_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
         &import_editor::EDITOR_PLUGIN,
+        &material_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
     editor.set_language(Language::French);
