@@ -67,12 +67,35 @@ jobs:
       - name: Lint
         if: runner.os == 'Linux' && matrix.preset == 'dev'
         run: cmake --build --preset lint
+      # A driver sometimes crashes there, and the output of the tests does not say where.
+      - name: Keep the memory of what crashes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dumps = New-Item "$env:RUNNER_TEMP\dumps" -ItemType Directory -Force
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value $dumps.FullName -Force | Out-Null
+          New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
       - name: Test
         id: test
         env:
+          ENGINE_KEEP_CRASHES: 1
           ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
           RUST_BACKTRACE: 1
         run: ctest --preset ${{ matrix.preset }}
+      - name: Show where it crashed
+        if: runner.os == 'Windows' && failure() && steps.test.outcome == 'failure'
+        shell: pwsh
+        env:
+          _NT_SYMBOL_PATH: srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
+        run: |
+          $debugger = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP\dumps\*.dmp") {
+            "==== $($dump.Name)"
+            & $debugger -z $dump.FullName -lines -c '.ecxr; r; k 60; ~*k 40; lm; q'
+          }
+          exit 0
       - name: Save the cache
         if: github.ref == 'refs/heads/dev' && !cancelled() && steps.test.outcome != 'skipped' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
