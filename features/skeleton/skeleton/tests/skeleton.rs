@@ -9,8 +9,8 @@ use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, Hidden, Material, Mesh, MeshInstance, Transform};
 use skeleton_types::{
-    Bone, Clip, ClipPlayer, Influence, Influences, Moves, Skeleton, SkeletonBone, Skin, Track,
-    Values,
+    Bone, Clip, ClipLayer, ClipPlayer, Influence, Influences, Moves, Skeleton, SkeletonBone, Skin,
+    Track, Values,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -247,4 +247,72 @@ fn the_editor_shows_the_moment_of_the_playhead() {
     assert!((x(&studio) - 1.98).abs() < 1e-3);
     set_clip(&mut studio, "");
     assert_eq!(x(&studio), 7.0);
+}
+
+/// The layer only moves the hand, halfway. The next clip then leaves the arm, which goes back
+/// little by little.
+#[test]
+fn clips_are_mixed_and_leave_bones_at_rest() {
+    let mut studio = studio(render_testing::any());
+    let arm = studio.bone;
+    let world = studio.engine.world_mut();
+    let model = world.get::<ChildOf>(arm).unwrap().0;
+    let hand = Bone {
+        name: "hand".to_owned(),
+    };
+    let hand = world.spawn((hand, Transform::at(Vec3::Y), ChildOf(arm)));
+    let hand = hand.unwrap();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert("arm up", raise("arm"));
+    assets.insert("all up", {
+        let tracks = ["arm", "hand"].map(|bone| raise(bone).tracks);
+        Clip {
+            seconds: 1.0,
+            tracks: tracks.concat(),
+        }
+    });
+    drop(assets);
+    let layer = ClipLayer {
+        clip: "all up".to_owned(),
+        below: "hand".to_owned(),
+        weight: 0.5,
+        ..ClipLayer::default()
+    };
+    let player = ClipPlayer {
+        clip: "arm up".to_owned(),
+        layers: vec![layer],
+        ..ClipPlayer::default()
+    };
+    world.insert(model, player).unwrap();
+    let y = |studio: &Studio, bone: Entity| {
+        let place = studio.engine.world().get::<Transform>(bone);
+        place.unwrap().translation.y
+    };
+    (0..3).for_each(|_| studio.update(0.1));
+    assert_eq!([y(&studio, arm), y(&studio, hand)], [3.0, 2.0]);
+
+    let mut player = studio.engine.world_mut().get_mut::<ClipPlayer>(model);
+    let player = player.as_mut().unwrap();
+    player.clip = "slide".to_owned();
+    player.layers.clear();
+    let mut heights = Vec::new();
+    for _ in 0..4 {
+        studio.update(0.1);
+        heights.push(y(&studio, arm));
+    }
+    assert!((heights[1] - 1.5).abs() < 1e-3, "{heights:?}");
+    assert_eq!([heights[0], heights[2], heights[3]], [3.0, 0.0, 0.0]);
+}
+
+/// Holds a bone 3 meters above its parent.
+fn raise(bone: &str) -> Clip {
+    let track = Track {
+        bone: bone.to_owned(),
+        translation: Values::new(vec![0.0], Moves::Step(vec![Vec3::Y * 3.0])),
+        ..Track::default()
+    };
+    Clip {
+        seconds: 1.0,
+        tracks: vec![track],
+    }
 }

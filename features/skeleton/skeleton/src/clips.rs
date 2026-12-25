@@ -5,15 +5,19 @@ use animation_types::{Playhead, Timeline};
 use engine_api::Assets;
 use engine_api::ecs::{Access, Entity, FnSystem, SystemContext, World};
 use scene_types::{Previewed, Transform};
-use skeleton_types::{Bone, Clip, ClipPlayer, find_below};
+use skeleton_types::{
+    BlendedPose, Bone, Clip, ClipPlayer, ClipSample, PartialPlace, Rest, find_below,
+};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-/// An entity, the clip that it plays, and the moment to show.
-type Playing = (Entity, String, f32);
+/// An entity, and what it plays.
+type Playing = (Entity, Vec<ClipSample>);
 
 /// Shows the frame that the editor asks for. Only when something changes: between both, the user
-/// can move bones freely. They go back to their place once nothing plays.
+/// can move bones freely. They go back to their place once nothing plays. It counts the bones,
+/// and those away from their place, to notice when some are new or were put back.
 pub fn preview() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     let access = Access::new()
         .query::<(Entity, &ClipPlayer)>()
@@ -24,12 +28,10 @@ pub fn preview() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
         .read_resource::<Playhead>();
     let mut shown = Vec::new();
     let mut bones = 0;
-    // How many are away from their place, since the last time.
     let previewed = Arc::new(AtomicUsize::new(0));
     FnSystem::new("skeleton.preview", access, move |ctx| {
         let frame = ctx.resource::<Playhead>().and_then(|playhead| playhead.0);
         let playing = frame.map_or_else(Vec::new, |frame| at_frame(ctx, frame));
-        // Some bones may be new, or may have been put back since.
         let all = ctx.query::<&Bone>().iter().count();
         let count = ctx.query::<&Previewed>().iter().count();
         if playing == shown && all == bones && count == previewed.load(Relaxed) {
@@ -45,19 +47,31 @@ pub fn preview() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     })
 }
 
+/// What each player shows in the editor.
+///
+/// # Arguments
+///
+/// * `ctx` - what the system has access to
+/// * `frame` - the one that the editor shows
 fn at_frame(ctx: &SystemContext<'_>, frame: f32) -> Vec<Playing> {
     let timeline = ctx.query::<&Timeline>().iter().next().copied();
     let timeline = timeline.unwrap_or_default();
     let seconds = (frame - timeline.start as f32) / timeline.frames_per_second.max(1e-3);
     let players = ctx.query::<(Entity, &ClipPlayer)>();
     let playing = players.iter().filter_map(|(entity, player)| {
-        let length = length(ctx, &player.clip)?;
-        let moment = player.moment(seconds * player.speed, length);
-        Some((entity, player.clip.clone(), moment))
+        let samples = player.samples_at(seconds, |clip| length(ctx, clip));
+        (!samples.is_empty()).then_some((entity, samples))
     });
     playing.collect()
 }
 
+/// Moves the bones for the editor. Two players may move the same one, which keeps its first
+/// place.
+///
+/// # Arguments
+///
+/// * `world` - where the bones are
+/// * `playing` - what each player shows
 fn show_preview(world: &mut World, playing: &[Playing]) {
     let previewed: Vec<_> = world
         .query::<(Entity, &Previewed)>()
@@ -67,14 +81,15 @@ fn show_preview(world: &mut World, playing: &[Playing]) {
     for entity in previewed {
         Previewed::take_back(world, entity);
     }
-    for (entity, clip, moment) in playing {
-        for (bone, shown) in places(world, *entity, clip, *moment) {
-            let transform = world.get_mut::<Transform>(bone);
-            let place = transform.map(|mut it| std::mem::replace(&mut *it, shown));
-            let Some(place) = place else {
+    for (entity, samples) in playing {
+        let place = |bone| world.get::<Transform>(bone).map(|it| *it);
+        for (bone, shown) in places(world, *entity, samples, place) {
+            let Some(mut transform) = world.get_mut::<Transform>(bone) else {
                 continue;
             };
-            // Two players may move the same bone.
+            let place = *transform;
+            shown.apply(&mut transform);
+            let shown = *transform;
             let known = world.get::<Previewed>(bone).map(|it| it.place);
             let place = known.unwrap_or(place);
             let result = world.insert(bone, Previewed { place, shown });
@@ -95,56 +110,101 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
             if !player.is_playing {
                 return None;
             }
-            let length = length(ctx, &player.clip)?;
-            let moment = player.moment(player.seconds, length);
-            let next = player.seconds + delta * player.speed;
-            // It would lose its precision by growing.
-            player.seconds = match player.repeats && length > 0.0 {
-                true => next % length,
-                false => next.clamp(-length, length),
-            };
-            Some((entity, player.clip.clone(), moment))
+            let samples = player.advance(delta, |clip| length(ctx, clip));
+            (!samples.is_empty()).then_some((entity, samples))
         });
         let playing = playing.collect();
         show(ctx, playing);
     })
 }
 
-/// In seconds. `None` if there is no such clip.
+/// How long a clip lasts, in seconds. `None` if there is no such clip.
+///
+/// # Arguments
+///
+/// * `ctx` - what the system has access to
+/// * `clip` - its name
 fn length(ctx: &SystemContext<'_>, clip: &str) -> Option<f32> {
     let assets = ctx.resource::<Assets>()?;
     assets.get::<Clip>(clip).map(|clip| clip.seconds)
 }
 
+/// Moves the bones of a game.
+///
+/// # Arguments
+///
+/// * `ctx` - what the system has access to
+/// * `playing` - what each player shows
 fn show(ctx: &mut SystemContext<'_>, playing: Vec<Playing>) {
     if playing.is_empty() {
         return;
     }
     ctx.deferred().run(move |world| {
-        for (entity, clip, moment) in &playing {
-            for (bone, place) in places(world, *entity, clip, *moment) {
-                if let Some(mut transform) = world.get_mut::<Transform>(bone) {
-                    *transform = place;
-                }
+        for (entity, samples) in &playing {
+            let rest = |bone| {
+                let known = world.get::<Rest>(bone).map(|rest| rest.0);
+                known.or_else(|| world.get::<Transform>(bone).map(|it| *it))
+            };
+            for (bone, place) in places(world, *entity, samples, rest) {
+                show_bone(world, bone, place);
             }
         }
     });
 }
 
-/// Where a clip puts the bones below an entity.
-fn places(world: &World, entity: Entity, clip: &str, moment: f32) -> Vec<(Entity, Transform)> {
-    let assets = world.resource::<Assets>();
-    let clip = assets
-        .as_deref()
-        .and_then(|assets| assets.get::<Clip>(clip));
-    let Some(clip) = clip else {
+/// Moves a bone, and remembers where it was the first time.
+///
+/// # Arguments
+///
+/// * `world` - where the bone is
+/// * `bone` - the one to move
+/// * `place` - where it goes
+fn show_bone(world: &mut World, bone: Entity, place: PartialPlace) {
+    let Some(mut transform) = world.get_mut::<Transform>(bone) else {
+        return;
+    };
+    let rest = Rest(*transform);
+    place.apply(&mut transform);
+    if !world.has::<Rest>(bone) {
+        world.insert(bone, rest).expect("the bone is alive");
+    }
+}
+
+/// Where clips put the bones of a model.
+///
+/// # Arguments
+///
+/// * `world` - where the bones are
+/// * `entity` - the one with the player, above the bones
+/// * `samples` - what to mix, in this order
+/// * `rest` - gives the place of a bone without any clip
+fn places(
+    world: &World,
+    entity: Entity,
+    samples: &[ClipSample],
+    rest: impl Fn(Entity) -> Option<Transform>,
+) -> Vec<(Entity, PartialPlace)> {
+    let Some(assets) = world.resource::<Assets>() else {
         return Vec::new();
     };
     let bones = find_below(world, entity);
-    let places = clip.tracks.iter().filter_map(|track| {
-        let bone = *bones.get(&track.bone)?;
-        let place = *world.get::<Transform>(bone)?;
-        Some((bone, track.apply(moment, place)))
-    });
+    let mut pose = BlendedPose::default();
+    for sample in samples {
+        let Some(clip) = assets.get::<Clip>(&sample.clip) else {
+            continue;
+        };
+        let part = match sample.below.as_str() {
+            "" => None,
+            top => Some(
+                bones
+                    .get(top)
+                    .map_or_else(HashMap::new, |top| find_below(world, *top)),
+            ),
+        };
+        let bones = part.as_ref().unwrap_or(&bones);
+        pose.mix(clip, sample, |name| rest(*bones.get(name)?));
+    }
+    let places = pose.bones.into_iter();
+    let places = places.filter_map(|(name, place)| Some((*bones.get(&name)?, place)));
     places.collect()
 }

@@ -1,7 +1,5 @@
-use bevy_reflect::Reflect;
-use engine_api::ecs::Component;
+use crate::PartialPlace;
 use glam::{Quat, Vec3};
-use scene_types::Transform;
 
 /// A movement of several bones, such as "walk". Any model whose bones have these names can play
 /// it.
@@ -125,57 +123,16 @@ impl<T: Pose> Values<T> {
 }
 
 impl Track {
-    /// Where the bone goes, from where it is.
-    pub fn apply(&self, seconds: f32, mut place: Transform) -> Transform {
-        if let Some(values) = &self.translation {
-            place.translation = values.at(seconds);
-        }
-        if let Some(values) = &self.rotation {
-            place.rotation = values.at(seconds);
-        }
-        if let Some(values) = &self.scale {
-            place.scale = values.at(seconds);
-        }
-        place
-    }
-}
-
-/// Moves the bones below the entity along with a clip.
-#[derive(Component, Reflect, Clone, Debug, PartialEq)]
-#[component(id = "skeleton.clip_player")]
-pub struct ClipPlayer {
-    /// Name of the [`Clip`].
-    pub clip: String,
-    pub is_playing: bool,
-    /// Starts again at the end, or stays on the last moment.
-    pub repeats: bool,
-    /// Goes backwards below 0.
-    pub speed: f32,
-    /// Since the start of the clip. It is not saved: a game starts from 0.
-    #[reflect(ignore)]
-    pub seconds: f32,
-}
-
-impl Default for ClipPlayer {
-    fn default() -> Self {
-        Self {
-            clip: String::new(),
-            is_playing: true,
-            repeats: true,
-            speed: 1.0,
-            seconds: 0.0,
-        }
-    }
-}
-
-impl ClipPlayer {
-    /// The moment to show in a clip that lasts `length`.
-    pub fn moment(&self, seconds: f32, length: f32) -> f32 {
-        match self.repeats && length > 0.0 {
-            true => seconds.rem_euclid(length),
-            // Backwards, it starts from the end.
-            false if self.speed < 0.0 => (length + seconds).clamp(0.0, length.max(0.0)),
-            false => seconds.clamp(0.0, length.max(0.0)),
+    /// Where the bone is at a moment.
+    ///
+    /// # Arguments
+    ///
+    /// * `seconds` - since the start of the clip
+    pub fn at(&self, seconds: f32) -> PartialPlace {
+        PartialPlace {
+            translation: self.translation.as_ref().map(|it| it.at(seconds)),
+            rotation: self.rotation.as_ref().map(|it| it.at(seconds)),
+            scale: self.scale.as_ref().map(|it| it.at(seconds)),
         }
     }
 }
@@ -209,20 +166,5 @@ mod tests {
         assert_eq!(Values::new(vec![0.0], values(2)), None);
         assert_eq!(Values::new(vec![1.0, 0.0], values(2)), None);
         assert_eq!(Values::new(vec![0.0, f32::NAN], values(2)), None);
-    }
-
-    #[test]
-    fn a_clip_repeats_or_stops() {
-        let mut player = ClipPlayer::default();
-        assert_eq!(player.moment(2.5, 2.0), 0.5);
-        assert_eq!(player.moment(-0.5, 2.0), 1.5);
-        player.repeats = false;
-        assert_eq!(player.moment(2.5, 2.0), 2.0);
-        assert_eq!(player.moment(1.0, 0.0), 0.0);
-        player.speed = -1.0;
-        assert_eq!(
-            [0.0, -0.5, -9.0].map(|it| player.moment(it, 2.0)),
-            [2.0, 1.5, 0.0]
-        );
     }
 }

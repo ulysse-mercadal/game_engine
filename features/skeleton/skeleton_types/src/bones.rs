@@ -1,5 +1,6 @@
 use bevy_reflect::Reflect;
 use engine_api::ecs::{ChildOf, Component, Entity, World};
+use scene_types::Transform;
 use std::collections::{HashMap, HashSet};
 
 /// An object that bends skins or that clips move. They look for its name, which is unique in a
@@ -39,6 +40,11 @@ pub fn find_below(links: &impl Links, entity: Entity) -> HashMap<String, Entity>
     collect(links, entity, None, &mut found);
     found
 }
+
+/// Where a game found a bone. It goes back there once no clip moves it anymore.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
+#[component(id = "skeleton.rest", always_active, transient)]
+pub struct Rest(pub Transform);
 
 /// The bones with these names that are the closest to an entity: those of its own model, even
 /// if there are copies of it elsewhere. `None` for each one that does not exist.
