@@ -8,8 +8,8 @@ use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 use editor_api::egui::{Rect, pos2, vec2};
 use editor_api::ui_kit::{tr, tr_with};
 use editor_api::{
-    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldKind, FieldLook,
-    GameState, Lens, Viewpoint,
+    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldKind, FieldLook, Lens,
+    Viewpoint,
 };
 use engine_api::ecs::{Component, Entity};
 use engine_api::{Assets, Extensions};
@@ -331,9 +331,7 @@ fn settings_of(
     slot: Option<&str>,
     part: Option<usize>,
 ) -> Result<PaintSettings, ActionError> {
-    if ctx.game != GameState::Stopped {
-        return Err(ActionError::new(tr("Stop the game to paint.")));
-    }
+    ctx.check_stopped()?;
     let settings = ctx.session.get::<PaintSettings>().cloned();
     let mut settings = settings.unwrap_or_default();
     let known = slots(ctx.extensions).into_iter().map(|slot| slot.id);

@@ -19,6 +19,7 @@ pub struct MakeMeshEditable {
 
 impl Action for MakeMeshEditable {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
+        ctx.check_stopped()?;
         let object = ctx.object(self.object)?;
         if ctx.world.get::<EditableMesh>(object).is_some() {
             return Err(ActionError::new(tr("This mesh can be edited already")));

@@ -241,8 +241,8 @@ fn attached(ctx: &ActionContext, given: &[Entity]) -> Result<Vec<Entity>, Action
     objects(ctx, given, is_attached, why)
 }
 
-/// The objects that an action is for: the given ones, which must all fit, or those that fit among
-/// the selected ones.
+/// The objects whose mesh an action changes: the given ones, which must all fit, or those that fit
+/// among the selected ones.
 ///
 /// # Arguments
 ///
@@ -256,6 +256,7 @@ fn objects(
     is_wanted: fn(WorldView, Entity) -> bool,
     why: &str,
 ) -> Result<Vec<Entity>, ActionError> {
+    ctx.check_stopped()?;
     let mut objects = ctx.objects(given)?;
     objects.retain(|entity| is_wanted(ctx.world, *entity));
     match objects.is_empty() || objects.len() < given.len() {

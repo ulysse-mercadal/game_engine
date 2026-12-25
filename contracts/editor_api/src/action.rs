@@ -105,6 +105,19 @@ pub struct ActionContext<'a> {
 }
 
 impl ActionContext<'_> {
+    /// For an action that changes files, such as meshes and materials, or anything else that would
+    /// not come back when the game stops.
+    ///
+    /// # Errors
+    ///
+    /// Fails while a game runs.
+    pub fn check_stopped(&self) -> Result<(), ActionError> {
+        match self.game {
+            GameState::Stopped => Ok(()),
+            _ => Err(ActionError::new(tr("Stop the game to change it."))),
+        }
+    }
+
     /// The objects that an action is for: those that it was given, or the selected ones.
     ///
     /// # Arguments

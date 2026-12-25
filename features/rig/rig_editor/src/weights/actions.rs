@@ -5,9 +5,7 @@ use super::target::Target;
 use bevy_reflect::Reflect;
 use edit_mesh_types::ReplaceMesh;
 use editor_api::ui_kit::{tr, tr_with};
-use editor_api::{
-    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, GameState,
-};
+use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
 use glam::Vec3;
 use paint_editor_types::falloffs;
@@ -82,9 +80,7 @@ impl PaintWeights {
     ///
     /// * `ctx` - what runs the action
     fn target(&self, ctx: &ActionContext) -> Result<Target, ActionError> {
-        if ctx.game != GameState::Stopped {
-            return Err(ActionError::new(tr("Stop the game to change it.")));
-        }
+        ctx.check_stopped()?;
         let settings = ctx.session.get::<WeightSettings>().cloned();
         let mut settings = settings.unwrap_or_default();
         let object = ctx.object(self.object)?;

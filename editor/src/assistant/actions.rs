@@ -92,12 +92,8 @@ impl Editor {
         label: &str,
         calls: &[ActionCall],
     ) -> Result<String, String> {
-        if self.dialog.is_some() {
-            return Err("a dialog is open: answer it first, with read_window and click".into());
-        }
-        if self.panels.are_busy() {
-            return Err("the user is in the middle of a change: try again later".into());
-        }
+        self.check_dialog()?;
+        self.check_gesture(ctx)?;
         let selection = self.selection.clone();
         let group = self.history.begin();
         let mut done = match self.run_each(calls) {

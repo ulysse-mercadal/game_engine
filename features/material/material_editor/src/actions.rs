@@ -4,9 +4,7 @@ use crate::mesh_parts::{add, give, remove};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, ReplaceMesh};
 use editor_api::ui_kit::{tr, tr_with};
-use editor_api::{
-    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, GameState,
-};
+use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{Assets, Batch, Command};
 use glam::Vec3;
@@ -343,7 +341,7 @@ pub enum Borders {
 
 impl Action for ChangeImage {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        check_stopped(ctx)
+        ctx.check_stopped()
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
@@ -460,18 +458,6 @@ impl Action for GivePart {
     }
 }
 
-/// Refuses to change files while the game runs: this would not be undone when it stops.
-///
-/// # Arguments
-///
-/// * `ctx` - What runs the action.
-fn check_stopped(ctx: &ActionContext) -> Result<(), ActionError> {
-    match ctx.game {
-        GameState::Stopped => Ok(()),
-        _ => Err(ActionError::new(tr("Stop the game to change it."))),
-    }
-}
-
 /// The files of the project that are loaded.
 ///
 /// # Arguments
@@ -496,7 +482,7 @@ fn part_of(
     object: Option<Entity>,
     part: Option<usize>,
 ) -> Result<MaterialPart, ActionError> {
-    check_stopped(ctx)?;
+    ctx.check_stopped()?;
     let object = ctx.object(object)?;
     let mut parts = parts_of(ctx.world, object);
     if parts.is_empty() {
@@ -536,7 +522,7 @@ fn mesh_of(
 /// * `ctx` - What runs the action.
 /// * `given` - The path of the settings.
 fn editable(ctx: &ActionContext, given: Option<&str>) -> Result<(String, Material), ActionError> {
-    check_stopped(ctx)?;
+    ctx.check_stopped()?;
     let path = match given {
         Some(path) => path.to_owned(),
         None => part_of(ctx, None, None)?.material,

@@ -1,11 +1,12 @@
 //! An AI that uses the editor, from the program it speaks with.
 
+use crate::animation::{frames, open_animation};
 use crate::scenes::Copy;
 use crate::window::*;
 use ai_link::{Client, Content, Place, Reply};
 use animation_types::Curves;
 use edit_mesh_types::{EditableMesh, StoredMesh};
-use editor_api::egui::{Key, Modifiers};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Input};
 use glam::Vec3;
@@ -747,4 +748,68 @@ fn an_ai_paints_the_weights_of_a_bone() {
     let wrong = paint("Arm", json!([]));
     let why = session.refused("run_actions", json!({ "label": "Non", "actions": [wrong] }));
     assert!(why.contains("Leg"), "{why}");
+}
+
+#[test]
+fn an_ai_waits_for_the_user_to_end_a_gesture() {
+    let mut session = Session::new();
+    let press = |pressed| Event::PointerButton {
+        pos: session_middle(),
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    session.window.event(Event::PointerMoved(session_middle()));
+    session.window.event(press(true));
+    let create = json!({ "label": "Non", "changes": [{ "do": "create" }] });
+    for (name, arguments) in [
+        ("save_scene", json!({ "path": "scenes/new.scene" })),
+        ("control_game", json!({ "action": "start" })),
+        ("use_menu", json!({ "item": "save_scene" })),
+        ("change_scene", create),
+    ] {
+        let why = session.refused(name, arguments);
+        assert!(why.contains("middle of a change"), "{name}: {why}");
+    }
+    session.window.event(press(false));
+    session.get("control_game", json!({ "action": "start" }));
+}
+
+/// A place of the window where nothing happens when the user presses there.
+fn session_middle() -> Pos2 {
+    pos2(2.0, 2.0)
+}
+
+#[test]
+fn a_game_does_not_start_behind_a_dialog() {
+    let mut session = Session::new();
+    session.get("use_menu", json!({ "item": "save_scene_as" }));
+    let why = session.refused("control_game", json!({ "action": "start" }));
+    assert!(why.contains("dialog"), "{why}");
+}
+
+#[test]
+fn a_component_without_a_value_stays_as_it_is() {
+    let mut session = Session::new();
+    let lamp = find(session.window.state().world(), "Lamp");
+    let old = light_of(&session.window, lamp);
+    let same = json!([{ "do": "set", "object": format!("{lamp:?}"), "component": "light.point" }]);
+    session.get("change_scene", json!({ "label": "Rien", "changes": same }));
+    assert_eq!(light_of(&session.window, lamp), old);
+}
+
+#[test]
+fn what_an_ai_changes_is_recorded_as_keys() {
+    let (window, lamp) = open_animation();
+    let mut session = Session::of(Copy::new(), window);
+    click(&mut session.window, "Enregistrer les changements en clés");
+    let place = json!({ "translation": [9.0, 0.0, 0.0] });
+    let settings = json!({
+        "do": "set", "object": format!("{lamp:?}"), "component": "scene.transform", "value": place,
+    });
+    let settings = json!({ "label": "Déplacer", "changes": [settings] });
+    session.get("change_scene", settings);
+    assert_eq!(frames(&session.window, lamp, "translation", 0).len(), 1);
+    undo(&mut session.window);
+    assert!(frames(&session.window, lamp, "translation", 0).is_empty());
 }

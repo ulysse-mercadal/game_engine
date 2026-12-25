@@ -42,7 +42,6 @@
   "Size": "Taille",
   "Sphere": "Sphère",
   "Stitch": "Coudre",
-  "Stop the game to change it.": "Arrêtez le jeu pour le modifier.",
   "The mesh changed meanwhile, so nothing was done.": "Le maillage a changé entre-temps : rien n’a été fait.",
   "The mesh has fewer points": "Le maillage a moins de points",
   "The mesh has no texture coordinates. Unfold it first.": "Le maillage n’a pas de coordonnées de texture. Dépliez-le d’abord.",

@@ -246,6 +246,7 @@ impl Editor {
             Call::ReadObjects { objects } => self.read_objects(&objects).map(Outcome::Now),
             Call::ListComponents { search } => Ok(self.list_components(search.as_deref()).into()),
             Call::ChangeScene { label, changes } => {
+                self.check_gesture(ctx)?;
                 self.change_scene(label, changes).map(Outcome::Now)
             }
             Call::SearchActions { words } => {
@@ -258,14 +259,19 @@ impl Editor {
             Call::SelectObjects { objects } => self.select_objects(&objects).map(Outcome::Now),
             Call::ListMenus {} => Ok(self.list_menus().into()),
             Call::UseMenu { item } => self.use_menu(ctx, &item),
-            Call::NewScene { unsaved } => self.replace_scene(None, unsaved).map(Outcome::Now),
+            Call::NewScene { unsaved } => {
+                self.check_gesture(ctx)?;
+                self.replace_scene(None, unsaved).map(Outcome::Now)
+            }
             Call::OpenScene { path, unsaved } => {
+                self.check_gesture(ctx)?;
                 self.replace_scene(Some(&path), unsaved).map(Outcome::Now)
             }
             Call::SaveScene { path, replace } => {
+                self.check_gesture(ctx)?;
                 self.save_for_ai(path.as_deref(), replace).map(Outcome::Now)
             }
-            Call::ControlGame { action } => self.control_game(action),
+            Call::ControlGame { action } => self.control_game(ctx, action),
             Call::Wait { seconds } => {
                 let end = Instant::now() + duration(seconds, LONGEST_WAIT)?;
                 Ok(Outcome::Later(Step::Until(end)))
@@ -290,6 +296,26 @@ impl Editor {
         }
     }
 
+    /// Refuses while a dialog is open.
+    fn check_dialog(&self) -> Result<(), String> {
+        match self.dialog {
+            None => Ok(()),
+            Some(_) => Err("a dialog is open: answer it first, with read_window and click".into()),
+        }
+    }
+
+    /// Refuses in the middle of a change of the user, which would be mixed with another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    fn check_gesture(&self, ctx: &Context) -> Result<(), String> {
+        match self.is_in_gesture(ctx) {
+            false => Ok(()),
+            true => Err("the user is in the middle of a change: try again later".into()),
+        }
+    }
+
     fn list_menus(&mut self) -> String {
         let mut text = String::new();
         for menu in self.menus() {
@@ -305,9 +331,8 @@ impl Editor {
     }
 
     fn use_menu(&mut self, ctx: &Context, id: &str) -> Result<Outcome, String> {
-        if self.dialog.is_some() {
-            return Err("a dialog is open: answer it first, with read_window and click".into());
-        }
+        self.check_dialog()?;
+        self.check_gesture(ctx)?;
         let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
         let item = menus
             .filter_map(Line::item)
@@ -321,10 +346,12 @@ impl Editor {
         Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
     }
 
-    fn control_game(&mut self, action: GameAction) -> Result<Outcome, String> {
+    fn control_game(&mut self, ctx: &Context, action: GameAction) -> Result<Outcome, String> {
+        self.check_gesture(ctx)?;
         let state = self.game_state();
         match (action, state) {
             (GameAction::Start, GameState::Stopped) => {
+                self.check_dialog()?;
                 self.start_game();
                 if self.game_state() == GameState::Stopped {
                     return Err("the game cannot start".into());
