@@ -174,8 +174,8 @@ fn each_player_moves_its_object_in_every_game() {
     no_message(&window);
 }
 
-/// The first player keeps its number, even if the other one joined before. A delay can
-/// also change while the games run.
+/// The first field "Délai" is the one of the first player. This player keeps its number,
+/// even if the other one joined before. A delay can also change while the games run.
 #[test]
 fn a_player_can_have_a_bad_network() {
     let copy = Copy::new();
@@ -356,8 +356,9 @@ fn blocks_change_the_script_and_can_be_undone() {
     no_message(&window);
 }
 
-/// A new block goes after the others, or where it is dropped. One that goes back to the
-/// others is removed, and there can then be another one.
+/// A new block goes after those of the same kind, or where it is dropped: here between the
+/// first two blocks, found from the words of the second one. A block that is dropped on the
+/// list of blocks to add is removed from the script, and can then be added again.
 #[test]
 fn blocks_are_added_moved_and_removed_with_the_mouse() {
     let copy = Copy::new();
@@ -447,7 +448,7 @@ fn a_value_goes_exactly_where_it_is_dropped() {
     no_message(&window);
 }
 
-/// An action has to be in an event.
+/// An action has to be in an event. The window is high enough to show every block.
 #[test]
 fn an_action_goes_in_the_event_that_was_just_added() {
     let copy = Copy::new();
@@ -556,9 +557,10 @@ fn another_scene_stops_the_games() {
     assert!(window.state().party().games().is_empty());
 }
 
-/// The text is written once the user leaves it.
+/// The text is written in the file once the user leaves it. The test clicks near the top of
+/// the text, since its end is out of the window.
 ///
-/// Another program breaks it, then repairs it.
+/// Another program then breaks the file, and repairs it.
 #[test]
 fn the_same_script_can_be_written_in_lua() {
     let copy = Copy::new();

@@ -45,7 +45,7 @@ fn edit_cube() -> Window {
     window
 }
 
-/// The object that is selected, or the last one.
+/// The last selected object.
 ///
 /// # Arguments
 ///
@@ -299,7 +299,9 @@ fn lasso(window: &mut Window, modifiers: Modifiers, line: &[Pos2]) {
     window.run_steps(3);
 }
 
-/// The cut is only shown before the click. The middle of a face is far from every edge.
+/// The cut is only shown until it is accepted with Enter, then a second Enter accepts where
+/// it slides. The middle of a face is far from every edge, so the mouse goes to the side
+/// until the cut is shown.
 #[test]
 fn a_loop_is_cut_under_the_mouse_then_slides() {
     let mut window = edit_cube();
@@ -369,7 +371,7 @@ fn a_late_result_does_not_replace_another_mesh() {
     assert_eq!(counts(&mut window), plane);
 }
 
-/// The mesh that is edited stays the same.
+/// The mesh that is edited stays the same until a modifier is applied.
 #[test]
 fn modifiers_are_stacked_then_applied() {
     let mut window = edit_cube();
