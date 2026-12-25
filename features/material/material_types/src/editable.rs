@@ -23,14 +23,20 @@ pub fn users_of<'a>(
     users.map(|(entity, it)| (entity, it.clone())).collect()
 }
 
+/// A material to add to the project.
+pub struct NewMaterial {
+    pub path: String,
+    pub material: Material,
+    /// Adds it, with what it needs, and gives it to its objects.
+    pub changes: Batch,
+}
+
 /// Gives the objects a copy of their material that is a file of the project, with its images.
-///
-/// Returns its path.
 pub fn make_editable(
     assets: &Assets,
     users: &[(Entity, MeshInstance)],
     material: &str,
-) -> (String, Batch) {
+) -> NewMaterial {
     let path = free_path(assets, MATERIAL_FOLDER, short_name(material), EXTENSION);
     let mut copy = assets
         .get::<Material>(material)
@@ -46,13 +52,9 @@ pub fn make_editable(
         let Some(image) = assets.get::<Image>(&name) else {
             continue;
         };
-        let copy = free_path_among(
-            assets,
-            IMAGE_FOLDER,
-            short_name(&name),
-            "png",
-            copies.values(),
-        );
+        // Models often give them a number alone.
+        let label = format!("{} {}", short_name(material), short_name(&name));
+        let copy = free_path_among(assets, IMAGE_FOLDER, &label, "png", copies.values());
         changes.push(Box::new(PutImage {
             path: copy.clone(),
             image: Some(image.clone()),
@@ -62,21 +64,30 @@ pub fn make_editable(
     rename_images(&mut copy.images, &copies);
     changes.push(Box::new(PutMaterial {
         path: path.clone(),
-        material: Some(copy),
+        material: Some(copy.clone()),
     }));
     changes.extend(assign(users, &path));
-    (path, Batch(changes))
+    NewMaterial {
+        path,
+        material: copy,
+        changes: Batch(changes),
+    }
 }
 
 /// Gives a new material to an object.
-pub fn new_material(assets: &Assets, object: Entity, instance: &MeshInstance) -> (String, Batch) {
+pub fn new_material(assets: &Assets, object: Entity, instance: &MeshInstance) -> NewMaterial {
     let path = free_path(assets, MATERIAL_FOLDER, "Material", EXTENSION);
+    let material = Material::default();
     let mut changes: Vec<Box<dyn Command>> = vec![Box::new(PutMaterial {
         path: path.clone(),
-        material: Some(Material::default()),
+        material: Some(material.clone()),
     })];
     changes.extend(assign(&[(object, instance.clone())], &path));
-    (path, Batch(changes))
+    NewMaterial {
+        path,
+        material,
+        changes: Batch(changes),
+    }
 }
 
 fn assign(users: &[(Entity, MeshInstance)], material: &str) -> Vec<Box<dyn Command>> {
@@ -192,7 +203,8 @@ mod tests {
         let query = world.query::<(Entity, &MeshInstance)>();
         let users = users_of(query.iter(), WOOD);
         drop(query);
-        let (path, change) = make_editable(&world.resource::<Assets>().unwrap(), &users, WOOD);
+        let new = make_editable(&world.resource::<Assets>().unwrap(), &users, WOOD);
+        let (path, change) = (new.path, new.changes);
         assert_eq!(
             path, "materials/Wood 2.material",
             "the disk has the first name"
@@ -207,10 +219,13 @@ mod tests {
             names.sort();
             assert_eq!(
                 names,
-                [Some("textures/planks 2.png"), Some("textures/planks.png")]
+                [
+                    Some("textures/Wood planks 2.png"),
+                    Some("textures/Wood planks.png")
+                ]
             );
             assert_eq!(copy.images.occlusion.as_deref(), Some("missing"));
-            assert!(assets.get::<Image>("textures/planks 2.png").is_some());
+            assert!(assets.get::<Image>("textures/Wood planks 2.png").is_some());
         }
         undo.apply(&mut world).unwrap();
         assert_eq!(world.get::<MeshInstance>(entity).unwrap().material, WOOD);

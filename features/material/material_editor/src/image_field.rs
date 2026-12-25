@@ -104,7 +104,13 @@ fn fulfil(ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot, wish: Wi
             let Some(assets) = ctx.world.resource::<Assets>() else {
                 return;
             };
-            let new = add_image(&assets, edited.path, slot, [edited.size; 2]);
+            let new = add_image(
+                &assets,
+                edited.path,
+                edited.material,
+                slot,
+                [edited.size; 2],
+            );
             if let Some((_, change)) = new {
                 ctx.commands.run(tr("New image"), change);
             }
@@ -134,7 +140,10 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, path: &str) {
         "{width} × {height} pixels",
         &[("width", &width), ("height", &height)],
     );
-    caption(ui, &size);
+    let label = tr("Size");
+    Property::new(label)
+        .indent(12.0)
+        .show(ui, |ui| caption(ui, &size));
     let mut new = None;
     let wraps = [Wrap::Repeat, Wrap::Mirror, Wrap::Clamp];
     let names = [tr("Repeated"), tr("Mirrored"), tr("Stretched")];
@@ -142,7 +151,7 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, path: &str) {
     // Several values if the axes are not the same.
     let is_same = image.wrap[0] == image.wrap[1];
     let current = position(image.wrap[0]).filter(|_| is_same);
-    let label = tr("Out of the image");
+    let label = tr("Borders");
     let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);
     let chosen = Property::new(label).indent(12.0).show(ui, field).0;
     if let Some(chosen) = chosen {
