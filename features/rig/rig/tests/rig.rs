@@ -62,6 +62,11 @@ impl Fixture {
         }
     }
 
+    /// Makes a change, and returns what undoes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - the change
     fn run(&mut self, command: impl Command + 'static) -> Result<Box<dyn Command>, CommandError> {
         let undo = Box::new(command).apply(self.engine.world_mut());
         self.update();
@@ -108,6 +113,12 @@ impl Fixture {
     }
 }
 
+/// Whether a box is where it must be.
+///
+/// # Arguments
+///
+/// * `bounds` - its lowest and highest corners
+/// * `expected` - where they must be
 fn is_close(bounds: Option<[Vec3; 2]>, expected: [[f32; 3]; 2]) -> bool {
     let bounds = bounds.expect("bones pull the mesh");
     let expected = expected.map(Vec3::from);

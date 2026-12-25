@@ -69,6 +69,36 @@ impl Surface {
         &self.cells[self.rows[vertex]..self.rows[vertex + 1]]
     }
 
+    /// The vertices of each part of the mesh that touches no other one.
+    pub fn parts(&self) -> Vec<Vec<usize>> {
+        let mut is_seen = vec![false; self.areas.len()];
+        let mut parts = Vec::new();
+        for start in 0..is_seen.len() {
+            if !is_seen[start] {
+                parts.push(self.part(start, &mut is_seen));
+            }
+        }
+        parts
+    }
+
+    /// The vertices that can be reached from one of them, itself included.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - the first one
+    /// * `is_seen` - for each vertex, whether it is already in a part
+    fn part(&self, start: usize, is_seen: &mut [bool]) -> Vec<usize> {
+        is_seen[start] = true;
+        let mut part = vec![start];
+        let mut next = 0;
+        while let Some(vertex) = part.get(next).copied() {
+            let around = self.around(vertex).iter().map(|(other, _)| *other as usize);
+            part.extend(around.filter(|other| !std::mem::replace(&mut is_seen[*other], true)));
+            next += 1;
+        }
+        part
+    }
+
     /// The heat of each vertex once it does not change anymore, from 0 to 1.
     ///
     /// # Arguments

@@ -5,4 +5,9 @@ contracts/render_api/src/port.rs
 contracts/render_api/src/value.rs
 contracts/render_api/tests
 core/plugin_host
+editor/tests/editor/bones.rs
+features/modeling/modeling_types/src/own.rs
+features/rig
+features/scene/scene_editor_types/src/hint.rs
+features/skeleton/skeleton/src/clips.rs
 tests/coding_style

@@ -159,7 +159,7 @@ fn nearest(position: Vec3, normal: Vec3, bones: &[BoneShape]) -> Vec<Near> {
         let points = shape
             .ends
             .iter()
-            .map(|end| closest(position, [shape.start, *end]));
+            .map(|end| closest(position, shape.start, *end));
         let ways = points.map(|point| point - position);
         let way = ways.min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))?;
         Some(Near {
@@ -188,30 +188,15 @@ fn nearest(position: Vec3, normal: Vec3, bones: &[BoneShape]) -> Vec<Near> {
 /// * `surface` - tells which vertices are together
 /// * `closest` - the bones of each vertex
 fn warm_every_part(surface: &Surface, closest: &mut [Vec<Near>]) {
-    let mut is_seen = vec![false; closest.len()];
-    for start in 0..closest.len() {
-        if is_seen[start] {
+    for part in surface.parts() {
+        let mut near = part.iter().flat_map(|vertex| &closest[*vertex]);
+        if near.any(|it| it.is_inside) {
             continue;
         }
-        is_seen[start] = true;
-        let mut part = vec![start];
-        let mut next = 0;
-        while let Some(vertex) = part.get(next) {
-            for (other, _) in surface.around(*vertex) {
-                let other = *other as usize;
-                if !std::mem::replace(&mut is_seen[other], true) {
-                    part.push(other);
-                }
-            }
-            next += 1;
-        }
-        let is_warm = |vertex: &usize| closest[*vertex].iter().any(|it| it.is_inside);
-        if !part.iter().any(is_warm) {
-            for vertex in part {
-                closest[vertex]
-                    .iter_mut()
-                    .for_each(|it| it.is_inside = true);
-            }
+        for vertex in part {
+            closest[vertex]
+                .iter_mut()
+                .for_each(|it| it.is_inside = true);
         }
     }
 }
@@ -221,8 +206,9 @@ fn warm_every_part(surface: &Surface, closest: &mut [Vec<Near>]) {
 /// # Arguments
 ///
 /// * `point` - the other one
-/// * `line` - its two ends
-fn closest(point: Vec3, [start, end]: [Vec3; 2]) -> Vec3 {
+/// * `start` - where the line starts
+/// * `end` - where it ends
+fn closest(point: Vec3, start: Vec3, end: Vec3) -> Vec3 {
     let along = end - start;
     let ratio = (point - start).dot(along) / along.length_squared();
     let ratio = if ratio.is_finite() {
@@ -269,7 +255,12 @@ mod tests {
 
     const HEIGHT: usize = 20;
 
-    /// A closed tube with a radius of 0.2, from the ground to 2 meters.
+    /// The vertices and the faces of a closed tube with a radius of 0.2, from the ground to 2
+    /// meters.
+    ///
+    /// # Arguments
+    ///
+    /// * `offset` - where it is
     fn tube(offset: Vec3) -> (Vec<Vec3>, Vec<Vec<u32>>) {
         let sides = [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z];
         let rows = (0..=HEIGHT).map(|row| Vec3::Y * (row as f32 * 0.1) + offset);
@@ -291,10 +282,22 @@ mod tests {
         (points.collect(), walls.chain(ends).collect())
     }
 
-    fn mesh((points, faces): &(Vec<Vec3>, Vec<Vec<u32>>)) -> EditMesh {
-        EditMesh::new(points.clone(), faces, &[]).unwrap()
+    /// A mesh to edit.
+    ///
+    /// # Arguments
+    ///
+    /// * `parts` - its vertices and its faces
+    fn mesh(parts: &(Vec<Vec3>, Vec<Vec<u32>>)) -> EditMesh {
+        EditMesh::new(parts.0.clone(), &parts.1, &[]).unwrap()
     }
 
+    /// A straight bone.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - its name
+    /// * `start` - where it starts
+    /// * `end` - where it ends
     fn bone(name: &str, start: Vec3, end: Vec3) -> BoneShape {
         BoneShape {
             name: name.to_owned(),
