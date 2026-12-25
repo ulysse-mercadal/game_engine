@@ -14,6 +14,7 @@ engine_api::extension_point! {
 }
 
 pub trait Format: Send + Sync {
+    /// Extension of the files of this format.
     fn extension(&self) -> &str;
 }
 
@@ -25,12 +26,23 @@ impl Format for Named {
     }
 }
 
+/// A plugin that brings a file format.
+///
+/// # Arguments
+///
+/// * `id` - Its id.
+/// * `extension` - Extension of the files.
 fn format_plugin(id: &'static str, extension: &'static str) -> Box<dyn LogicPlugin> {
     plugin(id, &["import"], move |registrar| {
         registrar.provide::<Formats>(Box::new(Named(extension)));
     })
 }
 
+/// Extension of each file format, in the order of their plugins.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn formats(world: &World) -> Vec<String> {
     let extensions = world.resource::<Extensions>().unwrap();
     let formats = extensions.get::<Formats>();
@@ -276,6 +288,7 @@ fn replaced_plugin_keeps_component_data() {
     assert_eq!(engine.world().get::<HealthV2>(entity).unwrap().0, 3);
 }
 
+/// The other plugin gets its group once the first one is gone.
 #[test]
 fn groups_live_as_long_as_their_plugin() {
     #[derive(Component, Reflect, Default)]
@@ -307,7 +320,6 @@ fn groups_live_as_long_as_their_plugin() {
     drop(query);
     assert!(engine.world_mut().group::<(Health, Shield)>().is_err());
 
-    // The other plugin gets its group once the first one is gone.
     engine.uninstall("game");
     assert!(engine.world_mut().group::<(Health, Armor)>().is_err());
     engine.uninstall("other");

@@ -21,7 +21,13 @@ pub struct Masks<'a> {
 }
 
 impl<'a> Masks<'a> {
-    /// `old` is the layers of the frame before.
+    /// Chooses a layer for each mask.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The assets, where the masks are.
+    /// * `names` - Names of the masks that lights use.
+    /// * `old` - The layers of the frame before.
     pub fn new<'n>(
         assets: Option<&'a Assets>,
         names: impl Iterator<Item = &'n String>,
@@ -36,6 +42,10 @@ impl<'a> Masks<'a> {
     }
 
     /// Layer of a mask, from 1. 0 for a light without a mask, or whose file is not read yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the mask, empty for a light without one.
     pub fn place(&self, name: &str) -> u32 {
         let layer = find(self.assets, name).and_then(|(revision, _)| {
             let mut layers = self.layers.iter();
@@ -44,7 +54,15 @@ impl<'a> Masks<'a> {
         layer.map_or(0, |layer| layer as u32 + 1)
     }
 
-    /// Only sends the masks that the texture of the frame before does not have.
+    /// The texture with the masks of this frame. If the one of the frame before has as
+    /// many layers, it is kept, and only the masks that it does not have are sent.
+    /// Otherwise a new one is made, and every mask is sent.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
+    /// * `queue` - Where to send what goes to the card.
+    /// * `old` - The texture of the frame before.
     pub fn texture(self, device: &Device, queue: &Queue, old: Option<MaskTexture>) -> MaskTexture {
         let same_size = old.filter(|old| old.revisions.len() == self.layers.len());
         let mut texture = same_size.unwrap_or_else(|| create(device, self.layers.len()));
@@ -60,13 +78,28 @@ impl<'a> Masks<'a> {
     }
 }
 
+/// A mask and its revision. `None` if there is no such mask, or if its file is not read
+/// yet.
+///
+/// # Arguments
+///
+/// * `assets` - The assets, where the masks are.
+/// * `name` - Name of the mask.
 fn find<'a>(assets: Option<&'a Assets>, name: &str) -> Option<(u64, &'a LightMask)> {
     let (mask, revision) = assets?.get_with_revision(name)?;
     Some((revision, mask))
 }
 
-/// Masks stay where they are, even when no light uses them for a while, until another one
-/// needs the place.
+/// Revision of the mask in each layer, 0 for an empty one. Masks stay where they are,
+/// even when no light uses them for a while, until another one needs the place.
+///
+/// If there are more masks than layers, all of them are placed again, in a number of
+/// layers that is a power of 2.
+///
+/// # Arguments
+///
+/// * `old` - The layers of the frame before.
+/// * `used` - Revisions of the masks that lights use.
 fn choose_layers(old: &[u64], used: &BTreeSet<u64>) -> Vec<u64> {
     if used.len() > old.len() {
         let mut layers: Vec<_> = used.iter().copied().collect();
@@ -81,6 +114,12 @@ fn choose_layers(old: &[u64], used: &BTreeSet<u64>) -> Vec<u64> {
     layers
 }
 
+/// A texture whose layers are all empty.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `layers` - Number of layers.
 fn create(device: &Device, layers: usize) -> MaskTexture {
     let texture = create_texture(device, layers as u32);
     MaskTexture {
@@ -100,8 +139,15 @@ fn create(device: &Device, layers: usize) -> MaskTexture {
     }
 }
 
+/// Room for some masks. Without masks, passes still need a texture, so it has one
+/// pixel. It has at least two layers, because OpenGL does not see a single one as an
+/// array.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `count` - Number of masks.
 fn create_texture(device: &Device, count: u32) -> Texture {
-    // Without masks, passes still need a texture.
     let ([width, height], levels) = match count {
         0 => ([1; 2], 1),
         _ => (LightMask::SIZE, LightMask::LEVELS),
@@ -111,7 +157,6 @@ fn create_texture(device: &Device, count: u32) -> Texture {
         size: Extent3d {
             width,
             height,
-            // OpenGL does not see a single one as an array.
             depth_or_array_layers: count.max(2),
         },
         mip_level_count: levels,
@@ -123,6 +168,14 @@ fn create_texture(device: &Device, count: u32) -> Texture {
     })
 }
 
+/// Sends every level of a mask.
+///
+/// # Arguments
+///
+/// * `queue` - Where to send what goes to the card.
+/// * `texture` - The texture of the masks.
+/// * `mask` - The mask.
+/// * `layer` - Layer to replace.
 fn write_mask(queue: &Queue, texture: &Texture, mask: &LightMask, layer: u32) {
     for (pixels, mip_level) in mask.levels().zip(0..) {
         let [width, height] = LightMask::level_size(mip_level);
@@ -153,6 +206,12 @@ fn write_mask(queue: &Queue, texture: &Texture, mask: &LightMask, layer: u32) {
 mod tests {
     use super::*;
 
+    /// Same as [`choose_layers`], for a list.
+    ///
+    /// # Arguments
+    ///
+    /// * `old` - The layers of the frame before.
+    /// * `used` - Revisions of the masks that lights use.
     fn layers(old: &[u64], used: &[u64]) -> Vec<u64> {
         choose_layers(old, &used.iter().copied().collect())
     }

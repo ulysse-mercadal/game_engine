@@ -13,6 +13,16 @@ pub struct Attributes {
 
 impl Attributes {
     /// Reads the attribute called `name`, which only accepts the keys in `allowed`.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - The type that has the attribute.
+    /// * `name` - Name of the attribute.
+    /// * `allowed` - The keys that it accepts.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a key or a value is not valid, or if there is no id.
     pub fn parse(input: &DeriveInput, name: &str, allowed: &[&str]) -> Result<Self> {
         let mut attributes = Self {
             id: String::new(),
@@ -36,6 +46,12 @@ impl Attributes {
         Ok(attributes)
     }
 
+    /// Reads one key of the attribute.
+    ///
+    /// # Arguments
+    ///
+    /// * `meta` - The key, and its value if it has one.
+    /// * `allowed` - The keys that are accepted.
     fn read(&mut self, meta: &ParseNestedMeta<'_>, allowed: &[&str]) -> Result<()> {
         let Some(key) = allowed.iter().find(|key| meta.path.is_ident(key)) else {
             return Err(meta.error(format!("expected one of: {}", allowed.join(", "))));
@@ -52,6 +68,11 @@ impl Attributes {
     }
 }
 
+/// Reads the version of a component, which is at least 1.
+///
+/// # Arguments
+///
+/// * `literal` - The number.
 fn parse_version(literal: &LitInt) -> Result<u32> {
     match literal.base10_parse()? {
         0 => Err(Error::new_spanned(literal, "versions start at 1")),

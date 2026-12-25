@@ -26,12 +26,23 @@ pub fn registry_of<T: Component>() -> TypeRegistry {
     registry
 }
 
+/// Turns a component into a value that can be saved.
+///
+/// Goes through a text, where a `f32` is as short as it can be: 0.4 stays 0.4. Turned
+/// into a `f64`, it would be 0.4000000059604645.
+///
+/// # Arguments
+///
+/// * `component` - The component.
+/// * `registry` - The types that the component contains.
+///
+/// # Errors
+///
+/// Fails if a part of the component cannot be saved.
 pub fn to_value<T: Component>(component: &T, registry: &TypeRegistry) -> Result<Value, String> {
     let component = component.as_partial_reflect();
     let processor = Processor::default();
     let serializer = TypedReflectSerializer::with_processor(component, registry, &processor);
-    // Through a text, where a `f32` is as short as it can be: 0.4 stays 0.4. Turned into a
-    // `f64`, it would be 0.4000000059604645.
     let text = serde_json::to_string(&serializer).map_err(|error| error.to_string())?;
     let mut value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     visit(&mut value, T::type_info(), registry, &mut sort_set);
@@ -40,12 +51,32 @@ pub fn to_value<T: Component>(component: &T, registry: &TypeRegistry) -> Result<
 
 /// Rebuilds a component. Unknown fields are dropped, missing ones keep their
 /// default value.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `registry` - The types that the component contains.
+///
+/// # Errors
+///
+/// Fails if the value does not have the shape of the component, or if the code of the
+/// component panics.
 pub fn from_value<T: Component>(value: Value, registry: &TypeRegistry) -> Result<T, String> {
     read_value(value, registry, &mut Processor::default())
 }
 
 /// Brings a value to the current version of its component, and replaces each entity
 /// in it.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `from` - Version that saved the value.
+/// * `entities` - Gives the entity that replaces another one.
+///
+/// # Errors
+///
+/// Fails if the value cannot be migrated or read.
 pub fn convert<T: Component>(
     value: Value,
     from: u32,
@@ -69,6 +100,16 @@ pub struct Converted {
     pub target: Option<Entity>,
 }
 
+/// Brings a value to the current version of its component.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `from` - Version that saved the value.
+///
+/// # Errors
+///
+/// Fails if the migration refuses the value or panics.
 pub fn migrate<T: Component>(value: Value, from: u32) -> Result<Value, String> {
     if from == T::VERSION {
         return Ok(value);
@@ -76,6 +117,13 @@ pub fn migrate<T: Component>(value: Value, from: u32) -> Result<Value, String> {
     catch_panic(|| T::migrate(from, value))?.map_err(|error| error.to_string())
 }
 
+/// Rebuilds a component, see [`from_value`].
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `registry` - The types that the component contains.
+/// * `processor` - What reads the types that have a format of their own.
 fn read_value<T: Component>(
     mut value: Value,
     registry: &TypeRegistry,
@@ -104,6 +152,10 @@ fn read_value<T: Component>(
 }
 
 /// Finds the types that cannot be saved, before any data depends on it.
+///
+/// # Errors
+///
+/// Fails if a type cannot be written, or if the default value cannot be read back.
 pub fn check_savable<T: Component>() -> Result<(), String> {
     let registry = registry_of::<T>();
     registry.iter().try_for_each(check_type)?;
@@ -112,6 +164,10 @@ pub fn check_savable<T: Component>() -> Result<(), String> {
 }
 
 /// Looks at a single type, the registry also holds those of its fields.
+///
+/// # Arguments
+///
+/// * `registration` - The type.
 fn check_type(registration: &TypeRegistration) -> Result<(), String> {
     let info = registration.type_info();
     let is_savable = registration.data::<ReflectSerialize>().is_some()
@@ -131,6 +187,10 @@ fn check_type(registration: &TypeRegistration) -> Result<(), String> {
 }
 
 /// Whether JSON can write the type as the key of an object.
+///
+/// # Arguments
+///
+/// * `key` - The type of the key.
 fn is_text(key: &'static TypeInfo) -> bool {
     match key {
         TypeInfo::Opaque(_) => true,
@@ -141,6 +201,12 @@ fn is_text(key: &'static TypeInfo) -> bool {
     }
 }
 
+/// Removes the fields that the type no longer has, but not those inside of the others.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `info` - What reflection knows about its type.
 fn drop_unknown_fields(value: &mut Value, info: &'static TypeInfo) {
     let Value::Object(fields) = value else {
         return;
@@ -161,6 +227,11 @@ fn drop_unknown_fields(value: &mut Value, info: &'static TypeInfo) {
 }
 
 /// Sets have no order. Without one, the same set could be saved in several ways.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `info` - What reflection knows about its type.
 fn sort_set(value: &mut Value, info: &'static TypeInfo) {
     if let (Value::Array(items), TypeInfo::Set(_)) = (value, info) {
         items.sort_by_cached_key(Value::to_string);
@@ -171,6 +242,13 @@ type Visitor<'a> = &'a mut dyn FnMut(&mut Value, &'static TypeInfo);
 
 /// Calls `visitor` on a value, then on all those it contains. Types that have their
 /// own way of being saved are left alone.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `info` - What reflection knows about its type.
+/// * `registry` - The types that the component contains.
+/// * `visitor` - What to do with each value.
 fn visit(
     value: &mut Value,
     info: &'static TypeInfo,
@@ -222,6 +300,13 @@ fn visit(
 }
 
 /// An option is saved as its content, other enums as `{ "Variant": content }`.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `info` - What reflection knows about its type.
+/// * `registry` - The types that the component contains.
+/// * `visitor` - What to do with each value.
 fn visit_enum(
     value: &mut Value,
     info: &'static EnumInfo,
@@ -253,6 +338,13 @@ fn visit_enum(
 }
 
 /// Fields of a tuple struct or variant. A single one is saved as the field itself.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `fields` - The fields of the type.
+/// * `registry` - The types that the component contains.
+/// * `visitor` - What to do with each value.
 fn visit_tuple(
     value: &mut Value,
     mut fields: impl ExactSizeIterator<Item = &'static UnnamedField>,
@@ -268,6 +360,14 @@ fn visit_tuple(
     }
 }
 
+/// Calls [`visit`] on a part of a value, if its type is known.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `info` - What reflection knows about its type.
+/// * `registry` - The types that the component contains.
+/// * `visitor` - What to do with each value.
 fn visit_inside(
     value: &mut Value,
     info: Option<&'static TypeInfo>,
@@ -279,6 +379,11 @@ fn visit_inside(
     }
 }
 
+/// The items of a list. Empty for any other value.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn items_of(value: &mut Value) -> &mut [Value] {
     value.as_array_mut().map_or(&mut [], Vec::as_mut_slice)
 }
@@ -344,11 +449,21 @@ impl ReflectSerializerProcessor for Processor<'_> {
 
 /// Whether it is a type of glam. They are saved as a list of all the numbers they hold,
 /// without a way to write those that are not finite.
+///
+/// # Arguments
+///
+/// * `info` - What reflection knows about its type.
 fn is_vector(info: Option<&'static TypeInfo>) -> bool {
     let module = info.and_then(|info| info.type_path_table().module_path());
     module == Some("glam")
 }
 
+/// Adds every number that a type of glam holds to a list, in order.
+///
+/// # Arguments
+///
+/// * `value` - The vector, the matrix, or a part of it.
+/// * `floats` - The list.
 fn push_floats(value: &dyn PartialReflect, floats: &mut Vec<Float>) {
     if let Some(float) = value.try_downcast_ref::<f32>() {
         floats.push(Float::from(f64::from(*float)));
@@ -397,6 +512,11 @@ impl ReflectDeserializerProcessor for Processor<'_> {
 }
 
 /// Reads a type of glam, whose numbers may be written as text.
+///
+/// # Arguments
+///
+/// * `read` - What reads the type when it only has numbers.
+/// * `deserializer` - Where the value comes from.
 fn read_vector<'de, D: Deserializer<'de>>(
     read: &ReflectDeserialize,
     deserializer: D,
@@ -452,6 +572,11 @@ mod tests {
         cache: u32,
     }
 
+    /// Reads a light saved as text.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The saved light.
     fn load(value: Value) -> Result<Light, String> {
         from_value(value, &registry_of::<Light>())
     }

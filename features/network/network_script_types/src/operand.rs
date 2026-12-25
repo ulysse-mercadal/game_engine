@@ -11,7 +11,12 @@ pub struct Operation {
     pub is_operand: bool,
 }
 
-/// The operation with this sign.
+/// The operation with this sign. `None` if there is none.
+///
+/// # Arguments
+///
+/// * `script` - The script.
+/// * `sign` - Where the sign is.
 pub fn operation(script: &Script, sign: &Range<usize>) -> Option<Operation> {
     let mut found = None;
     each_value(script.body(), &mut |value, is_operand| {
@@ -36,6 +41,11 @@ pub fn operation(script: &Script, sign: &Range<usize>) -> Option<Operation> {
 }
 
 /// Whether an operation uses the value that is there.
+///
+/// # Arguments
+///
+/// * `script` - The script.
+/// * `span` - Where the value is.
 pub fn is_operand(script: &Script, span: &Range<usize>) -> bool {
     let mut found = false;
     each_value(script.body(), &mut |value, is_operand| {
@@ -46,6 +56,11 @@ pub fn is_operand(script: &Script, span: &Range<usize>) -> bool {
 
 /// How operations hold each other, whatever their signs and their parentheses. Nothing tells
 /// what is inside of the values that are `hidden`.
+///
+/// # Arguments
+///
+/// * `script` - The script.
+/// * `hidden` - Where these values are.
 pub fn structure(script: &Script, hidden: &[Range<usize>]) -> String {
     let mut structure = String::new();
     each_body_value(script.body(), &mut |value| {
@@ -54,6 +69,13 @@ pub fn structure(script: &Script, hidden: &[Range<usize>]) -> String {
     structure
 }
 
+/// Writes how the operations of a value hold each other.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `hidden` - Where the values are whose inside is not told. Each one is written as `?`.
+/// * `structure` - Where to write.
 fn describe(value: &Expression, hidden: &[Range<usize>], structure: &mut String) {
     if hidden.contains(&value.span) {
         return structure.push('?');
@@ -71,11 +93,21 @@ fn describe(value: &Expression, hidden: &[Range<usize>], structure: &mut String)
 }
 
 /// Calls something for every value, with whether it is an operand.
+///
+/// # Arguments
+///
+/// * `body` - Where to look.
+/// * `call` - What to do with each value.
 fn each_value(body: &Body, call: &mut dyn FnMut(&Expression, bool)) {
     each_body_value(body, &mut |value| visit(value, false, call));
 }
 
 /// Calls something for every value that is not inside of another one.
+///
+/// # Arguments
+///
+/// * `body` - Where to look.
+/// * `call` - What to do with each value.
 fn each_body_value(body: &Body, call: &mut dyn FnMut(&Expression)) {
     for block in &body.blocks {
         values_of(block).into_iter().for_each(&mut *call);
@@ -83,6 +115,11 @@ fn each_body_value(body: &Body, call: &mut dyn FnMut(&Expression)) {
     }
 }
 
+/// The values that a block shows, without those of the blocks inside.
+///
+/// # Arguments
+///
+/// * `block` - The block.
 fn values_of(block: &Block) -> Vec<&Expression> {
     match &block.kind {
         BlockKind::Transport(value) | BlockKind::Rate(value) => vec![value],
@@ -96,6 +133,13 @@ fn values_of(block: &Block) -> Vec<&Expression> {
     }
 }
 
+/// Calls something for a value and for those inside.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `is_operand` - Whether an operation uses it.
+/// * `call` - What to do with each value.
 fn visit(value: &Expression, is_operand: bool, call: &mut dyn FnMut(&Expression, bool)) {
     call(value, is_operand);
     let is_operation = matches!(value.kind, ExpressionKind::Operation { .. });
@@ -104,6 +148,11 @@ fn visit(value: &Expression, is_operand: bool, call: &mut dyn FnMut(&Expression,
     }
 }
 
+/// The values just inside of another one.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn inner_values(value: &Expression) -> Vec<&Expression> {
     match &value.kind {
         ExpressionKind::Operation { left, right, .. } => vec![left, right],
