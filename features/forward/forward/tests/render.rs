@@ -28,6 +28,10 @@ struct Studio {
 
 impl Studio {
     /// A world without anything, drawn with the default pipeline of games.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The card to draw with.
     fn new(gpu: &'static Gpu) -> Self {
         let mut engine = Engine::default();
         let plugins = vec![
@@ -53,21 +57,44 @@ impl Studio {
         changed.expect("the parameters exist");
     }
 
+    /// Adds a camera that looks at the origin.
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - Where it is.
     fn camera(&mut self, from: Vec3) -> Entity {
         let place = Transform::at(from).looking_at(Vec3::ZERO);
         let camera = self.engine.world_mut().spawn((Camera::default(), place));
         camera.expect("the world has room")
     }
 
+    /// Adds a material, or replaces the one with this name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
+    /// * `material` - The material.
     fn material(&mut self, name: &str, material: Material) {
         self.assets(|assets| assets.insert(name, material));
     }
 
+    /// Changes the assets of the scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - What to do with them.
     fn assets(&mut self, change: impl FnOnce(&mut Assets)) {
         let assets = self.engine.world().resource_mut::<Assets>();
         change(&mut assets.expect("the engine has assets"));
     }
 
+    /// Adds an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - Name of its mesh.
+    /// * `material` - Name of its material.
+    /// * `place` - Where it is.
     fn object(&mut self, mesh: &str, material: &str, place: Transform) -> Entity {
         let instance = MeshInstance {
             mesh: mesh.to_owned(),
@@ -78,6 +105,11 @@ impl Studio {
     }
 
     /// Light that goes in a direction.
+    ///
+    /// # Arguments
+    ///
+    /// * `direction` - Where the light goes.
+    /// * `illuminance` - How strong it is, in lux.
     fn sun(&mut self, direction: Vec3, illuminance: f32) -> Entity {
         let light = DirectionalLight {
             illuminance,
@@ -107,6 +139,11 @@ impl Studio {
 }
 
 /// With the default pipeline of games.
+///
+/// # Arguments
+///
+/// * `gpu` - The card to draw with.
+/// * `engine` - The engine whose world is drawn.
 fn new_renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
     let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
     let assets = root().join("assets");
@@ -123,6 +160,12 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
+/// Runs a test with each API of this machine. The scene starts with a cube and a ball
+/// in its assets.
+///
+/// # Arguments
+///
+/// * `test` - The test.
 fn with_every_api(test: impl Fn(&mut Studio)) {
     for gpu in render_testing::all() {
         let mut studio = Studio::new(gpu);
@@ -134,6 +177,11 @@ fn with_every_api(test: impl Fn(&mut Studio)) {
     }
 }
 
+/// Reflects the light in every direction.
+///
+/// # Arguments
+///
+/// * `color` - Its color.
 fn matte(color: Vec3) -> Material {
     Material {
         color,
@@ -143,6 +191,10 @@ fn matte(color: Vec3) -> Material {
 }
 
 /// Gives light, and reflects none.
+///
+/// # Arguments
+///
+/// * `emission` - The light that it gives.
 fn glowing(emission: Vec3) -> Material {
     Material {
         color: Vec3::ZERO,
@@ -249,6 +301,11 @@ fn a_camera_only_sees_its_layers() {
 }
 
 /// Lets another color through on each side of the light.
+///
+/// # Arguments
+///
+/// * `left` - Color on the left.
+/// * `right` - Color on the right.
 fn two_colors(left: [u8; 4], right: [u8; 4]) -> LightMask {
     let levels = (0..LightMask::LEVELS).map(|level| {
         let [width, height] = LightMask::level_size(level);
@@ -258,6 +315,9 @@ fn two_colors(left: [u8; 4], right: [u8; 4]) -> LightMask {
     LightMask::new(levels.collect()).expect("it has the right size")
 }
 
+/// The colors are on the left and on the right of the image. The lamp is then upside
+/// down, then turned so that the middle of the image is on the right of what it lights.
+/// At the end, another lamp has another mask.
 #[test]
 fn a_mask_colors_the_light() {
     const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -279,7 +339,6 @@ fn a_mask_colors_the_light() {
         };
         let front = Transform::at(Vec3::Z * 2.0);
         let lamp = studio.engine.world_mut().spawn((light, front)).unwrap();
-        // Which of red, green and blue are on the left and on the right.
         let sides = |studio: &mut Studio| {
             let image = studio.render();
             [0.3, 0.7].map(|x| at(&image, x, 0.5)[..3].iter().map(|it| *it > 50).collect())
@@ -289,12 +348,10 @@ fn a_mask_colors_the_light() {
         let found: [Vec<_>; 2] = sides(studio);
         assert_eq!(found, [red_only, blue_only]);
 
-        // Upside down.
         let world = studio.engine.world_mut();
         world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_z(PI);
         assert_eq!(sides(studio), [blue_only, red_only]);
 
-        // With the middle of the image on the right.
         let world = studio.engine.world_mut();
         world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_y(-FRAC_PI_2);
         assert_eq!(sides(studio), [red_only, red_only]);
@@ -304,7 +361,6 @@ fn a_mask_colors_the_light() {
         studio.assets(|assets| assets.insert("glass.png", two_colors(BLACK, green)));
         assert_eq!(sides(studio), [green_only, none]);
 
-        // Another light, with another mask.
         studio.assets(|assets| assets.insert("window.png", two_colors(red, BLACK)));
         let light = PointLight {
             intensity: PointLight::lumens(20.0),
@@ -316,7 +372,12 @@ fn a_mask_colors_the_light() {
     });
 }
 
-/// A floor seen from above, with a cube between its middle and the light.
+/// A floor seen from above, with a cube between its middle and the light. Returns the
+/// cube.
+///
+/// # Arguments
+///
+/// * `studio` - The scene.
 fn shaded_floor(studio: &mut Studio) -> Entity {
     studio.darken();
     studio.camera(Vec3::new(0.0, 6.0, 6.0));
@@ -415,6 +476,7 @@ fn a_large_light_has_a_large_reflection() {
     });
 }
 
+/// If the back of the cube was drawn, it would be in the shadow.
 #[test]
 fn a_mirrored_object_keeps_its_front_outside() {
     with_every_api(|studio| {
@@ -426,7 +488,6 @@ fn a_mirrored_object_keeps_its_front_outside() {
             ..Transform::default()
         };
         studio.object("cube", "white", mirror);
-        // The back of the cube would be in the shadow.
         studio.sun(-Vec3::Z, 3.0);
         assert!(studio.center()[0] > 200);
     });
@@ -447,6 +508,7 @@ fn a_replaced_asset_shows_at_once() {
     });
 }
 
+/// The camera is inside the cube.
 #[test]
 fn a_double_sided_surface_is_visible_from_behind() {
     with_every_api(|studio| {
@@ -458,7 +520,6 @@ fn a_double_sided_surface_is_visible_from_behind() {
                 ..glowing(RED)
             };
             studio.material("paint", paint);
-            // The camera is inside.
             let inside = studio.object("cube", "paint", Transform::default());
             assert_eq!(studio.center()[0] > 150, visible);
             assert!(studio.engine.world_mut().despawn(inside));
@@ -466,10 +527,10 @@ fn a_double_sided_surface_is_visible_from_behind() {
     });
 }
 
+/// Without a camera or an object, only the background is drawn.
 #[test]
 fn an_empty_or_crowded_scene_works() {
     with_every_api(|studio| {
-        // Neither camera nor object: only the background.
         assert_ne!(studio.center(), [0; 3]);
         studio.camera(Vec3::Z * 5.0);
         studio.object("missing", "missing", Transform::default());
@@ -559,11 +620,21 @@ fn too_much_light_is_white() {
 }
 
 /// Two rows of two pixels.
+///
+/// # Arguments
+///
+/// * `pixels` - Colors of the pixels, from the top left, row by row.
 fn four_pixels(pixels: [[u8; 4]; 4]) -> Image {
     Image::new([2, 2], pixels.as_flattened().to_vec()).unwrap()
 }
 
 /// Color at a fraction of the width and height.
+///
+/// # Arguments
+///
+/// * `image` - The pixels.
+/// * `x` - Fraction of the width, from the left.
+/// * `y` - Fraction of the height, from the top.
 fn at(image: &[[u8; 4]], x: f32, y: f32) -> [u8; 4] {
     let [width, height] = SIZE.map(|side| side as f32);
     image[(y * height) as usize * SIZE[0] as usize + (x * width) as usize]
@@ -605,6 +676,7 @@ fn an_image_is_laid_upright_and_can_have_holes() {
     });
 }
 
+/// It is half of the light, not half of the value in the file.
 #[test]
 fn an_image_seen_from_far_away_is_an_average() {
     with_every_api(|studio| {
@@ -629,18 +701,17 @@ fn an_image_seen_from_far_away_is_an_average() {
             ..Transform::default()
         };
         studio.object("cube", "paint", size);
-        // Half of the light, not half of the value in the file.
         let [r, ..] = studio.center();
         assert!((180..=192).contains(&r), "{r}");
     });
 }
 
+/// The first image leans to the right, the second one to the top.
 #[test]
 fn an_image_of_normals_turns_the_surface() {
     with_every_api(|studio| {
         studio.darken();
         studio.camera(Vec3::Z * 5.0);
-        // Leans to the right, or to the top.
         for (name, pixel) in [
             ("right", [218, 128, 218, 255]),
             ("top", [128, 218, 218, 255]),
@@ -703,6 +774,7 @@ fn a_replaced_image_shows_at_once() {
     });
 }
 
+/// One corner changes more times than an image remembers, and the other one only once.
 #[test]
 fn a_part_of_an_image_can_change() {
     with_every_api(|studio| {
@@ -729,7 +801,6 @@ fn a_part_of_an_image_can_change() {
             [strongest(&first, 0.3, 0.2), strongest(&first, 0.7, 0.8)],
             [0, 0]
         );
-        // More changes than an image remembers, or only one.
         for (channel, count) in [(2, 1), (1, 100)] {
             let mut color = [0, 0, 0, 255];
             color[channel] = 255;
@@ -850,6 +921,8 @@ fn a_viewpoint_replaces_the_camera_of_the_scene() {
     });
 }
 
+/// The card gives the times a few images later. The memory has at least the image, with
+/// four bytes for each pixel.
 #[test]
 fn an_image_tells_what_it_cost() {
     with_every_api(|studio| {
@@ -860,7 +933,6 @@ fn an_image_tells_what_it_cost() {
         for x in [-1.0, 0.0, 1.0] {
             studio.object("cube", "white", Transform::at(Vec3::X * x));
         }
-        // The card gives the times later.
         for _ in 0..3 {
             studio.render();
         }
@@ -870,7 +942,6 @@ fn an_image_tells_what_it_cost() {
         assert_eq!((main.calls, main.triangles), (1, 3 * 12));
         assert_eq!(stats.scene[ACTIVE_LIGHTS], 1);
         assert_eq!(stats.scene[DRAWN_OBJECTS], 3);
-        // At least the image, with four bytes for each pixel.
         assert!(stats.memory >= u64::from(SIZE[0] * SIZE[1]) * 4);
         let needed = Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
         let flags = studio.gpu.adapter.get_downlevel_capabilities().flags;
@@ -887,12 +958,28 @@ fn an_image_tells_what_it_cost() {
 
 /// A renderer only reads what changed since the last image. It must give the same as another
 /// one that has never seen the scene.
+///
+/// Among the changes, an object is turned inside out, and another one has two computed
+/// meshes instead of one of its own.
 #[test]
 fn every_change_shows() {
     type Step = fn(&mut Studio, &[Entity]);
+
+    /// The world of the scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `studio` - The scene.
     fn world(studio: &mut Studio) -> &mut World {
         studio.engine.world_mut()
     }
+    /// Moves an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `studio` - The scene.
+    /// * `entity` - The entity.
+    /// * `change` - How to move it.
     fn move_to(studio: &mut Studio, entity: Entity, change: impl Fn(&mut Transform)) {
         change(&mut world(studio).get_mut::<Transform>(entity).unwrap());
     }
@@ -900,7 +987,6 @@ fn every_change_shows() {
         |_, _| {},
         |studio, all| move_to(studio, all[0], |place| place.translation.y = 1.0),
         |studio, all| move_to(studio, all[1], |place| place.translation.y = -1.0),
-        // Inside out.
         |studio, all| {
             move_to(studio, all[1], |place| {
                 place.scale = Vec3::new(-1.0, 2.0, 1.0)
@@ -918,7 +1004,6 @@ fn every_change_shows() {
         |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::splat(0.5)))),
         |studio, _| studio.assets(|assets| _ = assets.remove::<Mesh>("cube")),
         |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::ONE))),
-        // Two computed meshes instead of one of its own.
         |studio, all| {
             let own = world(studio).remove::<MeshInstance>(all[1]).unwrap();
             let red = MeshInstance {
@@ -967,11 +1052,17 @@ fn every_change_shows() {
 }
 
 /// How many of the three objects of a scene are drawn, from the left.
+///
+/// # Arguments
+///
+/// * `studio` - The scene.
 fn drawn(studio: &mut Studio) -> [bool; 3] {
     let image = studio.render();
     [0.2, 0.5, 0.8].map(|x| at(&image, x, 0.5)[0] > 100)
 }
 
+/// What is replaced stays until the new one is there, also a material whose images have
+/// to wait. A material that replaces nothing has none of its images at first.
 #[test]
 fn a_large_scene_comes_over_several_images() {
     let pixels = |color: [u8; 4]| Image::new([8, 8], color.repeat(64)).unwrap();
@@ -995,7 +1086,6 @@ fn a_large_scene_comes_over_several_images() {
         assert_eq!(images.last(), Some(&[true; 3]));
         assert!(images.is_sorted_by_key(|image| image.iter().filter(|it| **it).count()));
 
-        // What is replaced stays until the new one is there.
         let flat = Vec3::new(1.0, 0.01, 1.0);
         studio.assets(|assets| {
             for name in ["a", "b", "c"] {
@@ -1007,7 +1097,6 @@ fn a_large_scene_comes_over_several_images() {
         assert!(studio.renderer.is_waiting());
         assert_eq!(count(drawn(studio)), 1);
 
-        // So does a material whose images have to wait.
         studio.assets(|assets| {
             assets.insert("a", Mesh::cuboid(Vec3::ONE));
             assets.insert("dark", pixels([0, 0, 0, 255]));
@@ -1024,7 +1113,6 @@ fn a_large_scene_comes_over_several_images() {
         assert!(drawn(studio)[0] && studio.renderer.is_waiting());
         assert!(!drawn(studio)[0] && !studio.renderer.is_waiting());
 
-        // One that replaces nothing has none of its images at first.
         let mut material = matte(Vec3::ONE);
         material.images.color = Some("glass".to_owned());
         material.images.occlusion = Some("shade".to_owned());
