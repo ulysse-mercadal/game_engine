@@ -60,6 +60,9 @@ features/network/network_library
 features/network/network_script_types
 features/network/network_types/src/wanted.rs
 features/overlay
+features/network/network
+features/network/network_sockets
+features/network/network_types
 features/paint
 features/rig
 features/scene/scene_editor_types/src/hint.rs
