@@ -44,12 +44,20 @@ impl EditMesh {
 
     /// The triangles to draw, one part for each material that has faces.
     pub fn parts(&self) -> Vec<MeshPart> {
+        self.parts_of(|_| true)
+    }
+
+    /// The same for some of the faces only. The light goes over them as if the others were there.
+    pub fn parts_of(&self, is_drawn: impl Fn(u32) -> bool) -> Vec<MeshPart> {
         let normals = self.corner_normals(&Topology::new(self));
         let uvs = self.drawn_uv();
         let uvs = uvs.and_then(|name| self.values::<Vec2>(Domain::Corner, name));
         let mut parts: BTreeMap<usize, PartBuilder> = BTreeMap::new();
         for (index, corners) in self.faces().enumerate() {
             let face = index as u32;
+            if !is_drawn(face) {
+                continue;
+            }
             let part = parts.entry(self.face_material(face)).or_default();
             let points: Vec<_> = corners.vertices().map(|it| self.position(it)).collect();
             let vertices: Vec<_> = corners.vertices().collect();

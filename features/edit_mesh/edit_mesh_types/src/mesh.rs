@@ -65,6 +65,10 @@ impl FaceCorners<'_> {
     }
 }
 
+/// How many elements a tool can make. More would fill the memory before the user can change
+/// their mind.
+pub const LARGEST: usize = 4_000_000;
+
 impl EditMesh {
     /// Edges of faces are created. `loose` has those that no face uses.
     pub fn new(
@@ -89,12 +93,12 @@ impl EditMesh {
         Ok(builder.finish())
     }
 
-    /// Whether nobody could see the difference: only what the user selected or hid to edit it
-    /// may not be the same.
+    /// Whether nobody could see the difference: only what the user selected or hid to edit it,
+    /// and other values [for tools](names::FOR_TOOLS), may not be the same.
     pub fn looks_like(&self, other: &Self) -> bool {
         let seen = |mesh: &Self| {
             let attributes = mesh.attributes.iter();
-            let is_seen = |it: &&Attribute| ![names::SELECTED, names::HIDDEN].contains(&&*it.name);
+            let is_seen = |it: &&Attribute| !it.name.starts_with(names::FOR_TOOLS);
             attributes.filter(is_seen).cloned().collect()
         };
         let bare = |mesh: &Self| Self {

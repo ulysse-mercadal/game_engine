@@ -3,7 +3,7 @@
 mod smooth;
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::{Domain, EditMesh, LARGEST};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
@@ -42,17 +42,14 @@ impl Default for Subdivision {
     }
 }
 
-/// More would fill the memory before the user can change their mind.
-const MAX_FACES: usize = 10_000_000;
-
 impl Modifier for Subdivision {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let Some(more) = self.levels.checked_sub(1) else {
             return Ok(mesh.clone());
         };
         let faces = mesh.count(Domain::Corner);
-        if faces.saturating_mul(4_usize.saturating_pow(more)) > MAX_FACES {
-            return Err(ModifierError::new("there would be too many faces"));
+        if faces.saturating_mul(4_usize.saturating_pow(more)) > LARGEST {
+            return Err(ModifierError::too_large());
         }
         let mut sharp = sharpness(mesh);
         let mut mesh = mesh.clone();

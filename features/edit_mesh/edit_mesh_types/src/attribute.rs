@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 /// Attributes that have a meaning for the engine. Tools can add others.
 pub mod names {
+    /// The first letter of the names of what only helps to edit a mesh, such as what is
+    /// selected. The mesh looks the same whatever they are.
+    pub const FOR_TOOLS: char = '.';
     /// Edges, `bool`: texture coordinates are cut there when they are unfolded.
     pub const SEAM: &str = "seam";
     /// Edges, `bool`: light never goes smoothly from one side to the other.
@@ -19,9 +22,9 @@ pub mod names {
     /// Faces, `i32`: position in [`EditMesh::materials`](crate::EditMesh::materials).
     pub const MATERIAL: &str = "material";
     /// Vertices, edges and faces, `bool`: what tools work on.
-    pub const SELECTED: &str = "selected";
+    pub const SELECTED: &str = ".selected";
     /// Vertices, edges and faces, `bool`: what the user put away to work on the rest.
-    pub const HIDDEN: &str = "hidden";
+    pub const HIDDEN: &str = ".hidden";
     /// The usual name for the first texture coordinates: corners, `Vec2`.
     pub const UV: &str = "uv";
 }
