@@ -55,7 +55,7 @@ pub struct Editor {
     pub(crate) messages: Messages,
     pub(crate) workspaces: Workspaces,
     pub(crate) selection: Selection,
-    /// See [`PanelContext::session`].
+    /// See [`PanelContext::session`](editor_api::PanelContext::session).
     pub(crate) session: ResourceMap,
     pub(crate) preferences: Preferences,
     pub(crate) dialog: Option<Dialog>,
