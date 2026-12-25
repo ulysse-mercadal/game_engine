@@ -1,0 +1,134 @@
+use crate::Mix;
+use glam::{Vec2, Vec3, Vec4};
+use serde::{Deserialize, Serialize};
+use std::fmt::{self, Display, Formatter};
+
+/// Attributes that have a meaning for the engine. Tools can add others.
+pub mod names {
+    /// Edges, `bool`: texture coordinates are cut there when they are unfolded.
+    pub const SEAM: &str = "seam";
+    /// Edges, `bool`: light never goes smoothly from one side to the other.
+    pub const SHARP: &str = "sharp";
+    /// Edges, `f32` from 0 to 1: how much subdivision keeps them sharp.
+    pub const CREASE: &str = "crease";
+    /// Edges, `f32` from 0 to 1: how much bevels take them.
+    pub const BEVEL_WEIGHT: &str = "bevel_weight";
+    /// Faces, `bool`: light goes smoothly to the neighbors that are smooth too.
+    pub const SMOOTH: &str = "smooth";
+    /// Faces, `i32`: position in [`EditMesh::materials`](crate::EditMesh::materials).
+    pub const MATERIAL: &str = "material";
+    /// The usual name for the first texture coordinates: corners, `Vec2`.
+    pub const UV: &str = "uv";
+}
+
+/// What an attribute has one value for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Domain {
+    Vertex,
+    Edge,
+    Face,
+    /// A vertex as one face sees it: two faces can have different values for the same vertex,
+    /// as texture coordinates need.
+    Corner,
+}
+
+impl Display for Domain {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Vertex => "vertices",
+            Self::Edge => "edges",
+            Self::Face => "faces",
+            Self::Corner => "corners",
+        })
+    }
+}
+
+/// Named values of a mesh, one for each vertex, edge, face or corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attribute {
+    pub name: String,
+    pub domain: Domain,
+    pub values: Values,
+}
+
+/// A type that attributes can have.
+pub trait AttributeValue: Copy + Default + Send + Sync + 'static {
+    fn read(values: &Values) -> Option<&[Self]>;
+    fn write(values: &mut Values) -> Option<&mut [Self]>;
+    fn store(values: Vec<Self>) -> Values;
+    /// The value of what is made from several elements.
+    fn mix(values: &[Self], mix: &Mix) -> Self;
+}
+
+macro_rules! values {
+    ($($name:ident($type:ty) $mix:expr),* $(,)?) => {
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum Values {
+            $($name(Vec<$type>)),*
+        }
+
+        impl Values {
+            pub fn len(&self) -> usize {
+                match self {
+                    $(Self::$name(values) => values.len()),*
+                }
+            }
+
+            /// Values of the same type for new elements. Those made from nothing get the
+            /// default value.
+            pub(crate) fn mixed(&self, mixes: &[Mix]) -> Self {
+                match self {
+                    $(Self::$name(values) => {
+                        let mixed = mixes.iter().map(|mix| <$type>::mix(values, mix));
+                        Self::$name(mixed.collect())
+                    }),*
+                }
+            }
+        }
+
+        $(impl AttributeValue for $type {
+            fn read(values: &Values) -> Option<&[Self]> {
+                match values {
+                    Values::$name(values) => Some(values),
+                    _ => None,
+                }
+            }
+
+            fn write(values: &mut Values) -> Option<&mut [Self]> {
+                match values {
+                    Values::$name(values) => Some(values),
+                    _ => None,
+                }
+            }
+
+            fn store(values: Vec<Self>) -> Values {
+                Values::$name(values)
+            }
+
+            fn mix(values: &[Self], mix: &Mix) -> Self {
+                $mix(values, mix)
+            }
+        })*
+    };
+}
+
+values! {
+    Bool(bool) heaviest,
+    Int(i32) heaviest,
+    Float(f32) |values: &[f32], mix: &Mix| mix.sum(|index| values[index]),
+    Vec2(Vec2) |values: &[Vec2], mix: &Mix| mix.sum(|index| values[index]),
+    Vec3(Vec3) |values: &[Vec3], mix: &Mix| mix.sum(|index| values[index]),
+    Vec4(Vec4) |values: &[Vec4], mix: &Mix| mix.sum(|index| values[index]),
+}
+
+impl Values {
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// There is nothing between two choices, so the one that counts the most wins.
+fn heaviest<T: Copy + Default>(values: &[T], mix: &Mix) -> T {
+    mix.heaviest().map_or(T::default(), |index| values[index])
+}

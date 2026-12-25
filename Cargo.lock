@@ -1339,6 +1339,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "edit_mesh_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "bytemuck",
+ "engine_api",
+ "glam",
+ "scene_types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "editor"
 version = "0.1.0"
 dependencies = [

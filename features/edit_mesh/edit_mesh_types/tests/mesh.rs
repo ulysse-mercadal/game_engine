@@ -1,0 +1,296 @@
+use edit_mesh_types::{
+    Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, ReplaceMesh, StoredMesh,
+    Topology, Values, Weight, Weights, names, triangulate,
+};
+use engine_api::ecs::World;
+use engine_api::{Assets, Command};
+use glam::{Vec2, Vec3};
+use scene_types::Mesh;
+
+fn cube() -> EditMesh {
+    EditMesh::from_triangles(&Mesh::cuboid(Vec3::ONE))
+}
+
+/// One square with everything that a mesh can have.
+fn square() -> EditMesh {
+    let positions = vec![Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y];
+    let mut mesh = EditMesh::new(positions, &[vec![0, 1, 2, 3]], &[]).unwrap();
+    let uvs = vec![Vec2::new(0.0, 1.0), Vec2::ONE, Vec2::X, Vec2::ZERO];
+    mesh.set_values(Domain::Corner, names::UV, uvs).unwrap();
+    mesh.values_mut::<bool>(Domain::Edge, names::SEAM)[0] = true;
+    mesh.values_mut::<i32>(Domain::Face, names::MATERIAL)[0] = 1;
+    mesh.set_materials(vec!["wood".to_owned(), "stone".to_owned()]);
+    let weight = |group, value| Weight { group, value };
+    let weights = vec![
+        vec![weight(1, 0.5), weight(0, 0.5)],
+        vec![weight(0, 1.0)],
+        vec![],
+        vec![weight(1, 1.0)],
+    ];
+    let groups = vec!["arm".to_owned(), "hand".to_owned()];
+    let weights = Weights::new(groups, weights).unwrap();
+    mesh.set_weights(weights).unwrap();
+    mesh
+}
+
+#[test]
+fn wrong_meshes_are_refused() {
+    let positions = vec![Vec3::ZERO, Vec3::X, Vec3::Y];
+    let make = |faces: &[Vec<u32>], edges: &[[u32; 2]]| {
+        EditMesh::new(positions.clone(), faces, edges).unwrap_err()
+    };
+    let unknown = |element, vertex| EditMeshError::UnknownVertex {
+        element,
+        index: 0,
+        vertex,
+    };
+    assert_eq!(make(&[vec![0, 1, 3]], &[]), unknown("face", 3));
+    assert_eq!(make(&[], &[[0, 7]]), unknown("edge", 7));
+    assert_eq!(make(&[vec![0, 1]], &[]), EditMeshError::WrongFace(0));
+    assert_eq!(make(&[vec![0, 1, 0, 2]], &[]), EditMeshError::WrongFace(0));
+    assert_eq!(make(&[], &[[0, 0]]), EditMeshError::WrongEdge(0));
+    assert_eq!(make(&[], &[[0, 1], [1, 0]]), EditMeshError::WrongEdge(1));
+}
+
+#[test]
+fn values_need_one_item_for_each_element() {
+    let error = square().set_values(Domain::Face, "height", vec![1.0, 2.0]);
+    let error = error.unwrap_err().to_string();
+    assert_eq!(error, "`height` has 2 values for 1 faces");
+}
+
+#[test]
+fn the_vertices_of_triangles_become_one() {
+    let cube = cube();
+    let counts = [Domain::Vertex, Domain::Edge, Domain::Face].map(|it| cube.count(it));
+    assert_eq!(counts, [8, 18, 12]);
+    // Its faces are flat, so nothing has to say that its edges are sharp.
+    assert_eq!(cube.uv_maps().collect::<Vec<_>>(), [names::UV]);
+    assert_eq!(cube.attributes().len(), 1);
+}
+
+#[test]
+fn what_is_drawn_is_the_same_as_what_was_read() {
+    for mesh in [Mesh::cuboid(Vec3::ONE), Mesh::sphere(1.0, 8)] {
+        let parts = EditMesh::from_triangles(&mesh).parts();
+        let [part] = &parts[..] else {
+            panic!("there is one material");
+        };
+        for vertex in part.mesh.vertices() {
+            let normal = Vec3::from(vertex.normal);
+            let same = mesh.vertices().iter().any(|it| {
+                Vec3::from(it.position).distance(vertex.position.into()) < 1e-5
+                    && it.uv == vertex.uv
+                    && Vec3::from(it.normal).dot(normal) > 0.98
+            });
+            assert!(same, "{vertex:?}");
+        }
+    }
+}
+
+#[test]
+fn smooth_faces_share_their_normals() {
+    let mut cube = cube();
+    let count = cube.parts()[0].mesh.vertices().len();
+    assert_eq!(count, 24);
+    cube.values_mut::<bool>(Domain::Face, names::SMOOTH)
+        .fill(true);
+    let normals = cube.corner_normals(&Topology::new(&cube));
+    for (corner, normal) in normals.iter().enumerate() {
+        let outside = cube.position(cube.corner_vertex(corner as u32)).normalize();
+        assert!(normal.dot(outside) > 0.999, "{normal} is not {outside}");
+    }
+    cube.values_mut::<bool>(Domain::Edge, names::SHARP)
+        .fill(true);
+    let normals = cube.corner_normals(&Topology::new(&cube));
+    assert!(
+        normals
+            .iter()
+            .all(|normal| normal.max_element().max(-normal.min_element()) == 1.0)
+    );
+}
+
+#[test]
+fn neighbors_are_found() {
+    let cube = cube();
+    let topology = Topology::new(&cube);
+    for edge in 0..cube.count(Domain::Edge) as u32 {
+        assert_eq!(topology.edge_faces(edge).count(), 2);
+        for corner in topology.edge_corners(edge) {
+            assert_eq!(cube.corner_edge(*corner), edge);
+            assert_eq!(topology.previous(topology.next(*corner)), *corner);
+        }
+        for vertex in cube.edges()[edge as usize] {
+            assert!(topology.vertex_edges(vertex).contains(&edge));
+        }
+    }
+    for vertex in 0..8 {
+        let mut faces = topology.vertex_faces(vertex);
+        assert!(faces.all(|face| cube.face(face).vertices().any(|it| it == vertex)));
+    }
+}
+
+/// Cuts the square in two, from the middle of its bottom to the middle of its top.
+fn cut(square: &EditMesh) -> EditMesh {
+    let mut builder = MeshBuilder::new(square);
+    let [a, b, c, d] = [0, 1, 2, 3].map(|vertex| builder.copy_vertex(vertex));
+    let bottom = builder.vertex(Vec3::X * 0.5, Mix::between(0, 1, 0.5));
+    let top = builder.vertex(Vec3::new(0.5, 1.0, 0.0), Mix::between(2, 3, 0.5));
+    builder.edge([a, bottom], Mix::copy(0));
+    builder.edge([bottom, b], Mix::copy(0));
+    let left = [
+        (a, Mix::copy(0)),
+        (bottom, Mix::between(0, 1, 0.5)),
+        (top, Mix::between(2, 3, 0.5)),
+        (d, Mix::copy(3)),
+    ];
+    let right = [
+        (bottom, Mix::between(0, 1, 0.5)),
+        (b, Mix::copy(1)),
+        (c, Mix::copy(2)),
+        (top, Mix::between(2, 3, 0.5)),
+    ];
+    builder.face(left, Mix::copy(0));
+    builder.face(right, Mix::copy(0));
+    builder.finish()
+}
+
+#[test]
+fn new_elements_get_the_attributes_of_the_old_ones() {
+    let cut = cut(&square());
+    let uvs = cut.values::<Vec2>(Domain::Corner, names::UV).unwrap();
+    assert_eq!(uvs[1], Vec2::new(0.5, 1.0));
+    assert_eq!(uvs[2], Vec2::new(0.5, 0.0));
+    let materials = cut.values::<i32>(Domain::Face, names::MATERIAL);
+    assert_eq!(materials, Some(&[1, 1][..]));
+    let seams = cut.values::<bool>(Domain::Edge, names::SEAM).unwrap();
+    assert_eq!(seams.iter().filter(|seam| **seam).count(), 2);
+    let weights = cut.weights();
+    assert_eq!([weights.value(4, 0), weights.value(4, 1)], [0.75, 0.25]);
+    assert_eq!([weights.value(5, 0), weights.value(5, 1)], [0.0, 0.5]);
+}
+
+#[test]
+fn a_face_without_a_surface_is_not_added() {
+    let square = square();
+    let mut builder = MeshBuilder::new(&square);
+    let first = builder.copy_vertex(0);
+    let second = builder.copy_vertex(1);
+    assert_eq!(
+        builder.copy_face(0, |vertex| [first, second][vertex as usize / 2]),
+        None
+    );
+    assert_eq!(
+        builder.copy_face(0, |vertex| [first, second][vertex as usize % 2]),
+        None
+    );
+    assert_eq!(builder.finish().count(Domain::Corner), 0);
+}
+
+#[test]
+fn a_file_keeps_everything() {
+    let mut mesh = cut(&square());
+    let loose = EditMesh::new(vec![Vec3::ZERO; 3], &[], &[[2, 0]]).unwrap();
+    for (name, values) in [("a", vec![1.5, -2.0]), ("b", vec![0.0, f32::MAX])] {
+        mesh.set_values(Domain::Face, name, values).unwrap();
+    }
+    mesh.set_drawn_uv(names::UV);
+    for mesh in [mesh, loose, cube(), EditMesh::default()] {
+        assert_eq!(EditMesh::from_bytes(&mesh.to_bytes()), Ok(mesh));
+    }
+}
+
+#[test]
+fn a_damaged_file_is_refused() {
+    let bytes = square().to_bytes();
+    for length in 0..bytes.len() {
+        assert!(EditMesh::from_bytes(&bytes[..length]).is_err(), "{length}");
+    }
+    let mut recent = bytes.clone();
+    recent[8] = 200;
+    assert_eq!(EditMesh::from_bytes(&recent), Err(EditMeshError::TooRecent));
+    assert_eq!(EditMesh::from_bytes(b"{}"), Err(EditMeshError::NotAMesh));
+    // Whatever byte is wrong, it must not panic.
+    for index in 0..bytes.len() {
+        let mut wrong = bytes.clone();
+        wrong[index] ^= 0xff;
+        if let Ok(mesh) = EditMesh::from_bytes(&wrong) {
+            mesh.parts();
+        }
+    }
+}
+
+#[test]
+fn values_with_another_type_are_replaced() {
+    let mut mesh = square();
+    mesh.values_mut::<f32>(Domain::Face, names::MATERIAL)[0] = 2.0;
+    assert_eq!(mesh.values::<i32>(Domain::Face, names::MATERIAL), None);
+    let found = mesh
+        .attributes()
+        .iter()
+        .filter(|it| it.name == names::MATERIAL);
+    let found: Vec<_> = found.map(|it| &it.values).collect();
+    assert_eq!(found, [&Values::Float(vec![2.0])]);
+}
+
+#[test]
+fn hollow_faces_are_filled_without_going_out() {
+    // An arrow, whose third point goes inside.
+    let points = [[0.0, 0.0], [2.0, 1.0], [0.5, 1.0], [0.0, 2.0]];
+    let points = points.map(|[x, y]| Vec3::new(x, y, 0.0));
+    let triangles = triangulate(&points);
+    let area = |[a, b, c]: [usize; 3]| (points[b] - points[a]).cross(points[c] - points[a]).z / 2.0;
+    assert_eq!(triangles.len(), 2);
+    assert!(triangles.iter().all(|it| area(*it) > 0.0), "{triangles:?}");
+}
+
+#[test]
+fn parts_follow_materials() {
+    let mut mesh = cut(&square());
+    mesh.values_mut::<i32>(Domain::Face, names::MATERIAL)[0] = 0;
+    let parts = mesh.parts();
+    assert_eq!(
+        parts.iter().map(|part| part.material).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert_eq!(parts[0].faces, [0, 0]);
+    assert_eq!(parts[1].faces, [1, 1]);
+    let vertices = parts[1].mesh.vertices().iter().zip(&parts[1].vertices);
+    for (vertex, source) in vertices {
+        assert_eq!(Vec3::from(vertex.position), mesh.position(*source));
+    }
+}
+
+#[test]
+fn replacing_a_mesh_can_be_undone() {
+    let mut world = World::new();
+    world.insert_resource(Assets::default());
+    let path = "models/a.mesh";
+    let stored = |world: &World| {
+        let assets = world.resource::<Assets>().unwrap();
+        assets.get::<StoredMesh>(path).map(|it| it.0.clone())
+    };
+    let undo = Box::new(ReplaceMesh::new(path, cube())).apply(&mut world);
+    let undo = Box::new(ReplaceMesh::new(path, square()))
+        .apply(&mut world)
+        .map(|second| (undo.unwrap(), second));
+    let (first, second) = undo.unwrap();
+    assert_eq!(*stored(&world).unwrap(), square());
+    let redo = second.apply(&mut world).unwrap();
+    assert_eq!(*stored(&world).unwrap(), cube());
+    redo.apply(&mut world).unwrap();
+    assert_eq!(*stored(&world).unwrap(), square());
+    first.apply(&mut world).unwrap();
+    assert!(stored(&world).is_none());
+}
+
+#[test]
+fn points_almost_at_the_same_place_are_found() {
+    let mut near = NearPoints::new(0.1);
+    // On each side of the edge of a box.
+    near.insert(Vec3::splat(-0.02), 1);
+    near.insert(Vec3::new(5.0, 0.0, 0.0), 2);
+    assert_eq!(near.find(Vec3::splat(0.02)), Some(1));
+    assert_eq!(near.find(Vec3::new(4.95, 0.0, 0.0)), Some(2));
+    assert_eq!(near.find(Vec3::new(4.8, 0.0, 0.0)), None);
+}
