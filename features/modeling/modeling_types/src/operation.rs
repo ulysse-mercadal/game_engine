@@ -17,11 +17,25 @@ engine_api::extension_point! {
 pub trait Operation: Component + Clone + Default {
     /// Other settings while the user moves the mouse. An operation that does not need the mouse
     /// leaves them as they are.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh before the operation.
+    /// * `gesture` - What the user did.
     fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
         _ = (mesh, gesture);
         self.clone()
     }
 
+    /// What the operation makes of a mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is nothing to work on, or if the result is not possible.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError>;
 }
 
@@ -31,6 +45,11 @@ pub trait Operation: Component + Clone + Default {
 pub struct OperationError(String);
 
 impl OperationError {
+    /// An error for the user.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What went wrong.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
@@ -90,8 +109,11 @@ impl Default for Gesture {
 }
 
 impl Gesture {
-    /// How far to go in space. A written number is a distance along the axis, which is
-    /// `usual` if the user did not choose one.
+    /// How far to go in space. A written number is a distance along an axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `usual` - The axis if the user did not choose any limit. X is used for a written number if there is none.
     pub fn offset(&self, usual: Option<Vec3>) -> Vec3 {
         let limit = self.limit.or(usual.map(Limit::Axis));
         match (limit, self.typed) {
@@ -103,8 +125,12 @@ impl Gesture {
         }
     }
 
-    /// How far the mouse went along a direction. One that comes towards the user is as easy to
-    /// follow as the others.
+    /// How far the mouse went along a direction. One that comes towards the user is as
+    /// easy to follow as the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `axis` - The direction, of length 1.
     fn along(&self, axis: Vec3) -> f32 {
         let seen = axis.reject_from_normalized(self.view.normalize_or(Vec3::Z));
         match seen.length_squared() > 1e-3 {
@@ -119,12 +145,13 @@ impl Gesture {
     }
 
     /// The axis to turn around, and the angle in radians.
+    ///
+    /// The mouse turns the way it is seen, even around an axis that goes away.
     pub fn turn(&self) -> (Vec3, f32) {
         let axis = match self.limit {
             Some(Limit::Axis(axis) | Limit::Plane(axis)) => axis,
             None => self.view,
         };
-        // The mouse turns the way it is seen, even around an axis that goes away.
         let side = if axis.dot(self.view) < 0.0 { -1.0 } else { 1.0 };
         let typed = self.typed.map(f32::to_radians);
         (axis, typed.unwrap_or(self.angle * side))
@@ -149,11 +176,30 @@ pub trait OperationKind: Send + Sync {
     /// With its id and the types of its settings.
     fn descriptor(&self) -> ComponentDescriptor;
 
-    /// See [`Operation::follow`].
+    /// See [`Operation::follow`]. Returns the new settings.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings.
+    /// * `mesh` - The mesh before the operation.
+    /// * `gesture` - What the user did.
+    ///
+    /// # Errors
+    ///
+    /// Fails if they are not settings of this operation.
     fn follow(&self, settings: &Value, mesh: &EditMesh, gesture: &Gesture)
     -> Result<Value, String>;
 
     /// See [`Operation::apply`].
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings.
+    /// * `mesh` - The mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if they are not settings of this operation, or if the operation fails.
     fn apply(&self, settings: &Value, mesh: &EditMesh) -> Result<EditMesh, OperationError>;
 }
 
@@ -181,7 +227,11 @@ impl<T: Operation> OperationKind for Kind<T> {
     }
 }
 
-/// Everything that a plugin has to declare to bring an operation.
+/// Declares everything that a plugin needs to bring an operation.
+///
+/// # Arguments
+///
+/// * `registrar` - The registrar of the plugin.
 pub fn provide_operation<T: Operation>(registrar: &mut LogicRegistrar) {
     registrar.provide::<Operations>(Box::new(Kind::<T>(PhantomData)));
 }

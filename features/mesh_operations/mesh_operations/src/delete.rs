@@ -75,6 +75,12 @@ impl Operation for Delete {
     }
 }
 
+/// The mesh without some vertices, and without the edges and the faces that use them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `removed` - Whether to remove each vertex.
 fn without_vertices(mesh: &EditMesh, removed: &[bool]) -> EditMesh {
     let mut builder = MeshBuilder::new(mesh);
     let vertices = (0..).zip(removed);
@@ -85,6 +91,12 @@ fn without_vertices(mesh: &EditMesh, removed: &[bool]) -> EditMesh {
 }
 
 /// Every edge, except those that only had faces that go.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected.
+/// * `keeps_face` - Whether each face stays.
 fn needed_edges(mesh: &EditMesh, selection: &Selection, keeps_face: &[bool]) -> Vec<bool> {
     let mut is_lost = vec![false; mesh.count(Domain::Edge)];
     for face in selection.elements(Domain::Face) {
@@ -99,6 +111,13 @@ fn needed_edges(mesh: &EditMesh, selection: &Selection, keeps_face: &[bool]) -> 
 }
 
 /// Every vertex, except those that lost their last edge.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected.
+/// * `keeps_edge` - Whether each edge stays.
+/// * `keeps_all` - Whether vertices stay even without an edge.
 fn needed_vertices(
     mesh: &EditMesh,
     selection: &Selection,

@@ -6,7 +6,11 @@ use mesh_tools_types::keep_faces;
 use mirror_modifier::Mirror;
 use modeling_types::{Modifier, Places};
 
-/// The cube without its left side, moved so that its open side is at `x`.
+/// The cube without its left side.
+///
+/// # Arguments
+///
+/// * `x` - Where its open side is.
 fn half(x: f32) -> EditMesh {
     let mut half = keep_faces(&cube(), |face| face != 4);
     for position in half.positions_mut() {

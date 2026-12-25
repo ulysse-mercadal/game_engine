@@ -94,7 +94,12 @@ impl Modifier for Array {
 }
 
 impl Array {
-    /// From a copy to the next one.
+    /// What goes from a copy to the next one.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh. Its size counts for the relative offset.
+    /// * `places` - Where the other objects are.
     fn step(&self, mesh: &EditMesh, places: &Places) -> Affine3A {
         let positions = mesh.positions().iter().copied();
         let low = positions.clone().reduce(Vec3::min).unwrap_or_default();

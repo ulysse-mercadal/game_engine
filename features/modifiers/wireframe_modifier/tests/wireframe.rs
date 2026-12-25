@@ -3,6 +3,7 @@ use mesh_testing::{assert_closed, cube, grid, volume};
 use modeling_types::{Modifier, Places};
 use wireframe_modifier::Wireframe;
 
+/// The bars are 2.2 and 1.8 meters long, and overlap in the corners.
 #[test]
 fn edges_become_bars() {
     let wireframe = Wireframe {
@@ -11,7 +12,6 @@ fn edges_become_bars() {
     };
     let frame = wireframe.apply(&cube(), &Places::default()).unwrap();
     assert_closed(&frame);
-    // Bars of 2.2 and 1.8 meters, that overlap in the corners.
     assert!(
         volume(&frame) > 0.8 && volume(&frame) < 1.2,
         "{}",
