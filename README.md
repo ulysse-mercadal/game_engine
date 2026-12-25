@@ -22,6 +22,8 @@ ctest --preset dev
 Use the `release` preset for an optimized build. Once `dev` is configured,
 `cmake --build --preset lint` checks format and lints.
 
+The rules for the code are in [CODING_STYLE.md](CODING_STYLE.md), and the tests check them.
+
 ## Branches
 
 - `main`: stable releases
