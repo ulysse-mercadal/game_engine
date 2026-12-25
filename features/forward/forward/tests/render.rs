@@ -10,8 +10,8 @@ use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
 use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
 use scene_types::{
-    Camera, DRAWN_OBJECTS, Filter, Hidden, Image, Layer, Material, MaterialImages, Mesh,
-    MeshInstance, Transform, Transparency,
+    Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, Image, Layer, Material, MaterialImages,
+    Mesh, MeshInstance, Transform, Transparency,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
@@ -849,7 +849,7 @@ fn every_change_shows() {
     fn move_to(studio: &mut Studio, entity: Entity, change: impl Fn(&mut Transform)) {
         change(&mut world(studio).get_mut::<Transform>(entity).unwrap());
     }
-    let steps: [Step; 16] = [
+    let steps: [Step; 19] = [
         |_, _| {},
         |studio, all| move_to(studio, all[0], |place| place.translation.y = 1.0),
         |studio, all| move_to(studio, all[1], |place| place.translation.y = -1.0),
@@ -879,11 +879,25 @@ fn every_change_shows() {
             let layer = Layer("ghosts".to_owned());
             world(studio).insert(all[0], layer).unwrap();
         },
+        // Two computed meshes instead of one of its own.
+        |studio, all| {
+            let own = world(studio).remove::<MeshInstance>(all[1]).unwrap();
+            let red = MeshInstance {
+                mesh: "slab".to_owned(),
+                material: "red".to_owned(),
+            };
+            let meshes = DrawnMeshes(vec![own, red]);
+            world(studio).insert(all[1], meshes).unwrap();
+        },
+        |studio, all| move_to(studio, all[1], |place| place.translation.y = 0.5),
+        |studio, all| _ = world(studio).remove::<DrawnMeshes>(all[1]).unwrap(),
         |studio, all| assert!(world(studio).despawn(all[0])),
     ];
     with_every_api(|studio| {
         let camera = studio.camera(Vec3::Z * 6.0);
         studio.material("red", glowing(RED));
+        let slab = Mesh::cuboid(Vec3::new(0.3, 2.0, 0.3));
+        studio.assets(|assets| assets.insert("slab", slab));
         studio.material("white", matte(Vec3::ONE));
         studio.sun(Vec3::new(-0.5, -1.0, -1.0), 3.0);
         let places = [-1.5, 0.0, 1.5].map(|x| Transform::at(Vec3::X * x));

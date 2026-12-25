@@ -4,7 +4,7 @@ use engine_api::ecs::{Added, Changed, ChildOf, Component, Entity, Moment, Resour
 use glam::Affine3A;
 use render_api::ExtractContext;
 use scene_render_types::{GpuMesh, InstanceData, Sphere, visible_layers};
-use scene_types::{GlobalTransform, Hidden, Layer, Layers, MeshInstance};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Layer, Layers, MeshInstance};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -20,8 +20,8 @@ pub struct Objects {
     /// Bits of the layers that the camera sees.
     visible: u32,
     pub groups: Vec<Group>,
-    /// Group and row of each object. The rows are those of the vectors below.
-    rows: HashMap<Entity, (usize, usize)>,
+    /// Group and row of each mesh of each object. The rows are those of the vectors below.
+    rows: HashMap<Entity, Vec<(usize, usize)>>,
     pub instances: Vec<InstanceData>,
     pub entities: Arc<Vec<Entity>>,
     pub bounds: Arc<Vec<Sphere>>,
@@ -69,6 +69,7 @@ impl Objects {
             return false;
         };
         let is_changed = is_changed::<MeshInstance>(world, since)
+            || is_changed::<DrawnMeshes>(world, since)
             || is_changed::<Layer>(world, since)
             || is_changed::<Hidden>(world, since)
             || is_changed::<ChildOf>(world, since)
@@ -90,18 +91,17 @@ impl Objects {
             world.query_since::<(Entity, &GlobalTransform, Changed<GlobalTransform>)>(since);
         let mut rows = Rows::default();
         for (entity, place, ()) in moved.iter() {
-            let Some((group, row)) = self.rows.get(&entity) else {
-                continue;
-            };
-            let (group, row) = (&self.groups[*group], *row);
-            if is_mirrored(&place.affine) != group.mirrored {
-                return None;
+            for (group, row) in self.rows.get(&entity).into_iter().flatten() {
+                let (group, row) = (&self.groups[*group], *row);
+                if is_mirrored(&place.affine) != group.mirrored {
+                    return None;
+                }
+                self.instances[row].rows = instance_rows(&place.affine);
+                if let Some(mesh) = &group.uploaded {
+                    Arc::make_mut(&mut self.bounds)[row] = moved_sphere(mesh.bounds, &place.affine);
+                }
+                rows.add(row);
             }
-            self.instances[row].rows = instance_rows(&place.affine);
-            if let Some(mesh) = &group.uploaded {
-                Arc::make_mut(&mut self.bounds)[row] = moved_sphere(mesh.bounds, &place.affine);
-            }
-            rows.add(row);
         }
         Some(rows.0.unwrap_or_default())
     }
@@ -116,9 +116,15 @@ impl Objects {
         let hidden = Hidden::spread(&world.query(), children);
         let layers = Layers::new(&world.query(), children);
         let visible = visible_layers(ctx, &layers);
-        let query = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+        let instances = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+        let computed = world.query::<(Entity, &DrawnMeshes, &GlobalTransform)>();
+        let computed = computed.iter().flat_map(|(entity, meshes, place)| {
+            let meshes = meshes.0.iter();
+            meshes.map(move |mesh| (entity, mesh, place))
+        });
         let is_drawn = |it| !hidden.contains(&it) && layers.of(it) & visible != 0;
-        let drawn = query.iter().filter(|(entity, ..)| is_drawn(*entity));
+        let drawn = instances.iter().chain(computed);
+        let drawn = drawn.filter(|(entity, ..)| is_drawn(*entity));
 
         let mut all = Self {
             moment: self.moment,
@@ -143,7 +149,7 @@ impl Objects {
         if let Some(mesh) = &mesh {
             for object in objects {
                 let place = (self.groups.len(), self.instances.len());
-                self.rows.insert(object.entity, place);
+                self.rows.entry(object.entity).or_default().push(place);
                 self.instances.push(InstanceData {
                     rows: instance_rows(object.place),
                     layer: layers.of(object.entity),
