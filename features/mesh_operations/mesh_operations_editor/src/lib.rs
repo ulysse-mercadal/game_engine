@@ -1,7 +1,9 @@
 //! Puts the operations on meshes in the menus and on the keys of the workspace of modeling.
 
 mod add;
+mod auto_merge;
 mod change;
+mod clean;
 mod elements;
 mod marks;
 mod remove;
@@ -9,6 +11,7 @@ mod select;
 mod select_by;
 mod spread;
 
+use auto_merge::AutoMergeToggle;
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, ToolbarParts, export_editor_plugin};
 use engine_api::Manifest;
@@ -36,11 +39,14 @@ impl EditorPlugin for MeshOperationsEditor {
             change::looks(),
             marks::looks(),
             remove::looks(),
+            clean::looks(),
         ];
         for look in looks.into_iter().flatten() {
             registrar.provide::<OperationLooks>(Box::new(look));
         }
         registrar.action(spread::action());
         registrar.provide::<ToolbarParts>(Box::new(SpreadToggle));
+        registrar.action(auto_merge::action());
+        registrar.provide::<ToolbarParts>(Box::new(AutoMergeToggle));
     }
 }

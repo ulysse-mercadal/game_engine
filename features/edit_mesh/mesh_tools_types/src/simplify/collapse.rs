@@ -1,8 +1,8 @@
-use crate::borders::{borders, shared_corners};
-use crate::quadric::Quadric;
+use super::borders::{borders, shared_corners};
+use super::quadric::Quadric;
+use crate::FaceMerger;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, triangulate};
 use glam::DVec3;
-use mesh_tools_types::FaceMerger;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -24,13 +24,21 @@ const SMALLEST_PART: f32 = 1e-4;
 /// * `mesh` - The one to change.
 /// * `ratio` - How many triangles are left, from 0 to 1.
 /// * `triangulate` - Whether faces with more sides are cut even where nothing changed.
-pub fn collapse(mesh: &EditMesh, ratio: f32, triangulate: bool) -> EditMesh {
+/// * `takes` - Tells whether each vertex can go. Only the triangles that have all of theirs count.
+pub fn collapse(
+    mesh: &EditMesh,
+    ratio: f32,
+    triangulate: bool,
+    takes: impl Fn(u32) -> bool,
+) -> EditMesh {
     if ratio >= 1.0 && !triangulate {
         return mesh.clone();
     }
     let mut surface = Surface::new(mesh);
-    let wanted = (surface.triangles.len() as f64 * f64::from(ratio)).round() as usize;
-    surface.reduce(wanted);
+    let triangles = surface.triangles.iter();
+    let taken = triangles.filter(|triangle| triangle.vertices.into_iter().all(&takes));
+    let gone = (taken.count() as f64 * (1.0 - f64::from(ratio))).round() as usize;
+    surface.reduce(surface.alive - gone, takes);
     surface.finish(triangulate)
 }
 
@@ -167,11 +175,13 @@ impl<'a> Surface<'a> {
     /// # Arguments
     ///
     /// * `wanted` - How many triangles to leave. There can be more if the shape would break.
-    fn reduce(&mut self, wanted: usize) {
+    /// * `takes` - Tells whether each vertex can go.
+    fn reduce(&mut self, wanted: usize, takes: impl Fn(u32) -> bool) {
         let mut versions = vec![0; self.positions.len()];
         let mut edges: Vec<_> = self.triangles.iter().flat_map(sides).collect();
         edges.sort_unstable();
         edges.dedup();
+        edges.retain(|ends| ends.iter().all(|end| takes(*end)));
         let candidates = edges
             .into_iter()
             .map(|ends| self.candidate(ends, &versions));
@@ -188,7 +198,8 @@ impl<'a> Surface<'a> {
             let [kept, gone] = best.ends;
             versions[kept as usize] += 1;
             versions[gone as usize] += 1;
-            for other in self.neighbors(kept) {
+            let others = self.neighbors(kept).into_iter();
+            for other in others.filter(|other| takes(*other)) {
                 candidates.push(self.candidate(sorted([kept, other]), &versions));
             }
         }

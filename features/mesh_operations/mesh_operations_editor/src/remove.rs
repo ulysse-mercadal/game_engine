@@ -18,12 +18,14 @@ fn delete() -> OperationLook {
         ("Edges", "Edges"),
         ("Faces", "Faces"),
         ("OnlyFaces", "Only the faces"),
+        ("EdgesAndFaces", "Only the edges and the faces"),
     ];
     OperationLook::new("mesh.delete")
         .field(FieldLook::new("what", "What to remove").variants(variants))
         .entry(entry("Vertices").with("what", "Vertices"))
         .entry(entry("Edges").with("what", "Edges"))
         .entry(entry("Faces").with("what", "Faces"))
+        .entry(entry("Only the edges and the faces").with("what", "EdgesAndFaces"))
         .entry(entry("Only the faces").with("what", "OnlyFaces"))
 }
 
@@ -41,7 +43,7 @@ fn dissolve() -> OperationLook {
         let key = key.shortcut(Modifiers::COMMAND, Key::X);
         look = look.entry(entry).entry(key.only_for(selects));
     }
-    look
+    look.entry(OperationEntry::new("Edge loops", &menus::DELETE).with("what", "Edges"))
 }
 
 fn hide() -> OperationLook {
