@@ -22,6 +22,7 @@ pub fn looks() -> Vec<OperationLook> {
         OperationLook::new("mesh.shrink")
             .entry(entry("Less").shortcut(Modifiers::COMMAND, Key::Minus)),
         OperationLook::new("mesh.select_linked")
+            .field(FieldLook::new("from", "From the vertex"))
             .entry(entry("Linked").shortcut(Modifiers::COMMAND, Key::L))
             .entry(
                 OperationEntry::hidden("Linked under the mouse")
@@ -45,6 +46,7 @@ fn loops() -> OperationLook {
     };
     let ring = Modifiers::ALT.plus(Modifiers::COMMAND);
     let mut look = OperationLook::new("mesh.select_loop")
+        .field(FieldLook::new("edge", "Edge"))
         .field(FieldLook::new("is_ring", "Side by side"))
         .field(FieldLook::new("faces", "Faces"))
         .field(FieldLook::new("adds", "Add to the selection"));
