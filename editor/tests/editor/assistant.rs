@@ -6,7 +6,8 @@ use ai_link::{Client, Content, Place, Reply};
 use editor_api::egui::{Key, Modifiers};
 use engine_api::Input;
 use engine_api::ecs::{ChildOf, Entity};
-use scene_types::MeshInstance;
+use glam::Vec3;
+use scene_types::{MeshInstance, Transform};
 use serde_json::{Value, json};
 use skeleton_types::Binding;
 use std::thread;
@@ -323,7 +324,7 @@ fn an_ai_finds_an_action_and_learns_its_settings() {
     let found = session.get("search_actions", json!({ "words": "dupliquer" }));
     assert!(found.starts_with("scene.duplicate"), "{found}");
     let all = session.get("search_actions", json!({}));
-    assert!(all.contains("scene.add_entity, scene.add_file"), "{all}");
+    assert!(all.contains("scene.add_entity, scene.duplicate"), "{all}");
     let none = session.get("search_actions", json!({ "words": "xylophone" }));
     assert!(none.starts_with("nothing"), "{none}");
 
@@ -392,7 +393,7 @@ fn an_action_that_fails_takes_back_those_before() {
             "sous lui-même",
         ),
         (
-            "scene.add_file",
+            "asset.add",
             json!({ "path": "nowhere.txt" }),
             "ne peut pas devenir",
         ),
@@ -415,6 +416,46 @@ fn an_action_that_fails_takes_back_those_before() {
     }
     let described = session.get("describe_editor", json!({}));
     assert!(described.contains("\"has unsaved changes\": false"));
+}
+
+#[test]
+fn an_ai_places_objects_and_changes_their_components() {
+    let mut session = Session::new();
+    let object = session.window.state().world();
+    let object = find(object, "Lamp");
+    let place = |session: &Session| {
+        *session
+            .window
+            .state()
+            .world()
+            .get::<Transform>(object)
+            .unwrap()
+    };
+    let before = place(&session);
+    let objects = json!([format!("{object:?}")]);
+    let values = json!([{ "scale": [1.0, 2.0, 3.0] }]);
+    let set = json!({ "objects": objects, "component": "scene.transform", "values": values });
+    let actions = json!([
+        { "action": "scene.select", "settings": { "objects": objects } },
+        { "action": "scene.move", "settings": { "by": [0.0, 1.0, 0.0] } },
+        { "action": "component.set", "settings": set },
+        { "action": "scene.scale", "settings": { "by": [2.0, 1.0, 1.0] } },
+    ]);
+    session.get(
+        "run_actions",
+        json!({ "label": "Plus haut", "actions": actions }),
+    );
+    let after = place(&session);
+    assert_eq!(after.scale, Vec3::new(2.0, 2.0, 3.0));
+    assert_eq!(after.rotation, before.rotation);
+    assert!((after.translation - before.translation - Vec3::Y).length() < 1e-4);
+
+    let set = json!({ "component": "no.such", "values": [{}] });
+    let actions = json!([{ "action": "component.set", "settings": set }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": actions }));
+    assert!(why.contains("no.such"), "{why}");
+    undo(&mut session.window);
+    assert_eq!(place(&session), before);
 }
 
 /// Any object of the scene that shows a mesh.

@@ -220,6 +220,7 @@ impl Editor {
                 extensions: self.panels.extensions(),
                 session: &mut self.session,
                 workspace: &workspace,
+                looks: self.panels.looks(),
                 answer: Value::Null,
             };
             let result = call(&mut context);

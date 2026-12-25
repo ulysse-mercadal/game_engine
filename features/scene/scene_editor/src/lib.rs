@@ -2,7 +2,6 @@
 
 mod actions;
 mod drop;
-mod edits;
 mod hierarchy;
 mod marks;
 mod orbit;
