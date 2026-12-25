@@ -36,8 +36,10 @@ core/render/src/nodes.rs
 core/render/src/scene.rs
 core/render/src/shaders.rs
 core/render/tests/graph.rs
+features/material
 features/modeling/modeling_editor/src/operation_panel.rs
 features/modeling/modeling_editor_types/src/last.rs
 features/modeling/modeling_editor_types/src/running.rs
+features/paint
 features/uv
 tests/coding_style
