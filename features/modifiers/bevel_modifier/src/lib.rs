@@ -83,7 +83,7 @@ impl Modifier for Bevel {
         };
         let edges = self.edge_weights(mesh);
         if self.target == Target::Edges {
-            return Ok(bevel(mesh, &settings, |edge| edges[edge as usize]));
+            return cut(mesh, &settings, |edge| edges[edge as usize]);
         }
         // A vertex follows the edge around it that is cut the most.
         let mut vertices = vec![0.0_f32; mesh.count(Domain::Vertex)];
@@ -93,8 +93,19 @@ impl Modifier for Bevel {
                 *vertex = vertex.max(weight);
             }
         }
-        Ok(bevel(mesh, &settings, |vertex| vertices[vertex as usize]))
+        cut(mesh, &settings, |vertex| vertices[vertex as usize])
     }
+}
+
+fn cut(
+    mesh: &EditMesh,
+    settings: &mesh_tools_types::Bevel,
+    weight: impl Fn(u32) -> f32,
+) -> Result<EditMesh, ModifierError> {
+    let beveled = bevel(mesh, settings, weight);
+    beveled
+        .map(|it| it.mesh)
+        .ok_or_else(ModifierError::too_large)
 }
 
 impl Bevel {

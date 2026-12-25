@@ -44,7 +44,9 @@ pub fn inset_point(mesh: &EditMesh, topology: &Topology, corner: u32, distance: 
         return place + normal.cross(after) * distance;
     }
     let turn = after.cross(before).dot(normal).signum();
-    let longest = sides[0].length().min(sides[1].length()) / 2.0;
+    // Close to a flat angle, the corner almost only goes away from its sides.
+    let gone = 1.0 + before.dot(after);
+    let longest = sides[0].length().min(sides[1].length()) / (2.0 * gone);
     let along = (distance / sine).min(longest) * turn;
     place + (before + after) * along
 }

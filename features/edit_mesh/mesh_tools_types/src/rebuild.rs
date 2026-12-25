@@ -26,10 +26,12 @@ pub fn rebuild<'a>(
     builder
 }
 
-/// Only some of the faces, with the edges and the vertices that they need, and the edges that
-/// had no face.
+/// Only some of the faces, with the edges and the vertices that they need, and the edges and the
+/// vertices that had no face.
 pub fn keep_faces(mesh: &EditMesh, keeps: impl Fn(u32) -> bool) -> EditMesh {
-    let mut is_used = vec![false; mesh.count(Domain::Vertex)];
+    let mut is_used = vec![true; mesh.count(Domain::Vertex)];
+    let linked = mesh.edges().iter().flatten();
+    linked.for_each(|vertex| is_used[*vertex as usize] = false);
     let mut has_face = vec![false; mesh.count(Domain::Edge)];
     let mut keeps_edge = vec![false; mesh.count(Domain::Edge)];
     for (index, face) in (0..).zip(mesh.faces()) {

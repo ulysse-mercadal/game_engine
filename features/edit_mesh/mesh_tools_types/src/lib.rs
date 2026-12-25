@@ -1,6 +1,7 @@
 //! Changes to meshes that both the modifiers and the tools of the editor make.
 
 mod bevel;
+mod nearest;
 mod offset;
 mod rays;
 mod rebuild;
@@ -9,7 +10,8 @@ mod smooth;
 mod triangulate;
 mod weld;
 
-pub use bevel::{Bevel, BevelTarget, bevel};
+pub use bevel::{Bevel, BevelTarget, Beveled, bevel};
+pub use nearest::Nearest;
 pub use offset::{corner_angle, inset_point, thickness_directions};
 pub use rays::{MeshRays, RayHit};
 pub use rebuild::{keep_faces, rebuild};
