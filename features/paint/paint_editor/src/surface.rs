@@ -22,7 +22,8 @@ pub struct Surfaces {
 
 #[derive(Clone, PartialEq)]
 struct ModelKey {
-    mesh: u64,
+    /// Revisions of the meshes that are painted, and of the others.
+    meshes: [Vec<u64>; 2],
     place: Affine3A,
     eye: Viewpoint,
     look: Look,
@@ -31,9 +32,9 @@ struct ModelKey {
     symmetry: [bool; 3],
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct SeamsKey {
-    mesh: u64,
+    meshes: Vec<u64>,
     cover: Cover,
     margin: u32,
 }
@@ -65,11 +66,9 @@ impl Surfaces {
     pub fn seams(&mut self, world: WorldView, target: &Target, margin: u32) -> Arc<Seams> {
         let find = || {
             let assets = world.resource::<Assets>()?;
-            let mesh = assets.get_with_revision::<Mesh>(&target.instance.mesh)?.1;
-            let cover = cover(&assets, target)?;
             Some(SeamsKey {
-                mesh,
-                cover,
+                meshes: revisions(&assets, &target.meshes),
+                cover: cover(&assets, target)?,
                 margin,
             })
         };
@@ -82,12 +81,22 @@ impl Surfaces {
             return seams.clone();
         }
         let assets = world.resource::<Assets>();
-        let mesh = assets.as_ref().and_then(|it| it.get(&target.instance.mesh));
-        let triangles = mesh.into_iter().flat_map(uv_triangles);
+        let assets = assets.as_deref();
+        let meshes = assets.map(|assets| meshes(assets, &target.meshes));
+        let triangles = meshes.into_iter().flatten().flat_map(uv_triangles);
         let seams = Arc::new(Seams::new(key.cover, triangles, margin));
         self.seams = Some((key, seams.clone()));
         seams
     }
+}
+
+fn meshes<'a>(assets: &'a Assets, names: &'a [String]) -> impl Iterator<Item = &'a Mesh> {
+    names.iter().filter_map(|name| assets.get(name))
+}
+
+fn revisions(assets: &Assets, names: &[String]) -> Vec<u64> {
+    let known = |name: &String| Some(assets.get_with_revision::<Mesh>(name)?.1);
+    names.iter().filter_map(known).collect()
 }
 
 fn cover(assets: &Assets, target: &Target) -> Option<Cover> {
@@ -121,11 +130,14 @@ impl ModelKey {
         settings: &PaintSettings,
     ) -> Option<Self> {
         let assets = world.resource::<Assets>()?;
-        let mesh = assets.get_with_revision::<Mesh>(&target.instance.mesh)?.1;
+        let meshes = [&target.meshes, &target.others].map(|names| revisions(&assets, names));
+        if meshes[0].is_empty() {
+            return None;
+        }
         let area = projection.area();
         let eye = *projection.eye();
         Some(Self {
-            mesh,
+            meshes,
             place: world.get::<GlobalTransform>(target.object)?.affine,
             look: Look {
                 min: Vec2::new(area.min.x, area.min.y),
@@ -148,15 +160,17 @@ impl ModelKey {
 
     fn build(&self, world: WorldView, target: &Target) -> Vec<ModelCanvas> {
         let assets = world.resource::<Assets>();
-        let mesh = assets.as_ref().and_then(|it| it.get(&target.instance.mesh));
-        let Some(mesh) = mesh else {
+        let Some(assets) = assets.as_deref() else {
             return Vec::new();
         };
         let to_eye = Affine3A::from_mat4(self.eye.to_eye()) * self.place;
         let sides = mirrors(self.symmetry);
         let canvases = sides.map(|side| {
-            let triangles = triangles(mesh, to_eye * Affine3A::from_scale(side));
-            ModelCanvas::new(triangles, self.look, self.cover, self.rules)
+            let to_eye = to_eye * Affine3A::from_scale(side);
+            let triangles = |names| meshes(assets, names).flat_map(|it| triangles(it, to_eye));
+            let painted = triangles(&target.meshes).collect();
+            ModelCanvas::new(painted, self.look, self.cover, self.rules)
+                .with_others(triangles(&target.others))
         });
         canvases.collect()
     }

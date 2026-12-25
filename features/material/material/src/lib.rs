@@ -6,7 +6,7 @@ use engine_api::ecs::{Access, FnSystem, Phase, Resource, SystemContext};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, Task, Tasks, export_plugin};
 use material_types::{ImageUse, MaterialFiles, image_paths, is_image_file, is_material_file};
 use read::{Content, read};
-use scene_types::{Image, Material, MeshInstance};
+use scene_types::{DrawnMeshes, Image, Material, MeshInstance};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -21,10 +21,12 @@ impl LogicPlugin for MaterialPlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<MeshInstance>();
+        registrar.component::<DrawnMeshes>();
         registrar.resource(MaterialFiles::default());
         registrar.resource(Reading::default());
         let access = Access::new()
             .query::<&MeshInstance>()
+            .query::<&DrawnMeshes>()
             .read_resource::<Tasks>()
             .write_resource::<Assets>()
             .write_resource::<MaterialFiles>()
@@ -68,9 +70,12 @@ fn read_files(ctx: &mut SystemContext<'_>) {
         reading: &mut reading,
     };
     reader.follow_disk();
-    for object in ctx.query::<&MeshInstance>().iter() {
-        if is_material_file(&object.material) {
-            reader.need(&object.material);
+    let own = ctx.query::<&MeshInstance>();
+    let computed = ctx.query::<&DrawnMeshes>();
+    let computed = computed.iter().flat_map(|meshes| &meshes.0);
+    for mesh in own.iter().chain(computed) {
+        if is_material_file(&mesh.material) {
+            reader.need(&mesh.material);
         }
     }
     reader.need_images();

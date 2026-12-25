@@ -3,24 +3,13 @@
 use crate::{
     EXTENSION, IMAGE_FOLDER, MATERIAL_FOLDER, PutImage, PutMaterial, image_paths, is_material_file,
 };
-use engine_api::ecs::Entity;
-use engine_api::{Assets, Batch, Command, SetComponent};
-use scene_types::{Image, Material, MaterialImages, MeshInstance};
+use engine_api::{Assets, Batch, Command};
+use scene_types::{Image, Material, MaterialImages};
 use std::collections::BTreeMap;
 
 /// Whether the user can change this material: those of a model are read again with it.
 pub fn is_editable(material: &str) -> bool {
     is_material_file(material)
-}
-
-/// The objects that have a material, among all of them.
-pub fn users_of<'a>(
-    objects: impl IntoIterator<Item = (Entity, &'a MeshInstance)>,
-    material: &str,
-) -> Vec<(Entity, MeshInstance)> {
-    let objects = objects.into_iter();
-    let users = objects.filter(|(_, object)| object.material == material);
-    users.map(|(entity, it)| (entity, it.clone())).collect()
 }
 
 /// A material to add to the project.
@@ -31,11 +20,12 @@ pub struct NewMaterial {
     pub changes: Batch,
 }
 
-/// Gives the objects a copy of their material that is a file of the project, with its images.
+/// Adds a copy of a material that is a file of the project, with its images. `assign` gives the
+/// path of the copy to what uses the material.
 pub fn make_editable(
     assets: &Assets,
-    users: &[(Entity, MeshInstance)],
     material: &str,
+    assign: impl FnOnce(&str) -> Vec<Box<dyn Command>>,
 ) -> NewMaterial {
     let path = free_path(assets, MATERIAL_FOLDER, short_name(material), EXTENSION);
     let mut copy = assets
@@ -66,7 +56,7 @@ pub fn make_editable(
         path: path.clone(),
         material: Some(copy.clone()),
     }));
-    changes.extend(assign(users, &path));
+    changes.extend(assign(&path));
     NewMaterial {
         path,
         material: copy,
@@ -74,31 +64,23 @@ pub fn make_editable(
     }
 }
 
-/// Gives a new material to an object.
-pub fn new_material(assets: &Assets, object: Entity, instance: &MeshInstance) -> NewMaterial {
+/// Adds a plain material. `assign` gives its path to what will use it.
+pub fn new_material(
+    assets: &Assets,
+    assign: impl FnOnce(&str) -> Vec<Box<dyn Command>>,
+) -> NewMaterial {
     let path = free_path(assets, MATERIAL_FOLDER, "Material", EXTENSION);
     let material = Material::default();
     let mut changes: Vec<Box<dyn Command>> = vec![Box::new(PutMaterial {
         path: path.clone(),
         material: Some(material.clone()),
     })];
-    changes.extend(assign(&[(object, instance.clone())], &path));
+    changes.extend(assign(&path));
     NewMaterial {
         path,
         material,
         changes: Batch(changes),
     }
-}
-
-fn assign(users: &[(Entity, MeshInstance)], material: &str) -> Vec<Box<dyn Command>> {
-    let changes = users.iter().map(|(entity, instance)| -> Box<dyn Command> {
-        let instance = MeshInstance {
-            material: material.to_owned(),
-            ..instance.clone()
-        };
-        Box::new(SetComponent::new(*entity, &instance))
-    });
-    changes.collect()
 }
 
 /// An image that is missing keeps its name, so that the user is told about it.
@@ -161,7 +143,9 @@ fn file_name(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::MaterialFiles;
-    use engine_api::ecs::World;
+    use engine_api::SetComponent;
+    use engine_api::ecs::{Entity, World};
+    use scene_types::MeshInstance;
 
     const WOOD: &str = "models/crate.gltf#material/Wood";
 
@@ -200,10 +184,12 @@ mod tests {
         std::fs::create_dir(folder.path().join("materials")).unwrap();
         std::fs::write(folder.path().join("materials/Wood.material"), "").unwrap();
         let (mut world, entity) = world(folder.path());
-        let query = world.query::<(Entity, &MeshInstance)>();
-        let users = users_of(query.iter(), WOOD);
-        drop(query);
-        let new = make_editable(&world.resource::<Assets>().unwrap(), &users, WOOD);
+        let assign = |path: &str| -> Vec<Box<dyn Command>> {
+            let mut object = world.get::<MeshInstance>(entity).unwrap().clone();
+            path.clone_into(&mut object.material);
+            vec![Box::new(SetComponent::new(entity, &object))]
+        };
+        let new = make_editable(&world.resource::<Assets>().unwrap(), WOOD, assign);
         let (path, change) = (new.path, new.changes);
         assert_eq!(
             path, "materials/Wood 2.material",

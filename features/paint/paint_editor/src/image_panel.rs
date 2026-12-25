@@ -35,7 +35,13 @@ impl Panel for ImagePanel {
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let mut settings = ctx.session.remove::<PaintSettings>().unwrap_or_default();
-        let target = Target::find(ctx.world, ctx.selection, &settings, ctx.extensions);
+        let target = Target::find(
+            ctx.world,
+            ctx.selection,
+            ctx.session,
+            &settings,
+            ctx.extensions,
+        );
         match target {
             Ok(target) if target.image.is_ok() => self.image(ui, ctx, &mut settings, &target),
             Ok(_) => {
@@ -98,11 +104,9 @@ impl ImagePanel {
     }
 
     fn draw_uvs(&mut self, ui: &Ui, place: &ImagePlace, target: &Target, assets: &Assets) {
-        let name = &target.instance.mesh;
-        let Some((mesh, revision)) = assets.get_with_revision::<Mesh>(name) else {
-            return;
-        };
-        self.uvs.follow(name, revision, mesh);
+        let meshes = target.meshes.iter();
+        let meshes = meshes.filter_map(|name| assets.get_with_revision::<Mesh>(name));
+        self.uvs.follow(&meshes.collect::<Vec<_>>());
         let painter = ui.painter_at(place.area);
         let line = Stroke::new(1.0, Color32::from_white_alpha(90));
         for ends in self.uvs.lines() {
