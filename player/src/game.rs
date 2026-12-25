@@ -25,6 +25,7 @@ impl Game {
         engine.share(render::definitions());
         if let Some(mut assets) = engine.world().resource_mut::<Assets>() {
             assets.folder = project.folder.clone();
+            assets.scene = Some(project.settings.scene.clone());
         }
         let mut libraries = PluginHost::new(libraries)?;
         for name in &project.settings.plugins {
