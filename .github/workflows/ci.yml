@@ -58,8 +58,13 @@ jobs:
             ~/.cargo/registry
             build/${{ matrix.preset }}/cargo
             build/${{ matrix.preset }}/cargo-test
-          key: ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}
-          restore-keys: ${{ matrix.os }}-${{ matrix.preset }}-
+          key: ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.toml', 'Cargo.lock') }}-
+            ${{ matrix.os }}-${{ matrix.preset }}-
+      - name: Find what changed since the cached build
+        shell: bash
+        run: python3 .github/scripts/date_sources.py restore "build/${{ matrix.preset }}/cargo/cached-sources"
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DENGINE_LOCKED=ON
       - name: Build
@@ -67,14 +72,15 @@ jobs:
       - name: Lint
         if: runner.os == 'Linux' && matrix.preset == 'dev'
         run: cmake --build --preset lint
-      - name: Test
-        id: test
-        env:
-          ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
-          RUST_BACKTRACE: 1
-        run: ctest --preset ${{ matrix.preset }}
+      - name: Build the tests
+        run: cmake --build --preset ${{ matrix.preset }} --target engine_tests
+      - name: Record what was built
+        if: github.ref == 'refs/heads/dev'
+        shell: bash
+        run: python3 .github/scripts/date_sources.py record "build/${{ matrix.preset }}/cargo/cached-sources"
+      # Before the tests, so that one that fails does not slow down the next runs.
       - name: Save the cache
-        if: github.ref == 'refs/heads/dev' && !cancelled() && steps.test.outcome != 'skipped' && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/dev' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: |
@@ -82,6 +88,11 @@ jobs:
             build/${{ matrix.preset }}/cargo
             build/${{ matrix.preset }}/cargo-test
           key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Test
+        env:
+          ENGINE_TEST_BACKENDS: ${{ runner.os == 'Linux' && 'vulkan,gl' || runner.os == 'macOS' && 'metal' || 'dx12' }}
+          RUST_BACKTRACE: 1
+        run: ctest --preset ${{ matrix.preset }}
 
   macos-check:
     name: macOS compile check
