@@ -30,7 +30,15 @@ pub struct ObjectDrag {
 }
 
 impl ObjectDrag {
-    /// `None` if nothing is selected.
+    /// Starts to move, to turn or to resize the selected objects. `None` if nothing is
+    /// selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `kind` - What the mouse does.
+    /// * `label` - What the user reads for it, in English.
+    /// * `pointer` - Where the mouse is.
     pub fn start(
         ctx: &ToolContext,
         kind: Kind,
@@ -59,6 +67,15 @@ impl ObjectDrag {
     }
 
     /// Follows the mouse. `None` once it ended.
+    ///
+    /// Sizes are always along the axes of the object.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `ctx` - What the tool can read and change.
+    /// * `steps` - The steps to follow. `None` to move freely.
+    /// * `is_local` - Whether the first axis that the user holds to is one of the object.
     pub fn follow(
         mut self,
         ui: &Ui,
@@ -69,7 +86,6 @@ impl ObjectDrag {
         if !self.objects.iter().all(|it| ctx.world.is_alive(it.entity)) {
             return None;
         }
-        // Sizes are always along the axes of the object.
         let is_local = is_local || self.kind == Kind::Resize;
         let end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
         let gesture = self.motion.gesture(ctx.projection, &self.place, steps);
@@ -97,19 +113,31 @@ impl ObjectDrag {
         None
     }
 
+    /// What the user reads for it, in English.
     pub fn label(&self) -> &'static str {
         self.label
     }
 
+    /// How the mouse moved.
     pub fn motion(&self) -> &Motion {
         &self.motion
     }
 
+    /// Where the main object was at the start.
     pub fn place(&self) -> &Affine3A {
         &self.place
     }
 }
 
+/// What a gesture does to the objects.
+///
+/// To resize, it tells how much each axis of the object grows.
+///
+/// # Arguments
+///
+/// * `kind` - What the mouse does.
+/// * `gesture` - The gesture.
+/// * `place` - Where the main object was at the start.
 fn change(kind: Kind, gesture: &Gesture, place: &Affine3A) -> ObjectChange {
     match kind {
         Kind::Move => ObjectChange::Move(gesture.offset(None)),
@@ -122,7 +150,6 @@ fn change(kind: Kind, gesture: &Gesture, place: &Affine3A) -> ObjectChange {
             }
         }
         Kind::Resize => {
-            // How much each axis of the object grows.
             let factors = gesture.factors();
             let axes = [Vec3::X, Vec3::Y, Vec3::Z];
             let grown = axes.map(|axis| {

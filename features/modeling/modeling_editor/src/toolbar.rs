@@ -49,6 +49,14 @@ impl ToolbarPart for EditModes {
     }
 }
 
+/// The buttons that choose what the user selects in a mesh, and whether they see
+/// through it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the toolbar can read and change.
+/// * `state` - What the user is doing.
 fn elements(ui: &mut Ui, ctx: &mut ActionContext, state: &Modeling) {
     for (key, domain) in DOMAINS {
         let (icon, name) = match domain {

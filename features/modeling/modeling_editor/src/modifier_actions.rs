@@ -18,7 +18,7 @@ use scene_types::Name;
 ///
 /// # Arguments
 ///
-/// * `registrar` - the one of the plugin
+/// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     registrar.action(ActionLook::<AddModifier>::new("Add a modifier"));
     registrar.action(ActionLook::<SetModifier>::new("Change a modifier"));
@@ -266,8 +266,8 @@ impl Found {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - what runs the action
-    /// * `modifier` - the one to find
+    /// * `ctx` - What runs the action.
+    /// * `modifier` - The one to find.
     fn of(ctx: &ActionContext, modifier: Entity) -> Result<Self, ActionError> {
         let object = ctx.world.get::<ChildOf>(modifier).map(|parent| parent.0);
         let found = object.and_then(|object| {
@@ -287,9 +287,9 @@ impl Found {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - what runs the action
-    /// * `label` - what the user reads
-    /// * `change` - what to do
+    /// * `ctx` - What runs the action.
+    /// * `label` - What the user reads.
+    /// * `change` - What to do.
     fn run(&self, ctx: &mut ActionContext, label: &'static str, change: Box<dyn Command>) {
         ctx.commands
             .run(tr(label), Quiet(change, vec![self.object]));
@@ -301,7 +301,7 @@ impl Found {
 ///
 /// # Arguments
 ///
-/// * `numbers` - each modifier, with its place
+/// * `numbers` - Each modifier, with its place.
 fn ordered(numbers: impl Iterator<Item = (Entity, usize)>) -> Batch {
     Batch::of(numbers.map(|(entity, order)| {
         let order = StackedModifier {

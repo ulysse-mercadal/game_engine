@@ -78,6 +78,8 @@ impl Panel for Inspector {
         Icon::Transform
     }
 
+    /// Each entity has its own controls: a text being written for one must not go to
+    /// another.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let entities = ctx.selection.entities().to_vec();
         let Some(main) = ctx.selection.main() else {
@@ -93,8 +95,6 @@ impl Panel for Inspector {
             return;
         }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // Each entity has its own controls: a text being written for one must not
-            // go to another.
             ui.push_id(main, |ui| entities_ui(ui, ctx, &entities));
         });
     }
@@ -102,6 +102,12 @@ impl Panel for Inspector {
 
 /// Shows the values of the last entity, the main one. What the user changes is changed
 /// for all of them.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
 fn entities_ui(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     title(ui, ctx, entities);
     ui.add_space(8.0);
@@ -125,6 +131,11 @@ fn entities_ui(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
 }
 
 /// The components that every entity has.
+///
+/// # Arguments
+///
+/// * `world` - Where the entities are.
+/// * `entities` - The entities.
 fn shared_components(world: WorldView, entities: &[Entity]) -> Vec<&'static str> {
     let mut entities = entities.iter().map(|entity| world.components_of(*entity));
     let mut shared = entities.next_back().unwrap_or_default();
@@ -134,12 +145,22 @@ fn shared_components(world: WorldView, entities: &[Entity]) -> Vec<&'static str>
     shared
 }
 
+/// Whether the user can see a component.
+///
+/// # Arguments
+///
+/// * `look` - The component, with how to show it.
 fn is_visible((_, look): &(&ComponentDescriptor, Option<&ComponentLook>)) -> bool {
     look.is_none_or(|look| !look.is_hidden)
 }
 
 /// Whether the entities themselves are active, rather than their parents. `None` if some
 /// are and others are not.
+///
+/// # Arguments
+///
+/// * `world` - Where the entities are.
+/// * `entities` - The entities.
 fn activity(world: WorldView, entities: &[Entity]) -> Option<bool> {
     let active = entities.iter().filter(|it| !is_inactive(world, **it));
     let active = active.count();
@@ -151,6 +172,12 @@ fn activity(world: WorldView, entities: &[Entity]) -> Option<bool> {
 }
 
 /// Turns the entities on or off, with everything below them.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
 fn activity_box(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let is_active = activity(ctx.world, entities);
     let activates = is_active != Some(true);
@@ -168,6 +195,12 @@ fn activity_box(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
 }
 
 /// The icon, the name and the layer of what is selected, and what can be done with it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
 fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let space = vec2(ui.available_width(), size::SEARCH);
     let (area, _) = ui.allocate_exact_size(space, Sense::hover());
@@ -215,6 +248,13 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     });
 }
 
+/// A field for the name of an entity, which cannot be empty.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entity` - The entity.
 fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
     let name = ctx.world.get::<Name>(entity).map(|name| name.0.clone());
     let name = name.unwrap_or_default();
@@ -231,11 +271,28 @@ fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
     }
 }
 
+/// A part of the interface, where the controls go from left to right.
+///
+/// # Arguments
+///
+/// * `ui` - What it is a part of.
+/// * `area` - The place that it takes.
 fn part(ui: &mut Ui, area: Rect) -> Ui {
     let layout = Layout::left_to_right(Align::Center);
     ui.new_child(UiBuilder::new().max_rect(area).layout(layout))
 }
 
+/// The title of a component, with its menu, then its values.
+///
+/// What the user closes stays closed for the other entities.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `component` - The component.
+/// * `look` - How to show the component.
 fn component_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -247,7 +304,6 @@ fn component_ui(
     let is_enabled = entities.iter().any(is_enabled);
     let can_change = !is_enabled || look.is_none_or(|look| !look.is_always_on);
     let icon = look.map_or(Icon::Plugin, |look| look.icon);
-    // The same for every entity, so that what is closed stays so.
     let id = Id::unique(("inspector", component.id));
     let title = header(
         ui,
@@ -274,6 +330,16 @@ fn component_ui(
     }
 }
 
+/// The menu of a component: its original values, copy, paste and remove.
+///
+/// A link has no original values: it needs another entity.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `component` - The component.
 fn component_menu(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -282,7 +348,6 @@ fn component_menu(
 ) {
     let default = (component.default_value)().ok();
     let reset = Entry::new(tr("Original values")).icon(Icon::Reset);
-    // A link has none: it needs another entity.
     let reset = reset.enabled(default.is_some() && !component.is_relation());
     if reset.show(ui).clicked() {
         let value = default.unwrap_or_default();
@@ -338,6 +403,16 @@ fn set_all(
     ctx.commands.act_as(label, &change);
 }
 
+/// The fields of a component. What the user changes in the main entity is changed in
+/// the others too.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `component` - The component.
+/// * `look` - How to show the component.
 fn value_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -385,6 +460,12 @@ fn value_ui(
 
 /// Gives to the others the part of a value that changed, and leaves the rest. Those that
 /// do not have this part stay as they are.
+///
+/// # Arguments
+///
+/// * `changed` - The value that the user changed.
+/// * `others` - The values that get the change.
+/// * `edit` - What they changed in it.
 fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     let Some(new) = changed.pointer(&edit.path) else {
         return;
@@ -403,6 +484,11 @@ fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
 }
 
 /// Where the scale that changed is in the component, and which of its axes did.
+///
+/// # Arguments
+///
+/// * `edit` - What the user changed.
+/// * `look` - How the component is shown.
 fn changed_axis(edit: &Edit, look: Option<&ComponentLook>) -> Option<(String, usize)> {
     let (path, axis) = edit.path.rsplit_once('/')?;
     let is_scale = |field: &&FieldLook| {
@@ -413,6 +499,15 @@ fn changed_axis(edit: &Edit, look: Option<&ComponentLook>) -> Option<(String, us
 }
 
 /// The other axes of the scale at `path` change as much as the one that did.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `before` - The components before the change.
+/// * `values` - The components after the change.
+/// * `path` - Where the scale is in the component.
+/// * `axis` - The axis that changed.
 fn keep_proportions(
     ctx: &mut PanelContext,
     entities: &[Entity],
@@ -432,6 +527,15 @@ fn keep_proportions(
     }
 }
 
+/// A button with the components that can be added. Those that the entities cannot have
+/// from nothing are left out.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `present` - The components that they already have.
 fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &[&str]) {
     let button = Button::new(tr("Add a component")).icon(Icon::Add);
     ui.add_space(4.0);
@@ -440,7 +544,6 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &
         .wide()
         .show(&mut part(ui, area.shrink2(vec2(4.0, 0.0))));
     menu(&button, |ui| {
-        // A link needs another entity, so it cannot be made from nothing.
         let missing = |it: &&ComponentDescriptor| !present.contains(&it.id) && !it.is_relation();
         let looks = ctx.looks;
         let missing = ctx.world.components().filter(missing);
