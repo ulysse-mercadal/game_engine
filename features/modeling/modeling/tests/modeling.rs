@@ -149,6 +149,7 @@ fn a_file_is_read_and_drawn() {
     let drawn = it.drawn(objects[0]);
     assert_eq!(drawn.len(), 1);
     assert_eq!(drawn, it.drawn(objects[1]), "the same mesh is sent once");
+    assert_eq!(it.modified(objects[0]).sources[&drawn[0]], [0, 1, 2]);
     let assets = it.engine.world().resource::<Assets>().unwrap();
     assert_eq!(assets.get::<Mesh>(&drawn[0]).unwrap().vertices().len(), 3);
     drop(assets);
