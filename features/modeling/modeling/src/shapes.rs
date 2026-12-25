@@ -1,9 +1,9 @@
-use crate::stack::{Stack, StepResult, last, run};
+use crate::stack::{Stack, StepResult, hidden_faces, last, run};
 use edit_mesh_types::{EditableMesh, StoredMesh};
 use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, World, catch_panic};
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
-    Modified, ModifiedMeshes, ModifierStep, Modifiers, StackedModifier, modifiers_of,
+    MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, StackedModifier, modifiers_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 use std::collections::{HashMap, HashSet};
@@ -102,6 +102,8 @@ impl Shapes {
         let Some(mut assets) = world.resource_mut::<Assets>() else {
             return Vec::new();
         };
+        let edited = world.resource::<MeshInEdit>();
+        let edited = edited.and_then(|edited| edited.0.clone());
         let mut before = std::mem::take(&mut self.shapes);
         let mut objects = Vec::new();
         for (object, mesh) in world.query::<(Entity, &EditableMesh)>().iter() {
@@ -118,6 +120,7 @@ impl Shapes {
             shape.wanted = Stack {
                 source: source.0.clone(),
                 steps: steps.unwrap_or_default(),
+                is_edited: edited.as_ref() == Some(&mesh.path),
             };
             objects.push((object, name));
         }
@@ -216,7 +219,9 @@ impl Done {
         });
         let errors = errors.collect();
         // A mesh that cannot be drawn must not be tried again at each frame.
-        let parts = catch_panic(|| mesh.parts()).unwrap_or_default();
+        let hidden = hidden_faces(&mesh, stack.is_edited);
+        let is_drawn = |face: u32| hidden.is_none_or(|hidden| !hidden[face as usize]);
+        let parts = catch_panic(|| mesh.parts_of(is_drawn)).unwrap_or_default();
         let instances = parts.iter().map(|part| MeshInstance {
             mesh: format!("{name}#{}", part.material),
             material: mesh
