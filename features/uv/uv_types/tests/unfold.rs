@@ -3,7 +3,7 @@ use glam::{Vec2, Vec3};
 use scene_types::Mesh;
 use uv_types::{
     Axis, Chart, Method, Packing, Pins, Unfolding, conformal, even, fit, islands_in_map,
-    islands_of_seams, project_around, project_box, project_flat, unfold,
+    islands_of_seams, pack_map, project_around, project_box, project_flat, unfold,
 };
 
 const MAP: &str = names::UV;
@@ -286,4 +286,120 @@ fn a_large_surface_is_unfolded_quickly() {
             .iter()
             .all(|face| turned_area(&mesh, uvs(&mesh), *face) > 0.0)
     );
+}
+
+/// A disc whose triangles all have its center.
+#[test]
+fn a_fan_is_unfolded_quickly() {
+    let count = 5000;
+    let around = (0..count).map(|index| {
+        let turn = Vec2::from_angle(index as f32 / count as f32 * std::f32::consts::TAU);
+        turn.extend(0.0)
+    });
+    let positions: Vec<_> = [Vec3::Z * 0.2].into_iter().chain(around).collect();
+    let faces = (0..count).map(|index| vec![0, index + 1, (index + 1) % count + 1]);
+    let mut mesh = EditMesh::new(positions, &faces.collect::<Vec<_>>(), &[]).unwrap();
+    let faces = all(&mesh);
+    let start = std::time::Instant::now();
+    unfold(&mut mesh, MAP, &faces, &Unfolding::default());
+    // It took minutes when the center was not put aside.
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    let is_front = |face: &u32| turned_area(&mesh, uvs(&mesh), *face) > 0.0;
+    assert!(faces.iter().all(is_front));
+}
+
+/// Faces that go through each other have no good answer, but must not take the editor down.
+#[test]
+fn a_twisted_surface_gets_a_place_in_the_image() {
+    let positions = [[1, 2, 1], [1, 1, 0], [2, 2, 0], [2, 1, 1]];
+    let positions = positions.map(|place| Vec3::from(place.map(|it| it as f32)));
+    let faces = [vec![0, 1, 2, 3], vec![3, 2, 0, 1]];
+    let mut mesh = EditMesh::new(positions.into(), &faces, &[]).unwrap();
+    for method in [Method::Conformal, Method::Even] {
+        let unfolding = Unfolding {
+            method,
+            ..Unfolding::default()
+        };
+        unfold(&mut mesh, MAP, &[0, 1], &unfolding);
+        let is_in = |uv: &Vec2| uv.min_element() >= 0.0 && uv.max_element() <= 1.0;
+        assert!(uvs(&mesh).iter().all(is_in), "{:?}", uvs(&mesh));
+    }
+}
+
+#[test]
+fn strange_coordinates_can_be_packed() {
+    for strange in [1e19, 1e30, f32::NAN, f32::INFINITY] {
+        let mesh = cube();
+        let topology = Topology::new(&mesh);
+        let mut uvs = vec![Vec2::ZERO; mesh.count(Domain::Corner)];
+        project_box(&mesh, &mut uvs, &all(&mesh), 1.0);
+        uvs[3].x = strange;
+        pack_map(&mesh, &topology, &mut uvs, &all(&mesh), &Packing::default());
+        let is_in = |uv: &Vec2| uv.min_element() >= -1e-3 && uv.max_element() <= 1.001;
+        assert!(uvs.iter().all(is_in), "{strange}: {uvs:?}");
+    }
+}
+
+/// As right after faces are extruded without moving them.
+#[test]
+fn a_face_behind_flat_ones_keeps_its_shape() {
+    let square = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let square = square.map(|it| Vec2::from(it).extend(0.0));
+    let positions: Vec<_> = square.into_iter().chain(square).collect();
+    let mut faces = vec![vec![4, 5, 6, 7]];
+    faces.extend((0..3).map(|side| vec![side, side + 1, side + 5, side + 4]));
+    let mut mesh = EditMesh::new(positions, &faces, &[]).unwrap();
+    for method in [Method::Conformal, Method::Even] {
+        let unfolding = Unfolding {
+            method,
+            ..Unfolding::default()
+        };
+        unfold(&mut mesh, MAP, &[0, 1, 2, 3], &unfolding);
+        let area = turned_area(&mesh, uvs(&mesh), 0) / 2.0;
+        assert!(area > 0.5, "{method:?} {area}");
+    }
+}
+
+fn pin(mesh: &mut EditMesh, corners: impl Iterator<Item = u32>) {
+    let pinned = mesh.values_mut::<bool>(Domain::Corner, uv_types::names::PINNED);
+    corners.for_each(|corner| pinned[corner as usize] = true);
+}
+
+#[test]
+fn pins_of_a_closed_surface_stay_too() {
+    let mut mesh = cube();
+    let faces = all(&mesh);
+    unfold(&mut mesh, MAP, &faces, &Unfolding::default());
+    let before = uvs(&mesh).to_vec();
+    pin(&mut mesh, 0..24);
+    unfold(&mut mesh, MAP, &faces, &Unfolding::default());
+    assert_eq!(uvs(&mesh), before);
+}
+
+#[test]
+fn an_island_with_one_pin_keeps_its_size() {
+    let mut mesh = grid(4, false, |place| place.extend(0.0) * 10.0);
+    let faces = all(&mesh);
+    // Every corner of the first point of the grid.
+    let corners = 0..mesh.count(Domain::Corner) as u32;
+    let corners: Vec<_> = corners.filter(|it| mesh.corner_vertex(*it) == 0).collect();
+    pin(&mut mesh, corners.iter().copied());
+    // Without a size, it gets the one of the image.
+    unfold(&mut mesh, MAP, &faces, &Unfolding::default());
+    let size = |uvs: &[Vec2]| {
+        let far = uvs.iter().map(|uv| uv.abs().max_element());
+        far.fold(0.0, f32::max)
+    };
+    assert!((size(uvs(&mesh)) - 1.0).abs() < 1e-3);
+    let mut before = vec![Vec2::ZERO; mesh.count(Domain::Corner)];
+    project_flat(&mesh, &mut before, &faces, [Vec3::X, Vec3::Y]);
+    let start = before[corners[0] as usize];
+    before
+        .iter_mut()
+        .for_each(|uv| *uv = (*uv - start) * 0.03 + 0.2);
+    mesh.set_values(Domain::Corner, MAP, before.clone())
+        .unwrap();
+    unfold(&mut mesh, MAP, &faces, &Unfolding::default());
+    let is_same = |(a, b): (&Vec2, &Vec2)| a.distance(*b) < 1e-3;
+    assert!(uvs(&mesh).iter().zip(&before).all(is_same));
 }

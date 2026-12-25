@@ -321,6 +321,8 @@ fn a_mesh_that_can_be_edited_is_painted_one_material_at_a_time() {
     let after = images(&window);
     assert_eq!(changed(&before[0], &after[0]), 0);
     assert!(changed(&before[1], &after[1]) > 10);
+    no_message(&window);
+}
 
 /// Everything that the mouse does during a single frame, as when the computer is busy. The left
 /// button goes down at the first place of each stroke, and up at the last one.

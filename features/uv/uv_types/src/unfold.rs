@@ -26,7 +26,8 @@ pub struct Unfolding {
 }
 
 /// Lays faces flat, cut along the seams, and arranges them in the image. Closed surfaces without
-/// a seam are cut where they turn. Islands with two pins or more stay where these are.
+/// a seam are cut where they turn, or stay as they are if they have pins. Islands with pins stay
+/// where these are. A single one does not tell the size, so the island keeps the one it had.
 pub fn unfold(mesh: &mut EditMesh, map: &str, faces: &[u32], unfolding: &Unfolding) {
     let topology = Topology::new(mesh);
     let mut uvs = mesh.values_mut::<Vec2>(Domain::Corner, map).to_vec();
@@ -38,20 +39,20 @@ pub fn unfold(mesh: &mut EditMesh, map: &str, faces: &[u32], unfolding: &Unfoldi
     let mut free = Vec::new();
     for island in islands_of_seams(mesh, &topology, faces) {
         let chart = Chart::new(mesh, &topology, &island);
+        let pins = pins_of(&chart, &uvs, pinned);
         if chart.border().is_empty() {
+            if !pins.is_empty() {
+                continue;
+            }
             let angle = CUT_ANGLE.to_radians();
             project_smart(mesh, &topology, &mut uvs, &island, angle);
             free.extend(island);
             continue;
         }
-        let pins = chart
-            .corners
-            .iter()
-            .filter(|(corner, _)| pinned.is_some_and(|pinned| pinned[*corner as usize]));
-        let pins: Pins = pins
-            .map(|(corner, point)| (*point, uvs[*corner as usize]))
-            .collect();
-        let places = lay(&chart, &pins);
+        let mut places = lay(&chart, &pins);
+        if let (1, Some((pin, _))) = (pins.len(), pins.first_key_value()) {
+            keep_size(&chart, &uvs, &mut places, *pin);
+        }
         for (corner, point) in &chart.corners {
             uvs[*corner as usize] = places[*point as usize];
         }
@@ -62,4 +63,39 @@ pub fn unfold(mesh: &mut EditMesh, map: &str, faces: &[u32], unfolding: &Unfoldi
     pack_map(mesh, &topology, &mut uvs, &free, &unfolding.packing);
     mesh.values_mut::<Vec2>(Domain::Corner, map)
         .copy_from_slice(&uvs);
+}
+
+fn pins_of(chart: &Chart, uvs: &[Vec2], pinned: Option<&[bool]>) -> Pins {
+    let Some(pinned) = pinned else {
+        return Pins::new();
+    };
+    let corners = chart.corners.iter();
+    let corners = corners.filter(|(corner, _)| pinned[*corner as usize]);
+    corners
+        .map(|(corner, point)| (*point, uvs[*corner as usize]))
+        .collect()
+}
+
+/// Turns and resizes an island around its pin, for it to be as close as possible to what it was.
+/// An island that had no size gets the one of the image.
+fn keep_size(chart: &Chart, uvs: &[Vec2], places: &mut [Vec2], pin: u32) {
+    let center = places[pin as usize];
+    let mut change = Vec2::ZERO;
+    let mut size = 0.0;
+    for (corner, point) in &chart.corners {
+        let after = places[*point as usize] - center;
+        let before = uvs[*corner as usize] - center;
+        change += Vec2::new(after.dot(before), after.perp_dot(before));
+        size += after.length_squared();
+    }
+    change /= size;
+    if !change.is_finite() || change.length() < 1e-6 {
+        let far = places
+            .iter()
+            .map(|place| (*place - center).abs().max_element());
+        change = Vec2::X / far.fold(f32::MIN_POSITIVE, f32::max);
+    }
+    for place in places {
+        *place = center + change.rotate(*place - center);
+    }
 }
