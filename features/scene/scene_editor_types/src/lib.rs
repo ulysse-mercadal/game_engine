@@ -13,4 +13,4 @@ pub use layers::{layer_label, layer_names, layer_of};
 pub use overlay::{ViewMode, ViewModes, ViewOverlay, ViewOverlays};
 pub use projection::{Projection, Ray};
 pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
-pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ViewTool, ViewTools};
+pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ToolView, ViewTool, ViewTools};

@@ -1,0 +1,207 @@
+use crate::common::{across, membership, selected, with_selection};
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, newell_normal};
+use engine_api::ecs::Component;
+use mesh_tools_types::Selection;
+use modeling_types::{Operation, OperationError};
+use std::collections::HashMap;
+
+/// Makes an edge between two vertices, or a face between more.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[component(id = "mesh.fill")]
+pub struct Fill;
+
+impl Operation for Fill {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        let topology = Topology::new(mesh);
+        let vertices: Vec<_> = selection.elements(Domain::Vertex).collect();
+        let mut builder = MeshBuilder::new(mesh);
+        builder.copy_all(|position| position);
+        match vertices[..] {
+            [_] => return Err(OperationError::new("select at least two vertices")),
+            [a, b] => _ = builder.edge([a, b], Mix::nothing()),
+            _ => {
+                let rings = rings(mesh, &topology, &selection);
+                let rings = match rings.is_empty() {
+                    true => vec![around_center(mesh, &selection, &vertices)],
+                    false => rings,
+                };
+                let faces = rings.into_iter().map(|ring| {
+                    let ring = turned_like_neighbors(mesh, &topology, ring);
+                    let corners = ring.into_iter().map(|vertex| {
+                        let corner = topology.vertex_corners(vertex).first();
+                        (
+                            vertex,
+                            corner.map_or(Mix::nothing(), |corner| Mix::copy(*corner)),
+                        )
+                    });
+                    builder.face(corners, Mix::nothing())
+                });
+                if faces.flatten().count() == 0 {
+                    return Err(OperationError::new("there is no room for a face"));
+                }
+            }
+        }
+        let mesh = builder.finish();
+        let is_selected = membership(mesh.count(Domain::Vertex), vertices);
+        let selection = Selection::of_vertices(&mesh, |vertex| is_selected[vertex as usize]);
+        Ok(with_selection(mesh, &selection))
+    }
+}
+
+/// The closed lines of selected edges. Edges with a face on both sides are left out: nothing
+/// can be filled there.
+fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec<u32>> {
+    let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
+    let edges = selection.elements(Domain::Edge);
+    for edge in edges.filter(|edge| topology.edge_corners(*edge).len() < 2) {
+        let [a, b] = mesh.edges()[edge as usize];
+        next.entry(a).or_default().push(b);
+        next.entry(b).or_default().push(a);
+    }
+    let mut starts: Vec<_> = next.keys().copied().collect();
+    starts.sort_unstable();
+    let mut found = Vec::new();
+    for start in starts {
+        let mut ring = vec![start];
+        while let Some(others) = next.remove(&ring[ring.len() - 1]) {
+            let before = ring.len().checked_sub(2).map(|index| ring[index]);
+            // More than two edges make no line.
+            let [a, b] = others[..] else { break };
+            let next = if Some(a) == before { b } else { a };
+            if next == start {
+                found.push(ring);
+                break;
+            }
+            ring.push(next);
+        }
+    }
+    found
+}
+
+/// Vertices that no line links, in the order that they have around their middle.
+fn around_center(mesh: &EditMesh, selection: &Selection, vertices: &[u32]) -> Vec<u32> {
+    let center = selection.center(mesh);
+    let places: Vec<_> = vertices
+        .iter()
+        .map(|vertex| mesh.position(*vertex) - center)
+        .collect();
+    let crosses = places
+        .iter()
+        .flat_map(|a| places.iter().map(|b| a.cross(*b)));
+    let normal = crosses.max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+    let normal = normal.unwrap_or_default().normalize_or(glam::Vec3::Y);
+    let [right, up] = across(normal);
+    let angle = |vertex: &u32| {
+        let place = mesh.position(*vertex) - center;
+        place.dot(up).atan2(place.dot(right))
+    };
+    let mut vertices = vertices.to_vec();
+    vertices.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
+    vertices
+}
+
+/// A new face goes along each edge in the other way than the face that is there.
+fn turned_like_neighbors(mesh: &EditMesh, topology: &Topology, mut ring: Vec<u32>) -> Vec<u32> {
+    let sides = ring.iter().zip(ring.iter().cycle().skip(1));
+    let votes = sides.map(|(a, b)| {
+        let corners = topology.vertex_corners(*a).iter();
+        let goes_same = |corner: &&u32| mesh.corner_vertex(topology.next(**corner)) == *b;
+        let comes_back = |corner: &&u32| mesh.corner_vertex(topology.previous(**corner)) == *b;
+        let same = corners.clone().filter(goes_same).count() as i32;
+        corners.filter(comes_back).count() as i32 - same
+    });
+    let votes: i32 = votes.sum();
+    let points: Vec<_> = ring.iter().map(|vertex| mesh.position(*vertex)).collect();
+    // Without a neighbor, it looks up.
+    let normal = newell_normal(points.iter().copied());
+    let looks_down = normal.to_array().into_iter().rev().sum::<f32>() < 0.0;
+    if votes < 0 || (votes == 0 && looks_down) {
+        ring.reverse();
+    }
+    ring
+}
+
+/// Links two lines of edges by faces, like the two ends of a tunnel.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[component(id = "mesh.bridge")]
+pub struct Bridge {
+    /// Turns one of the lines by this many vertices.
+    pub twist: i32,
+}
+
+impl Operation for Bridge {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        let topology = Topology::new(mesh);
+        // The faces at the ends of the tunnel leave.
+        let mut open = mesh.clone();
+        if selection.faces.contains(&true) {
+            open = mesh_tools_types::keep_faces(mesh, |face| !selection.faces[face as usize]);
+        }
+        let (mesh, topology, selection) = match selection.faces.contains(&true) {
+            true => {
+                let selection = Selection::of(&open);
+                let topology = Topology::new(&open);
+                (&open, topology, selection)
+            }
+            false => (mesh, topology, selection),
+        };
+        let rings = rings(mesh, &topology, &selection);
+        let [first, second] = &rings[..] else {
+            return Err(OperationError::new("select two closed lines of edges"));
+        };
+        if first.len() != second.len() {
+            return Err(OperationError::new("both lines need as many vertices"));
+        }
+        let first = turned_like_neighbors(mesh, &topology, first.clone());
+        let second = self.facing(mesh, &first, second);
+        let mut builder = MeshBuilder::new(mesh);
+        builder.copy_all(|position| position);
+        let corner = |vertex: u32| {
+            let corner = topology.vertex_corners(vertex).first();
+            corner.map_or(Mix::nothing(), |corner| Mix::copy(*corner))
+        };
+        let count = first.len();
+        let mut new = Vec::new();
+        for side in 0..count {
+            let next = (side + 1) % count;
+            let ring = [first[side], first[next], second[next], second[side]];
+            new.extend(builder.face(ring.map(|it| (it, corner(it))), Mix::nothing()));
+        }
+        let mesh = builder.finish();
+        let selection = Selection::of_faces(&mesh, |face| new.contains(&face));
+        Ok(with_selection(mesh, &selection))
+    }
+}
+
+impl Bridge {
+    /// The second line, in the order that makes the shortest links.
+    fn facing(&self, mesh: &EditMesh, first: &[u32], second: &[u32]) -> Vec<u32> {
+        let count = second.len();
+        let mut reversed = second.to_vec();
+        reversed.reverse();
+        // Lines that go around the same axis are closer to each other without their distance.
+        let middle = |ring: &[u32]| {
+            let sum: glam::Vec3 = ring.iter().map(|vertex| mesh.position(*vertex)).sum();
+            sum / ring.len() as f32
+        };
+        let moved = middle(first) - middle(second);
+        let length = |ring: &[u32], start: usize| {
+            let links = first.iter().enumerate().map(|(index, vertex)| {
+                let other = mesh.position(ring[(index + start) % count]) + moved;
+                mesh.position(*vertex).distance_squared(other)
+            });
+            links.sum::<f32>()
+        };
+        let choices = [second, &reversed].into_iter();
+        let choices = choices.flat_map(|ring| (0..count).map(move |start| (ring, start)));
+        let best = choices.min_by(|a, b| length(a.0, a.1).total_cmp(&length(b.0, b.1)));
+        let (ring, start) = best.expect("a line has vertices");
+        let start = start + self.twist.rem_euclid(count as i32) as usize;
+        (0..count)
+            .map(|index| ring[(index + start) % count])
+            .collect()
+    }
+}

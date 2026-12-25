@@ -37,7 +37,9 @@ mod world;
 pub use access::Access;
 pub use activity::Inactive;
 pub use bundle::Bundle;
-pub use component::{Component, ComponentDescriptor, MigrationError, Value, value_of};
+pub use component::{
+    Component, ComponentDescriptor, MigrationError, Value, component_from, value_of,
+};
 pub use components::PreparedComponents;
 pub use deferred::Deferred;
 pub use ecs_derive::{Component, Event, Resource, unique_token};

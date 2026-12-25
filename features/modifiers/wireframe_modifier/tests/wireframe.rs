@@ -1,0 +1,33 @@
+use edit_mesh_types::Domain;
+use mesh_testing::{assert_closed, cube, grid, volume};
+use modeling_types::{Modifier, Places};
+use wireframe_modifier::Wireframe;
+
+#[test]
+fn edges_become_bars() {
+    let wireframe = Wireframe {
+        thickness: 0.2,
+        replaces: true,
+    };
+    let frame = wireframe.apply(&cube(), &Places::default()).unwrap();
+    assert_closed(&frame);
+    // Bars of 2.2 and 1.8 meters, that overlap in the corners.
+    assert!(
+        volume(&frame) > 0.8 && volume(&frame) < 1.2,
+        "{}",
+        volume(&frame)
+    );
+    let flat = wireframe.apply(&grid(2), &Places::default()).unwrap();
+    assert_closed(&flat);
+    assert!((volume(&flat) - 0.2 * (4.0 - 4.0 * 0.64 - 0.0)).abs() < 0.2);
+}
+
+#[test]
+fn the_faces_can_stay() {
+    let wireframe = Wireframe {
+        replaces: false,
+        ..Wireframe::default()
+    };
+    let both = wireframe.apply(&cube(), &Places::default()).unwrap();
+    assert_eq!(both.count(Domain::Face), 6 + 24 * 3);
+}

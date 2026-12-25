@@ -1,0 +1,102 @@
+use crate::common::{selected, selected_faces, with_selection};
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
+use engine_api::ecs::Component;
+use glam::Vec3;
+use mesh_tools_types::Selection;
+use modeling_types::{Gesture, Operation, OperationError};
+
+/// Copies what is selected, and moves the copy.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "mesh.duplicate")]
+pub struct Duplicate {
+    pub offset: Vec3,
+}
+
+impl Operation for Duplicate {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            offset: gesture.offset(None),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        let mut builder = MeshBuilder::new(mesh);
+        builder.copy_all(|position| position);
+        let first = builder.vertex_count() as u32;
+        copy_selected(&mut builder, &selection, self.offset);
+        let mesh = builder.finish();
+        let selection = Selection::of_vertices(&mesh, |vertex| vertex >= first);
+        Ok(with_selection(mesh, &selection))
+    }
+}
+
+fn copy_selected(builder: &mut MeshBuilder, selection: &Selection, offset: Vec3) {
+    let mesh = builder.source();
+    let mut vertices = vec![0; mesh.count(Domain::Vertex)];
+    for vertex in selection.elements(Domain::Vertex) {
+        let place = mesh.position(vertex) + offset;
+        vertices[vertex as usize] = builder.vertex(place, Mix::copy(vertex));
+    }
+    for edge in selection.elements(Domain::Edge) {
+        let ends = mesh.edges()[edge as usize].map(|end| vertices[end as usize]);
+        builder.edge(ends, Mix::copy(edge));
+    }
+    for face in selection.elements(Domain::Face) {
+        builder.copy_face(face, |vertex| vertices[vertex as usize]);
+    }
+}
+
+/// Detaches the selected faces from the others. They stay in the same mesh.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[component(id = "mesh.split")]
+pub struct Split;
+
+impl Operation for Split {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected_faces(mesh)?;
+        // Only what the faces have leaves.
+        let selection = Selection::of_faces(mesh, |face| selection.faces[face as usize]);
+        let mut stays = vec![false; mesh.count(Domain::Vertex)];
+        let mut is_needed = vec![false; mesh.count(Domain::Edge)];
+        for (index, face) in mesh.faces().enumerate() {
+            if !selection.faces[index] {
+                face.edges()
+                    .for_each(|edge| is_needed[edge as usize] = true);
+            }
+        }
+        for (edge, ends) in mesh.edges().iter().enumerate() {
+            is_needed[edge] |= !selection.edges[edge];
+            if is_needed[edge] {
+                ends.iter().for_each(|end| stays[*end as usize] = true);
+            }
+        }
+        for (stays, is_selected) in stays.iter_mut().zip(&selection.vertices) {
+            *stays |= !is_selected;
+        }
+        let mut builder = MeshBuilder::new(mesh);
+        let vertices = (0..).zip(stays);
+        let vertices: Vec<_> = vertices
+            .map(|(vertex, stays)| stays.then(|| builder.copy_vertex(vertex)))
+            .collect();
+        for (edge, ends) in (0..).zip(mesh.edges()) {
+            if let ([Some(a), Some(b)], true) = (
+                ends.map(|end| vertices[end as usize]),
+                is_needed[edge as usize],
+            ) {
+                builder.edge([a, b], Mix::copy(edge));
+            }
+        }
+        for face in 0..mesh.count(Domain::Face) as u32 {
+            if !selection.faces[face as usize] {
+                builder.copy_face(face, |vertex| vertices[vertex as usize].unwrap_or_default());
+            }
+        }
+        let first = builder.vertex_count() as u32;
+        copy_selected(&mut builder, &selection, Vec3::ZERO);
+        let mesh = builder.finish();
+        let selection = Selection::of_vertices(&mesh, |vertex| vertex >= first);
+        Ok(with_selection(mesh, &selection))
+    }
+}

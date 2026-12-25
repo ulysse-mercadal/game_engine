@@ -1,0 +1,323 @@
+use crate::common::{membership, selected, with_selection};
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use engine_api::ecs::Component;
+use mesh_tools_types::{Selection, edge_ring};
+use modeling_types::{Gesture, Operation, OperationError};
+use std::collections::HashMap;
+
+/// More would fill the memory before the user can change their mind.
+const MAX_CUTS: u32 = 500;
+
+/// Cuts the selected edges, and the faces between them.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.subdivide")]
+pub struct Subdivide {
+    pub cuts: u32,
+}
+
+impl Default for Subdivide {
+    fn default() -> Self {
+        Self { cuts: 1 }
+    }
+}
+
+impl Operation for Subdivide {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        if !selection.edges.contains(&true) {
+            return Err(OperationError::new("no edge is selected"));
+        }
+        let cuts = self.cuts.clamp(1, MAX_CUTS);
+        let part = |_, cut: u32| (cut + 1) as f32 / (cuts + 1) as f32;
+        let cut = cut_edges(mesh, &selection.edges, cuts, part);
+        let edges = [cut.pieces, cut.lines].concat();
+        let edges = membership(cut.mesh.count(Domain::Edge), edges);
+        let selection = Selection::of_edges(&cut.mesh, |edge| edges[edge as usize]);
+        Ok(with_selection(cut.mesh, &selection))
+    }
+}
+
+/// Adds lines of edges around the mesh, across faces with four sides.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.loop_cut")]
+pub struct LoopCut {
+    /// The edge that is cut first. The line goes through the faces next to it.
+    pub edge: u32,
+    pub cuts: u32,
+    /// From -1 to 1: how close the lines are to one end of the edges or to the other.
+    pub slide: f32,
+}
+
+impl Default for LoopCut {
+    fn default() -> Self {
+        Self {
+            edge: 0,
+            cuts: 1,
+            slide: 0.0,
+        }
+    }
+}
+
+impl Operation for LoopCut {
+    fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
+        let cuts = self.cuts.saturating_add_signed(gesture.scrolled);
+        let ends = mesh.edges().get(self.edge as usize);
+        let slide = ends.map_or(0.0, |ends| {
+            let [a, b] = ends.map(|end| mesh.position(end));
+            let side = b - a;
+            gesture.moved.dot(side) / side.length_squared().max(f32::MIN_POSITIVE) * 2.0
+        });
+        Self {
+            cuts: cuts.clamp(1, MAX_CUTS),
+            slide: gesture.typed.unwrap_or(slide).clamp(-1.0, 1.0),
+            ..self.clone()
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        if self.edge as usize >= mesh.count(Domain::Edge) {
+            return Err(OperationError::new("the edge to cut is not there anymore"));
+        }
+        let cuts = self.cuts.clamp(1, MAX_CUTS);
+        let ring = edge_ring(mesh, &Topology::new(mesh), self.edge);
+        let is_flipped: HashMap<_, _> = ring.into_iter().collect();
+        let edges = membership(mesh.count(Domain::Edge), is_flipped.keys().copied());
+        // All the lines slide together, and the first one never goes past the end.
+        let room = 1.0 / (cuts + 1) as f32;
+        let slide = self.slide.clamp(-1.0, 1.0) * room;
+        let part = |edge, cut: u32| {
+            let part = (cut + 1) as f32 * room;
+            match is_flipped[&edge] {
+                true => part - slide,
+                false => part + slide,
+            }
+        };
+        let cut = cut_edges(mesh, &edges, cuts, part);
+        let lines = membership(cut.mesh.count(Domain::Edge), cut.lines);
+        let selection = Selection::of_edges(&cut.mesh, |edge| lines[edge as usize]);
+        Ok(with_selection(cut.mesh, &selection))
+    }
+}
+
+struct Cut {
+    mesh: EditMesh,
+    /// What the edges that were cut became.
+    pieces: Vec<u32>,
+    /// The new edges across faces.
+    lines: Vec<u32>,
+}
+
+/// Cuts some edges several times. `part` gives where each cut is on an edge, from 0 to 1.
+///
+/// Faces with four sides get lines across when two opposite sides are cut, and a grid when all
+/// of them are. Triangles that are cut all around get smaller triangles. The others only get
+/// the new vertices.
+fn cut_edges(mesh: &EditMesh, edges: &[bool], cuts: u32, part: impl Fn(u32, u32) -> f32) -> Cut {
+    let topology = Topology::new(mesh);
+    let mut builder = MeshBuilder::new(mesh);
+    for vertex in 0..mesh.count(Domain::Vertex) as u32 {
+        builder.copy_vertex(vertex);
+    }
+    let mut pieces = Vec::new();
+    // The vertices of each edge with those that are added, from its first end to the other.
+    let mut lines: Vec<Vec<u32>> = Vec::with_capacity(edges.len());
+    let mut parts: Vec<Vec<f32>> = Vec::with_capacity(edges.len());
+    for (edge, [a, b]) in (0..).zip(mesh.edges()) {
+        let mut line = vec![*a];
+        let mut on_line = vec![0.0];
+        if edges[edge as usize] {
+            for cut in 0..cuts {
+                let part = part(edge, cut);
+                let place = mesh.position(*a).lerp(mesh.position(*b), part);
+                line.push(builder.vertex(place, Mix::between(*a, *b, part)));
+                on_line.push(part);
+            }
+        }
+        line.push(*b);
+        on_line.push(1.0);
+        for ends in line.windows(2) {
+            let piece = builder.edge([ends[0], ends[1]], Mix::copy(edge));
+            pieces.extend(piece.filter(|_| edges[edge as usize]));
+        }
+        lines.push(line);
+        parts.push(on_line);
+    }
+    let mut cutter = Cutter {
+        mesh,
+        topology: &topology,
+        builder,
+        lines: &lines,
+        parts: &parts,
+        new: Vec::new(),
+        cuts: cuts as usize,
+    };
+    for (index, face) in (0..).zip(mesh.faces()) {
+        let is_cut = face.edges().map(|edge| edges[edge as usize]);
+        match is_cut.collect::<Vec<_>>()[..] {
+            [true, true, true, true] => cutter.grid(index, 0, cutter.cuts),
+            [true, false, true, false] => cutter.grid(index, 0, 0),
+            [false, true, false, true] => cutter.grid(index, 1, 0),
+            [true, true, true] => cutter.triangle(index),
+            _ => cutter.polygon(index),
+        }
+    }
+    Cut {
+        lines: cutter.new,
+        mesh: cutter.builder.finish(),
+        pieces,
+    }
+}
+
+struct Cutter<'a> {
+    mesh: &'a EditMesh,
+    topology: &'a Topology,
+    builder: MeshBuilder<'a>,
+    lines: &'a [Vec<u32>],
+    parts: &'a [Vec<f32>],
+    /// Edges across faces.
+    new: Vec<u32>,
+    cuts: usize,
+}
+
+impl Cutter<'_> {
+    /// The vertices of the side that starts at a corner, with where they are from it.
+    fn side(&self, corner: u32) -> Vec<(u32, f32)> {
+        let edge = self.mesh.corner_edge(corner) as usize;
+        let line = self.lines[edge].iter().copied();
+        let line = line.zip(self.parts[edge].iter().copied());
+        match self.lines[edge][0] == self.mesh.corner_vertex(corner) {
+            true => line.collect(),
+            false => line
+                .rev()
+                .map(|(vertex, part)| (vertex, 1.0 - part))
+                .collect(),
+        }
+    }
+
+    fn polygon(&mut self, face: u32) {
+        let mut corners = Vec::new();
+        for corner in self.mesh.face(face).indices() {
+            let next = self.topology.next(corner);
+            let mut side = self.side(corner);
+            side.pop();
+            let side = side.into_iter();
+            corners.extend(side.map(|(vertex, part)| (vertex, Mix::between(corner, next, part))));
+        }
+        self.builder.face(corners, Mix::copy(face));
+    }
+
+    /// Cuts a face with four sides by lines from its side `first` to the opposite one, and by
+    /// `rows` lines the other way.
+    fn grid(&mut self, face: u32, first: u32, rows: usize) {
+        let start = self.mesh.face(face).indices().start;
+        let corners = [0, 1, 2, 3].map(|side| start + (first + side) % 4);
+        let near = self.side(corners[0]);
+        let mut far = self.side(corners[2]);
+        far.reverse();
+        let mut left = self.side(corners[3]);
+        left.reverse();
+        let right = self.side(corners[1]);
+        // Lines from the near side to the far one, each with its vertices and their corners.
+        let last = near.len() - 1;
+        let columns = near
+            .iter()
+            .zip(&far)
+            .enumerate()
+            .map(|(column, (near, far))| {
+                let points = (0..=rows + 1).map(|row| {
+                    let along = match (row, column) {
+                        (0, _) => 0.0,
+                        (row, _) if row == rows + 1 => 1.0,
+                        (row, 0) => 1.0 - left[row].1,
+                        (row, column) if column == last => right[row].1,
+                        (row, _) => row as f32 / (rows + 1) as f32,
+                    };
+                    let across = near.1 + ((1.0 - far.1) - near.1) * along;
+                    let mix = |[a, b, c, d]: [u32; 4]| {
+                        Mix::weighted([
+                            (a, (1.0 - across) * (1.0 - along)),
+                            (b, across * (1.0 - along)),
+                            (c, across * along),
+                            (d, (1.0 - across) * along),
+                        ])
+                    };
+                    let vertex = match (row, column) {
+                        (0, _) => near.0,
+                        (row, _) if row == rows + 1 => far.0,
+                        (row, 0) => left[row].0,
+                        (row, column) if column == last => right[row].0,
+                        _ => {
+                            let vertices = corners.map(|corner| self.mesh.corner_vertex(corner));
+                            let [a, b] = [near.0, far.0].map(|it| self.builder.position(it));
+                            self.builder.vertex(a.lerp(b, along), mix(vertices))
+                        }
+                    };
+                    (vertex, mix(corners))
+                });
+                points.collect::<Vec<_>>()
+            });
+        let columns: Vec<_> = columns.collect();
+        for (index, pair) in columns.windows(2).enumerate() {
+            let [left, right] = pair else { continue };
+            for row in 0..=rows {
+                let corners = [&left[row], &right[row], &right[row + 1], &left[row + 1]];
+                self.builder
+                    .face(corners.map(Clone::clone), Mix::copy(face));
+                if index + 1 < last {
+                    self.add_line(right[row].0, right[row + 1].0);
+                }
+                if row < rows {
+                    self.add_line(left[row + 1].0, right[row + 1].0);
+                }
+            }
+        }
+    }
+
+    fn triangle(&mut self, face: u32) {
+        let start = self.mesh.face(face).indices().start;
+        let corners = [start, start + 1, start + 2];
+        let sides = corners.map(|corner| self.side(corner));
+        let count = self.cuts + 1;
+        // Lines that start from the last side, shorter and shorter.
+        let rows = (0..=count).map(|row| {
+            let points = (0..=count - row).map(|column| {
+                let [b, c] = [column, row].map(|step| step as f32 / count as f32);
+                let mix = |[x, y, z]: [u32; 3]| Mix::weighted([(x, 1.0 - b - c), (y, b), (z, c)]);
+                let vertices = corners.map(|corner| self.mesh.corner_vertex(corner));
+                let vertex = match (row, column) {
+                    (0, _) => sides[0][column].0,
+                    (_, 0) => sides[2][count - row].0,
+                    _ if row + column == count => sides[1][row].0,
+                    _ => {
+                        let mix = mix(vertices);
+                        let place = mix.sum(|vertex| self.mesh.position(vertex as u32));
+                        self.builder.vertex(place, mix)
+                    }
+                };
+                (vertex, mix(corners))
+            });
+            points.collect::<Vec<_>>()
+        });
+        let rows: Vec<_> = rows.collect();
+        for pair in rows.windows(2) {
+            let [near, far] = pair else { continue };
+            for column in 0..far.len() {
+                let corners = [&near[column], &near[column + 1], &far[column]];
+                self.builder
+                    .face(corners.map(Clone::clone), Mix::copy(face));
+                self.add_line(near[column + 1].0, far[column].0);
+                if column + 1 < far.len() {
+                    let corners = [&near[column + 1], &far[column + 1], &far[column]];
+                    self.builder
+                        .face(corners.map(Clone::clone), Mix::copy(face));
+                    self.add_line(far[column].0, far[column + 1].0);
+                }
+            }
+        }
+    }
+
+    fn add_line(&mut self, a: u32, b: u32) {
+        self.new.extend(self.builder.edge([a, b], Mix::nothing()));
+    }
+}

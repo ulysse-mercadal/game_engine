@@ -164,7 +164,9 @@ fn is_for_users(text: &str) -> bool {
     let mut letters = text.chars();
     let starts = letters.next().is_some_and(char::is_uppercase);
     let goes_on = letters.next().is_some_and(char::is_lowercase);
-    starts && goes_on && !text.contains(['/', '+']) && !NOT_TRANSLATED.contains(&text)
+    let is_of_the_code = !text.contains(' ') && text.chars().skip(1).any(char::is_uppercase);
+    let is_known = is_of_the_code || NOT_TRANSLATED.contains(&text);
+    starts && goes_on && !text.contains(['/', '+']) && !is_known
 }
 
 const FRENCH_WORDS: [&str; 16] = [
