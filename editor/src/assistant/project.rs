@@ -1,13 +1,12 @@
 use super::{has, some_or};
 use crate::Editor;
-use crate::project_files::{all, inside, write_whole};
+use crate::project_files::{all, inside, shown, write_whole};
 use crate::scenes::EXTENSION;
 use ai_link::OnUnsaved;
 use editor_api::egui::Context;
 use engine::PluginState;
 use serde_json::json;
 use std::fmt::Display;
-use std::path::Path;
 
 /// The largest text that an AI can read, in bytes.
 const LARGEST: u64 = 1024 * 1024;
@@ -137,11 +136,6 @@ impl Editor {
         self.files_changed(ctx, &[shown(&inside)]);
         Ok("written".to_owned())
     }
-}
-
-fn shown(path: &Path) -> String {
-    let names = path.iter().map(|name| name.to_string_lossy());
-    names.collect::<Vec<_>>().join("/")
 }
 
 fn to_text(error: impl Display) -> String {
