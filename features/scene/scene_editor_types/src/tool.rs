@@ -1,8 +1,8 @@
 use crate::Projection;
-use editor_api::egui::{Key, Response, Ui};
+use editor_api::egui::{Key, Pos2, Response, Ui};
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, Selection, WorldView};
-use engine_api::ecs::Resource;
+use engine_api::ecs::{Entity, Resource};
 use engine_api::{Extensions, ResourceMap};
 
 engine_api::extension_point! {
@@ -58,6 +58,8 @@ pub struct ToolContext<'a> {
     pub projection: &'a Projection,
     /// The whole image. It can be clicked and dragged.
     pub view: &'a Response,
+    /// Finds the closest object at a place of the screen. It goes through the whole scene.
+    pub pick: &'a dyn Fn(Pos2) -> Option<Entity>,
 }
 
 /// Id of the tool that only selects.
