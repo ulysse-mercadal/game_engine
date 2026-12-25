@@ -21,8 +21,17 @@ pub struct DeformedMesh {
 
 /// Gives some objects a mesh of their own. Every pass then draws it like any other.
 pub trait MeshDeformer: Send + Sync {
-    /// Called for each frame, before [`SceneMeshes`](crate::SceneMeshes) is updated. What it
-    /// keeps from one frame to the next goes in the inputs of the context. The buffers can
-    /// change without a new [`GpuMesh::revision`], but not the triangles.
+    /// Gives the meshes to draw instead of those of some objects. Called for each
+    /// frame, before [`SceneMeshes`](crate::SceneMeshes) is updated. What it keeps from
+    /// one frame to the next goes in the inputs of the context. The buffers can change
+    /// without a new [`GpuMesh::revision`], but not the triangles.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The world and the card.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the meshes cannot be computed. Nothing is then drawn.
     fn deform(&self, ctx: &mut ExtractContext) -> Result<DeformedMeshes, RenderError>;
 }

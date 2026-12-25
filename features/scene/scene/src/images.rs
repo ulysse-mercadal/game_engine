@@ -10,6 +10,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Sends an image and smaller versions of it, which are used from far away. Without an
 /// image, it is a white pixel.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `queue` - Where to send what goes to the card.
+/// * `mipmapper` - Draws the smaller versions.
+/// * `image` - The image.
+/// * `is_color` - Whether the image holds colors, which screens do not show as they are, and not plain numbers.
 pub fn upload_image(
     device: &Device,
     queue: &Queue,
@@ -38,6 +46,11 @@ pub fn upload_image(
 }
 
 /// What must be sent again for a texture to be like its image. Nothing if it already is.
+///
+/// # Arguments
+///
+/// * `sent` - The texture.
+/// * `image` - The image.
 pub fn missing_areas(sent: &GpuImage, image: &Image) -> Vec<Area> {
     let whole = Area {
         min: [0, 0],
@@ -53,6 +66,15 @@ pub fn missing_areas(sent: &GpuImage, image: &Image) -> Vec<Area> {
 }
 
 /// Sends parts of an image again, and draws the smaller versions of it.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `queue` - Where to send what goes to the card.
+/// * `mipmapper` - Draws the smaller versions.
+/// * `sent` - The texture.
+/// * `image` - The image.
+/// * `areas` - The parts to send, from [`missing_areas`].
 pub fn update_image(
     device: &Device,
     queue: &Queue,
@@ -68,6 +90,14 @@ pub fn update_image(
     sent.edits.store(image.edits(), Ordering::Relaxed);
 }
 
+/// An empty texture, with room for the smaller versions.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `width` - Its width.
+/// * `height` - Its height.
+/// * `format` - What a pixel is.
 fn create_texture(device: &Device, [width, height]: [u32; 2], format: TextureFormat) -> Texture {
     let size = Extent3d {
         width,
@@ -88,6 +118,14 @@ fn create_texture(device: &Device, [width, height]: [u32; 2], format: TextureFor
     })
 }
 
+/// Sends a part of an image, without the smaller versions.
+///
+/// # Arguments
+///
+/// * `queue` - Where to send what goes to the card.
+/// * `texture` - Where it goes.
+/// * `area` - The part.
+/// * `pixels` - Its pixels, row by row.
 fn write_area(queue: &Queue, texture: &Texture, area: Area, pixels: &[u8]) {
     let [x, y] = area.min;
     let [width, height] = area.size;
@@ -110,13 +148,20 @@ fn write_area(queue: &Queue, texture: &Texture, area: Area, pixels: &[u8]) {
     queue.write_texture(target, pixels, layout, size);
 }
 
+/// Tells how to read an image. A smooth one stays sharp when a surface is seen from the
+/// side. Cards refuse this for an image whose pixels must be visible.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `wrap` - What is beyond the sides, for each direction.
+/// * `filter` - What is between the pixels.
 fn create_sampler(device: &Device, wrap: [Wrap; 2], filter: Filter) -> Sampler {
     let [address_mode_u, address_mode_v] = wrap.map(|wrap| match wrap {
         Wrap::Repeat => AddressMode::Repeat,
         Wrap::Mirror => AddressMode::MirrorRepeat,
         Wrap::Clamp => AddressMode::ClampToEdge,
     });
-    // Surfaces seen from the side stay sharp. Cards refuse it for visible pixels.
     let (mag_filter, anisotropy_clamp) = match filter {
         Filter::Smooth => (FilterMode::Linear, 16),
         Filter::Pixelated => (FilterMode::Nearest, 1),

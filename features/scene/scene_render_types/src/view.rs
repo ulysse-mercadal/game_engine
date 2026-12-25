@@ -12,12 +12,22 @@ use scene_types::{Camera, GlobalTransform, Layers};
 pub const VIEW_SHADER: &str = include_str!("view.wgsl");
 
 /// Where to draw from: the viewpoint that was asked for, or else the active camera.
+/// `None` if there is neither.
+///
+/// # Arguments
+///
+/// * `ctx` - The world, and what was asked for.
 pub fn viewpoint(ctx: &ExtractContext) -> Option<Viewpoint> {
     ctx.viewpoint
         .or_else(|| camera_viewpoint(&ctx.world.query()))
 }
 
-/// What the active camera sees: `camera_viewpoint(&world.query())`.
+/// What the active camera sees: `camera_viewpoint(&world.query())`. `None` if there is
+/// no camera.
+///
+/// # Arguments
+///
+/// * `cameras` - The cameras.
 pub fn camera_viewpoint(cameras: &Query<(Entity, &Camera, &GlobalTransform)>) -> Option<Viewpoint> {
     let (camera, place) = Camera::active(cameras)?;
     Some(Viewpoint {
@@ -31,6 +41,11 @@ pub fn camera_viewpoint(cameras: &Query<(Entity, &Camera, &GlobalTransform)>) ->
 
 /// Bits of the layers to draw: those of the active camera, or all of them if another
 /// viewpoint was asked for.
+///
+/// # Arguments
+///
+/// * `ctx` - The world, and what was asked for.
+/// * `layers` - The layers of the world.
 pub fn visible_layers(ctx: &ExtractContext, layers: &Layers) -> u32 {
     let camera = match ctx.viewpoint {
         Some(_) => None,
@@ -59,6 +74,10 @@ pub struct SceneView {
 impl SceneView {
     /// Layout of a group with only the view, as [`MESH_SHADER`](crate::MESH_SHADER) reads
     /// it.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
     pub fn layout(device: &Device) -> BindGroupLayout {
         device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("scene view"),
@@ -67,6 +86,10 @@ impl SceneView {
     }
 
     /// The view, among others in a layout.
+    ///
+    /// # Arguments
+    ///
+    /// * `binding` - Number of the binding in the shader.
     pub fn entry(binding: u32) -> BindGroupLayoutEntry {
         BindGroupLayoutEntry {
             binding,
@@ -80,7 +103,12 @@ impl SceneView {
         }
     }
 
-    /// `layout` comes from [`SceneView::layout`].
+    /// The view, for a group with this layout.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
+    /// * `layout` - Comes from [`SceneView::layout`].
     pub fn group(&self, device: &Device, layout: &BindGroupLayout) -> BindGroup {
         device.create_bind_group(&BindGroupDescriptor {
             label: Some("scene view"),

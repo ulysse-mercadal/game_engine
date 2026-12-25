@@ -1,13 +1,17 @@
 use glam::Vec3;
 use scene_types::{Mesh, MeshError, Vertex};
 
-/// The front of triangles must be on the side of the normals.
+/// The front of triangles must be on the side of the normals. Those at the poles of a
+/// sphere are flat, so they have none.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn assert_faces_out(mesh: &Mesh) {
     for triangle in mesh.indices().chunks(3) {
         let corners = [0, 1, 2].map(|i| mesh.vertices()[triangle[i] as usize]);
         let [a, b, c] = corners.map(|corner| Vec3::from(corner.position));
         let front = (b - a).cross(c - a);
-        // Triangles at the poles of a sphere are flat.
         if front.length() > 1e-6 {
             let normal: Vec3 = corners.map(|corner| Vec3::from(corner.normal)).iter().sum();
             assert!(front.dot(normal) > 0.0, "{corners:?}");
