@@ -22,6 +22,10 @@ pub trait SavesFiles: Send + Sync {
     ///
     /// * `world` - The scene, as it is saved.
     /// * `scene` - Its file, from the folder of the assets.
+    ///
+    /// # Errors
+    ///
+    /// Fails if something cannot be computed. The scene is saved anyway.
     fn computed(&self, world: &World, scene: &Path) -> Result<Vec<SavedFile>, String> {
         _ = (world, scene);
         Ok(Vec::new())
