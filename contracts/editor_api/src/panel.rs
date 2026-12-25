@@ -33,6 +33,12 @@ pub trait Panel: Send {
         Vec::new()
     }
 
+    /// The user is in the middle of something that no shortcut of the menus may interrupt, such
+    /// as moving what they did not accept yet: undoing or saving would mix both.
+    fn is_busy(&self) -> bool {
+        false
+    }
+
     /// Called at each frame where the panel is visible.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext);
 }

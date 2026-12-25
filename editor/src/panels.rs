@@ -78,6 +78,12 @@ impl PanelSlot {
         }
     }
 
+    /// Only while it is drawn.
+    fn is_busy(&self) -> bool {
+        let is_working = self.failure.is_none() && self.area.is_some();
+        is_working && catch_panic(|| self.panel.is_busy()).unwrap_or(false)
+    }
+
     pub fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
     }
@@ -137,6 +143,11 @@ impl Panels {
     /// To call before the panels are drawn.
     pub fn forget_areas(&mut self) {
         self.iter_mut().for_each(|panel| panel.area = None);
+    }
+
+    /// See [`Panel::is_busy`].
+    pub fn are_busy(&self) -> bool {
+        self.iter().any(PanelSlot::is_busy)
     }
 
     /// The keys that are for the panel under the mouse. A menu or a dialog can be over it.

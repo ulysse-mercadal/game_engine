@@ -336,7 +336,7 @@ impl Editor {
     }
 
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.panels.are_busy() {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();

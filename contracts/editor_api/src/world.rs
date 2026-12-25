@@ -55,7 +55,7 @@ impl<'a> WorldView<'a> {
     }
 
     /// Reads a component, enabled or not.
-    pub fn get<T: Component>(&self, entity: Entity) -> Option<impl Deref<Target = T> + 'a> {
+    pub fn get<T: Component>(&self, entity: Entity) -> Option<impl Deref<Target = T> + use<'a, T>> {
         self.world.get::<T>(entity)
     }
 
@@ -64,7 +64,7 @@ impl<'a> WorldView<'a> {
         self.world.sources::<R>(target)
     }
 
-    pub fn resource<R: Resource>(&self) -> Option<impl Deref<Target = R> + 'a> {
+    pub fn resource<R: Resource>(&self) -> Option<impl Deref<Target = R> + use<'a, R>> {
         self.world.resource::<R>()
     }
 
