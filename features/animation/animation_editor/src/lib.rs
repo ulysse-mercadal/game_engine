@@ -3,10 +3,12 @@
 mod actions;
 mod axis;
 mod canvas;
+mod curve_actions;
 mod curve_panel;
 mod dope_sheet;
 mod edit;
 mod graph;
+mod key_actions;
 mod keyboard;
 mod keying;
 mod list;

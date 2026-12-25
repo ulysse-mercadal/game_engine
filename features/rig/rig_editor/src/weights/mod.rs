@@ -1,5 +1,6 @@
 //! The workspace where the user paints how much each bone pulls a mesh.
 
+mod actions;
 mod brushes;
 mod buttons;
 mod hand;
@@ -29,6 +30,7 @@ const WORKSPACE: &str = "rig.weights";
 ///
 /// * `registrar` - the one of the plugin
 pub fn register(registrar: &mut EditorRegistrar) {
+    actions::register(registrar);
     registrar.extension_point::<WeightBrushes>();
     registrar.extension_point::<Falloffs>();
     registrar.workspace(

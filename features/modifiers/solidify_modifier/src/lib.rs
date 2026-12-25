@@ -26,9 +26,11 @@ impl LogicPlugin for SolidifyPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.solidify")]
 pub struct Solidify {
+    /// From one surface to the other, in meters.
     pub thickness: f32,
     /// -1 grows on the inside, 1 on the outside, and 0 on both.
     pub offset: f32,
+    /// Closes the space between the two surfaces along the borders.
     pub fills_rim: bool,
 }
 

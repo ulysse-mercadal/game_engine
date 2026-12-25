@@ -1,5 +1,6 @@
 //! The values that a material has for its whole surface.
 
+use crate::actions::CUTOFF;
 use editor_api::egui::{Id, Ui};
 use editor_api::ui_kit::{
     Edited, Number, Property, SEPARATOR, beside, check_row, choice, color, color_code, number,
@@ -7,9 +8,6 @@ use editor_api::ui_kit::{
 };
 use glam::Vec3;
 use scene_types::{Material, Transparency};
-
-/// Below this opacity there is a hole, until the user chooses.
-const CUTOFF: f32 = 0.5;
 
 /// A change to the material, and the drag that it is a part of.
 pub type Change = (Material, Option<Id>);

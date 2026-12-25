@@ -19,7 +19,12 @@ impl KeptSettings {
         }
     }
 
-    /// Remembers what the user chose.
+    /// Remembers what the user chose. For the panels: what an AI chooses is not for the user.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Those of the operation.
+    /// * `names` - The fields to remember.
     pub fn keep(&mut self, settings: &Value, names: &[&'static str]) {
         for name in names {
             if let Some(field) = settings.get(*name) {

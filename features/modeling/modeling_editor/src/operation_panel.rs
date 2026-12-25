@@ -2,10 +2,12 @@ use crate::operations::{descriptor, replace};
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{RichText, ScrollArea, Ui};
 use editor_api::ui_kit::{Icon, Theme, caption, empty_state, semibold, tr};
-use editor_api::{GameState, Level, Panel, PanelContext};
+use editor_api::{ActionSettings, GameState, Level, Panel, PanelContext};
 use engine_api::ecs::{ComponentDescriptor, Value};
 use inspector_editor_types::{About, edit_value};
-use modeling_editor_types::{KeptSettings, LastOperation, RunningOperation};
+use modeling_editor_types::{
+    ChangeLast, KeptSettings, LastOperation, Operate, ReadyOperation, RunningOperation,
+};
 use std::sync::Arc;
 
 /// The settings of what was just done to a mesh. Changing one does it again from the start, in the
@@ -143,16 +145,22 @@ impl OperationPanel {
         let is_over = !is_held && self.wanted.is_none();
         match self.shown.take() {
             Some((settings, result)) if is_over => {
-                ctx.commands
-                    .run(tr(last.label), replace(&last.path, result.clone()));
                 let kept = ctx.session.get_or_default::<KeptSettings>();
                 kept.keep(&settings, &last.look.kept);
                 self.result = Some(result.clone());
-                LastOperation {
-                    settings,
-                    result,
-                    ..last
-                }
+                let settings = ActionSettings(settings);
+                ctx.session.insert(ReadyOperation {
+                    action: Operate {
+                        kind: last.look.id().to_owned(),
+                        settings: settings.clone(),
+                        ..Operate::default()
+                    },
+                    mesh: last.result.clone(),
+                    base: last.base.clone(),
+                    result: Ok(result),
+                });
+                ctx.commands.act_late(&ChangeLast { settings });
+                last
             }
             shown => {
                 if let Some((_, mesh)) = &shown {

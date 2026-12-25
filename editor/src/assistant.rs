@@ -56,6 +56,8 @@ enum Step {
     Scene(u8),
     Picture(Picture),
     Until(Instant),
+    /// Until the actions of [`Editor::run_actions`] are done.
+    Actions,
 }
 
 /// What to do about a call.
@@ -119,6 +121,7 @@ impl Editor {
         if !self.preferences.allows_ai {
             if self.assistant.take().is_some() {
                 ctx.plugin_or_default::<Hands>().lock().stop();
+                self.cancel_assistant();
             }
         } else if self.assistant.is_none() {
             let folder =
@@ -190,6 +193,7 @@ impl Editor {
         let reply = match &mut work.step {
             _ if work.job.is_late() => {
                 ctx.plugin_or_default::<Hands>().lock().stop();
+                self.cancel_assistant();
                 Some(Reply::error("it took too long"))
             }
             Step::Input(frames) => {
@@ -207,6 +211,11 @@ impl Editor {
                 None
             }
             Step::Picture(picture) => picture.reply(),
+            Step::Actions => {
+                work.job.is_going_on();
+                let done = self.go_on_with_run(ctx).transpose();
+                done.map(|done| done.map_or_else(Reply::error, Reply::text))
+            }
             Step::Until(end) => (Instant::now() >= *end).then(|| Reply::text("done")),
         };
         match reply {
@@ -246,26 +255,33 @@ impl Editor {
             Call::ReadObjects { objects } => self.read_objects(&objects).map(Outcome::Now),
             Call::ListComponents { search } => Ok(self.list_components(search.as_deref()).into()),
             Call::ChangeScene { label, changes } => {
+                self.check_gesture(ctx)?;
                 self.change_scene(label, changes).map(Outcome::Now)
             }
             Call::SearchActions { words } => {
                 Ok(Outcome::Now(self.search_actions(words.as_deref())))
             }
             Call::DescribeActions { actions } => self.describe_actions(&actions).map(Outcome::Now),
-            Call::RunActions { label, actions } => {
-                self.run_actions(ctx, &label, &actions).map(Outcome::Now)
+            Call::RunActions { label, actions } => self.run_actions(ctx, &label, actions),
+            Call::SelectObjects { objects } => {
+                self.check_gesture(ctx)?;
+                self.select_objects(&objects).map(Outcome::Now)
             }
-            Call::SelectObjects { objects } => self.select_objects(&objects).map(Outcome::Now),
             Call::ListMenus {} => Ok(self.list_menus().into()),
             Call::UseMenu { item } => self.use_menu(ctx, &item),
-            Call::NewScene { unsaved } => self.replace_scene(None, unsaved).map(Outcome::Now),
+            Call::NewScene { unsaved } => {
+                self.check_gesture(ctx)?;
+                self.replace_scene(None, unsaved).map(Outcome::Now)
+            }
             Call::OpenScene { path, unsaved } => {
+                self.check_gesture(ctx)?;
                 self.replace_scene(Some(&path), unsaved).map(Outcome::Now)
             }
             Call::SaveScene { path, replace } => {
+                self.check_gesture(ctx)?;
                 self.save_for_ai(path.as_deref(), replace).map(Outcome::Now)
             }
-            Call::ControlGame { action } => self.control_game(action),
+            Call::ControlGame { action } => self.control_game(ctx, action),
             Call::Wait { seconds } => {
                 let end = Instant::now() + duration(seconds, LONGEST_WAIT)?;
                 Ok(Outcome::Later(Step::Until(end)))
@@ -278,6 +294,9 @@ impl Editor {
             | Call::Scroll { .. }
             | Call::TypeText { .. }
             | Call::PressKeys { .. } => {
+                if let Some(text) = self.waiting_text() {
+                    return Err(text);
+                }
                 ctx.plugin_or_default::<Hands>().lock().start(&call)?;
                 Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
             }
@@ -285,8 +304,30 @@ impl Editor {
             Call::ListFiles { search } => Ok(self.list_files(search.as_deref()).into()),
             Call::ReadFile { path } => self.read_file(&path).map(Outcome::Now),
             Call::WriteFile { path, content } => {
+                self.check_gesture(ctx)?;
                 self.write_file(ctx, &path, &content).map(Outcome::Now)
             }
+        }
+    }
+
+    /// Refuses while a dialog is open.
+    fn check_dialog(&self) -> Result<(), String> {
+        match self.dialog {
+            None => Ok(()),
+            Some(_) => Err("a dialog is open: answer it first, with read_window and click".into()),
+        }
+    }
+
+    /// Refuses in the middle of a change of the user, which would be mixed with another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    fn check_gesture(&self, ctx: &Context) -> Result<(), String> {
+        let is_changing = self.is_in_gesture(ctx) || self.is_pressing(ctx);
+        match is_changing || self.is_running_actions() {
+            false => Ok(()),
+            true => Err("the user is in the middle of a change: try again later".into()),
         }
     }
 
@@ -305,9 +346,8 @@ impl Editor {
     }
 
     fn use_menu(&mut self, ctx: &Context, id: &str) -> Result<Outcome, String> {
-        if self.dialog.is_some() {
-            return Err("a dialog is open: answer it first, with read_window and click".into());
-        }
+        self.check_dialog()?;
+        self.check_gesture(ctx)?;
         let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
         let item = menus
             .filter_map(Line::item)
@@ -321,10 +361,12 @@ impl Editor {
         Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
     }
 
-    fn control_game(&mut self, action: GameAction) -> Result<Outcome, String> {
+    fn control_game(&mut self, ctx: &Context, action: GameAction) -> Result<Outcome, String> {
+        self.check_gesture(ctx)?;
         let state = self.game_state();
         match (action, state) {
             (GameAction::Start, GameState::Stopped) => {
+                self.check_dialog()?;
                 self.start_game();
                 if self.game_state() == GameState::Stopped {
                     return Err("the game cannot start".into());

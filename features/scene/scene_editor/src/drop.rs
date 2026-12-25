@@ -1,7 +1,6 @@
 //! Adds the files of the project that are dropped on the scene.
 
-use crate::actions::AddFile;
-use asset_editor_types::spawn;
+use asset_editor_types::{AddAsset, spawn};
 use editor_api::egui::{Response, StrokeKind, Ui};
 use editor_api::ui_kit::{size, view};
 use editor_api::{DraggedFile, PanelContext};
@@ -21,10 +20,10 @@ pub fn is_target(response: &Response, ctx: &PanelContext) -> bool {
 /// Adds the file that is dropped on a row of the hierarchy, below its entity.
 pub fn drop_below(response: &Response, ctx: &mut PanelContext, parent: Option<Entity>) {
     if let Some(path) = take_dropped(response, ctx) {
-        ctx.commands.act(&AddFile {
+        ctx.commands.act(&AddAsset {
             path,
             parent,
-            ..AddFile::default()
+            ..AddAsset::default()
         });
     }
 }
@@ -63,7 +62,7 @@ pub fn drop_in_view(
             None => stepped,
         };
     }
-    ctx.commands.act(&AddFile {
+    ctx.commands.act(&AddAsset {
         path,
         parent: None,
         translation,

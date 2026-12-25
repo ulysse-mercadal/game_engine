@@ -26,7 +26,9 @@ impl LogicPlugin for SmoothPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.smooth")]
 pub struct Smooth {
+    /// How far they go: 0 does nothing, 1 goes all the way.
     pub factor: f32,
+    /// How many times it is done.
     pub repeat: u32,
 }
 

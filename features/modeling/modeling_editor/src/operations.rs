@@ -1,14 +1,13 @@
 //! The operations that plugins bring, and what the last one did.
 
-use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh, ReplaceMesh};
+use editor_api::WorldView;
 use editor_api::ui_kit::tr;
-use editor_api::{Commands, WorldView};
-use engine_api::ecs::{ComponentDescriptor, Value, World};
-use engine_api::{Command, CommandError, Extensions};
+use engine_api::Extensions;
+use engine_api::ecs::{ComponentDescriptor, Value};
 use modeling_editor_types::{
-    KeptSettings, LastOperation, OperationEntry, OperationLook, OperationLooks, OperationMenu,
-    apply_operation, find_operation,
+    KeptSettings, OperationEntry, OperationLook, OperationLooks, OperationMenu, apply_operation,
+    find_operation,
 };
 use modeling_types::{Gesture, OperationKind, Operations};
 use std::collections::HashSet;
@@ -110,45 +109,9 @@ pub fn apply(
     apply_operation(&kind, settings, mesh, None)
 }
 
-/// Makes the change that the user accepted, and remembers it.
-pub fn commit(
-    commands: &mut Commands,
-    kept: &mut KeptSettings,
-    edited: &Edited,
-    choice: &Choice,
-    settings: Value,
-    result: Arc<EditMesh>,
-) -> LastOperation {
-    let label = choice.entry.label;
-    kept.keep(&settings, &choice.look.kept);
-    commands.run(tr(label), replace(&edited.path, result.clone()));
-    LastOperation {
-        look: choice.look.clone(),
-        label,
-        settings,
-        base: edited.mesh.clone(),
-        result,
-        before: None,
-        path: edited.path.clone(),
-    }
-}
-
 pub fn replace(path: &str, mesh: Arc<EditMesh>) -> ReplaceMesh {
     ReplaceMesh {
         path: path.to_owned(),
         mesh: Some(mesh),
-    }
-}
-
-/// Tells the user why nothing changed.
-pub fn refuse(commands: &mut Commands, label: &str, error: impl Into<String>) {
-    commands.run(tr(label), Refused(error.into()));
-}
-
-struct Refused(String);
-
-impl Command for Refused {
-    fn apply(self: Box<Self>, _: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        Err(CommandError::new(self.0))
     }
 }
