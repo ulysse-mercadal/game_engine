@@ -66,7 +66,7 @@ impl Objects {
     ///
     /// * `ctx` - The world and the camera.
     /// * `deformed` - Every mesh that plugins replace.
-    /// * `named` - Finds a mesh by the name of its asset, if it is on the card.
+    /// * `named` - Finds a mesh by the name of its asset, and sends it to the card if needed. `None` if there is nothing to draw yet.
     pub fn update(
         &mut self,
         ctx: &ExtractContext,
@@ -113,7 +113,8 @@ impl Objects {
         world.knows(since) && !is_changed && visible_layers(ctx, layers) == self.visible
     }
 
-    /// Whether the same objects as before have a mesh of their own.
+    /// Whether the same objects as before have meshes of their own, for the same names
+    /// and with the same side showing.
     ///
     /// # Arguments
     ///

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// * `queue` - Where to send what goes to the card.
 /// * `mipmapper` - Draws the smaller versions.
 /// * `image` - The image.
-/// * `is_color` - Whether the image holds colors, which screens do not show as they are, and not plain numbers.
+/// * `is_color` - Whether the image holds colors, which are stored with more precision in the dark, and not plain numbers.
 pub fn upload_image(
     device: &Device,
     queue: &Queue,
@@ -45,7 +45,9 @@ pub fn upload_image(
     }
 }
 
-/// What must be sent again for a texture to be like its image. Nothing if it already is.
+/// What must be sent again for a texture to be like its image. Nothing if it already
+/// is, and the whole image if the changes are not known anymore or cover as many
+/// pixels.
 ///
 /// # Arguments
 ///
@@ -75,6 +77,11 @@ pub fn missing_areas(sent: &GpuImage, image: &Image) -> Vec<Area> {
 /// * `sent` - The texture.
 /// * `image` - The image.
 /// * `areas` - The parts to send, from [`missing_areas`].
+///
+/// # Panics
+///
+/// Panics if an area is not in the image, which does not happen with those of
+/// [`missing_areas`].
 pub fn update_image(
     device: &Device,
     queue: &Queue,

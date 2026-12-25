@@ -54,8 +54,8 @@ impl Extractor for ExtractMeshes {
     }
 }
 
-/// The meshes that plugins replace. If several want the same one, the last wins. Fails
-/// if one of the plugins does.
+/// The meshes that plugins replace. If several plugins replace meshes of the same
+/// object, only those of the last one count. Fails if one of the plugins does.
 ///
 /// # Arguments
 ///

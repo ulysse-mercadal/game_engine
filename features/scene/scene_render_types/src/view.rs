@@ -40,7 +40,7 @@ pub fn camera_viewpoint(cameras: &Query<(Entity, &Camera, &GlobalTransform)>) ->
 }
 
 /// Bits of the layers to draw: those of the active camera, or all of them if another
-/// viewpoint was asked for.
+/// viewpoint was asked for or if there is no camera.
 ///
 /// # Arguments
 ///
