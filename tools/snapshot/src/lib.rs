@@ -21,7 +21,18 @@ pub struct Snapshot {
     pub warnings: Vec<String>,
 }
 
-/// Draws the whole model, seen from the front and a bit from above.
+/// Draws a whole model, seen from the front and a bit from above.
+///
+/// # Arguments
+///
+/// * `gpu` - The graphics card.
+/// * `model` - The path of the model.
+/// * `size` - The width and the height of the image, in pixels.
+///
+/// # Errors
+///
+/// Fails if the model cannot be read, if it has nothing to draw, or if the image cannot
+/// be drawn.
 pub fn draw(gpu: &Gpu, model: &Path, size: [u32; 2]) -> Result<Snapshot, Box<dyn Error>> {
     let mut engine = start_engine()?;
     let warnings = import(&mut engine, model)?;
@@ -55,7 +66,12 @@ fn start_engine() -> Result<Engine, Box<dyn Error>> {
     Ok(engine)
 }
 
-/// Returns the warnings.
+/// Reads a model, and returns the warnings.
+///
+/// # Arguments
+///
+/// * `engine` - The engine that gets it.
+/// * `path` - The path of the model.
 fn import(engine: &mut Engine, path: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let name = path.file_name().ok_or("this is not a file")?;
     let name = name.to_string_lossy().into_owned();
@@ -74,6 +90,11 @@ fn import(engine: &mut Engine, path: &Path) -> Result<Vec<String>, Box<dyn Error
     }
 }
 
+/// Runs the engine until everything is there.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
 fn update(engine: &mut Engine) -> Result<(), String> {
     let failures = engine.settle();
     let messages: Vec<_> = failures.iter().map(|it| format!("{it:?}")).collect();
@@ -83,6 +104,12 @@ fn update(engine: &mut Engine) -> Result<(), String> {
     }
 }
 
+/// Adds the sun, and a camera that sees the whole model.
+///
+/// # Arguments
+///
+/// * `world` - The world that has the model.
+/// * `size` - The width and the height of the image, in pixels.
 fn add_light_and_camera(world: &mut World, size: [u32; 2]) -> Result<(), Box<dyn Error>> {
     let (center, radius) = bounds(world).ok_or("the model has nothing to draw")?;
     let ratio = size[0] as f32 / size[1] as f32;
@@ -93,7 +120,12 @@ fn add_light_and_camera(world: &mut World, size: [u32; 2]) -> Result<(), Box<dyn
     Ok(())
 }
 
-/// Center and radius of a sphere around everything there is to draw.
+/// Center and radius of a sphere around everything there is to draw. `None` if there is
+/// nothing.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn bounds(world: &World) -> Option<(Vec3, f32)> {
     let assets = world.resource::<Assets>()?;
     let instances = world.query::<(&MeshInstance, &GlobalTransform)>();
@@ -117,11 +149,27 @@ fn bounds(world: &World) -> Option<(Vec3, f32)> {
     (radius > 0.0).then(|| (low.midpoint(high), radius))
 }
 
+/// All the errors as one text.
+///
+/// # Arguments
+///
+/// * `errors` - The errors.
 fn join(errors: &[render::GraphError]) -> String {
     let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
     messages.join("\n")
 }
 
+/// Saves an image.
+///
+/// # Arguments
+///
+/// * `path` - The path of the file.
+/// * `size` - The width and the height, in pixels.
+/// * `pixels` - The red, green, blue and alpha of each pixel.
+///
+/// # Errors
+///
+/// Fails if the file cannot be written, or if there is not the right number of pixels.
 pub fn write_png(path: &Path, size: [u32; 2], pixels: &[u8]) -> Result<(), Box<dyn Error>> {
     let file = std::fs::File::create(path)?;
     let mut encoder = png::Encoder::new(file, size[0], size[1]);

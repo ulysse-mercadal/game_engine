@@ -28,7 +28,14 @@ struct Frame {
 }
 
 impl Chart {
-    /// `now` is in seconds.
+    /// Adds a frame, and forgets those that are too old to be shown. One more stays,
+    /// for the line to reach the edge.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - When it was drawn, in seconds.
+    /// * `cost` - The time that it took on the processor.
+    /// * `gpu` - The time that it took on the graphics card, if it is known.
     pub fn add(&mut self, now: f64, cost: Duration, gpu: Option<Duration>) {
         let milliseconds = |time: Duration| time.as_secs_f32() * 1000.0;
         self.frames.push_back(Frame {
@@ -36,13 +43,17 @@ impl Chart {
             cost: milliseconds(cost),
             gpu: gpu.map(milliseconds),
         });
-        // One more, for the line to reach the edge.
         while self.frames.get(1).is_some_and(|it| now - it.date > LENGTH) {
             self.frames.pop_front();
         }
     }
 
-    /// Of the last frames, in milliseconds. `None` if none of them has it.
+    /// The average time of the last frames, in milliseconds. `None` if none of them has
+    /// it.
+    ///
+    /// # Arguments
+    ///
+    /// * `of` - Gives the time of a frame, if it has it.
     fn average(&self, of: impl Fn(&Frame) -> Option<f32>) -> Option<f32> {
         let last = self.frames.back()?;
         let recent = self.frames.iter().rev();
@@ -52,6 +63,13 @@ impl Chart {
         (count > 0).then(|| total / count as f32)
     }
 
+    /// Shows the chart. Time goes at the same speed on it, however often the window is
+    /// drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to show it.
+    /// * `height` - The height of the chart. It is never less than 40.
     pub fn ui(&self, ui: &mut Ui, height: f32) {
         self.legend(ui);
         let theme = Theme::of(ui);
@@ -62,7 +80,6 @@ impl Chart {
         let y = |time: f32| area.bottom() - time.min(TOP) / (TOP * 1.02) * area.height();
         let ends = [pos2(area.left(), y(TARGET)), pos2(area.right(), y(TARGET))];
         painter.extend(Shape::dashed_line(&ends, (1.0, theme.muted), 5.0, 4.0));
-        // Time goes at the same speed, however often the window is drawn.
         let now = self.frames.back().map_or(0.0, |frame| frame.date);
         let x = |date: f64| area.right() - ((now - date) / LENGTH) as f32 * area.width();
         let line = |of: fn(&Frame) -> Option<f32>, color| {
@@ -74,6 +91,11 @@ impl Chart {
         line(Frame::cpu, theme.warning);
     }
 
+    /// Shows what each line of the chart is, with its average time.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to show it.
     fn legend(&self, ui: &mut Ui) {
         let theme = Theme::of(ui);
         let space = vec2(ui.available_width(), 22.0);
@@ -93,7 +115,15 @@ impl Chart {
     }
 }
 
-/// A line of the chart, on the left of `area`. Returns what is left of it.
+/// Shows what a line of the chart is. Returns what is left of the area, on the right.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `area` - The area. The entry is on its left.
+/// * `name` - The name of the line.
+/// * `color` - The color of the line.
+/// * `time` - The average time, in milliseconds.
 fn legend_entry(ui: &Ui, area: Rect, name: &str, color: Color32, time: f32) -> Rect {
     let theme = Theme::of(ui);
     let mark = Rect::from_center_size(area.left_center() + vec2(5.0, 0.0), vec2(10.0, 2.0));

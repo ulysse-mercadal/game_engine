@@ -1,9 +1,19 @@
 use std::path::Path;
 
-/// Compares red, green, blue and alpha pixels with those of a PNG. With
-/// `ENGINE_UPDATE_IMAGES`, it replaces the PNG instead.
+/// Compares an image with a PNG. With `ENGINE_UPDATE_IMAGES`, it replaces the PNG
+/// instead. Some differences are allowed, because graphics cards do not put the edges
+/// of triangles at exactly the same place.
+///
+/// # Arguments
+///
+/// * `pixels` - The red, green, blue and alpha of each pixel.
+/// * `size` - The width and the height, in pixels.
+/// * `reference` - The path of the PNG.
+///
+/// # Panics
 ///
 /// Panics if they are too different, after saving the image in the temporary folder.
+/// Also panics if a file cannot be read or written.
 pub fn compare(pixels: &[u8], size: [u32; 2], reference: &Path) {
     if std::env::var_os("ENGINE_UPDATE_IMAGES").is_some() {
         write_png(reference, size, pixels);
@@ -11,7 +21,6 @@ pub fn compare(pixels: &[u8], size: [u32; 2], reference: &Path) {
     }
     let expected = read_png(reference);
     assert_eq!(expected.len(), pixels.len(), "the size is different");
-    // Graphics cards do not put the edges of triangles at exactly the same place.
     let pairs = expected.chunks_exact(4).zip(pixels.chunks_exact(4));
     let different = pairs.filter(|(expected, actual)| {
         let mut channels = expected.iter().zip(*actual);
@@ -27,6 +36,13 @@ pub fn compare(pixels: &[u8], size: [u32; 2], reference: &Path) {
     }
 }
 
+/// Saves an image.
+///
+/// # Arguments
+///
+/// * `path` - The path of the file.
+/// * `size` - The width and the height, in pixels.
+/// * `pixels` - The red, green, blue and alpha of each pixel.
 fn write_png(path: &Path, size: [u32; 2], pixels: &[u8]) {
     let file = std::fs::File::create(path).expect("the image can be created");
     let mut encoder = png::Encoder::new(file, size[0], size[1]);
@@ -35,6 +51,11 @@ fn write_png(path: &Path, size: [u32; 2], pixels: &[u8]) {
     writer.write_image_data(pixels).expect("the image is saved");
 }
 
+/// The pixels of an image.
+///
+/// # Arguments
+///
+/// * `path` - The path of the file.
 fn read_png(path: &Path) -> Vec<u8> {
     let file = std::fs::File::open(path).expect("the reference exists");
     let decoder = png::Decoder::new(std::io::BufReader::new(file));

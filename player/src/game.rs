@@ -19,7 +19,18 @@ pub struct Game {
 }
 
 impl Game {
-    /// `libraries` is where the plugins are. Fails if one of them does not start.
+    /// Starts the engine with the plugins and the scene of a project. The game starts
+    /// with everything that it needs.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - The project.
+    /// * `libraries` - The folder where the plugins are.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a plugin does not load or does not start, or if the scene cannot be
+    /// read.
     pub fn load(project: Project, libraries: &Path) -> Result<Self, Box<dyn Error>> {
         let mut engine = Engine::default();
         engine.share(render::definitions());
@@ -43,7 +54,6 @@ impl Game {
             return Err(problems.join("\n").into());
         }
         game.load_scene()?;
-        // The game starts with everything that it needs.
         let failures = game.engine.settle();
         game.problems = failures.iter().map(ToString::to_string).collect();
         game.engine.restart();
@@ -59,6 +69,10 @@ impl Game {
     }
 
     /// Runs one frame. Returns what went wrong, once for each problem.
+    ///
+    /// # Arguments
+    ///
+    /// * `delta` - The time since the last frame.
     pub fn update(&mut self, delta: Duration) -> Vec<String> {
         let failures = self.engine.update(delta);
         let mut problems = std::mem::take(&mut self.problems);

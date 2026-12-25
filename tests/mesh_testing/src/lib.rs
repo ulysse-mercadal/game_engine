@@ -57,6 +57,10 @@ pub fn ball(rows: u32) -> EditMesh {
 }
 
 /// Flat squares, facing up, with texture coordinates that follow the positions.
+///
+/// # Arguments
+///
+/// * `size` - How many squares there are along each side.
 pub fn grid(size: u32) -> EditMesh {
     let positions =
         (0..=size).flat_map(|z| (0..=size).map(move |x| Vec3::new(x as f32, 0.0, z as f32)));
@@ -82,6 +86,11 @@ pub fn grid(size: u32) -> EditMesh {
     mesh
 }
 
+/// How much space there is in a closed mesh. It is below zero if its faces look inside.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 pub fn volume(mesh: &EditMesh) -> f32 {
     let parts = mesh.faces().map(|face| {
         let points: Vec<_> = face
@@ -97,7 +106,16 @@ pub fn volume(mesh: &EditMesh) -> f32 {
     parts.sum()
 }
 
-/// Every edge has two faces that turn the same way. There may be several parts.
+/// Checks that every edge has two faces that turn the same way. There may be several
+/// parts.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+///
+/// # Panics
+///
+/// Panics if it is not so.
 pub fn assert_closed(mesh: &EditMesh) {
     let topology = Topology::new(mesh);
     for edge in 0..mesh.count(Domain::Edge) as u32 {
@@ -116,7 +134,16 @@ pub fn assert_closed(mesh: &EditMesh) {
     }
 }
 
-/// It is closed, in a single part without holes through it, like a ball.
+/// Checks that a mesh is closed, in a single part without holes through it, like a
+/// ball.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+///
+/// # Panics
+///
+/// Panics if it is not so.
 pub fn assert_ball(mesh: &EditMesh) {
     assert_closed(mesh);
     let count = |domain| mesh.count(domain) as i32;
