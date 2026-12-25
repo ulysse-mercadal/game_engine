@@ -1,6 +1,7 @@
 use crate::RenderError;
 use engine_api::ResourceMap;
 use engine_api::ecs::{Definition, World};
+use glam::camera::rh::proj::directx::{orthographic, perspective_infinite_reverse};
 use glam::camera::rh::view::look_to_mat4;
 use glam::{Affine3A, Mat4, Vec3};
 use wgpu::{Device, Queue};
@@ -28,10 +29,26 @@ pub trait Extractor: Send + Sync {
 pub struct Viewpoint {
     /// Place of the eye in the world. It looks towards -Z, and Y is up.
     pub place: Affine3A,
-    /// Vertical angle, in radians.
-    pub field_of_view: f32,
+    pub lens: Lens,
     /// Nothing is drawn closer than that.
     pub near: f32,
+}
+
+/// How the world becomes flat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lens {
+    /// What is far looks small. There is no limit to how far the eye sees.
+    Perspective {
+        /// Vertical angle, in radians.
+        field_of_view: f32,
+    },
+    /// Everything keeps its size, as on a plan.
+    Orthographic {
+        /// Of what is seen, in the world.
+        height: f32,
+        /// Nothing is drawn further than that.
+        far: f32,
+    },
 }
 
 impl Viewpoint {
@@ -41,6 +58,27 @@ impl Viewpoint {
         let axis = |axis| self.place.transform_vector3(axis).normalize_or(axis);
         let position = self.place.translation.into();
         look_to_mat4(position, axis(Vec3::NEG_Z), axis(Vec3::Y))
+    }
+
+    /// From the world to an image whose width is `ratio` times its height. The depth goes
+    /// from 1, near, to 0, far away.
+    pub fn projection(&self, ratio: f32) -> Mat4 {
+        let lens = match self.lens {
+            Lens::Perspective { field_of_view } => {
+                perspective_infinite_reverse(field_of_view, ratio, self.near)
+            }
+            Lens::Orthographic { height, far } => {
+                let [x, y] = [height * ratio / 2.0, height / 2.0];
+                orthographic(-x, x, -y, y, far, self.near)
+            }
+        };
+        lens * self.to_eye()
+    }
+
+    /// Where the eye looks.
+    pub fn forward(&self) -> Vec3 {
+        let forward = self.place.transform_vector3(Vec3::NEG_Z);
+        forward.normalize_or(Vec3::NEG_Z)
     }
 }
 

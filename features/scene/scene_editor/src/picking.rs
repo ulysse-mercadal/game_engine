@@ -2,16 +2,18 @@
 
 use editor_api::WorldView;
 use engine_api::Assets;
-use engine_api::ecs::Entity;
+use engine_api::ecs::{ChildOf, Entity};
 use glam::{BVec3, Vec3};
 use scene_editor_types::Ray;
-use scene_types::{GlobalTransform, Material, Mesh, MeshInstance};
+use scene_types::{GlobalTransform, Hidden, Material, Mesh, MeshInstance};
 
 /// The closest object on the way of a ray.
 pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
     let assets = world.resource::<Assets>()?;
     let objects = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
-    let hits = objects.iter().filter_map(|(entity, object, place)| {
+    let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
+    let visible = objects.iter().filter(|(it, ..)| !hidden.contains(it));
+    let hits = visible.filter_map(|(entity, object, place)| {
         let mesh = assets.get::<Mesh>(&object.mesh)?;
         // The length of the direction changes along with the mesh, so that distances
         // are the same for every object.
@@ -128,8 +130,8 @@ fn distance_to_triangle([a, b, c]: [Vec3; 3], ray: Ray, both_sides: bool) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use editor_api::Viewpoint;
-    use engine_api::ecs::World;
+    use editor_api::{Lens, Viewpoint};
+    use engine_api::ecs::{Inactive, World};
     use glam::{Affine3A, Quat, Vec2};
 
     const FORWARD: Ray = Ray {
@@ -194,6 +196,21 @@ mod tests {
     }
 
     #[test]
+    fn what_is_hidden_or_inactive_is_not_picked() {
+        let mut world = world();
+        let hidden = cube(&mut world, Affine3A::from_translation(Vec3::NEG_Z * 2.0));
+        let child = cube(&mut world, Affine3A::from_translation(Vec3::NEG_Z * 3.0));
+        let inactive = cube(&mut world, Affine3A::from_translation(Vec3::NEG_Z * 4.0));
+        let last = cube(&mut world, Affine3A::from_translation(Vec3::NEG_Z * 5.0));
+        world.insert(child, ChildOf(hidden)).unwrap();
+        world.insert(hidden, Hidden).unwrap();
+        world.insert(inactive, Inactive).unwrap();
+        assert_eq!(pick(WorldView::new(&world), FORWARD), Some(last));
+        world.remove::<Hidden>(hidden);
+        assert_eq!(pick(WorldView::new(&world), FORWARD), Some(hidden));
+    }
+
+    #[test]
     fn a_ray_goes_through_the_corner_of_the_image() {
         let eye = Viewpoint {
             // The scale does not change the image.
@@ -202,7 +219,9 @@ mod tests {
                 Quat::IDENTITY,
                 Vec3::X,
             ),
-            field_of_view: std::f32::consts::FRAC_PI_2,
+            lens: Lens::Perspective {
+                field_of_view: std::f32::consts::FRAC_PI_2,
+            },
             near: 0.1,
         };
         let ray = Ray::through(&eye, Vec2::ZERO, 2.0);

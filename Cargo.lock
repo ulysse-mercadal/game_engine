@@ -3792,6 +3792,7 @@ dependencies = [
  "engine_api",
  "glam",
  "render_api",
+ "scene_types",
 ]
 
 [[package]]

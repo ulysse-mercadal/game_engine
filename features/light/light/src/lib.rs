@@ -1,7 +1,7 @@
 //! Hands the lights of the scene over to the renderer.
 
 use bytemuck::{Zeroable, bytes_of};
-use engine_api::ecs::{Definition, World};
+use engine_api::ecs::{ChildOf, Definition, Entity, World};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
 use light_render_types::{LightUniform, LightsUniform, MAX_LIGHTS, SceneLights};
@@ -9,7 +9,7 @@ use light_types::{DirectionalLight, PointLight};
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
 use scene_render_types::viewpoint;
-use scene_types::{Camera, GlobalTransform};
+use scene_types::{Camera, GlobalTransform, Hidden};
 
 #[derive(Default)]
 struct LightPlugin;
@@ -26,6 +26,8 @@ impl LogicPlugin for LightPlugin {
         registrar.component::<DirectionalLight>();
         registrar.component::<GlobalTransform>();
         registrar.component::<Camera>();
+        registrar.component::<Hidden>();
+        registrar.component::<ChildOf>();
         registrar.provide::<Extractors>(Box::new(ExtractLights));
     }
 }
@@ -74,26 +76,28 @@ fn create(device: &Device) -> SceneLights {
 /// The most useful lights first: those that light the whole scene, then those that
 /// light something close to the eye, then the brightest.
 fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
-    let suns = world.query::<(&DirectionalLight, &GlobalTransform)>();
-    let suns = suns.iter().map(|(light, place)| LightUniform {
+    let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
+    let suns = world.query::<(Entity, &DirectionalLight, &GlobalTransform)>();
+    let suns = suns.iter().filter(|(it, ..)| !hidden.contains(it));
+    let suns = suns.map(|(_, light, place)| LightUniform {
         place: place.forward().to_array(),
         range: 0.0,
         color: (light.color * light.illuminance).to_array(),
         padding: 0.0,
     });
-    let points = world.query::<(&PointLight, &GlobalTransform)>();
+    let points = world.query::<(Entity, &PointLight, &GlobalTransform)>();
     let mut points: Vec<_> = points
         .iter()
-        .filter(|(light, _)| light.range > 0.0)
+        .filter(|(it, light, _)| light.range > 0.0 && !hidden.contains(it))
         .collect();
     let distance = |light: &PointLight, place: &GlobalTransform| {
         (place.position().distance(eye) - light.range).max(0.0)
     };
-    points.sort_by(|(a, place_a), (b, place_b)| {
+    points.sort_by(|(_, a, place_a), (_, b, place_b)| {
         let by_distance = distance(a, place_a).total_cmp(&distance(b, place_b));
         by_distance.then(b.intensity.total_cmp(&a.intensity))
     });
-    let points = points.into_iter().map(|(light, place)| LightUniform {
+    let points = points.into_iter().map(|(_, light, place)| LightUniform {
         place: place.position().to_array(),
         range: light.range,
         color: (light.color * light.intensity).to_array(),

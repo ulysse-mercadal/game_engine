@@ -156,6 +156,18 @@ pub fn click(window: &mut Window, label: &str) {
     window.run_steps(3);
 }
 
+pub fn right_click(window: &mut Window, label: &str) {
+    window
+        .get_by_role_and_label(Role::Button, label)
+        .click_secondary();
+    window.run_steps(3);
+}
+
+pub fn click_box(window: &mut Window, label: &str) {
+    window.get_by_role_and_label(Role::CheckBox, label).click();
+    window.run_steps(3);
+}
+
 pub fn open_tab(window: &mut Window, title: &str) {
     window.get_by_role_and_label(Role::Tab, title).click();
     window.run_steps(3);

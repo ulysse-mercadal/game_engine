@@ -1,0 +1,53 @@
+//! What the user turns off without removing it.
+
+use editor_api::{Commands, WorldView};
+use engine_api::ecs::{Component, Entity, Inactive};
+use engine_api::{Batch, Command, RemoveComponent, SetComponent};
+use scene_types::Hidden;
+
+/// Whether the entity itself is hidden, rather than one of its parents.
+pub fn is_hidden(world: WorldView, entity: Entity) -> bool {
+    world.is_enabled(entity, Hidden::ID) == Some(true)
+}
+
+pub fn is_any_visible(world: WorldView, entities: &[Entity]) -> bool {
+    entities.iter().any(|entity| !is_hidden(world, *entity))
+}
+
+pub fn set_hidden(world: WorldView, commands: &mut Commands, entities: &[Entity], hidden: bool) {
+    let label = if hidden { "Masquer" } else { "Afficher" };
+    mark(world, commands, label, entities, &Hidden, hidden);
+}
+
+pub fn is_any_active(world: WorldView, entities: &[Entity]) -> bool {
+    let is_active = |entity: &Entity| world.is_enabled(*entity, Inactive::ID) != Some(true);
+    entities.iter().any(is_active)
+}
+
+pub fn set_active(world: WorldView, commands: &mut Commands, entities: &[Entity], active: bool) {
+    let label = if active { "Activer" } else { "Désactiver" };
+    mark(world, commands, label, entities, &Inactive, !active);
+}
+
+/// Adds a component without content to the entities that need it, or removes it.
+fn mark<T: Component>(
+    world: WorldView,
+    commands: &mut Commands,
+    label: &str,
+    entities: &[Entity],
+    marker: &T,
+    is_marked: bool,
+) {
+    let has = |entity: &Entity| world.is_enabled(*entity, T::ID) == Some(true);
+    let changed = entities.iter().filter(|entity| has(entity) != is_marked);
+    let changes = changed.map(|entity| -> Box<dyn Command> {
+        match is_marked {
+            true => Box::new(SetComponent::new(*entity, marker)),
+            false => Box::new(RemoveComponent::new::<T>(*entity)),
+        }
+    });
+    let changes: Vec<_> = changes.collect();
+    if !changes.is_empty() {
+        commands.run(label, Batch(changes));
+    }
+}

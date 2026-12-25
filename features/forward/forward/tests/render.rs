@@ -2,14 +2,15 @@
 
 use engine::Engine;
 use engine_api::Assets;
-use engine_api::ecs::Entity;
+use engine_api::ecs::{ChildOf, Entity, Inactive};
 use glam::Vec3;
 use light_render_types::MAX_LIGHTS;
 use light_types::{DirectionalLight, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
-use render_api::{Pipeline, Value, Viewpoint};
+use render_api::{Lens, Pipeline, Value, Viewpoint};
 use scene_types::{
-    Camera, Filter, Image, Material, MaterialImages, Mesh, MeshInstance, Transform, Transparency,
+    Camera, Filter, Hidden, Image, Material, MaterialImages, Mesh, MeshInstance, Transform,
+    Transparency,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -521,6 +522,38 @@ fn a_lit_scene_looks_like_the_reference() {
 }
 
 #[test]
+fn what_is_hidden_or_inactive_is_not_drawn_and_gives_no_light() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::new(0.0, 0.0, 3.0));
+        studio.material("red", glowing(Vec3::X));
+        studio.material("white", matte(Vec3::ONE));
+        let red = studio.object("cube", "red", Transform::at(Vec3::Z));
+        studio.object("cube", "white", Transform::at(Vec3::NEG_Z));
+        let sun = studio.sun(Vec3::NEG_Z, 3.0);
+        let parent = studio.engine.world_mut().spawn(()).unwrap();
+        let world = studio.engine.world_mut();
+        world.insert(red, ChildOf(parent)).unwrap();
+        world.insert(parent, Hidden).unwrap();
+        let [r, g, _] = studio.center();
+        assert!(r > 100 && g > 100, "the white one is lit");
+
+        studio.engine.world_mut().insert(sun, Hidden).unwrap();
+        assert_eq!(studio.center(), [0; 3]);
+        let world = studio.engine.world_mut();
+        world.remove::<Hidden>(sun);
+        world.insert(sun, Inactive).unwrap();
+        assert_eq!(studio.center(), [0; 3]);
+
+        let world = studio.engine.world_mut();
+        world.remove::<Hidden>(parent);
+        assert!(studio.center()[0] > 100);
+        studio.engine.world_mut().insert(parent, Inactive).unwrap();
+        assert_eq!(studio.center(), [0; 3]);
+    });
+}
+
+#[test]
 fn a_viewpoint_replaces_the_camera_of_the_scene() {
     with_every_api(|studio| {
         studio.darken();
@@ -535,7 +568,7 @@ fn a_viewpoint_replaces_the_camera_of_the_scene() {
         let behind = Transform::at(Vec3::new(0.0, 0.0, -3.0)).looking_at(Vec3::ZERO);
         studio.renderer.viewpoint = Some(Viewpoint {
             place: behind.affine(),
-            field_of_view: 1.0,
+            lens: Lens::Perspective { field_of_view: 1.0 },
             near: 0.1,
         });
         let [r, _, b] = studio.center();

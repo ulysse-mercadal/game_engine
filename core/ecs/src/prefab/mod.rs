@@ -97,7 +97,7 @@ pub struct SavedComponent {
 /// the entity independent. If several entities have the same one, after a copy for
 /// instance, only the first follows the prefab.
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq)]
-#[component(id = "engine.prefab_instance", relation = "detach")]
+#[component(id = "engine.prefab_instance", relation = "detach", always_active)]
 pub struct PrefabInstance {
     /// Entity made from the root of the prefab, the same for the whole instance.
     pub root: Entity,
