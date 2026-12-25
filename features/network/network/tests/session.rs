@@ -286,6 +286,9 @@ fn change_script(party: &mut Party, script: &str) {
 
 /// With the same messages, everyone stays. A script that is wrong changes nothing. With
 /// other messages, they join again.
+///
+/// Each game looks at the file at its own times, so the client can have the new script first. It
+/// keeps talking, for the new script of the server to hear it too.
 #[test]
 fn a_new_script_is_used_while_the_games_run() {
     let script = r#"
@@ -293,8 +296,12 @@ fn a_new_script_is_used_while_the_games_run() {
         on_start("server", function() log("start") end)
         on_join(function(player) log("in " .. player) end)
         on_leave(function(player) log("out " .. player) end)
-        on_receive("hello", function() log("old") end)
-        on_start("client", function() send("hello", {}) end)
+        local has_heard = false
+        on_receive("hello", function()
+            if not has_heard then log("old") end
+            has_heard = true
+        end)
+        on_tick("client", function() send("hello", {}) end)
     "#;
     for transport in ["udp", "tcp"] {
         let script = format!("transport \"{transport}\"\n{script}");
