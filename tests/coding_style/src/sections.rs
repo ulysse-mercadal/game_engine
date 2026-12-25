@@ -14,7 +14,7 @@ pub fn check(function: &Function<'_>) -> Vec<Problem> {
     let documentation = documentation(function.attributes);
     let declared = arguments::declared(function.signature);
     let mut missing = Vec::new();
-    if documentation.is_empty() && (function.is_public || !declared.is_empty()) {
+    if !has_summary(&documentation) && (function.is_public || !declared.is_empty()) {
         missing.push("says nothing about what it does".to_string());
     }
     let documented = arguments::documented(section(&documentation, "# Arguments"));
@@ -62,8 +62,32 @@ fn section<'a>(documentation: &'a [String], title: &str) -> &'a [String] {
         return &[];
     };
     let rest = &documentation[start + 1..];
-    let end = rest.iter().position(|line| line.starts_with("# "));
-    &rest[..end.unwrap_or(rest.len())]
+    &rest[..next_title(rest)]
+}
+
+/// Index of the first title, or the number of lines without any. In an example, `# ` hides a
+/// line instead.
+///
+/// # Arguments
+///
+/// * `lines` - Lines to search in.
+fn next_title(lines: &[String]) -> usize {
+    let mut is_example = false;
+    let title = lines.iter().position(|line| {
+        is_example ^= line.starts_with("```");
+        !is_example && line.starts_with("# ")
+    });
+    title.unwrap_or(lines.len())
+}
+
+/// Whether something is written before the first section.
+///
+/// # Arguments
+///
+/// * `documentation` - Lines of the documentation.
+fn has_summary(documentation: &[String]) -> bool {
+    let summary = &documentation[..next_title(documentation)];
+    summary.iter().any(|line| !line.is_empty())
 }
 
 /// Tells how the section of the arguments differs from the declaration.
@@ -94,7 +118,7 @@ fn without(names: &[String], others: &[String]) -> String {
     names.join(", ")
 }
 
-/// Whether a function returns a `Result`, or an alias with such a name.
+/// Whether a function returns a `Result`, or an alias such as `LoadResult<T>`.
 ///
 /// # Arguments
 ///
@@ -106,6 +130,8 @@ fn can_fail(function: &Function<'_>) -> bool {
     let Type::Path(output) = output.as_ref() else {
         return false;
     };
-    let name = output.path.segments.last();
-    name.is_some_and(|segment| segment.ident.to_string().ends_with("Result"))
+    output.path.segments.last().is_some_and(|segment| {
+        let is_alias = segment.ident.to_string().ends_with("Result");
+        segment.ident == "Result" || (is_alias && !segment.arguments.is_empty())
+    })
 }

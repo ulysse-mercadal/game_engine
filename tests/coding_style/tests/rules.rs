@@ -166,3 +166,55 @@ fn a_chain_of_conditions_is_not_deep() {
     ";
     assert_eq!(problems(source), "");
 }
+
+#[test]
+fn safety_is_only_explained_in_front_of_unsafe_code() {
+    let source = "fn read() {\n// SAFETY: nothing to fear.\nlet a = 1;\nunsafe {}\n}";
+    assert!(problems(source).starts_with("2: comment in the code"));
+}
+
+#[test]
+fn sections_alone_do_not_say_what_a_function_does() {
+    let source = "
+        /// # Arguments
+        ///
+        /// * `offset` - How far.
+        fn translate(offset: f32) {}
+    ";
+    let expected = "5: `translate` says nothing about what it does";
+    assert_eq!(problems(source), expected);
+}
+
+#[test]
+fn a_hidden_line_of_an_example_is_not_a_title() {
+    let source = "
+        /// Moves.
+        ///
+        /// # Arguments
+        ///
+        /// ```
+        /// # let hidden = 1;
+        /// ```
+        /// * `type` - What to move.
+        fn translate(r#type: Kind) {}
+    ";
+    assert_eq!(problems(source), "");
+}
+
+#[test]
+fn a_private_trait_only_documents_arguments() {
+    assert_eq!(problems("trait Named { fn name(&self); }"), "");
+    assert_ne!(problems("pub trait Named { fn name(&self); }"), "");
+}
+
+#[test]
+fn a_type_named_result_is_not_a_failure() {
+    let source = "/// What is under the mouse.\npub fn hit() -> HitResult {}";
+    assert_eq!(problems(source), "");
+}
+
+#[test]
+fn what_a_loop_goes_through_is_outside_of_it() {
+    let source = "fn f() { if a { if b { for x in match c { _ => d } {} } } }";
+    assert_eq!(problems(source), "");
+}

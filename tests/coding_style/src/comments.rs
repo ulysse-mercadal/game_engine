@@ -54,10 +54,11 @@ fn collect(tokens: TokenStream, places: &mut Vec<Range<usize>>) {
 /// * `gap` - Bytes between the two tokens.
 fn check_gap(source: &str, gap: Range<usize>) -> Vec<Problem> {
     let mut problems = Vec::new();
+    let is_unsafe = is_unsafe(&source[gap.end..]);
     let mut place = gap.start;
     while let Some(start) = next_comment(&source[place..gap.end]) {
         let comment = &source[place + start..gap.end];
-        if !comment.starts_with(SAFETY) {
+        if !(is_unsafe && comment.starts_with(SAFETY)) {
             problems.push(Problem {
                 line: line_of(source, place + start),
                 message: MESSAGE.to_string(),
@@ -66,6 +67,16 @@ fn check_gap(source: &str, gap: Range<usize>) -> Vec<Problem> {
         place += start + length(comment);
     }
     problems
+}
+
+/// Whether the statement or the item that comes next uses `unsafe`.
+///
+/// # Arguments
+///
+/// * `code` - Starts with it, and goes on until the end of the file.
+fn is_unsafe(code: &str) -> bool {
+    let next = code.split(';').next();
+    next.is_some_and(|code| code.contains("unsafe"))
 }
 
 /// Index of the first comment of a text.

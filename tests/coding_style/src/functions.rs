@@ -1,6 +1,8 @@
-use syn::Visibility;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Block, File, ImplItemFn, ItemFn, ItemImpl, Signature, TraitItemFn};
+use syn::{
+    Attribute, Block, File, ForeignItemFn, ImplItemFn, ItemFn, ItemImpl, ItemTrait, Signature,
+    TraitItemFn, Visibility,
+};
 
 /// A function, wherever it is declared.
 pub struct Function<'ast> {
@@ -29,6 +31,7 @@ pub fn all(file: &File) -> Vec<Function<'_>> {
 struct Finder<'ast> {
     found: Vec<Function<'ast>>,
     is_in_trait_impl: bool,
+    is_in_public_trait: bool,
 }
 
 impl<'ast> Visit<'ast> for Finder<'ast> {
@@ -60,12 +63,29 @@ impl<'ast> Visit<'ast> for Finder<'ast> {
         visit::visit_impl_item_fn(self, function);
     }
 
+    fn visit_foreign_item_fn(&mut self, function: &'ast ForeignItemFn) {
+        self.found.push(Function {
+            attributes: &function.attrs,
+            signature: &function.sig,
+            body: None,
+            is_public: is_public(&function.vis),
+            is_inherited: false,
+        });
+    }
+
+    fn visit_item_trait(&mut self, declaration: &'ast ItemTrait) {
+        let is_public = is_public(&declaration.vis);
+        let outside = std::mem::replace(&mut self.is_in_public_trait, is_public);
+        visit::visit_item_trait(self, declaration);
+        self.is_in_public_trait = outside;
+    }
+
     fn visit_trait_item_fn(&mut self, function: &'ast TraitItemFn) {
         self.found.push(Function {
             attributes: &function.attrs,
             signature: &function.sig,
             body: function.default.as_ref(),
-            is_public: true,
+            is_public: self.is_in_public_trait,
             is_inherited: false,
         });
         visit::visit_trait_item_fn(self, function);

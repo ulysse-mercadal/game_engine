@@ -4,7 +4,8 @@ In the spirit of the Epitech style, for Rust: short functions that do one thing,
 reads without comments, and everything documented. There is no header at the top of files,
 and no fixed limit on the length of lines and functions.
 
-A rule marked ✔ is checked by the tests. The others are for reviews.
+A rule marked ✔ is checked by the tests, for the files that already follow it (see
+[Checking](#checking)). The others are for reviews.
 
 ## Functions
 
@@ -46,7 +47,7 @@ pub fn translate(object: &mut Object, offset: Vec3) -> Result<Vec3, Locked> {
 
 - ✔ No comment in the code. A better name or a smaller function replaces the ones that say
   what the code does. The ones that say why go in the documentation of the function.
-- ✔ The only exception is `// SAFETY:` in front of an `unsafe` block, which Clippy asks for.
+- ✔ The only exception is `// SAFETY:` in front of `unsafe`, which Clippy asks for.
 
 ## Names
 
