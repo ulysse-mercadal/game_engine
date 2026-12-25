@@ -74,6 +74,5 @@ pub fn translate(object: &mut Object, offset: Vec3) -> Result<Vec3, Locked> {
 cargo run -p coding_style -- features/light core/ecs/src/event.rs
 ```
 
-It lists what to change in these files and folders. The tests check those of
-`tests/coding_style/checked.txt`. New files go in this list, and older ones once they follow
-the rules. A file never leaves it.
+It lists what to change in these files and folders. The tests check every Rust file of the
+project.

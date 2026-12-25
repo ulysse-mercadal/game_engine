@@ -23,7 +23,7 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 `cmake --build --preset lint` checks format and lints.
 
 The rules for the code are in [CODING_STYLE.md](CODING_STYLE.md), and `cargo run -p coding_style -- .`
-lists what does not follow them yet.
+lists what does not follow them.
 
 ## Branches
 
