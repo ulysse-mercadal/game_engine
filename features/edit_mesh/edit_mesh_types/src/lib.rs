@@ -14,6 +14,7 @@ mod import;
 mod mesh;
 mod mix;
 mod near;
+pub mod numbers;
 mod polygon;
 mod render;
 mod topology;

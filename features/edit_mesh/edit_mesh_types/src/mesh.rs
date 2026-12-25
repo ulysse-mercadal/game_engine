@@ -78,6 +78,11 @@ impl EditMesh {
     ) -> Result<Self, EditMeshError> {
         check_faces(positions.len(), faces)?;
         check_edges(positions.len(), loose)?;
+        let mut seen = HashSet::new();
+        let mut loose_ends = loose.iter().map(|[a, b]| [a.min(b), a.max(b)]);
+        if let Some(twice) = loose_ends.position(|ends| !seen.insert(ends)) {
+            return Err(EditMeshError::WrongEdge(twice));
+        }
         let nothing = Self::default();
         let mut builder = MeshBuilder::new(&nothing);
         for position in positions {
@@ -96,16 +101,18 @@ impl EditMesh {
     /// Whether nobody could see the difference: only what the user selected or hid to edit it,
     /// and other values [for tools](names::FOR_TOOLS), may not be the same.
     pub fn looks_like(&self, other: &Self) -> bool {
-        let seen = |mesh: &Self| {
-            let attributes = mesh.attributes.iter();
-            let is_seen = |it: &&Attribute| !it.name.starts_with(names::FOR_TOOLS);
-            attributes.filter(is_seen).cloned().collect()
-        };
-        let bare = |mesh: &Self| Self {
-            attributes: seen(mesh),
-            ..mesh.clone()
-        };
-        bare(self).is_same(&bare(other))
+        self.without_tools().is_same(&other.without_tools())
+    }
+
+    /// The same mesh without the values that are only [for tools](names::FOR_TOOLS).
+    #[must_use]
+    pub fn without_tools(&self) -> Self {
+        let attributes = self.attributes.iter();
+        let is_seen = |it: &&Attribute| !it.name.starts_with(names::FOR_TOOLS);
+        Self {
+            attributes: attributes.filter(is_seen).cloned().collect(),
+            ..self.clone()
+        }
     }
 
     /// Looks first at what both share, which is faster than comparing it.
@@ -310,24 +317,35 @@ impl EditMesh {
     }
 }
 
+/// Fails if a face has less than three vertices, or one of them twice.
+///
+/// # Arguments
+///
+/// * `vertices` - How many vertices the mesh has.
+/// * `faces` - The vertices around each face.
 pub(crate) fn check_faces(vertices: usize, faces: &[Vec<u32>]) -> Result<(), EditMeshError> {
-    let mut seen = HashSet::new();
+    let mut sorted = Vec::new();
     for (index, face) in faces.iter().enumerate() {
         check_vertices("face", index, vertices, face)?;
-        seen.clear();
-        if face.len() < 3 || !face.iter().all(|vertex| seen.insert(*vertex)) {
+        sorted.clone_from(face);
+        sorted.sort_unstable();
+        if face.len() < 3 || sorted.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(EditMeshError::WrongFace(index));
         }
     }
     Ok(())
 }
 
+/// Fails if an edge does not have two ends.
+///
+/// # Arguments
+///
+/// * `vertices` - How many vertices the mesh has.
+/// * `edges` - The ends of each edge.
 pub(crate) fn check_edges(vertices: usize, edges: &[[u32; 2]]) -> Result<(), EditMeshError> {
-    let mut seen = HashSet::new();
     for (index, edge) in edges.iter().enumerate() {
         check_vertices("edge", index, vertices, edge)?;
-        let [a, b] = *edge;
-        if a == b || !seen.insert([a.min(b), a.max(b)]) {
+        if edge[0] == edge[1] {
             return Err(EditMeshError::WrongEdge(index));
         }
     }

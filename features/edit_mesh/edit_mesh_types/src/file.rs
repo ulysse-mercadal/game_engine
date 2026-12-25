@@ -1,7 +1,6 @@
-use crate::mesh::{check_edges, check_faces};
-use crate::{
-    Attribute, Domain, EditMesh, EditMeshError, MeshBuilder, Mix, Values, Weight, Weights,
-};
+use crate::mesh::{Corner, check_edges, check_faces};
+use crate::numbers::{Reader, Writer, damaged};
+use crate::{Attribute, Domain, EditMesh, EditMeshError, Values, Weight, Weights};
 use glam::{Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -159,30 +158,93 @@ impl Header {
     }
 }
 
-/// Edges stay in the same order, since their attributes follow it.
+/// Puts a mesh back together. Edges stay in the same order, since their attributes follow it.
+///
+/// # Arguments
+///
+/// * `positions` - Where the vertices are.
+/// * `edges` - The two ends of each edge.
+/// * `faces` - The vertices around each face.
 fn rebuild(
     positions: Vec<Vec3>,
     edges: &[[u32; 2]],
     faces: &[Vec<u32>],
 ) -> Result<EditMesh, EditMeshError> {
-    check_edges(positions.len(), edges)?;
     check_faces(positions.len(), faces)?;
-    let nothing = EditMesh::default();
-    let mut builder = MeshBuilder::new(&nothing);
-    for position in positions {
-        builder.vertex(position, Mix::nothing());
-    }
-    for edge in edges {
-        builder.edge(*edge, Mix::nothing());
-    }
+    let edges: Vec<_> = edges.iter().map(|[a, b]| [*a.min(b), *a.max(b)]).collect();
+    let finder = EdgeFinder::new(positions.len(), &edges)?;
+    let mut corners = Vec::with_capacity(faces.iter().map(Vec::len).sum());
+    let mut face_ends = Vec::with_capacity(faces.len());
     for face in faces {
-        let corners = face.iter().map(|vertex| (*vertex, Mix::nothing()));
-        builder.face(corners, Mix::nothing());
+        let next = face.iter().cycle().skip(1);
+        for (vertex, next) in face.iter().zip(next) {
+            let edge = finder.find([*vertex, *next]);
+            let edge = edge.ok_or_else(|| damaged("the side of a face has no edge"))?;
+            let vertex = *vertex;
+            corners.push(Corner { vertex, edge });
+        }
+        face_ends.push(corners.len() as u32);
     }
-    let mesh = builder.finish();
-    match mesh.count(Domain::Edge) == edges.len() {
-        true => Ok(mesh),
-        false => Err(damaged("the side of a face has no edge")),
+    Ok(EditMesh {
+        positions: Arc::new(positions),
+        edges: Arc::new(edges),
+        face_ends: Arc::new(face_ends),
+        corners: Arc::new(corners),
+        ..EditMesh::default()
+    })
+}
+
+/// Finds edges by their ends, faster than a map would.
+struct EdgeFinder {
+    /// Where the edges of each vertex start in `others`, then where the last ones end.
+    starts: Vec<u32>,
+    /// The highest vertex of each edge with the edge, by lowest vertex then in order.
+    others: Vec<(u32, u32)>,
+}
+
+impl EdgeFinder {
+    /// Fails if an edge is there twice, or does not have two ends.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertices` - How many vertices there are.
+    /// * `edges` - The ends of each edge, the lowest one first.
+    fn new(vertices: usize, edges: &[[u32; 2]]) -> Result<Self, EditMeshError> {
+        check_edges(vertices, edges)?;
+        let mut starts = vec![0; vertices + 1];
+        for [low, _] in edges {
+            starts[*low as usize + 1] += 1;
+        }
+        for vertex in 0..vertices {
+            starts[vertex + 1] += starts[vertex];
+        }
+        let mut next = starts.clone();
+        let mut others = vec![(0, 0); edges.len()];
+        for (index, [low, high]) in edges.iter().enumerate() {
+            let place = &mut next[*low as usize];
+            others[*place as usize] = (*high, index as u32);
+            *place += 1;
+        }
+        for range in starts.windows(2) {
+            let others = &mut others[range[0] as usize..range[1] as usize];
+            others.sort_unstable();
+            if let Some(twice) = others.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+                return Err(EditMeshError::WrongEdge(twice[1].1 as usize));
+            }
+        }
+        Ok(Self { starts, others })
+    }
+
+    /// The edge between two vertices.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The vertices, in any order.
+    fn find(&self, [a, b]: [u32; 2]) -> Option<u32> {
+        let low = a.min(b) as usize;
+        let others = &self.others[self.starts[low] as usize..self.starts[low + 1] as usize];
+        let place = others.binary_search_by_key(&a.max(b), |(other, _)| *other);
+        Some(others[place.ok()?].1)
     }
 }
 
@@ -199,21 +261,7 @@ fn split<T: Clone>(items: &[T], sizes: &[u32]) -> Result<Vec<Vec<T>>, EditMeshEr
     lists.ok_or_else(|| damaged("the lengths of its lists are wrong"))
 }
 
-fn damaged(why: &str) -> EditMeshError {
-    EditMeshError::Damaged(why.to_owned())
-}
-
-struct Writer(Vec<u8>);
-
 impl Writer {
-    fn integers(&mut self, values: impl Iterator<Item = u32>) {
-        self.0.extend(values.flat_map(u32::to_le_bytes));
-    }
-
-    fn floats(&mut self, values: impl Iterator<Item = f32>) {
-        self.0.extend(values.flat_map(f32::to_le_bytes));
-    }
-
     fn values(&mut self, values: &Values) {
         match values {
             Values::Bool(values) => self.integers(values.iter().map(|it| u32::from(*it))),
@@ -226,42 +274,7 @@ impl Writer {
     }
 }
 
-/// What is left to read. Nothing is allocated for more than what the file has.
-struct Reader<'a>(&'a [u8]);
-
-impl<'a> Reader<'a> {
-    fn bytes(&mut self, count: usize) -> Result<&'a [u8], EditMeshError> {
-        let parts = self.0.split_at_checked(count);
-        let (bytes, rest) = parts.ok_or_else(|| damaged("the end is missing"))?;
-        self.0 = rest;
-        Ok(bytes)
-    }
-
-    fn integer(&mut self) -> Result<u32, EditMeshError> {
-        Ok(self.integers(1)?[0])
-    }
-
-    fn numbers(
-        &mut self,
-        count: usize,
-    ) -> Result<impl Iterator<Item = [u8; 4]> + 'a, EditMeshError> {
-        let bytes = self.bytes(count.saturating_mul(4))?;
-        Ok(bytes.as_chunks::<4>().0.iter().copied())
-    }
-
-    fn integers(&mut self, count: usize) -> Result<Vec<u32>, EditMeshError> {
-        Ok(self.numbers(count)?.map(u32::from_le_bytes).collect())
-    }
-
-    fn floats(&mut self, count: usize) -> Result<Vec<f32>, EditMeshError> {
-        Ok(self.numbers(count)?.map(f32::from_le_bytes).collect())
-    }
-
-    fn vectors<const N: usize>(&mut self, count: usize) -> Result<Vec<[f32; N]>, EditMeshError> {
-        let values = self.floats(count.saturating_mul(N))?;
-        Ok(values.as_chunks::<N>().0.to_vec())
-    }
-
+impl Reader<'_> {
     fn values(&mut self, kind: Kind, count: usize) -> Result<Values, EditMeshError> {
         Ok(match kind {
             Kind::Bool => {
