@@ -496,3 +496,36 @@ fn two_strokes_of_a_frame_are_undone_one_after_the_other() {
     press(&mut window, Modifiers::COMMAND, Key::Z);
     assert_eq!(pixels(&window, object), before);
 }
+
+#[test]
+fn a_stroke_right_after_a_click_elsewhere_is_painted() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let [other, own] = other_and_own(&mut window, object);
+    let before = pixels(&window, object);
+    window.hover_at(other);
+    window.drag_at(other);
+    window.run_steps(2);
+    window.input_mut().events.push(button(other, false));
+    draw_in_a_frame(&mut window, &[&[own, own + vec2(20.0, 0.0)]]);
+    assert!(changed(&before, &pixels(&window, object)) > 0);
+}
+
+/// Each one is undone by itself.
+#[test]
+fn each_click_of_a_frame_fills() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    click(&mut window, "Remplir");
+    let center = below_tab(&window, "Image");
+    let before = pixels(&window, object);
+    window.hover_at(center);
+    window.run_steps(2);
+    draw_in_a_frame(&mut window, &[&[center], &[center]]);
+    let undo = |window: &mut Window| press(window, Modifiers::COMMAND, Key::Z);
+    undo(&mut window);
+    let once = pixels(&window, object);
+    undo(&mut window);
+    assert_ne!(once, before);
+    assert_eq!(pixels(&window, object), before);
+}
