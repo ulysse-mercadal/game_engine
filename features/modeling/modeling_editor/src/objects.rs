@@ -6,8 +6,8 @@ use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, Batch, Command, CommandError, Duplicate, Spawn};
-use modeling_editor_types::LastOperation;
-use modeling_types::{MakeEditable, OwnMeshes, free_path};
+use modeling_editor_types::{LastOperation, MakeMeshEditable};
+use modeling_types::{OwnMeshes, free_path};
 use scene_types::{Mesh, MeshInstance, Name, Transform};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -35,7 +35,9 @@ fn drawn(world: WorldView, object: Entity) -> Option<MeshInstance> {
 /// * `object` - the one to change
 pub fn make_editable(world: WorldView, commands: &mut Commands, object: Entity) {
     if world.get::<EditableMesh>(object).is_none() && can_edit(world, object) {
-        commands.run(tr("Make the mesh editable"), MakeEditable(object));
+        commands.act(&MakeMeshEditable {
+            object: Some(object),
+        });
     }
 }
 

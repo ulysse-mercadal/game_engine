@@ -54,13 +54,16 @@ features/inspector/inspector_editor/src/summary.rs
 features/material
 features/material/material_editor/src/actions.rs
 features/modeling/modeling_editor/src/operation_panel.rs
+features/modeling/modeling_editor_types/src/actions.rs
 features/modeling/modeling_editor_types/src/last.rs
 features/modeling/modeling_editor_types/src/running.rs
 features/modeling/modeling_types/src/own.rs
 features/network/network_editor/src/actions.rs
 features/network/network_types/src/wanted.rs
 features/paint
+features/paint/paint_editor/src/actions.rs
 features/rig
+features/rig/rig_editor/src/weights/actions.rs
 features/scene/scene_editor/src/actions.rs
 features/scene/scene_editor_types/src/hint.rs
 features/skeleton/skeleton/src/clips.rs

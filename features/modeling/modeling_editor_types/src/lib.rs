@@ -1,11 +1,13 @@
 //! What the plugins that bring modifiers and operations tell to the workspace of modeling.
 
+mod actions;
 mod kept;
 mod last;
 mod modifier;
 mod operation;
 mod running;
 
+pub use actions::MakeMeshEditable;
 pub use kept::KeptSettings;
 pub use last::LastOperation;
 pub use modifier::{ModifierLook, ModifierLooks};

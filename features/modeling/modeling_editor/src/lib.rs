@@ -23,13 +23,13 @@ mod toolbar;
 use asset_editor_types::AssetKinds;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Place, SavedFiles,
-    ToolbarParts, Workspace, export_editor_plugin,
+    ActionLook, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Place,
+    SavedFiles, ToolbarParts, Workspace, export_editor_plugin,
 };
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::ValueEditors;
-use modeling_editor_types::{MODELING, ModifierLooks, OperationLooks};
+use modeling_editor_types::{MODELING, MakeMeshEditable, ModifierLooks, OperationLooks};
 use modifiers_panel::ModifiersPanel;
 use operation_panel::OperationPanel;
 use render_api::Pipeline;
@@ -55,6 +55,9 @@ impl EditorPlugin for ModelingEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        registrar.action(ActionLook::<MakeMeshEditable>::new(
+            "Make the mesh editable",
+        ));
         registrar.workspace(workspace());
         registrar.workspace_panel(OPERATION, OperationPanel::default());
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);

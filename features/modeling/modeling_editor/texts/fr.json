@@ -44,7 +44,9 @@
   "Snap: move by steps": "Aimant : avancer par pas",
   "Stop the game to change it.": "Arrêtez le jeu pour le modifier.",
   "The mesh would be too large": "Le maillage serait trop grand",
+  "The object has no mesh": "L'objet n'a pas de maillage",
   "The operation is not there anymore": "L'opération n'est plus là",
+  "This mesh can be edited already": "Ce maillage peut déjà être modifié",
   "This mesh comes from a file. Modifiers need one of their own.": "Ce maillage vient d'un fichier. Les modificateurs ont besoin d'un maillage propre à l'objet.",
   "Vertices": "Sommets"
 }

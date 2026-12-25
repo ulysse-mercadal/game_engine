@@ -1,3 +1,4 @@
+use crate::actions::CreateTexture;
 use crate::settings::{BrushValues, PaintSettings};
 use crate::surface::has_uvs;
 use crate::target::{Missing, Target};
@@ -113,10 +114,11 @@ fn texture_fields(
     }
     ui.add_space(4.0);
     let button = Button::new(tr("Create the texture")).icon(Icon::Add);
-    if button.kind(ButtonKind::Main).wide().show(ui).clicked()
-        && let Some(change) = target.create_image(ctx.world, settings.size)
-    {
-        ctx.commands.run(tr("Create the texture"), change);
+    if button.kind(ButtonKind::Main).wide().show(ui).clicked() {
+        ctx.commands.act(&CreateTexture {
+            size: settings.size,
+            ..CreateTexture::default()
+        });
     }
 }
 

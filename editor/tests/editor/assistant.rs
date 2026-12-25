@@ -4,6 +4,7 @@ use crate::scenes::Copy;
 use crate::window::*;
 use ai_link::{Client, Content, Place, Reply};
 use animation_types::Curves;
+use edit_mesh_types::{EditableMesh, StoredMesh};
 use editor_api::egui::{Key, Modifiers};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Input};
@@ -666,4 +667,84 @@ fn an_ai_writes_the_protocol_of_a_network_game() {
     undo(&mut session.window);
     let none = json!([{ "action": "network.read_script" }]);
     session.refused("run_actions", json!({ "label": "Lire", "actions": none }));
+}
+
+#[test]
+fn an_ai_paints_an_object() {
+    let mut session = Session::new();
+    let object = object_with_mesh(&session.window);
+    let object = json!(format!("{object:?}"));
+    let line = |more: Value| {
+        let mut settings = json!({ "object": object, "color": [1, 0, 0], "radius": 3 });
+        let all = settings.as_object_mut().unwrap();
+        all.extend(more.as_object().unwrap().clone());
+        json!({ "action": "paint.stroke", "settings": settings })
+    };
+    let texture = json!({ "object": object, "slot": "material.color", "size": 32 });
+    let made = run(
+        &mut session,
+        json!([
+            { "action": "paint.create_texture", "settings": texture },
+            line(json!({ "points": [[4, 16], [28, 16]] })),
+        ]),
+    );
+    let name = made.split_once(" \"").map(|(_, rest)| rest);
+    let name = name.and_then(|rest| rest.split('"').next());
+    let name = name.unwrap_or_else(|| panic!("{made}")).to_owned();
+    let color = |session: &Session, x: usize, y: usize| {
+        let assets = session.window.state().world().resource::<Assets>().unwrap();
+        let image = assets.get::<Image>(&name).unwrap();
+        image.pixels()[(y * 32 + x) * 4 + 1]
+    };
+    let before = color(&session, 16, 2);
+    assert!(color(&session, 16, 16) < before);
+
+    let nowhere = json!([line(json!({ "points": [[500, 500]] }))]);
+    let nowhere = json!({ "label": "Non", "actions": nowhere });
+    let why = session.refused("run_actions", nowhere);
+    assert!(why.contains("ne touche rien"), "{why}");
+    let wrong = json!([line(json!({ "points": [[4, 4]], "brush": "no.such" }))]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": wrong }));
+    assert!(why.contains("n’existe pas"), "{why}");
+}
+
+#[test]
+fn an_ai_paints_the_weights_of_a_bone() {
+    let mut session = Session::new();
+    let object = object_with_mesh(&session.window);
+    let name = json!(format!("{object:?}"));
+    let bone = |y| {
+        let settings = json!({ "place": [0.0, y, 0.0], "name": "Leg" });
+        json!({ "action": "rig.add_bone", "settings": settings })
+    };
+    let paint = |bone: &str, points: Value| {
+        let settings = json!({ "object": name, "bone": bone, "points": points });
+        json!({ "action": "rig.paint_weights", "settings": settings })
+    };
+    let alone = json!({ "label": "Non", "actions": [paint("Leg", json!([]))] });
+    session.refused("run_actions", alone);
+    let attach = json!({ "objects": [name], "bone": "$1" });
+    let actions = json!([
+        bone(0.0),
+        { "action": "rig.attach", "settings": attach },
+        { "action": "rig.paint_weights", "settings": {
+            "object": name, "bone": "Leg", "weight": 0.25, "keeps_sum": false,
+        } },
+    ]);
+    run(&mut session, actions);
+    let world = session.window.state().world();
+    let mesh = world.get::<EditableMesh>(object).unwrap().path.clone();
+    let assets = world.resource::<Assets>().unwrap();
+    let mesh = &assets.get::<StoredMesh>(&mesh).unwrap().0;
+    assert_eq!(mesh.weights().groups(), ["Leg"]);
+    let count = mesh.positions().len() as u32;
+    assert!((0..count).all(|vertex| (mesh.weights().value(vertex, 0) - 0.25).abs() < 1e-3));
+    drop(assets);
+
+    let far = paint("Leg", json!([[900.0, 0.0, 0.0]]));
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": [far] }));
+    assert!(why.contains("ne touche rien"), "{why}");
+    let wrong = paint("Arm", json!([]));
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": [wrong] }));
+    assert!(why.contains("Leg"), "{why}");
 }

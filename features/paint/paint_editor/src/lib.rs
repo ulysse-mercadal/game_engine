@@ -1,5 +1,6 @@
 //! Paints the textures of the objects in the view of the scene, or flat.
 
+mod actions;
 mod brush_panel;
 mod hand;
 mod image_panel;
@@ -40,6 +41,7 @@ impl EditorPlugin for PaintEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        actions::register(registrar);
         registrar.extension_point::<Brushes>();
         registrar.extension_point::<BlendModes>();
         registrar.extension_point::<Falloffs>();

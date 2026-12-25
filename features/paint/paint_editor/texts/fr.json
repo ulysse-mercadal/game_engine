@@ -1,5 +1,7 @@
 {
   "Accumulate": "Accumuler",
+  "An image cannot have this size": "Une image ne peut pas avoir cette taille",
+  "Angle": "Angle",
   "Blending": "Fusion",
   "Brush": "Pinceau",
   "Color": "Couleur",
@@ -8,6 +10,7 @@
   "Ctrl + click chooses the place to copy.": "Ctrl + clic choisit l’endroit à copier.",
   "Do not paint": "Ne pas peindre",
   "Edges of the paint": "Bords",
+  "Eye": "Œil",
   "Falloff": "Atténuation",
   "Image": "Image",
   "Margin": "Marge",
@@ -34,13 +37,20 @@
   "Symmetry": "Symétrie",
   "Texture": "Texture",
   "The back": "Arrière",
+  "The brush goes nowhere": "Le pinceau ne va nulle part",
+  "The brush touches nothing there": "Le pinceau ne touche rien à cet endroit",
+  "The eye looks at its own place": "L’œil regarde sa propre place",
   "The texture is not read.": "La texture n’est pas lue.",
   "The texture is too large": "La texture est trop grande",
+  "There is a texture already": "Il y a déjà une texture",
+  "There is no texture. Create it with `paint.create_texture`.": "Il n’y a pas de texture. Créez-la avec `paint.create_texture`.",
   "There is nothing to paint.": "Il n’y a rien à peindre.",
+  "This brush needs a place to copy": "Ce pinceau a besoin d’un endroit à copier",
   "This mesh does not say where its texture goes: it has no UV map.": "Ce maillage n’indique pas où va sa texture : il n’a pas de carte UV.",
   "Tolerance": "Tolérance",
   "UV map": "Carte UV",
   "Value": "Valeur",
   "What is hidden": "Caché",
-  "Whole image": "Image entière"
+  "Whole image": "Image entière",
+  "`{given}` does not exist. Choices: {known}": "`{given}` n’existe pas. Choix : {known}"
 }

@@ -251,5 +251,5 @@ fn run_all<C: Command + 'static>(
     changes: Vec<C>,
 ) {
     let label = format!("{} {}", tr(label), ctx.looks.title(component));
-    ctx.commands.run(label, Batch::of(changes.into_iter()));
+    ctx.commands.run(label, Batch::of(changes));
 }
