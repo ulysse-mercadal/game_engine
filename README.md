@@ -144,6 +144,10 @@ comes from, with a `Mix`, and every attribute follows, those of other plugins in
 They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
 What is drawn is computed from it.
 
+Saving a scene also writes what is drawn once the modifiers are applied, in a file `.meshes`
+next to the scene. Games read it instead of computing it. Each mesh there is found by what it
+was computed from, so a file that is out of date only makes the game compute what changed.
+
 ### Modeling
 
 The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is over the view.

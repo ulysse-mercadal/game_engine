@@ -6,7 +6,8 @@ use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest
 use glam::Vec3;
 use modeling_types::{
     ApplyModifier, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
-    ModifierError, Places, StackedModifier, provide_modifier,
+    ModifierError, Places, ReadyKey, ReadyMeshes, Recipe, StackedModifier, describe,
+    provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -398,4 +399,63 @@ fn hidden_faces_are_only_left_out_while_the_mesh_is_edited() {
     undo.apply(it.world()).unwrap();
     it.update();
     assert_eq!(it.drawn(object).len(), 1);
+}
+
+/// An object pushed toward another one, that is 1 away.
+fn pushed(it: &mut Fixture) -> (Entity, Entity) {
+    let object = it.object();
+    let target = it.world().spawn(Transform::at(Vec3::X)).unwrap();
+    let modifier = it.push(object, 0, 0.0);
+    it.world().get_mut::<Push>(modifier).unwrap().toward = Some(target);
+    (object, target)
+}
+
+/// A game whose scene has a triangle that no modifier gives, as if it had been computed from
+/// what `editor` shows. Its entities do not have the same numbers.
+fn game(editor: &Fixture, object: Entity) -> Fixture {
+    let world = editor.engine.world();
+    let recipe = Recipe::read(world, object).unwrap();
+    let key = ReadyKey::new(&recipe.source).with_steps(&describe(world, &recipe).unwrap());
+    let mut ready = ReadyMeshes::default();
+    ready.insert(key, &recipe.source, &triangle(42.0));
+    let mut game = Fixture::new();
+    let scene = Path::new("test.scene");
+    let path = game.folder.path().join(ready_path(scene));
+    std::fs::write(path, ready.to_bytes()).unwrap();
+    let mut assets = game.world().resource_mut::<Assets>().unwrap();
+    assets.scene = Some(scene.to_owned());
+    drop(assets);
+    for _ in 0..3 {
+        game.world().spawn(Transform::default()).unwrap();
+    }
+    game
+}
+
+#[test]
+fn a_game_reads_what_was_computed_ahead_of_time() {
+    let mut editor = Fixture::new();
+    let (object, _) = pushed(&mut editor);
+    editor.update();
+    assert_eq!(editor.x(object), 2.0);
+    let mut game = game(&editor, object);
+    let (object, target) = pushed(&mut game);
+    game.update();
+    assert_eq!(game.x(object), 42.0);
+    assert_eq!(game.drawn(object).len(), 1);
+
+    *game.world().get_mut::<Transform>(target).unwrap() = Transform::at(Vec3::X * 4.0);
+    game.update();
+    assert_eq!(game.x(object), 8.0, "it was not computed for that place");
+}
+
+#[test]
+fn a_game_computes_what_was_changed_since() {
+    let mut editor = Fixture::new();
+    let (object, _) = pushed(&mut editor);
+    editor.update();
+    let mut game = game(&editor, object);
+    write(game.folder.path(), &triangle(1.0));
+    let (object, _) = pushed(&mut game);
+    game.update();
+    assert_eq!(game.x(object), 4.0);
 }

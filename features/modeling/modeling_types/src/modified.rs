@@ -1,4 +1,4 @@
-use crate::{ModifierStep, StackedModifier};
+use crate::{ModifierStep, Recipe, StackedModifier};
 use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
 use engine_api::ecs::{ChildOf, Entity, Resource, World};
 use engine_api::{Assets, Batch, Command, CommandError, Despawn, Extensions};
@@ -13,6 +13,8 @@ pub struct ModifiedMeshes(pub HashMap<Entity, Arc<Modified>>);
 
 #[derive(Clone, Debug, Default)]
 pub struct Modified {
+    /// What the mesh was computed from.
+    pub recipe: Recipe,
     /// The mesh that is drawn.
     pub mesh: Arc<EditMesh>,
     /// For each mesh that the renderer gets, by name, the vertex of `mesh` that each of its

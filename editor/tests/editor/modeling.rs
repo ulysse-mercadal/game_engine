@@ -10,7 +10,9 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
 use glam::Vec3;
 use mesh_tools_types::Selection;
-use modeling_types::{ModifiedMeshes, StackedModifier};
+use modeling_types::{
+    ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
+};
 use scene_types::{Hidden, MeshInstance, Transform};
 use std::sync::Arc;
 
@@ -330,6 +332,34 @@ fn the_mesh_of_a_model_becomes_editable_and_is_saved() {
     drop(assets);
     undo(&mut window);
     no_message(&window);
+}
+
+#[test]
+fn saving_the_scene_computes_the_meshes_for_the_game() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    open_tab(&mut window, MODELING);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::SHIFT, Key::A);
+    click(&mut window, "Cube");
+    click(&mut window, "Ajouter un modificateur");
+    click(&mut window, "Subdivision");
+    let object = main_object(&mut window);
+    let path = window.state().world().get::<EditableMesh>(object);
+    let path = path.unwrap().path.clone();
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    no_message(&window);
+
+    let mut window = copy.open();
+    wait(&mut window);
+    let world = window.state().world();
+    let objects = world.query::<(Entity, &EditableMesh)>();
+    let object = objects.iter().find(|(_, mesh)| mesh.path == path);
+    let recipe = Recipe::read(world, object.expect("it is saved").0).unwrap();
+    let key = ReadyKey::new(&recipe.source).with_steps(&describe(world, &recipe).unwrap());
+    let scene = copy.0.path().join("scenes/start.scene");
+    let ready = ReadyFile::new(ready_path(&scene)).read(key, &recipe.source);
+    assert_eq!(ready.unwrap().mesh.count(Domain::Face), 24);
 }
 
 #[test]

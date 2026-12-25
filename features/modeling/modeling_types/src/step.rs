@@ -1,6 +1,6 @@
 use crate::{ModifierError, ModifierKind, ModifierSettings, Modifiers, Places};
 use edit_mesh_types::EditMesh;
-use engine_api::ecs::{Entity, World};
+use engine_api::ecs::{Entity, Prefab, World};
 use engine_api::{Extensions, SharedExtension};
 
 /// One modifier of an object, ready to be applied on any thread.
@@ -41,6 +41,28 @@ impl ModifierStep {
         self.modifier == other.modifier
             && self.settings.is_same(&*other.settings)
             && self.places == other.places
+    }
+
+    /// Everything that changes its result, as a text that does not depend on the numbers that
+    /// entities have at the moment. `None` if the settings cannot be written.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifier is.
+    pub fn describe(&self, world: &World) -> Option<String> {
+        let others = self.kind.call(|_| self.settings.objects())?;
+        let number = |entity| {
+            let position = others.iter().position(|other| *other == entity);
+            position.map_or(Entity::default(), |it| Prefab::reference(it as u32))
+        };
+        let id = self.kind.call(|kind| kind.component())?;
+        let saved = world.save_component_with(self.modifier, id, &number)?;
+        let saved = saved.ok()?;
+        let places = others.iter().map(|other| self.places.get(*other));
+        let places = places.map(|place| Some(place?.to_cols_array().map(f32::to_bits)));
+        let places: Vec<_> = places.collect();
+        let (version, settings) = (saved.version, saved.value);
+        Some(format!("{id} {version} {settings} {places:?}\n"))
     }
 
     /// Whether it changes when other objects move.
