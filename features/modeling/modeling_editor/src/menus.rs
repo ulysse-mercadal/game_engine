@@ -1,11 +1,36 @@
-//! The menus of the operations, in the view and in the bar.
+//! The menus of the operations.
 
 use crate::keys;
-use crate::operations::Choice;
+use crate::operations::{Choice, menus as menus_of};
 use edit_mesh_types::Domain;
-use editor_api::egui::Ui;
-use editor_api::ui_kit::{Entry, tr};
+use editor_api::egui::{Align, Layout, Rect, Response, Ui, UiBuilder, vec2};
+use editor_api::ui_kit::{Button, Entry, menu, size, tr};
 use modeling_editor_types::menus;
+
+/// A line of buttons over the image, below those of the view.
+pub fn bar(ui: &mut Ui, view: Rect) -> Ui {
+    let space = vec2(view.width() - 20.0, size::FIELD);
+    let place = Rect::from_min_size(view.min + vec2(10.0, 46.0), space);
+    let layout = Layout::left_to_right(Align::Center);
+    let mut bar = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
+    bar.spacing_mut().item_spacing.x = 4.0;
+    bar
+}
+
+pub fn button(ui: &mut Ui, label: &str) -> Response {
+    Button::new(tr(label)).show(ui)
+}
+
+/// A button for each menu of these operations. Returns the operation that the user clicks.
+pub fn buttons(ui: &mut Ui, choices: &[Choice]) -> Option<Choice> {
+    let mut chosen = None;
+    for shown in menus_of(choices) {
+        menu(&button(ui, shown.label), |ui| {
+            chosen = entries(ui, choices, shown.id).or(chosen.take());
+        });
+    }
+    chosen
+}
 
 /// Shows the lines of a menu, and returns the one that the user clicks.
 pub fn entries(ui: &mut Ui, choices: &[Choice], menu: &str) -> Option<Choice> {

@@ -1,13 +1,13 @@
 //! What the user does to the objects without leaving the workspace.
 
-use crate::keys::is_pressed;
-use crate::menus::entries;
+use crate::keys::{self, is_pressed};
+use crate::menus::{bar, button, buttons, entries};
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::objects::{self, CopyObjects};
 use crate::operations::choices;
 use crate::state::Modeling;
 use editor_api::egui::{Id, Key, KeyboardShortcut, Modifiers, Ui};
-use editor_api::ui_kit::{Icon, menu_at_pointer, tr};
+use editor_api::ui_kit::{Entry, Icon, menu, menu_at_pointer, tr};
 use engine_api::DespawnAll;
 use modeling_editor_types::menus;
 use scene_editor_types::ToolContext;
@@ -66,9 +66,23 @@ pub const OBJECT_ENTRIES: [ObjectEntry; 5] = [
 
 /// The view selects the objects by itself.
 pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, is_over: bool) {
-    let mut chosen = state.asked.take();
-    let choices = choices(ctx.world, ctx.extensions);
+    let mut choices = choices(ctx.world, ctx.extensions);
     let add = menus::ADD;
+    choices.retain(|choice| choice.entry.menu.is_some_and(|menu| menu.id == add.id));
+    let mut bar = bar(ui, ctx.view.rect);
+    let mut chosen = buttons(&mut bar, &choices);
+    let mut asked = None;
+    if !ctx.selection.entities().is_empty() {
+        menu(&button(&mut bar, "Object"), |ui| {
+            for entry in &OBJECT_ENTRIES {
+                let line = Entry::new(tr(entry.label)).icon(entry.icon);
+                let line = line.shortcut(keys::name(ui, entry.shortcuts));
+                if line.show(ui).clicked() {
+                    asked = Some((entry.action, entry.label));
+                }
+            }
+        });
+    }
     let opens = is_over && is_pressed(ui, add.shortcuts);
     menu_at_pointer(ui, Id::unique("modeling add"), opens, |ui| {
         chosen = entries(ui, &choices, add.id).or(chosen.take());
@@ -77,11 +91,11 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
         let added = objects::add(ctx.world, ctx.commands, &choice);
         state.last = added.or(state.last.take());
     }
-    let asked = state.asked_action.take();
     let by_key = OBJECT_ENTRIES.iter();
     let mut by_key = by_key.filter(|entry| is_over && is_pressed(ui, entry.shortcuts));
     let by_key = by_key.next().map(|entry| (entry.action, entry.label));
     if let Some((action, label)) = asked.or(by_key) {
+        keys::leave_controls(ui);
         run_on_objects(ui, ctx, state, action, label);
     }
 }

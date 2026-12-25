@@ -127,7 +127,8 @@ impl Fixture {
     fn changed(&self) -> usize {
         let world = self.engine.world();
         let files = world.resource::<MeshFiles>().unwrap();
-        files.changed(world).len()
+        let assets = world.resource::<Assets>().unwrap();
+        files.changed(&assets, &world.query()).len()
     }
 }
 

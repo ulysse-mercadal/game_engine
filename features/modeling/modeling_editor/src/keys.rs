@@ -1,6 +1,6 @@
 //! The keys that the user presses over the view.
 
-use editor_api::egui::{Event, Key, KeyboardShortcut, Modifiers, Popup, Ui};
+use editor_api::egui::{Event, FocusDirection, Key, KeyboardShortcut, Modifiers, Popup, Ui};
 
 /// Whether keys are for the view: not while the user writes, holds the mouse, or looks at a
 /// menu or a dialog.
@@ -32,6 +32,17 @@ pub fn is_pressed(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> bool {
 /// The same for a key without modifiers.
 pub fn is_key_pressed(ui: &Ui, key: Key) -> bool {
     is_pressed(ui, &[KeyboardShortcut::new(Modifiers::NONE, key)])
+}
+
+/// Forgets which control the keys are for: Tab would go from one to another, and Enter would
+/// click it.
+pub fn leave_controls(ui: &Ui) {
+    ui.memory_mut(|memory| {
+        memory.move_focus(FocusDirection::None);
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
 }
 
 /// What the user reads for the first of these.

@@ -1,8 +1,7 @@
 use crate::area::Area;
 use crate::drag::Drag;
 use crate::object_drag::ObjectDrag;
-use crate::object_mode::ObjectAction;
-use crate::operations::{Choice, LastOperation};
+use crate::operations::LastOperation;
 use crate::pick::Cage;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::WorldView;
@@ -26,10 +25,6 @@ pub struct Modeling {
     pub object_drag: Option<ObjectDrag>,
     pub area: Option<Area>,
     pub last: Option<LastOperation>,
-    /// What the user chose out of the view, to start there.
-    pub asked: Option<Choice>,
-    /// The same for the objects, with its label.
-    pub asked_action: Option<(ObjectAction, &'static str)>,
     /// The copies that were just asked for follow the mouse once they are selected.
     pub moves_copies: bool,
     /// The button of the mouse that ended something is not released yet.
@@ -49,8 +44,6 @@ impl Default for Modeling {
             object_drag: None,
             area: None,
             last: None,
-            asked: None,
-            asked_action: None,
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
