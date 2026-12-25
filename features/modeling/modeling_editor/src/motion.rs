@@ -1,7 +1,7 @@
 //! What the user does with the mouse, the wheel and the keys once an operation started.
 
 use editor_api::egui::{Event, InputState, Key, MouseWheelUnit, Pos2, Vec2};
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
 use modeling_types::{Gesture, Limit};
 use scene_editor_types::{Projection, Snap, round_to, snap_angle, snap_move};
 
@@ -236,6 +236,7 @@ impl Motion {
             limit: self.limit.map(|limit| limit.of(object)),
             typed: self.typed.parse().ok(),
             scrolled: self.scrolled as i32,
+            object: Mat3::IDENTITY,
         };
         match steps {
             Some(steps) => snapped(gesture, steps),
@@ -367,6 +368,7 @@ pub fn in_mesh(gesture: Gesture, place: &Affine3A) -> Gesture {
             Limit::Axis(axis) => Limit::Axis(direction(axis)),
             Limit::Plane(axis) => Limit::Plane(normal(axis)),
         }),
+        object: place.matrix3.into(),
         ..gesture
     }
 }
@@ -532,5 +534,44 @@ mod tests {
             panic!("the limit is lost");
         };
         assert_near(normal, Vec3::X);
+    }
+
+    /// Stretched and turned, so that no axis of the object is one of the world.
+    fn stretched() -> Affine3A {
+        let turn = Quat::from_euler(glam::EulerRot::XYZ, 0.4, 0.7, -0.3);
+        Affine3A::from_scale_rotation_translation(Vec3::new(4.0, 1.0, 0.5), turn, Vec3::X)
+    }
+
+    /// Checks that a gesture does the same in the mesh of an object as in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `gesture` - The gesture, in the world.
+    /// * `change` - Where a gesture takes a direction.
+    fn assert_same(gesture: Gesture, change: impl Fn(&Gesture, Vec3) -> Vec3) {
+        let place = stretched();
+        let inside = in_mesh(gesture, &place);
+        for direction in AXES {
+            let expected = change(&gesture, place.transform_vector3(direction));
+            let found = place.transform_vector3(change(&inside, direction));
+            assert_near(found, expected);
+        }
+    }
+
+    #[test]
+    fn a_stretched_object_does_not_change_what_a_gesture_does() {
+        let view = Vec3::new(0.3, 0.5, 0.8).normalize();
+        let limits = AXES.map(|axis| [Limit::Axis(axis), Limit::Plane(axis)]);
+        for limit in limits.into_iter().flatten().map(Some).chain([None]) {
+            let gesture = Gesture {
+                moved: Vec3::new(1.0, 2.0, 0.5).reject_from_normalized(view),
+                scale: 1.5,
+                view,
+                limit,
+                ..Gesture::default()
+            };
+            assert_same(gesture, |gesture, _| gesture.offset(None));
+            assert_same(gesture, |gesture, direction| gesture.factors() * direction);
+        }
     }
 }
