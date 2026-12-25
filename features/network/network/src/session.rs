@@ -149,6 +149,9 @@ const MOST_PLAYERS: usize = 64;
 const MOST_MESSAGES: usize = 10_000;
 /// How long a server tells its clients that it starts again, before it does.
 const RESTART_TIME: Duration = Duration::from_millis(100);
+/// How long a client waits before it comes back. The server must listen again: some systems take
+/// long to tell that nobody does.
+const RETURN_TIME: Duration = Duration::from_millis(200);
 /// More ticks than that in a frame would make the next one even later.
 const MOST_TICKS: u32 = 8;
 
@@ -542,7 +545,9 @@ impl Session {
                 }
                 self.refusal = Some(refusal);
             }
-            (Side::Client, Some(Packet::Restart)) if is_known => self.restart = Some(self.time),
+            (Side::Client, Some(Packet::Restart)) if is_known => {
+                self.restart = Some(self.time + RETURN_TIME);
+            }
             (_, Some(Packet::Data(data))) if is_known => self.receive_data(peer, data)?,
             (_, Some(Packet::Goodbye)) if is_known => self.lose(peer, "the server stopped")?,
             // Comes from another program.
