@@ -29,7 +29,7 @@ pub struct CreateGame {}
 
 impl Action for CreateGame {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        match SceneScript::default().refresh(ctx.world) {
+        match SceneScript::is_in(ctx.world) {
             true => Err(ActionError::new(tr("The scene already has a protocol"))),
             false => Ok(()),
         }

@@ -188,7 +188,7 @@ impl Action for Dig {
             while !is_open(&gate) {
                 thread::sleep(Duration::from_millis(1));
             }
-            Box::new(|session| _ = session.insert(Dug(1.0)))
+            Box::new(|session| session.insert(Dug(1.0)))
         }))
     }
 

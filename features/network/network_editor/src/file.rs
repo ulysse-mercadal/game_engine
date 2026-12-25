@@ -40,6 +40,17 @@ impl Default for SceneScript {
 }
 
 impl SceneScript {
+    /// Whether the scene has one, without reading it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    pub fn is_in(world: WorldView) -> bool {
+        let games = world.query::<&NetworkGame>();
+        let has_script = games.iter().any(|game| !game.script.is_empty());
+        has_script && world.resource::<Assets>().is_some()
+    }
+
     /// Returns whether the scene has one.
     pub fn refresh(&mut self, world: WorldView) -> bool {
         let games = world.query::<&NetworkGame>();

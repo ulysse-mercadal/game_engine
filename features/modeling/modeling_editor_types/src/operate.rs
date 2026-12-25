@@ -331,7 +331,7 @@ impl Unready {
                 base: self.base,
                 result,
             };
-            Box::new(move |session| _ = session.insert(ready))
+            Box::new(move |session| session.insert(ready))
         };
         Some(world.resource::<Tasks>()?.start(compute))
     }
