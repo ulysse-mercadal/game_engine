@@ -147,11 +147,15 @@ pub fn open_with(plugin: TestPlugin, panels: TestPanels) -> Window {
 }
 
 pub fn window(editor: Editor) -> Window {
-    let mut window = Harness::builder()
-        .with_size(SIZE)
-        .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
+    let mut window = window_without_models(editor);
     show_models(&mut window);
     window
+}
+
+pub fn window_without_models(editor: Editor) -> Window {
+    Harness::builder()
+        .with_size(SIZE)
+        .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor)
 }
 
 /// Runs the first frames, with the models that are read in the background.
