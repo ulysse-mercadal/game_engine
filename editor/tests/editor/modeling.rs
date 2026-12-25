@@ -2,13 +2,13 @@
 
 use crate::scenes::Copy;
 use crate::window::*;
-use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Topology};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::Node;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
-use engine_api::{Assets, Tasks};
+use engine_api::{Assets, Command, Tasks};
 use glam::{Mat3, Quat, Vec3};
 use mesh_tools_types::{Selection, active};
 use modeling_editor_types::{Cursor, LastOperation};
@@ -1035,4 +1035,44 @@ fn an_operation_gets_what_is_seen_from_inside_of_the_mesh() {
         let reached = place.affine().transform_point3(*place_in_mesh);
         assert!(reached.distance(point) < 1e-4, "{reached}");
     }
+}
+
+/// Whether light sees all the corners of the mesh look up.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn is_lit_from_above(window: &mut Window) -> bool {
+    let mesh = mesh(window);
+    let normals = mesh.corner_normals(&Topology::new(&mesh));
+    normals.iter().all(|normal| normal.distance(Vec3::Y) < 1e-3)
+}
+
+#[test]
+fn a_normal_is_copied_to_other_faces() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    let choose = |window: &mut Window, line: &str| {
+        window.hover_at(OVER);
+        press(window, Modifiers::ALT, Key::N);
+        click(window, line);
+        window.run_steps(2);
+    };
+    let world = window.state().world();
+    let path = world.get::<EditableMesh>(object).unwrap().path.clone();
+    let mut top = mesh(&mut window).as_ref().clone();
+    let faces = 0..top.count(Domain::Face) as u32;
+    let up = faces.clone().find(|face| top.face_normal(*face).y > 0.9);
+    Selection::of_faces(&top, |face| Some(face) == up).write(&mut top);
+    let world = window.state_mut().world_mut();
+    Box::new(ReplaceMesh::new(&path, top)).apply(world).unwrap();
+    window.run_steps(2);
+    choose(&mut window, "Copier la normale");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    assert!(!is_lit_from_above(&mut window));
+    choose(&mut window, "Coller la normale");
+    assert!(is_lit_from_above(&mut window));
+    undo(&mut window);
+    assert!(!is_lit_from_above(&mut window));
 }

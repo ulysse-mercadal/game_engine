@@ -9,6 +9,7 @@ mod elements;
 mod faces;
 mod groups;
 mod marks;
+mod normals;
 mod open;
 mod remove;
 mod select;
@@ -49,6 +50,7 @@ impl EditorPlugin for MeshOperationsEditor {
             open::looks(),
             marks::looks(),
             groups::looks(),
+            normals::looks(),
             remove::looks(),
             clean::looks(),
             whole::looks(),
@@ -56,6 +58,7 @@ impl EditorPlugin for MeshOperationsEditor {
         for look in looks.into_iter().flatten() {
             registrar.provide::<OperationLooks>(Box::new(look));
         }
+        normals::register(registrar);
         registrar.action(spread::action());
         registrar.provide::<ToolbarParts>(Box::new(SpreadToggle));
         registrar.action(auto_merge::action());
