@@ -10,6 +10,7 @@ use engine_api::{
     Assets, Batch, Command, CommandError, Duplicate, RemoveComponent, SetComponent, Spawn,
 };
 use scene_types::{Mesh, MeshInstance, Name, Transform};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Where new meshes are saved, in the folder of the assets.
@@ -110,30 +111,73 @@ fn first_free(name: &str, is_free: impl Fn(&str) -> bool) -> String {
     paths.find(|path| is_free(path)).unwrap_or_default()
 }
 
-/// Copies objects, and gives each copy its own mesh.
+/// Whether another object draws the same mesh, and changes with it.
+pub fn is_shared(world: WorldView, object: Entity) -> bool {
+    let Some(mesh) = world.get::<EditableMesh>(object) else {
+        return false;
+    };
+    let users = world.query::<&EditableMesh>();
+    users.iter().filter(|user| user.path == mesh.path).count() > 1
+}
+
+/// Gives objects a copy of their mesh, that nothing else changes. Those whose mesh is not read
+/// stay as they are.
+pub struct OwnMeshes(pub Vec<Entity>);
+
+impl Command for OwnMeshes {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let mut taken: Vec<String> = Vec::new();
+        let mut changes: Vec<Box<dyn Command>> = Vec::new();
+        let view = WorldView::new(world);
+        for object in self.0 {
+            let old = view.get::<EditableMesh>(object);
+            let Some(mesh) = old.and_then(|old| stored(view, &old.path)) else {
+                continue;
+            };
+            let name = view.get::<Name>(object).map(|name| name.0.clone());
+            let path = free_path(view, &name.unwrap_or_default(), &taken);
+            taken.push(path.clone());
+            changes.push(Box::new(replace(&path, mesh)));
+            changes.push(Box::new(SetComponent::new(object, &EditableMesh { path })));
+        }
+        Box::new(Batch(changes)).apply(world)
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.0.clone()
+    }
+}
+
+/// Keeps objects selected, instead of everything that changes with them.
+pub struct Quiet(pub Box<dyn Command>, pub Vec<Entity>);
+
+impl Command for Quiet {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let Self(command, objects) = *self;
+        Ok(Box::new(Self(command.apply(world)?, objects)))
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.1.clone()
+    }
+}
+
+/// Copies objects with what is below them, and gives each copy its own mesh.
 pub struct CopyObjects(pub Vec<Entity>);
 
 impl Command for CopyObjects {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let remove_copies = Box::new(Duplicate(self.0)).apply(world)?;
-        let mut taken: Vec<String> = Vec::new();
-        let mut changes: Vec<Box<dyn Command>> = Vec::new();
-        for copy in remove_copies.targets() {
-            let Some(old) = world.get::<EditableMesh>(copy).map(|it| it.path.clone()) else {
-                continue;
-            };
-            let view = WorldView::new(world);
-            let Some(mesh) = stored(view, &old) else {
-                continue;
-            };
-            let name = world.get::<Name>(copy).map(|name| name.0.clone());
-            let path = free_path(view, &name.unwrap_or_default(), &taken);
-            taken.push(path.clone());
-            changes.push(Box::new(replace(&path, mesh)));
-            changes.push(Box::new(SetComponent::new(copy, &EditableMesh { path })));
-        }
-        match Box::new(Batch(changes)).apply(world) {
-            Ok(remove_meshes) => Ok(Box::new(Batch(vec![remove_meshes, remove_copies]))),
+        let copies = remove_copies.targets();
+        let below = copies.iter().flat_map(|copy| world.dependents(*copy));
+        let mut seen = HashSet::new();
+        let all = copies.iter().copied().chain(below);
+        let all = all.filter(|entity| seen.insert(*entity)).collect();
+        match Box::new(OwnMeshes(all)).apply(world) {
+            Ok(remove_meshes) => {
+                let remove = Batch(vec![remove_meshes, remove_copies]);
+                Ok(Box::new(Quiet(Box::new(remove), copies)))
+            }
             Err(error) => {
                 remove_copies.apply(world)?;
                 Err(error)
@@ -145,6 +189,7 @@ impl Command for CopyObjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_api::ecs::ChildOf;
 
     #[test]
     fn a_new_file_never_replaces_another_one() {
@@ -180,5 +225,28 @@ mod tests {
         assert!(stored(WorldView::new(&world), &new).is_none());
         redo.apply(&mut world).unwrap();
         assert_eq!(world.get::<EditableMesh>(copy).unwrap().path, new);
+    }
+
+    #[test]
+    fn what_is_below_a_copy_has_its_own_mesh_too() {
+        let mut world = World::new();
+        world.insert_resource(Assets::default());
+        let path = "meshes/a.mesh".to_owned();
+        let mesh = replace(&path, Arc::new(mesh_testing::cube()));
+        Box::new(mesh).apply(&mut world).unwrap();
+        let parent = world.spawn(Name("group".to_owned())).unwrap();
+        let child = (EditableMesh { path: path.clone() }, ChildOf(parent));
+        let child = world.spawn(child).unwrap();
+        let undo = Box::new(CopyObjects(vec![parent])).apply(&mut world);
+        let copies = undo.unwrap().targets();
+        assert_eq!(copies.len(), 1);
+        let copy = world.dependents(copies[0])[0];
+        assert_ne!(world.get::<EditableMesh>(copy).unwrap().path, path);
+        assert!(!is_shared(WorldView::new(&world), child));
+
+        let twin = world.spawn(EditableMesh { path }).unwrap();
+        assert!(is_shared(WorldView::new(&world), child));
+        Box::new(OwnMeshes(vec![twin])).apply(&mut world).unwrap();
+        assert!(!is_shared(WorldView::new(&world), child));
     }
 }

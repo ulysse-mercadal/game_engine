@@ -1,14 +1,12 @@
-use crate::objects;
+use crate::objects::{self, OwnMeshes, Quiet};
 use edit_mesh_types::EditableMesh;
 use editor_api::egui::{RichText, ScrollArea, Ui};
 use editor_api::ui_kit::{
     Button, Entry, Icon, Theme, caption, empty_state, error_details, header, menu, tr,
 };
 use editor_api::{Panel, PanelContext, WorldView};
-use engine_api::ecs::{ChildOf, Entity, Value, World};
-use engine_api::{
-    Batch, Command, CommandError, Despawn, EnableComponent, Extensions, SetComponent, Spawn,
-};
+use engine_api::ecs::{ChildOf, Entity, Value};
+use engine_api::{Batch, Command, Despawn, EnableComponent, Extensions, SetComponent, Spawn};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{ModifierLook, ModifierLooks};
 use modeling_types::{
@@ -76,6 +74,9 @@ fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
         error_details(ui, &error, ERROR_ROOM);
         return;
     }
+    if objects::is_shared(ctx.world, object) {
+        shared_mesh(ui, ctx, object);
+    }
     let shown = modifiers(ctx, object);
     add_menu(ui, ctx, object, &shown);
     ui.add_space(8.0);
@@ -87,6 +88,20 @@ fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
         });
         ui.add_space(6.0);
     }
+}
+
+/// Offers to change this object alone.
+fn shared_mesh(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
+    caption(
+        ui,
+        tr("Other objects have the same mesh, and change with it."),
+    );
+    ui.add_space(4.0);
+    let label = tr("Give it its own mesh");
+    if Button::new(label).wide().show(ui).clicked() {
+        ctx.commands.run(label, OwnMeshes(vec![object]));
+    }
+    ui.add_space(4.0);
 }
 
 fn file_error(world: WorldView, object: Entity) -> Option<String> {
@@ -177,22 +192,10 @@ fn add(ctx: &mut PanelContext, object: Entity, look: &ModifierLook, order: i32) 
         .with(&StackedModifier { order });
     let settings = Value::Object(Default::default());
     modifier.0.push((look.component.to_owned(), settings));
-    ctx.commands
-        .run(tr("Add a modifier"), Quiet(Box::new(modifier), object));
-}
-
-/// Keeps an object selected, instead of what changes below it.
-struct Quiet(Box<dyn Command>, Entity);
-
-impl Command for Quiet {
-    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        let Self(command, object) = *self;
-        Ok(Box::new(Self(command.apply(world)?, object)))
-    }
-
-    fn targets(&self) -> Vec<Entity> {
-        vec![self.1]
-    }
+    ctx.commands.run(
+        tr("Add a modifier"),
+        Quiet(Box::new(modifier), vec![object]),
+    );
 }
 
 fn modifier_ui(
@@ -221,8 +224,11 @@ fn modifier_ui(
             component: component.to_owned(),
             enabled: !is_enabled,
         };
-        ctx.commands.run(label, Quiet(Box::new(change), object));
+        ctx.commands
+            .run(label, Quiet(Box::new(change), vec![object]));
     }
+    // The result cannot be the mesh of the others too.
+    let can_apply = is_enabled && !objects::is_shared(ctx.world, object);
     let mut asked = None;
     menu(&title.options, |ui| {
         let lines = [
@@ -233,7 +239,7 @@ fn modifier_ui(
                 index + 1 < count,
                 Asked::Down,
             ),
-            (tr("Apply"), Icon::Check, is_enabled, Asked::Apply),
+            (tr("Apply"), Icon::Check, can_apply, Asked::Apply),
             (tr("Remove"), Icon::Delete, true, Asked::Remove),
         ];
         for (label, icon, is_possible, action) in lines {
@@ -286,7 +292,7 @@ fn fields(
         component: component.to_owned(),
         value,
     };
-    let set = Quiet(Box::new(set), object);
+    let set = Quiet(Box::new(set), vec![object]);
     let label = tr("Change a modifier");
     match change.gesture {
         Some(gesture) => ctx.commands.drag(gesture, label, set),
@@ -305,7 +311,7 @@ fn run(ctx: &mut PanelContext, shown: &[Shown], index: usize, asked: Asked) {
         Asked::Apply => (tr("Apply"), Box::new(ApplyModifier(entity))),
         Asked::Remove => (tr("Remove"), Box::new(Despawn(entity))),
     };
-    ctx.commands.run(label, Quiet(command, object));
+    ctx.commands.run(label, Quiet(command, vec![object]));
 }
 
 /// Exchanges a modifier with the next one. Every one gets a new number, since two of them can
