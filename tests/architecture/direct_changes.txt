@@ -1,15 +1,26 @@
-features/animation/animation_editor/src/timeline.rs
-features/asset/asset_editor/src/browser.rs
-features/gizmo/gizmo_editor/src/tool.rs
-features/inspector/inspector_editor/src/lib.rs
-features/material/material_editor/src/image_field.rs
-features/material/material_editor/src/mesh_parts.rs
-features/material/material_editor/src/panel.rs
-features/modeling/modeling_editor/src/modifiers_panel.rs
-features/modeling/modeling_editor/src/object_drag.rs
-features/modeling/modeling_editor/src/object_mode.rs
-features/modeling/modeling_editor/src/operation_panel.rs
-features/network/network_editor/src/protocol.rs
-features/paint/paint_editor/src/brush_panel.rs
-features/rig/rig_editor/src/weights/panel.rs
-features/uv/uv_editor/src/panel.rs
+8 features/animation/animation_editor/src/canvas.rs
+1 features/animation/animation_editor/src/curve_panel.rs
+2 features/animation/animation_editor/src/list.rs
+2 features/animation/animation_editor/src/timeline.rs
+1 features/animation/animation_editor/src/transport.rs
+2 features/asset/asset_editor/src/browser.rs
+1 features/gizmo/gizmo_editor/src/tool.rs
+7 features/inspector/inspector_editor/src/lib.rs
+3 features/material/material_editor/src/image_field.rs
+1 features/material/material_editor/src/mesh_parts.rs
+5 features/material/material_editor/src/panel.rs
+3 features/modeling/modeling_editor/src/drag.rs
+5 features/modeling/modeling_editor/src/edit_mode.rs
+7 features/modeling/modeling_editor/src/modifiers_panel.rs
+1 features/modeling/modeling_editor/src/object_drag.rs
+3 features/modeling/modeling_editor/src/object_mode.rs
+1 features/modeling/modeling_editor/src/operation_panel.rs
+2 features/modeling/modeling_editor/src/tool.rs
+4 features/network/network_editor/src/protocol.rs
+1 features/paint/paint_editor/src/brush_panel.rs
+1 features/paint/paint_editor/src/image_panel.rs
+1 features/paint/paint_editor/src/tool.rs
+1 features/rig/rig_editor/src/weights/panel.rs
+2 features/rig/rig_editor/src/weights/tool.rs
+1 features/scene/scene_editor/src/viewport.rs
+4 features/uv/uv_editor/src/panel.rs
