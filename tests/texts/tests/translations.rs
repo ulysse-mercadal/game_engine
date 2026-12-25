@@ -66,6 +66,18 @@ impl Shown {
         literals
     }
 
+    /// The names of the variants in lists such as `[("Center", "At the center")]`, which are
+    /// those of the code.
+    fn variants(&self) -> BTreeSet<String> {
+        let mut variants = BTreeSet::new();
+        for source in &self.sources {
+            visit(source, &mut |tokens| {
+                variants.extend((0..tokens.len()).filter_map(|at| variant_at(tokens, at)));
+            });
+        }
+        variants
+    }
+
     /// The texts that the code asks to translate.
     fn translated(&self) -> BTreeSet<String> {
         let mut translated = BTreeSet::new();
@@ -144,6 +156,22 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     None
 }
 
+/// The first of two texts in parentheses, unless they are for a function.
+fn variant_at(tokens: &[TokenTree], at: usize) -> Option<String> {
+    let is_call = at > 0 && !matches!(tokens[at - 1], TokenTree::Punct(_));
+    let TokenTree::Group(group) = &tokens[at] else {
+        return None;
+    };
+    if is_call || group.delimiter() != Delimiter::Parenthesis {
+        return None;
+    }
+    let inside: Vec<_> = group.stream().into_iter().collect();
+    match &inside[..] {
+        [name, _, label] | [name, _, label, _] => text_of(label).and(text_of(name)),
+        _ => None,
+    }
+}
+
 /// Names, which are the same in every language, and what is not for the user.
 const NOT_TRANSLATED: [&str; 8] = [
     "English",
@@ -196,6 +224,8 @@ fn every_text_is_translated() {
         assert!(!shown.files.is_empty(), "{folder} has no text");
         for (file, texts) in &shown.files {
             let literals = shown.literals().into_iter();
+            let variants = shown.variants();
+            let literals = literals.filter(|text| !variants.contains(text));
             let mut needed = shown.translated();
             needed.extend(literals.filter(|text| is_for_users(text)));
             let missing = needed.into_iter();
