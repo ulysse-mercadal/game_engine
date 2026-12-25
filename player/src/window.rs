@@ -22,6 +22,15 @@ const SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
 const HIDDEN_FRAME: Duration = Duration::from_millis(16);
 
 /// Opens a window for the game, and returns when it is closed.
+///
+/// # Arguments
+///
+/// * `game` - The game.
+/// * `backends` - The graphics APIs that can be used.
+///
+/// # Errors
+///
+/// Fails if the window cannot be opened, or if nothing can be drawn in it.
 pub fn run(game: Game, backends: Backends) -> Result<(), Box<dyn Error>> {
     let events = EventLoop::new()?;
     let gamepads = Gamepads::new();
@@ -56,7 +65,7 @@ struct Player {
 }
 
 struct Opened {
-    // Dropped before the window it draws in.
+    /// Dropped before the window it draws in.
     screen: Screen,
     window: Arc<Window>,
     is_captured: bool,
@@ -113,6 +122,11 @@ impl ApplicationHandler for Player {
 }
 
 impl Player {
+    /// Opens the window, ready to draw the game.
+    ///
+    /// # Arguments
+    ///
+    /// * `events` - What opens windows.
     fn open(&self, events: &ActiveEventLoop) -> Result<Opened, Box<dyn Error>> {
         let attributes = Window::default_attributes()
             .with_title(self.game.project.name())
@@ -128,6 +142,12 @@ impl Player {
         })
     }
 
+    /// Runs and draws one frame. A problem of the drawing is only told once as long as
+    /// it stays.
+    ///
+    /// # Arguments
+    ///
+    /// * `events` - What decides when the next frame is.
     fn run_frame(&mut self, events: &ActiveEventLoop) {
         let now = Instant::now();
         let delta = now - std::mem::replace(&mut self.last_frame, now);
@@ -168,16 +188,21 @@ impl Player {
 }
 
 impl Opened {
-    /// Tried again at each frame while the system refuses.
+    /// Keeps the cursor in the window, or lets it go. This is tried again at each frame
+    /// while the system refuses. A window that does not have the focus lets it go,
+    /// because another one needs it. There are two ways to capture it, because some
+    /// systems only know the second one.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_asked` - Whether the game wants it.
     fn capture_cursor(&mut self, is_asked: bool) -> Result<(), String> {
-        // Another window needs it.
         let is_captured = is_asked && self.window.has_focus();
         if is_captured == self.is_captured {
             return Ok(());
         }
         let grab = |mode| self.window.set_cursor_grab(mode);
         let result = match is_captured {
-            // Some systems only know the second one.
             true => grab(CursorGrabMode::Locked).or_else(|_| grab(CursorGrabMode::Confined)),
             false => grab(CursorGrabMode::None),
         };
@@ -188,11 +213,17 @@ impl Opened {
     }
 }
 
-/// Puts what happened in the input of a game shown in a window of this size.
+/// Puts what happened in the input of a game. Keys that were already down when the
+/// window got the focus are not for the game.
+///
+/// # Arguments
+///
+/// * `event` - What happened.
+/// * `size` - The size of the window, in pixels.
+/// * `input` - The input of the game.
 fn read(event: &WindowEvent, size: Vec2, input: &mut Input) {
     match event {
         WindowEvent::Focused(false) => input.release_all(),
-        // Keys that were already down when the window got the focus are not for the game.
         WindowEvent::KeyboardInput {
             event,
             is_synthetic,

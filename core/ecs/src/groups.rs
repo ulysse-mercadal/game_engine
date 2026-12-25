@@ -8,6 +8,7 @@ use crate::storage::ColumnGroup;
 
 /// Components that can be grouped together: a tuple of two or more.
 pub trait ComponentSet: 'static {
+    /// Describes each component of the set.
     fn descriptors() -> Vec<ComponentDescriptor>;
 }
 
@@ -53,6 +54,15 @@ pub(crate) struct Groups {
 
 impl Components {
     /// Asking for the same group again returns the same one.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptors` - The components to keep together.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a component is there twice, belongs to another group, or cannot be
+    /// registered.
     pub fn add_group(&mut self, descriptors: &[ComponentDescriptor]) -> Result<GroupId, EcsError> {
         let mut components = Vec::with_capacity(descriptors.len());
         for descriptor in descriptors {
@@ -92,6 +102,10 @@ impl Components {
 
     /// Returns `false` if the group does not exist. It stays while something else
     /// asked for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The group.
     pub fn remove_group(&mut self, id: GroupId) -> bool {
         let Some(index) = self.groups.all.iter().position(|group| group.id == id) else {
             return false;
@@ -114,6 +128,11 @@ impl Components {
 
     /// Makes the entity a member if it now has everything. Call it after
     /// `component` was attached or enabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
+    /// * `entity` - The entity.
     pub fn join_group(&mut self, component: usize, entity: Entity) {
         let Some(group) = self.group_of(component) else {
             return;
@@ -126,6 +145,11 @@ impl Components {
 
     /// Takes the entity out of the members, if it is one. Call it before
     /// `component` is detached or disabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
+    /// * `entity` - The entity.
     pub fn leave_group(&mut self, component: usize, entity: Entity) {
         let Some(group) = self.group_of(component) else {
             return;
@@ -138,6 +162,14 @@ impl Components {
         }
     }
 
+    /// Finds the members of a new group.
+    ///
+    /// Goes through the component that has the fewest entities. An entity that joins is
+    /// swapped with one that was already looked at, so none is missed.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - Position of the group in the list.
     fn fill_group(&mut self, group: usize) {
         self.set_group_len(group, 0);
         let members = self.groups.all[group].components.clone();
@@ -147,13 +179,17 @@ impl Components {
         let Some(shortest) = shortest else {
             return;
         };
-        // Joining swaps the entity with one that was already looked at.
         for row in 0..self.column_mut(shortest).len() {
             let entity = self.column_mut(shortest).entity_at(row);
             self.join_group(shortest, entity);
         }
     }
 
+    /// Position of the group that a component belongs to.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
     fn group_of(&self, component: usize) -> Option<usize> {
         self.groups
             .all
@@ -161,6 +197,12 @@ impl Components {
             .position(|group| group.components.contains(&component))
     }
 
+    /// Whether queries see all the components of a group on an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - Position of the group in the list.
+    /// * `entity` - The entity.
     fn has_all_of(&mut self, group: usize, entity: Entity) -> bool {
         (0..self.groups.all[group].components.len()).all(|position| {
             let component = self.groups.all[group].components[position];
@@ -168,6 +210,13 @@ impl Components {
         })
     }
 
+    /// Puts an entity at the same row in every storage of a group.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - Position of the group in the list.
+    /// * `entity` - The entity.
+    /// * `row` - The row.
     fn move_to_row(&mut self, group: usize, entity: Entity, row: usize) {
         for position in 0..self.groups.all[group].components.len() {
             let component = self.groups.all[group].components[position];
@@ -175,6 +224,12 @@ impl Components {
         }
     }
 
+    /// Changes how many members a group has, and tells it to its storages.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - Position of the group in the list.
+    /// * `len` - The number of members.
     fn set_group_len(&mut self, group: usize, len: usize) {
         self.groups.all[group].len = len;
         let id = self.groups.all[group].id;

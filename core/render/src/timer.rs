@@ -54,6 +54,12 @@ pub struct Round {
 impl Timer {
     /// `None` if the card cannot tell the time between two passes, such as those of Apple,
     /// or if it would have to stop for that, with an old OpenGL.
+    ///
+    /// # Arguments
+    ///
+    /// * `adapter` - The card.
+    /// * `device` - The device, which must have been opened from `adapter`.
+    /// * `queue` - Where to send the commands.
     pub fn new(adapter: &Adapter, device: &Device, queue: &Queue) -> Option<Self> {
         let needed = Features::TIMESTAMP_QUERY | Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
         let flags = adapter.get_downlevel_capabilities().flags;
@@ -68,13 +74,21 @@ impl Timer {
         })
     }
 
-    /// Of a node, with all its iterations.
+    /// Time that a node takes, with all its iterations. `None` if it was not measured.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - Name of the node.
     pub fn time(&self, node: &str) -> Option<PassTime> {
         self.times.get(node).copied()
     }
 
-    /// Starts to measure a frame whose passes belong to `nodes`. `None` if the card is too
-    /// late, the frame is then not measured.
+    /// Starts to measure a frame. `None` if the card is too late, or if there is no
+    /// pass or too many: the frame is then not measured.
+    ///
+    /// # Arguments
+    ///
+    /// * `nodes` - Node of each pass.
     pub fn start(&mut self, nodes: Vec<String>) -> Option<Round> {
         self.receive();
         let passes = nodes.len() as u32;
@@ -88,7 +102,11 @@ impl Timer {
         Some(Round { queries, nodes })
     }
 
-    /// To submit after every pass.
+    /// The commands that copy the dates, to submit after every pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `round` - The frame.
     pub fn commands(&self, round: &Round) -> CommandBuffer {
         let label = Some("pass times");
         let mut encoder = self
@@ -106,11 +124,15 @@ impl Timer {
     }
 
     /// Reads the dates once the card has them. The commands must have been submitted.
+    /// The dates are lost, without an error, if the timer is dropped before.
+    ///
+    /// # Arguments
+    ///
+    /// * `round` - The frame.
     pub fn finish(&mut self, round: Round) {
         let Round { queries, nodes } = round;
         let (sender, mapped) = channel();
         queries.read.map_async(MapMode::Read, .., move |result| {
-            // Nobody listens anymore if the renderer is gone.
             _ = sender.send(result);
         });
         self.waiting.push(Waiting {
@@ -120,7 +142,8 @@ impl Timer {
         });
     }
 
-    /// Reads what came since the last frame.
+    /// Reads what came since the last frame. A frame that cannot be read is only a
+    /// missing measure.
     fn receive(&mut self) {
         while let Some(first) = self.waiting.first() {
             let result = first.mapped.try_recv();
@@ -128,7 +151,6 @@ impl Timer {
                 return;
             }
             let Waiting { queries, nodes, .. } = self.waiting.remove(0);
-            // A frame that cannot be read is only a missing measure.
             if result != Ok(Ok(())) {
                 continue;
             }
@@ -144,6 +166,12 @@ impl Timer {
 }
 
 impl Queries {
+    /// Creates what holds the dates of a frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    /// * `passes` - How many passes the frame has.
     fn new(device: &Device, passes: u32) -> Self {
         let label = Some("pass times");
         let count = passes * 2;
@@ -181,19 +209,35 @@ impl Queries {
 }
 
 impl Round {
-    /// To call before the commands of a pass.
+    /// Starts to measure a pass. To call before its commands.
+    ///
+    /// # Arguments
+    ///
+    /// * `encoder` - Where the commands go.
+    /// * `pass` - Place of the pass in the frame.
     pub fn enter(&self, encoder: &mut CommandEncoder, pass: usize) {
         encoder.write_timestamp(&self.queries.set, pass as u32 * 2);
     }
 
-    /// To call after the commands of a pass.
+    /// Stops measuring a pass. To call after its commands.
+    ///
+    /// # Arguments
+    ///
+    /// * `encoder` - Where the commands go.
+    /// * `pass` - Place of the pass in the frame.
     pub fn leave(&self, encoder: &mut CommandEncoder, pass: usize) {
         encoder.write_timestamp(&self.queries.set, pass as u32 * 2 + 1);
     }
 }
 
-/// Of each node, from the dates around its passes. `None` if a date is wrong, for example
+/// Time of each node, from the dates around its passes. `None` if a date is wrong, for example
 /// because the card reset its clock.
+///
+/// # Arguments
+///
+/// * `nodes` - Node of each pass.
+/// * `dates` - When each pass started and ended.
+/// * `period` - Length of a unit of the dates, in nanoseconds.
 fn times(nodes: &[String], dates: &[[u64; 2]], period: f64) -> Option<BTreeMap<String, Duration>> {
     let mut times = BTreeMap::new();
     for (node, [start, end]) in nodes.iter().zip(dates) {
@@ -207,7 +251,13 @@ fn times(nodes: &[String], dates: &[[u64; 2]], period: f64) -> Option<BTreeMap<S
     Some(times)
 }
 
-/// Nodes that are not drawn anymore are forgotten.
+/// Mixes the new times with the average of the old ones. Nodes that are not drawn anymore
+/// are forgotten.
+///
+/// # Arguments
+///
+/// * `old` - The times so far.
+/// * `new` - The times of the last frame.
 fn average(
     old: &BTreeMap<String, PassTime>,
     new: &BTreeMap<String, Duration>,
@@ -233,6 +283,11 @@ fn average(
 mod tests {
     use super::*;
 
+    /// Names of nodes.
+    ///
+    /// # Arguments
+    ///
+    /// * `names` - The names.
     fn nodes(names: &[&str]) -> Vec<String> {
         names.iter().map(ToString::to_string).collect()
     }

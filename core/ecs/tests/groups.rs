@@ -11,6 +11,11 @@ use std::collections::BTreeMap;
 struct Random(u64);
 
 impl Random {
+    /// A number below a limit.
+    ///
+    /// # Arguments
+    ///
+    /// * `limit` - The limit.
     fn below(&mut self, limit: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -26,12 +31,23 @@ struct Expected {
     velocity: Option<(f32, bool)>,
 }
 
+/// Value of a component that queries see.
+///
+/// # Arguments
+///
+/// * `component` - The value, and whether it is enabled.
 fn visible(component: Option<(f32, bool)>) -> Option<f32> {
     component
         .filter(|(_, enabled)| *enabled)
         .map(|(value, _)| value)
 }
 
+/// Compares what queries find with what they should.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `expected` - What the world should contain.
 fn check(world: &World, expected: &BTreeMap<Entity, Expected>) {
     let both = expected.iter().filter_map(|(entity, expected)| {
         Some((
@@ -123,6 +139,12 @@ fn queries_agree_with_a_simple_model_after_random_edits() {
     check(&world, &expected);
 }
 
+/// A world whose positions and velocities are in a group. Every other entity has a
+/// velocity.
+///
+/// # Arguments
+///
+/// * `count` - How many entities it has.
 fn grouped_world(count: u16) -> (World, Vec<Entity>) {
     let mut world = World::new();
     world.group::<(Position, Velocity)>().unwrap();
@@ -193,6 +215,7 @@ fn a_component_outside_the_group_still_filters() {
     assert_eq!(found, [entities[0], entities[4]]);
 }
 
+/// A group that was asked for twice has to be removed twice.
 #[test]
 fn a_component_belongs_to_a_single_group() {
     let mut world = World::new();
@@ -202,7 +225,6 @@ fn a_component_belongs_to_a_single_group() {
     let conflict = Err(EcsError::GroupConflict("test.position"));
     assert_eq!(world.group::<(Position, Name)>(), conflict);
 
-    // It was asked for twice.
     assert!(world.ungroup(first));
     assert_eq!(world.group::<(Position, Name)>(), conflict);
     assert!(world.ungroup(first));
@@ -233,6 +255,7 @@ fn a_component_is_listed_once_in_a_group() {
     world.group::<(Position, Velocity)>().unwrap();
 }
 
+/// Random subsets give each group its own members, in its own order.
 #[test]
 fn a_query_can_read_two_groups() {
     #[derive(Component, Reflect, Default)]
@@ -250,7 +273,6 @@ fn a_query_can_read_two_groups() {
     let mut expected = Vec::new();
     for i in 0..if cfg!(miri) { 30 } else { 1000 } {
         let entity = world.spawn(()).unwrap();
-        // Random subsets give each group its own members, in its own order.
         let has = [0; 5].map(|_| random.below(4) > 0);
         if has[0] {
             world.insert(entity, Position(i as f32)).unwrap();

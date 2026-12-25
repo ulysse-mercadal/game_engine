@@ -15,6 +15,12 @@ const REPEAT: f32 = 1.0;
 const WITH_OFFSET: f32 = 2.0;
 const MIRRORED: f32 = 3.0;
 
+/// A setting for a number of cycles.
+///
+/// # Arguments
+///
+/// * `name` - Its name in the files.
+/// * `label` - Its name for the user.
 const fn count(name: &'static str, label: &'static str) -> Parameter {
     let kind = ParameterKind::Count {
         lowest: 0.0,
@@ -49,6 +55,8 @@ impl CurveModifier for Cycles {
         }
     }
 
+    /// Past the last cycle, the curve keeps its value. The end of a cycle after the
+    /// keys is the last key rather than the first one.
     fn value(&self, curve: &ModifiedCurve, frame: f32) -> f32 {
         let [first, last] = curve.ends;
         let length = last.x - first.x;
@@ -62,14 +70,12 @@ impl CurveModifier for Cycles {
         if mode == NO_CYCLES || length <= 0.0 {
             return (curve.below)(frame);
         }
-        // Past the last cycle, the curve keeps its value.
         let furthest = count * length;
         let frame = match count > 0.0 {
             true => frame.clamp(first.x - furthest, last.x + furthest),
             false => frame,
         };
         let turns = (frame - first.x) / length;
-        // The end of a cycle after the keys is the last key rather than the first one.
         let cycle = match frame > last.x {
             true => turns.ceil() - 1.0,
             false => turns.floor(),

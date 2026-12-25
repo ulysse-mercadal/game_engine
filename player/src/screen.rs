@@ -30,6 +30,17 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// Gets ready to draw in a window. Nothing is loaded yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `window` - The window.
+    /// * `display` - What the window is shown by.
+    /// * `backends` - The graphics APIs that can be used.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no graphics card can draw in the window.
     pub fn new(
         window: Arc<Window>,
         display: OwnedDisplayHandle,
@@ -65,6 +76,15 @@ impl Screen {
     }
 
     /// Gets ready to draw with the pipeline of the project.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - The project.
+    /// * `world` - The world of the game.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the project has no valid pipeline, or if it cannot be loaded.
     pub fn load(&mut self, project: &Project, world: &World) -> Result<(), Box<dyn Error>> {
         let pipeline = project.pipeline()?;
         let loaded = self
@@ -73,7 +93,12 @@ impl Screen {
         loaded.map_err(|errors| texts(&errors).join("\n").into())
     }
 
-    /// A window that is hidden has no size, and keeps the last one.
+    /// Follows the size of the window. A window that is hidden has no size, and keeps
+    /// the last one.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The new size, in pixels.
     pub fn resize(&mut self, size: PhysicalSize<u32>) {
         if size.width > 0 && size.height > 0 {
             self.configuration.width = size.width;
@@ -82,8 +107,16 @@ impl Screen {
         }
     }
 
-    /// Returns why the image could not be drawn, in which case the window shows the one
-    /// before. `None` if the window cannot show anything now.
+    /// Draws a frame. Returns why the image could not be drawn, in which case the
+    /// window shows the one before, or an empty list if all went well. `None` if the
+    /// window cannot show anything now, for example because nobody can see it. The
+    /// first image waits for everything, then the game must not stop: what is new is
+    /// sent little by little.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the game.
+    /// * `window` - The window.
     pub fn draw(&mut self, world: &World, window: &Window) -> Option<Vec<String>> {
         let target = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(texture)
@@ -92,7 +125,6 @@ impl Screen {
                 self.configure();
                 return None;
             }
-            // Nobody can see the window.
             _ => return None,
         };
         let result = self.renderer.render(world, self.size());
@@ -105,7 +137,6 @@ impl Screen {
             self.presenter.copy(device, queue, &image.view, &view);
         }
         if result.is_ok() {
-            // The game starts with everything, then must not stop.
             self.renderer.sending_limit = Some(SMOOTH_SENDING);
         }
         window.pre_present_notify();
@@ -123,6 +154,11 @@ impl Screen {
     }
 }
 
+/// What went wrong, for the user.
+///
+/// # Arguments
+///
+/// * `errors` - The errors.
 fn texts(errors: &[GraphError]) -> Vec<String> {
     errors.iter().map(ToString::to_string).collect()
 }

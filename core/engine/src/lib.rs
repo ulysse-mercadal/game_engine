@@ -30,6 +30,11 @@ impl Default for Engine {
 }
 
 impl Engine {
+    /// Makes an engine without a plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - What runs the systems.
     pub fn new(schedule: Schedule) -> Self {
         let mut world = World::new();
         world.insert_resource(Extensions::default());
@@ -45,25 +50,33 @@ impl Engine {
         }
     }
 
+    /// The world of the game.
     pub fn world(&self) -> &World {
         &self.world
     }
 
+    /// The world of the game, to change it.
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.world
     }
 
+    /// What runs the systems.
     pub fn schedule(&self) -> &Schedule {
         &self.schedule
     }
 
     /// Runs one frame, then stops the plugins that failed during it. Returns the
     /// failures that no plugin is responsible for.
+    ///
+    /// The input is kept while time stands still, because the game did not see it yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `delta` - Time since the previous frame. When it is zero, the game stands still.
     pub fn update(&mut self, delta: Duration) -> Vec<Failure> {
         self.world.set_closed(true);
         self.schedule.run(&mut self.world, delta.min(LONGEST_FRAME));
         self.world.set_closed(false);
-        // While time stands still, the game did not see it yet.
         if !delta.is_zero() {
             self.input().end_frame();
         }
@@ -81,6 +94,11 @@ impl Engine {
     }
 
     /// What the player does, to fill before each frame.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the input is already borrowed, for example by what an earlier call
+    /// returned.
     pub fn input(&self) -> impl DerefMut<Target = Input> + '_ {
         self.world.resource_mut().expect("it is always there")
     }
@@ -94,8 +112,10 @@ impl Engine {
         self.plugins.restart(&mut self.world, &mut self.schedule);
     }
 
-    /// Runs frames in which time stands still, until one starts nothing in the background: the
-    /// files that the scene uses are read. Returns the failures of all these frames.
+    /// Waits for the tasks in the background, then runs a frame in which time stands
+    /// still, which takes their results and may start others. Goes on until a frame
+    /// starts none: the files that the scene uses are read. Returns the failures of all
+    /// these frames.
     pub fn settle(&mut self) -> Vec<Failure> {
         let mut failures = Vec::new();
         loop {
@@ -103,7 +123,6 @@ impl Engine {
             let tasks = tasks.unwrap_or_default();
             tasks.wait();
             let started = tasks.started();
-            // Takes the results, and may start others.
             failures.extend(self.update(Duration::ZERO));
             if tasks.started() == started {
                 return failures;

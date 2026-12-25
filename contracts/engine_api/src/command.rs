@@ -8,6 +8,14 @@ use std::collections::HashSet;
 pub trait Command: Send {
     /// Makes the change, and returns the command that takes it back. Nothing must
     /// change on error.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to change.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the change is not possible. The world is then as it was.
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError>;
 
     /// The entities to show once this is done.
@@ -27,6 +35,11 @@ pub trait Command: Send {
 pub struct CommandError(String);
 
 impl CommandError {
+    /// Makes an error.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What went wrong.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
@@ -39,6 +52,15 @@ impl From<EcsError> for CommandError {
 }
 
 /// Applies a command that comes from a plugin. A panic is an error like another.
+///
+/// # Arguments
+///
+/// * `command` - The command.
+/// * `world` - The world to change.
+///
+/// # Errors
+///
+/// Fails if the command does, or if it panics.
 pub fn apply_safely(
     command: Box<dyn Command>,
     world: &mut World,
@@ -46,10 +68,16 @@ pub fn apply_safely(
     catch_panic(|| command.apply(world)).unwrap_or_else(|panic| Err(CommandError(panic)))
 }
 
-/// Several changes made as one, in order.
+/// Several changes made as one, in order. If one fails, those before it are undone, which
+/// only fails if a command is wrong.
 pub struct Batch(pub Vec<Box<dyn Command>>);
 
 impl Batch {
+    /// Makes one change of several, which are undone together.
+    ///
+    /// # Arguments
+    ///
+    /// * `changes` - The commands, in order.
     pub fn of<C: Command + 'static>(changes: impl IntoIterator<Item = C>) -> Self {
         let changes = changes.into_iter();
         Self(changes.map(|it| Box::new(it) as Box<dyn Command>).collect())
@@ -63,7 +91,6 @@ impl Command for Batch {
             match apply_safely(command, world) {
                 Ok(inverse) => done.push(inverse),
                 Err(error) => {
-                    // What was just done can be undone, unless a command is wrong.
                     for inverse in done.into_iter().rev() {
                         drop_safely(apply_safely(inverse, world)?);
                     }
@@ -91,14 +118,31 @@ impl Command for Batch {
 pub struct Spawn(pub Vec<(String, Value)>);
 
 impl Spawn {
+    /// Adds a component to the new entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - The component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a value inside the component refuses to be saved.
     pub fn with<T: Component>(mut self, component: &T) -> Self {
         self.0.push((T::ID.to_owned(), saved_value(component)));
         self
     }
 }
 
-/// Panics if a value inside refuses to be saved. Whether the type can be is already
-/// checked when the component is declared.
+/// The value of a component, as it is saved. Whether its type can be saved at all is
+/// already checked when the component is declared.
+///
+/// # Arguments
+///
+/// * `component` - The component.
+///
+/// # Panics
+///
+/// Panics if a value inside refuses to be saved.
 fn saved_value<T: Component>(component: &T) -> Value {
     let value = value_of(component);
     value.unwrap_or_else(|error| panic!("component `{}` cannot be saved: {error}", T::ID))
@@ -217,11 +261,16 @@ impl Command for DespawnAll {
     }
 }
 
-/// The entities whose removal also removes all the others.
+/// The entities whose removal also removes all the others. When entities depend on each
+/// other, one of them is enough.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entities` - The entities to remove.
 fn without_dependents(world: &World, entities: &[Entity]) -> Vec<Entity> {
     let mut kept: Vec<(Entity, HashSet<Entity>)> = Vec::new();
     for entity in entities {
-        // Entities can depend on each other: one of them is enough.
         if kept.iter().any(|(_, removed)| removed.contains(entity)) {
             continue;
         }
@@ -250,10 +299,16 @@ struct SavedPart {
 }
 
 impl Respawn {
+    /// Copies an entity and those that depend on it, parents first, with every link
+    /// that points to them.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
+    /// * `root` - The entity.
     fn prepare(world: &World, root: Entity) -> Result<Self, CommandError> {
         let mut entities = world.dependents(root);
         entities.push(root);
-        // Parents first.
         entities.reverse();
         let components = entities.iter().flat_map(|entity| {
             let ids = world.component_ids(*entity).into_iter();
@@ -269,6 +324,12 @@ impl Respawn {
         })
     }
 
+    /// Puts back everything that was copied, except the links of entities that are gone
+    /// since.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to change.
     fn fill(&self, world: &mut World) -> Result<(), EcsError> {
         for entity in &self.entities {
             world.restore(*entity)?;
@@ -285,6 +346,12 @@ impl Respawn {
     }
 }
 
+/// Copies components.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `parts` - Each component, with its entity.
 fn save_all(
     world: &World,
     parts: impl Iterator<Item = (Entity, &'static str)>,
@@ -301,6 +368,11 @@ fn save_all(
 }
 
 impl SavedPart {
+    /// Puts the component back.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to change.
     fn restore(&self, world: &mut World) -> Result<(), EcsError> {
         world.restore_component(self.entity, self.component, self.saved.clone())
     }
@@ -334,6 +406,16 @@ pub struct SetComponent {
 }
 
 impl SetComponent {
+    /// A command that gives a component to an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `component` - The component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a value inside the component refuses to be saved.
     pub fn new<T: Component>(entity: Entity, component: &T) -> Self {
         Self {
             entity,
@@ -373,6 +455,11 @@ pub struct RemoveComponent {
 }
 
 impl RemoveComponent {
+    /// A command that removes a component.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn new<T: Component>(entity: Entity) -> Self {
         Self {
             entity,
@@ -450,6 +537,12 @@ impl Command for EnableComponent {
     }
 }
 
+/// The error of an entity that does not have a component.
+///
+/// # Arguments
+///
+/// * `entity` - The entity.
+/// * `component` - Id of the component.
 fn missing(entity: Entity, component: &str) -> CommandError {
     CommandError(format!("{entity:?} has no component `{component}`"))
 }

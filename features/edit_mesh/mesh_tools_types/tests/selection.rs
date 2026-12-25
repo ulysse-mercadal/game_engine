@@ -37,6 +37,7 @@ fn what_is_hidden_is_not_selected() {
     assert_eq!(all.elements(Domain::Face).count(), 3);
 }
 
+/// The line goes from left to right, in the second row of the grid.
 #[test]
 fn a_loop_goes_straight_and_a_ring_across() {
     let grid = grid(4);
@@ -45,7 +46,6 @@ fn a_loop_goes_straight_and_a_ring_across() {
         let mut edges = grid.edges().iter();
         edges.position(|ends| *ends == [a, b]).unwrap() as u32
     };
-    // From left to right, in the second line.
     let inside = find(6, 7);
     let mut line = edge_loop(&grid, &topology, inside);
     line.sort_unstable();

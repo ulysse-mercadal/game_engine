@@ -61,26 +61,52 @@ fn crates() -> BTreeMap<String, Crate> {
     crates.collect()
 }
 
+/// The text of a value.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn text(value: &Value) -> String {
     value.as_str().expect("it is a text").to_owned()
 }
 
+/// The items of a value, or nothing if it is not a list.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn list(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
+/// What a crate needs, without what only its tests do.
+///
+/// # Arguments
+///
+/// * `package` - The crate, as cargo describes it.
 fn dependencies(package: &Value) -> Vec<String> {
     let all = list(&package["dependencies"]);
     let needed = all.filter(|it| it["kind"] != "dev");
     needed.map(|it| text(&it["name"])).collect()
 }
 
+/// The kinds of libraries that a crate makes.
+///
+/// # Arguments
+///
+/// * `package` - The crate, as cargo describes it.
 fn outputs(package: &Value) -> Vec<String> {
     let targets = list(&package["targets"]);
     let kinds = targets.flat_map(|target| list(&target["crate_types"]));
     kinds.map(text).collect()
 }
 
+/// What a crate is, from where it is and how it is called.
+///
+/// # Arguments
+///
+/// * `folder` - Its folder, from the one of the repository.
+/// * `name` - Its name.
 fn kind(folder: &str, name: &str) -> Kind {
     let top = folder.split('/').next().unwrap_or_default();
     match top {
@@ -96,15 +122,22 @@ fn kind(folder: &str, name: &str) -> Kind {
     }
 }
 
-/// Whether a crate of this kind may depend on another one of the repository.
+/// Whether a crate may depend on another one of the repository. The programs other than
+/// the editor do without what is only for editing. The types that features share must
+/// not need the renderer, because the code of a game uses them.
+///
+/// # Arguments
+///
+/// * `user` - The name of the crate.
+/// * `kind` - What it is.
+/// * `name` - The name of the other one.
+/// * `other` - What the other one is.
 fn may_use(user: &str, kind: Kind, name: &str, other: Kind) -> bool {
     use Kind::*;
     match kind {
         Contract => below(user).contains(&name),
         Program if user == "editor" => matches!(other, Contract | Program),
-        // Games do without the editor.
         Program => matches!(other, Contract | Program) && !is_for_editing(name),
-        // The code of a game must not need the renderer.
         Types => other == Types || name == "engine_api",
         RenderTypes => matches!(other, Types | RenderTypes) || is_for_drawing(name),
         Logic => matches!(other, Types | RenderTypes) || is_for_drawing(name),
@@ -118,6 +151,10 @@ fn may_use(user: &str, kind: Kind, name: &str, other: Kind) -> bool {
 }
 
 /// What a contract is made of. Plugins could reach whatever it depends on.
+///
+/// # Arguments
+///
+/// * `contract` - The name of the contract.
 fn below(contract: &str) -> &'static [&'static str] {
     match contract {
         "engine_api" => &["ecs"],
@@ -127,25 +164,41 @@ fn below(contract: &str) -> &'static [&'static str] {
     }
 }
 
+/// Whether a crate is only for the editor.
+///
+/// # Arguments
+///
+/// * `name` - The name of the crate.
 fn is_for_editing(name: &str) -> bool {
     ["editor", "editor_api", "ui_kit"].contains(&name)
 }
 
+/// Whether what draws may use a contract.
+///
+/// # Arguments
+///
+/// * `name` - The name of the contract.
 fn is_for_drawing(name: &str) -> bool {
     ["engine_api", "render_api"].contains(&name)
 }
 
+/// Whether crates of this kind are in the folder of a feature.
+///
+/// # Arguments
+///
+/// * `kind` - The kind of crate.
 fn is_in_a_feature(kind: Kind) -> bool {
     !matches!(kind, Kind::Contract | Kind::Program | Kind::Tool)
 }
 
+/// Checks each dependency on another crate of the repository. Those from outside are
+/// free.
 #[test]
 fn crates_only_depend_on_those_that_they_may_use() {
     let crates = crates();
     let mut wrong = Vec::new();
     for (name, user) in &crates {
         for used in &user.dependencies {
-            // The others come from outside.
             let Some(other) = crates.get(used) else {
                 continue;
             };

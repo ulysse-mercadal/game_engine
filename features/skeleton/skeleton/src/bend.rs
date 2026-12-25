@@ -96,6 +96,9 @@ pub struct Content<'a> {
 impl<'a> Content<'a> {
     /// What bends a mesh, or `None` if something is missing.
     ///
+    /// A mesh without a triangle or without a bone is left out, because an empty buffer
+    /// cannot be bound.
+    ///
     /// # Arguments
     ///
     /// * `assets` - where to look
@@ -112,7 +115,6 @@ impl<'a> Content<'a> {
         let (mesh, mesh_revision) = assets.get_with_revision::<Mesh>(name)?;
         let (influences, revision) = assets.get_with_revision::<Influences>(name)?;
         let skeleton = Skeleton::of(assets, skin, binding, influences)?;
-        // An empty buffer cannot be bound.
         let is_empty = skeleton.bones.is_empty() || mesh.indices().is_empty();
         (!is_empty && influences.fits(mesh)).then_some(Self {
             name,
@@ -124,6 +126,15 @@ impl<'a> Content<'a> {
     }
 }
 
+/// How each bone moves the vertices of a mesh. `None` if the mesh is flat, since
+/// nothing can be placed in it.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity that has the mesh.
+/// * `skeleton` - The bones that pull it.
+/// * `place` - Where the entity is.
 fn moves(
     world: &World,
     entity: Entity,

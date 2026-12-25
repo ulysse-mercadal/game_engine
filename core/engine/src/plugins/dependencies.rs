@@ -2,7 +2,15 @@ use crate::PluginError;
 use engine_api::Manifest;
 use std::collections::HashSet;
 
-/// Fails if some plugins can never start because they wait for each other.
+/// Looks for plugins that can never start because they wait for each other.
+///
+/// # Arguments
+///
+/// * `manifests` - The plugins.
+///
+/// # Errors
+///
+/// Gives the ids of these plugins, if there are some.
 pub fn find_cycle<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Result<(), PluginError> {
     let mut remaining: Vec<&Manifest> = manifests.collect();
     loop {
@@ -20,6 +28,10 @@ pub fn find_cycle<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Result<(
 
 /// Removes the plugins that cannot be part of a cycle: those that depend on none
 /// of the others, or that none of the others depends on.
+///
+/// # Arguments
+///
+/// * `manifests` - The plugins.
 fn remove_ends(manifests: &mut Vec<&Manifest>) {
     let ids: HashSet<_> = manifests.iter().map(|manifest| manifest.id).collect();
     manifests.retain(|manifest| manifest.dependencies.iter().any(|id| ids.contains(id)));
@@ -32,6 +44,12 @@ fn remove_ends(manifests: &mut Vec<&Manifest>) {
 
 /// Separates the plugins that can start, sorted so that dependencies come
 /// first, from those that miss one.
+///
+/// # Arguments
+///
+/// * `plugins` - The plugins.
+/// * `active` - Ids of those that already run.
+/// * `manifest` - Gives the manifest of a plugin.
 pub fn split_ready<T>(
     mut plugins: Vec<T>,
     mut active: HashSet<&'static str>,

@@ -15,9 +15,25 @@ pub struct Bone {
 
 /// What finding bones needs from a world, whether it is the one of a game or of a panel.
 pub trait Links {
+    /// What an entity is in, if it is in something.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn parent(&self, entity: Entity) -> Option<Entity>;
+
+    /// What an entity contains.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn children(&self, entity: Entity) -> &[Entity];
-    /// `None` if it is not a bone.
+
+    /// The name of a bone. `None` if the entity is not one.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn bone(&self, entity: Entity) -> Option<String>;
 }
 
@@ -37,6 +53,11 @@ impl Links for World {
 
 /// Every bone below an entity, itself included. The first one wins if several have the same
 /// name.
+///
+/// # Arguments
+///
+/// * `links` - What the entities contain.
+/// * `entity` - The entity.
 pub fn find_below(links: &impl Links, entity: Entity) -> HashMap<String, Entity> {
     let mut found = HashMap::new();
     collect(links, entity, None, &mut found);
@@ -90,8 +111,17 @@ impl Rest {
     }
 }
 
-/// The bones with these names that are the closest to an entity: those of its own model, even
-/// if there are copies of it elsewhere. `None` for each one that does not exist.
+/// The bones with these names that are the closest to an entity, one for each name and
+/// in the same order: those of its own model, even if there are copies of it elsewhere.
+/// `None` for each one that is not in this model, and for an empty name. As soon as
+/// another copy of a bone is found, the search stops: what is still missing is not in
+/// this model.
+///
+/// # Arguments
+///
+/// * `links` - What the entities contain, and what they are in.
+/// * `entity` - The entity.
+/// * `names` - The names of the bones.
 pub fn find_around<'a>(
     links: &impl Links,
     entity: Entity,
@@ -105,7 +135,6 @@ pub fn find_around<'a>(
         let mut more = HashMap::new();
         collect(links, entity, done, &mut more);
         more.retain(|name, _| wanted.contains(name.as_str()));
-        // It has another copy, so what is missing here is not there.
         if more.keys().any(|name| found.contains_key(name)) {
             break;
         }
@@ -119,6 +148,14 @@ pub fn find_around<'a>(
     names.map(|name| found.get(name).copied()).collect()
 }
 
+/// Adds the bones below an entity, itself included. Those that are already there stay.
+///
+/// # Arguments
+///
+/// * `links` - What the entities contain.
+/// * `top` - The entity.
+/// * `done` - An entity to leave out, with what it contains.
+/// * `found` - The bones, by name.
 fn collect(
     links: &impl Links,
     top: Entity,
@@ -178,12 +215,24 @@ pub fn bone_ends(
 }
 
 /// Every bone below an entity, itself included, even those with the same name.
+///
+/// # Arguments
+///
+/// * `links` - What the entities contain.
+/// * `entity` - The entity.
 pub fn all_below(links: &impl Links, entity: Entity) -> Vec<Entity> {
     let mut all = below(links, entity, None);
     all.retain(|entity| links.bone(*entity).is_some());
     all
 }
 
+/// Everything below an entity, itself first.
+///
+/// # Arguments
+///
+/// * `links` - What the entities contain.
+/// * `top` - The entity.
+/// * `done` - An entity to leave out, with what it contains.
 fn below(links: &impl Links, top: Entity, done: Option<Entity>) -> Vec<Entity> {
     let mut found = Vec::new();
     let mut waiting = vec![top];
@@ -200,11 +249,19 @@ fn below(links: &impl Links, top: Entity, done: Option<Entity>) -> Vec<Entity> {
 mod tests {
     use super::*;
 
+    /// Adds a bone.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
+    /// * `name` - The name of the bone.
+    /// * `parent` - What contains it.
     fn bone(world: &mut World, name: &str, parent: Entity) -> Entity {
         let name = name.to_owned();
         world.spawn((Bone { name }, ChildOf(parent))).unwrap()
     }
 
+    /// What one copy lost is not taken from the other.
     #[test]
     fn copies_of_a_model_keep_their_own_bones() {
         let mut world = World::new();
@@ -225,7 +282,6 @@ mod tests {
             assert_eq!(find_below(&world, model)["leg"], leg);
         }
         assert_eq!(all_below(&world, scene).len(), 4);
-        // What one copy lost is not taken from the other.
         let (_, mesh, hip, leg) = models[0];
         world.despawn(leg);
         let found = find_around(&world, mesh, ["leg", "hip"].into_iter());

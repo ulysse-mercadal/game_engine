@@ -26,7 +26,7 @@ enum Fault {
     PanicInPrepare,
     InvalidShader,
     PanicInRecord,
-    /// Draws with a depth buffer that does not exist.
+    /// Draws without a pipeline, which is not possible.
     InvalidCommands,
     /// Asks for something that no card has here.
     Greedy,
@@ -107,7 +107,6 @@ impl RenderNode for Node {
             ..RenderPassDescriptor::default()
         });
         if self.fault == Fault::InvalidCommands && is_late {
-            // Nothing can be drawn without a pipeline.
             pass.draw(0..3, 0..1);
         }
     }
@@ -128,10 +127,22 @@ impl ShaderSource for NoShader {
     }
 }
 
+/// A renderer without a pipeline.
+///
+/// # Arguments
+///
+/// * `gpu` - The card.
 fn new_renderer(gpu: &Gpu) -> Renderer {
     Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone())
 }
 
+/// A world with a node that works and one that does not, and how many times they
+/// recorded.
+///
+/// # Arguments
+///
+/// * `fault` - What goes wrong with the second one.
+/// * `after` - How many times it works before.
 fn new_world(fault: Fault, after: u32) -> (World, Arc<AtomicU32>) {
     let mut extensions = Extensions::default();
     let recorded = Arc::new(AtomicU32::new(0));
@@ -148,6 +159,11 @@ fn new_world(fault: Fault, after: u32) -> (World, Arc<AtomicU32>) {
     (world, recorded)
 }
 
+/// A pipeline with a single node.
+///
+/// # Arguments
+///
+/// * `node` - The node, as in a pipeline file.
 fn pipeline(node: serde_json::Value) -> Pipeline {
     let text = json!({ "version": 1, "nodes": { "a": node }, "output": "a.color" });
     Pipeline::from_text(&text.to_string()).expect("a valid file")
@@ -157,6 +173,12 @@ fn faulty() -> Pipeline {
     pipeline(json!({ "kind": "faulty" }))
 }
 
+/// The first pixel of the last image.
+///
+/// # Arguments
+///
+/// * `gpu` - The card.
+/// * `renderer` - What drew it.
 fn first_pixel(gpu: &Gpu, renderer: &Renderer) -> [u8; 4] {
     let image = renderer.image().expect("an image was drawn");
     let pixels = gpu.read(&image.texture).expect("the pixels are read");
@@ -189,12 +211,13 @@ fn faults_are_found_before_the_pipeline_is_used() {
     }
 }
 
+/// Loading records once, then two frames are drawn. Another size is a reason to try
+/// again.
 #[test]
 fn a_node_that_fails_while_drawing_is_not_called_again() {
     let gpu = render_testing::any();
     for fault in [Fault::PanicInRecord, Fault::InvalidCommands] {
         let mut renderer = new_renderer(gpu);
-        // Loading records once, then two frames are drawn.
         let (world, recorded) = new_world(fault, 3);
         renderer.load(faulty(), &world, &NoShader, SIZE).unwrap();
         renderer.render(&world, SIZE).unwrap();
@@ -203,7 +226,6 @@ fn a_node_that_fails_while_drawing_is_not_called_again() {
         assert_eq!(renderer.render(&world, SIZE).unwrap_err(), errors);
         assert_eq!(recorded.load(Relaxed), 4);
         assert_eq!(first_pixel(gpu, &renderer), [255; 4]);
-        // Another size is a reason to try again.
         assert!(renderer.render(&world, [2, 2]).is_err());
         assert_eq!(recorded.load(Relaxed), 5);
     }
@@ -290,12 +312,12 @@ fn a_minimized_window_draws_nothing() {
     assert_eq!(recorded.load(Relaxed), 1);
 }
 
+/// The node is recorded once more than it is drawn, to check the pipeline.
 #[test]
 fn a_frame_that_fails_has_no_statistics() {
     let gpu = render_testing::any();
     let mut renderer = new_renderer(gpu);
     renderer.measure_time();
-    // The first time is only to check the pipeline.
     let (world, _) = new_world(Fault::PanicInRecord, 2);
     renderer.load(faulty(), &world, &NoShader, SIZE).unwrap();
     renderer.render(&world, SIZE).unwrap();

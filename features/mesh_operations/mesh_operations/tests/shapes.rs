@@ -8,28 +8,58 @@ use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Limit, Operation};
 use std::f32::consts::{PI, TAU};
 
+/// The mesh with only these vertices selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `vertices` - The vertices.
 fn select_vertices(mut mesh: EditMesh, vertices: &[u32]) -> EditMesh {
     let selection = Selection::of_vertices(&mesh, |vertex| vertices.contains(&vertex));
     selection.write(&mut mesh);
     mesh
 }
 
+/// The mesh with only these edges selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `edges` - The edges.
 fn select_edges(mut mesh: EditMesh, edges: &[u32]) -> EditMesh {
     let selection = Selection::of_edges(&mesh, |edge| edges.contains(&edge));
     selection.write(&mut mesh);
     mesh
 }
 
+/// The mesh with only these faces selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `faces` - The faces.
 fn select_faces(mut mesh: EditMesh, faces: &[u32]) -> EditMesh {
     let selection = Selection::of_faces(&mesh, |face| faces.contains(&face));
     selection.write(&mut mesh);
     mesh
 }
 
+/// The mesh with everything selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn select_all(mesh: EditMesh) -> EditMesh {
     SelectAll::default().apply(&mesh).unwrap()
 }
 
+/// The edge between two places.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `a` - Where one end is.
+/// * `b` - Where the other end is.
 fn edge_between(mesh: &EditMesh, a: Vec3, b: Vec3) -> u32 {
     let edges = mesh.edges().iter();
     let mut ends = edges.map(|ends| ends.map(|end| mesh.position(end)));
@@ -37,22 +67,43 @@ fn edge_between(mesh: &EditMesh, a: Vec3, b: Vec3) -> u32 {
     edge.unwrap() as u32
 }
 
+/// The first face that looks in a direction.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `normal` - The direction, of length 1.
 fn face_towards(mesh: &EditMesh, normal: Vec3) -> u32 {
     let mut faces = 0..mesh.count(Domain::Face) as u32;
     let is_wanted = |face: &u32| mesh.face_normal(*face).dot(normal) > 0.99;
     faces.find(is_wanted).unwrap()
 }
 
-/// Vertices, edges and faces.
+/// How many vertices, edges and faces there are.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn counts(mesh: &EditMesh) -> [usize; 3] {
     [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| mesh.count(domain))
 }
 
+/// How many vertices, edges and faces are selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn selected(mesh: &EditMesh) -> [usize; 3] {
     let selection = Selection::of(mesh);
     [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| selection.elements(domain).count())
 }
 
+/// Checks that two numbers are almost the same.
+///
+/// # Arguments
+///
+/// * `a` - The number to check.
+/// * `b` - The number that it should be.
 fn close(a: f32, b: f32) {
     assert!((a - b).abs() < 1e-3 * b.abs().max(1.0), "{a} is not {b}");
 }
@@ -70,11 +121,11 @@ fn a_face_is_extruded() {
     assert_eq!(selected(&extruded), [4, 4, 1]);
 }
 
+/// There are six sides around both faces, and nothing between them.
 #[test]
 fn faces_that_touch_are_extruded_together() {
     let mesh = select_faces(grid(3), &[4, 5]);
     let extruded = Extrude { offset: Vec3::Y }.apply(&mesh).unwrap();
-    // Six sides around both, and nothing between them.
     assert_eq!(extruded.count(Domain::Face), 9 + 6);
     assert_eq!(extruded.count(Domain::Vertex), 16 + 6);
 }
@@ -267,6 +318,8 @@ fn what_is_selected_is_deleted() {
     assert_eq!(counts(&delete(&all, Removed::Faces)), [0, 0, 0]);
 }
 
+/// Dissolving the line that was cut across a cube leaves nothing behind it. Faces all
+/// around another one cannot become a single face, because it would have a hole.
 #[test]
 fn what_is_selected_is_dissolved() {
     let dissolve = |mesh: &EditMesh, what| Dissolve { what }.apply(mesh);
@@ -277,7 +330,6 @@ fn what_is_selected_is_dissolved() {
     let faces = dissolve(&faces, Elements::Faces).unwrap();
     assert_ball(&faces);
     assert_eq!(counts(&faces), [8, 11, 5]);
-    // The line across a cube leaves nothing behind it.
     let edge = edge_between(&cube(), Vec3::ONE, Vec3::new(1.0, -1.0, 1.0));
     let ring = LoopCut {
         edge,
@@ -287,7 +339,6 @@ fn what_is_selected_is_dissolved() {
     let back = dissolve(&cut, Elements::Edges).unwrap();
     assert_ball(&back);
     assert_eq!(counts(&back), counts(&cube()));
-    // Two faces that share all of their sides cannot make another one.
     let ring = select_faces(grid(3), &[0, 1, 2, 3, 5, 6, 7, 8]);
     assert!(dissolve(&ring, Elements::Faces).is_err());
 }
@@ -500,6 +551,8 @@ fn flat_shapes_look_up() {
     assert_eq!(counts(&circle), [32, 32, 0]);
 }
 
+/// The number is a distance along the direction of the face, or along the axis that was
+/// chosen.
 #[test]
 fn a_written_number_is_followed() {
     let mesh = select_faces(cube(), &[face_towards(&cube(), Vec3::Y)]);
@@ -507,7 +560,6 @@ fn a_written_number_is_followed() {
         typed: Some(3.0),
         ..Gesture::default()
     };
-    // Along the face, or along the axis that was chosen.
     let extrude = Extrude::default();
     assert!(
         extrude
@@ -524,6 +576,10 @@ fn a_written_number_is_followed() {
 }
 
 /// The largest distance to the axis Y of the vertices that are the highest.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn top_radius(mesh: &EditMesh) -> f32 {
     let positions = mesh.positions().iter();
     let high = positions.clone().map(|it| it.y).fold(f32::MIN, f32::max);
@@ -566,6 +622,7 @@ fn round_shapes_have_room_for_a_bevel() {
     assert!((each_face(true) - each_face(false)).abs() < 1e-3);
 }
 
+/// A hollow corner gets a little more, and the others lose some.
 #[test]
 fn a_bevel_stays_inside_a_hollow_face() {
     let corners = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
@@ -580,7 +637,6 @@ fn a_bevel_stays_inside_a_hollow_face() {
         ..BevelEdges::default()
     };
     let beveled = bevel.apply(&select_all(solid)).unwrap();
-    // A hollow corner gets a little more, and the others lose some.
     let after = volume(&beveled).abs();
     assert!(
         after < before && after > before * 0.9,

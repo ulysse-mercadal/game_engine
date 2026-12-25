@@ -31,6 +31,11 @@ const MOST_RETRIES: u32 = 6;
 /// What a router keeps when packets come faster than they can go. The others are lost.
 const LONGEST_QUEUE: Duration = Duration::from_millis(500);
 
+/// A duration. A negative one is 0.
+///
+/// # Arguments
+///
+/// * `amount` - Its number of milliseconds.
 fn milliseconds(amount: f32) -> Duration {
     Duration::from_secs_f64(f64::from(amount.max(0.0)) / 1000.0)
 }
@@ -127,8 +132,8 @@ impl LinkEffect for Duplication {
         100.0
     }
 
+    /// A stream only gives each packet once, so nothing happens there.
     fn apply(&self, amount: f32, fate: &mut Fate, random: &mut Random) {
-        // A stream only gives them once.
         if !fate.is_stream && random.draw() * 100.0 < amount {
             fate.copies.extend_from_within(..);
         }
@@ -151,11 +156,11 @@ impl LinkEffect for Bandwidth {
         10_000.0
     }
 
+    /// One thousand bits per second is one bit per millisecond.
     fn apply(&self, amount: f32, fate: &mut Fate, _: &mut Random) {
         if fate.busy > LONGEST_QUEUE && !fate.is_stream {
             return fate.copies.clear();
         }
-        // One thousand bits per second is one bit per millisecond.
         fate.busy += milliseconds(fate.size as f32 * 8.0 / amount.max(1.0));
         for copy in &mut fate.copies {
             *copy += fate.busy;
@@ -167,6 +172,11 @@ impl LinkEffect for Bandwidth {
 mod tests {
     use super::*;
 
+    /// A packet of 1000 bytes that would arrive at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_stream` - Whether the transport sends again what is lost.
     fn fate(is_stream: bool) -> Fate {
         Fate {
             copies: vec![Duration::ZERO],
@@ -191,12 +201,12 @@ mod tests {
         assert_eq!(count(100.0), 1000);
     }
 
+    /// It sends again after 200 ms, then after 400, up to 6 times.
     #[test]
     fn a_stream_is_late_instead_of_losing() {
         let mut random = Random::new(1);
         let mut late = fate(true);
         Loss.apply(100.0, &mut late, &mut random);
-        // 200 ms, then 400, up to 6 times.
         assert_eq!(late.copies, [RETRY * 63]);
         let mut fate = fate(true);
         Duplication.apply(100.0, &mut fate, &mut random);

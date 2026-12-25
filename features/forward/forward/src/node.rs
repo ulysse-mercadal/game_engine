@@ -76,6 +76,9 @@ impl RenderNode for ForwardNode {
         Ok(())
     }
 
+    /// Without a camera, only the background is visible. A scene without lights is
+    /// still drawn, with the ambient light and what objects emit. The depth is
+    /// reversed: 0 is far away.
     fn record(&self, context: &mut PassContext) {
         let gpu = self.gpu.as_ref().expect("the node was prepared");
         let settings = Settings {
@@ -85,13 +88,11 @@ impl RenderNode for ForwardNode {
         let queue = context.queue;
         queue.write_buffer(&gpu.settings, 0, bytes_of(&settings));
 
-        // Without a camera or lights, only the background is visible.
         let meshes = context.scene::<SceneMeshes>();
         let scene = meshes.zip(frame_group(gpu, context));
 
         let [r, g, b] = read_color(context, "background").map(f64::from);
         let background = context.cleared("color", Color { r, g, b, a: 1.0 });
-        // The depth is reversed: 0 is far away.
         let depth = context.depth("depth", Some(0.0));
         let mut pass = context.encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("forward"),
@@ -108,7 +109,13 @@ impl RenderNode for ForwardNode {
     }
 }
 
-/// What is the same for the whole pass.
+/// What is the same for the whole pass. `None` without a camera, or if the lights were
+/// not extracted. A scene without lights has an empty list of them, not `None`.
+///
+/// # Arguments
+///
+/// * `gpu` - What the node keeps on the card.
+/// * `context` - What the pass knows of this frame.
 fn frame_group(gpu: &GpuObjects, context: &PassContext) -> Option<BindGroup> {
     let view = context.scene::<SceneView>()?;
     let lights = context.scene::<SceneLights>()?;
@@ -132,6 +139,12 @@ fn frame_group(gpu: &GpuObjects, context: &PassContext) -> Option<BindGroup> {
     Some(context.device.create_bind_group(&descriptor))
 }
 
+/// A buffer for the shader.
+///
+/// # Arguments
+///
+/// * `binding` - Number of the binding in the shader.
+/// * `buffer` - The buffer.
 fn entry(binding: u32, buffer: &Buffer) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
@@ -139,6 +152,12 @@ fn entry(binding: u32, buffer: &Buffer) -> BindGroupEntry<'_> {
     }
 }
 
+/// A texture for the shader.
+///
+/// # Arguments
+///
+/// * `binding` - Number of the binding in the shader.
+/// * `view` - The texture.
 fn texture_entry(binding: u32, view: &TextureView) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
@@ -146,6 +165,12 @@ fn texture_entry(binding: u32, view: &TextureView) -> BindGroupEntry<'_> {
     }
 }
 
+/// A sampler for the shader.
+///
+/// # Arguments
+///
+/// * `binding` - Number of the binding in the shader.
+/// * `sampler` - The sampler.
 fn sampler_entry(binding: u32, sampler: &Sampler) -> BindGroupEntry<'_> {
     BindGroupEntry {
         binding,
@@ -155,6 +180,10 @@ fn sampler_entry(binding: u32, sampler: &Sampler) -> BindGroupEntry<'_> {
 
 /// Tells whether a point is as close to the light as what the map has. The depth is
 /// reversed: closer is greater.
+///
+/// # Arguments
+///
+/// * `device` - The device.
 fn shadow_sampler(device: &Device) -> Sampler {
     device.create_sampler(&SamplerDescriptor {
         label: Some("shadows"),
@@ -166,6 +195,10 @@ fn shadow_sampler(device: &Device) -> Sampler {
 }
 
 /// A new texture is full of zeros: everything in it is far away.
+///
+/// # Arguments
+///
+/// * `device` - The device.
 fn no_shadows(device: &Device) -> TextureView {
     let texture = device.create_texture(&TextureDescriptor {
         label: Some("no shadows"),
@@ -181,6 +214,10 @@ fn no_shadows(device: &Device) -> TextureView {
 }
 
 /// A linear color, black unless the pipeline says otherwise.
+///
+/// # Arguments
+///
+/// * `name` - Name of the value.
 fn color(name: &str) -> ValuePort {
     ValuePort {
         name: name.to_owned(),
@@ -189,6 +226,12 @@ fn color(name: &str) -> ValuePort {
     }
 }
 
+/// A color of the node, black if it has none.
+///
+/// # Arguments
+///
+/// * `context` - What the pass knows of this frame.
+/// * `name` - Name of the value.
 fn read_color(context: &PassContext, name: &str) -> [f32; 3] {
     match context.value(name) {
         Some(Value::Vector(vector)) => std::array::from_fn(|i| vector[i] as f32),

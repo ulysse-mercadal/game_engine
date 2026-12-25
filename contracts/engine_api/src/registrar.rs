@@ -63,6 +63,10 @@ impl LogicRegistrar {
 
     /// The resource lives as long as the plugin, and goes back to this value
     /// when the plugin is reloaded. Data to keep belongs in components.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The first value.
     pub fn resource<R: Resource>(&mut self, value: R) {
         self.own_resource::<R>(|world| {
             world.insert_resource(value);
@@ -71,6 +75,10 @@ impl LogicRegistrar {
 
     /// A resource that belongs to the game, such as the score. It goes back to this value
     /// each time a game starts or stops, see [`LogicRegistrar::resource`] for the rest.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The first value.
     pub fn game_resource<R: Resource + Clone>(&mut self, value: R) {
         let first = value.clone();
         self.registration.resets.push(Box::new(move |world| {
@@ -104,6 +112,17 @@ impl LogicRegistrar {
         self.define(P::definition());
     }
 
+    /// Adds a system, and declares what it reads and writes.
+    ///
+    /// # Arguments
+    ///
+    /// * `phase` - When it runs.
+    /// * `system` - The system.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query in the access of the system uses a component twice, once to
+    /// write it.
     pub fn system(&mut self, phase: Phase, system: impl Into<SystemConfig>) {
         let system = system.into();
         for definition in system.access().definitions() {
@@ -114,6 +133,10 @@ impl LogicRegistrar {
 
     /// Calls `callback` for each event of this type, once the systems of the phase are done.
     /// This also declares the event.
+    ///
+    /// # Arguments
+    ///
+    /// * `callback` - The function. It queues its changes to the world.
     pub fn subscribe<E: Event>(
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
@@ -123,8 +146,14 @@ impl LogicRegistrar {
         self.registration.callbacks.push(subscribe);
     }
 
-    /// Calls `callback` when a component is attached to or detached from an entity, once the
-    /// systems of the phase are done. This also declares the component.
+    /// Calls `callback` when a component is attached to an entity, detached, enabled or
+    /// disabled, once the systems of the phase are done. This also declares the
+    /// component.
+    ///
+    /// # Arguments
+    ///
+    /// * `moment` - What to wait for.
+    /// * `callback` - The function. It queues its changes to the world.
     pub fn observe<T: Component>(
         &mut self,
         moment: Lifecycle,
@@ -137,6 +166,10 @@ impl LogicRegistrar {
 
     /// Plugs an item into the extension point of another plugin, which should be
     /// a dependency in the manifest.
+    ///
+    /// # Arguments
+    ///
+    /// * `item` - The item.
     pub fn provide<P: ExtensionPoint>(&mut self, item: Box<P::Item>) {
         self.extension_point::<P>();
         let provide: Provide = Box::new(|extensions, plugin| {
@@ -145,6 +178,11 @@ impl LogicRegistrar {
         self.registration.extensions.push(provide);
     }
 
+    /// Declares a component, once.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptor` - The component.
     fn add_component(&mut self, descriptor: ComponentDescriptor) {
         self.define(descriptor.definition());
         let known = &mut self.registration.components;
@@ -156,6 +194,11 @@ impl LogicRegistrar {
         }
     }
 
+    /// Declares a resource that lives as long as the plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `insert` - Adds it to the world.
     fn own_resource<R: Resource>(&mut self, insert: impl FnOnce(&mut World) + 'static) {
         self.shared_resource::<R>();
         self.registration.resources.push(ResourceSetup {
@@ -164,6 +207,11 @@ impl LogicRegistrar {
         });
     }
 
+    /// Remembers a type that the plugin uses, once.
+    ///
+    /// # Arguments
+    ///
+    /// * `definition` - The version of the type.
     fn define(&mut self, definition: Definition) {
         if !self.registration.definitions.contains(&definition) {
             self.registration.definitions.push(definition);
@@ -172,6 +220,11 @@ impl LogicRegistrar {
 }
 
 impl Registration {
+    /// Asks a plugin for everything that it brings.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugin` - The plugin.
     pub fn of(plugin: &dyn LogicPlugin) -> Self {
         let mut registrar = LogicRegistrar::default();
         plugin.register(&mut registrar);

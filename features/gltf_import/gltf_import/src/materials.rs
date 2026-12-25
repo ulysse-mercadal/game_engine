@@ -4,6 +4,12 @@ use gltf::material::AlphaMode;
 use import_types::ImportedModel;
 use scene_types::{Material, MaterialImages, Transparency};
 
+/// Adds the materials of the file, and the one of the format if a mesh has none.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `content` - The file.
 pub fn import(model: &mut ImportedModel, content: &FileContent) {
     for material in content.document.materials() {
         let converted = convert(model, content, &material);
@@ -19,12 +25,25 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) {
     }
 }
 
+/// Name of the asset of a material.
+///
+/// # Arguments
+///
+/// * `content` - The file.
+/// * `material` - The material.
 pub fn name<'a>(content: &'a FileContent, material: &gltf::Material) -> &'a str {
     let names = &content.names;
     let index = material.index();
     index.map_or(&names.default_material, |index| &names.materials[index])
 }
 
+/// Reads a material. What the engine does not know is a warning.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `content` - The file.
+/// * `material` - The material.
 fn convert(
     model: &mut ImportedModel,
     content: &FileContent,
@@ -56,6 +75,13 @@ fn convert(
     }
 }
 
+/// Names of the images of a material.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `content` - The file.
+/// * `material` - The material.
 fn find_images(
     model: &mut ImportedModel,
     content: &FileContent,
