@@ -6,6 +6,7 @@ use crate::history::History;
 use crate::menus::Choice;
 use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
+use crate::party::RunningParty;
 use crate::preferences::Preferences;
 use crate::scenes::{Next, SceneFile, UNTITLED};
 use crate::thumbnails::Artist;
@@ -22,8 +23,8 @@ use editor_api::ui_kit::{
 };
 use editor_api::{
     ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, HeldShortcuts, Level, Messages,
-    PanelContext, Previewers, Request, Selection, Stats, Thumbnails, UserChange, WorldView,
-    set_busy,
+    PanelContext, Party, PartyRequest, Previewers, Request, Selection, Stats, Thumbnails,
+    UserChange, WorldView, set_busy,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
@@ -44,6 +45,8 @@ pub struct Editor {
     pub(crate) history: History,
     /// See [`crate::game`].
     pub(crate) game: Option<Game>,
+    /// See [`crate::party`].
+    pub(crate) party: RunningParty,
     /// `None` if they cannot be read.
     pub(crate) gamepads: Option<Gamepads>,
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
@@ -99,6 +102,7 @@ impl Default for Editor {
             panels,
             history: History::default(),
             game: None,
+            party: RunningParty::default(),
             gamepads: None,
             captured: None,
             held_shortcuts: HeldShortcuts::default(),
@@ -169,6 +173,11 @@ impl Editor {
         self.engine.world()
     }
 
+    /// The games that run next to the scene.
+    pub fn party(&self) -> Party<'_> {
+        self.party.view()
+    }
+
     pub fn world_mut(&mut self) -> &mut World {
         self.engine.world_mut()
     }
@@ -208,12 +217,14 @@ impl Editor {
         let time = self.time_to_run(ui);
         self.follow_tasks(ui);
         self.update(time);
+        self.update_party(ui);
         self.capture_cursor(ui.ctx());
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
         self.toolbar(ui, tools);
         self.receive_files(ui.ctx());
-        let mut commands = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
+        let (mut commands, party_requests) =
+            self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
@@ -232,6 +243,10 @@ impl Editor {
         let has_requests = !requests.is_empty();
         for request in requests {
             self.run(request);
+        }
+        if !party_requests.is_empty() {
+            self.run_party_requests(party_requests);
+            ui.request_repaint();
         }
         if let Some(scene) = commands.take_scene() {
             self.leave_scene(ui.ctx(), Next::OpenFile(scene));
@@ -404,7 +419,7 @@ impl Editor {
     }
 
     /// Returns what the panels asked for.
-    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> Commands {
+    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> (Commands, Vec<PartyRequest>) {
         let start = Instant::now();
         let tabs: Vec<_> = self.panels.iter().map(|it| (it.id, self.tab(it))).collect();
         let tab = |id: &str| {
@@ -424,10 +439,12 @@ impl Editor {
             files,
             thumbnails,
             stats,
+            party,
             ..
         } = self;
         panels.forget_areas();
         let mut commands = Commands::default();
+        let mut party_requests = Vec::new();
         let mut repairs = Vec::new();
         let mut draw = |id: &str, ui: &mut Ui| {
             let missing = panels.missing(id, engine);
@@ -462,6 +479,7 @@ impl Editor {
                 thumbnails,
                 scene: &scene,
                 game,
+                party: party.view(),
                 workspace: &workspace,
             };
             let margin = if panel.is_full { 0.0 } else { size::GAP };
@@ -473,6 +491,7 @@ impl Editor {
             let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
             inside.set_clip_rect(area.intersect(ui.clip_rect()));
             let failure = panel.ui(&mut inside, &mut context);
+            party_requests.extend(context.party.take_requests());
             panel.view = view;
             if let Some(failure) = failure {
                 let text = tr_with(
@@ -493,7 +512,7 @@ impl Editor {
             self.repair(panel, repair);
         }
         self.stats.panels = start.elapsed();
-        commands
+        (commands, party_requests)
     }
 
     /// Gives the files dropped on the window to the panel that takes them.
@@ -544,7 +563,7 @@ impl Editor {
     fn draw_views(&mut self, ctx: &Context) {
         let start = Instant::now();
         if let Some(views) = &mut self.views {
-            for error in views.draw(self.engine.world(), &mut self.panels) {
+            for error in views.draw(self.engine.world(), &self.party, &mut self.panels) {
                 self.messages.add(Level::Error, "rendering", error);
             }
             self.stats.views = views.take_stats();

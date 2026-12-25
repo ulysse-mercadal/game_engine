@@ -8,7 +8,7 @@ pub use error::PluginError;
 pub use plugins::{PluginState, PluginStatus};
 
 use ecs::{CallbackFailure, Host, Schedule, SystemFailure, World};
-use engine_api::{Assets, Cursor, ExtensionFailure, Extensions, Input, Tasks};
+use engine_api::{Assets, Cursor, ExtensionFailure, Extensions, Input, Launch, Tasks};
 use plugins::Plugins;
 use std::ops::DerefMut;
 use std::time::Duration;
@@ -36,6 +36,7 @@ impl Engine {
         world.insert_resource(Assets::default());
         world.insert_resource(Input::default());
         world.insert_resource(Cursor::default());
+        world.insert_resource(Launch::default());
         world.insert_resource(Tasks::default());
         Self {
             world,

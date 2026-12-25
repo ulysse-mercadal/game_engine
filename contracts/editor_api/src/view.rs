@@ -19,6 +19,8 @@ pub struct PlayerView {
     /// What has the focus of egui while the game gets the keyboard and the mouse.
     pub focus: Id,
     pub area: Rect,
+    /// Which one of the [`Party`](crate::Party). `None` for the game of the scene.
+    pub game: Option<usize>,
 }
 
 #[non_exhaustive]
@@ -32,6 +34,8 @@ pub struct ViewRequest {
     pub overlays: Vec<Arc<Pipeline>>,
     /// What the passes need to know about this view, for extractors.
     pub settings: ResourceMap,
+    /// Which one of the [`Party`](crate::Party) to draw. `None` for the scene.
+    pub game: Option<usize>,
 }
 
 impl ViewRequest {
@@ -43,6 +47,7 @@ impl ViewRequest {
             pipeline: None,
             overlays: Vec::new(),
             settings: ResourceMap::default(),
+            game: None,
         }
     }
 }
@@ -65,12 +70,25 @@ impl View {
     /// keyboard and the mouse are for the game from the first call until the user clicks
     /// somewhere else, and again after a click there.
     pub fn play(&mut self, response: &Response) {
-        if self.player.is_none() || response.clicked() {
+        self.play_in(response, None, self.player.is_none());
+    }
+
+    /// Same as [`play`](Self::play), for a game of the [`Party`](crate::Party). Of the views
+    /// that show one, the first gets the keyboard when it starts.
+    pub fn play_party(&mut self, response: &Response, game: usize) {
+        let is_first = response.ctx.memory(|memory| memory.focused().is_none());
+        let is_new = self.player.is_none();
+        self.play_in(response, Some(game), is_new && is_first);
+    }
+
+    fn play_in(&mut self, response: &Response, game: Option<usize>, starts: bool) {
+        if starts || response.clicked() {
             response.request_focus();
         }
         self.player = Some(PlayerView {
             focus: response.id,
             area: response.rect,
+            game,
         });
         // The game uses them too.
         let filter = EventFilter {
@@ -101,7 +119,8 @@ impl View {
         std::mem::take(&mut self.is_restarted)
     }
 
-    /// `None` if the panel never called [`View::play`] for this game.
+    /// `None` if the panel never called [`View::play`] or [`View::play_party`] for the games
+    /// that run.
     pub fn player(&self) -> Option<PlayerView> {
         self.player
     }
