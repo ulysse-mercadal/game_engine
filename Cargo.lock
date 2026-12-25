@@ -5577,6 +5577,7 @@ dependencies = [
  "bevy_reflect",
  "edit_mesh_types",
  "glam",
+ "mesh_testing",
  "scene_types",
 ]
 
