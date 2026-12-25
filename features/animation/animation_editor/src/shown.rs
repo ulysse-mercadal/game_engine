@@ -6,7 +6,7 @@ use animation_types::{Channels, Curve, Curves, Target, ValueKind, read};
 use editor_api::egui::{Id, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use editor_api::{ComponentLook, FieldKind, FieldLook, Looks, PanelContext, WorldView};
-use engine_api::ecs::{ComponentDescriptor, Entity};
+use engine_api::ecs::Entity;
 use scene_types::Name;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -23,6 +23,9 @@ pub struct Channel<'a> {
     pub curve: &'a Curve,
     /// With the object and the property.
     pub name: String,
+    pub object: String,
+    /// With the axis, but without the object.
+    pub property: String,
     /// The user reads the values multiplied by this: degrees for an angle.
     pub factor: f32,
     /// The property is a single number.
@@ -183,7 +186,7 @@ impl<'a> List<'a, '_> {
                 let is_angle = field.is_some_and(|field| field.kind == FieldKind::Angle);
                 let part = Part {
                     entity,
-                    name: format!("{name}, {label}"),
+                    object: name.clone(),
                     factor: factor(current.as_ref(), is_angle),
                     icon: look.map_or(Icon::Plugin, |look| look.icon),
                     label,
@@ -217,15 +220,17 @@ impl<'a> List<'a, '_> {
         depth: usize,
         is_shown: bool,
     ) {
-        let name = match letter {
-            Some(letter) => format!("{} {letter}", part.name),
-            None => part.name.clone(),
+        let property = match letter {
+            Some(letter) => format!("{} {letter}", part.label),
+            None => part.label.clone(),
         };
         let index = self.shown.channels.len();
         self.shown.channels.push(Channel {
             entity: part.entity,
             curve,
-            name,
+            name: format!("{}, {property}", part.object),
+            object: part.object.clone(),
+            property,
             factor: part.factor,
             is_alone: letter.is_none(),
         });
@@ -268,7 +273,7 @@ fn by_property(curves: &Curves) -> Vec<Property<'_>> {
 /// What the channels of a property share.
 struct Part {
     entity: Entity,
-    name: String,
+    object: String,
     label: String,
     factor: f32,
     icon: Icon,
@@ -302,17 +307,12 @@ pub fn property_label(world: WorldView, looks: &Looks, component: &str, property
     if look.is_some_and(|look| look.is_always_on) {
         return label;
     }
-    let known = world.component(component).map(component_name);
+    let known = world.component(component).map(|known| looks.title(known));
     let owner = known.unwrap_or(component);
     match label.is_empty() {
         true => owner.to_owned(),
         false => format!("{label} ({owner})"),
     }
-}
-
-/// Name of the Rust type, as in the properties.
-pub fn component_name(component: &ComponentDescriptor) -> &'static str {
-    (component.type_info)().type_path_table().short_path()
 }
 
 /// How a property inside structures is shown, if its plugin tells it.

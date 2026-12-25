@@ -4,9 +4,9 @@ use crate::scenes::Copy;
 use crate::texture_coordinates::{editor_of, mesh, squares};
 use crate::window::*;
 use edit_mesh_types::{Domain, names};
-use editor_api::egui::accesskit::Role;
+use editor_api::egui::accesskit::{Role, Toggled};
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::Entity;
 use engine_api::{Assets, Tasks};
 use scene_types::{Image, Material, MeshInstance};
@@ -224,6 +224,36 @@ fn the_brush_is_resized_with_the_keyboard() {
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert_eq!(radius(&window), "40");
     assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+#[test]
+fn the_other_color_can_be_written_then_swapped() {
+    let copy = Copy::new();
+    let (mut window, _) = open_texture(&copy);
+    let other = "Choisir la couleur : Autre couleur";
+    window.get_by_role_and_label(Role::ColorWell, other).click();
+    window.run_steps(3);
+    write(&mut window, "Autre couleur", "#12AB34");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    click(&mut window, "Échanger");
+    let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
+    assert_eq!(field.value().as_deref(), Some("#12AB34"));
+    no_message(&window);
+}
+
+#[test]
+fn each_axis_of_the_symmetry_has_its_own_button() {
+    let copy = Copy::new();
+    let (mut window, _) = open_texture(&copy);
+    click_box(&mut window, "Symétrie Y");
+    let are_on = ["X", "Y", "Z"].map(|axis| {
+        let label = format!("Symétrie {axis}");
+        let axis = window.get_by_role_and_label(Role::CheckBox, &label);
+        axis.accesskit_node().toggled() == Some(Toggled::True)
+    });
+    assert_eq!(are_on, [false, true, false]);
+    no_message(&window);
 }
 
 /// The color of the crates has a relief, but nothing for how rough they are. The crates are rough
