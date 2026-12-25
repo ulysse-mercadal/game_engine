@@ -4,7 +4,7 @@ use crate::codec::Codec;
 use crate::connection::{Connection, TIMEOUT};
 use crate::host::{Host, Outgoing};
 use crate::link::Link;
-use crate::packet::{Data, Packet, Refusal};
+use crate::packet::{Data, Hello, Packet, Refusal};
 use crate::script::Script;
 use crate::watch::Watch;
 use engine_api::ecs::{Value, World, catch_panic};
@@ -36,6 +36,8 @@ pub struct Session {
     strangers: BTreeMap<Peer, Stranger>,
     /// Of this game.
     player: Option<u32>,
+    /// The one that this game asks to be, or 0.
+    wanted: u32,
     /// The one that the server gave to this client, or 0. See [`Packet`].
     token: u64,
     /// Since when a client tries to join.
@@ -67,6 +69,8 @@ pub struct Opening {
     time: Duration,
     joining_since: Option<Duration>,
     door: Option<Door>,
+    /// The player to be, or 0 for any.
+    wanted: u32,
 }
 
 /// A way to talk with others that is open.
@@ -109,8 +113,9 @@ fn find_transport<'a>(
 }
 
 impl Opening {
-    pub fn new(launch: Launch) -> Self {
+    pub fn new(launch: Launch, wanted: u32) -> Self {
         Self {
+            wanted,
             launch,
             time: Duration::ZERO,
             joining_since: None,
@@ -209,13 +214,14 @@ impl Session {
             time,
             joining_since,
             door,
+            wanted,
         } = opening;
         let (script, protocol) = Script::load(&watch.path, text, extensions)?;
         let codec = Arc::new(Codec::new(protocol, extensions)?);
-        let wanted = &codec.protocol.transport;
-        let door = match door.filter(|door| door.transport == *wanted) {
+        let transport = &codec.protocol.transport;
+        let door = match door.filter(|door| door.transport == *transport) {
             Some(door) => door,
-            None => Door::open(&launch, wanted, extensions)?,
+            None => Door::open(&launch, transport, extensions)?,
         };
         let side = match launch {
             Launch::Join(_) => Side::Client,
@@ -235,6 +241,7 @@ impl Session {
             others: BTreeMap::new(),
             strangers: BTreeMap::new(),
             player: None,
+            wanted,
             token: 0,
             joining_since: joining_since.unwrap_or(time),
             is_rejoining: joining_since.is_some(),
@@ -327,6 +334,8 @@ impl Session {
                 false => self.time,
             }),
             door: self.next_door.take(),
+            // Everyone stays who they were.
+            wanted: self.player.unwrap_or(self.wanted),
         })
     }
 
@@ -480,7 +489,11 @@ impl Session {
 
     fn say_hello(&mut self) {
         self.asked = Some(self.time);
-        self.send(Peer::SERVER, &Packet::Hello(self.codec.protocol.digest()));
+        let hello = Hello {
+            digest: self.codec.protocol.digest(),
+            wanted: self.wanted,
+        };
+        self.send(Peer::SERVER, &Packet::Hello(hello));
     }
 
     fn send(&mut self, peer: Peer, packet: &Packet) {
@@ -524,7 +537,7 @@ impl Session {
         let is_known = known.is_some();
         let is_mine = token != 0 && token == self.token;
         match (self.side, packet) {
-            (Side::Server, Some(Packet::Hello(digest))) => self.answer_hello(peer, token, digest),
+            (Side::Server, Some(Packet::Hello(hello))) => self.answer_hello(peer, token, hello),
             (Side::Client, Some(Packet::Token)) if !is_known => {
                 // A first answer, which gives it more time.
                 if self.token == 0 {
@@ -577,14 +590,14 @@ impl Session {
     }
 
     /// Someone wants to play. Nothing happens in the game until it proved where it is.
-    fn answer_hello(&mut self, peer: Peer, token: u64, digest: u64) {
+    fn answer_hello(&mut self, peer: Peer, token: u64, hello: Hello) {
         let is_known = self.others.contains_key(&peer);
         let stranger = self.strangers.entry(peer).or_insert_with(|| Stranger {
             since: self.time,
             token: random_token(),
         });
         match is_known || stranger.token == token {
-            true => self.welcome(peer, digest),
+            true => self.welcome(peer, hello),
             false => self.send(peer, &Packet::Token),
         }
         if self.others.contains_key(&peer) {
@@ -592,7 +605,7 @@ impl Session {
         }
     }
 
-    fn welcome(&mut self, peer: Peer, digest: u64) {
+    fn welcome(&mut self, peer: Peer, hello: Hello) {
         // The answer may have been lost.
         if let Some(other) = self.others.get_mut(&peer) {
             other.connection.hear(self.time);
@@ -601,7 +614,7 @@ impl Session {
             }
             return;
         }
-        let refusal = if digest != self.codec.protocol.digest() {
+        let refusal = if hello.digest != self.codec.protocol.digest() {
             Some(Refusal::OtherProtocol)
         } else if self.others.len() >= MOST_PLAYERS {
             Some(Refusal::Full)
@@ -612,14 +625,21 @@ impl Session {
             // It is not closed at once, for this to arrive.
             return self.send(peer, &Packet::Refused(refusal));
         }
-        let players = self.players();
-        let free = (1..).find(|number| !players.contains(number));
-        let player = free.unwrap_or(1);
+        let player = self.free_player(hello.wanted);
         let token = self.strangers.get(&peer).map_or(0, |it| it.token);
         self.add(peer, Some(player), token);
         self.send(peer, &Packet::Welcome(player));
         self.update_players();
         self.run_script(Moment::Join, None, &[player.into()]);
+    }
+
+    /// The number of a new player: the one that it wants, if nobody has it.
+    fn free_player(&self, wanted: u32) -> u32 {
+        let players = self.players();
+        let is_free = |number: &u32| !players.contains(number);
+        let is_possible = (1..=MOST_PLAYERS as u32).contains(&wanted);
+        let wanted = Some(wanted).filter(|it| is_possible && is_free(it));
+        wanted.or_else(|| (1..).find(is_free)).unwrap_or(1)
     }
 
     fn update_players(&self) {
