@@ -119,7 +119,7 @@ impl Form {
                 material.emission = to_linear(value) * strength;
             });
         }
-        let label = tr("Emission strength");
+        let label = tr("Glow");
         let options = Number {
             range: 0.0..=1e6,
             ..Number::default()

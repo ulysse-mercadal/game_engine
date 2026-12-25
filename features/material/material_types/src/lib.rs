@@ -9,7 +9,7 @@ mod files;
 mod format;
 
 pub use commands::{Patch, PutImage, PutMaterial, ReplacePixels, swap_pixels};
-pub use editable::{free_path, is_editable, make_editable, new_material, users_of};
+pub use editable::{NewMaterial, free_path, is_editable, make_editable, new_material, users_of};
 pub use files::{FileState, MaterialFiles, digest};
 pub use format::{MaterialFile, encode_image, image_paths};
 

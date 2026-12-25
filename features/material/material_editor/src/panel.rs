@@ -110,7 +110,7 @@ impl MaterialPanel {
         let names = SIZES.map(|size| size.to_string());
         let names = names.each_ref().map(String::as_str);
         let current = SIZES.iter().position(|size| *size == self.size);
-        let label = tr("Size of new images");
+        let label = tr("New images");
         let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);
         if let Some(chosen) = Property::new(label).show(ui, field).0 {
             self.size = SIZES[chosen];
@@ -207,14 +207,15 @@ fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, object: &Object) {
         let material = &object.instance.material;
         let objects = ctx.world.query::<(Entity, &MeshInstance)>();
         let users = users_of(objects.iter(), material);
-        let (_, change) = make_editable(&assets, &users, material);
-        ctx.commands.run(tr("Make a material editable"), change);
+        let new = make_editable(&assets, &users, material);
+        ctx.commands
+            .run(tr("Make a material editable"), new.changes);
     }
 }
 
 fn create_material(ctx: &mut PanelContext, object: &Object) {
     if let Some(assets) = ctx.world.resource::<Assets>() {
-        let (_, change) = new_material(&assets, object.entity, &object.instance);
-        ctx.commands.run(tr("New material"), change);
+        let new = new_material(&assets, object.entity, &object.instance);
+        ctx.commands.run(tr("New material"), new.changes);
     }
 }

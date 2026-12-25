@@ -54,14 +54,15 @@ pub fn slots(extensions: &Extensions) -> Vec<MaterialSlot> {
 }
 
 /// Gives a new image to a material that is a file. Returns the name of the image. `None` if
-/// there is no such material, or if images cannot have this size.
+/// images cannot have this size.
 pub fn add_image(
     assets: &Assets,
     path: &str,
+    material: &Material,
     slot: &MaterialSlot,
     size: [u32; 2],
 ) -> Option<(String, Batch)> {
-    let mut material = assets.get::<Material>(path)?.clone();
+    let mut material = material.clone();
     let image = Image::filled(size, (slot.blank)(&material)).ok()?;
     let name = path.rsplit('/').next().unwrap_or(path);
     let name = name.rsplit_once('.').map_or(name, |(start, _)| start);
@@ -108,7 +109,8 @@ mod tests {
             ..Material::default()
         };
         assets.insert("materials/Red.material", red.clone());
-        let (name, change) = add_image(&assets, "materials/Red.material", &SLOT, [2, 2]).unwrap();
+        let (name, change) =
+            add_image(&assets, "materials/Red.material", &red, &SLOT, [2, 2]).unwrap();
         assert_eq!(name, "textures/Red color.png");
         let mut world = World::new();
         world.insert_resource(assets);
