@@ -35,6 +35,7 @@ pub struct Request {
 }
 
 /// An [`Action`] that a panel asks for.
+#[derive(Clone, Debug)]
 pub struct ActionRequest {
     /// The one of the action.
     pub id: &'static str,
@@ -55,7 +56,7 @@ impl ActionRequest {
     ///
     /// * `action` - What to do, with its settings.
     /// * `gesture` - The one that it is a part of, if any.
-    fn new<A: Action>(action: &A, gesture: Option<Id>) -> Self {
+    pub fn new<A: Action>(action: &A, gesture: Option<Id>) -> Self {
         Self {
             id: A::ID,
             settings: value_of(action),
@@ -74,10 +75,19 @@ impl Commands {
     ///
     /// * `action` - What to do, with its settings.
     pub fn act<A: Action>(&mut self, action: &A) {
-        self.actions.push(ActionRequest::new(action, None));
+        self.request(ActionRequest::new(action, None));
     }
 
-    /// The same for what the user asked for earlier, once it is computed. It waits for the end of the
+    /// Does an action that was prepared earlier, such as the one of a line of a menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The action, with its settings.
+    pub fn request(&mut self, request: ActionRequest) {
+        self.actions.push(request);
+    }
+
+    /// Does an action, like [`Commands::act`], for what the user asked for earlier, once it is computed. It waits for the end of the
     /// actions that are being run, when what the user asks for meanwhile is refused.
     ///
     /// # Arguments
