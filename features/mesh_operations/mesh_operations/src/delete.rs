@@ -23,56 +23,82 @@ pub enum Removed {
     Faces,
     /// Edges and vertices stay.
     OnlyFaces,
+    /// Edges, with the faces that have one of them. Vertices stay.
+    EdgesAndFaces,
 }
 
 impl Operation for Delete {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
-        let mut keeps_edge = vec![true; mesh.count(Domain::Edge)];
-        let mut keeps_face = vec![true; mesh.count(Domain::Face)];
-        match self.what {
-            Removed::Vertices => {
-                let mesh = without_vertices(mesh, &selection.vertices);
-                return Ok(without_selection(mesh));
-            }
-            Removed::Edges => {
-                for (face, keeps) in mesh.faces().zip(&mut keeps_face) {
-                    *keeps = !face.edges().any(|edge| selection.edges[edge as usize]);
-                }
-                for (keeps, is_selected) in keeps_edge.iter_mut().zip(&selection.edges) {
-                    *keeps = !is_selected;
-                }
-            }
-            Removed::Faces | Removed::OnlyFaces => {
-                for (keeps, is_selected) in keeps_face.iter_mut().zip(&selection.faces) {
-                    *keeps = !is_selected;
-                }
-            }
+        if self.what == Removed::Vertices {
+            let mesh = without_vertices(mesh, &selection.vertices);
+            return Ok(without_selection(mesh));
         }
-        if self.what == Removed::Faces {
-            keeps_edge = needed_edges(mesh, &selection, &keeps_face);
-        }
-        let keeps_all = self.what == Removed::OnlyFaces;
-        let keeps_vertex = needed_vertices(mesh, &selection, &keeps_edge, keeps_all);
+        let others = |selected: &[bool]| selected.iter().map(|it| !it).collect::<Vec<_>>();
+        let faces = match self.what {
+            Removed::Edges | Removed::EdgesAndFaces => {
+                let is_selected = |edge: u32| selection.edges[edge as usize];
+                let faces = mesh.faces().map(|face| !face.edges().any(is_selected));
+                faces.collect()
+            }
+            _ => others(&selection.faces),
+        };
+        let edges = match self.what {
+            Removed::Faces => needed_edges(mesh, &selection, &faces),
+            Removed::OnlyFaces => vec![true; mesh.count(Domain::Edge)],
+            _ => others(&selection.edges),
+        };
+        let keeps_all = matches!(self.what, Removed::OnlyFaces | Removed::EdgesAndFaces);
+        let kept = Kept {
+            vertices: needed_vertices(mesh, &selection, &edges, keeps_all),
+            edges,
+            faces,
+        };
+        Ok(without_selection(kept.of(mesh)))
+    }
+}
+
+/// The parts of a mesh that stay. Those that stay only use others that do.
+pub(crate) struct Kept {
+    pub vertices: Vec<bool>,
+    pub edges: Vec<bool>,
+    pub faces: Vec<bool>,
+}
+
+impl Kept {
+    /// Whether the mesh does not change.
+    pub fn is_all(&self) -> bool {
+        let mut lists = [&self.vertices, &self.edges, &self.faces].into_iter();
+        lists.all(|list| !list.contains(&false))
+    }
+
+    /// The mesh with only what stays.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the lists are for another mesh.
+    pub fn of(&self, mesh: &EditMesh) -> EditMesh {
         let mut builder = MeshBuilder::new(mesh);
-        let vertices = (0..).zip(keeps_vertex);
+        let vertices = (0..).zip(&self.vertices);
         let vertices: Vec<_> = vertices
             .map(|(vertex, keeps)| keeps.then(|| builder.copy_vertex(vertex)))
             .collect();
         for (edge, ends) in (0..).zip(mesh.edges()) {
-            if let ([Some(a), Some(b)], true) = (
-                ends.map(|end| vertices[end as usize]),
-                keeps_edge[edge as usize],
-            ) {
+            let ends = ends.map(|end| vertices[end as usize]);
+            if let ([Some(a), Some(b)], true) = (ends, self.edges[edge as usize]) {
                 builder.edge([a, b], Mix::copy(edge));
             }
         }
-        for face in 0..mesh.count(Domain::Face) as u32 {
-            if keeps_face[face as usize] {
-                builder.copy_face(face, |vertex| vertices[vertex as usize].unwrap_or_default());
-            }
+        for face in (0..).zip(&self.faces).filter(|(_, keeps)| **keeps) {
+            builder.copy_face(face.0, |vertex| {
+                vertices[vertex as usize].unwrap_or_default()
+            });
         }
-        Ok(without_selection(builder.finish()))
+        builder.finish()
     }
 }
 

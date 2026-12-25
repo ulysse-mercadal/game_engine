@@ -1,5 +1,6 @@
 //! Selects what is around something, or inside of it.
 
+use crate::clean::next_around_hole;
 use crate::common::{
     Elements, groups, membership, region_border, selected, selected_faces, with_found,
 };
@@ -34,32 +35,6 @@ impl Operation for SelectBorder {
 pub struct SelectHoles {
     /// Adds to what is selected.
     pub adds: bool,
-}
-
-/// The next edge around a hole. `None` if the surface has no such edge.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `topology` - The topology of `mesh`.
-/// * `edge` - An edge that has only one face.
-/// * `vertex` - The end of `edge` to turn around.
-fn next_around_hole(mesh: &EditMesh, topology: &Topology, edge: u32, vertex: u32) -> Option<u32> {
-    let mut corner = *topology.edge_corners(edge).first()?;
-    for _ in 0..topology.vertex_corners(vertex).len() {
-        let is_after = mesh.corner_vertex(corner) != vertex;
-        let side = match is_after {
-            true => topology.next(corner),
-            false => topology.previous(corner),
-        };
-        let edge = mesh.corner_edge(side);
-        corner = match topology.edge_corners(edge) {
-            [_] => return Some(edge),
-            [a, b] => *if *a == side { b } else { a },
-            _ => return None,
-        };
-    }
-    None
 }
 
 impl Operation for SelectHoles {

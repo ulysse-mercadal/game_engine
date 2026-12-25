@@ -1,6 +1,7 @@
 //! Changes that only move vertices.
 
 use crate::common::selected;
+use crate::merge::merge_with_others;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
@@ -126,10 +127,17 @@ fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Ve
 ///
 /// * `mesh` - The mesh.
 /// * `spread` - How the vertices around follow.
+/// * `merge_closer_than` - How close the selected vertices have to end to others to become one with
+///   them. 0 never does.
 /// * `change` - Gives the new position of a vertex from the old one.
+///
+/// # Errors
+///
+/// Fails if nothing is selected.
 fn move_vertices(
     mesh: &EditMesh,
     spread: Spread,
+    merge_closer_than: f32,
     change: impl Fn(Vec3) -> Vec3,
 ) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
@@ -140,7 +148,10 @@ fn move_vertices(
             *position = position.lerp(change(*position), weight);
         }
     }
-    Ok(mesh)
+    Ok(match merge_closer_than > 0.0 {
+        true => merge_with_others(mesh, &selection, merge_closer_than),
+        false => mesh,
+    })
 }
 
 /// Moves what is selected.
@@ -151,6 +162,9 @@ pub struct Move {
     pub offset: Vec3,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Selected vertices that end closer than this to another one become one with it, in meters.
+    /// 0 never merges.
+    pub merge_closer_than: f32,
 }
 
 impl Operation for Move {
@@ -158,11 +172,14 @@ impl Operation for Move {
         Self {
             offset: gesture.offset(None),
             spread: self.spread.follow(gesture),
+            ..*self
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        move_vertices(mesh, self.spread, |position| position + self.offset)
+        move_vertices(mesh, self.spread, self.merge_closer_than, |position| {
+            position + self.offset
+        })
     }
 }
 
@@ -199,6 +216,9 @@ pub struct Rotate {
     pub stretch: Option<Mat3>,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Selected vertices that end closer than this to another one become one with it, in meters.
+    /// 0 never merges.
+    pub merge_closer_than: f32,
 }
 
 impl Default for Rotate {
@@ -209,6 +229,7 @@ impl Default for Rotate {
             center: Vec3::ZERO,
             stretch: None,
             spread: Spread::default(),
+            merge_closer_than: 0.0,
         }
     }
 }
@@ -222,13 +243,14 @@ impl Operation for Rotate {
             center: gesture.center,
             stretch: gesture.stretch(),
             spread: self.spread.follow(gesture),
+            ..*self
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
         let turn = turn(axis, self.angle, self.stretch);
-        move_vertices(mesh, self.spread, |position| {
+        move_vertices(mesh, self.spread, self.merge_closer_than, |position| {
             self.center + turn * (position - self.center)
         })
     }
@@ -244,6 +266,9 @@ pub struct Resize {
     pub center: Vec3,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Selected vertices that end closer than this to another one become one with it, in meters.
+    /// 0 never merges.
+    pub merge_closer_than: f32,
 }
 
 impl Default for Resize {
@@ -252,6 +277,7 @@ impl Default for Resize {
             factors: Mat3::IDENTITY,
             center: Vec3::ZERO,
             spread: Spread::default(),
+            merge_closer_than: 0.0,
         }
     }
 }
@@ -262,11 +288,12 @@ impl Operation for Resize {
             factors: gesture.factors(),
             center: gesture.center,
             spread: self.spread.follow(gesture),
+            ..*self
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        move_vertices(mesh, self.spread, |position| {
+        move_vertices(mesh, self.spread, self.merge_closer_than, |position| {
             self.center + self.factors * (position - self.center)
         })
     }
