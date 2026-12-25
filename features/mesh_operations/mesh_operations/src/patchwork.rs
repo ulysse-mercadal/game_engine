@@ -17,6 +17,8 @@ pub struct Patchwork<'a> {
     faces: Vec<Option<Vec<Around>>>,
     /// Faces that come from no other, with what they are made from.
     new: Vec<(Around, Mix)>,
+    /// The vertices of new edges, with what they are made from.
+    edges: Vec<([u32; 2], Mix)>,
     /// The ends of the edges that leave, the lowest one first.
     gone: HashSet<[u32; 2]>,
     /// The vertices that leave.
@@ -35,6 +37,7 @@ impl<'a> Patchwork<'a> {
             points: Vec::new(),
             faces: vec![None; mesh.count(Domain::Face)],
             new: Vec::new(),
+            edges: Vec::new(),
             gone: HashSet::new(),
             lost: HashSet::new(),
         }
@@ -91,6 +94,16 @@ impl<'a> Patchwork<'a> {
         self.new.push((around, from));
     }
 
+    /// Tells what a new edge is made from. It does not count if the edge is there already.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - Its vertices.
+    /// * `from` - The edges of the mesh that it is made from.
+    pub fn edge(&mut self, ends: [u32; 2], from: Mix) {
+        self.edges.push((ends, from));
+    }
+
     /// Takes an edge away. The faces that have it must be replaced.
     ///
     /// # Arguments
@@ -126,6 +139,11 @@ impl<'a> Patchwork<'a> {
             }
             if let [Some(a), Some(b)] = ends.map(|end| vertices[end as usize]) {
                 builder.edge([a, b], Mix::copy(edge));
+            }
+        }
+        for (ends, from) in self.edges {
+            if let [Some(a), Some(b)] = ends.map(|end| vertices[end as usize]) {
+                builder.edge([a, b], from);
             }
         }
         let moved = |around: Around| {

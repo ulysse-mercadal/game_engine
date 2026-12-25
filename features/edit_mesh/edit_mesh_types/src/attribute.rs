@@ -19,8 +19,9 @@ pub mod names {
     pub const BEVEL_WEIGHT: &str = "bevel_weight";
     /// Faces, `bool`: light goes smoothly to the neighbors that are smooth too.
     pub const SMOOTH: &str = "smooth";
-    /// Faces, `bool`: those with four sides are cut along the other diagonal to be drawn.
-    pub const OTHER_DIAGONAL: &str = "other_diagonal";
+    /// Corners: the two opposite ones that the cut of a face with four sides goes through when it is
+    /// drawn. Without two of them, it goes where it is best.
+    pub const DIAGONAL: &str = "diagonal";
     /// Faces, `i32`: position in [`EditMesh::materials`](crate::EditMesh::materials).
     pub const MATERIAL: &str = "material";
     /// Vertices, edges and faces, `bool`: what tools work on.

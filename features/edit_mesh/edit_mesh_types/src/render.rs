@@ -1,4 +1,4 @@
-use crate::polygon::with_other_diagonal;
+use crate::polygon::along_diagonal;
 use crate::{Domain, EditMesh, Topology, names, newell_normal, triangulate};
 use glam::{Vec2, Vec3};
 use scene_types::{Mesh, Vertex};
@@ -78,10 +78,24 @@ impl EditMesh {
         let polygon = self.face(face);
         let points = polygon.vertices().map(|it| self.position(it));
         let points: Vec<_> = points.collect();
-        let triangles = triangulate(&points);
-        match self.value(Domain::Face, names::OTHER_DIAGONAL, face) {
-            true => with_other_diagonal(&points).unwrap_or(triangles),
-            false => triangles,
+        let chosen = self.chosen_diagonal(face).zip(points[..].try_into().ok());
+        let chosen = chosen.and_then(|(is_first, points)| along_diagonal(points, is_first));
+        chosen.map_or_else(|| triangulate(&points), Vec::from)
+    }
+
+    /// Whether the diagonal that the user chose for a face goes through its first corner. `None` if
+    /// they chose none.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    fn chosen_diagonal(&self, face: u32) -> Option<bool> {
+        let marks = self.values::<bool>(Domain::Corner, names::DIAGONAL)?;
+        let corners = self.face(face).indices();
+        match marks[corners.start as usize..corners.end as usize] {
+            [true, false, true, false] => Some(true),
+            [false, true, false, true] => Some(false),
+            _ => None,
         }
     }
 

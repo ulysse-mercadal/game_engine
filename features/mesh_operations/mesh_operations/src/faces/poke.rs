@@ -1,4 +1,4 @@
-use crate::common::{agreeing, selected_faces};
+use crate::common::{agreeing_with_faces, selected_faces};
 use crate::patchwork::Patchwork;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Mix};
@@ -42,6 +42,6 @@ impl Operation for Poke {
             let parts = parts.map(|(a, b)| vec![a.clone(), b.clone(), (center, middle.clone())]);
             patchwork.replace(face, parts.collect());
         }
-        Ok(agreeing(patchwork.finish()))
+        Ok(agreeing_with_faces(patchwork.finish()))
     }
 }

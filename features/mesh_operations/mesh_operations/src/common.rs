@@ -1,5 +1,5 @@
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::OperationError;
@@ -204,6 +204,27 @@ pub fn agreeing(mesh: EditMesh) -> EditMesh {
     let vertices = Selection::of(&mesh).vertices;
     let selection = Selection::of_vertices(&mesh, |vertex| vertices[vertex as usize]);
     with_selection(mesh, &selection)
+}
+
+/// A mesh whose faces kept their selection, with edges and vertices that follow them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+pub fn agreeing_with_faces(mesh: EditMesh) -> EditMesh {
+    let faces = Selection::of(&mesh).faces;
+    let selection = Selection::of_faces(&mesh, |face| faces[face as usize]);
+    with_selection(mesh, &selection)
+}
+
+/// Whether the user does not see a face.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `face` - The face.
+pub fn is_hidden(mesh: &EditMesh, face: u32) -> bool {
+    mesh.value(Domain::Face, names::HIDDEN, face)
 }
 
 /// A mesh with nothing selected.

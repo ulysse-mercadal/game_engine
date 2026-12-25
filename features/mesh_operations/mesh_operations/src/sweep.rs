@@ -1,20 +1,21 @@
 //! Extrudes the selection several times.
 
-use crate::common::{membership, selected};
-use crate::extrude::Extrude;
-use crate::merge::merge_with_others;
+use crate::common::{membership, selected, with_selection};
+use crate::cut::cut_edges;
+use crate::extrude::{Extrude, Pulled, pull};
+use crate::patchwork::Patchwork;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, LARGEST};
+use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Topology};
 use engine_api::ecs::Component;
 use glam::{Quat, Vec3};
-use mesh_tools_types::{Selection, keep_faces};
+use mesh_tools_types::{Selection, keep_faces, rebuild};
 use modeling_types::{Gesture, Operation, OperationError};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashSet;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 const MOST_STEPS: u32 = 1000;
-/// How close the end of a full turn has to be to the start to be linked to it, in meters.
-const CLOSE: f32 = 1e-4;
+/// How close to the axis a vertex does not turn, in meters.
+const CLOSE: f32 = 1e-5;
 
 /// Extrudes the selection several times, by the same distance each time.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -46,7 +47,13 @@ impl Operation for ExtrudeRepeat {
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        extrude_along(mesh, self.steps, |place| place + self.offset)
+        let path = Path {
+            steps: self.steps.clamp(1, MOST_STEPS),
+            is_closed: false,
+            place: |step, place| place + self.offset * step as f32,
+            stays: |_| false,
+        };
+        path.sweep(mesh)
     }
 }
 
@@ -82,74 +89,175 @@ impl Operation for Spin {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
         let steps = self.steps.clamp(1, MOST_STEPS);
-        let step = self.angle / steps as f32;
-        let turn = Quat::from_axis_angle(axis, step);
-        let climb = axis * self.height * step / TAU;
-        let result = extrude_along(mesh, steps, |place| {
-            self.center + turn * (place - self.center) + climb
-        })?;
-        let is_whole = self.height == 0.0 && (self.angle.abs() - TAU).abs() < 1e-4;
-        Ok(match is_whole && steps > 2 {
-            true => {
-                let selection = Selection::of(&result);
-                without_inside(&merge_with_others(result, &selection, CLOSE))
-            }
-            false => result,
-        })
+        let has_height = self.height != 0.0;
+        let path = Path {
+            steps,
+            is_closed: !has_height && steps > 2 && (self.angle.abs() - TAU).abs() < 1e-4,
+            place: |step, place| {
+                let angle = self.angle * step as f32 / steps as f32;
+                let turn = Quat::from_axis_angle(axis, angle);
+                self.center + turn * (place - self.center) + axis * self.height * angle / TAU
+            },
+            stays: |place: Vec3| {
+                let from_axis = (place - self.center).cross(axis);
+                !has_height && from_axis.length() < CLOSE
+            },
+        };
+        path.sweep(mesh)
     }
 }
 
-/// Removes the selected faces that have another one with the same vertices, and this one too: they
-/// are inside of what they close.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn without_inside(mesh: &EditMesh) -> EditMesh {
-    let around = |face: u32| -> BTreeSet<u32> { mesh.face(face).vertices().collect() };
-    let mut same: HashMap<_, Vec<u32>> = HashMap::new();
-    for face in Selection::of(mesh).elements(Domain::Face) {
-        same.entry(around(face)).or_default();
-    }
-    for face in 0..mesh.count(Domain::Face) as u32 {
-        if let Some(faces) = same.get_mut(&around(face)) {
-            faces.push(face);
-        }
-    }
-    let inside = same.into_values().filter(|faces| faces.len() > 1);
-    let inside = membership(mesh.count(Domain::Face), inside.flatten());
-    keep_faces(mesh, |face| !inside[face as usize])
-}
-
-/// Extrudes the selection several times.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `steps` - How many times.
-/// * `next` - Gives where a vertex goes at each step, from where it was.
-///
-/// # Errors
-///
-/// Fails if nothing is selected, or if there would be too many faces.
-fn extrude_along(
-    mesh: &EditMesh,
+/// Where a selection goes when it is extruded several times.
+struct Path<P, S> {
+    /// How many times it is extruded.
     steps: u32,
-    next: impl Fn(Vec3) -> Vec3,
-) -> Result<EditMesh, OperationError> {
-    let steps = steps.clamp(1, MOST_STEPS);
-    let edges = selected(mesh)?.elements(Domain::Edge).count();
-    if edges.saturating_mul(steps as usize) > LARGEST {
-        return Err(OperationError::too_large());
+    /// Whether the end is the start.
+    is_closed: bool,
+    /// Gives where a vertex is after some steps, from where it starts.
+    place: P,
+    /// Tells whether a vertex never moves, from where it is.
+    stays: S,
+}
+
+impl<P: Fn(u32, Vec3) -> Vec3, S: Fn(Vec3) -> bool> Path<P, S> {
+    /// Extrudes the selection of a mesh along the path: it is extruded once, then the edges that go
+    /// from the start to the end are cut at each step.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if nothing is selected, or if there would be too many elements.
+    fn sweep(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let vertices = selected(mesh)?.elements(Domain::Vertex).count();
+        if vertices.saturating_mul(self.steps as usize) > LARGEST {
+            return Err(OperationError::too_large());
+        }
+        let Pulled { mesh, ends } = pull(mesh, Vec3::ZERO)?;
+        let start = match self.is_closed {
+            true => {
+                let is_end = membership(mesh.count(Domain::Face), ends);
+                keep_faces(&mesh, |face| !is_end[face as usize])
+            }
+            false => mesh,
+        };
+        let is_end = Selection::of(&start).vertices;
+        let links = start.edges().iter();
+        let links = links.map(|[a, b]| is_end[*a as usize] != is_end[*b as usize]);
+        let links: Vec<_> = links.collect();
+        let part = |_, cut: u32| (cut + 1) as f32 / self.steps as f32;
+        let cut = cut_edges(&start, &links, self.steps - 1, part)?;
+        let ends = start.edges().iter().zip(links);
+        let ends = ends.filter_map(|(ends, is_link)| is_link.then_some(*ends));
+        Ok(self.placed(cut.mesh, &is_end, ends))
     }
-    let mut result = mesh.clone();
-    for _ in 0..steps {
-        result = Extrude::default().apply(&result)?;
-        let selection = Selection::of(&result);
-        let positions = result.positions_mut();
-        for vertex in selection.elements(Domain::Vertex) {
-            positions[vertex as usize] = next(positions[vertex as usize]);
+
+    /// Moves each step to its place, and merges what never moves.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh with all the steps. The vertices of the cuts come last, edge by edge.
+    /// * `is_end` - Whether each vertex is at the end. The ones of the cuts are left out.
+    /// * `links` - The edges that were cut, as their ends.
+    fn placed(
+        &self,
+        mut mesh: EditMesh,
+        is_end: &[bool],
+        links: impl Iterator<Item = [u32; 2]>,
+    ) -> EditMesh {
+        let mut same: Vec<_> = (0..mesh.count(Domain::Vertex) as u32).collect();
+        let positions = mesh.positions_mut();
+        for (place, _) in positions
+            .iter_mut()
+            .zip(is_end)
+            .filter(|(_, is_end)| **is_end)
+        {
+            *place = (self.place)(self.steps, *place);
+        }
+        let mut cut = is_end.len();
+        for ends in links {
+            let is_backwards = is_end[ends[0] as usize];
+            let [start, end] = if is_backwards {
+                [ends[1], ends[0]]
+            } else {
+                ends
+            };
+            let place = positions[start as usize];
+            let stays = (self.stays)(place);
+            for index in 1..self.steps {
+                let step = if is_backwards {
+                    self.steps - index
+                } else {
+                    index
+                };
+                positions[cut] = (self.place)(step, place);
+                same[cut] = if stays { start } else { cut as u32 };
+                cut += 1;
+            }
+            if stays || self.is_closed {
+                same[end as usize] = start;
+            }
+        }
+        merged(&mesh, &same, is_end)
+    }
+}
+
+/// Merges vertices, and selects the end of the extrusion.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `same` - The vertex that each one becomes. It becomes itself.
+/// * `is_end` - Whether each of the first vertices is at the end.
+fn merged(mesh: &EditMesh, same: &[u32], is_end: &[bool]) -> EditMesh {
+    let mut builder = MeshBuilder::new(mesh);
+    let new = (0..).zip(same).map(|(vertex, same)| {
+        let is_kept = vertex == *same;
+        is_kept.then(|| builder.copy_vertex(vertex))
+    });
+    let new: Vec<_> = new.collect();
+    let new_of = |vertex: u32| new[same[vertex as usize] as usize];
+    let ends = (0..).zip(is_end).filter(|(_, is_end)| **is_end);
+    let ends = ends.filter_map(|(vertex, _)| new_of(vertex));
+    let is_selected = membership(builder.vertex_count(), ends);
+    let merged = rebuild(builder, new_of, |_| true).finish();
+    let result = without_bare_edges(mesh, &merged, new_of);
+    let selection = Selection::of_vertices(&result, |vertex| is_selected[vertex as usize]);
+    with_selection(result, &selection)
+}
+
+/// Takes away the edges that lost all their faces.
+///
+/// # Arguments
+///
+/// * `before` - The mesh as it was.
+/// * `after` - The mesh.
+/// * `new_of` - Gives the number in `after` of a vertex of `before`.
+fn without_bare_edges(
+    before: &EditMesh,
+    after: &EditMesh,
+    new_of: impl Fn(u32) -> Option<u32>,
+) -> EditMesh {
+    let topology = Topology::new(after);
+    let edges = (0..).zip(after.edges());
+    let bare = edges.filter(|(edge, _)| topology.edge_corners(*edge).is_empty());
+    let bare: HashSet<_> = bare.map(|(_, ends)| *ends).collect();
+    let mut patchwork = Patchwork::new(after);
+    if bare.is_empty() {
+        return after.clone();
+    }
+    let sides = before
+        .faces()
+        .flat_map(|face| face.edges().collect::<Vec<_>>());
+    for side in sides {
+        if let [Some(a), Some(b)] = before.edges()[side as usize].map(&new_of) {
+            let ends = [a.min(b), a.max(b)];
+            if bare.contains(&ends) {
+                patchwork.remove_edge(ends);
+            }
         }
     }
-    Ok(result)
+    patchwork.finish()
 }

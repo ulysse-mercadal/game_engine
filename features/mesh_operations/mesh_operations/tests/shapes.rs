@@ -714,7 +714,7 @@ fn a_side_without_length_does_not_remove_the_thickness() {
     let mesh = select_faces(cube(), &[3]);
     let mesh = Extrude::default().apply(&mesh).unwrap();
     let topology = edit_mesh_types::Topology::new(&mesh);
-    for direction in mesh_tools_types::thickness_directions(&mesh, &topology) {
+    for direction in mesh_tools_types::thickness_directions(&mesh, &topology, |_| true) {
         assert!(direction.length() > 0.9, "{direction}");
     }
 }

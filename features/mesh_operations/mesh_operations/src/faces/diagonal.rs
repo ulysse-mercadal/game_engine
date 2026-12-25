@@ -18,11 +18,15 @@ impl Operation for ChangeDiagonal {
         if faces.is_empty() {
             return Err(OperationError::new("select a face with four sides"));
         }
-        let mut mesh = mesh.clone();
-        let is_other = mesh.values_mut::<bool>(Domain::Face, names::OTHER_DIAGONAL);
+        let mut result = mesh.clone();
+        let is_on_diagonal = result.values_mut::<bool>(Domain::Corner, names::DIAGONAL);
         for face in faces {
-            is_other[face as usize] = !is_other[face as usize];
+            let triangles = mesh.face_triangles(face);
+            let is_first = triangles.iter().all(|sides| sides.contains(&0));
+            for (side, corner) in mesh.face(face).indices().enumerate() {
+                is_on_diagonal[corner as usize] = (side % 2 == 1) == is_first;
+            }
         }
-        Ok(mesh)
+        Ok(result)
     }
 }

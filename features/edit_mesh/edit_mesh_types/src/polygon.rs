@@ -30,27 +30,24 @@ pub fn triangulate(points: &[Vec3]) -> Vec<[usize; 3]> {
     }
 }
 
-/// Cuts a polygon with four sides where [`triangulate`] does not. `None` if this makes a triangle
-/// that is turned over, or for another number of sides.
+/// Cuts a polygon with four sides along one of its diagonals. `None` if this makes a triangle that is
+/// turned over.
 ///
 /// # Arguments
 ///
 /// * `points` - The points around the polygon.
-pub(crate) fn with_other_diagonal(points: &[Vec3]) -> Option<Vec<[usize; 3]>> {
-    let [first, _] = triangulate(points)[..] else {
-        return None;
-    };
-    let is_first = first.contains(&0) && first.contains(&2);
+/// * `is_first` - Goes through the first point instead of the second one.
+pub(crate) fn along_diagonal(points: [Vec3; 4], is_first: bool) -> Option<[[usize; 3]; 2]> {
     let triangles = match is_first {
-        true => [[1, 2, 3], [1, 3, 0]],
-        false => [[0, 1, 2], [0, 2, 3]],
+        true => [[0, 1, 2], [0, 2, 3]],
+        false => [[1, 2, 3], [1, 3, 0]],
     };
-    let normal = newell_normal(points.iter().copied());
+    let normal = newell_normal(points.into_iter());
     let is_seen = triangles.iter().all(|sides| {
         let sides = sides.map(|side| points[side]);
         newell_normal(sides.into_iter()).dot(normal) > 0.0
     });
-    is_seen.then(|| triangles.to_vec())
+    is_seen.then_some(triangles)
 }
 
 /// The polygon as it is seen from its front.

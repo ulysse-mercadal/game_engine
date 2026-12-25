@@ -1,4 +1,4 @@
-use crate::common::{agreeing, selected_faces};
+use crate::common::{agreeing_with_faces, selected_faces};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use engine_api::ecs::Component;
@@ -54,7 +54,7 @@ impl Operation for TrianglesToQuads {
             }
         }
         match is_changed {
-            true => Ok(agreeing(merger.finish(|_, _, _| false))),
+            true => Ok(agreeing_with_faces(merger.finish(|_, _, _| false))),
             false => Err(OperationError::new("no two triangles make a good face")),
         }
     }

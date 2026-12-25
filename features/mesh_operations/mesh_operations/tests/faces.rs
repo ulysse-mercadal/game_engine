@@ -133,10 +133,16 @@ fn a_bent_face_is_drawn_along_the_other_diagonal() {
         [0.0, 1.0, 0.5],
     ];
     let mesh = all(mesh(&points, &[&[0, 1, 2, 3]], &[]));
+    let drawn = |mesh: &EditMesh| {
+        let mut triangles = mesh.face_triangles(0);
+        triangles.iter_mut().for_each(|sides| sides.sort_unstable());
+        triangles.sort_unstable();
+        triangles
+    };
     let changed = ChangeDiagonal.apply(&mesh).unwrap();
-    assert_ne!(changed.face_triangles(0), mesh.face_triangles(0));
+    assert_ne!(drawn(&changed), drawn(&mesh));
     let back = ChangeDiagonal.apply(&changed).unwrap();
-    assert_eq!(back.face_triangles(0), mesh.face_triangles(0));
+    assert_eq!(drawn(&back), drawn(&mesh));
     let triangles = Triangulate.apply(&mesh).unwrap();
     assert!(ChangeDiagonal.apply(&triangles).is_err());
 }
@@ -400,4 +406,217 @@ fn a_ring_is_cut_and_stays_round() {
     assert!(nearest(&round) > 0.99, "{}", nearest(&round));
     let every_face = cut(0.0).apply(&all(grid(3))).unwrap();
     assert_eq!(every_face.count(Domain::Face), 18);
+}
+
+#[test]
+fn edges_that_turn_together_do_not_become_the_same() {
+    for backwards in [false, true] {
+        for mesh in [cube(), Triangulate.apply(&all(cube())).unwrap()] {
+            let turned = RotateEdge { backwards }.apply(&all(mesh)).unwrap();
+            assert_ball(&turned);
+        }
+    }
+}
+
+#[test]
+fn an_edge_does_not_turn_where_this_closes_a_face() {
+    let points: Vec<_> = (0..8).map(|index| [index as f32, 0.0, 0.0]).collect();
+    let joined = mesh(&points, &[&[0, 1, 2, 3, 4], &[2, 1, 0, 5, 6, 7]], &[]);
+    let shared = edge(&joined, 0, 1);
+    let joined = select(joined, Domain::Edge, |edge| edge == shared);
+    let back_to_back = all(mesh(&points[..3], &[&[0, 1, 2], &[2, 1, 0]], &[]));
+    for backwards in [false, true] {
+        assert!(RotateEdge { backwards }.apply(&joined).is_err());
+        assert!(RotateEdge { backwards }.apply(&back_to_back).is_err());
+    }
+}
+
+#[test]
+fn an_edge_keeps_its_marks_when_it_turns() {
+    let mut mesh = two_squares();
+    let middle = edge(&mesh, 1, 4);
+    mesh.values_mut::<bool>(Domain::Edge, names::SEAM)[middle as usize] = true;
+    let turned = RotateEdge::default().apply(&mesh).unwrap();
+    let new = Selection::of(&turned).elements(Domain::Edge).next();
+    assert!(turned.value::<bool>(Domain::Edge, names::SEAM, new.unwrap()));
+}
+
+#[test]
+fn a_subdivision_is_taken_back_only_where_it_is_selected() {
+    let one = select(grid(6), Domain::Face, |face| face == 14);
+    assert!(Unsubdivide::default().apply(&one).is_err());
+    let block = |face: u32| face % 6 < 2 && face / 6 < 2;
+    let part = select(grid(6), Domain::Face, block);
+    let part = Unsubdivide::default().apply(&part).unwrap();
+    assert_eq!(part.count(Domain::Face), 33);
+    assert!((area(&part) - 36.0).abs() < 1e-3);
+    let mut seams = Subdivide { cuts: 1 }.apply(&all(cube())).unwrap();
+    seams
+        .values_mut::<bool>(Domain::Edge, names::SEAM)
+        .fill(true);
+    let back = Unsubdivide::default().apply(&seams).unwrap();
+    let marks: &[bool] = back.values(Domain::Edge, names::SEAM).unwrap();
+    assert_eq!(marks, [true; 12]);
+}
+
+#[test]
+fn a_line_only_cuts_the_face_around_it() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [2.0, 1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [1.5, 0.5, 0.0],
+    ];
+    let squares: [&[u32]; 2] = [&[0, 1, 4, 5], &[1, 2, 3, 4]];
+    let right = all(mesh(&points, &squares, &[[1, 6], [6, 4]]));
+    let cut = SplitByEdges.apply(&right).unwrap();
+    assert_eq!(sides(&cut), [3, 4, 5]);
+    assert!((area(&cut) - 2.0).abs() < 1e-5);
+}
+
+#[test]
+fn lines_that_meet_cut_a_face_in_several_parts() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [2.0, 2.0, 0.0],
+        [0.0, 2.0, 0.0],
+        [0.5, 1.0, 0.0],
+        [9.0, 0.0, 0.0],
+    ];
+    let lines = [[0, 4], [1, 4], [2, 4], [3, 4], [4, 5]];
+    let mut whole = mesh(&points, &[&[0, 1, 2, 3]], &lines);
+    let places = whole
+        .faces()
+        .flat_map(|face| face.vertices().collect::<Vec<_>>());
+    let places: Vec<_> = places
+        .map(|vertex| whole.position(vertex).truncate())
+        .collect();
+    whole
+        .values_mut(Domain::Corner, names::UV)
+        .copy_from_slice(&places);
+    let cut = SplitByEdges.apply(&all(whole)).unwrap();
+    assert_eq!(sides(&cut), [3; 4]);
+    assert!((area(&cut) - 4.0).abs() < 1e-5);
+    for (corner, uv) in (0..).zip(uvs(&cut)) {
+        let place = cut.position(cut.corner_vertex(corner)).truncate();
+        assert!(uv.distance(place) < 1e-5, "{uv} {place}");
+    }
+}
+
+#[test]
+fn connections_stay_inside_of_visible_faces() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [3.0, 0.0, 0.0],
+        [3.0, 3.0, 0.0],
+        [2.0, 3.0, 0.0],
+        [2.0, 1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [1.0, 3.0, 0.0],
+        [0.0, 3.0, 0.0],
+    ];
+    let whole = mesh(&points, &[&[0, 1, 2, 3, 4, 5, 6, 7]], &[]);
+    let tips = select(whole.clone(), Domain::Vertex, |vertex| {
+        [3, 6].contains(&vertex)
+    });
+    assert!(ConnectPairs.apply(&tips).is_err());
+    let inside = select(whole, Domain::Vertex, |vertex| [0, 5].contains(&vertex));
+    let cut = ConnectPairs.apply(&inside).unwrap();
+    assert_eq!(cut.count(Domain::Face), 2);
+    assert!((area(&cut) - 7.0).abs() < 1e-5);
+    let mut hidden = select(grid(2), Domain::Vertex, |vertex| [1, 3].contains(&vertex));
+    hidden.values_mut::<bool>(Domain::Face, names::HIDDEN)[0] = true;
+    assert!(ConnectPairs.apply(&hidden).is_err());
+}
+
+#[test]
+fn a_part_of_a_surface_gets_straight_walls() {
+    let whole = cube();
+    let is_top = |face: u32| whole.face_area_normal(face).y > 1.0;
+    let top = select(whole.clone(), Domain::Face, is_top);
+    let solid = SolidifyFaces { thickness: 0.2 }.apply(&top).unwrap();
+    let inner = solid
+        .positions()
+        .iter()
+        .filter(|place| (place.y - 0.8).abs() < 1e-5);
+    assert!(
+        inner
+            .clone()
+            .all(|place| place.x.abs() == 1.0 && place.z.abs() == 1.0)
+    );
+    assert_eq!(inner.count(), 4);
+    let middle = select(grid(3), Domain::Face, |face| face == 4);
+    let raised = SolidifyFaces { thickness: -0.5 }.apply(&middle).unwrap();
+    assert_eq!(&raised.positions()[..16], grid(3).positions());
+    assert!(raised.positions()[16..].iter().all(|place| place.y == 0.5));
+}
+
+#[test]
+fn a_line_that_is_filled_gets_no_grid() {
+    let one = select(grid(1), Domain::Edge, |_| true);
+    assert!(GridFill::default().apply(&one).is_err());
+    assert!(GridFill::default().apply(&all(grid(4))).is_err());
+}
+
+#[test]
+fn a_large_full_turn_is_closed() {
+    let points = [[100.0, 0.0, 0.0], [100.0, 1.0, 0.0]];
+    let line = all(mesh(&points, &[], &[[0, 1]]));
+    let turn = Spin {
+        angle: TAU,
+        steps: 1000,
+        ..Spin::default()
+    };
+    assert_eq!(counts(&turn.apply(&line).unwrap()), [2000, 3000, 1000]);
+}
+
+#[test]
+fn a_line_on_the_axis_stays_one_line() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
+    let square = all(mesh(&points, &[&[0, 1, 2, 3]], &[]));
+    let turn = |angle| Spin {
+        angle,
+        ..Spin::default()
+    };
+    let cylinder = turn(TAU).apply(&square).unwrap();
+    assert_ball(&cylinder);
+    assert_eq!(counts(&cylinder), [26, 60, 36]);
+    let part = turn(1.0).apply(&square).unwrap();
+    assert_ball(&part);
+    assert_eq!(part.count(Domain::Vertex), 2 + 26);
+}
+
+#[test]
+fn a_chosen_diagonal_stays_when_the_face_changes() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.5],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.5],
+    ];
+    let changed = ChangeDiagonal.apply(&all(mesh(&points, &[&[0, 1, 2, 3]], &[])));
+    let changed = changed.unwrap();
+    let cut = |mesh: &EditMesh| {
+        let triangles = Triangulate.apply(mesh).unwrap();
+        let mut edges = triangles.edges().iter();
+        edges.any(|ends| *ends == [1, 3])
+    };
+    let before = cut(&changed);
+    assert_eq!(cut(&Flip.apply(&changed).unwrap()), before);
+    for side in 0..4 {
+        for distance in [-0.1, 0.1] {
+            let mut moved = changed.clone();
+            moved.positions_mut()[side].x += distance;
+            assert_eq!(cut(&moved), before);
+        }
+    }
 }
