@@ -6,7 +6,11 @@
     "forward",
     "shader_pass",
     "import",
-    "gltf_import"
+    "gltf_import",
+    "network",
+    "network_effects",
+    "network_library",
+    "network_sockets"
   ],
   "editor_logic": ["overlay", "debug_view"],
   "editor_plugins": [
@@ -18,7 +22,8 @@
     "inspector_editor",
     "asset_editor",
     "stats_editor",
-    "import_editor"
+    "import_editor",
+    "network_editor"
   ],
   "pipeline": "pipelines/forward.json",
   "scene": "scenes/start.scene"

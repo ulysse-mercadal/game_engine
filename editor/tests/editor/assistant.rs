@@ -258,9 +258,14 @@ fn files_and_scenes_stay_in_the_project() {
         json!({ "path": "scenes/cave.scene", "content": cave }),
     );
     let listed = session.get("list_files", json!({ "search": ".scene" }));
+    let listed: Vec<_> = listed.lines().collect();
     assert_eq!(
-        listed.lines().collect::<Vec<_>>(),
-        ["scenes/cave.scene", "scenes/start.scene"]
+        listed,
+        [
+            "scenes/cave.scene",
+            "scenes/network.scene",
+            "scenes/start.scene"
+        ]
     );
     let open = json!({ "path": "scenes/cave.scene" });
     session.get("open_scene", open.clone());
