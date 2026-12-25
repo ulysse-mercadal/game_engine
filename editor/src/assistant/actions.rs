@@ -1,12 +1,13 @@
 //! Lets an AI find the actions of plugins, read about them and run them.
 
-use super::values::{check_settings, describe_settings, plain};
+use super::values::{check_settings, describe_settings, inside_option, plain};
 use crate::Editor;
 use crate::actions::ActionResult;
 use ai_link::{ActionCall, ActionName};
+use bevy_reflect::TypeInfo;
 use editor_api::egui::Context;
 use editor_api::ui_kit::tr;
-use editor_api::{ActionContext, ActionInput, ActionKind, RegisteredAction};
+use editor_api::{ActionInput, ActionKind, ActionSettings, RegisteredAction, WorldView};
 use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use serde_json::{Map, json};
 use std::collections::{BTreeMap, HashSet};
@@ -26,7 +27,6 @@ const LIKE_ABOUT: u32 = 1;
 
 /// A line of the catalog: an action, or one of its kinds.
 struct Entry {
-    action: Arc<dyn RegisteredAction>,
     id: &'static str,
     kind: Option<&'static str>,
     label: &'static str,
@@ -39,15 +39,11 @@ impl Editor {
     /// # Arguments
     ///
     /// * `words` - What to look for, or everything.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a plugin cannot tell what it does.
-    pub(super) fn search_actions(&mut self, words: Option<&str>) -> Result<String, String> {
-        let entries = self.catalog()?;
+    pub(super) fn search_actions(&mut self, words: Option<&str>) -> String {
+        let entries = self.catalog();
         let wanted = words_of(words.unwrap_or_default());
         if wanted.is_empty() {
-            return Ok(overview(&entries));
+            return overview(&entries);
         }
         let scored = entries.iter().map(|entry| (entry.score(&wanted), entry));
         let mut found: Vec<_> = scored.filter(|(score, _)| *score > 0).collect();
@@ -56,15 +52,12 @@ impl Editor {
         found.truncate(MOST_FOUND);
         let mut text = String::new();
         for (_, entry) in found {
-            text += &self.line(entry)?;
+            text += &self.line(entry);
         }
         if count > MOST_FOUND {
             text += &format!("and {} others, less close\n", count - MOST_FOUND);
         }
-        Ok(super::some_or(
-            text,
-            "nothing, try other words, or none to list everything",
-        ))
+        super::some_or(text, "nothing, try other words, or none to list everything")
     }
 
     /// What some actions do, with their settings.
@@ -107,7 +100,7 @@ impl Editor {
         }
         let selection = self.selection.clone();
         let group = self.history.begin();
-        let done = match self.run_each(ctx, calls) {
+        let mut done = match self.run_each(calls) {
             Ok(done) => done,
             Err(error) => {
                 let cancelled = self.history.cancel(group, self.engine.world_mut());
@@ -120,6 +113,9 @@ impl Editor {
         let label = format!("{label} ({})", tr("AI"));
         self.history.end(group, Some(label), None);
         let mut text = self.report_done(calls, &done);
+        for done in &mut done {
+            self.follow_requests(ctx, &mut done.requests);
+        }
         if self.game.is_some() {
             text += "The game is started: this will be lost when it stops.\n";
         }
@@ -130,20 +126,15 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - The window.
     /// * `calls` - The actions, with their settings.
     ///
     /// # Errors
     ///
     /// Fails with the number of the action that does.
-    fn run_each(
-        &mut self,
-        ctx: &Context,
-        calls: &[ActionCall],
-    ) -> Result<Vec<ActionResult>, String> {
+    fn run_each(&mut self, calls: &[ActionCall]) -> Result<Vec<ActionResult>, String> {
         let mut done: Vec<ActionResult> = Vec::new();
         for (index, call) in calls.iter().enumerate() {
-            let result = self.run_one(ctx, call, &done);
+            let result = self.run_one(call, &done);
             let result = result
                 .map_err(|error| format!("action {}, `{}`: {error}", index + 1, call.action))?;
             self.finish_change(Ok(result.shown.clone()));
@@ -157,7 +148,6 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - The window.
     /// * `call` - The action, with its settings.
     /// * `done` - What those before did.
     ///
@@ -166,12 +156,12 @@ impl Editor {
     /// Fails if it does not have these settings, or if it cannot be done.
     fn run_one(
         &mut self,
-        ctx: &Context,
         call: &ActionCall,
         done: &[ActionResult],
     ) -> Result<ActionResult, String> {
-        let settings = with_results(Value::Object(call.settings.clone()), done)?;
         let action = self.ready_action(&call.action)?.action;
+        let info = (action.descriptor().type_info)();
+        let settings = with_results(Some(info), Value::Object(call.settings.clone()), done)?;
         check_settings(&action.descriptor(), &settings)?;
         if let Some(kind) = settings["kind"].as_str() {
             let kinds = self.kinds_of(&action)?;
@@ -181,7 +171,7 @@ impl Editor {
                 given.map_or(Ok(()), |given| check_settings(&kind.settings, given))?;
             }
         }
-        self.run_action(ctx, &call.action, &ActionInput::Settings(settings), None)
+        self.run_action(&call.action, &ActionInput::Settings(settings), None)
     }
 
     /// Lets the next action see what the last one selected and moved, without waiting for the
@@ -213,21 +203,23 @@ impl Editor {
         lines.collect()
     }
 
-    /// Everything that can be done, in the order of the plugins.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a plugin cannot tell what it does.
-    fn catalog(&mut self) -> Result<Vec<Entry>, String> {
+    /// Everything that can be done, in the order of the plugins. An action whose code panics is left
+    /// out, and stops until its plugin is reloaded.
+    fn catalog(&mut self) -> Vec<Entry> {
         let mut entries = Vec::new();
         for ready in self.panels.actions(&self.engine) {
             if !ready.is_ready {
                 continue;
             }
             let action = ready.action;
-            let kinds = self.kinds_of(&action)?;
+            let kinds = match self.kinds_of(&action) {
+                Ok(kinds) => kinds,
+                Err(error) => {
+                    self.stop_action(ready.id, &error);
+                    continue;
+                }
+            };
             let entry = |kind, label, settings: &ComponentDescriptor| Entry {
-                action: action.clone(),
                 id: ready.id,
                 kind,
                 label,
@@ -237,7 +229,7 @@ impl Editor {
             let kinds = kinds.iter();
             entries.extend(kinds.map(|it| entry(Some(it.settings.id), it.label, &it.settings)));
         }
-        Ok(entries)
+        entries
     }
 
     /// See [`Action::kinds`](editor_api::Action::kinds).
@@ -253,23 +245,16 @@ impl Editor {
         Ok(self.call_plugin(|ctx| action.kinds(ctx))?.result)
     }
 
-    /// Why an action cannot be done now with its usual settings.
+    /// Why an action of a menu cannot be done now, as the user would do it. One that is in no menu
+    /// needs settings to tell.
     ///
     /// # Arguments
     ///
-    /// * `action` - The action.
-    ///
-    /// # Errors
-    ///
-    /// Fails if it panics.
-    fn problem_of(&mut self, action: &Arc<dyn RegisteredAction>) -> Result<Option<String>, String> {
-        let usual = match action.lines().is_empty() {
-            true => ActionInput::Settings(json!({})),
-            false => ActionInput::Line(0),
-        };
-        let check = |ctx: &mut ActionContext| action.check(&usual, ctx);
-        let checked = self.call_plugin(check)?.result;
-        Ok(checked.err().map(|error| error.to_string()))
+    /// * `id` - The one of the action.
+    fn usual_problem(&mut self, id: &str) -> Option<String> {
+        let ready = self.ready_action(id).ok()?;
+        let has_line = !ready.action.lines().is_empty();
+        has_line.then(|| self.problem_of(&ready, 0)).flatten()
     }
 
     /// What a search says about an action.
@@ -277,22 +262,18 @@ impl Editor {
     /// # Arguments
     ///
     /// * `entry` - Its line of the catalog.
-    ///
-    /// # Errors
-    ///
-    /// Fails if it panics.
-    fn line(&mut self, entry: &Entry) -> Result<String, String> {
+    fn line(&mut self, entry: &Entry) -> String {
         let kind = entry.kind.map(|kind| format!(" kind {kind}"));
-        let problem = self.problem_of(&entry.action)?;
+        let problem = self.usual_problem(entry.id);
         let problem = problem.map(|problem| format!(" (as things are: {problem})"));
-        Ok(format!(
+        format!(
             "{}{} {:?}: {}{}\n",
             entry.id,
             kind.unwrap_or_default(),
             entry.label,
             first_sentence(&entry.about),
             problem.unwrap_or_default(),
-        ))
+        )
     }
 
     /// What an action does, with its settings and those of the kind that was asked for.
@@ -308,25 +289,25 @@ impl Editor {
         let action = self.ready_action(&name.action)?.action;
         let kinds = self.kinds_of(&action)?;
         let descriptor = action.descriptor();
+        let problem = self.usual_problem(&name.action);
+        let world = WorldView::new(self.engine.world());
         let mut description = json!({
             "action": name.action,
             "label": action.label(),
             "about": about(&descriptor),
-            "settings": describe_settings(&descriptor, Some(action.look())),
+            "settings": describe_settings(world, &descriptor, Some(action.look())),
         });
-        if let Some(problem) = self.problem_of(&action)? {
+        if let Some(problem) = problem {
             description["as things are"] = problem.into();
         }
         match &name.kind {
             Some(kind) => {
                 let kind = find_kind(&kinds, kind)?;
-                let registered = self.panels.looks().get(kind.settings.id);
-                let look = kind.look.as_ref().or(registered);
                 description["kind"] = json!({
                     "kind": kind.settings.id,
                     "label": kind.label,
                     "about": about(&kind.settings),
-                    "settings": describe_settings(&kind.settings, look),
+                    "settings": describe_settings(world, &kind.settings, kind.look.as_ref()),
                 });
             }
             None if !kinds.is_empty() => {
@@ -455,39 +436,83 @@ fn find_kind<'a>(kinds: &'a [ActionKind], id: &str) -> Result<&'a ActionKind, St
 }
 
 /// Settings where each `$1` is the object of the first action, and so on. In a list, it stands for
-/// all of its objects.
+/// all of its objects. Other texts, such as names, stay as they are.
 ///
 /// # Arguments
 ///
+/// * `info` - The type of the settings. Everything is replaced in what has no known type.
 /// * `settings` - The settings, or a part of them.
 /// * `done` - What the actions did.
 ///
 /// # Errors
 ///
 /// Fails if there is no such action before, or if it changed no object.
-fn with_results(settings: Value, done: &[ActionResult]) -> Result<Value, String> {
+fn with_results(
+    info: Option<&'static TypeInfo>,
+    settings: Value,
+    done: &[ActionResult],
+) -> Result<Value, String> {
     match settings {
-        Value::String(text) => match result_of(&text, done)? {
+        Value::String(text) if can_be_object(info) => match result_of(&text, done)? {
             Some(objects) => Ok(json!(objects.last())),
             None => Ok(Value::String(text)),
         },
         Value::Array(items) => {
+            let info = item_type(info);
             let mut replaced = Vec::new();
             for item in items {
-                let text = item.as_str().unwrap_or_default();
-                match result_of(text, done)? {
+                let text = item.as_str().filter(|_| can_be_object(info));
+                match result_of(text.unwrap_or_default(), done)? {
                     Some(objects) => replaced.extend(objects.iter().map(|object| json!(object))),
-                    None => replaced.push(with_results(item, done)?),
+                    None => replaced.push(with_results(info, item, done)?),
                 }
             }
             Ok(replaced.into())
         }
         Value::Object(fields) => {
-            let fields = fields.into_iter();
-            let fields = fields.map(|(name, value)| Ok((name, with_results(value, done)?)));
+            let fields = fields.into_iter().map(|(name, value)| {
+                let value = with_results(field_type(info, &name), value, done)?;
+                Ok((name, value))
+            });
             Ok(Value::Object(fields.collect::<Result<_, String>>()?))
         }
         other => Ok(other),
+    }
+}
+
+/// Whether a text of this type can be the id of an object.
+///
+/// # Arguments
+///
+/// * `info` - The type, if it is known.
+fn can_be_object(info: Option<&'static TypeInfo>) -> bool {
+    let info = info.map(|info| inside_option(info).unwrap_or(info));
+    info.is_none_or(|info| info.is::<Entity>() || info.is::<ActionSettings>())
+}
+
+/// The type of what a list has.
+///
+/// # Arguments
+///
+/// * `info` - The one of the list, if it is known.
+fn item_type(info: Option<&'static TypeInfo>) -> Option<&'static TypeInfo> {
+    match info? {
+        TypeInfo::List(info) => info.item_info(),
+        TypeInfo::Array(info) => info.item_info(),
+        _ => None,
+    }
+}
+
+/// The type of a field.
+///
+/// # Arguments
+///
+/// * `info` - The one of the structure, if it is known.
+/// * `name` - The one of the field.
+fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'static TypeInfo> {
+    match info? {
+        TypeInfo::Struct(info) => info.field(name)?.type_info(),
+        _ => None,
     }
 }
 

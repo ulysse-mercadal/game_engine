@@ -172,7 +172,7 @@ impl History {
     /// Fails if a change cannot be taken back.
     pub fn cancel(&mut self, group: Group, world: &mut World) -> Result<(), CommandError> {
         self.groups -= 1;
-        self.is_open = false;
+        self.is_open = group.was_open;
         let mut entries = self.take_group(&group);
         let mut gone = Vec::new();
         self.undone = group.undone;
