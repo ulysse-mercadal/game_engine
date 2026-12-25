@@ -82,7 +82,7 @@ fn layers() -> FieldLook {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
+/// * `world` - Where to look.
 fn bone_names(world: WorldView, _: &Value) -> Vec<(String, String)> {
     let bones = world.query::<&Bone>();
     let names: BTreeSet<_> = bones.iter().map(|bone| bone.name.clone()).collect();

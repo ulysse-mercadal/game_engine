@@ -39,7 +39,8 @@ pub struct ViewRequest {
 }
 
 impl ViewRequest {
-    /// A view of the scene, or of a game.
+    /// A view of the scene. For one of a game of the [`Party`](crate::Party), set `game`
+    /// after.
     ///
     /// # Arguments
     ///

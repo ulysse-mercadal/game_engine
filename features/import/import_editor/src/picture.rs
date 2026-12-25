@@ -90,8 +90,8 @@ fn bounds(model: &ImportedModel, objects: &[Object]) -> Option<(Vec3, f32)> {
     (radius > 0.0 && radius.is_finite()).then(|| (low.midpoint(high), radius))
 }
 
-/// Puts the model in an empty world, with a camera and a light. Such a world has room
-/// for a few objects.
+/// Puts the model in an empty world, with a camera and a light. The errors of `spawn` are
+/// ignored, since an empty world has room for a few objects.
 ///
 /// # Arguments
 ///

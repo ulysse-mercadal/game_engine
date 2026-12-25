@@ -18,7 +18,8 @@ pub trait AssetKind: Send + Sync {
     /// What the user reads, in the plural.
     fn label(&self) -> &'static str;
 
-    /// The icon of the files that have no picture.
+    /// The icon of the files of this kind. The user sees it in place of the picture when
+    /// there is none.
     fn icon(&self) -> Icon;
 
     /// Names of the files end with one of these, in lower case and without the dot.
@@ -208,7 +209,7 @@ pub fn related(
 ///
 /// * `extensions` - Where the kinds are.
 /// * `world` - The scene.
-/// * `path` - The file, from the folder of the assets.
+/// * `path` - The file. Only its extension matters, so it can start from anywhere.
 /// * `run` - What to ask.
 fn with_kind<R>(
     extensions: &Extensions,
@@ -227,7 +228,7 @@ fn with_kind<R>(
 ///
 /// # Arguments
 ///
-/// * `path` - The file, from the folder of the assets.
+/// * `path` - The file, wherever its path starts from.
 fn extension_of(path: &str) -> String {
     let extension = Path::new(path).extension().unwrap_or_default();
     extension.to_string_lossy().to_lowercase()
