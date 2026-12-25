@@ -2,13 +2,13 @@ name: Windows crash
 
 on:
   push:
-    branches: [test/windows-dump]
+    branches: [test/windows-threads]
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-dump
+  group: windows-threads
   cancel-in-progress: true
 
 env:
@@ -23,8 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        threads: [4, 8, 16]
-        part: [1, 2]
+        threads: [16]
+        part: [1]
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
@@ -45,12 +45,12 @@ jobs:
           cargo init --name crash_check $folder
           Set-Content "$folder\src\main.rs" 'fn main() { unsafe { std::ptr::write_volatile(8 as *mut u8, 0) } }'
           Push-Location $folder
-          cmake -E env cargo run
+          cargo run
           Pop-Location
           Start-Sleep 5
           "CHECK: $((Get-ChildItem $dumps).Count) dumps kept"
           Remove-Item "$dumps\*"
-          $end = (Get-Date).AddMinutes(25)
+          $end = (Get-Date).AddMinutes(4)
           $runs = 0; $crashes = 0
           while ((Get-Date) -lt $end -and $crashes -lt 3) {
             $runs++
@@ -61,7 +61,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) {
               $crashes++
               "RUN $runs failed"
-              $output | Select-Object -Last 40
+              $output | Select-String -Pattern "panicked at" -Context 0,6 | Select-Object -First 12
+              Get-CimInstance Win32_OperatingSystem | Format-List FreePhysicalMemory, TotalVisibleMemorySize, FreeVirtualMemory
             }
           }
           "RESULT: $crashes failures in $runs runs"
