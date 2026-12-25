@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "nodes": {
+    "depth": { "kind": "overlay.depth" },
+    "cage": {
+      "kind": "modeling.cage",
+      "inputs": { "color": "below.color", "depth": "depth.depth" }
+    }
+  },
+  "output": "cage.color"
+}
