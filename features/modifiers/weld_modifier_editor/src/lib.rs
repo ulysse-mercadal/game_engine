@@ -29,10 +29,12 @@ impl EditorPlugin for WeldEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Link).field(
-        FieldLook::new("distance", "Merge closer than")
-            .unit("m")
-            .at_least(0.0)
-            .decimals(4),
-    )
+    ComponentLook::new(COMPONENT, Icon::Link)
+        .added_elsewhere()
+        .field(
+            FieldLook::new("distance", "Merge closer than")
+                .unit("m")
+                .at_least(0.0)
+                .decimals(4),
+        )
 }

@@ -34,6 +34,7 @@ impl EditorPlugin for DecimateEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Mesh)
+        .added_elsewhere()
         .field(
             FieldLook::new("method", "Method")
                 .variants(&[("Collapse", "Remove edges"), ("Planar", "Join flat faces")]),

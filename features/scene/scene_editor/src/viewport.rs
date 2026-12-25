@@ -34,6 +34,8 @@ pub struct SceneView {
     /// Labels of the overlays that the user hides.
     hidden: HashSet<String>,
     under: Option<Under>,
+    /// Whether the drag that goes on is for the tool, whatever keys are pressed since.
+    is_tool_dragged: bool,
 }
 
 /// What the user can choose to see the scene.
@@ -74,6 +76,7 @@ impl Default for SceneView {
             hidden: HashSet::new(),
             shows_marks: true,
             under: None,
+            is_tool_dragged: false,
         }
     }
 }
@@ -191,8 +194,16 @@ impl SceneView {
         let is_used = |tool: &Item, button| {
             tool.call(|tool| tool.uses_drag(button, modifiers, ctx.session)) == Some(true)
         };
-        let is_held =
-            |button| response.dragged_by(button) && !tool.is_some_and(|tool| is_used(tool, button));
+        let started = [
+            PointerButton::Primary,
+            PointerButton::Middle,
+            PointerButton::Secondary,
+        ];
+        let started = started.into_iter();
+        for button in started.filter(|button| response.drag_started_by(*button)) {
+            self.is_tool_dragged = tool.is_some_and(|tool| is_used(tool, button));
+        }
+        let is_held = |button| response.dragged_by(button) && !self.is_tool_dragged;
         let moved = in_view(response.drag_delta(), response.rect);
         let is_moving = is_held(PointerButton::Middle)
             || is_held(PointerButton::Secondary)

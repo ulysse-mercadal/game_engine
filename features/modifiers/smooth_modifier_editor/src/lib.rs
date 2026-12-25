@@ -31,6 +31,7 @@ impl EditorPlugin for SmoothEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Sky)
+        .added_elsewhere()
         .field(
             FieldLook::new("factor", "Strength")
                 .limits(0.0, 1.0)

@@ -62,7 +62,7 @@ impl Zone<'_> {
         match self {
             Self::Box(area) => area.contains(point),
             Self::Circle(center, radius) => center.distance(point) <= radius,
-            Self::Lasso(line) => self.bounds().contains(point) && is_around(line, point),
+            Self::Lasso(line) => is_around(line, point),
         }
     }
 
@@ -237,9 +237,10 @@ impl<'a> Picker<'a> {
         let mut found = match domain {
             Domain::Edge => self.edges_across(zone),
             _ => {
+                let around = zone.bounds();
                 let is_inside = |element: &u32| {
                     let point = self.on_screen(place(*element));
-                    point.is_some_and(|point| zone.contains(point))
+                    point.is_some_and(|point| around.contains(point) && zone.contains(point))
                 };
                 self.shown(domain).filter(is_inside).collect()
             }
