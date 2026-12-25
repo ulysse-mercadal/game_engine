@@ -10,6 +10,7 @@ use std::path::PathBuf;
 pub struct Commands {
     requests: Vec<Request>,
     actions: Vec<ActionRequest>,
+    shown_actions: Vec<ActionRequest>,
     previews: Vec<Box<dyn Command>>,
     kept: Vec<Box<dyn Command>>,
     scene: Option<PathBuf>,
@@ -43,6 +44,22 @@ pub struct ActionRequest {
     pub gesture: Option<Id>,
 }
 
+impl ActionRequest {
+    /// Asks for an action.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What to do, with its settings.
+    /// * `gesture` - The one that it is a part of, if any.
+    fn new<A: Action>(action: &A, gesture: Option<Id>) -> Self {
+        Self {
+            id: A::ID,
+            settings: value_of(action),
+            gesture,
+        }
+    }
+}
+
 impl Commands {
     /// Does an action, as the menus and an AI do. It comes after the other changes of the same
     /// frame. It can be the one of another plugin that shares its type.
@@ -51,7 +68,7 @@ impl Commands {
     ///
     /// * `action` - What to do, with its settings.
     pub fn act<A: Action>(&mut self, action: &A) {
-        self.push_action(action, None);
+        self.actions.push(ActionRequest::new(action, None));
     }
 
     /// The same for as long as the mouse is held, see [`Commands::drag`]. Each one is done on what
@@ -62,7 +79,25 @@ impl Commands {
     /// * `gesture` - Usually the id of the widget. What has the same one is undone together.
     /// * `action` - What to do, with its settings.
     pub fn act_during<A: Action>(&mut self, gesture: Id, action: &A) {
-        self.push_action(action, Some(gesture));
+        let request = ActionRequest::new(action, Some(gesture));
+        self.actions.push(request);
+    }
+
+    /// Shows what an action would change, like [`Commands::hold`]: for as long as the panel asks for
+    /// it at each frame, and always from the scene without it. Once the user accepts it, the panel
+    /// asks for the same one with [`Commands::act`]. This is for a gesture whose action adds to what
+    /// is there, such as an extrusion.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What to show, with its settings.
+    pub fn preview_act<A: Action>(&mut self, action: &A) {
+        self.shown_actions.push(ActionRequest::new(action, None));
+    }
+
+    /// Takes the actions to show, for the editor.
+    pub fn take_shown_actions(&mut self) -> Vec<ActionRequest> {
+        std::mem::take(&mut self.shown_actions)
     }
 
     /// Whether an action was asked for, for the editor.
@@ -73,20 +108,6 @@ impl Commands {
     /// Takes the actions that were asked for, for the editor.
     pub fn take_actions(&mut self) -> Vec<ActionRequest> {
         std::mem::take(&mut self.actions)
-    }
-
-    /// Keeps an action until the panels are drawn.
-    ///
-    /// # Arguments
-    ///
-    /// * `action` - What to do, with its settings.
-    /// * `gesture` - The one that it is a part of, if any.
-    fn push_action<A: Action>(&mut self, action: &A, gesture: Option<Id>) {
-        self.actions.push(ActionRequest {
-            id: A::ID,
-            settings: value_of(action),
-            gesture,
-        });
     }
 
     pub fn run(&mut self, label: impl Into<String>, command: impl Command + 'static) {

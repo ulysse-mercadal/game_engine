@@ -43,8 +43,9 @@ use ui_kit::tr;
 /// }
 /// ```
 pub trait Action: Component + Clone {
-    /// Tells whether it can be done now. It is asked at each frame for what is in a menu, so it
-    /// must be fast.
+    /// Tells whether it can be done now with these settings. It is asked at each frame for what is
+    /// in a menu, so it must be fast. The limits and the choices of the settings are checked
+    /// before.
     ///
     /// # Arguments
     ///
@@ -169,8 +170,7 @@ pub struct ActionKind {
     /// Its settings, with the id that `kind` gets. The documentation of their type is what an AI
     /// reads.
     pub settings: ComponentDescriptor,
-    /// The units and the limits of its settings. Without it, they are those of the look that was
-    /// registered with the same id.
+    /// The units, the limits and the choices of its settings.
     pub look: Option<ComponentLook>,
 }
 
