@@ -80,8 +80,8 @@ impl Canvas {
     ///
     /// # Arguments
     ///
-    /// * `has_values` - Whether values go up, as in the graph. Otherwise only the time of
-    ///   the keys changes.
+    /// * `has_values` - Whether keys are as high as their value, as in the graph. Otherwise
+    ///   each curve has a line, and only the time of the keys changes.
     pub fn new(has_values: bool) -> Self {
         Self {
             time: Axis {
@@ -259,11 +259,11 @@ impl Canvas {
         }
     }
 
-    /// Moves the view with the wheel, or with the button in the middle of the mouse.
-    /// The command key then gets closer to the keys.
+    /// Moves the view with two fingers, or with the button in the middle of the mouse. The
+    /// wheel, or this button with the command key, gets closer to the keys or farther.
     ///
-    /// Without values, the lines are in a list that scrolls, and moving up and down is
-    /// for it.
+    /// Without values, the lines are in a list that scrolls, and moving up and down is for
+    /// it.
     ///
     /// # Arguments
     ///
@@ -321,7 +321,7 @@ impl Canvas {
     }
 
     /// What the mouse does to the keys and the handles: it selects them, starts to move
-    /// them or a box, adds a key, or opens the menu.
+    /// them, draws a box around them, adds a key, or opens the menu.
     ///
     /// # Arguments
     ///
@@ -389,8 +389,8 @@ impl Canvas {
 
     /// Selects what is in the box that the user drags.
     ///
-    /// In the graph, their curves become the selected ones too, for new keys to go to
-    /// them.
+    /// In the graph, the curves of these keys become the selected ones too, so that new
+    /// keys go to them. A box without any key leaves the selected curves as they are.
     ///
     /// # Arguments
     ///
@@ -819,7 +819,7 @@ impl Canvas {
     }
 }
 
-/// The place, the rotation and the scale of objects, for their first keys.
+/// The place, the rotation and the scale of objects, to add keys for them.
 ///
 /// # Arguments
 ///

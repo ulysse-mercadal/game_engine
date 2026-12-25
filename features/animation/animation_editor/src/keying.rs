@@ -55,7 +55,7 @@ impl Wanted {
         }
     }
 
-    /// Refuses a property that the object does not have, or that has no curve.
+    /// Refuses a property whose object is gone, or does not have its component.
     ///
     /// # Arguments
     ///

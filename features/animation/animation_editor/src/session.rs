@@ -279,7 +279,7 @@ impl KeySet {
         self.clean();
     }
 
-    /// Forgets the keys of the other curves.
+    /// Only leaves the keys of some curves.
     ///
     /// # Arguments
     ///

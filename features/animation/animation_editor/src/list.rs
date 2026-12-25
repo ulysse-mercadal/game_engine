@@ -204,7 +204,8 @@ fn set_all(set: &mut CurveSet, channels: &[Channel], is_in: bool) {
 
 /// Selects the curves of a line. Shift or the command key keeps the others.
 ///
-/// The line of the whole list selects no curve in particular, which means the same.
+/// A click on the line of the whole list selects no curve: new keys then go to all of them,
+/// as if all were selected.
 ///
 /// # Arguments
 ///

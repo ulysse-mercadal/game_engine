@@ -176,7 +176,8 @@ impl DopeSheet {
 
     /// The keys of some curves, on the same line.
     ///
-    /// A bar links two keys with the same value, since nothing moves between them.
+    /// On the line of a single curve, a bar links two keys with the same value that follow
+    /// each other, since nothing moves between them.
     ///
     /// # Arguments
     ///

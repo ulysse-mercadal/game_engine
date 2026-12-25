@@ -85,7 +85,7 @@ fn listed<'a>(
 /// Reads what every panel needs, and draws one of them.
 ///
 /// The session only forgets keys at the first panel of each frame: what a panel just
-/// selected may only be there at the next one.
+/// selected may only be there at the next frame.
 ///
 /// # Arguments
 ///
