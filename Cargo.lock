@@ -4916,6 +4916,7 @@ dependencies = [
 name = "rig_editor"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "edit_mesh_types",
  "editor_api",
  "engine_api",
