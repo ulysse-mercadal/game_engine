@@ -29,6 +29,8 @@ pub struct Workspace {
     pub has_common_panels: bool,
     /// See [`Workspace::with_own_tools`].
     pub has_own_tools: bool,
+    /// See [`Workspace::with_own_play`].
+    pub has_own_play: bool,
 }
 
 /// Where a panel is until the user moves it.
@@ -59,6 +61,7 @@ impl Workspace {
             panels: Vec::new(),
             has_common_panels: false,
             has_own_tools: false,
+            has_own_play: false,
         }
     }
 
@@ -102,6 +105,13 @@ impl Workspace {
     /// of the same keys.
     pub fn with_own_tools(mut self) -> Self {
         self.has_own_tools = true;
+        self
+    }
+
+    /// Hides the button of the window that starts the game. For one whose panels start games
+    /// by themselves, with a [`Party`](crate::Party).
+    pub fn with_own_play(mut self) -> Self {
+        self.has_own_play = true;
         self
     }
 

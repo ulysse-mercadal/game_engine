@@ -31,6 +31,7 @@ impl Editor {
         if self.game.is_some() {
             return;
         }
+        self.stop_party();
         // As without the editor, the game starts with everything that it needs.
         let failures = self.engine.settle();
         self.report_failures(failures);
