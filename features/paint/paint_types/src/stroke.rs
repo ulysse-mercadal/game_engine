@@ -3,6 +3,7 @@ use glam::{UVec2, Vec2, Vec4};
 use material_types::Patch;
 use scene_types::Area;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Side of the squares that changes are gathered in, in pixels.
 const TILE: u32 = 64;
@@ -34,7 +35,7 @@ pub struct Brush {
 pub struct Stroke {
     before: Pixels,
     pixels: Pixels,
-    seams: Seams,
+    seams: Arc<Seams>,
     /// The strongest that the brush was on each pixel, when it does not build up.
     strongest: Vec<f32>,
     /// For the current dab, the position of each pixel in the list of those it touches, plus 1.
@@ -55,7 +56,7 @@ pub struct Finished {
 }
 
 impl Stroke {
-    pub fn new(pixels: Pixels, seams: Seams) -> Self {
+    pub fn new(pixels: Pixels, seams: Arc<Seams>) -> Self {
         let count = pixels.bytes().len() / 4;
         Self {
             before: pixels.clone(),
@@ -230,10 +231,7 @@ mod tests {
     }
 
     fn stroke() -> Stroke {
-        Stroke::new(
-            Pixels::new([128, 8], vec![0; 128 * 8 * 4]),
-            Seams::default(),
-        )
+        Stroke::new(Pixels::new([128, 8], vec![0; 128 * 8 * 4]), Arc::default())
     }
 
     #[test]
