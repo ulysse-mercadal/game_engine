@@ -33,8 +33,14 @@ pub struct Listing {
 }
 
 impl AssetFiles {
-    /// To call at each frame that needs the files. `folder` is the one of the assets.
-    /// `None` until it is read for the first time.
+    /// Follows the files, to call at each frame that needs them. `None` until they are
+    /// read for the first time. As long as nothing changes, the result is the same
+    /// pointer.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder of the assets, on the disk.
+    /// * `ctx` - The window, to draw it again when something changes.
     pub fn update(&mut self, folder: &Path, ctx: &Context) -> Option<Arc<Listing>> {
         if self.folder != folder {
             *self = Self {
@@ -43,7 +49,6 @@ impl AssetFiles {
             };
         }
         if let Some(new) = self.next.as_ref().and_then(|next| next.get()) {
-            // Those who compare pointers see that nothing changed.
             if self.current.as_deref() != Some(new) {
                 self.current = Some(Arc::new(new.clone()));
             }
@@ -64,6 +69,11 @@ impl AssetFiles {
         self.last_read = None;
     }
 
+    /// Starts to read the folder in the background.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window, to draw it again at the end.
     fn read(&mut self, ctx: &Context) {
         let next = Arc::new(OnceLock::new());
         self.next = Some(next.clone());
@@ -76,7 +86,11 @@ impl AssetFiles {
 }
 
 impl Listing {
-    /// Hidden files are left out.
+    /// Reads every file of a folder and of those below. Hidden files are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder of the assets, on the disk.
     pub fn read(folder: &Path) -> Self {
         let mut listing = Self::default();
         if let Ok(place) = folder.canonicalize() {
@@ -91,7 +105,12 @@ impl Listing {
         listing
     }
 
-    /// `places` are where the folder and those it is in really are.
+    /// Adds what a folder contains.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder, from the one of the assets.
+    /// * `places` - Where the folder and those it is in really are.
     fn read_folder(&mut self, folder: &str, places: &mut Vec<PathBuf>) {
         let Some(entries) = places.last().map(|place| entries(place)) else {
             return;
@@ -110,25 +129,43 @@ impl Listing {
     }
 
     /// The folders directly in another one. The one of the assets is empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `parent` - The other one. The one of the assets is empty.
     pub fn folders_in(&self, parent: &str) -> &[String] {
         self.inside.get(parent).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether there is such a folder.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder, from the one of the assets.
     pub fn has_folder(&self, folder: &str) -> bool {
         folder.is_empty() || self.folders.iter().any(|it| it == folder)
     }
 
+    /// Whether there is such a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `file` - The file, from the folder of the assets.
     pub fn has_file(&self, file: &str) -> bool {
         self.files.iter().any(|it| it == file)
     }
 }
 
 /// Names of what a folder contains, with where it really is. A link can lead back to a
-/// folder that it is in.
+/// folder that it is in. A name that is not a text is left out, since scenes cannot
+/// refer to it.
+///
+/// # Arguments
+///
+/// * `folder` - The folder, on the disk.
 fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let describe = |entry: DirEntry| {
-        // Scenes cannot refer to a name that is not a text.
         let name = entry.file_name().into_string().ok()?;
         let place = match entry.file_type().ok()?.is_symlink() {
             true => entry.path().canonicalize().ok()?,
@@ -139,7 +176,12 @@ fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
     entries.filter_map(describe).collect()
 }
 
-/// A folder comes right before what it contains, and case does not matter.
+/// What to compare to sort the paths. A folder comes right before what it contains, and
+/// case does not matter.
+///
+/// # Arguments
+///
+/// * `path` - The path.
 fn sort_key(path: &str) -> Vec<(String, String)> {
     let names = path.split('/');
     names
@@ -147,6 +189,12 @@ fn sort_key(path: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The path of something in a folder.
+///
+/// # Arguments
+///
+/// * `folder` - The folder. The one of the assets is empty.
+/// * `name` - The name of the thing.
 fn join(folder: &str, name: &str) -> String {
     match folder {
         "" => name.to_owned(),
@@ -155,11 +203,19 @@ fn join(folder: &str, name: &str) -> String {
 }
 
 /// Folder of a path, empty for the one of the assets.
+///
+/// # Arguments
+///
+/// * `path` - The path.
 pub fn parent_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(parent, _)| parent)
 }
 
 /// Last part of a path.
+///
+/// # Arguments
+///
+/// * `path` - The path.
 pub fn name_of(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }

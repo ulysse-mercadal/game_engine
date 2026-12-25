@@ -11,8 +11,16 @@ engine_api::extension_point! {
 /// is changed by a [`Command`](engine_api::Command) counts as a change of the scene, so the
 /// editor asks before the user loses it.
 pub trait SavesFiles: Send + Sync {
-    /// Called when the user saves the scene. Those that are the same on the disk are not
-    /// written.
+    /// What to write on the disk. Called when the user saves the scene. Those that are
+    /// the same on the disk are not written.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    ///
+    /// # Errors
+    ///
+    /// Fails if something cannot be saved. Tells why.
     fn files(&self, world: WorldView) -> Result<Vec<SavedFile>, String>;
 
     /// What a game would have to compute for the scene, so that it only has to read it. Called
@@ -32,6 +40,11 @@ pub trait SavesFiles: Send + Sync {
     }
 
     /// Tells that everything that [`files`](Self::files) gave is on the disk.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `files` - What was written.
     fn saved(&self, world: &mut World, files: &[SavedFile]) {
         _ = (world, files);
     }
@@ -48,6 +61,10 @@ pub trait SavesFiles: Send + Sync {
     }
 
     /// Goes back to what is on the disk, when the user leaves the scene without saving.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     fn forget_changes(&self, world: &mut World) {
         _ = world;
     }

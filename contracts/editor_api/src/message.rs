@@ -30,7 +30,13 @@ pub struct Messages {
 const MAX_LENGTH: usize = 200;
 
 impl Messages {
-    /// The same message again only changes its count and its time.
+    /// Adds a message. The same one again only changes its count and its time.
+    ///
+    /// # Arguments
+    ///
+    /// * `level` - How serious it is.
+    /// * `source` - What it comes from.
+    /// * `text` - What it says.
     pub fn add(&mut self, level: Level, source: impl Into<String>, text: impl Into<String>) {
         let (source, text) = (source.into(), text.into());
         let is_same =
@@ -49,15 +55,21 @@ impl Messages {
         });
     }
 
+    /// The messages, the oldest first.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Message> {
         self.all.iter()
     }
 
     /// How many different messages have this level.
+    ///
+    /// # Arguments
+    ///
+    /// * `level` - The level.
     pub fn count(&self, level: Level) -> usize {
         self.iter().filter(|it| it.level == level).count()
     }
 
+    /// Removes every message.
     pub fn clear(&mut self) {
         self.all.clear();
     }
