@@ -93,8 +93,8 @@ impl Timeline {
         (self.end - self.start + 1).max(1) as f32
     }
 
-    /// The frame that the curves of an entity are at. Backwards, it starts from the
-    /// end.
+    /// The frame that the curves of an entity are at. If they play backwards without
+    /// repeating, they start from the end.
     ///
     /// # Arguments
     ///

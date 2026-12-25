@@ -111,14 +111,15 @@ impl Rest {
     }
 }
 
-/// The bones with these names that are the closest to an entity: those of its own
-/// model, even if there are copies of it elsewhere. `None` for each one that does not
-/// exist. As soon as another copy of a bone is found, the search stops: what is still
-/// missing is not in this model.
+/// The bones with these names that are the closest to an entity, one for each name and
+/// in the same order: those of its own model, even if there are copies of it elsewhere.
+/// `None` for each one that is not in this model, and for an empty name. As soon as
+/// another copy of a bone is found, the search stops: what is still missing is not in
+/// this model.
 ///
 /// # Arguments
 ///
-/// * `links` - What the entities contain.
+/// * `links` - What the entities contain, and what they are in.
 /// * `entity` - The entity.
 /// * `names` - The names of the bones.
 pub fn find_around<'a>(

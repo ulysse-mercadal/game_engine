@@ -264,8 +264,9 @@ fn channels(value: &dyn PartialReflect) -> Option<Channels> {
     None
 }
 
-/// Writes the numbers of a value, and returns whether that changed something. Whole
-/// numbers are rounded, and stop at the limits of their type.
+/// Writes the numbers of a value, and returns whether that changed something, which is
+/// always `true` for a rotation. Whole numbers are rounded, and stop at the limits of
+/// their type. Except for a rotation, nothing is written if a number is NaN.
 ///
 /// # Arguments
 ///
