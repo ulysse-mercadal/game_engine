@@ -2,6 +2,9 @@
 
 /// Parts this small are not cut further.
 const SMALL: usize = 24;
+/// An unknown with this many links, times the square root of how many unknowns there are, is
+/// linked to nearly everything.
+const CROWDED: f64 = 4.0;
 
 /// A symmetric matrix that was made ready to solve many systems. Its rows are in an order that
 /// keeps most of the work away, and it is the product of a triangle, a diagonal and the same
@@ -246,7 +249,8 @@ impl Reach {
 }
 
 /// An order of the unknowns where few of them depend on each other: the matrix is cut in two
-/// parts by a thin line of unknowns, which come last, and each part is cut again.
+/// parts by a thin line of unknowns, which come last, and each part is cut again. Those that are
+/// linked to nearly everything, such as the tip of a cone, come after all the others.
 fn order(matrix: &Rows) -> Vec<u32> {
     let size = matrix.ends.len();
     let mut cutter = Cutter {
@@ -257,7 +261,14 @@ fn order(matrix: &Rows) -> Vec<u32> {
     };
     // It is filled from the end.
     let mut order = Vec::with_capacity(size);
-    let mut waiting: Vec<Vec<u32>> = vec![(0..size as u32).collect()];
+    let most = SMALL.max((CROWDED * (size as f64).sqrt()) as usize);
+    let is_crowded = |unknown: &u32| range(&matrix.ends, *unknown as usize).len() > most;
+    let (crowded, others): (Vec<_>, Vec<_>) = (0..size as u32).partition(is_crowded);
+    crowded
+        .iter()
+        .for_each(|unknown| cutter.parts[*unknown as usize] = u32::MAX);
+    order.extend(crowded);
+    let mut waiting = vec![others];
     while let Some(part) = waiting.pop() {
         if part.len() <= SMALL {
             order.extend(part);

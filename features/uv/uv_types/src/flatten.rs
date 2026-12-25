@@ -150,22 +150,33 @@ impl Flat {
     }
 }
 
-/// Triangles without a surface are left out.
+/// A triangle at least this thin, as a part of its longest side.
+const THIN: f64 = 0.01;
+
+/// Triangles without a surface get a small one, for what is behind them to stay linked.
 fn flats(chart: &Chart) -> Vec<Flat> {
-    let flats = chart.triangles.iter().filter_map(|points| {
+    let count = chart.triangles.len().max(1) as f32;
+    let usual = f64::from((chart.area() / count).sqrt());
+    let flats = chart.triangles.iter().map(|points| {
         let [a, b, c] = points.map(|point| place(chart, point));
+        let longest = [b - a, c - b, a - c].map(DVec3::length);
+        let longest = longest.into_iter().fold(usual * THIN, f64::max);
+        let thinnest = longest.max(f64::from(f32::MIN_POSITIVE)) * THIN;
         let along = (b - a).normalize_or_zero();
         let across = c - a;
+        let height = match along == DVec3::ZERO {
+            true => across.length(),
+            false => across.cross(along).length(),
+        };
         let corners = [
             DVec2::ZERO,
-            DVec2::new((b - a).length(), 0.0),
-            DVec2::new(across.dot(along), across.cross(along).length()),
+            DVec2::new((b - a).length().max(thinnest), 0.0),
+            DVec2::new(across.dot(along), height.max(thinnest)),
         ];
-        let is_good = corners[1].x * corners[2].y > 1e-12 * across.length_squared();
-        is_good.then_some(Flat {
+        Flat {
             points: *points,
             corners,
-        })
+        }
     });
     flats.collect()
 }
@@ -261,13 +272,57 @@ fn finish(chart: &Chart, mut places: Vec<DVec2>, pins: &Pins, is_free: bool) -> 
         let scale = (f64::from(chart.area()) / area).sqrt();
         let scale = if scale.is_finite() { scale } else { 1.0 };
         places.iter_mut().for_each(|place| *place *= scale);
-        if let Some((point, uv)) = pins.iter().next() {
-            let away = up(*uv) - places[*point as usize];
-            places.iter_mut().for_each(|place| *place += away);
-        }
+    }
+    // A surface that goes through itself may have no better answer than being seen from a side.
+    if !is_reasonable(chart, &places, pins) {
+        places = seen_from_front(chart);
+    }
+    if let Some((point, uv)) = pins.iter().next().filter(|_| is_free) {
+        let away = up(*uv) - places[*point as usize];
+        places.iter_mut().for_each(|place| *place += away);
     }
     let places = places.into_iter();
     places
         .map(|it| Vec2::new(it.x as f32, -it.y as f32))
+        .collect()
+}
+
+/// Whether nothing is further than going along all the sides of the surface, or than many times
+/// the distance between the pins.
+fn is_reasonable(chart: &Chart, places: &[DVec2], pins: &Pins) -> bool {
+    let sides = chart
+        .triangles
+        .iter()
+        .flat_map(|[a, b, c]| [[a, b], [b, c], [c, a]]);
+    let length = sides.map(|ends| {
+        let [from, to] = ends.map(|point| place(chart, *point));
+        from.distance(to)
+    });
+    let length: f64 = length.sum();
+    let size = |places: &mut dyn Iterator<Item = DVec2>| {
+        let start = [DVec2::INFINITY, DVec2::NEG_INFINITY];
+        let [low, high] = places.fold(start, |[low, high], it| [low.min(it), high.max(it)]);
+        (high - low).max_element()
+    };
+    let most = match pins.len() {
+        0 | 1 => length,
+        _ => size(&mut pins.values().map(|uv| up(*uv))).max(1e-3) * 1e4,
+    };
+    let is_finite = places.iter().all(|place| place.is_finite());
+    is_finite && size(&mut places.iter().copied()) <= most
+}
+
+/// The surface as someone in front of most of it sees it.
+fn seen_from_front(chart: &Chart) -> Vec<DVec2> {
+    let normals = chart.triangles.iter().map(|triangle| {
+        let [a, b, c] = triangle.map(|point| place(chart, point));
+        (b - a).cross(c - a)
+    });
+    let normal = normals.sum::<DVec3>().normalize_or(DVec3::Z);
+    let (right, above) = normal.any_orthonormal_pair();
+    let points = 0..chart.positions.len() as u32;
+    let points = points.map(|point| place(chart, point));
+    points
+        .map(|it| DVec2::new(it.dot(right), it.dot(above)))
         .collect()
 }

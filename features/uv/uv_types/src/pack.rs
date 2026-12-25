@@ -4,6 +4,8 @@ use glam::Vec2;
 
 /// How many columns the image has to compare the shapes of islands.
 const COLUMNS: usize = 256;
+/// Texture coordinates further than this are not taken seriously.
+const FARTHEST: f32 = 1e6;
 /// How many sizes are tried.
 const TRIES: usize = 12;
 
@@ -136,6 +138,13 @@ pub fn pack_map(
     faces: &[u32],
     packing: &Packing,
 ) {
+    for corner in faces.iter().flat_map(|face| mesh.face(*face).indices()) {
+        let uv = &mut uvs[corner as usize];
+        *uv = match uv.is_finite() {
+            true => uv.clamp(Vec2::splat(-FARTHEST), Vec2::splat(FARTHEST)),
+            false => Vec2::ZERO,
+        };
+    }
     let islands = islands_in_map(mesh, topology, uvs, faces);
     let borders = islands.iter().map(|faces| {
         let corners = faces.iter().flat_map(|face| mesh.face(*face).indices());
@@ -191,9 +200,12 @@ impl Shape {
         }
     }
 
-    /// With free space around it.
-    fn outline(&self, column: f32, margin: f32) -> Outline {
+    /// With free space around it. `None` if it is wider than the image.
+    fn outline(&self, column: f32, margin: f32) -> Option<Outline> {
         let count = ((self.size.x + 2.0 * margin) / column).ceil().max(1.0) as usize;
+        if count > COLUMNS {
+            return None;
+        }
         let mut rows = vec![[f32::INFINITY, f32::NEG_INFINITY]; count];
         for side in &self.sides {
             let [from, to] = side.map(|point| point - self.min + margin);
@@ -219,7 +231,7 @@ impl Shape {
                 row[1] = row[1].max(ends[0].max(ends[1]) + margin);
             }
         }
-        Outline(rows)
+        Some(Outline(rows))
     }
 }
 
@@ -237,9 +249,12 @@ fn arrange(shapes: &[Vec<Shape>], order: &[usize], side: f32, margin: f32) -> Op
         let mut best: Option<(f32, usize, usize, f32)> = None;
         let mut outlines = Vec::with_capacity(shapes[*island].len());
         for (index, shape) in shapes[*island].iter().enumerate() {
-            let outline = shape.outline(column, margin);
+            let Some(outline) = shape.outline(column, margin) else {
+                outlines.push(Outline(Vec::new()));
+                continue;
+            };
             let count = outline.0.len();
-            for first in 0..(COLUMNS + 1).saturating_sub(count) {
+            for first in 0..=COLUMNS - count {
                 let columns = filled[first..].iter().zip(&outline.0);
                 let row = columns.map(|(filled, row)| filled - row[0]);
                 let row = row.fold(0.0, f32::max);
