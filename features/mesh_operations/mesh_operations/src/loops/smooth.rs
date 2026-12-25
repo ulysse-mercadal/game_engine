@@ -34,33 +34,44 @@ impl Default for SpaceLoops {
 impl Operation for SpaceLoops {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let places = selected_lines(mesh)?.into_iter().flat_map(|line| {
-            let places = spaced(points(mesh, &line.vertices), line.is_closed, self.is_round);
+            let curve = Curve::new(points(mesh, &line.vertices), line.is_closed, self.is_round);
+            let places = spaced(
+                &curve.measured(),
+                &even(line.vertices.len(), line.is_closed),
+            );
             line.vertices.into_iter().zip(places)
         });
         moved(mesh, places, self.strength)
     }
 }
 
-/// The points of a line, once there is the same distance between them.
+/// How far along a line its points are, from 0 to 1, with the same distance between them.
 ///
 /// # Arguments
 ///
-/// * `points` - The points, in order.
-/// * `is_closed` - Whether the line comes back to the first point. It can then move too.
-/// * `is_round` - Whether the line turns little by little, instead of at the points.
-fn spaced(points: Vec<Vec3>, is_closed: bool, is_round: bool) -> Vec<Vec3> {
-    let count = points.len();
-    let curve = Curve::new(points, is_closed, is_round).measured();
-    let step = curve.length() / (count - usize::from(!is_closed)).max(1) as f32;
-    let start = match is_closed {
-        true => {
-            let starts = 0..count;
-            let starts = starts.map(|index| curve.distance_to(index) - step * index as f32);
-            starts.sum::<f32>() / count as f32
-        }
+/// * `count` - How many points there are.
+/// * `is_closed` - Whether the line comes back to the first point.
+fn even(count: usize, is_closed: bool) -> Vec<f32> {
+    let parts = (count - usize::from(!is_closed)).max(1);
+    let shares = (0..count).map(|index| index as f32 / parts as f32);
+    shares.collect()
+}
+
+/// Moves the points of a line along it.
+///
+/// # Arguments
+///
+/// * `curve` - The line, already measured. If it is closed, the first point can move too.
+/// * `shares` - How far along the line each point goes from the first one, from 0 to 1.
+fn spaced(curve: &Curve, shares: &[f32]) -> Vec<Vec3> {
+    let length = curve.length();
+    let moves = (0..).zip(shares);
+    let moves = moves.map(|(index, share)| curve.distance_to(index) - length * share);
+    let start = match curve.is_closed() {
+        true => moves.sum::<f32>() / shares.len() as f32,
         false => 0.0,
     };
-    let places = (0..count).map(|index| curve.at(start + step * index as f32));
+    let places = shares.iter().map(|share| curve.at(start + length * share));
     places.collect()
 }
 
@@ -72,7 +83,8 @@ pub struct RelaxLoops {
     pub repeat: u32,
     /// Compares each vertex with a round line through the others instead of a straight one.
     pub is_round: bool,
-    /// Also leaves the same distance between the vertices.
+    /// Leaves the same distance between the vertices, instead of the share of the line that each one
+    /// has.
     pub is_even: bool,
 }
 
@@ -89,24 +101,46 @@ impl Default for RelaxLoops {
 impl Operation for RelaxLoops {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let places = selected_lines(mesh)?.into_iter().flat_map(|line| {
-            let mut points = points(mesh, &line.vertices);
-            for _ in 0..self.repeat.min(MOST_TIMES) {
-                let old = points;
-                points = relaxed(&old, line.is_closed, self.is_round);
-                if line.is_closed {
-                    resize(&mut points, &old);
-                }
-                if self.is_even {
-                    points = spaced(points, line.is_closed, self.is_round);
-                }
-            }
-            line.vertices.into_iter().zip(points)
+            let places = self.places(&points(mesh, &line.vertices), line.is_closed);
+            line.vertices.into_iter().zip(places)
         });
         moved(mesh, places, 1.0)
     }
 }
 
-/// Gives back their size to points around something: as far from their middle as before.
+impl RelaxLoops {
+    /// Where the points of a line go. They get their distances along the line only at the end, as
+    /// each time cuts the corners.
+    ///
+    /// # Arguments
+    ///
+    /// * `old` - The points, in order.
+    /// * `is_closed` - Whether the line comes back to the first point.
+    fn places(&self, old: &[Vec3], is_closed: bool) -> Vec<Vec3> {
+        let measured = |points| Curve::new(points, is_closed, self.is_round).measured();
+        let shares = match self.is_even {
+            true => even(old.len(), is_closed),
+            false => {
+                let curve = measured(old.to_vec());
+                let shares = (0..old.len()).map(|index| curve.share_of(index));
+                shares.collect()
+            }
+        };
+        let keep_size = |mut points: Vec<Vec3>| {
+            if is_closed {
+                resize(&mut points, old);
+            }
+            points
+        };
+        let mut points = old.to_vec();
+        for _ in 0..self.repeat.min(MOST_TIMES) {
+            points = keep_size(relaxed(&points, is_closed, self.is_round));
+        }
+        keep_size(spaced(&measured(points), &shares))
+    }
+}
+
+/// Gives back their middle and their size to points around something.
 ///
 /// # Arguments
 ///
@@ -114,21 +148,21 @@ impl Operation for RelaxLoops {
 /// * `old` - Where they were.
 fn resize(points: &mut [Vec3], old: &[Vec3]) {
     let middle = |points: &[Vec3]| points.iter().sum::<Vec3>() / points.len() as f32;
-    let center = middle(points);
+    let [center, old_center] = [&*points, old].map(middle);
     let size = |points: &[Vec3], center| {
         let distances = points.iter().map(|point| point.distance(center));
         distances.sum::<f32>()
     };
-    let scale = size(old, middle(old)) / size(points, center);
-    if scale.is_finite() {
-        for point in points {
-            *point = center + (*point - center) * scale;
-        }
+    let scale = size(old, old_center) / size(points, center);
+    let scale = if scale.is_finite() { scale } else { 1.0 };
+    for point in points {
+        *point = old_center + (*point - center) * scale;
     }
 }
 
 /// The points of a line, each one halfway to where a line through its neighbors goes. The ends of an
-/// open line stay.
+/// open line stay. A closed line of a few points goes straight between the neighbors, as those that
+/// are further away are the same ones.
 ///
 /// # Arguments
 ///
@@ -146,13 +180,12 @@ fn relaxed(points: &[Vec3], is_closed: bool, is_round: bool) -> Vec<Vec3> {
         let [Some(before), Some(after)] = [near(index - 1), near(index + 1)] else {
             return place;
         };
-        let around = [near(index - 3), Some(before), Some(after), near(index + 3)];
+        let far = |index| near(index).filter(|_| !is_closed || count >= 6);
+        let around = [far(index - 3), Some(before), Some(after), far(index + 3)];
         let start = usize::from(around[0].is_some());
         let line = Curve::new(around.into_iter().flatten().collect(), false, is_round);
         let [from, to] = [start, start + 1].map(|point| line.distance_to(point));
-        let share = before.distance(place) / (before.distance(place) + place.distance(after));
-        let share = if share.is_finite() { share } else { 0.5 };
-        place.midpoint(line.at(from + (to - from) * share))
+        place.midpoint(line.at(from.midpoint(to)))
     });
     new.collect()
 }
