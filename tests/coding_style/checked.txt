@@ -31,6 +31,7 @@ core/render/src/graph/description.rs
 core/render/src/graph/mod.rs
 core/render/src/graph/order.rs
 core/render/src/graph/passes.rs
+core/render/src/graph/resources.rs
 core/render/src/nodes.rs
 core/render/src/scene.rs
 core/render/src/shaders.rs
