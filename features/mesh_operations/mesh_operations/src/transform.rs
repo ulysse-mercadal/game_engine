@@ -6,7 +6,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::{Mat3, Vec3};
-use mesh_tools_types::{Nearest, smooth, thickness_directions};
+use mesh_tools_types::{Nearest, smooth, smooth_in_place, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
 
@@ -316,7 +316,7 @@ impl Operation for PushAlongNormals {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
-        let directions = thickness_directions(mesh, &Topology::new(mesh));
+        let directions = thickness_directions(mesh, &Topology::new(mesh), |_| true);
         let mut mesh = mesh.clone();
         let positions = mesh.positions_mut();
         for vertex in selection.elements(Domain::Vertex) {
@@ -351,6 +351,36 @@ impl Operation for SmoothVertices {
         let amount = |vertex| f32::from(selection.vertices[vertex as usize]) * self.factor;
         let mut mesh = mesh.clone();
         smooth(&mut mesh, amount, self.repeat.min(1000));
+        Ok(mesh)
+    }
+}
+
+/// Moves each vertex towards the middle of its neighbors, without making the shape smaller.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.smooth_in_place")]
+pub struct SmoothInPlace {
+    /// How far they go, from 0 to 1.
+    pub factor: f32,
+    /// How many times it is done.
+    pub repeat: u32,
+}
+
+impl Default for SmoothInPlace {
+    fn default() -> Self {
+        Self {
+            factor: 1.0,
+            repeat: 5,
+        }
+    }
+}
+
+impl Operation for SmoothInPlace {
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = selected(mesh)?;
+        let factor = self.factor.clamp(0.0, 1.0);
+        let amount = |vertex| f32::from(selection.vertices[vertex as usize]) * factor;
+        let mut mesh = mesh.clone();
+        smooth_in_place(&mut mesh, amount, self.repeat.min(1000));
         Ok(mesh)
     }
 }

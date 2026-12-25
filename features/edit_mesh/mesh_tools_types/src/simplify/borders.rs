@@ -63,3 +63,15 @@ pub fn borders(mesh: &EditMesh, topology: &Topology, corner_of: &[u32]) -> Vec<b
         .map(is_border)
         .collect()
 }
+
+/// Whether each edge can be seen on the surface: the surface stops there, the user marked it, or
+/// the material or the texture coordinates change.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+pub fn seen_edges(mesh: &EditMesh, topology: &Topology) -> Vec<bool> {
+    let (_, corner_of) = shared_corners(mesh, topology);
+    borders(mesh, topology, &corner_of)
+}

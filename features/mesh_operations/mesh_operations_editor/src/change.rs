@@ -26,6 +26,7 @@ pub fn looks() -> Vec<OperationLook> {
         duplicate(),
         OperationLook::new("mesh.split").entry(mesh("Split").key(Key::Y)),
         smooth(),
+        smooth_in_place(),
         merge(),
         merge_close(),
         fill(),
@@ -77,7 +78,7 @@ fn face(label: &'static str) -> OperationEntry {
 ///
 /// * `name` - The name of the setting.
 /// * `label` - What the user reads.
-fn length(name: &'static str, label: &'static str) -> FieldLook {
+pub fn length(name: &'static str, label: &'static str) -> FieldLook {
     FieldLook::new(name, label).unit("m").decimals(3)
 }
 
@@ -144,6 +145,15 @@ fn smooth() -> OperationLook {
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
         .entry(OperationEntry::new("Smooth the vertices", &menus::VERTEX))
+}
+
+fn smooth_in_place() -> OperationLook {
+    let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
+    let entry = OperationEntry::new("Smooth without shrinking", &menus::VERTEX);
+    OperationLook::new("mesh.smooth_in_place")
+        .field(strength.decimals(2))
+        .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
+        .entry(entry)
 }
 
 fn merge() -> OperationLook {

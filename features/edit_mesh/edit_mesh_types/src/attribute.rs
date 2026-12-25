@@ -13,12 +13,15 @@ pub mod names {
     pub const SEAM: &str = "seam";
     /// Edges, `bool`: light never goes smoothly from one side to the other.
     pub const SHARP: &str = "sharp";
-    /// Edges, `f32` from 0 to 1: how much subdivision keeps them sharp.
+    /// Edges and vertices, `f32` from 0 to 1: how much subdivision keeps them sharp.
     pub const CREASE: &str = "crease";
     /// Edges, `f32` from 0 to 1: how much bevels take them.
     pub const BEVEL_WEIGHT: &str = "bevel_weight";
     /// Faces, `bool`: light goes smoothly to the neighbors that are smooth too.
     pub const SMOOTH: &str = "smooth";
+    /// Corners: the two opposite ones that the cut of a face with four sides goes through when it is
+    /// drawn. Without two of them, it goes where it is best.
+    pub const DIAGONAL: &str = "diagonal";
     /// Faces, `i32`: position in [`EditMesh::materials`](crate::EditMesh::materials).
     pub const MATERIAL: &str = "material";
     /// Vertices, edges and faces, `bool`: what tools work on.

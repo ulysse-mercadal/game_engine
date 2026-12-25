@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, Topology, triangulate};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, Topology};
 use editor_api::{Selection, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
@@ -182,9 +182,7 @@ impl Shape {
 /// * `points` - The corners of the faces that are shown, by place in the image.
 fn triangles_of(mesh: &EditMesh, points: &UvPoints) -> Vec<[u32; 3]> {
     let triangles = points.faces().iter().flat_map(|face| {
-        let around = mesh.face(*face);
-        let places = around.vertices().map(|vertex| mesh.position(vertex));
-        let triangles = triangulate(&places.collect::<Vec<_>>());
+        let triangles = mesh.face_triangles(*face);
         let around: Vec<_> = points.face_points(mesh, *face).collect();
         triangles
             .into_iter()

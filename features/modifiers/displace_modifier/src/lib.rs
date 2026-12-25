@@ -115,7 +115,7 @@ impl Displace {
         let everywhere = |axis| vec![axis; mesh.count(Domain::Vertex)];
         match self.direction {
             Direction::Normal => {
-                let directions = thickness_directions(mesh, &Topology::new(mesh));
+                let directions = thickness_directions(mesh, &Topology::new(mesh), |_| true);
                 directions
                     .into_iter()
                     .map(Vec3::normalize_or_zero)

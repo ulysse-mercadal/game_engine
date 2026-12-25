@@ -1,10 +1,10 @@
 //! Gives a thickness to a surface.
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, LARGEST};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use mesh_tools_types::thickness_directions;
+use mesh_tools_types::{Shell, shell};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -45,47 +45,15 @@ impl Default for Solidify {
 }
 
 impl Modifier for Solidify {
-    /// A thickness below zero grows on the other side, but the surface stays outside.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         if mesh.count(Domain::Face) * 2 > LARGEST {
             return Err(ModifierError::too_large());
         }
-        let topology = Topology::new(mesh);
-        let directions = thickness_directions(mesh, &topology);
-        let mut builder = MeshBuilder::new(mesh);
-        let [near, far] = [1.0, -1.0]
-            .map(|side| self.thickness * (self.offset + side * self.thickness.signum()) / 2.0);
-        let count = mesh.count(Domain::Vertex) as u32;
-        for distance in [near, far] {
-            for (vertex, direction) in (0..).zip(&directions) {
-                let place = mesh.position(vertex) + *direction * distance;
-                builder.vertex(place, Mix::copy(vertex));
-            }
-        }
-        for (edge, [a, b]) in (0..).zip(mesh.edges()) {
-            builder.edge([*a, *b], Mix::copy(edge));
-            builder.edge([a + count, b + count], Mix::copy(edge));
-        }
-        for (index, face) in (0..).zip(mesh.faces()) {
-            builder.copy_face(index, |vertex| vertex);
-            let corners = face.vertices().zip(face.indices()).rev();
-            let corners = corners.map(|(vertex, corner)| (vertex + count, Mix::copy(corner)));
-            builder.face(corners, Mix::copy(index));
-        }
-        for edge in 0..mesh.count(Domain::Edge) as u32 {
-            if let ([corner], true) = (topology.edge_corners(edge), self.fills_rim) {
-                let next = topology.next(*corner);
-                let [a, b] = [*corner, next].map(|corner| mesh.corner_vertex(corner));
-                let corners = [
-                    (b, next),
-                    (a, *corner),
-                    (a + count, *corner),
-                    (b + count, next),
-                ];
-                let corners = corners.map(|(vertex, corner)| (vertex, Mix::copy(corner)));
-                builder.face(corners, Mix::copy(topology.corner_face(*corner)));
-            }
-        }
-        Ok(builder.finish())
+        let how = Shell {
+            thickness: self.thickness,
+            offset: self.offset,
+            fills_rim: self.fills_rim,
+        };
+        Ok(shell(mesh, how, |_| true))
     }
 }

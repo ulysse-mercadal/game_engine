@@ -5,5 +5,6 @@ mod collapse;
 mod planar;
 mod quadric;
 
+pub use borders::seen_edges;
 pub use collapse::collapse;
 pub use planar::flatten;
