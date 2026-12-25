@@ -262,7 +262,7 @@ impl Editor {
             ui.request_repaint();
         }
         if !ui.input(|input| input.pointer.any_down()) {
-            self.history.end_gesture();
+            self.history.end_gesture(self.engine.world());
         }
     }
 
