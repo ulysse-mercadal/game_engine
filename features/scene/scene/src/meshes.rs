@@ -1,3 +1,4 @@
+use crate::mipmaps::Mipmapper;
 use crate::objects::Objects;
 use crate::uploads::Uploader;
 use bytemuck::cast_slice;
@@ -25,7 +26,8 @@ impl Extractor for ExtractMeshes {
         let (buffer, uploads) = old.unzip();
         let sending = std::mem::take(ctx.sending);
         let uploads = uploads.unwrap_or_default();
-        let mut uploader = Uploader::new(ctx.device, ctx.queue, sending, uploads);
+        let mut mipmapper = ctx.inputs.remove::<Mipmapper>();
+        let mut uploader = Uploader::new(ctx.device, ctx.queue, sending, uploads, &mut mipmapper);
 
         let mut objects = ctx.inputs.remove::<Objects>().unwrap_or_default();
         let changed = objects.update(ctx, &deformed, |name| uploader.mesh(&assets, name));
@@ -40,6 +42,9 @@ impl Extractor for ExtractMeshes {
         let batches = batches.collect();
         let (uploads, sending) = uploader.finish();
         *ctx.sending = sending;
+        if let Some(mipmapper) = mipmapper {
+            ctx.inputs.insert(mipmapper);
+        }
         let entities = objects.entities.clone();
         ctx.counts.insert(DRAWN_OBJECTS, entities.len() as u64);
         ctx.inputs.insert(SceneMeshes {
