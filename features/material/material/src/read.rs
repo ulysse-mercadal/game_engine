@@ -1,22 +1,16 @@
 use import_types::{SourceFile, decode_image};
-use material_types::{MaterialFile, digest, is_material_file};
-use scene_types::{Filter, Image, Wrap};
+use material_types::{ImageUse, MaterialFile, digest, fingerprint, is_material_file};
+use scene_types::Image;
 use std::path::PathBuf;
 
-/// With the digest of the file.
 pub enum Content {
+    /// With the digest of the file.
     Material(u64, Box<MaterialFile>),
-    Image(u64, Image),
+    /// With the digest of the file, and the fingerprint of the image.
+    Image(u64, u64, Image),
 }
 
-/// What a material says about an image that it uses.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ImageUse {
-    pub wrap: [Wrap; 2],
-    pub filter: Filter,
-}
-
-pub fn read(folder: PathBuf, path: &str, usage: Option<ImageUse>) -> Result<Content, String> {
+pub fn read(folder: PathBuf, path: &str, usage: ImageUse) -> Result<Content, String> {
     let content = SourceFile::new(folder, path).read();
     let content = content.map_err(|error| error.to_string())?;
     let digest = digest(&content);
@@ -25,7 +19,7 @@ pub fn read(folder: PathBuf, path: &str, usage: Option<ImageUse>) -> Result<Cont
         return Ok(Content::Material(digest, Box::new(file)));
     }
     let mut image = decode_image(&content).map_err(|error| error.to_string())?;
-    let ImageUse { wrap, filter } = usage.unwrap_or_default();
+    let ImageUse { wrap, filter } = usage;
     (image.wrap, image.filter) = (wrap, filter);
-    Ok(Content::Image(digest, image))
+    Ok(Content::Image(digest, fingerprint(&image), image))
 }

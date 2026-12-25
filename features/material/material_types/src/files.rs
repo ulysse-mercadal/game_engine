@@ -1,4 +1,4 @@
-use crate::{MaterialFile, encode_image, is_material_file};
+use crate::{ImageUse, MaterialFile, encode_image, is_material_file};
 use engine_api::Assets;
 use engine_api::ecs::Resource;
 use scene_types::{Image, Material};
@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 #[resource(id = "material.files")]
 pub struct MaterialFiles {
     files: BTreeMap<String, File>,
+    /// What materials say about their images, until these are read.
+    uses: BTreeMap<String, ImageUse>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -20,6 +22,9 @@ struct File {
     on_disk: Option<u64>,
     /// Revision of the asset that is the same as the file.
     saved: Option<u64>,
+    /// See [`fingerprint`] for this asset. Another program may have written the same thing with
+    /// other bytes.
+    fingerprint: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,6 +41,20 @@ pub fn digest(content: &[u8]) -> u64 {
     // The FNV-1a hash.
     content.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The same for two images with the same pixels, whatever their files.
+pub fn fingerprint(image: &Image) -> u64 {
+    let size = image.size().map(u64::from);
+    let (groups, end) = image.pixels().as_chunks::<8>();
+    let groups = groups.iter().map(|group| u64::from_le_bytes(*group));
+    // The same as `digest`, but with 8 bytes at a time: images are large.
+    let start = digest(end) ^ (size[0] << 32 | size[1]);
+    groups.fold(start, |hash, group| {
+        (hash ^ group)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .rotate_left(29)
     })
 }
 
@@ -66,14 +85,26 @@ impl MaterialFiles {
         self.files.entry(path.to_owned()).or_default().state = FileState::Failed(error);
     }
 
-    /// Tells that the asset with this revision is what the disk has.
-    pub fn set_read(&mut self, path: &str, digest: u64, revision: u64) {
+    /// Tells that an asset is what the disk has. `digest` is the one of the file, and
+    /// `fingerprint` the one of the image, if it is one.
+    pub fn set_read(&mut self, assets: &Assets, path: &str, digest: u64, fingerprint: Option<u64>) {
         let file = File {
             state: FileState::Ready,
             on_disk: Some(digest),
-            saved: Some(revision),
+            saved: revision(assets, path),
+            fingerprint: fingerprint.or_else(|| self.fingerprint(assets, path)),
         };
         self.files.insert(path.to_owned(), file);
+    }
+
+    /// Remembers how an image is used until it is read.
+    pub fn set_use(&mut self, image: &str, usage: ImageUse) {
+        self.uses.insert(image.to_owned(), usage);
+    }
+
+    pub fn use_of(&self, assets: &Assets, image: &str) -> ImageUse {
+        let known = || self.uses.get(image).copied().unwrap_or_default();
+        assets.get(image).map_or_else(known, ImageUse::of)
     }
 
     /// Whether the disk had this content the last time.
@@ -81,7 +112,31 @@ impl MaterialFiles {
         self.files.get(path).and_then(|file| file.on_disk) == Some(digest)
     }
 
-    /// Whether the asset is not the same as its file.
+    /// Forgets the changes that were taken back: the asset is the same as its file again.
+    pub fn refresh(&mut self, assets: &Assets) {
+        let paths = self.paths().filter(|path| self.is_changed(assets, path));
+        let same = paths.filter(|path| self.is_same(assets, path));
+        let same: Vec<_> = same.map(str::to_owned).collect();
+        for path in same {
+            if let Some(file) = self.files.get_mut(&path) {
+                file.saved = revision(assets, &path);
+            }
+        }
+    }
+
+    fn is_same(&self, assets: &Assets, path: &str) -> bool {
+        let known = self.files.get(path).and_then(|file| file.fingerprint);
+        known.is_some() && known == self.fingerprint(assets, path)
+    }
+
+    fn fingerprint(&self, assets: &Assets, path: &str) -> Option<u64> {
+        match is_material_file(path) {
+            true => Some(digest(&self.encode(assets, path).ok()??)),
+            false => Some(fingerprint(assets.get(path)?)),
+        }
+    }
+
+    /// Whether the asset may not be the same as its file, see [`refresh`](Self::refresh).
     pub fn is_changed(&self, assets: &Assets, path: &str) -> bool {
         let Some(file) = self.files.get(path) else {
             return false;
@@ -94,15 +149,24 @@ impl MaterialFiles {
     pub fn changed(&self, assets: &Assets) -> Result<Vec<(String, Vec<u8>)>, String> {
         let changed = self.paths().filter(|path| self.is_changed(assets, path));
         let mut contents = Vec::new();
-        for path in changed {
-            let Some(content) = encode(assets, path)? else {
-                continue;
-            };
-            if !self.has_digest(path, digest(&content)) {
+        for path in changed.filter(|path| !self.is_same(assets, path)) {
+            if let Some(content) = self.encode(assets, path)? {
                 contents.push((path.to_owned(), content));
             }
         }
         Ok(contents)
+    }
+
+    /// `None` if there is no such asset.
+    fn encode(&self, assets: &Assets, path: &str) -> Result<Option<Vec<u8>>, String> {
+        if is_material_file(path) {
+            let material = assets.get::<Material>(path);
+            let find = |image: &str| self.use_of(assets, image);
+            let content = material.map(|it| MaterialFile::new(it, find).to_bytes());
+            return content.transpose();
+        }
+        let image = assets.get::<Image>(path);
+        image.map(|image| encode_image(path, image)).transpose()
     }
 
     /// Tells that what [`changed`](Self::changed) gave was written.
@@ -112,12 +176,12 @@ impl MaterialFiles {
         written: impl IntoIterator<Item = (&'a str, &'a [u8])>,
     ) {
         for (path, content) in written {
-            if let (Some(file), Some(revision)) = (self.files.get_mut(path), revision(assets, path))
-            {
-                file.on_disk = Some(digest(content));
-                file.saved = Some(revision);
+            if self.files.contains_key(path) {
+                self.set_read(assets, path, digest(content), None);
             }
         }
+        // The others are as on the disk.
+        self.refresh(assets);
     }
 
     /// Forgets the files that are not as on the disk, with their assets. They are read again
@@ -142,20 +206,10 @@ fn revision(assets: &Assets, path: &str) -> Option<u64> {
     }
 }
 
-/// `None` if there is no such asset.
-fn encode(assets: &Assets, path: &str) -> Result<Option<Vec<u8>>, String> {
-    if is_material_file(path) {
-        let material = assets.get::<Material>(path);
-        let content = material.map(|it| MaterialFile::new(it, assets).to_bytes());
-        return content.transpose();
-    }
-    let image = assets.get::<Image>(path);
-    image.map(|image| encode_image(path, image)).transpose()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scene_types::{Area, Wrap};
 
     const PATH: &str = "materials/a.material";
 
@@ -190,12 +244,54 @@ mod tests {
         assert!(files.changed(&assets).unwrap().is_empty());
     }
 
+    /// Another program writes other bytes for the same pixels.
+    #[test]
+    fn an_image_that_is_as_before_is_not_written() {
+        let mut assets = Assets::default();
+        let image = Image::filled([2, 1], [0; 4]).unwrap();
+        assets.insert("a.jpg", image);
+        let mut files = MaterialFiles::default();
+        files.set_read(&assets, "a.jpg", 1, None);
+        let area = Area {
+            min: [0, 0],
+            size: [1, 1],
+        };
+        let mut paint = |value| {
+            let change = |it: &mut Image| it.replace(area, &[value; 4]).unwrap();
+            assets.edit("a.jpg", change).unwrap();
+            files.refresh(&assets);
+            (
+                files.changed(&assets).unwrap().len(),
+                files.is_changed(&assets, "a.jpg"),
+            )
+        };
+        assert_eq!(paint(9), (1, true));
+        assert_eq!(paint(0), (0, false));
+    }
+
+    #[test]
+    fn the_use_of_an_image_is_kept_while_it_is_not_there() {
+        let mut assets = with_material(0.1);
+        assets.edit(PATH, |it: &mut Material| {
+            it.images.color = Some("a.png".to_owned())
+        });
+        let mut files = MaterialFiles::default();
+        let usage = ImageUse {
+            wrap: [Wrap::Clamp; 2],
+            ..ImageUse::default()
+        };
+        files.set_use("a.png", usage);
+        files.add(PATH);
+        let written = files.changed(&assets).unwrap();
+        let file = MaterialFile::parse(&written[0].1).unwrap();
+        assert_eq!(file.images().next(), Some(("a.png", usage)));
+    }
+
     #[test]
     fn what_was_not_saved_can_be_forgotten() {
         let mut assets = with_material(0.1);
         let mut files = MaterialFiles::default();
-        let revision = revision(&assets, PATH).unwrap();
-        files.set_read(PATH, 1, revision);
+        files.set_read(&assets, PATH, 1, None);
         files.forget_changes(&mut assets);
         assert_eq!(files.state(PATH), Some(&FileState::Ready));
         assets.edit(PATH, |it: &mut Material| it.roughness = 0.2);
