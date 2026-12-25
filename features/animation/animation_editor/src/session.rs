@@ -343,7 +343,7 @@ impl Session {
         }
     }
 
-    /// Goes to a frame, and stops the animation.
+    /// Moves the playhead to a frame, even between two, and stops the animation.
     ///
     /// # Arguments
     ///

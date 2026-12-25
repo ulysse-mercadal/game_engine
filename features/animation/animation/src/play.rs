@@ -29,7 +29,8 @@ pub fn preview() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     })
 }
 
-/// Follows the time of the game.
+/// Follows the time of the game. The time of what repeats starts again with it, since a large
+/// number would lose the time of a frame.
 pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     let access = Access::new()
         .query::<(Entity, &Curves, &mut Playback)>()
@@ -46,6 +47,10 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
             }
             let frame = timeline.frame_at(&it);
             it.seconds += delta * it.speed;
+            let length = timeline.length() / timeline.frames_per_second;
+            if it.repeats && length.is_finite() && length > 0.0 {
+                it.seconds = it.seconds.rem_euclid(length);
+            }
             Some((entity, curves, frame))
         });
         show(ctx, entities);
