@@ -1,0 +1,170 @@
+use edit_mesh_types::EditMesh;
+use engine_api::LogicRegistrar;
+use engine_api::ecs::{Component, ComponentDescriptor, Value, component_from, value_of};
+use glam::{Mat3, Vec3};
+use std::marker::PhantomData;
+
+engine_api::extension_point! {
+    /// What the user can do to a mesh that is edited. Add one with [`provide_operation`].
+    pub Operations("modeling.operations"): dyn OperationKind
+}
+
+/// A change to a mesh. It works on what is selected, which the mesh knows, and says what is
+/// selected after it.
+///
+/// Its fields are the settings, which the user can change once it is done. They are described
+/// like those of a component, but it is never put on an entity.
+pub trait Operation: Component + Clone + Default {
+    /// Other settings while the user moves the mouse. An operation that does not need the mouse
+    /// leaves them as they are.
+    fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
+        _ = (mesh, gesture);
+        self.clone()
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError>;
+}
+
+/// Why nothing changed, for the user.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct OperationError(String);
+
+impl OperationError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+/// What the user did with the mouse since the start of an operation. Places and distances are
+/// those of the mesh.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gesture {
+    /// The middle of what is selected.
+    pub center: Vec3,
+    /// How far the mouse went, in the plane that faces the user.
+    pub moved: Vec3,
+    /// How far the mouse went away from the center. Below zero if it came closer.
+    pub away: f32,
+    /// The distance of the mouse to the center now, for a distance of 1 at the start.
+    pub scale: f32,
+    /// How much the mouse turned around the center, in radians.
+    pub angle: f32,
+    /// Towards the user.
+    pub view: Vec3,
+    pub limit: Option<Limit>,
+    /// The number that the user wrote.
+    pub typed: Option<f32>,
+    /// How many times the wheel turned.
+    pub scrolled: i32,
+}
+
+/// What the user holds a movement to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Limit {
+    /// A direction of length 1.
+    Axis(Vec3),
+    /// The plane with this normal, of length 1.
+    Plane(Vec3),
+}
+
+impl Default for Gesture {
+    fn default() -> Self {
+        Self {
+            center: Vec3::ZERO,
+            moved: Vec3::ZERO,
+            away: 0.0,
+            scale: 1.0,
+            angle: 0.0,
+            view: Vec3::Z,
+            limit: None,
+            typed: None,
+            scrolled: 0,
+        }
+    }
+}
+
+impl Gesture {
+    /// How far to go in space. A written number is a distance along the axis, which is
+    /// `usual` if the user did not choose one.
+    pub fn offset(&self, usual: Option<Vec3>) -> Vec3 {
+        let limit = self.limit.or(usual.map(Limit::Axis));
+        match (limit, self.typed) {
+            (Some(Limit::Axis(axis)), Some(typed)) => axis * typed,
+            (None, Some(typed)) => Vec3::X * typed,
+            (Some(Limit::Axis(axis)), None) => axis * self.along(axis),
+            (Some(Limit::Plane(normal)), _) => self.moved.reject_from_normalized(normal),
+            (None, None) => self.moved,
+        }
+    }
+
+    /// How far the mouse went along a direction. One that comes towards the user is as easy to
+    /// follow as the others.
+    fn along(&self, axis: Vec3) -> f32 {
+        let seen = axis.reject_from_normalized(self.view.normalize_or(Vec3::Z));
+        match seen.length_squared() > 1e-3 {
+            true => self.moved.dot(seen) / seen.length_squared(),
+            false => self.away,
+        }
+    }
+
+    /// For settings that are a size, such as the width of a bevel: moving away makes it larger.
+    pub fn size(&self) -> f32 {
+        self.typed.unwrap_or(self.away).max(0.0)
+    }
+
+    /// How much to grow along each axis.
+    pub fn factors(&self) -> Mat3 {
+        let factor = self.typed.unwrap_or(self.scale);
+        let along = |axis: Vec3| Mat3::from_cols(axis * axis.x, axis * axis.y, axis * axis.z);
+        match self.limit {
+            None => Mat3::from_diagonal(Vec3::splat(factor)),
+            Some(Limit::Axis(axis)) => Mat3::IDENTITY + along(axis) * (factor - 1.0),
+            Some(Limit::Plane(normal)) => {
+                Mat3::from_diagonal(Vec3::splat(factor)) + along(normal) * (1.0 - factor)
+            }
+        }
+    }
+}
+
+/// Any [`Operation`], without knowing its type. Its settings are the values of its fields.
+pub trait OperationKind: Send + Sync {
+    /// With its id and the types of its settings.
+    fn descriptor(&self) -> ComponentDescriptor;
+
+    /// See [`Operation::follow`].
+    fn follow(&self, settings: &Value, mesh: &EditMesh, gesture: &Gesture)
+    -> Result<Value, String>;
+
+    /// See [`Operation::apply`].
+    fn apply(&self, settings: &Value, mesh: &EditMesh) -> Result<EditMesh, OperationError>;
+}
+
+struct Kind<T>(PhantomData<fn() -> T>);
+
+impl<T: Operation> OperationKind for Kind<T> {
+    fn descriptor(&self) -> ComponentDescriptor {
+        ComponentDescriptor::of::<T>()
+    }
+
+    fn follow(
+        &self,
+        settings: &Value,
+        mesh: &EditMesh,
+        gesture: &Gesture,
+    ) -> Result<Value, String> {
+        let settings: T = component_from(settings.clone())?;
+        value_of(&settings.follow(mesh, gesture))
+    }
+
+    fn apply(&self, settings: &Value, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let settings = component_from::<T>(settings.clone());
+        let settings = settings.map_err(OperationError::new)?;
+        settings.apply(mesh)
+    }
+}
+
+/// Everything that a plugin has to declare to bring an operation.
+pub fn provide_operation<T: Operation>(registrar: &mut LogicRegistrar) {
+    registrar.provide::<Operations>(Box::new(Kind::<T>(PhantomData)));
+}

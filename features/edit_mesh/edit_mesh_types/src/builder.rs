@@ -70,6 +70,15 @@ impl<'a> MeshBuilder<'a> {
         self.positions[vertex as usize]
     }
 
+    pub fn set_position(&mut self, vertex: u32, position: Vec3) {
+        self.positions[vertex as usize] = position;
+    }
+
+    /// How many vertices there are now.
+    pub fn vertex_count(&self) -> usize {
+        self.positions.len()
+    }
+
     /// What a new vertex is made from.
     pub fn vertex_source(&self, vertex: u32) -> &Mix {
         &self.vertices[vertex as usize]

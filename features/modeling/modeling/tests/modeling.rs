@@ -298,10 +298,7 @@ fn a_modifier_follows_other_objects() {
     it.world().get_mut::<Push>(modifier).unwrap().toward = Some(target);
     it.update();
     assert_eq!(it.x(object), 2.0);
-    let world = it.world();
-    let mut place = world.get_mut::<Transform>(target).unwrap();
-    place.translation.x = 4.0;
-    drop(place);
+    *it.world().get_mut::<Transform>(target).unwrap() = Transform::at(Vec3::X * 4.0);
     it.update();
     assert_eq!(it.x(object), 8.0);
 }
