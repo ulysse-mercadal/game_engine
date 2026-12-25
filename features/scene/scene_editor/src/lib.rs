@@ -90,7 +90,7 @@ impl AssetKind for SceneFiles {
     }
 }
 
-fn looks() -> [ComponentLook; 10] {
+fn looks() -> [ComponentLook; 11] {
     let layers = FieldLook::new("layers", "Visible layers")
         .kind(FieldKind::Layer)
         .absent("All layers");
@@ -120,6 +120,7 @@ fn looks() -> [ComponentLook; 10] {
         // The hierarchy and the top of the properties show these.
         ComponentLook::hidden("scene.hidden"),
         ComponentLook::hidden("scene.layer"),
+        ComponentLook::hidden("scene.drawn_meshes"),
         ComponentLook::hidden("engine.inactive"),
         ComponentLook::hidden("engine.scene_number"),
     ]

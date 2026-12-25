@@ -1,0 +1,152 @@
+//! Draws the cage of a cube with every graphics API of the machine.
+
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, names};
+use engine::Engine;
+use engine_api::ecs::Entity;
+use engine_api::{Command, Tasks};
+use glam::Vec3;
+use mesh_testing::cube;
+use mesh_tools_types::Selection;
+use modeling_types::EditedMesh;
+use render::{Gpu, Renderer, ShaderFolder};
+use render_api::Pipeline;
+use scene_types::{Camera, Transform};
+use std::time::Duration;
+
+const SIZE: [u32; 2] = [400, 400];
+const BELOW: &str = include_str!("../../../debug_view/debug_view_editor/src/unlit.json");
+const CAGE: &str = include_str!("../../modeling_editor/src/cage.json");
+
+struct Studio {
+    gpu: &'static Gpu,
+    engine: Engine,
+    renderer: Renderer,
+    object: Entity,
+}
+
+impl Studio {
+    /// A cube in front of the camera.
+    fn new(gpu: &'static Gpu, mesh: EditMesh) -> Self {
+        let mut engine = Engine::default();
+        let plugins = [
+            &scene::ENGINE_PLUGIN,
+            &modeling::ENGINE_PLUGIN,
+            &overlay::ENGINE_PLUGIN,
+            &debug_view::ENGINE_PLUGIN,
+            &modeling_view::ENGINE_PLUGIN,
+        ];
+        let plugins = plugins.map(|plugin| (plugin.create)()).into();
+        engine.install(plugins).expect("the plugins start");
+        let world = engine.world_mut();
+        let eye = Transform::at(Vec3::new(3.0, 4.0, 6.0)).looking_at(Vec3::ZERO);
+        world.spawn((Camera::default(), eye)).unwrap();
+        let replace = Box::new(ReplaceMesh::new("cube", mesh));
+        replace.apply(world).unwrap();
+        let source = EditableMesh {
+            path: "cube".to_owned(),
+        };
+        let object = world.spawn((source, Transform::default())).unwrap();
+        let mut pipeline = Pipeline::from_text(BELOW).expect("the pipeline is valid");
+        let cage = Pipeline::from_text(CAGE).expect("the overlay is valid");
+        pipeline.add_overlay("cage", &cage).unwrap();
+        let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
+        let loaded = renderer.load(pipeline, engine.world(), &ShaderFolder::new("."), SIZE);
+        loaded.expect("the pipeline works");
+        let mut studio = Self {
+            gpu,
+            engine,
+            renderer,
+            object,
+        };
+        // The mesh to draw is computed in the background.
+        for _ in 0..4 {
+            studio.engine.update(Duration::ZERO);
+            studio.engine.world().resource::<Tasks>().unwrap().wait();
+        }
+        studio
+    }
+
+    fn draw(&mut self, edited: Option<EditedMesh>) -> Vec<u8> {
+        match edited {
+            Some(edited) => self.renderer.settings.insert(edited),
+            None => _ = self.renderer.settings.remove::<EditedMesh>(),
+        }
+        self.renderer.render(self.engine.world(), SIZE).unwrap();
+        let image = self.renderer.image().unwrap();
+        self.gpu.read(&image.texture).unwrap()
+    }
+
+    fn edited(&self, selects: Domain) -> EditedMesh {
+        EditedMesh {
+            object: self.object,
+            selects,
+            sees_through: false,
+            scale: 1.0,
+        }
+    }
+}
+
+fn count(image: &[u8], is_wanted: impl Fn([u8; 3]) -> bool) -> usize {
+    let pixels = image.chunks_exact(4);
+    pixels.filter(|it| is_wanted([it[0], it[1], it[2]])).count()
+}
+
+fn green(image: &[u8]) -> usize {
+    count(image, |[r, g, b]| g > 150 && r < 100 && b < 150)
+}
+
+fn black(image: &[u8]) -> usize {
+    count(image, |color| color.iter().all(|part| *part < 60))
+}
+
+fn select(selection: impl Fn(&EditMesh) -> Selection) -> EditMesh {
+    let mut mesh = cube();
+    selection(&mesh).write(&mut mesh);
+    mesh
+}
+
+#[test]
+fn what_is_selected_stands_out() {
+    for gpu in render_testing::all() {
+        // The corner in front of the camera.
+        let mut studio = Studio::new(gpu, select(|it| Selection::of_vertices(it, |v| v == 7)));
+        let without = studio.draw(None);
+        let with = studio.draw(Some(studio.edited(Domain::Vertex)));
+        assert!(green(&with) > 20, "{}", green(&with));
+        assert!(black(&with) > black(&without) + 50);
+        // No edge has both of its ends selected.
+        let edges = studio.draw(Some(studio.edited(Domain::Edge)));
+        assert_eq!(green(&edges), 0);
+        assert!(black(&edges) > black(&with));
+    }
+}
+
+#[test]
+fn what_is_behind_is_only_seen_through() {
+    for gpu in render_testing::all() {
+        // The corner on the other side of the cube.
+        let mut studio = Studio::new(gpu, select(|it| Selection::of_vertices(it, |v| v == 0)));
+        let edited = studio.edited(Domain::Vertex);
+        let hidden = studio.draw(Some(edited.clone()));
+        let through = studio.draw(Some(EditedMesh {
+            sees_through: true,
+            ..edited
+        }));
+        assert_eq!(green(&hidden), 0);
+        assert!(hidden != through);
+    }
+}
+
+#[test]
+fn edges_with_a_mark_are_seen() {
+    let mut mesh = cube();
+    mesh.values_mut::<bool>(Domain::Edge, names::SEAM)
+        .fill(true);
+    let red = |mesh: EditMesh| {
+        let mut studio = Studio::new(render_testing::any(), mesh);
+        let image = studio.draw(Some(studio.edited(Domain::Edge)));
+        count(&image, |[r, g, b]| r > 200 && g < 120 && b < 120)
+    };
+    assert_eq!(red(cube()), 0);
+    assert!(red(mesh) > 200);
+}

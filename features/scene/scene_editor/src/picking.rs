@@ -5,7 +5,7 @@ use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity};
 use glam::{BVec3, Vec3};
 use scene_editor_types::Ray;
-use scene_types::{GlobalTransform, Hidden, Material, Mesh, MeshInstance};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Material, Mesh, MeshInstance};
 
 /// The closest object on the way of a ray.
 pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
@@ -15,9 +15,17 @@ pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
 /// The same, with its distance.
 pub fn hit(world: WorldView, ray: Ray) -> Option<(Entity, f32)> {
     let assets = world.resource::<Assets>()?;
-    let objects = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+    let instances = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+    let computed = world.query::<(Entity, &DrawnMeshes, &GlobalTransform)>();
+    let computed = computed.iter().flat_map(|(entity, meshes, place)| {
+        let meshes = meshes.0.iter();
+        meshes.map(move |mesh| (entity, mesh, place))
+    });
     let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
-    let visible = objects.iter().filter(|(it, ..)| !hidden.contains(it));
+    let visible = instances
+        .iter()
+        .chain(computed)
+        .filter(|(it, ..)| !hidden.contains(it));
     let hits = visible.filter_map(|(entity, object, place)| {
         let mesh = assets.get::<Mesh>(&object.mesh)?;
         // The length of the direction changes along with the mesh, so that distances
@@ -59,9 +67,13 @@ pub fn bounds_of_all(world: WorldView, entities: &[Entity]) -> Option<(Vec3, f32
 pub fn bounds(world: WorldView, entity: Entity) -> Option<(Vec3, f32)> {
     let place = world.get::<GlobalTransform>(entity)?;
     let size = || {
-        let instance = world.get::<MeshInstance>(entity)?;
         let assets = world.resource::<Assets>()?;
-        let [low, high] = assets.get::<Mesh>(&instance.mesh)?.bounds()?;
+        let instance = world.get::<MeshInstance>(entity);
+        let computed = world.get::<DrawnMeshes>(entity);
+        let computed = computed.iter().flat_map(|meshes| &meshes.0);
+        let meshes = instance.as_deref().into_iter().chain(computed);
+        let boxes = meshes.filter_map(|it| assets.get::<Mesh>(&it.mesh)?.bounds());
+        let [low, high] = boxes.reduce(|[low, high], [a, b]| [low.min(a), high.max(b)])?;
         // Each corner takes each of its numbers from one of the two.
         let corners = (0..8).map(|index| {
             let from_high = BVec3::new(index & 1 != 0, index & 2 != 0, index & 4 != 0);
@@ -176,6 +188,23 @@ mod tests {
         cube(&mut world, big);
         let small = cube(&mut world, small);
         assert_eq!(pick(WorldView::new(&world), FORWARD), Some(small));
+    }
+
+    #[test]
+    fn an_object_with_computed_meshes_is_picked() {
+        let mut world = world();
+        let mesh = |mesh: &str| MeshInstance {
+            mesh: mesh.to_owned(),
+            ..MeshInstance::default()
+        };
+        let affine = Affine3A::from_translation(Vec3::NEG_Z * 2.0);
+        let meshes = DrawnMeshes(vec![mesh("nothing"), mesh("cube")]);
+        let object = world.spawn((meshes, GlobalTransform { affine })).unwrap();
+        let view = WorldView::new(&world);
+        assert_eq!(pick(view, FORWARD), Some(object));
+        let (center, radius) = bounds(view, object).unwrap();
+        assert_eq!(center, Vec3::NEG_Z * 2.0);
+        assert!((radius - 0.75_f32.sqrt()).abs() < 1e-5);
     }
 
     #[test]
