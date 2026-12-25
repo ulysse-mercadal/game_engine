@@ -4,8 +4,9 @@ use crate::settings::{PaintSettings, Source};
 use crate::surface::{Surfaces, as_canvases};
 use crate::target::{Missing, Target};
 use editor_api::WorldView;
-use editor_api::egui::{Align2, FontId, Key, Ui, vec2};
+use editor_api::egui::{Align2, FontId, Key, Pos2, Ui, vec2};
 use editor_api::ui_kit::{Icon, Theme, tr};
+use engine_api::ecs::Entity;
 use glam::Vec2;
 use paint_types::Canvas;
 use scene_editor_types::{Projection, ToolContext, ViewTool};
@@ -55,6 +56,7 @@ impl ViewTool for PaintTool {
                     world: ctx.world,
                     projection: ctx.projection,
                     target: &target,
+                    pick: ctx.pick,
                 };
                 let mut hand = Hand {
                     place: Place::View,
@@ -104,6 +106,8 @@ struct Model<'a> {
     world: WorldView<'a>,
     projection: &'a Projection,
     target: &'a Target,
+    /// See [`ToolContext::pick`].
+    pick: &'a dyn Fn(Pos2) -> Option<Entity>,
 }
 
 impl Shown for Model<'_> {
@@ -132,5 +136,9 @@ impl Shown for Model<'_> {
             Source::World(point) => self.projection.point(*point).map(to_vec),
             Source::Image(_) => None,
         }
+    }
+
+    fn selects_at(&self, place: Pos2) -> bool {
+        (self.pick)(place).is_some_and(|entity| entity != self.target.object)
     }
 }
