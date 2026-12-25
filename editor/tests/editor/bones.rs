@@ -8,7 +8,7 @@ use scene_types::GlobalTransform;
 use skeleton_types::{Binding, Bone, Skin};
 
 /// Where the bottom crate is in the view.
-const CRATE: Pos2 = pos2(695.0, 420.0);
+pub const CRATE: Pos2 = pos2(695.0, 420.0);
 
 /// The last selected object.
 ///
@@ -35,7 +35,7 @@ fn bones(window: &Window) -> usize {
 ///
 /// * `window` - the window of the editor
 /// * `place` - where to click
-fn add_bone(window: &mut Window, place: Pos2) -> Entity {
+pub fn add_bone(window: &mut Window, place: Pos2) -> Entity {
     window.hover_at(place);
     window.run_steps(1);
     press(window, Modifiers::NONE, Key::E);
@@ -47,7 +47,7 @@ fn add_bone(window: &mut Window, place: Pos2) -> Entity {
 }
 
 /// Selects the crate and takes the tool. Returns the crate.
-fn open_with_tool() -> (Window, Entity) {
+pub fn open_with_tool() -> (Window, Entity) {
     let mut window = open();
     click_at(&mut window, CRATE);
     let object = selected(&mut window);

@@ -15,6 +15,7 @@ mod scenes;
 mod selection;
 mod texture_coordinates;
 mod tools;
+mod weights;
 mod window;
 mod workspaces;
 
