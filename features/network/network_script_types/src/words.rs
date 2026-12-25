@@ -26,6 +26,15 @@ const KEYWORDS: [&str; 22] = [
     "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
 ];
 
+/// Whether a text can be the name of something in Lua.
+pub fn is_name(text: &str) -> bool {
+    let mut letters = text.chars();
+    let first = letters.next();
+    first.is_some_and(|it| it.is_ascii_alphabetic() || it == '_')
+        && letters.all(|it| it.is_ascii_alphanumeric() || it == '_')
+        && !KEYWORDS.contains(&text)
+}
+
 /// They cover the whole text, in order.
 pub fn words(text: &str) -> Vec<Word> {
     let mut words = Vec::new();

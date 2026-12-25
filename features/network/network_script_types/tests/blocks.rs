@@ -215,9 +215,103 @@ end)
 }
 
 #[test]
+fn an_operation_keeps_its_values() {
+    let sign = |text: &str, sign: &str| {
+        let at = text.find(sign).unwrap();
+        at..at + sign.len()
+    };
+    for (before, old, new, after) in [
+        ("log(a * b + c)", "*", "==", "log((a == b) + c)"),
+        ("log(a + b * c)", "+", "*", "log(a * (b * c))"),
+        ("log(a * b + c)", "*", "/", "log(a / b + c)"),
+        ("log(a .. b .. c)", "..", "==", "log(a == b .. c)"),
+        ("log((a + b) * c)", "+", "-", "log((a - b) * c)"),
+    ] {
+        check(
+            before,
+            Edit::Operator(sign(before, old), new.to_owned()),
+            after,
+        );
+    }
+    for (before, old, new, after) in [
+        ("log(x * y)", "y", "a or b", "log(x * (a or b))"),
+        ("log(x * y)", "y", "(a) + (b)", "log(x * ((a) + (b)))"),
+        ("log(x * y)", "y", "(a + b)", "log(x * (a + b))"),
+        ("log(x * y)", "y", "-2", "log(x * -2)"),
+        ("log(x)", "x", "a or b", "log(a or b)"),
+    ] {
+        check(
+            before,
+            Edit::Value(sign(before, old), new.to_owned()),
+            after,
+        );
+    }
+}
+
+#[test]
+fn comments_stay_with_what_they_are_about() {
+    let license = "-- License\nlog(1)\nlog(2) -- two\nlog(3)\n";
+    let block = Path::top;
+    check(
+        license,
+        Edit::Remove(block(0)),
+        "-- License\nlog(2) -- two\nlog(3)\n",
+    );
+    check(
+        license,
+        Edit::Move(block(1), block(0)),
+        "-- License\nlog(2) -- two\nlog(1)\nlog(3)\n",
+    );
+    for text in [
+        "message(\"a\", -- why\n{ from = \"client\" })",
+        "message( -- why\n\"a\", { from = \"client\" })",
+    ] {
+        assert!(is_code(&parse(text).body().blocks[0]), "{text}");
+    }
+    let script = parse("message(\"--\", { from = \"client\" })");
+    assert_eq!(script.messages().count(), 1);
+}
+
+#[test]
+fn a_file_keeps_its_own_layout() {
+    let insert = |place| Edit::Insert(place, "log(9)".to_owned());
+    let inside = Path::top(0).inside(0, 1);
+    let windows = "if a then\r\n    log(1)\r\nend\r\nlog(2)\r\n";
+    check(
+        windows,
+        insert(inside.clone()),
+        "if a then\r\n    log(1)\r\n    log(9)\r\nend\r\nlog(2)\r\n",
+    );
+    let tabs = "if a then\n\tif b then\n\tend\nend\n";
+    check(
+        tabs,
+        insert(Path::top(0).inside(0, 0).inside(0, 0)),
+        "if a then\n\tif b then\n\t\tlog(9)\n\tend\nend\n",
+    );
+    check("log(1); log(2)\n", Edit::Remove(Path::top(0)), "log(2)\n");
+    // A copy of a block in another one starts at the margin.
+    let script = parse("if a then\n    if b then\n        log(1)\n    end\nend");
+    let block = script.block(&Path::top(0).inside(0, 0)).unwrap();
+    assert_eq!(script.copy_of(block), "if b then\n    log(1)\nend");
+}
+
+#[test]
+fn several_changes_can_come_at_once() {
+    let script = parse("rate(30)\nlog(1)\n");
+    let edits = [
+        Edit::Insert(Path::top(1), "log(0)".to_owned()),
+        Edit::Value(5..7, "60".to_owned()),
+        Edit::Value(13..14, "2".to_owned()),
+        Edit::Replace(9..15, "lost".to_owned()),
+    ];
+    let changed = script.edit_all(&edits).unwrap();
+    assert_eq!(changed.text(), "rate(60)\nlog(0)\nlog(2)\n");
+}
+
+#[test]
 fn a_change_that_is_not_lua_is_refused() {
     let script = parse("log(1)");
-    for text in ["", "1 +", ") log(", "end", "1, 2", "1 -- one", "1;"] {
+    for text in ["", "1 +", ") log(", "end", "1, 2", "1 -- one", "1;", "1)(2"] {
         let edit = Edit::Value(4..5, text.to_owned());
         assert!(script.edit(&edit).is_err(), "{text}");
     }

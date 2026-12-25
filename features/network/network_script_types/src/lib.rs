@@ -6,13 +6,14 @@
 
 mod edit;
 mod message;
+mod operand;
 mod parse;
 mod uses;
 mod words;
 
 pub use edit::Edit;
 pub use message::{message_text, text_literal};
-pub use words::{Word, WordKind, words};
+pub use words::{Word, WordKind, is_name, words};
 
 use network_types::{Message, Moment, NetworkError};
 use std::ops::Range;
@@ -29,8 +30,8 @@ pub struct Script {
 pub struct Body {
     /// Where the first block can go.
     start: usize,
-    /// In spaces.
-    indent: usize,
+    /// What comes before each line.
+    indent: String,
     pub blocks: Vec<Block>,
 }
 
@@ -39,6 +40,8 @@ pub struct Block {
     pub span: Range<usize>,
     /// The comments just above, which move with the block.
     pub comment: Option<Range<usize>>,
+    /// After the one on the same line, which moves with it too.
+    end: usize,
     pub kind: BlockKind,
 }
 
@@ -222,6 +225,17 @@ impl Script {
     }
 }
 
+impl Body {
+    /// What comes before the lines of the block that holds it.
+    fn around(&self) -> &str {
+        let unit = match self.indent.strip_suffix('\t') {
+            Some(around) => return around,
+            None => self.indent.len().min(parse::INDENT),
+        };
+        &self.indent[unit..]
+    }
+}
+
 impl Block {
     /// Those that it holds, in order.
     pub fn bodies(&self) -> impl Iterator<Item = &Body> {
@@ -238,6 +252,6 @@ impl Block {
     /// With its comments.
     fn whole(&self) -> Range<usize> {
         let start = self.comment.as_ref().map_or(self.span.start, |it| it.start);
-        start..self.span.end
+        start..self.end
     }
 }
