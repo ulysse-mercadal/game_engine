@@ -2,6 +2,7 @@
 
 use crate::Editor;
 use crate::menus::{Line, shortcut_text};
+use crate::project_files::shown;
 use crate::scenes::{Next, SceneFile, name_problem};
 use editor_api::egui::{
     Align, Align2, FontId, Frame, Id, Layout, Modal, RichText, ScrollArea, Sense, Ui, vec2,
@@ -246,8 +247,7 @@ fn open_ui(ui: &mut Ui, scenes: &[PathBuf]) -> Option<Answer> {
     }
     let chosen = ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
         let chosen = scenes.iter().find(|path| {
-            let label = path.with_extension("");
-            let label = label.to_string_lossy();
+            let label = shown(&path.with_extension(""));
             let entry = Entry::new(&label).icon(Icon::Scene);
             entry.show(ui).clicked()
         });
