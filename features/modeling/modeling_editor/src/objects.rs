@@ -83,6 +83,7 @@ pub fn add(world: WorldView, commands: &mut Commands, choice: &Choice) -> Option
         settings,
         base,
         result,
+        before: None,
         path,
     })
 }

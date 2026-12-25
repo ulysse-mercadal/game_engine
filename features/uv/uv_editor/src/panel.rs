@@ -3,7 +3,7 @@ use crate::draw::draw;
 use crate::gesture::{Gesture, MOTIONS};
 use crate::looks::MENU;
 use crate::motion::MotionKind;
-use crate::operations::{self, Running};
+use crate::operations;
 use crate::shape::{Edited, Shape};
 use edit_mesh_types::{EditMesh, ReplaceMesh};
 use editor_api::egui::{
@@ -15,6 +15,7 @@ use editor_api::{Commands, GameState, Level, Panel, PanelContext};
 use engine_api::Assets;
 use glam::UVec2;
 use material_editor_types::{ImagePlace, ImageView};
+use modeling_editor_types::RunningOperation;
 use scene_types::Image;
 use std::sync::Arc;
 use uv_types::Element;
@@ -39,7 +40,7 @@ pub struct UvPanel {
     gesture: Option<Gesture>,
     /// Where the user started a rectangle.
     corner: Option<Pos2>,
-    running: Option<Running>,
+    running: Option<RunningOperation>,
 }
 
 /// What a panel needs to change the mesh.
@@ -77,6 +78,7 @@ impl Panel for UvPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let is_changed = self.take_result(ctx);
         let edited = Edited::find(ctx.world, ctx.selection);
         self.follow(edited.as_ref());
         let Some(edited) = edited else {
@@ -92,7 +94,9 @@ impl Panel for UvPanel {
             let places = gesture.map_or(&shape.points.places, |gesture| &gesture.places);
             draw(ui, &place, shape, places);
         }
-        if ctx.game == GameState::Stopped {
+        if is_changed {
+            ui.request_repaint();
+        } else if ctx.game == GameState::Stopped {
             let mut work = Work {
                 commands: ctx.commands,
                 path: &edited.path,
@@ -315,7 +319,6 @@ impl UvPanel {
         is_enabled: bool,
     ) {
         let is_hovered = ui.rect_contains_pointer(ui.clip_rect());
-        self.take_result(ctx, edited);
         let is_enabled = is_enabled && self.running.is_none();
         let button = Button::new(tr(MENU.label)).show(ui);
         let mut keys = MENU.shortcuts.iter();
@@ -324,7 +327,7 @@ impl UvPanel {
         }
         let mut chosen = None;
         menu(&button, |ui| {
-            for (look, entry) in operations::entries(ctx.extensions, &MENU) {
+            for (look, entry) in operations::entries(ctx.world, ctx.extensions, &MENU) {
                 let line = Entry::new(tr(entry.label)).enabled(is_enabled);
                 if line.show(ui).clicked() {
                     chosen = Some((look, entry));
@@ -332,7 +335,7 @@ impl UvPanel {
             }
         });
         if let Some((look, entry)) = chosen {
-            match Running::start(ctx.world, edited, look, &entry) {
+            match operations::start(ctx, edited, look, &entry) {
                 Ok(running) => self.running = Some(running),
                 Err(error) => ctx.messages.add(Level::Error, tr(entry.label), error),
             }
@@ -342,34 +345,43 @@ impl UvPanel {
         }
     }
 
-    /// Uses what an operation gave, unless the mesh changed meanwhile.
+    /// Uses what an operation gave, unless the mesh changed meanwhile, and returns whether it
+    /// changes the mesh. It waits for the end of the
+    /// game, since it would not be undone with the rest when the game stops, and for the end of a
+    /// gesture, which has its own mesh.
     ///
     /// # Arguments
     ///
     /// * `ctx` - What the editor gives to the panel.
-    /// * `edited` - The mesh that is shown.
-    fn take_result(&mut self, ctx: &mut PanelContext, edited: &Edited) {
-        let Some(result) = self.running.as_ref().and_then(Running::result) else {
-            return;
+    fn take_result(&mut self, ctx: &mut PanelContext) -> bool {
+        if ctx.game != GameState::Stopped || self.gesture.is_some() {
+            return false;
+        }
+        let Some(result) = self.running.as_ref().and_then(RunningOperation::take) else {
+            return false;
         };
         let Some(running) = self.running.take() else {
-            return;
+            return false;
         };
+        let operation = running.operation();
+        let label = tr(operation.label);
         match result {
-            Ok(done) if running.is_for(edited) => {
+            Ok(mesh) if operation.is_current(ctx.world) => {
                 let change = ReplaceMesh {
-                    path: edited.path.clone(),
-                    mesh: Some(done.mesh.clone()),
+                    path: operation.path.clone(),
+                    mesh: Some(mesh.clone()),
                 };
-                ctx.commands.run(tr(running.label), change);
-                ctx.session.insert(running.into_last(done));
+                ctx.commands.run(label, change);
+                ctx.session.insert(running.into_last(mesh));
+                return true;
             }
             Ok(_) => {
                 let text = tr("The mesh changed meanwhile, so nothing was done.");
-                ctx.messages.add(Level::Warning, tr(running.label), text);
+                ctx.messages.add(Level::Warning, label, text);
             }
-            Err(error) => ctx.messages.add(Level::Error, tr(running.label), error),
+            Err(error) => ctx.messages.add(Level::Error, label, error),
         }
+        false
     }
 }
 
