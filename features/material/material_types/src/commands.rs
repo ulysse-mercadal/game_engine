@@ -34,6 +34,10 @@ impl Command for PutImage {
             image,
         }))
     }
+
+    fn bytes(&self) -> usize {
+        self.image.as_ref().map_or(0, |image| image.pixels().len())
+    }
 }
 
 /// Returns what was there.
@@ -91,6 +95,10 @@ impl Command for ReplacePixels {
         changed.ok_or_else(missing)??;
         drop(assets);
         Ok(self)
+    }
+
+    fn bytes(&self) -> usize {
+        self.patches.iter().map(|patch| patch.pixels.len()).sum()
     }
 }
 
