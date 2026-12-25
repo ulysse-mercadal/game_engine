@@ -17,6 +17,8 @@ use std::sync::Arc;
 const MODELING: &str = "Espace de travail Modélisation";
 /// Over the view, away from what is drawn over the image.
 const OVER: Pos2 = pos2(700.0, 420.0);
+/// The closest corner of a cube that is looked at.
+const CORNER: Pos2 = pos2(780.0, 382.0);
 
 fn open_modeling() -> Window {
     let mut window = open();
@@ -349,4 +351,16 @@ fn keys_are_for_the_mesh_that_is_edited() {
     );
     undo(&mut window);
     assert_eq!(selected(&mut window, Domain::Vertex), 8);
+}
+
+#[test]
+fn the_selection_grows_without_a_larger_interface() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    click_at(&mut window, CORNER);
+    window.hover_at(OVER);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    press(&mut window, Modifiers::COMMAND, Key::Plus);
+    assert!(selected(&mut window, Domain::Vertex) > 1);
+    assert_eq!(window.ctx.zoom_factor(), 1.0);
 }

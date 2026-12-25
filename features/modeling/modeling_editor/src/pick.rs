@@ -20,10 +20,21 @@ pub struct Cage(Option<(Arc<EditMesh>, MeshRays)>);
 
 impl Cage {
     fn of(&mut self, mesh: &Arc<EditMesh>) -> &MeshRays {
-        let known = self.0.take().filter(|(known, _)| Arc::ptr_eq(known, mesh));
-        let known = known.unwrap_or_else(|| (mesh.clone(), MeshRays::new(mesh)));
+        let known = match self.0.take() {
+            // What is selected changes nothing.
+            Some((known, rays)) if has_same_surface(&known, mesh) => (mesh.clone(), rays),
+            _ => (mesh.clone(), MeshRays::new(mesh)),
+        };
         &self.0.insert(known).1
     }
+}
+
+fn has_same_surface(one: &Arc<EditMesh>, other: &Arc<EditMesh>) -> bool {
+    let hidden = |mesh: &EditMesh| {
+        let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
+        hidden.map(<[bool]>::to_vec)
+    };
+    Arc::ptr_eq(one, other) || one.looks_like(other) && hidden(one) == hidden(other)
 }
 
 /// Where the user looks for something.

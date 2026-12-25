@@ -97,6 +97,7 @@ impl Area {
                 painter.circle_stroke(pointer, radius, line());
                 let input = ui.input(|input| {
                     let is_down = input.pointer.primary_down() || input.pointer.middle_down();
+                    let is_down = is_down && area.contains(pointer);
                     is_down.then(|| input.modifiers.shift || input.pointer.middle_down())
                 });
                 let Some(removes) = input else {
