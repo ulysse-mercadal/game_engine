@@ -1,4 +1,6 @@
-use crate::{Domain, EditMesh, MeshBuilder, Mix, NearPoints, Topology, names};
+use crate::{
+    Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, Topology, Weights, names,
+};
 use glam::{Vec2, Vec3};
 use scene_types::Mesh;
 
@@ -11,6 +13,36 @@ impl EditMesh {
     /// The mesh that these triangles draw. Vertices at the same place become one, and edges are
     /// sharp where the light changed at once.
     pub fn from_triangles(mesh: &Mesh) -> Self {
+        Self::weld(mesh).0
+    }
+
+    /// The same for a mesh whose vertices are in groups.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - the triangles
+    /// * `weights` - those of the vertices of `mesh`
+    ///
+    /// # Errors
+    ///
+    /// If the mesh refuses the weights.
+    pub fn from_weighted_triangles(mesh: &Mesh, weights: &Weights) -> Result<Self, EditMeshError> {
+        let (mut result, welded) = Self::weld(mesh);
+        let mut vertices = vec![None; result.count(Domain::Vertex)];
+        for (vertex, place) in welded.into_iter().enumerate() {
+            vertices[place as usize].get_or_insert_with(|| weights.of(vertex as u32).to_vec());
+        }
+        let vertices = vertices.into_iter().map(Option::unwrap_or_default);
+        result.set_weights(Weights::new(weights.groups().to_vec(), vertices.collect())?)?;
+        Ok(result)
+    }
+
+    /// Also gives the vertex that each one of the triangles became.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - the triangles
+    fn weld(mesh: &Mesh) -> (Self, Vec<u32>) {
         let nothing = Self::default();
         let mut builder = MeshBuilder::new(&nothing);
         let size = mesh.bounds().map_or(0.0, |[low, high]| low.distance(high));
@@ -41,7 +73,7 @@ impl EditMesh {
         }
         let normals: Vec<_> = vertices.map(|it| Vec3::from(it.normal)).collect();
         result.read_smoothness(&normals);
-        result
+        (result, welded)
     }
 
     /// Finds what is smooth from the normals of the corners.

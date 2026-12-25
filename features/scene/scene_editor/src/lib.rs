@@ -102,6 +102,7 @@ fn looks() -> [ComponentLook; 11] {
     [
         ComponentLook::new("scene.transform", Icon::Transform)
             .always_on()
+            .without_object_icon()
             .field(FieldLook::new("translation", "Position").decimals(3))
             .field(FieldLook::new("rotation", "Rotation"))
             .field(FieldLook::new("scale", "Scale").kind(FieldKind::Scale)),

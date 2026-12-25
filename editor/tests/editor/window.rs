@@ -58,6 +58,7 @@ pub fn editor(project: &Project) -> Editor {
         &easing::ENGINE_PLUGIN,
         &curve_modifiers::ENGINE_PLUGIN,
         &skeleton::ENGINE_PLUGIN,
+        &rig::ENGINE_PLUGIN,
         &material::ENGINE_PLUGIN,
     ];
     let panels = [
@@ -90,6 +91,7 @@ pub fn editor(project: &Project) -> Editor {
         &network_editor::EDITOR_PLUGIN,
         &animation_editor::EDITOR_PLUGIN,
         &skeleton_editor::EDITOR_PLUGIN,
+        &rig_editor::EDITOR_PLUGIN,
         &material_editor::EDITOR_PLUGIN,
         &brushes_editor::EDITOR_PLUGIN,
         &paint_editor::EDITOR_PLUGIN,

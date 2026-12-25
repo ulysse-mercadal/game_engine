@@ -3,6 +3,7 @@
 
 mod change;
 mod hierarchy;
+mod hint;
 mod layers;
 mod marks;
 mod overlay;
@@ -14,6 +15,7 @@ pub use change::{
     ObjectBefore, ObjectChange, place_objects, round_to, snap_angle, snap_move, snap_scale,
 };
 pub use hierarchy::{ancestors, parent_of};
+pub use hint::view_hint;
 pub use layers::{layer_label, layer_names, layer_of};
 pub use marks::{Mark, MeshShape, MeshShapes, ViewMark, ViewMarks};
 pub use overlay::{ViewMode, ViewModes, ViewOverlay, ViewOverlays};

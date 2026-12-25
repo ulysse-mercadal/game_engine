@@ -36,11 +36,11 @@ pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entit
             direction: to_mesh.transform_vector3(ray.direction),
             ..ray
         };
-        let corners = corners(world, extensions, entity, mesh)?;
+        let corners = corners(world, extensions, entity, &object.mesh, mesh)?;
         if !crosses_box(local, corners) {
             return None;
         }
-        let shape = shape(world, extensions, entity, mesh);
+        let shape = shape(world, extensions, entity, &object.mesh, mesh);
         let mesh = shape.as_ref().unwrap_or(mesh);
         let material = assets.get::<Material>(&object.material);
         let both_sides = material.is_some_and(|material| material.double_sided);
@@ -83,7 +83,7 @@ pub fn bounds(world: WorldView, extensions: &Extensions, entity: Entity) -> Opti
         let meshes = instance.as_deref().into_iter().chain(computed);
         let boxes = meshes.filter_map(|it| {
             let mesh = assets.get::<Mesh>(&it.mesh)?;
-            corners(world, extensions, entity, mesh)
+            corners(world, extensions, entity, &it.mesh, mesh)
         });
         let [low, high] = boxes.reduce(|[low, high], [a, b]| [low.min(a), high.max(b)])?;
         // Each corner takes each of its numbers from one of the two.
@@ -109,16 +109,23 @@ fn corners(
     world: WorldView,
     extensions: &Extensions,
     entity: Entity,
+    name: &str,
     mesh: &Mesh,
 ) -> Option<[Vec3; 2]> {
     let shapes = extensions.get::<MeshShapes>();
-    let mut bent = shapes.filter_map(|it| it.call(|it| it.bounds(world, entity, mesh))?);
+    let mut bent = shapes.filter_map(|it| it.call(|it| it.bounds(world, entity, name, mesh))?);
     bent.next().or_else(|| mesh.bounds())
 }
 
-fn shape(world: WorldView, extensions: &Extensions, entity: Entity, mesh: &Mesh) -> Option<Mesh> {
+fn shape(
+    world: WorldView,
+    extensions: &Extensions,
+    entity: Entity,
+    name: &str,
+    mesh: &Mesh,
+) -> Option<Mesh> {
     let mut shapes = extensions.get::<MeshShapes>();
-    shapes.find_map(|it| it.call(|it| it.shape(world, entity, mesh))?)
+    shapes.find_map(|it| it.call(|it| it.shape(world, entity, name, mesh))?)
 }
 
 /// Whether a ray goes through a box, which is much faster to know than for a mesh.
@@ -233,9 +240,9 @@ mod tests {
         let affine = Affine3A::from_translation(Vec3::NEG_Z * 2.0);
         let meshes = DrawnMeshes(vec![mesh("nothing"), mesh("cube")]);
         let object = world.spawn((meshes, GlobalTransform { affine })).unwrap();
-        let (view, extensions) = (WorldView::new(&world), Extensions::default());
-        assert_eq!(pick(view, &extensions, FORWARD), Some(object));
-        let (center, radius) = bounds(view, &extensions, object).unwrap();
+        let view = WorldView::new(&world);
+        assert_eq!(pick_ahead(&world), Some(object));
+        let (center, radius) = bounds(view, &Extensions::default(), object).unwrap();
         assert_eq!(center, Vec3::NEG_Z * 2.0);
         assert!((radius - 0.75_f32.sqrt()).abs() < 1e-5);
     }
