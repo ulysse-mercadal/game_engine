@@ -49,7 +49,7 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `path` - The scene. `None` for a new one.
+    /// * `path` - The scene, from the folder of the project. `None` for a new one.
     /// * `unsaved` - What to do with the changes that are not saved.
     pub(super) fn replace_scene(
         &mut self,
@@ -85,7 +85,8 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `path` - Where to save it. `None` for its own file.
+    /// * `path` - Where to save it, from the folder of the project. `None` for its own
+    ///   file.
     /// * `replace` - Whether it can replace another scene.
     pub(super) fn save_for_ai(
         &mut self,
@@ -144,8 +145,8 @@ impl Editor {
         std::fs::read_to_string(full).map_err(to_text)
     }
 
-    /// Writes a file of the project. The scene that is open must not have changes,
-    /// since they would be lost.
+    /// Writes a file of the project. If it is the scene that is open, this scene must not
+    /// have changes that are not saved, since they would be lost.
     ///
     /// # Arguments
     ///

@@ -23,7 +23,7 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `search` - A text that they must have. `None` for all of them.
+    /// * `search` - A text that their names must have. `None` for all of them.
     pub(super) fn list_objects(&self, search: Option<&str>) -> String {
         let world = self.world();
         let roots = world
@@ -73,7 +73,7 @@ impl Editor {
     ///
     /// # Arguments
     ///
-    /// * `search` - A text that they must have. `None` for all of them.
+    /// * `search` - A text that their ids must have. `None` for all of them.
     pub(super) fn list_components(&self, search: Option<&str>) -> String {
         let components = self.world().component_descriptors();
         let wanted = components.filter(|component| has(component.id, search));

@@ -233,7 +233,8 @@ impl Layout {
     /// # Arguments
     ///
     /// * `panel` - The panel.
-    /// * `neighbor` - The id of a panel that is open.
+    /// * `neighbor` - The id of a panel that is open. `None` to put it on a side of the
+    ///   window.
     fn add(&mut self, panel: PlacedPanel, neighbor: Option<&str>) {
         let stack = neighbor.and_then(|neighbor| self.root.as_mut()?.find_mut(neighbor));
         if let Some(stack) = stack {
@@ -298,7 +299,7 @@ impl Layout {
 /// # Arguments
 ///
 /// * `place` - The place.
-/// * `size` - The size that the panel asks for.
+/// * `size` - The size that the panel asks for. `None` for the usual one of the place.
 fn side(place: Place, size: Option<Size>) -> (Target, Size) {
     let (target, usual) = match place {
         Place::Left => (Target::Left, Size::Points(250.0)),

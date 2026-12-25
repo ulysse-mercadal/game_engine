@@ -57,6 +57,8 @@ impl OpenPicker {
     /// Some systems only let the main thread open it, but any thread can wait for the
     /// answer.
     ///
+    /// The editor may be closed before the user answers: the answer is lost then.
+    ///
     /// # Arguments
     ///
     /// * `question` - What a panel asked for.

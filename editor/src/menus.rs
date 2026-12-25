@@ -325,6 +325,9 @@ impl Editor {
 
     /// Does what an item of a menu is for.
     ///
+    /// The menus and the tabs of the workspaces are already drawn, so another frame is
+    /// asked for when the language or the workspace changes.
+    ///
     /// # Arguments
     ///
     /// * `ctx` - The window.

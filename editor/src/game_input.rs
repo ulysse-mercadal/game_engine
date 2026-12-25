@@ -68,7 +68,8 @@ impl Editor {
 
     /// Hides the cursor if the game asks for it, and only while the user plays.
     ///
-    /// Some systems only know one way to do it. The one that lets the cursor stay still
+    /// There are two ways to do it, and some systems only know the first one. Both are
+    /// asked for, and the second one, which lets the cursor stay still, comes last since it
     /// is better.
     ///
     /// # Arguments

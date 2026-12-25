@@ -201,7 +201,7 @@ fn preview(ui: &Ui, area: Rect) {
 /// # Arguments
 ///
 /// * `ui` - The window.
-/// * `order` - What it is drawn over.
+/// * `order` - The level of the layer. It is drawn over the lower ones.
 fn above(ui: &Ui, order: Order) -> Ui {
     let layer = LayerId::new(order, Id::unique(("dock", order)));
     let builder = UiBuilder::new().layer_id(layer);

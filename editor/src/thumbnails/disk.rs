@@ -135,7 +135,7 @@ impl Look {
 ///
 /// # Arguments
 ///
-/// * `folder` - Where the pictures are.
+/// * `folder` - Tells where the shaders and the plugins are.
 fn stamp_of_code(folder: &Folder) -> String {
     stamp(&folder.code()).unwrap_or_default()
 }

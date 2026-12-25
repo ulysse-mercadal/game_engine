@@ -22,6 +22,8 @@ impl NativeMenu {
     /// A bar that is still empty. The window is drawn again when the user chooses
     /// something in it.
     ///
+    /// A choice that comes while the window closes is lost.
+    ///
     /// # Arguments
     ///
     /// * `ctx` - The window.
