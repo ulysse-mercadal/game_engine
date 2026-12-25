@@ -1,7 +1,7 @@
 //! Operations that keep every vertex: moves, marks and selection.
 
 use edit_mesh_types::{Domain, EditMesh, names};
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 use mesh_operations::*;
 use mesh_testing::{cube, grid};
 use mesh_tools_types::Selection;
@@ -100,6 +100,24 @@ fn vertices_turn_and_grow_around_their_center() {
         .apply(&mesh)
         .unwrap();
     assert_near(wider.position(0), Vec3::new(-1.0, 0.0, 0.0));
+}
+
+/// The object is four times as wide, so a quarter of a turn makes the mesh thin and tall.
+#[test]
+fn vertices_turn_as_they_are_seen_in_a_stretched_object() {
+    let mesh = select(grid(1), &[0, 1, 2, 3]);
+    let gesture = Gesture {
+        angle: FRAC_PI_2,
+        view: Vec3::Y,
+        object: Mat3::from_diagonal(Vec3::new(4.0, 1.0, 1.0)),
+        ..Gesture::default()
+    };
+    let turned = Rotate::default().follow(&mesh, &gesture);
+    let turned = turned.apply(&mesh).unwrap();
+    for (before, after) in mesh.positions().iter().zip(turned.positions()) {
+        let seen = gesture.object * *before;
+        assert_near(gesture.object * *after, Vec3::new(seen.z, seen.y, -seen.x));
+    }
 }
 
 #[test]
