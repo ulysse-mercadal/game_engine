@@ -30,7 +30,7 @@ impl EditorPlugin for SkeletonEditor {
         registrar.provide::<ViewMarks>(Box::new(bones::BoneMarks));
         registrar.provide::<MeshShapes>(Box::new(shape::BentShapes::default()));
         registrar.provide::<Previewers>(Box::new(preview::ClipPreviews));
-        for id in ["scene.previewed", "skeleton.rest"] {
+        for id in ["scene.previewed", "skeleton.binding", "skeleton.rest"] {
             registrar.component(ComponentLook::hidden(id));
         }
         let name = FieldLook::new("name", "Name in the skeleton");
