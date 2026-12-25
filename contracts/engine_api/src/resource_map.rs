@@ -14,6 +14,11 @@ struct Entry {
 }
 
 impl ResourceMap {
+    /// Adds a value, or replaces the one of the same type.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The value.
     pub fn insert<R: Resource>(&mut self, value: R) {
         let entry = Entry {
             schema: R::SCHEMA,
@@ -47,6 +52,10 @@ impl ResourceMap {
     }
 
     /// Forgets the values whose id is refused.
+    ///
+    /// # Arguments
+    ///
+    /// * `keep` - Tells whether to keep the value that has an id.
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         let removed = self.entries.extract_if(|id, _| !keep(id));
         removed.for_each(drop_safely);

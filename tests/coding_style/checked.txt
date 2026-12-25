@@ -1,3 +1,4 @@
+contracts/engine_api
 contracts/render_api/src/error.rs
 contracts/render_api/src/node.rs
 contracts/render_api/src/pipeline.rs
@@ -24,7 +25,10 @@ core/ecs/src/schema.rs
 core/ecs/src/storage/mask.rs
 core/ecs/src/storage/sparse_index.rs
 core/ecs/tests/copy.rs
+core/engine
+core/gamepads
 core/plugin_host
+core/project
 core/render/src/error.rs
 core/render/src/graph/check.rs
 core/render/src/graph/description.rs

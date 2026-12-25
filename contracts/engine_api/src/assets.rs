@@ -74,6 +74,11 @@ struct Entry {
 
 impl Assets {
     /// Adds an asset, or replaces the one with the same type and name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
+    /// * `asset` - The asset.
     pub fn insert<A: Asset>(&mut self, name: impl Into<String>, asset: A) {
         let revision = next_revision();
         let entry = Entry {
@@ -88,6 +93,11 @@ impl Assets {
 
     /// Changes an asset in place, for one that is long to copy. It gets a new revision, but
     /// keeps its [origin](Self::origin). `None` if it is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
+    /// * `change` - What changes the asset.
     pub fn edit<A: Asset, R>(&mut self, name: &str, change: impl FnOnce(&mut A) -> R) -> Option<R> {
         let entry = self.entries.get_mut(A::KIND)?.get_mut(name)?;
         let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;
@@ -98,12 +108,20 @@ impl Assets {
 
     /// The revision that an asset had when it was inserted. Those who follow what edits
     /// change only have to start again when it is another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
     pub fn origin<A: Asset>(&self, name: &str) -> Option<u64> {
         let entry = self.entries.get(A::KIND)?.get(name)?;
         (entry.schema == A::SCHEMA).then_some(entry.origin)
     }
 
     /// `None` if it does not exist, or if its type was compiled again since.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
     pub fn get<A: Asset>(&self, name: &str) -> Option<&A> {
         self.get_with_revision(name).map(|(asset, _)| asset)
     }
@@ -117,6 +135,10 @@ impl Assets {
 
     /// Also gives a number that changes each time the asset is replaced. No other
     /// asset ever has the same, even in another world.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
     pub fn get_with_revision<A: Asset>(&self, name: &str) -> Option<(&A, u64)> {
         let entry = self.entries.get(A::KIND)?.get(name)?;
         let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;
@@ -143,6 +165,10 @@ impl Assets {
     }
 
     /// Returns whether it was there.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
     pub fn remove<A: Asset>(&mut self, name: &str) -> bool {
         let assets = self.entries.get_mut(A::KIND);
         let removed = assets.and_then(|assets| assets.remove(name));

@@ -18,7 +18,15 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    /// `arguments` starts with the name of the program. The error tells how to use it.
+    /// Reads the command line of a program.
+    ///
+    /// # Arguments
+    ///
+    /// * `arguments` - The arguments, starting with the name of the program.
+    ///
+    /// # Errors
+    ///
+    /// Tells how to use the program, if an argument is wrong.
     pub fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Self, String> {
         let program = arguments.next().unwrap_or_default();
         let usage = || {
@@ -57,6 +65,11 @@ impl Arguments {
 mod tests {
     use super::*;
 
+    /// Reads a command line written as one text.
+    ///
+    /// # Arguments
+    ///
+    /// * `line` - The text.
     fn parse(line: &str) -> Result<Arguments, String> {
         Arguments::parse(line.split(' ').map(str::to_owned))
     }

@@ -51,6 +51,11 @@ pub struct ProjectError {
 
 impl ProjectError {
     /// What went wrong with this file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Path of the file.
+    /// * `error` - The reason.
     pub fn new(path: &Path, error: impl std::fmt::Display) -> Self {
         Self {
             path: path.to_owned(),
@@ -62,6 +67,15 @@ impl ProjectError {
 impl Project {
     pub const FILE: &str = "project.json";
 
+    /// Opens a project.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder of the project.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the settings are missing or wrong.
     pub fn open(folder: impl Into<PathBuf>) -> Result<Self, ProjectError> {
         let folder = folder.into();
         let settings = read_json(&folder.join(Self::FILE))?;
@@ -75,30 +89,59 @@ impl Project {
         file_name(&folder)
     }
 
+    /// Reads the render pipeline of the project.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file is missing or wrong.
     pub fn pipeline(&self) -> Result<Pipeline, ProjectError> {
         let path = self.folder.join(&self.settings.pipeline);
         Pipeline::from_text(&read(&path)?).map_err(|error| ProjectError::new(&path, error))
     }
 
+    /// Where the shaders of the project are.
     pub fn shaders(&self) -> ShaderFolder {
         ShaderFolder::new(&self.folder)
     }
 }
 
+/// Reads a scene.
+///
+/// # Arguments
+///
+/// * `path` - Path of the file.
+///
+/// # Errors
+///
+/// Fails if the file is missing or wrong.
 pub fn read_scene(path: &Path) -> Result<Scene, ProjectError> {
     read_json(path)
 }
 
-/// Of a file or a folder, without its extension.
+/// Name of a file or a folder, without its extension.
+///
+/// # Arguments
+///
+/// * `path` - Its path.
 pub fn file_name(path: &Path) -> String {
     let name = path.file_stem().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
 }
 
+/// Reads a file written in JSON.
+///
+/// # Arguments
+///
+/// * `path` - Path of the file.
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {
     serde_json::from_str(&read(path)?).map_err(|error| ProjectError::new(path, error))
 }
 
+/// Reads a text.
+///
+/// # Arguments
+///
+/// * `path` - Path of the file.
 fn read(path: &Path) -> Result<String, ProjectError> {
     std::fs::read_to_string(path).map_err(|error| ProjectError::new(path, error))
 }

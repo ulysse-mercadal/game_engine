@@ -106,43 +106,73 @@ impl<B> Default for Buttons<B> {
 }
 
 impl<B: Copy + Eq + Hash> Buttons<B> {
+    /// Whether it is down.
+    ///
+    /// # Arguments
+    ///
+    /// * `button` - The button.
     pub fn is_held(&self, button: B) -> bool {
         self.held.contains(&button)
     }
 
     /// Whether it went down during this frame, even if it is up again.
+    ///
+    /// # Arguments
+    ///
+    /// * `button` - The button.
     pub fn is_pressed(&self, button: B) -> bool {
         self.pressed.contains(&button)
     }
 
     /// Whether it went up during this frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `button` - The button.
     pub fn is_released(&self, button: B) -> bool {
         self.released.contains(&button)
     }
 
     /// -1 while the first one is held, 1 for the second one, and 0 for none or both.
+    ///
+    /// # Arguments
+    ///
+    /// * `negative` - The first button.
+    /// * `positive` - The second one.
     pub fn axis(&self, negative: B, positive: B) -> f32 {
         let value = |button| f32::from(u8::from(self.is_held(button)));
         value(positive) - value(negative)
     }
 
-    /// The system repeats a key that stays down, which changes nothing here.
+    /// Tells that a button went down. The system repeats a key that stays down, which
+    /// changes nothing here.
+    ///
+    /// # Arguments
+    ///
+    /// * `button` - The button.
     pub fn press(&mut self, button: B) {
         if self.held.insert(button) {
             self.pressed.insert(button);
         }
     }
 
+    /// Tells that a button went up.
+    ///
+    /// # Arguments
+    ///
+    /// * `button` - The button.
     pub fn release(&mut self, button: B) {
         if self.held.remove(&button) {
             self.released.insert(button);
         }
     }
 
+    /// Tells that every button went up, for example because the window lost the focus.
     pub fn release_all(&mut self) {
         self.released.extend(self.held.drain());
     }
 
+    /// Forgets what went down or up during the frame. What is held stays so.
     pub fn end_frame(&mut self) {
         self.pressed.clear();
         self.released.clear();
