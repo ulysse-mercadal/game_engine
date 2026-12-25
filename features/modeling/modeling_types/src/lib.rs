@@ -1,11 +1,14 @@
-//! Contract between the modeling plugin and those that bring a modifier or an operation.
+//! Contract between the modeling plugin and those that bring a modifier or an operation, or
+//! that show the mesh.
 
+mod edited;
 mod files;
 mod modified;
 mod modifier;
 mod operation;
 mod step;
 
+pub use edited::EditedMesh;
 pub use files::{MeshFile, MeshFiles};
 pub use modified::{ApplyModifier, Modified, ModifiedMeshes, modifiers_of};
 pub use modifier::{
