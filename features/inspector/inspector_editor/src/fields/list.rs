@@ -152,7 +152,7 @@ fn change_list(items: &mut Vec<Value>, change: ListChange) -> Edit {
 ///
 /// * `value` - The value.
 /// * `info` - Its type.
-pub(super) fn first_line(value: &Value, info: Option<&TypeInfo>) -> f32 {
+fn first_line(value: &Value, info: Option<&TypeInfo>) -> f32 {
     match info {
         Some(TypeInfo::Enum(_)) => size::FIELD,
         _ if is_group(value, info) => size::ROW,

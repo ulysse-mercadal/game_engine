@@ -167,7 +167,7 @@ impl<'a> Links<'a> {
         }
     }
 
-    /// What each input of a node reads, and the links that lead nowhere.
+    /// What each input of a node reads, and the problems of the links that cannot be followed.
     ///
     /// # Arguments
     ///

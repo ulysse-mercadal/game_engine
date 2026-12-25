@@ -90,7 +90,8 @@ impl MeshDeformer for BendMeshes {
     }
 }
 
-/// What the card needs of a mesh to bend it, sent only once. `None` if it cannot be sent.
+/// What the card needs of a mesh to bend it, sent only once. `None` if it is too large for the
+/// card, or has to wait.
 ///
 /// # Arguments
 ///

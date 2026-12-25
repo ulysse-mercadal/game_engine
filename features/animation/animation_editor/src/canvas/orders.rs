@@ -83,7 +83,7 @@ impl Canvas {
         }
     }
 
-    /// Changes how the selected keys lead to the next ones.
+    /// Changes the interpolation, the easing or the handles of the selected keys.
     ///
     /// # Arguments
     ///
@@ -140,7 +140,8 @@ impl Canvas {
         }
     }
 
-    /// Chooses what the selected curves do out of their keys.
+    /// Chooses what curves do before their first key and after their last one: the selected curves,
+    /// or those of the selected keys.
     ///
     /// # Arguments
     ///
@@ -179,7 +180,9 @@ impl Canvas {
     }
 }
 
-/// Adds the copied keys to the selected objects, from the current frame.
+/// Adds the copied keys from the current frame. Those of a single object go to the selected
+/// objects, and those of several ones go back to their own. If nothing is selected, they all go
+/// back to their own.
 ///
 /// # Arguments
 ///

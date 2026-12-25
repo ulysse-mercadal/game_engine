@@ -94,7 +94,7 @@ pub fn row(
 }
 
 /// The buttons of a line, which mute and lock its curves. The one that locks them is discreet
-/// until the mouse is over the line.
+/// until the mouse is over the line, unless they are locked.
 ///
 /// # Arguments
 ///

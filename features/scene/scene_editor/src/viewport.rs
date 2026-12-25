@@ -509,14 +509,14 @@ impl SceneView {
         }
     }
 
-    /// Adds the file that is dropped on the view, on what is under the mouse.
+    /// Adds the file that is dropped on the view, where the mouse is.
     ///
     /// # Arguments
     ///
     /// * `ui` - The view.
     /// * `response` - The view, with what the mouse does in it.
     /// * `projection` - How the view shows the world.
-    /// * `layers` - The names of the layers that the view shows.
+    /// * `layers` - The names of the layers that the view shows. Empty for all of them.
     /// * `ctx` - What the panel can read and change.
     fn drop_file(
         &self,
@@ -589,7 +589,7 @@ impl SceneView {
 /// * `response` - The view, with what the mouse does in it.
 /// * `projection` - How the view shows the world.
 /// * `tool` - The current tool. `None` to select.
-/// * `layers` - The names of the layers that the view shows.
+/// * `layers` - The names of the layers that the view shows. Empty for all of them.
 /// * `ctx` - What the panel can read and change.
 fn use_tool(
     ui: &mut Ui,

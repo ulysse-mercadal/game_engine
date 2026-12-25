@@ -69,8 +69,9 @@ impl Canvas {
         self.select_box(ui, session, dots, modifiers.shift);
     }
 
-    /// Selects what the user clicks. With the command key, a key is added there. With the alt
-    /// key, all those of the same frame are selected.
+    /// Selects what the user clicks, or nothing. In the graph, a click with the command key adds a
+    /// keyframe there instead. With the alt key, a click on a keyframe selects all those of the
+    /// same frame.
     ///
     /// # Arguments
     ///
@@ -79,7 +80,7 @@ impl Canvas {
     /// * `shown` - What the panel lists.
     /// * `grip` - What is under the mouse.
     /// * `mouse` - Where the mouse is.
-    /// * `modifiers` - The keys that are held.
+    /// * `modifiers` - The keys of the keyboard that are held.
     fn click(
         &mut self,
         ctx: &mut PanelContext,
@@ -236,7 +237,8 @@ impl Canvas {
     }
 }
 
-/// What the mouse takes at a place: what is the closest, and on top of the rest.
+/// What the mouse takes at a place: the closest thing, or the one on top if several are as
+/// close. `None` if nothing is close enough.
 ///
 /// # Arguments
 ///

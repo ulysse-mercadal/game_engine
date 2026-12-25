@@ -307,8 +307,7 @@ impl Editor {
         self.shortcuts(ui);
     }
 
-    /// Leaves the shortcuts that the panels hold to them, even those that change the size of
-    /// the window.
+    /// Leaves to the panels the shortcuts that they hold, even those that zoom the interface.
     ///
     /// # Arguments
     ///

@@ -97,8 +97,8 @@ fn texture_fields(
     creation_fields(ui, ctx, settings);
 }
 
-/// Whether no mesh of the target says where its texture goes. A mesh that is not read yet does not
-/// count.
+/// Whether no mesh of the target says where its texture goes. A mesh that is not read yet does
+/// not count. `false` if none is read.
 ///
 /// # Arguments
 ///

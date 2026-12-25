@@ -115,8 +115,8 @@ fn keys(
     by_key.next().cloned()
 }
 
-/// Starts to select a part of the view when the mouse is dragged: a box, or a lasso with the right
-/// button.
+/// Starts to select a part of the view when the mouse is dragged: a box, or a lasso with the
+/// right button and the command key.
 ///
 /// # Arguments
 ///

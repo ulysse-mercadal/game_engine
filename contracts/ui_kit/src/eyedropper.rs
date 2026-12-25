@@ -215,7 +215,8 @@ fn look(ui: &Ui, search: &mut Search) -> Option<Look> {
     ))
 }
 
-/// Draws the picture over the whole window, with a magnifier under the pointer.
+/// Draws the picture over the whole window, with a magnifier under the pointer. Returns what the
+/// user does on it.
 ///
 /// # Arguments
 ///
