@@ -8,7 +8,7 @@ use crate::storage::{AnyColumn, Column, SavedRow};
 use crate::tick::Tick;
 use crate::world::{World, invalid_value};
 use atomic_refcell::AtomicRefCell;
-use bevy_reflect::{GetTypeRegistration, Reflect, TypeInfo, Typed};
+use bevy_reflect::{GetTypeRegistration, PartialReflect, Reflect, TypeInfo, Typed};
 use std::any::{TypeId, type_name};
 
 /// Untyped component data, used to save scenes and migrate components.
@@ -54,6 +54,8 @@ pub trait Component:
 type LoadColumn = fn(Vec<SavedRow>, u32, Tick) -> Result<Box<dyn AnyColumn>, String>;
 
 type InsertValue = fn(&mut World, Entity, Value) -> Result<(), EcsError>;
+type Inspect = fn(&World, Entity, &mut dyn FnMut(&dyn PartialReflect)) -> bool;
+type Edit = fn(&mut World, Entity, &mut dyn FnMut(&mut dyn PartialReflect) -> bool) -> bool;
 type Convert = fn(Value, u32, &dyn Fn(Entity) -> Entity) -> Result<Converted, String>;
 
 /// Turns a component into what [`World::insert_value`] takes.
@@ -80,6 +82,8 @@ pub struct ComponentDescriptor {
     pub(crate) load_column: LoadColumn,
     pub(crate) insert_value: InsertValue,
     pub(crate) convert: Convert,
+    pub(crate) inspect: Inspect,
+    pub(crate) edit: Edit,
     pub(crate) check_savable: fn() -> Result<(), String>,
 }
 
@@ -107,6 +111,11 @@ impl ComponentDescriptor {
                 world.insert(entity, value).map(|_| ())
             },
             convert: convert::<T>,
+            inspect: |world, entity, look| {
+                let component = world.get::<T>(entity);
+                component.map(|component| look(&*component)).is_some()
+            },
+            edit: |world, entity, change| world.edit::<T>(entity, change),
             check_savable: check_savable::<T>,
         }
     }

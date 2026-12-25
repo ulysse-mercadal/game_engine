@@ -21,7 +21,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{
     Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Request, Selection, Stats,
-    Thumbnails, WorldView,
+    Thumbnails, WorldView, set_busy,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
@@ -192,6 +192,7 @@ impl Editor {
         self.keep_changes(ui.ctx());
         // Before the shortcuts, which would take its keys.
         self.read_game_input(ui.ctx());
+        set_busy(ui.ctx(), self.panels.are_busy());
         self.shortcuts(ui);
         let window = ui.max_rect();
         ui.painter()
@@ -359,6 +360,7 @@ impl Editor {
             stats,
             ..
         } = self;
+        panels.forget_areas();
         let mut commands = Commands::default();
         let mut repairs = Vec::new();
         let mut draw = |id: &str, ui: &mut Ui| {

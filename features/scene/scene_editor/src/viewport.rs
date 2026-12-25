@@ -2,14 +2,15 @@ use crate::drop::drop_in_view;
 use crate::orbit::{Orbit, Side};
 use crate::overlay::{self, Repair, Turn};
 use crate::picking::{bounds_of_all, hit, pick};
-use crate::scroll::Scroll;
 use crate::tools::{self, Item};
 use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
-use editor_api::{GameState, Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
+use editor_api::{
+    GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, is_shortcut_pressed,
+};
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{Projection, ToolContext, ToolSettings, ViewModes, ViewOverlays};

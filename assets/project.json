@@ -7,6 +7,9 @@
     "shader_pass",
     "import",
     "gltf_import",
+    "animation",
+    "easing",
+    "curve_modifiers",
     "material"
   ],
   "editor_logic": ["overlay", "debug_view"],
@@ -20,6 +23,7 @@
     "asset_editor",
     "stats_editor",
     "import_editor",
+    "animation_editor",
     "material_editor",
     "brushes_editor",
     "paint_editor"
