@@ -15,12 +15,13 @@ const SEARCH: &str = "Rechercher un asset";
 /// In the view, over the ground and beside the crates.
 const GROUND: Pos2 = pos2(480.0, 560.0);
 
-/// Runs the window until a file is shown. Another thread reads the disk.
+/// Runs the window until a button is shown, such as the tile of a file. Another thread
+/// reads the disk.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
-/// * `name` - What the tile of the file says.
+/// * `name` - What the button says.
 fn wait_for(window: &mut Window, name: &str) {
     let start = Instant::now();
     while !is_shown(window, name) {
@@ -183,7 +184,7 @@ fn a_file_that_is_gone_is_shown() {
     assert_eq!(field.value().as_deref(), Some("Fichier introuvable"));
 }
 
-/// It is asked first, since there are changes.
+/// The scene has changes, so the editor first asks whether to save them.
 #[test]
 fn a_scene_is_opened_from_its_file() {
     let copy = Copy::new();
@@ -201,7 +202,8 @@ fn a_scene_is_opened_from_its_file() {
     no_message(&window);
 }
 
-/// A file with the same name is only replaced if the user agrees.
+/// A file with the same name is only replaced if the user agrees. Escape refuses, since the
+/// toolbar also has a button called "Annuler".
 #[test]
 fn files_are_brought_from_elsewhere() {
     let copy = Copy::new();

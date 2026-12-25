@@ -882,7 +882,8 @@ fn what_an_ai_changes_is_recorded_as_keys() {
     assert!(frames(&session.window, lamp, "translation", 0).is_empty());
 }
 
-/// Every operation waits for a later frame, for the test to see it.
+/// The editor never waits for an operation in the same frame, so the test also checks
+/// actions that take several frames.
 #[test]
 fn an_ai_models_a_mesh() {
     let mut session = Session::new();

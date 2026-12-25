@@ -219,6 +219,8 @@ fn what_a_plugin_keeps_is_saved_with_the_scene() {
     assert_eq!(known(&window), None);
 }
 
+/// A menu is also called "Scène", so the line of the list is the last button with this
+/// name.
 #[test]
 fn the_current_workspace_is_shown_even_in_a_small_window() {
     let mut window = open_with_paint();
@@ -252,6 +254,8 @@ fn two_plugins_cannot_have_the_same_workspace() {
     assert!(error.to_string().contains("test.paint"), "{error}");
 }
 
+/// The language is the same for all the tests of the program, so it has to be French here
+/// too.
 #[test]
 fn panels_are_shown_even_if_no_plugin_has_a_workspace() {
     let mut editor = Editor::new(&project());

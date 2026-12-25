@@ -27,7 +27,7 @@ pub fn project() -> Project {
     Project::open(folder).expect("the project is valid")
 }
 
-/// The editor with every plugin, in French.
+/// The editor with the plugins that most tests need, in French, with the start scene open.
 ///
 /// What is prepared in the background is done at once, however slow the computer is.
 ///
@@ -260,7 +260,8 @@ pub fn window(editor: Editor) -> Window {
     window
 }
 
-/// The window of an editor, before its first frame.
+/// The window of an editor, after its first frames, without waiting for the models that are
+/// read in the background.
 ///
 /// # Arguments
 ///
@@ -456,7 +457,7 @@ pub fn click_at(window: &mut Window, position: Pos2) {
     window.run_steps(3);
 }
 
-/// Writes in the field that has the keyboard.
+/// Types a text, for the field that has the keyboard or for what follows the mouse.
 ///
 /// # Arguments
 ///

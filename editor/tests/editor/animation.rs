@@ -282,7 +282,8 @@ fn space_plays_and_the_length_is_saved_in_the_scene() {
     no_message(&window);
 }
 
-/// Every key is in view, so they can all be moved up.
+/// The first line called "X" is for the position. Every key is in view, so they can all be
+/// moved up.
 #[test]
 fn a_curve_is_changed_in_the_graph() {
     let (mut window, lamp) = animated();
@@ -455,6 +456,7 @@ fn hidden_curves_do_not_change_in_the_graph() {
     no_message(&window);
 }
 
+/// The key goes past the one at 100, so its position in the list changes.
 #[test]
 fn undoing_a_move_keeps_the_same_key() {
     let (mut window, lamp) = animated();

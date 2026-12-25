@@ -34,7 +34,7 @@ impl Workspaces {
     }
 
     /// Where the panels of a workspace are. It is empty the first time, until
-    /// [`Layout::add_missing`] fills it.
+    /// `Layout::add_missing` fills it.
     ///
     /// # Arguments
     ///
