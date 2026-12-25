@@ -13,9 +13,12 @@ use glam::Vec3;
 use scene_types::{Filter, Image, Material, MeshInstance, Transform};
 use serde_json::{Value, json};
 use skeleton_types::Binding;
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
+
+/// What an AI waits for.
+pub type Asked = JoinHandle<(Client, Reply)>;
 
 /// An editor, and an AI that is connected to it.
 pub struct Session {
@@ -55,18 +58,34 @@ impl Session {
 
     /// Asks for something, and draws the window until there is an answer.
     fn ask(&mut self, name: &str, arguments: Value) -> Reply {
+        let asked = self.begin(name, arguments);
+        self.finish(asked)
+    }
+
+    /// Asks for something, without waiting for the answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The tool.
+    /// * `arguments` - What it gets.
+    pub fn begin(&mut self, name: &str, arguments: Value) -> Asked {
         let mut client = self.client.take().expect("one call at a time");
         let call = json!({ "name": name, "arguments": arguments });
-        let asked = thread::spawn(move || {
+        thread::spawn(move || {
             let reply = client.call(&call);
             (client, reply)
-        });
+        })
+    }
+
+    /// Draws the window until there is an answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `asked` - What [`begin`](Self::begin) gave.
+    pub fn finish(&mut self, asked: Asked) -> Reply {
         let start = Instant::now();
         while !asked.is_finished() {
-            assert!(
-                start.elapsed() < Duration::from_secs(30),
-                "{name} has no end"
-            );
+            assert!(start.elapsed() < Duration::from_secs(30), "it has no end");
             self.window.run_steps(1);
             thread::sleep(Duration::from_millis(1));
         }
@@ -100,7 +119,7 @@ impl Session {
     }
 }
 
-fn text(reply: &Reply) -> String {
+pub fn text(reply: &Reply) -> String {
     let texts = reply.content.iter().map(|content| match content {
         Content::Text { text } => &**text,
         Content::Image { mime_type, .. } => mime_type,
@@ -831,6 +850,8 @@ fn what_an_ai_changes_is_recorded_as_keys() {
 #[test]
 fn an_ai_models_a_mesh() {
     let mut session = Session::new();
+    // Every operation then waits for a later frame.
+    session.window.state_mut().set_patience(Duration::ZERO);
     let facing_up = json!({ "object": "$1", "parts": "Faces", "facing": [0, 1, 0] });
     let extrude = json!({
         "object": "$1", "kind": "mesh.extrude", "settings": { "offset": [0, 0.5, 0] },
@@ -851,23 +872,27 @@ fn an_ai_models_a_mesh() {
     let world = session.window.state().world();
     let tower = find(world, "Tower");
     assert_eq!(world.sources::<ChildOf>(tower).len(), 1);
-    let modifier = world.sources::<ChildOf>(tower)[0];
+    let tower_modifier = world.sources::<ChildOf>(tower)[0];
 
     let old = json!({ "object": format!("{tower:?}"), "elements": [0], "version": "0" });
     let old = json!([{ "action": "mesh.select", "settings": old }]);
     let why = session.refused("run_actions", json!({ "label": "Non", "actions": old }));
     assert!(why.contains("relisez"), "{why}");
     let again = json!({ "settings": { "offset": [0, 2.0, 0] } });
-    let modifier = json!({ "modifier": format!("{modifier:?}"), "settings": { "levels": 2 } });
+    let modifier_id = format!("{tower_modifier:?}");
+    let modifier = json!({ "modifier": modifier_id, "settings": { "levels": 2 } });
     let changed = run(
         &mut session,
         json!([
             { "action": "modifier.set", "settings": modifier },
             { "action": "mesh.change_last", "settings": again },
             { "action": "mesh.read", "settings": { "object": format!("{tower:?}") } },
+            { "action": "modifier.apply", "settings": { "modifier": modifier_id } },
         ]),
     );
     assert!(changed.contains("2.5"), "{changed}");
+    let world = session.window.state().world();
+    assert!(!world.is_alive(tower_modifier) && world.is_alive(tower));
     undo(&mut session.window);
     undo(&mut session.window);
     let world = session.window.state().world();

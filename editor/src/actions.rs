@@ -11,6 +11,7 @@ use engine_api::ecs::{Entity, Value, catch_panic};
 
 /// What an action did.
 pub struct ActionResult {
+    pub id: &'static str,
     /// The objects to show.
     pub shown: Vec<Entity>,
     /// See [`ActionContext::answer`].
@@ -81,13 +82,15 @@ impl Editor {
         };
         self.history.end(group, None, gesture);
         Ok(ActionResult {
+            id: ready.id,
             shown,
             answer: called.answer,
             requests: commands,
         })
     }
 
-    /// Does an action for the user, who reads why when it fails.
+    /// Does an action for the user, who reads why when it fails. It is done later if it takes a
+    /// while, or if others are being run.
     ///
     /// # Arguments
     ///
@@ -102,8 +105,26 @@ impl Editor {
         input: Result<ActionInput, String>,
         gesture: Option<Id>,
     ) {
-        let result = input.and_then(|input| self.run_action(id, &input, gesture));
-        match result {
+        let input = match input {
+            Ok(input) => input,
+            Err(error) => return self.report_action(id, &error),
+        };
+        if self.action_run.is_some() && gesture.is_none() {
+            return self.asked.push_back((id.to_owned(), input));
+        }
+        if !self.can_change() {
+            return;
+        }
+        let prepared = match gesture {
+            None => self.prepare_action(id, &input),
+            Some(_) => Ok(None),
+        };
+        match prepared {
+            Ok(Some(prepared)) => return self.act_slowly(ctx, id, input, prepared),
+            Ok(None) => {}
+            Err(error) => return self.report_action(id, &error),
+        }
+        match self.run_action(id, &input, gesture) {
             Ok(mut done) => {
                 self.finish_change(Ok(done.shown));
                 self.follow_requests(ctx, &mut done.requests);
@@ -227,7 +248,7 @@ impl Editor {
     ///
     /// * `id` - The one of the action.
     /// * `error` - Why.
-    fn report_action(&mut self, id: &str, error: &str) {
+    pub(crate) fn report_action(&mut self, id: &str, error: &str) {
         let actions = self.panels.actions(&self.engine);
         let action = actions.into_iter().find(|it| it.id == id);
         let name = action.map_or(id, |it| tr(it.action.label()));

@@ -213,7 +213,7 @@ impl Editor {
             let is_enabled = label.is_some();
             Item::new(label.unwrap_or_else(|| name.to_owned()), choice).enabled(is_enabled)
         };
-        let undo = item(tr("Undo"), self.history.next_undo(), Choice::Undo);
+        let undo = item(tr("Undo"), self.next_undo(), Choice::Undo);
         let redo = item(tr("Redo"), self.history.next_redo(), Choice::Redo);
         menu(
             tr("Edit"),

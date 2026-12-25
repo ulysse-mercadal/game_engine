@@ -2,7 +2,7 @@ use crate::{Commands, ComponentLook, GameState, Looks, Selection, Workspace, Wor
 use bevy_reflect::std_traits::ReflectDefault;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use engine_api::ecs::{Component, ComponentDescriptor, Entity, Value};
-use engine_api::{CommandError, Extensions, ResourceMap};
+use engine_api::{CommandError, Extensions, ResourceMap, Task};
 use serde::{Deserialize, Serialize};
 use ui_kit::tr;
 
@@ -59,6 +59,21 @@ pub trait Action: Component + Clone {
         Ok(())
     }
 
+    /// Starts to compute in the background what is too slow for a frame, such as an operation on a
+    /// large mesh. The editor waits for it before [`run`](Self::run), without stopping the window,
+    /// then puts it in the session, where `run` finds it. `None` if nothing is slow, or if `run`
+    /// would fail anyway.
+    ///
+    /// `run` must also work without it: a gesture and a preview do not wait.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the action would work on. Nothing changes there until `run`.
+    fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        _ = ctx;
+        None
+    }
+
     /// Does it, by sending commands.
     ///
     /// # Arguments
@@ -82,6 +97,9 @@ pub trait Action: Component + Clone {
         Vec::new()
     }
 }
+
+/// Puts in the session what [`Action::prepare`] computed.
+pub type Prepared = Box<dyn FnOnce(&mut ResourceMap) + Send>;
 
 /// What an [`Action`] works on.
 pub struct ActionContext<'a> {
