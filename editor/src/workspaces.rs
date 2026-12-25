@@ -10,6 +10,7 @@ use editor_api::egui::{
 use editor_api::ui_kit::{Theme, line_text, semibold, size, tr, tr_with};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub const NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::PageDown);
 pub const PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::PageUp);
@@ -39,11 +40,11 @@ impl Workspaces {
 
 impl Editor {
     /// The current one, or the first one while its plugin is not there.
-    pub(crate) fn workspace(&self) -> Workspace {
-        let mut known = self.panels.workspaces();
+    pub(crate) fn workspace(&self) -> Arc<Workspace> {
+        let known = self.panels.workspaces();
         let chosen = self.workspaces.chosen.as_deref();
         let position = known.iter().position(|it| Some(it.id) == chosen);
-        known.swap_remove(position.unwrap_or_default())
+        known[position.unwrap_or_default()].clone()
     }
 
     /// Nothing changes if no plugin has this workspace.
@@ -73,7 +74,7 @@ impl Editor {
         let workspace = self.workspace();
         if let Some(panel) = self.panels.placed(panel, &workspace) {
             let layout = self.workspaces.layout(&workspace);
-            layout.show(panel, &workspace.panels);
+            layout.show(panel, &self.panels.placed_in(&workspace));
         }
     }
 
@@ -91,11 +92,11 @@ impl Editor {
 /// The tabs at the top of the window.
 impl Editor {
     pub(crate) fn workspace_tabs(&mut self, ui: &mut Ui, area: Rect) {
-        let known = self.panels.workspaces();
+        let known = self.panels.workspaces().to_vec();
         let current = self.workspace().id;
         let active = known.iter().position(|it| it.id == current);
         let active = active.unwrap_or_default();
-        let tabs: Vec<_> = known.iter().map(tab).collect();
+        let tabs: Vec<_> = known.iter().map(|it| tab(it)).collect();
         let widths = tabs.iter().map(|tab| title_width(ui, &tab.title) + 24.0);
         let widths: Vec<_> = widths.map(f32::ceil).collect();
         let shown = visible(&widths, active, area.width());
@@ -110,7 +111,8 @@ impl Editor {
             left = place.right() + 2.0;
         }
         if shown.len() < tabs.len() {
-            let place = Rect::from_min_size(pos2(left, area.top()), vec2(MORE_SPACE, size::ROW));
+            let place = pos2(left, area.center().y - size::ROW / 2.0);
+            let place = Rect::from_min_size(place, vec2(MORE_SPACE, size::ROW));
             let hidden = tabs.iter().enumerate();
             let hidden: Vec<_> = hidden.filter(|(index, _)| !shown.contains(index)).collect();
             chosen = chosen.or(show_more(ui, place, &hidden));

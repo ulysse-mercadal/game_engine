@@ -1,4 +1,4 @@
-use crate::{Commands, Selection, WorldView};
+use crate::{Commands, Selection, Workspace, WorldView};
 use egui::KeyboardShortcut;
 use engine_api::{Extensions, ResourceMap};
 use ui_kit::Icon;
@@ -10,7 +10,8 @@ pub struct Action {
     pub id: &'static str,
     pub label: &'static str,
     pub icon: Option<Icon>,
-    /// Ignored while the user writes.
+    /// Ignored while the user writes. One that is for the current workspace comes before the
+    /// others.
     pub shortcut: Option<KeyboardShortcut>,
     /// The only one where it works, by id. `None` for all those
     /// that do not have [their own tools](crate::Workspace::with_own_tools).
@@ -28,6 +29,6 @@ pub struct ActionContext<'a> {
     pub extensions: &'a Extensions,
     /// See [`PanelContext::session`](crate::PanelContext::session).
     pub session: &'a mut ResourceMap,
-    /// Id of the current [`Workspace`](crate::Workspace).
-    pub workspace: &'a str,
+    /// The current one.
+    pub workspace: &'a Workspace,
 }

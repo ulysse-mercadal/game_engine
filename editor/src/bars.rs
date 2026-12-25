@@ -2,7 +2,7 @@
 
 use crate::Editor;
 use crate::menus::{Choice, Line, Menu, SAVE, shortcut_text};
-use editor_api::egui::text::{LayoutJob, TextFormat};
+use editor_api::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use editor_api::egui::{
     Align, Context, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
     pos2, vec2,
@@ -61,6 +61,7 @@ impl Editor {
         if self.is_changed() {
             add(tr(" (changed)"), theme.muted);
         }
+        title.wrap = TextWrapping::truncate_at_width(area.width() / 4.0);
         let galley = ui.painter().layout_job(title);
         let left = area.right() - 18.0 - galley.size().x;
         let place = pos2(left, line_top(ui, &galley, area.center().y));

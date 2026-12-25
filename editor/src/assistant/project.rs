@@ -34,6 +34,7 @@ impl Editor {
             "selected": self.selection.entities(),
             "game": format!("{:?}", self.game_state()).to_lowercase(),
             "a dialog is open": self.dialog.is_some(),
+            "workspace": self.workspace().id,
             "window": [window.x, window.y],
             "plugins": plugins,
         });
@@ -132,7 +133,7 @@ impl Editor {
                     .to_owned(),
             );
         }
-        write_whole(&self.file.folder.join(&inside), content).map_err(to_text)?;
+        write_whole(&self.file.folder.join(&inside), content.as_bytes()).map_err(to_text)?;
         self.files_changed(ctx, &[shown(&inside)]);
         Ok("written".to_owned())
     }

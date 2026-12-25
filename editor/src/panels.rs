@@ -10,11 +10,14 @@ use engine_api::ecs::{Definition, catch_panic, drop_safely};
 use engine_api::{Extensions, Manifest};
 use plugin_host::Target;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Panels of every plugin of the editor.
 #[derive(Default)]
 pub struct Panels {
     plugins: Vec<Installed>,
+    /// Those of the plugins, with the panels that they get.
+    workspaces: Vec<Arc<Workspace>>,
     looks: Looks,
     /// Those that failed, by id.
     stopped_actions: BTreeSet<&'static str>,
@@ -100,43 +103,24 @@ impl Panels {
     }
 
     /// In the order of their tabs. There is always one.
-    pub fn workspaces(&self) -> Vec<Workspace> {
-        let known = self.plugins.iter().flat_map(|plugin| &plugin.workspaces);
-        let mut known: Vec<_> = known.cloned().collect();
-        known.sort_by_key(|workspace| (workspace.order, workspace.id));
-        if known.is_empty() {
-            let id = EditorPanels::PLUGIN;
-            known.push(Workspace::new(id, "Panels", Icon::Plugin).with_common_panels());
-        }
-        for workspace in known.iter_mut().filter(|it| it.has_common_panels) {
-            for panel in self.common_panels() {
-                if workspace.panels.iter().all(|it| it.id != panel.id) {
-                    workspace.panels.push(panel);
-                }
-            }
-        }
-        known
-    }
-
-    fn common_panels(&self) -> impl Iterator<Item = PlacedPanel> {
-        self.iter().filter_map(|panel| {
-            let (id, place) = (panel.id, panel.place?);
-            let size = None;
-            Some(PlacedPanel { id, place, size })
-        })
+    pub fn workspaces(&self) -> &[Arc<Workspace>] {
+        &self.workspaces
     }
 
     /// Where a panel goes in a workspace, even if it is made for others.
     pub fn placed(&self, panel: &str, workspace: &Workspace) -> Option<PlacedPanel> {
-        let own = workspace.panels.iter().find(|it| it.id == panel);
-        let panel = || self.iter().find(|it| it.id == panel);
-        own.copied().or_else(|| {
-            panel().map(|panel| PlacedPanel {
-                id: panel.id,
-                place: panel.place.unwrap_or(Place::Right),
-                size: None,
-            })
-        })
+        let mut panels = self.placed_in(workspace).into_iter();
+        panels.find(|it| it.id == panel)
+    }
+
+    /// Where every panel goes in a workspace, those that it names first.
+    pub fn placed_in(&self, workspace: &Workspace) -> Vec<PlacedPanel> {
+        let mut panels = workspace.panels.clone();
+        for panel in self.iter() {
+            let place = panel.place.unwrap_or(Place::Right);
+            add_panel(&mut panels, panel.id, place);
+        }
+        panels
     }
 
     pub fn extensions(&self) -> &Extensions {
@@ -200,11 +184,31 @@ impl Panels {
         // The panels of the editor come after the others.
         self.plugins
             .sort_by_key(|plugin| plugin.manifest.id == EditorPanels::PLUGIN);
+        self.workspaces = self.collect_workspaces();
         self.looks = Looks::default();
         self.stopped_actions.clear();
         for plugin in &self.plugins {
             self.looks.extend(&plugin.looks);
         }
+    }
+
+    fn collect_workspaces(&self) -> Vec<Arc<Workspace>> {
+        let known = self.plugins.iter().flat_map(|plugin| &plugin.workspaces);
+        let mut known: Vec<_> = known.cloned().collect();
+        if !known.iter().any(|workspace| workspace.has_common_panels) {
+            // The messages tell why.
+            let id = EditorPanels::PLUGIN;
+            known.push(Workspace::new(id, "Panels", Icon::Plugin).with_common_panels());
+        }
+        known.sort_by_key(|workspace| (workspace.order, workspace.id));
+        for workspace in known.iter_mut().filter(|it| it.has_common_panels) {
+            for panel in self.iter() {
+                if let Some(place) = panel.place {
+                    add_panel(&mut workspace.panels, panel.id, place);
+                }
+            }
+        }
+        known.into_iter().map(Arc::new).collect()
     }
 
     /// Dependencies of the plugin of a panel that do not run.
@@ -267,6 +271,14 @@ impl Panels {
             }
         }
         Ok(())
+    }
+}
+
+/// Unless it is already there.
+fn add_panel(panels: &mut Vec<PlacedPanel>, id: &'static str, place: Place) {
+    if panels.iter().all(|panel| panel.id != id) {
+        let size = None;
+        panels.push(PlacedPanel { id, place, size });
     }
 }
 
