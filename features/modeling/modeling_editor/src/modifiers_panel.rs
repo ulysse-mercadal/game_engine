@@ -1,4 +1,4 @@
-use crate::objects::{self, OwnMeshes, Quiet};
+use crate::objects::{self, Quiet};
 use edit_mesh_types::EditableMesh;
 use editor_api::egui::{RichText, ScrollArea, Ui};
 use editor_api::ui_kit::{
@@ -10,7 +10,7 @@ use engine_api::{Batch, Command, Despawn, EnableComponent, Extensions, SetCompon
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{ModifierLook, ModifierLooks};
 use modeling_types::{
-    ApplyModifier, MeshFile, MeshFiles, ModifiedMeshes, Modifiers, StackedModifier,
+    ApplyModifier, MeshFile, MeshFiles, ModifiedMeshes, Modifiers, OwnMeshes, StackedModifier,
 };
 use scene_types::Name;
 

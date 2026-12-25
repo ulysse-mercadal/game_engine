@@ -1752,6 +1752,9 @@ dependencies = [
  "render_api",
  "render_testing",
  "rfd",
+ "rig",
+ "rig_editor",
+ "rig_types",
  "scene",
  "scene_editor",
  "scene_types",
@@ -4885,6 +4888,51 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "rig"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "engine",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "modeling",
+ "modeling_types",
+ "rig_types",
+ "scene",
+ "scene_types",
+ "skeleton",
+ "skeleton_types",
+]
+
+[[package]]
+name = "rig_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "rig_types",
+ "scene_editor_types",
+ "scene_types",
+ "skeleton_types",
+]
+
+[[package]]
+name = "rig_types"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "modeling_types",
+ "scene_types",
+ "skeleton_types",
 ]
 
 [[package]]

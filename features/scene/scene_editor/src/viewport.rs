@@ -104,7 +104,8 @@ impl Panel for SceneView {
         // The mouse is for the game while it has the focus.
         let is_played = ctx.game == GameState::Running && response.has_focus();
         let is_busy = tool.and_then(|tool| tool.call(|tool| tool.is_busy(ctx.session)));
-        let is_still = is_played || is_busy == Some(true);
+        let is_held = is_busy == Some(true) && ctx.game == GameState::Stopped;
+        let is_still = is_played || is_held;
         if self.uses_scene_camera && ctx.game == GameState::Stopped && !is_still {
             self.leave_scene_camera(ui, &response, tool, ctx);
         } else if !self.uses_scene_camera && !is_still {

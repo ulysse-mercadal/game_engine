@@ -150,6 +150,7 @@ fn each_workspace_keeps_its_own_arrangement() {
     press(&mut window, Modifiers::COMMAND, Key::PageDown);
     assert!(has_tab(&window, "Hiérarchie"));
     press(&mut window, Modifiers::COMMAND, Key::PageUp);
+    press(&mut window, Modifiers::COMMAND, Key::PageUp);
     assert!(!has_tab(&window, "Hiérarchie"));
 }
 
