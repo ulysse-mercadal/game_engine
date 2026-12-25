@@ -55,7 +55,7 @@ pub struct Batch {
 }
 
 pub struct GpuMesh {
-    /// Holds [`Vertex`].
+    /// Holds [`Vertex`](scene_types::Vertex).
     pub vertices: Buffer,
     /// Holds `u32`.
     pub indices: Buffer,

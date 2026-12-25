@@ -21,6 +21,11 @@ pub struct Pipelines {
 }
 
 impl Pipelines {
+    /// Compiles the shader of the pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
     pub fn new(device: &Device) -> Self {
         let sources = [
             MESH_SHADER,
@@ -57,6 +62,10 @@ impl Pipelines {
 
 /// The view, the lights and the settings of the pass, then the shadows and the
 /// masks.
+///
+/// # Arguments
+///
+/// * `device` - The device.
 fn frame_layout(device: &Device) -> BindGroupLayout {
     let uniform = BindingType::Buffer {
         ty: BufferBindingType::Uniform,

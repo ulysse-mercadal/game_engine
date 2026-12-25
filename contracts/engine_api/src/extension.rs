@@ -16,6 +16,7 @@ pub trait ExtensionPoint: 'static {
     /// Usually a trait object, such as `dyn Importer`.
     type Item: ?Sized + Send + Sync + 'static;
 
+    /// What identifies this version of the extension point.
     fn definition() -> Definition {
         Definition::new("extension point", Self::ID, Self::SCHEMA)
     }
@@ -100,6 +101,10 @@ impl<'a, T: ?Sized> Extension<'a, T> {
     /// Uses the item. Returns `None` if it panics, in which case the plugin that
     /// brought it is stopped at the end of the frame, and not the caller. So `run`
     /// should only call the item: its own mistakes would be blamed on that plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - What to do with the item.
     pub fn call<R>(&self, run: impl FnOnce(&'a T) -> R) -> Option<R> {
         call(self.item, &self.provided.failures, run)
     }
@@ -118,17 +123,37 @@ impl<T: ?Sized + Send + Sync + 'static> Extension<'_, T> {
 
 impl<T: ?Sized> SharedExtension<T> {
     /// See [`Extension::call`].
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - What to do with the item.
     pub fn call<R>(&self, run: impl FnOnce(&T) -> R) -> Option<R> {
         call(&**self.item, &self.failures, run)
     }
 
     /// Uses the item for something that the user did not ask for: if it panics, its plugin
     /// goes on.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - What to do with the item.
+    ///
+    /// # Errors
+    ///
+    /// Gives the message of the panic, if there is one.
     pub fn try_call<R>(&self, run: impl FnOnce(&T) -> R) -> Result<R, String> {
         catch_panic(|| run(&**self.item))
     }
 }
 
+/// Uses an item. `None` if it panics, and the message is then added to the failures of
+/// the item.
+///
+/// # Arguments
+///
+/// * `item` - The item.
+/// * `failures` - The failures of the item.
+/// * `run` - What to do with the item.
 fn call<T, R>(item: T, failures: &Failures, run: impl FnOnce(T) -> R) -> Option<R> {
     let result = catch_panic(|| run(item));
     let mut failures = failures.lock().unwrap_or_else(PoisonError::into_inner);
@@ -138,8 +163,10 @@ fn call<T, R>(item: T, failures: &Failures, run: impl FnOnce(T) -> R) -> Option<
 impl Extensions {
     /// Items plugged into `P`, sorted by the id of their plugin.
     ///
-    /// Panics if one was built against another version of `P`. The engine never
-    /// lets this happen if the caller declared the point with
+    /// # Panics
+    ///
+    /// Panics while iterating, on an item that was built against another version of
+    /// `P`. The engine never lets this happen if the caller declared the point with
     /// [`LogicRegistrar::extension_point`](crate::LogicRegistrar::extension_point).
     pub fn get<P: ExtensionPoint>(&self) -> impl Iterator<Item = Extension<'_, P::Item>> + '_ {
         let provided = self.points.get(P::ID).map_or(&[][..], Vec::as_slice);
@@ -160,6 +187,12 @@ impl Extensions {
         self.revisions.values().sum()
     }
 
+    /// Plugs an item. Those of a point are sorted by plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugin` - Id of the plugin.
+    /// * `item` - The item.
     pub fn provide<P: ExtensionPoint>(&mut self, plugin: &'static str, item: Box<P::Item>) {
         let provided = Provided {
             plugin,
@@ -174,6 +207,10 @@ impl Extensions {
     }
 
     /// Unplugs everything a plugin brought. For the engine.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugin` - Id of the plugin.
     pub fn remove_plugin(&mut self, plugin: &str) {
         for (id, point) in &mut self.points {
             let removed = point.extract_if(.., |provided| provided.plugin == plugin);

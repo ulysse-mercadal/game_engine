@@ -53,6 +53,13 @@ const FORMULAS: [Formula; 10] = [
     lively("elastic", "Elastic", elastic),
 ];
 
+/// An interpolation that gets faster and faster, without going back.
+///
+/// # Arguments
+///
+/// * `id` - Its id in the files.
+/// * `label` - Its name for the user.
+/// * `start` - The formula, from 0 to 1.
 const fn smooth(id: &'static str, label: &'static str, start: fn(f32) -> f32) -> Formula {
     Formula {
         id,
@@ -63,6 +70,13 @@ const fn smooth(id: &'static str, label: &'static str, start: fn(f32) -> f32) ->
     }
 }
 
+/// An interpolation that goes back or past its goal.
+///
+/// # Arguments
+///
+/// * `id` - Its id in the files.
+/// * `label` - Its name for the user.
+/// * `start` - The formula, from 0 to 1.
 const fn lively(id: &'static str, label: &'static str, start: fn(f32) -> f32) -> Formula {
     Formula {
         id,
@@ -73,19 +87,32 @@ const fn lively(id: &'static str, label: &'static str, start: fn(f32) -> f32) ->
     }
 }
 
-/// Without the small step that the formula alone has at 0.
+/// Twice as fast at each tenth of the way, without the small step that the formula
+/// alone has at 0.
+///
+/// # Arguments
+///
+/// * `x` - How far it is, from 0 to 1.
 fn exponential(x: f32) -> f32 {
     const SMALLEST: f32 = 1.0 / 1024.0;
     ((x * 10.0 - 10.0).exp2() - SMALLEST) / (1.0 - SMALLEST)
 }
 
 /// Goes a tenth of the way backwards first.
+///
+/// # Arguments
+///
+/// * `x` - How far it is, from 0 to 1.
 fn back(x: f32) -> f32 {
     const PULL: f32 = 1.70158;
     x * x * ((PULL + 1.0) * x - PULL)
 }
 
 /// A ball that falls on 1. Each bounce is a parabola, a quarter as high as the one before.
+///
+/// # Arguments
+///
+/// * `x` - How far it is, from 0 to 1.
 fn bounce(x: f32) -> f32 {
     /// With all the bounces, a fall lasts that many times as long as half of the first one.
     const LENGTH: f32 = 2.75;
@@ -98,6 +125,10 @@ fn bounce(x: f32) -> f32 {
 }
 
 /// A spring that swings more and more.
+///
+/// # Arguments
+///
+/// * `x` - How far it is, from 0 to 1.
 fn elastic(x: f32) -> f32 {
     const PERIOD: f32 = 0.3;
     if x <= 0.0 || x >= 1.0 {
@@ -142,6 +173,13 @@ impl Interpolation for Eased {
     }
 }
 
+/// Applies a formula at the start, at the end, or on both sides.
+///
+/// # Arguments
+///
+/// * `start` - The formula, from 0 to 1.
+/// * `easing` - Where to apply it.
+/// * `x` - How far it is, from 0 to 1.
 fn ease(start: fn(f32) -> f32, easing: Easing, x: f32) -> f32 {
     match easing {
         Easing::Auto | Easing::In => start(x),

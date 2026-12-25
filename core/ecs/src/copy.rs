@@ -15,14 +15,24 @@ impl World {
     /// Returns the copies of the given ones, in the same order.
     ///
     /// Links between copied entities lead to the copies, and other links stay the same.
-    /// What is not saved is not copied: such fields get their default value. A part of a prefab copied
-    /// without the root of its instance does not follow the prefab. Nothing changes on
-    /// error.
+    /// What is not saved is not copied: such fields get their default value. A part of a
+    /// prefab copied without the root of its instance does not follow the prefab. Nothing
+    /// changes on error.
+    ///
+    /// The copies are made from the top of each tree, so that they are in the same
+    /// order.
+    ///
+    /// # Arguments
+    ///
+    /// * `entities` - The entities to copy.
+    ///
+    /// # Errors
+    ///
+    /// Fails if one of the entities is dead, or if a component cannot be copied.
     pub fn copy(&mut self, entities: &[Entity]) -> Result<Vec<Entity>, EcsError> {
         if let Some(dead) = entities.iter().find(|entity| !self.is_alive(**entity)) {
             return Err(EcsError::DeadEntity(*dead));
         }
-        // From the top, so that the copies are in the same order.
         let mut seen = HashSet::new();
         let mut originals = Vec::new();
         for entity in entities {
@@ -44,6 +54,12 @@ impl World {
         Ok(entities.iter().map(|entity| copies[entity]).collect())
     }
 
+    /// Copies the components of an entity to its copy.
+    ///
+    /// # Arguments
+    ///
+    /// * `original` - The entity.
+    /// * `copies` - The copy of each entity that is copied.
     fn fill_copy(&mut self, original: Entity, copies: &Copies) -> Result<(), EcsError> {
         let copy = copies[&original];
         let same_or_copy = |entity| copies.get(&entity).copied().unwrap_or(entity);
@@ -61,6 +77,12 @@ impl World {
         Ok(())
     }
 
+    /// Whether the root of the instance that an entity belongs to is copied too.
+    ///
+    /// # Arguments
+    ///
+    /// * `part` - An entity of the instance.
+    /// * `copies` - The copy of each entity that is copied.
     fn is_whole_instance(&self, part: Entity, copies: &Copies) -> bool {
         let instance = self.get::<PrefabInstance>(part);
         instance.is_some_and(|instance| copies.contains_key(&instance.root))

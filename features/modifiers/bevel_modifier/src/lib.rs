@@ -74,6 +74,7 @@ impl Default for Bevel {
 }
 
 impl Modifier for Bevel {
+    /// A vertex follows the edge around it that is cut the most.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let settings = mesh_tools_types::Bevel {
             target: match self.target {
@@ -89,7 +90,6 @@ impl Modifier for Bevel {
         if self.target == Target::Edges {
             return cut(mesh, &settings, |edge| edges[edge as usize]);
         }
-        // A vertex follows the edge around it that is cut the most.
         let mut vertices = vec![0.0_f32; mesh.count(Domain::Vertex)];
         for (ends, weight) in mesh.edges().iter().zip(edges) {
             for end in ends {
@@ -101,6 +101,13 @@ impl Modifier for Bevel {
     }
 }
 
+/// Replaces edges or vertices by new faces.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `settings` - The settings.
+/// * `weight` - Gives for each edge, or each vertex, the part of the width that it gets.
 fn cut(
     mesh: &EditMesh,
     settings: &mesh_tools_types::Bevel,
@@ -113,6 +120,11 @@ fn cut(
 }
 
 impl Bevel {
+    /// The part of the width that each edge gets.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     fn edge_weights(&self, mesh: &EditMesh) -> Vec<f32> {
         let edges = 0..mesh.count(Domain::Edge) as u32;
         match self.limit {

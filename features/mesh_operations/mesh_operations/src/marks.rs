@@ -7,6 +7,12 @@ use engine_api::ecs::Component;
 use modeling_types::{Gesture, Operation, OperationError};
 
 /// Gives a value to the selected edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `name` - The name of the values.
+/// * `value` - The value to give.
 fn mark<T: edit_mesh_types::AttributeValue>(
     mesh: &EditMesh,
     name: &str,

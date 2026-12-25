@@ -17,6 +17,12 @@ struct PositionV2 {
     y: f32,
 }
 
+/// Turns the number of the first version into a struct.
+///
+/// # Arguments
+///
+/// * `from` - Version that saved the data.
+/// * `old` - The data.
 fn position_to_v2(from: u32, old: Value) -> Result<Value, MigrationError> {
     match from {
         1 => Ok(serde_json::json!({ "x": old })),
@@ -24,6 +30,11 @@ fn position_to_v2(from: u32, old: Value) -> Result<Value, MigrationError> {
     }
 }
 
+/// Rebuilds the storage of a component, like a plugin that was reloaded.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn replace<T: Component>(world: &mut World) -> Result<(), EcsError> {
     let prepared = world.prepare_components(&[ComponentDescriptor::of::<T>()])?;
     world.commit_components(prepared);

@@ -5,7 +5,12 @@ use modeling_types::{Modifier, Places};
 use screw_modifier::Screw;
 use std::f32::consts::PI;
 
-/// A line whose edges were not made in order.
+/// A line. Its edges do not have to be in order.
+///
+/// # Arguments
+///
+/// * `points` - The place of each vertex.
+/// * `edges` - The ends of each edge.
 fn line(points: &[Vec3], edges: &[[u32; 2]]) -> EditMesh {
     EditMesh::new(points.to_vec(), &[], edges).unwrap()
 }

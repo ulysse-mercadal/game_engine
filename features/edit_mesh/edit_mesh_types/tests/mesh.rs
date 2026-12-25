@@ -59,12 +59,12 @@ fn values_need_one_item_for_each_element() {
     assert_eq!(error, "`height` has 2 values for 1 faces");
 }
 
+/// The faces of a cube are flat, so nothing has to say that its edges are sharp.
 #[test]
 fn the_vertices_of_triangles_become_one() {
     let cube = cube();
     let counts = [Domain::Vertex, Domain::Edge, Domain::Face].map(|it| cube.count(it));
     assert_eq!(counts, [8, 18, 12]);
-    // Its faces are flat, so nothing has to say that its edges are sharp.
     assert_eq!(cube.uv_maps().collect::<Vec<_>>(), [names::UV]);
     assert_eq!(cube.attributes().len(), 1);
 }
@@ -131,6 +131,10 @@ fn neighbors_are_found() {
 }
 
 /// Cuts the square in two, from the middle of its bottom to the middle of its top.
+///
+/// # Arguments
+///
+/// * `square` - The mesh of the square.
 fn cut(square: &EditMesh) -> EditMesh {
     let mut builder = MeshBuilder::new(square);
     let [a, b, c, d] = [0, 1, 2, 3].map(|vertex| builder.copy_vertex(vertex));
@@ -200,6 +204,7 @@ fn a_file_keeps_everything() {
     }
 }
 
+/// Whatever byte is wrong, it must not panic.
 #[test]
 fn a_damaged_file_is_refused() {
     let bytes = square().to_bytes();
@@ -210,7 +215,6 @@ fn a_damaged_file_is_refused() {
     recent[8] = 200;
     assert_eq!(EditMesh::from_bytes(&recent), Err(EditMeshError::TooRecent));
     assert_eq!(EditMesh::from_bytes(b"{}"), Err(EditMeshError::NotAMesh));
-    // Whatever byte is wrong, it must not panic.
     for index in 0..bytes.len() {
         let mut wrong = bytes.clone();
         wrong[index] ^= 0xff;
@@ -233,9 +237,9 @@ fn values_with_another_type_are_replaced() {
     assert_eq!(found, [&Values::Float(vec![2.0])]);
 }
 
+/// The third point of this arrow goes inside.
 #[test]
 fn hollow_faces_are_filled_without_going_out() {
-    // An arrow, whose third point goes inside.
     let points = [[0.0, 0.0], [2.0, 1.0], [0.5, 1.0], [0.0, 2.0]];
     let points = points.map(|[x, y]| Vec3::new(x, y, 0.0));
     let triangles = triangulate(&points);
@@ -284,10 +288,10 @@ fn replacing_a_mesh_can_be_undone() {
     assert!(stored(&world).is_none());
 }
 
+/// The first point and the first place to look are on each side of the edge of a box.
 #[test]
 fn points_almost_at_the_same_place_are_found() {
     let mut near = NearPoints::new(0.1);
-    // On each side of the edge of a box.
     near.insert(Vec3::splat(-0.02), 1);
     near.insert(Vec3::new(5.0, 0.0, 0.0), 2);
     assert_eq!(near.find(Vec3::splat(0.02)), Some(1));

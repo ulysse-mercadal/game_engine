@@ -16,9 +16,9 @@ pub struct Extrude {
 }
 
 impl Operation for Extrude {
+    /// Faces go straight out. Edges and vertices have no such direction.
     fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
         let selection = Selection::of(mesh);
-        // Faces go straight out. Edges and vertices have no such direction.
         let has_faces = selection.faces.contains(&true);
         let normal = has_faces.then(|| selection.normal(mesh));
         Self {
@@ -79,7 +79,17 @@ impl Operation for Extrude {
     }
 }
 
-/// The edges and the vertices that are selected without a face.
+/// Pulls the edges and the vertices that are selected without a face. An edge leaves a
+/// face behind it, turned like the first one that already uses the edge, and a vertex
+/// leaves an edge.
+///
+/// # Arguments
+///
+/// * `builder` - Where to add them. It already has the vertices.
+/// * `topology` - The topology of the mesh.
+/// * `selection` - What is selected.
+/// * `old` - The new number of each vertex at its old place, if it is still there.
+/// * `new` - The new number of each vertex once it is pulled, if it is.
 fn pull_edges(
     builder: &mut MeshBuilder,
     topology: &Topology,
@@ -93,7 +103,6 @@ fn pull_edges(
         if faces.any(|face| selection.faces[face as usize]) {
             continue;
         }
-        // Turned like the face on the other side.
         let ends = match topology.edge_corners(edge) {
             [corner, ..] => [topology.next(*corner), *corner]
                 .map(|corner| (mesh.corner_vertex(corner), Some(corner))),
@@ -115,8 +124,19 @@ fn pull_edges(
     }
 }
 
-/// A face from the old place of an edge to the new one. Each end has a corner to copy, if
-/// there is one.
+/// Adds a face from the old place of an edge to the new one. Nothing is added if one of
+/// the ends has no old or no new place.
+///
+/// # Arguments
+///
+/// * `builder` - Where to add it.
+/// * `a` - The vertex at the first end.
+/// * `a_corner` - The corner to copy at the first end, if there is one.
+/// * `b` - The vertex at the other end.
+/// * `b_corner` - The corner to copy at the other end, if there is one.
+/// * `old` - The new number of each vertex at its old place, if it is still there.
+/// * `new` - The new number of each vertex once it is pulled, if it is.
+/// * `face` - What the new face is made from.
 fn wall(
     builder: &mut MeshBuilder,
     [(a, a_corner), (b, b_corner)]: [(u32, Option<u32>); 2],
@@ -153,6 +173,13 @@ struct Region<'a> {
 }
 
 impl<'a> Region<'a> {
+    /// Finds the groups of selected faces, and what stays behind them.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `topology` - The topology of `mesh`.
+    /// * `selection` - What is selected.
     fn new(mesh: &'a EditMesh, topology: &'a Topology, selection: &'a Selection) -> Self {
         let faces = &selection.faces;
         let border = region_border(topology, faces, mesh.count(Domain::Edge));
@@ -186,17 +213,31 @@ impl<'a> Region<'a> {
         region
     }
 
+    /// Whether a face leaves another one behind, to close the shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
     fn is_kept(&self, face: u32) -> bool {
         let group = self.group[face as usize] as usize;
         self.selection.faces[face as usize] && self.is_alone[group]
     }
 
+    /// Whether a face next to an edge is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
     fn has_selected_face(&self, edge: u32) -> bool {
         let mut faces = self.topology.edge_faces(edge);
         faces.any(|face| self.selection.faces[face as usize])
     }
 
-    /// Those between two faces that leave are gone.
+    /// Whether an edge stays. Those between two faces that leave are gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
     fn keeps_edge(&self, edge: u32) -> bool {
         let mut faces = self.topology.edge_faces(edge).peekable();
         let is_border = self.topology.edge_corners(edge).len() == 1;
@@ -254,8 +295,17 @@ impl Operation for ExtrudeFaces {
     }
 }
 
-/// Replaces each selected face by a smaller or a moved one, with faces around it. `place` gives
-/// the new position of each corner.
+/// Replaces each selected face by a smaller or a moved one, with faces around it.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected.
+/// * `place` - Gives the new position of each corner.
+///
+/// # Panics
+///
+/// Panics if the selection is for a mesh with fewer faces.
 pub fn ring_faces(mesh: &EditMesh, selection: &Selection, place: impl Fn(u32) -> Vec3) -> EditMesh {
     let mut builder = MeshBuilder::new(mesh);
     for vertex in 0..mesh.count(Domain::Vertex) as u32 {
