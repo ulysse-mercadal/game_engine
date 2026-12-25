@@ -196,7 +196,7 @@ impl Drag {
                 action: self.action(),
                 mesh: self.edited.mesh.clone(),
                 base: self.edited.mesh.clone(),
-                result,
+                result: Ok(result),
             });
         }
         self.act(ctx);
