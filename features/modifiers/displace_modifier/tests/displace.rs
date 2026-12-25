@@ -38,6 +38,7 @@ fn an_axis_replaces_the_surface() {
     let displace = Displace {
         pattern: Pattern::Clouds,
         direction: Direction::X,
+        size: 2.3,
         ..Displace::default()
     };
     let before = grid(8);
