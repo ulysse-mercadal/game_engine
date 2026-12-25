@@ -1,14 +1,16 @@
 @group(0) @binding(1) var mask: texture_2d<f32>;
 
-// In pixels.
+/// In pixels.
 const WIDTH: i32 = 2;
-// The image takes linear colors: #2BD96A, and white.
+/// #2BD96A, as the linear color that the image takes.
 const SELECTED: vec3f = vec3f(0.0242, 0.6939, 0.1441);
+/// White, as the linear color that the image takes.
 const HOVERED: vec3f = vec3f(1.0);
 
+/// Draws a line around what the mask has, softer at the end so that it has no steps. The mask
+/// can be smaller or larger than the image.
 @fragment
 fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    // The image can be smaller or larger than the view.
     let size = vec2i(textureDimensions(mask));
     let last = size - 1;
     let pixel = vec2i(place(position) * vec2f(size));
@@ -16,7 +18,6 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var around = vec2f(0.0);
     for (var y = -WIDTH; y <= WIDTH; y++) {
         for (var x = -WIDTH; x <= WIDTH; x++) {
-            // Softer at the end, for a line without steps.
             let part = saturate(f32(WIDTH) + 0.5 - length(vec2f(f32(x), f32(y))));
             let other = clamp(pixel + vec2i(x, y), vec2i(0), last);
             around = max(around, part * textureLoad(mask, other, 0).rg);

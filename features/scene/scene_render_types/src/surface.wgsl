@@ -1,23 +1,20 @@
-// What a material says about a point of its surface. It knows nothing about lights or
-// render modes, each mode calls it in its own way.
-
 struct SurfaceInput {
     position: vec3f,
-    // Of the front side, with a length of 1.
+    /// Of the front side, with a length of 1.
     normal: vec3f,
     uv: vec2f,
 }
 
 struct SurfaceOutput {
     color: vec3f,
-    // Of the front side, with a length of 1.
+    /// Of the front side, with a length of 1.
     normal: vec3f,
     roughness: f32,
     metallic: f32,
-    // How much ambient light reaches the point.
+    /// How much ambient light reaches the point.
     occlusion: f32,
     emission: vec3f,
-    // Nothing must be drawn there if false.
+    /// Nothing must be drawn there if false.
     visible: bool,
 }
 
@@ -28,7 +25,7 @@ struct Material {
     metallic: f32,
     opacity: f32,
     cutoff: f32,
-    // 0 without an image of normals.
+    /// 0 without an image of normals.
     relief: f32,
     occlusion: f32,
 }
@@ -45,8 +42,15 @@ struct Material {
 @group(1) @binding(9) var emission_image: texture_2d<f32>;
 @group(1) @binding(10) var emission_sampler: sampler;
 
-// Must be called for every pixel, not inside of a condition: images need to know how
-// fast the coordinates change from one pixel to the next.
+/// What the material says about a point of its surface. It knows nothing about lights or render
+/// modes, each mode calls it in its own way.
+///
+/// Must be called for every pixel, not inside of a condition: images need to know how fast the
+/// coordinates change from one pixel to the next.
+///
+/// # Arguments
+///
+/// * `in` - The point.
 fn surface(in: SurfaceInput) -> SurfaceOutput {
     let color = textureSample(color_image, color_sampler, in.uv);
     let shine = textureSample(roughness_metallic_image, roughness_metallic_sampler, in.uv);
@@ -64,8 +68,14 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
     );
 }
 
-// Turns a direction of the image of normals into one of the world. How the image is
-// laid on the surface is found from the neighbor pixels.
+/// Turns a direction of the image of normals into one of the world. How the image is laid on
+/// the surface is found from the neighbor pixels, whose order from top to bottom depends on the
+/// graphics API. Without coordinates for the images, the normal of the surface stays.
+///
+/// # Arguments
+///
+/// * `in` - The point.
+/// * `direction` - The one of the image, with the relief of the material.
 fn relief(in: SurfaceInput, direction: vec3f) -> vec3f {
     let position_x = dpdx(in.position);
     let position_y = dpdy(in.position);
@@ -73,11 +83,9 @@ fn relief(in: SurfaceInput, direction: vec3f) -> vec3f {
     let uv_y = dpdy(in.uv);
     let across_x = cross(position_y, in.normal);
     let across_y = cross(in.normal, position_x);
-    // The vertical axis of the screen depends on the graphics API.
     let side = select(-1.0, 1.0, dot(position_x, across_x) > 0.0);
     let right = side * (across_x * uv_x.x + across_y * uv_y.x);
     let bottom = side * (across_x * uv_x.y + across_y * uv_y.y);
-    // 0 if the mesh does not say how to lay images.
     let largest = max(dot(right, right), dot(bottom, bottom));
     if largest <= 0.0 {
         return in.normal;

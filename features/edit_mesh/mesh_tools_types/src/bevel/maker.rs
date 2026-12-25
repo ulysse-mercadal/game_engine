@@ -442,7 +442,6 @@ impl<'a> Maker<'a> {
 
     /// Fills a ring of curves with a round surface, made of one grid for each of them.
     ///
-    ///
     /// With an even number of segments, grids that touch each other share a line, and
     /// all of them the center. With an odd number they share nothing: a strip of faces
     /// goes between them, and a last face fills the center.
@@ -454,6 +453,47 @@ impl<'a> Maker<'a> {
     /// * `face` - What the new faces are made from.
     /// * `corner` - What the corners of the new faces are made from.
     fn patch(&mut self, vertex: u32, sides: &[Side], face: &Mix, corner: &Mix) {
+        let half = self.segments / 2;
+        let is_even = self.segments.is_multiple_of(2);
+        let grids = self.patch_grids(vertex, sides);
+        let mut quad = |corners: [u32; 4]| {
+            let corners = corners.map(|vertex| (vertex, corner.clone()));
+            self.builder.face(corners, face.clone());
+        };
+        for (index, grid) in grids.iter().enumerate() {
+            for along in 0..half {
+                for away in 0..half {
+                    let (near, far) = (&grid[along], &grid[along + 1]);
+                    quad([near[away], far[away], far[away + 1], near[away + 1]]);
+                }
+            }
+            if !is_even {
+                let next = &grids[(index + 1) % grids.len()];
+                for away in 0..half {
+                    let (near, far) = (away, away + 1);
+                    quad([
+                        grid[half][near],
+                        next[near][half],
+                        next[far][half],
+                        grid[half][far],
+                    ]);
+                }
+            }
+        }
+        if !is_even {
+            let ring = grids.iter().map(|grid| (grid[half][half], corner.clone()));
+            self.builder.face(ring, face.clone());
+        }
+    }
+
+    /// The vertices of the grids that fill a ring of curves. Those of the curves are already
+    /// there, and the others are made.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex of the old mesh that the surface replaces.
+    /// * `sides` - The curves, in order.
+    fn patch_grids(&mut self, vertex: u32, sides: &[Side]) -> Vec<Vec<Vec<u32>>> {
         let dome = Dome::new(self, vertex, sides);
         let half = self.segments / 2;
         let is_even = self.segments.is_multiple_of(2);
@@ -479,34 +519,7 @@ impl<'a> Maker<'a> {
             }
             grids.push(grid);
         }
-        let mut quad = |corners: [u32; 4]| {
-            let corners = corners.map(|vertex| (vertex, corner.clone()));
-            self.builder.face(corners, face.clone());
-        };
-        for (index, grid) in grids.iter().enumerate() {
-            for along in 0..half {
-                for away in 0..half {
-                    let (near, far) = (&grid[along], &grid[along + 1]);
-                    quad([near[away], far[away], far[away + 1], near[away + 1]]);
-                }
-            }
-            if !is_even {
-                let next = &grids[(index + 1) % count];
-                for away in 0..half {
-                    let (near, far) = (away, away + 1);
-                    quad([
-                        grid[half][near],
-                        next[near][half],
-                        next[far][half],
-                        grid[half][far],
-                    ]);
-                }
-            }
-        }
-        if !is_even {
-            let ring = grids.iter().map(|grid| (grid[half][half], corner.clone()));
-            self.builder.face(ring, face.clone());
-        }
+        grids
     }
 
     /// Adds a vertex and returns its number.

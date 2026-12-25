@@ -3,7 +3,7 @@ struct Influence {
     weights: vec4f,
 }
 
-// Three numbers for the position, three for the normal, and two for the image.
+/// Three numbers for the position, three for the normal, and two for the image.
 const SIZE: u32 = 8u;
 
 @group(0) @binding(0) var<storage, read> vertices: array<f32>;
@@ -11,6 +11,7 @@ const SIZE: u32 = 8u;
 @group(0) @binding(2) var<storage, read> moves: array<mat4x4f>;
 @group(0) @binding(3) var<storage, read_write> bent: array<f32>;
 
+/// Moves a vertex with the bones that pull it. What nothing pulls stays there.
 @compute @workgroup_size(64)
 fn bend(@builtin(global_invocation_id) id: vec3u) {
     let index = id.x;
@@ -29,7 +30,6 @@ fn bend(@builtin(global_invocation_id) id: vec3u) {
             total += weight;
         }
     }
-    // What nothing pulls stays there.
     let still = 1.0 - total;
     moved += mat4x4f(
         still, 0.0, 0.0, 0.0,
@@ -45,7 +45,13 @@ fn bend(@builtin(global_invocation_id) id: vec3u) {
     bent[first + 7u] = vertices[first + 7u];
 }
 
-// Normals stay at a right angle even if the matrix stretches.
+/// Turns a normal, which stays at a right angle even if the matrix stretches. Returns it with a
+/// length of 1, or as it was if the matrix flattens it.
+///
+/// # Arguments
+///
+/// * `matrix` - How the surface moves.
+/// * `normal` - The normal, of any length.
 fn turn_normal(matrix: mat4x4f, normal: vec3f) -> vec3f {
     let x = matrix[0].xyz;
     let y = matrix[1].xyz;
@@ -56,10 +62,21 @@ fn turn_normal(matrix: mat4x4f, normal: vec3f) -> vec3f {
     return select(normal, turned * side / size, size > 0.0);
 }
 
+/// Reads three numbers of a vertex, before it moves.
+///
+/// # Arguments
+///
+/// * `first` - Index of the first one.
 fn load(first: u32) -> vec3f {
     return vec3f(vertices[first], vertices[first + 1u], vertices[first + 2u]);
 }
 
+/// Writes three numbers of a vertex, once it is moved.
+///
+/// # Arguments
+///
+/// * `first` - Index of the first one.
+/// * `value` - The numbers.
 fn store(first: u32, value: vec3f) {
     bent[first] = value.x;
     bent[first + 1u] = value.y;

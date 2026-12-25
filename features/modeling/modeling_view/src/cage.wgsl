@@ -1,8 +1,8 @@
 struct Cage {
     place: mat4x4f,
-    // Pixels in a point of the screen.
+    /// Pixels in a point of the screen.
     scale: f32,
-    // How much of what is behind the surface is shown.
+    /// How much of what is behind the surface is shown.
     behind: f32,
 }
 
@@ -14,17 +14,21 @@ const SELECTED: u32 = 1u;
 const SEAM: u32 = 2u;
 const SHARP: u32 = 4u;
 
-// The image takes linear colors: #2BD96A for the selection, #FF5A4D for seams, #4DC3FF for
-// sharp edges.
+/// #2BD96A, as the linear color that the image takes.
 const SELECTED_COLOR: vec3f = vec3f(0.0242, 0.6939, 0.1441);
+/// #FF5A4D, as the linear color that the image takes.
 const SEAM_COLOR: vec3f = vec3f(1.0, 0.1022, 0.0742);
+/// #4DC3FF, as the linear color that the image takes.
 const SHARP_COLOR: vec3f = vec3f(0.0742, 0.5457, 1.0);
 const EDGE_COLOR: vec3f = vec3f(0.004);
 
-// In points of the screen.
+/// In points of the screen.
 const LINE_WIDTH: f32 = 1.2;
+/// In points of the screen, for a seam or a sharp edge.
 const MARK_WIDTH: f32 = 2.4;
+/// In points of the screen.
 const POINT_SIZE: f32 = 5.5;
+/// How much the color of a selected face hides.
 const FILL: f32 = 0.22;
 
 const CORNERS = array(
@@ -36,31 +40,55 @@ const CORNERS = array(
     vec2f(-1.0, 1.0),
 );
 
+/// Size of the image, in pixels.
 fn image_size() -> vec2f {
     return vec2f(textureDimensions(depth));
 }
 
+/// Where a point of the mesh is in the view, before perspective.
+///
+/// # Arguments
+///
+/// * `position` - The point, in the object.
 fn to_clip(position: vec3f) -> vec4f {
     return view.projection * cage.place * vec4f(position, 1.0);
 }
 
-// Pixels from the top left.
+/// Where a point of the view is in the image, in pixels from the top left.
+///
+/// # Arguments
+///
+/// * `clip` - The point, before perspective.
+/// * `size` - Size of the image, in pixels.
 fn to_pixels(clip: vec4f, size: vec2f) -> vec2f {
     return (clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5) * size;
 }
 
+/// Moves a point of the view to a pixel, at the same depth.
+///
+/// # Arguments
+///
+/// * `pixel` - The pixel, from the top left.
+/// * `clip` - The point, before perspective.
+/// * `size` - Size of the image, in pixels.
 fn from_pixels(pixel: vec2f, clip: vec4f, size: vec2f) -> vec4f {
     let place = (pixel / size - 0.5) * vec2f(2.0, -2.0);
     return vec4f(place * clip.w, clip.zw);
 }
 
-// How much of something at a pixel is shown, given its depth there: all of it in front of the
-// surface.
+/// How much of something at a pixel is shown: all of it in front of the surface.
+///
+/// A small margin on the depth keeps what is on the surface from flickering. It is added in a
+/// plan, where the depth changes by the same amount for each meter, and multiplied with
+/// perspective, where it does not.
+///
+/// # Arguments
+///
+/// * `pixel` - The pixel, from the top left.
+/// * `own` - Depth of what is drawn there.
 fn shown(pixel: vec2f, own: f32) -> f32 {
     let last = vec2i(textureDimensions(depth)) - 1;
     let surface = textureLoad(depth, clamp(vec2i(pixel), vec2i(0), last), 0).r;
-    // What is on the surface must not flicker. The depth of a plan changes by the same amount
-    // for each meter.
     let moved = select(own + 2e-5, own * 1.002, view.is_perspective > 0.0);
     return select(cage.behind, 1.0, moved >= surface);
 }
@@ -69,6 +97,7 @@ struct Fill {
     @builtin(position) clip: vec4f,
 }
 
+/// A corner of a selected face.
 @vertex
 fn fill_vertex(
     @builtin(vertex_index) index: u32,
@@ -80,6 +109,7 @@ fn fill_vertex(
     return Fill(to_clip(corners[index]));
 }
 
+/// The color over a selected face.
 @fragment
 fn fill(in: Fill) -> @location(0) vec4f {
     return vec4f(SELECTED_COLOR, FILL * shown(in.clip.xy, in.clip.z));
@@ -88,17 +118,24 @@ fn fill(in: Fill) -> @location(0) vec4f {
 struct Line {
     @builtin(position) clip: vec4f,
     @location(0) selected: f32,
-    // From the middle of the line, in pixels.
+    /// From the middle of the line, in pixels.
     @location(1) @interpolate(linear) from_middle: f32,
     @location(2) @interpolate(flat, either) across: vec2f,
     @location(3) @interpolate(flat, either) flags: u32,
 }
 
+/// Half of the width of a line, in pixels. An edge with a mark is wider.
+///
+/// # Arguments
+///
+/// * `flags` - What the edge is.
 fn half_width(flags: u32) -> f32 {
     let is_marked = (flags & (SEAM | SHARP)) != 0u;
     return select(LINE_WIDTH, MARK_WIDTH, is_marked) * cage.scale / 2.0;
 }
 
+/// A corner of the rectangle that an edge is drawn in. Only the part in front of the eye is
+/// drawn, with half a pixel more on each side for soft borders.
 @vertex
 fn line_vertex(
     @builtin(vertex_index) index: u32,
@@ -109,7 +146,6 @@ fn line_vertex(
 ) -> Line {
     var a = to_clip(start);
     var b = to_clip(end);
-    // The part that is in front of the eye.
     let in_front = vec2f(a.w - a.z, b.w - b.z);
     if in_front.x < 0.0 && in_front.y < 0.0 {
         return Line(vec4f(0.0, 0.0, 0.0, 0.0), 0.0, 0.0, vec2f(0.0), 0u);
@@ -128,7 +164,6 @@ fn line_vertex(
     let across = vec2f(-along.y, along.x);
     var corners = CORNERS;
     let corner = corners[index];
-    // Half a pixel more on each side, for soft borders.
     let half = half_width(start_flags) + 0.5;
     let is_end = corner.x > 0.0;
     let clip = select(a, b, is_end);
@@ -143,6 +178,8 @@ fn line_vertex(
     );
 }
 
+/// The color of an edge: the one of its mark, which turns into the one of the selection towards a
+/// selected end.
 @fragment
 fn line(in: Line) -> @location(0) vec4f {
     var color = EDGE_COLOR;
@@ -164,6 +201,7 @@ struct Point {
     @location(2) @interpolate(flat, either) flags: u32,
 }
 
+/// A corner of the square that a vertex is drawn in. Nothing is drawn behind the eye.
 @vertex
 fn point_vertex(
     @builtin(vertex_index) index: u32,
@@ -182,6 +220,7 @@ fn point_vertex(
     return Point(vec4f(placed.xyz / placed.w, 1.0), from_middle, middle, flags);
 }
 
+/// The color of a vertex, in a disk with a soft border.
 @fragment
 fn point(in: Point) -> @location(0) vec4f {
     let is_selected = (in.flags & SELECTED) != 0u;

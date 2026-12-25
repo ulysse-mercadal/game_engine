@@ -38,6 +38,30 @@ struct Installed {
     plugin: Box<dyn EditorPlugin>,
 }
 
+/// The ids of what the plugins add, such as their panels, each with its plugin.
+#[derive(Default)]
+struct Owners(Vec<(&'static str, &'static str)>);
+
+impl Owners {
+    /// Notes who adds an item.
+    ///
+    /// # Arguments
+    ///
+    /// * `resource` - The id of the item.
+    /// * `plugin` - The id of the plugin that adds it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a plugin already adds an item with this id.
+    fn add(&mut self, resource: &'static str, plugin: &'static str) -> Result<(), PluginError> {
+        if let Some((_, owner)) = self.0.iter().find(|(id, _)| *id == resource) {
+            return Err(PluginError::ResourceConflict { resource, owner });
+        }
+        self.0.push((resource, plugin));
+        Ok(())
+    }
+}
+
 /// What saves the files of a plugin.
 pub struct Saver {
     /// The id of the plugin.
@@ -397,10 +421,10 @@ impl Panels {
             removed.contains(&id) || added.iter().any(|new| new.manifest.id == id)
         };
         let kept = self.plugins.iter().filter(|plugin| !is_replaced(plugin));
-        let mut owners: Vec<(&str, &'static str)> = Vec::new();
-        let mut workspaces: Vec<(&str, &'static str)> = Vec::new();
-        let mut actions: Vec<(&str, &'static str)> = Vec::new();
         let mut definitions: Vec<(Definition, &'static str)> = Vec::new();
+        let mut panels = Owners::default();
+        let mut actions = Owners::default();
+        let mut workspaces = Owners::default();
         for plugin in kept.chain(added) {
             let id = plugin.manifest.id;
             for new in &plugin.definitions {
@@ -414,25 +438,13 @@ impl Panels {
                 definitions.push((*new, id));
             }
             for panel in &plugin.panels {
-                if let Some((_, owner)) = owners.iter().find(|(id, _)| *id == panel.id) {
-                    let resource = panel.id;
-                    return Err(PluginError::ResourceConflict { resource, owner });
-                }
-                owners.push((panel.id, id));
+                panels.add(panel.id, id)?;
             }
             for action in &plugin.actions {
-                let resource = action.look().id;
-                if let Some((_, owner)) = actions.iter().find(|(id, _)| *id == resource) {
-                    return Err(PluginError::ResourceConflict { resource, owner });
-                }
-                actions.push((resource, id));
+                actions.add(action.look().id, id)?;
             }
             for workspace in &plugin.workspaces {
-                let resource = workspace.id;
-                if let Some((_, owner)) = workspaces.iter().find(|(id, _)| *id == resource) {
-                    return Err(PluginError::ResourceConflict { resource, owner });
-                }
-                workspaces.push((resource, id));
+                workspaces.add(workspace.id, id)?;
             }
         }
         Ok(())
