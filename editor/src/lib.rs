@@ -5,6 +5,7 @@ mod actions;
 mod assistant;
 mod bars;
 mod dialogs;
+mod disk;
 mod dock;
 mod editor;
 mod file_picker;
