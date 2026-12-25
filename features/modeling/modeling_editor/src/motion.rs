@@ -574,4 +574,28 @@ mod tests {
             assert_same(gesture, |gesture, direction| gesture.factors() * direction);
         }
     }
+
+    /// In the mesh, some of these axes go away from the user although they are seen coming.
+    #[test]
+    fn a_stretched_object_turns_the_way_the_mouse_does() {
+        let views = [Vec3::new(-0.3, 0.5, 0.8), Vec3::new(0.8, -0.1, 0.6)];
+        let limits = AXES.map(|axis| [Limit::Axis(axis), Limit::Plane(axis)]);
+        let limits = limits.into_iter().flatten().map(Some).chain([None]);
+        for limit in limits {
+            for view in views {
+                let gesture = Gesture {
+                    angle: 0.5,
+                    view: view.normalize(),
+                    limit,
+                    ..Gesture::default()
+                };
+                assert_same(gesture, |gesture, direction| {
+                    let (axis, angle) = gesture.turn();
+                    let seen = (gesture.object * axis).normalize();
+                    let turn = Quat::from_axis_angle(seen, angle);
+                    gesture.object.inverse() * (turn * (gesture.object * direction))
+                });
+            }
+        }
+    }
 }

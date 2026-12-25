@@ -238,7 +238,6 @@ fn a_bump_keeps_its_angles_or_its_size() {
     assert!(same_sizes < same_angles * 0.7, "{same_sizes} {same_angles}");
 }
 
-/// The square is turned by a quarter, and half as large.
 /// A ball with a small hole at the top. Its sides cannot keep their lengths in the image.
 #[test]
 fn a_bag_is_not_folded() {
@@ -275,6 +274,7 @@ fn a_bag_is_not_folded() {
     }
 }
 
+/// The square is turned by a quarter, and half as large.
 #[test]
 fn pins_stay_where_they_are() {
     let mesh = grid(10, false, |place| place.extend(0.0));
