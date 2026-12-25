@@ -1,4 +1,4 @@
-use crate::{Commands, Selection, Workspace, WorldView};
+use crate::{Commands, ComponentLook, Selection, Workspace, WorldView};
 use bevy_reflect::std_traits::ReflectDefault;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use engine_api::ecs::{Component, ComponentDescriptor, Entity, Value};
@@ -169,6 +169,9 @@ pub struct ActionKind {
     /// Its settings, with the id that `kind` gets. The documentation of their type is what an AI
     /// reads.
     pub settings: ComponentDescriptor,
+    /// The units and the limits of its settings. Without it, they are those of the look that was
+    /// registered with the same id.
+    pub look: Option<ComponentLook>,
 }
 
 /// Settings whose type depends on the [kind](Action::kinds) of the action. Those that are missing
