@@ -15,10 +15,10 @@ const ALWAYS: TextureUsages = TextureUsages::TEXTURE_BINDING.union(TextureUsages
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
-/// * `order` - index of the passes to run, in order
-/// * `capabilities` - what the GPU can do
-/// * `size` - size of the image, in pixels
+/// * `passes` - Every pass of the pipeline.
+/// * `order` - Index of the passes to run, in order.
+/// * `capabilities` - What the GPU can do.
+/// * `size` - Size of the image, in pixels.
 ///
 /// # Errors
 ///
@@ -76,9 +76,9 @@ pub fn allocate(
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
-/// * `index` - index of the pass
-/// * `access` - finds the resource of an output
+/// * `passes` - Every pass of the pipeline.
+/// * `index` - Index of the pass.
+/// * `access` - Finds the resource of an output.
 fn step(passes: &Passes, index: usize, access: impl Fn(Source) -> Access) -> Step {
     let Pass {
         id, desc, inputs, ..
@@ -117,7 +117,7 @@ impl Resources<'_> {
     ///
     /// # Arguments
     ///
-    /// * `index` - index of the pass
+    /// * `index` - Index of the pass.
     fn create_outputs(&mut self, index: usize) {
         let pass = &self.passes.all[index];
         for (output, port) in pass.desc.outputs.iter().enumerate() {
@@ -135,8 +135,8 @@ impl Resources<'_> {
     ///
     /// # Arguments
     ///
-    /// * `pass` - pass that writes the output
-    /// * `port` - output to create
+    /// * `pass` - Pass that writes the output.
+    /// * `port` - Output to create.
     fn create_output(&mut self, pass: &Pass, port: &OutputPort) -> Result<usize, Option<Problem>> {
         let desc = match &port.content {
             Output::Updated { input, write } => {
@@ -161,9 +161,9 @@ impl Resources<'_> {
     ///
     /// # Arguments
     ///
-    /// * `pass` - pass that writes the output
-    /// * `port` - output of the pass
-    /// * `desc` - what the node says about the texture
+    /// * `pass` - Pass that writes the output.
+    /// * `port` - Output of the pass.
+    /// * `desc` - What the node says about the texture.
     fn texture(
         &self,
         pass: &Pass,
@@ -193,9 +193,9 @@ impl Resources<'_> {
     ///
     /// # Arguments
     ///
-    /// * `pass` - pass that writes the output
-    /// * `port` - output of the pass
-    /// * `input` - name of the input that the output follows
+    /// * `pass` - Pass that writes the output.
+    /// * `port` - Output of the pass.
+    /// * `input` - Name of the input that the output follows.
     fn followed(
         &self,
         pass: &Pass,
@@ -214,9 +214,9 @@ impl Resources<'_> {
     ///
     /// # Arguments
     ///
-    /// * `pass` - pass that writes the output
-    /// * `port` - output of the pass
-    /// * `input` - name of the input that the output follows
+    /// * `pass` - Pass that writes the output.
+    /// * `port` - Output of the pass.
+    /// * `input` - Name of the input that the output follows.
     fn followed_texture(
         &self,
         pass: &Pass,
@@ -233,7 +233,7 @@ impl Resources<'_> {
     ///
     /// # Arguments
     ///
-    /// * `order` - index of the passes to run, in order
+    /// * `order` - Index of the passes to run, in order.
     fn check(&mut self, order: &[usize]) {
         for resource in &self.all {
             let (step, output) = &resource.created_by;
@@ -267,18 +267,19 @@ impl Resources<'_> {
     ///
     /// # Arguments
     ///
-    /// * `source` - output of a pass
+    /// * `source` - Output of a pass.
     fn desc(&self, source: Source) -> ResourceDesc {
         self.all[self.of_output[&(source.pass, source.output)]].desc
     }
 }
 
-/// Reports an output that depends on an input without a resource of this frame.
+/// Reports an output that depends on an input that is not linked to a suitable
+/// resource of this frame.
 ///
 /// # Arguments
 ///
-/// * `port` - output of the pass
-/// * `input` - name of the input that the output follows
+/// * `port` - Output of the pass.
+/// * `input` - Name of the input that the output follows.
 fn nothing_to_follow(port: &OutputPort, input: &str) -> Problem {
     Problem::NothingToFollow {
         output: port.name.clone(),
@@ -290,8 +291,8 @@ fn nothing_to_follow(port: &OutputPort, input: &str) -> Problem {
 ///
 /// # Arguments
 ///
-/// * `input` - what the input reads
-/// * `resource` - what it is linked to
+/// * `input` - What the input reads.
+/// * `resource` - What it is linked to.
 fn is_readable(input: InputKind, resource: ResourceDesc) -> bool {
     match (input, resource) {
         (InputKind::Buffer, ResourceDesc::Buffer(_)) => true,
@@ -306,9 +307,9 @@ fn is_readable(input: InputKind, resource: ResourceDesc) -> bool {
 ///
 /// # Arguments
 ///
-/// * `output` - name of the output
-/// * `desc` - what the resource is
-/// * `capabilities` - what the GPU can do
+/// * `output` - Name of the output.
+/// * `desc` - What the resource is.
+/// * `capabilities` - What the GPU can do.
 fn check_supported(
     output: &str,
     desc: ResourceDesc,
@@ -346,8 +347,8 @@ fn check_supported(
 ///
 /// # Arguments
 ///
-/// * `size` - width and height, in pixels
-/// * `scale` - what to multiply them by
+/// * `size` - Width and height, in pixels.
+/// * `scale` - What to multiply them by.
 fn scaled(size: [u32; 2], scale: f32) -> [u32; 2] {
     size.map(|side| ((side as f32 * scale).round() as u32).max(1))
 }
@@ -360,9 +361,9 @@ fn scaled(size: [u32; 2], scale: f32) -> [u32; 2] {
 ///
 /// # Arguments
 ///
-/// * `resources` - resources of the plan
-/// * `steps` - passes to run, in order
-/// * `output` - the final image
+/// * `resources` - Resources of the plan.
+/// * `steps` - Passes to run, in order.
+/// * `output` - The final image.
 fn share_memory(
     resources: &mut [Resource],
     steps: &[Step],
@@ -394,9 +395,9 @@ fn share_memory(
 ///
 /// # Arguments
 ///
-/// * `resources` - resources of the plan
-/// * `steps` - passes to run, in order
-/// * `output` - the final image
+/// * `resources` - Resources of the plan.
+/// * `steps` - Passes to run, in order.
+/// * `output` - The final image.
 fn keep_history(resources: &mut [Resource], steps: &[Step], output: Access) {
     let inputs = steps.iter().flat_map(|step| &step.inputs);
     let reads = inputs.map(|(_, access)| *access).chain([output]);
@@ -410,9 +411,9 @@ fn keep_history(resources: &mut [Resource], steps: &[Step], output: Access) {
 ///
 /// # Arguments
 ///
-/// * `resources` - number of resources
-/// * `steps` - passes to run, in order
-/// * `output` - index of the final image
+/// * `resources` - Number of resources.
+/// * `steps` - Passes to run, in order.
+/// * `output` - Index of the final image.
 fn last_use(resources: usize, steps: &[Step], output: usize) -> Vec<Option<usize>> {
     let mut last = vec![None; resources];
     for (index, step) in steps.iter().enumerate() {
@@ -437,7 +438,7 @@ impl SharedMemory {
     ///
     /// # Arguments
     ///
-    /// * `desc` - resource that needs memory
+    /// * `desc` - Resource that needs memory.
     fn take(&mut self, desc: ResourceDesc) -> usize {
         match desc {
             ResourceDesc::Texture(texture) => {
@@ -456,8 +457,8 @@ impl SharedMemory {
     ///
     /// # Arguments
     ///
-    /// * `desc` - resource that is not used anymore
-    /// * `slot` - its slot
+    /// * `desc` - Resource that is not used anymore.
+    /// * `slot` - Its slot.
     fn release(&mut self, desc: ResourceDesc, slot: usize) {
         match desc {
             ResourceDesc::Texture(_) => self.textures.free.push(slot),
@@ -485,8 +486,8 @@ impl<T> Slots<T> {
     ///
     /// # Arguments
     ///
-    /// * `fits` - tells whether a free slot can be used
-    /// * `new` - slot to add if none does
+    /// * `fits` - Tells whether a free slot can be used.
+    /// * `new` - Slot to add if none does.
     fn take(&mut self, fits: impl Fn(&T) -> bool, new: T) -> usize {
         match self.free.iter().position(|slot| fits(&self.all[*slot])) {
             Some(position) => self.free.swap_remove(position),

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
+/// * `passes` - Every pass of the pipeline.
 ///
 /// # Errors
 ///
@@ -30,8 +30,8 @@ pub fn order(passes: &Passes) -> Result<Vec<usize>, Vec<GraphError>> {
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
-/// * `used` - whether each pass contributes to the image
+/// * `passes` - Every pass of the pipeline.
+/// * `used` - Whether each pass contributes to the image.
 fn order_used(passes: &Passes, used: &[bool]) -> Result<Vec<usize>, GraphError> {
     let updates = Updates::new(passes, used)?;
     let mut before = vec![Vec::new(); passes.all.len()];
@@ -53,7 +53,7 @@ fn order_used(passes: &Passes, used: &[bool]) -> Result<Vec<usize>, GraphError> 
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
+/// * `passes` - Every pass of the pipeline.
 fn used(passes: &Passes) -> Vec<bool> {
     let mut used = vec![false; passes.all.len()];
     let mut waiting = vec![passes.output.pass];
@@ -74,8 +74,8 @@ impl Updates {
     ///
     /// # Arguments
     ///
-    /// * `passes` - every pass of the pipeline
-    /// * `used` - whether each pass contributes to the image
+    /// * `passes` - Every pass of the pipeline.
+    /// * `used` - Whether each pass contributes to the image.
     fn new(passes: &Passes, used: &[bool]) -> Result<Self, GraphError> {
         let mut updates = HashMap::new();
         for (index, pass) in passes.all.iter().enumerate().filter(|(i, _)| used[*i]) {
@@ -101,9 +101,9 @@ impl Updates {
     ///
     /// # Arguments
     ///
-    /// * `passes` - every pass of the pipeline
-    /// * `reader` - pass that reads
-    /// * `source` - output that is read
+    /// * `passes` - Every pass of the pipeline.
+    /// * `reader` - Pass that reads.
+    /// * `source` - Output that is read.
     fn check_read(
         &self,
         passes: &Passes,
@@ -126,7 +126,7 @@ impl Updates {
     ///
     /// # Arguments
     ///
-    /// * `passes` - every pass of the pipeline
+    /// * `passes` - Every pass of the pipeline.
     fn check_final(&self, passes: &Passes) -> Result<(), GraphError> {
         let source = passes.output;
         match self.0.get(&(source.pass, source.output)) {
@@ -142,9 +142,9 @@ impl Updates {
     ///
     /// # Arguments
     ///
-    /// * `passes` - every pass of the pipeline
-    /// * `source` - output that is read
-    /// * `updater` - pass that changes the output
+    /// * `passes` - Every pass of the pipeline.
+    /// * `source` - Output that is read.
+    /// * `updater` - Pass that changes the output.
     fn read_after_update(&self, passes: &Passes, source: Source, updater: usize) -> Problem {
         Problem::ReadAfterUpdate {
             output: passes.link(source),
@@ -157,8 +157,8 @@ impl Updates {
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
-/// * `pass` - pass to look at
+/// * `passes` - Every pass of the pipeline.
+/// * `pass` - Pass to look at.
 fn updated_inputs<'a>(
     passes: &'a Passes,
     pass: usize,
@@ -184,15 +184,15 @@ enum Visit {
 /// Puts each pass after those it needs. Goes depth-first, so that a texture is read
 /// soon after it is written and its memory can be used again.
 ///
-/// Every pass is a starting point, because one that is only linked to the previous
+/// Every used pass is a starting point, because one that is only linked to the previous
 /// frame cannot be reached from the output. The path holds the passes being visited,
 /// with the number of their dependencies already seen.
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
-/// * `used` - whether each pass contributes to the image
-/// * `before` - passes that each pass needs
+/// * `passes` - Every pass of the pipeline.
+/// * `used` - Whether each pass contributes to the image.
+/// * `before` - Passes that each pass needs.
 fn sort(passes: &Passes, used: &[bool], before: &[Vec<usize>]) -> Result<Vec<usize>, GraphError> {
     let mut visits = vec![Visit::Never; before.len()];
     let mut order = Vec::new();
@@ -226,9 +226,9 @@ fn sort(passes: &Passes, used: &[bool], before: &[Vec<usize>]) -> Result<Vec<usi
 ///
 /// # Arguments
 ///
-/// * `passes` - every pass of the pipeline
-/// * `path` - passes being visited, with the number of their dependencies already seen
-/// * `back_to` - pass of the path that is needed again
+/// * `passes` - Every pass of the pipeline.
+/// * `path` - Passes being visited, with the number of their dependencies already seen.
+/// * `back_to` - Pass of the path that is needed again.
 fn cycle(passes: &Passes, path: &[(usize, usize)], back_to: usize) -> GraphError {
     let start = path.iter().position(|(pass, _)| *pass == back_to);
     let cycle = &path[start.unwrap_or(0)..];

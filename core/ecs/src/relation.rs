@@ -53,7 +53,7 @@ impl Links {
     ///
     /// # Arguments
     ///
-    /// * `target` - The entity that it aims at.
+    /// * `target` - The entity that they aim at.
     pub fn sources(&self, target: Entity) -> &[Entity] {
         self.sources.get(&target).map_or(&[], Vec::as_slice)
     }

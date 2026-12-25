@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 ///
 /// # Arguments
 ///
-/// * `nodes` - description of each node
+/// * `nodes` - Description of each node.
 ///
 /// # Errors
 ///
@@ -28,7 +28,7 @@ pub fn check(nodes: &BTreeMap<String, NodeDesc>) -> Result<(), Vec<GraphError>> 
 ///
 /// # Arguments
 ///
-/// * `desc` - what the node says about itself
+/// * `desc` - What the node says about itself.
 fn check_node(desc: &NodeDesc) -> Result<(), String> {
     check_unique("inputs", desc.inputs.iter().map(|port| &port.name))?;
     check_unique("outputs", desc.outputs.iter().map(|port| &port.name))?;
@@ -48,8 +48,8 @@ fn check_node(desc: &NodeDesc) -> Result<(), String> {
 ///
 /// # Arguments
 ///
-/// * `what` - what the names are for, in the plural
-/// * `names` - names to compare
+/// * `what` - What the names are for, in the plural.
+/// * `names` - Names to compare.
 fn check_unique<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Result<(), String> {
     let mut seen = HashSet::new();
     for name in names {
@@ -64,8 +64,8 @@ fn check_unique<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Resu
 ///
 /// # Arguments
 ///
-/// * `desc` - what the node says about itself
-/// * `output` - what the output holds
+/// * `desc` - What the node says about itself.
+/// * `output` - What the output holds.
 fn check_output(desc: &NodeDesc, output: &Output) -> Result<(), String> {
     match output {
         Output::Buffer(_) => Ok(()),
@@ -81,8 +81,8 @@ fn check_output(desc: &NodeDesc, output: &Output) -> Result<(), String> {
 ///
 /// # Arguments
 ///
-/// * `desc` - what the node says about itself
-/// * `texture` - texture that the node writes
+/// * `desc` - What the node says about itself.
+/// * `texture` - Texture that the node writes.
 fn check_texture(desc: &NodeDesc, texture: &TextureDesc) -> Result<(), String> {
     if let Format::Input(input) = &texture.format {
         check_followed(desc, input)?;
@@ -109,8 +109,8 @@ fn check_texture(desc: &NodeDesc, texture: &TextureDesc) -> Result<(), String> {
 ///
 /// # Arguments
 ///
-/// * `desc` - what the node says about itself
-/// * `input` - name of the input
+/// * `desc` - What the node says about itself.
+/// * `input` - Name of the input.
 fn check_followed(desc: &NodeDesc, input: &str) -> Result<(), String> {
     match desc.input(input) {
         Some(port) if port.kind != InputKind::Buffer => Ok(()),

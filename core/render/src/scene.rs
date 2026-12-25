@@ -9,8 +9,8 @@ use render_api::{ExtractContext, Extractor, Extractors};
 ///
 /// # Arguments
 ///
-/// * `needed` - name of a node and one of its needs, for each need
-/// * `context` - where the scene is read, and where its data goes
+/// * `needed` - Name of a node and one of its needs, for each need.
+/// * `context` - Where the scene is read, and where its data goes.
 ///
 /// # Errors
 ///
@@ -40,9 +40,9 @@ pub fn extract<'a>(
 ///
 /// # Arguments
 ///
-/// * `need` - data that a node asks for
-/// * `extensions` - what the plugins provide
-/// * `context` - where the scene is read, and where its data goes
+/// * `need` - Data that a node asks for.
+/// * `extensions` - What the plugins provide.
+/// * `context` - Where the scene is read, and where its data goes.
 fn extract_one(
     need: Definition,
     extensions: &Extensions,
@@ -65,8 +65,8 @@ type Found<'a> = (Extension<'a, dyn Extractor>, Definition);
 ///
 /// # Arguments
 ///
-/// * `name` - name of the data
-/// * `extensions` - what the plugins provide
+/// * `name` - Name of the data.
+/// * `extensions` - What the plugins provide.
 fn find<'a>(name: &'static str, extensions: &'a Extensions) -> Result<Found<'a>, Problem> {
     let extractors = extensions.get::<Extractors>();
     let described = extractors.filter_map(|item| {
