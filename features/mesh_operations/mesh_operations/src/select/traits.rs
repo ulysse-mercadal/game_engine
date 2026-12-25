@@ -1,10 +1,10 @@
 //! Finds elements by what they are.
 
-use crate::common::{Compare, Elements, beside, groups, middle, with_found};
+use crate::common::{Compare, Elements, beside, middle, with_found};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
-use mesh_tools_types::active;
+use mesh_tools_types::{active, groups};
 use modeling_types::{Operation, OperationError};
 
 /// Selects the edges where the surface turns a lot.

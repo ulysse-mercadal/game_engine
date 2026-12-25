@@ -1,7 +1,8 @@
-use crate::common::{Elements, agreeing, groups, selected};
+use crate::common::{Elements, agreeing, selected};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
+use mesh_tools_types::groups;
 use modeling_types::{Operation, OperationError};
 use std::collections::HashMap;
 

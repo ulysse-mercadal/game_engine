@@ -1,12 +1,12 @@
 //! Opens a mesh along its edges.
 
-use crate::common::{groups, is_hidden, membership, selected, with_selection};
+use crate::common::{is_hidden, membership, selected, with_selection};
 use crate::drawing::Drawing;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Selection, groups};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

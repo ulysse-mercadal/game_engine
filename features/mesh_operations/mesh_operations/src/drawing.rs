@@ -62,6 +62,15 @@ impl<'a> Drawing<'a> {
         self.near
     }
 
+    /// Where a vertex is, one of the mesh or a new one.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn place(&self, vertex: u32) -> Vec3 {
+        self.places[vertex as usize]
+    }
+
     /// The vertex at a point of an edge. It is a new one if there is none there.
     ///
     /// # Arguments

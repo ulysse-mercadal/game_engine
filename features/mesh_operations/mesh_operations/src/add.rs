@@ -1,5 +1,11 @@
 //! Simple shapes to start from. Each one is added to the mesh, in its center, and selected.
 
+mod icosphere;
+mod knot;
+
+pub use icosphere::AddIcosphere;
+pub use knot::AddKnot;
+
 use crate::common::with_selection;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, names};

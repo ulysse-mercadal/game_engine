@@ -1,9 +1,9 @@
-use crate::common::{agreeing, groups, selected};
+use crate::common::{agreeing, selected};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, NearPoints, names};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{Selection, merge, picks, weld};
+use mesh_tools_types::{Selection, groups, merge, picks, weld};
 use modeling_types::{Operation, OperationError};
 use std::collections::BTreeMap;
 
