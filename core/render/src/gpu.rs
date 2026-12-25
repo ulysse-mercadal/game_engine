@@ -25,6 +25,14 @@ pub enum GpuError {
 
 impl Gpu {
     /// Opens the fastest card that supports one of `backends`, without a window.
+    ///
+    /// # Arguments
+    ///
+    /// * `backends` - The graphics APIs to try.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no card is found, or if it cannot be opened.
     pub fn headless(backends: Backends) -> Result<Self, GpuError> {
         let instance = Instance::new(InstanceDescriptor {
             backends,
@@ -34,10 +42,25 @@ impl Gpu {
     }
 
     /// Opens the fastest card that can draw in a window.
+    ///
+    /// # Arguments
+    ///
+    /// * `instance` - What the surface was made from.
+    /// * `surface` - The surface of the window.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no card can draw in the window, or if it cannot be opened.
     pub fn for_surface(instance: Instance, surface: &Surface) -> Result<Self, GpuError> {
         Self::open(instance, Some(surface))
     }
 
+    /// Opens the fastest card.
+    ///
+    /// # Arguments
+    ///
+    /// * `instance` - What looks for the cards.
+    /// * `surface` - The window to draw in, if there is one.
     fn open(instance: Instance, surface: Option<&Surface>) -> Result<Self, GpuError> {
         let options = RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
@@ -57,6 +80,10 @@ impl Gpu {
     }
 
     /// How to open a card so that nodes can use all it can do.
+    ///
+    /// # Arguments
+    ///
+    /// * `adapter` - The card.
     pub fn descriptor(adapter: &Adapter) -> DeviceDescriptor<'static> {
         DeviceDescriptor {
             label: Some("engine"),
@@ -68,10 +95,20 @@ impl Gpu {
 
     /// Copies the pixels of a color texture, row by row from the top. This waits for
     /// the card, so it is meant for exports and tests, not for each frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `texture` - The texture.
+    ///
+    /// # Errors
+    ///
+    /// Fails if its format has no fixed size for a pixel, or if the card cannot give
+    /// the pixels.
     pub fn read(&self, texture: &Texture) -> Result<Vec<u8>, GpuError> {
         Readback::start(&self.device, &self.queue, texture)?.wait(&self.device)
     }
 
+    /// Name, maker and driver of the card.
     pub fn info(&self) -> AdapterInfo {
         self.adapter.get_info()
     }
@@ -79,6 +116,10 @@ impl Gpu {
 
 /// Everything the card can do, so that nodes can use it. Mapping any buffer is left
 /// out because it slows down cards that have their own memory.
+///
+/// # Arguments
+///
+/// * `adapter` - The card.
 fn stable_features(adapter: &Adapter) -> Features {
     let unwanted = Features::all_experimental_mask() | Features::MAPPABLE_PRIMARY_BUFFERS;
     adapter.features() - unwanted

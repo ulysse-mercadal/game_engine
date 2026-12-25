@@ -46,6 +46,15 @@ pub trait Component:
 
     /// Converts data saved by version `from`. Fields that only appeared or
     /// disappeared are already handled, renames and unit changes are not.
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - Version that saved the data.
+    /// * `old` - The data.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the data cannot be converted.
     fn migrate(_from: u32, old: Value) -> Result<Value, MigrationError> {
         Ok(old)
     }
@@ -59,11 +68,27 @@ type Edit = fn(&mut World, Entity, &mut dyn FnMut(&mut dyn PartialReflect) -> bo
 type Convert = fn(Value, u32, &dyn Fn(Entity) -> Entity) -> Result<Converted, String>;
 
 /// Turns a component into what [`World::insert_value`] takes.
+///
+/// # Arguments
+///
+/// * `component` - The component.
+///
+/// # Errors
+///
+/// Fails if a part of the component cannot be saved.
 pub fn value_of<T: Component>(component: &T) -> Result<Value, String> {
     to_value(component, &registry_of::<T>())
 }
 
 /// The opposite of [`value_of`]. Fields that are missing get their default value.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+///
+/// # Errors
+///
+/// Fails if the value does not have the shape of the component.
 pub fn component_from<T: Component>(value: Value) -> Result<T, String> {
     from_value(value, &registry_of::<T>())
 }
@@ -93,6 +118,7 @@ pub struct ComponentDescriptor {
 }
 
 impl ComponentDescriptor {
+    /// Describes a component from its Rust type.
     pub fn of<T: Component>() -> Self {
         Self {
             id: T::ID,
@@ -135,15 +161,26 @@ impl ComponentDescriptor {
         self.relation.is_some()
     }
 
+    /// What identifies this version of the component.
     pub fn definition(&self) -> Definition {
         Definition::new("component", self.id, self.schema)
     }
 
+    /// Whether both were built from the same definition, so that one can read the
+    /// storage of the other.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other description.
     pub fn is_same_definition(&self, other: &Self) -> bool {
         self.schema == other.schema && self.version == other.version
     }
 
     /// Whether both describe the same Rust type, maybe under another id.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other description.
     pub fn is_same_type(&self, other: &Self) -> bool {
         self.type_id == other.type_id
     }

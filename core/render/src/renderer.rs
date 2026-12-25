@@ -79,7 +79,13 @@ struct Layout {
 }
 
 impl Renderer {
-    /// `device` must have been opened from `adapter`.
+    /// Makes a renderer without a pipeline.
+    ///
+    /// # Arguments
+    ///
+    /// * `adapter` - The card.
+    /// * `device` - The device, which must have been opened from `adapter`.
+    /// * `queue` - Where to send the commands.
     pub fn new(adapter: &Adapter, device: Device, queue: Queue) -> Self {
         Self {
             viewpoint: None,
@@ -116,11 +122,23 @@ impl Renderer {
         &self.stats
     }
 
-    /// Replaces the pipeline. Everything that can fail is tried now, for an image of
-    /// `size` pixels, except the nodes that are off. If something does, the previous
-    /// pipeline stays in use.
+    /// Replaces the pipeline. Everything that can fail is tried now, except the nodes
+    /// that are off. If something does, the previous pipeline stays in use.
     ///
-    /// Must be called again when a plugin that provides nodes is reloaded.
+    /// Must be called again when a plugin that provides nodes is reloaded. The switches
+    /// keep their state, unless the pipeline cannot work with it: they may have been
+    /// turned for another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `pipeline` - The pipeline.
+    /// * `world` - The world to draw, which also has the plugins.
+    /// * `shaders` - Where the nodes read their shaders.
+    /// * `size` - Size of the image, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Every reason why the pipeline cannot be used.
     pub fn load(
         &mut self,
         pipeline: Pipeline,
@@ -143,7 +161,6 @@ impl Renderer {
         let old = old.map_or(&nothing, |old| &old.layout.memory);
         let mut layout = self.layout(&pipeline, &mut nodes, &parameters, size, old);
         if layout.is_err() {
-            // The switches may have been turned for another pipeline.
             for switch in switches(&pipeline) {
                 let default = pipeline.parameters.get(switch).cloned();
                 parameters.extend(default.map(|value| (switch.clone(), value)));
@@ -160,7 +177,6 @@ impl Renderer {
             failure: None,
         };
         self.extract(&loaded, world)?;
-        // Not submitted: this only checks that every node can draw.
         self.record(&loaded, None)?;
         let needed: Vec<_> = scene_needs(&loaded).map(|(_, need)| need.name).collect();
         self.inputs.retain(|id| needed.contains(&id));
@@ -170,6 +186,16 @@ impl Renderer {
 
     /// Changes parameters of the pipeline from the next frame. If it cannot work with
     /// them, for example because a node that is turned off is needed, none changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to draw.
+    /// * `values` - New value of each parameter to change.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a parameter does not exist or refuses its value, or if the pipeline
+    /// cannot work with them.
     pub fn set_parameters<'a>(
         &mut self,
         world: &World,
@@ -186,6 +212,15 @@ impl Renderer {
         result.map(|()| self.changed.extend(values))
     }
 
+    /// Changes parameters. When a node is turned on or off, the layout is made again at
+    /// the next frame even if it fails here, because some nodes may be prepared for
+    /// ports they will not have.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `world` - The world to draw.
+    /// * `values` - New value of each parameter to change.
     fn change(
         &mut self,
         loaded: &mut Loaded,
@@ -210,7 +245,6 @@ impl Renderer {
         if result.is_err() {
             loaded.parameters = old;
         }
-        // If it failed, some nodes may be prepared for ports they will not have.
         loaded.outdated = true;
         result
     }
@@ -218,6 +252,11 @@ impl Renderer {
     /// Makes the layout again after a change, and checks that every node can draw.
     /// The size is the last one that worked, because the current one may be the
     /// problem.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `world` - The world to draw.
     fn try_layout(&mut self, loaded: &mut Loaded, world: &World) -> Result<(), Vec<GraphError>> {
         let layout = self.updated_layout(loaded, loaded.layout.size)?;
         let old = std::mem::replace(&mut loaded.layout, layout);
@@ -229,11 +268,20 @@ impl Renderer {
         result.map(drop)
     }
 
-    /// Draws `world` in an image of `size` pixels. Does nothing without a pipeline, or
+    /// Draws a world in an image. Does nothing without a pipeline, or
     /// if the size is empty, as for a minimized window.
     ///
     /// If a pass fails, the same error is returned until the size, a switch or the
     /// pipeline changes. Errors about the data of the scene go away with their cause.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to draw.
+    /// * `size` - Size of the image, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// The reasons why the image could not be drawn.
     pub fn render(&mut self, world: &World, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
         self.stats = FrameStats::default();
         self.is_waiting = false;
@@ -263,6 +311,12 @@ impl Renderer {
         self.image.as_ref()
     }
 
+    /// Makes the layout again for a size, or remembers why it is not possible.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `size` - Size of the image, in pixels.
     fn change_layout(&self, loaded: &mut Loaded, size: [u32; 2]) {
         loaded.outdated = false;
         loaded.size = size;
@@ -275,7 +329,12 @@ impl Renderer {
         };
     }
 
-    /// `scene` has what the extractors counted.
+    /// Draws every pass and sends them to the card.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `scene` - What the extractors counted.
     fn draw(&mut self, loaded: &Loaded, scene: SceneCounts) -> Result<(), Vec<GraphError>> {
         let nodes = loaded.layout.plan.steps.iter();
         let nodes = nodes.map(|step| step.id.node.clone()).collect();
@@ -303,6 +362,10 @@ impl Renderer {
 
     /// Uses the timer, if there is one. After a problem there is none, because the scene can
     /// be drawn without it.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - What to do with the timer.
     fn measure<R>(&mut self, run: impl FnOnce(&mut Timer) -> R) -> Option<R> {
         let mut timer = self.timer.take()?;
         let result = self.checked(|| run(&mut timer)).ok()?;
@@ -310,7 +373,12 @@ impl Renderer {
         Some(result)
     }
 
-    /// `counts` has what each step drew.
+    /// What each node drew, and how long it took.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `counts` - What each step drew.
     fn pass_stats(&self, loaded: &Loaded, counts: &[DrawCounts]) -> Vec<PassStats> {
         let steps = loaded.layout.plan.steps.iter();
         let nodes = steps.map(|step| step.id.node.as_str());
@@ -322,12 +390,20 @@ impl Renderer {
         passes
     }
 
-    /// Updates the data of the scene that the passes read. Returns what the user can know
-    /// about it.
+    /// Updates the data of the scene that the passes read. Returns what the user can
+    /// know about it.
+    ///
+    /// Everything is sent at once after a failure, because showing the scene again bit
+    /// by bit would hide the last good image. What the card refuses is not kept,
+    /// because extractors believe that they sent it.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `world` - The world to draw.
     fn extract(&mut self, loaded: &Loaded, world: &World) -> Result<SceneCounts, Vec<GraphError>> {
         let mut inputs = std::mem::take(&mut self.inputs);
         let mut counts = SceneCounts::default();
-        // After a failure, showing the scene again bit by bit would hide the last good image.
         let limit = self.sending_limit.filter(|_| !self.has_failed);
         let mut sending = Sending::new(limit);
         let mut context = ExtractContext {
@@ -344,13 +420,18 @@ impl Renderer {
         let result = self.checked(|| scene::extract(scene_needs(loaded), &mut context));
         self.has_failed = !matches!(result, Ok(Ok(_)));
         self.is_waiting = sending.is_waiting() && !self.has_failed;
-        // What the card refused is not kept: extractors believe that they sent it.
         let result = result.map_err(|problem| vec![GraphError::global(problem)])?;
         self.inputs = inputs;
         result?;
         Ok(counts)
     }
 
+    /// The layout of a pipeline for a size, with the memory that it already has.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `size` - Size of the image, in pixels.
     fn updated_layout(
         &self,
         loaded: &mut Loaded,
@@ -367,6 +448,14 @@ impl Renderer {
     }
 
     /// Plans the passes, allocates their memory and prepares their nodes.
+    ///
+    /// # Arguments
+    ///
+    /// * `pipeline` - The pipeline.
+    /// * `nodes` - The nodes of the pipeline.
+    /// * `parameters` - Current value of each parameter.
+    /// * `size` - Size of the image, in pixels.
+    /// * `old` - The memory to take from.
     fn layout(
         &self,
         pipeline: &Pipeline,
@@ -381,6 +470,14 @@ impl Renderer {
         Ok(Layout { size, plan, memory })
     }
 
+    /// Orders the passes, see [`compile`].
+    ///
+    /// # Arguments
+    ///
+    /// * `pipeline` - The pipeline.
+    /// * `nodes` - The nodes of the pipeline.
+    /// * `parameters` - Current value of each parameter.
+    /// * `size` - Size of the image, in pixels.
     fn plan(
         &self,
         pipeline: &Pipeline,
@@ -395,12 +492,24 @@ impl Renderer {
         compile(pipeline, &nodes, parameters, &self.capabilities, size)
     }
 
+    /// Allocates what a plan needs.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The plan of the frame.
+    /// * `old` - The memory to take from.
     fn allocate(&self, plan: &Plan, old: &Memory) -> Result<Memory, Vec<GraphError>> {
         self.checked(|| Memory::new(&self.device, plan, old, self.frame))
             .map_err(|problem| vec![GraphError::global(problem)])
     }
 
-    /// Prepares the passes that never were, or whose ports changed.
+    /// Prepares the passes that never were, or whose ports changed. A pass that fails
+    /// counts as never prepared, because its node may be half ready.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The plan of the frame.
+    /// * `nodes` - The nodes of the pipeline.
     fn prepare(
         &self,
         plan: &Plan,
@@ -413,7 +522,6 @@ impl Renderer {
             if pass.prepared.as_ref() == Some(&formats) {
                 continue;
             }
-            // Stays so if it fails, because the node may be half prepared.
             pass.prepared = None;
             let context = PrepareContext {
                 device: &self.device,
@@ -435,7 +543,13 @@ impl Renderer {
         none_or(errors)
     }
 
-    /// Records each step on its own, to know which one an error comes from.
+    /// Records each step on its own, to know which one an error comes from. Nothing is
+    /// sent to the card.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `round` - What measures the time, if something does.
     fn record(
         &self,
         loaded: &Loaded,
@@ -454,7 +568,13 @@ impl Renderer {
         Ok(commands)
     }
 
-    /// `round` comes with the place of the step in it.
+    /// Records one pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `loaded` - The pipeline and its state.
+    /// * `step` - The pass.
+    /// * `round` - What measures the time, with the place of the step in it.
     fn record_step(
         &self,
         loaded: &Loaded,
@@ -500,7 +620,12 @@ impl Renderer {
         Ok((encoder.finish(), counts))
     }
 
-    /// Runs code that uses the GPU. By default, wgpu would panic on a mistake.
+    /// Runs code that uses the GPU. By default, wgpu would panic on a mistake. The
+    /// error scopes are closed in the reverse order, as wgpu asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - The code.
     fn checked<R>(&self, run: impl FnOnce() -> R) -> Result<R, Problem> {
         let scope = |filter| self.device.push_error_scope(filter);
         let scopes = [
@@ -510,7 +635,6 @@ impl Renderer {
         ]
         .map(scope);
         let result = run();
-        // Scopes must be closed in the reverse order.
         let errors = scopes.into_iter().rev();
         let errors = errors.map(|scope| pollster::block_on(scope.pop()));
         match errors.flatten().last() {
@@ -521,6 +645,10 @@ impl Renderer {
 }
 
 /// What the passes read in the scene, with the name of their node.
+///
+/// # Arguments
+///
+/// * `loaded` - The pipeline and its state.
 fn scene_needs(loaded: &Loaded) -> impl Iterator<Item = (&str, Definition)> {
     let steps = loaded.layout.plan.steps.iter();
     steps.flat_map(|step| {
@@ -531,17 +659,33 @@ fn scene_needs(loaded: &Loaded) -> impl Iterator<Item = (&str, Definition)> {
 }
 
 /// Parameters that turn nodes on and off.
+///
+/// # Arguments
+///
+/// * `pipeline` - The pipeline.
 fn switches(pipeline: &Pipeline) -> impl Iterator<Item = &String> {
     let nodes = pipeline.nodes.values();
     nodes.filter_map(|node| node.when.as_ref())
 }
 
+/// The state of a pass.
+///
+/// # Arguments
+///
+/// * `nodes` - The nodes of the pipeline.
+/// * `step` - The pass.
 fn pass_mut<'a>(nodes: &'a mut BTreeMap<String, LoadedNode>, step: &Step) -> &'a mut LoadedPass {
     let node = nodes.get_mut(&step.id.node);
     let node = node.expect("a plan only has nodes of its pipeline");
     &mut node.passes[step.id.iteration as usize]
 }
 
+/// The formats of the ports of a pass.
+///
+/// # Arguments
+///
+/// * `plan` - The plan of the frame.
+/// * `step` - The pass.
 fn formats(plan: &Plan, step: &Step) -> Formats {
     let format = |access: Access| match plan.resources[access.resource].desc {
         ResourceDesc::Texture(texture) => PortFormat::Texture(texture.format),
@@ -559,17 +703,34 @@ fn formats(plan: &Plan, step: &Step) -> Formats {
     }
 }
 
+/// The formats of ports, as a node gets them.
+///
+/// # Arguments
+///
+/// * `ports` - Name and format of each port.
 fn by_name(ports: &[(String, PortFormat)]) -> Vec<(&str, PortFormat)> {
     let ports = ports.iter();
     ports.map(|(name, it)| (name.as_str(), *it)).collect()
 }
 
+/// Gives something to each port of a pass.
+///
+/// # Arguments
+///
+/// * `ports` - Name of each port, with what it reads or writes.
+/// * `get` - Finds what to give.
 fn ports<T>(ports: &[(String, Access)], get: impl Fn(Access) -> T) -> Vec<(&str, T)> {
     let ports = ports.iter();
     ports.map(|(name, it)| (name.as_str(), get(*it))).collect()
 }
 
 /// The current value of everything a node declared.
+///
+/// # Arguments
+///
+/// * `node` - The node, as the pipeline writes it.
+/// * `desc` - What the node says about itself.
+/// * `parameters` - Current value of each parameter.
 fn values<'a>(
     node: &'a PipelineNode,
     desc: &'a NodeDesc,
@@ -590,6 +751,13 @@ fn values<'a>(
 
 /// Checks that a parameter exists and that everything that reads it accepts the
 /// value.
+///
+/// # Arguments
+///
+/// * `pipeline` - The pipeline.
+/// * `nodes` - The nodes of the pipeline.
+/// * `parameter` - Name of the parameter.
+/// * `value` - Its new value.
 fn check_parameter(
     pipeline: &Pipeline,
     nodes: &BTreeMap<String, LoadedNode>,
@@ -618,6 +786,12 @@ fn check_parameter(
     })
 }
 
+/// Whether two values are of the same type, with as many numbers.
+///
+/// # Arguments
+///
+/// * `a` - The first value.
+/// * `b` - The second one.
 fn has_same_shape(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Bool(_), Value::Bool(_)) | (Value::Number(_), Value::Number(_)) => true,
