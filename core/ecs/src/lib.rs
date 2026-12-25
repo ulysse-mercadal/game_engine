@@ -1,5 +1,6 @@
 //! Entity component system built on sparse sets.
 //!
+//!
 //! Systems declare what they read and write, so accesses are checked once per
 //! query and never while iterating.
 //!
