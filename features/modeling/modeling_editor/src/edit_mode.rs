@@ -1,18 +1,19 @@
 //! What the user does to a mesh with the mouse and the keys.
 
-use crate::area::{Area, Mode, selected, write};
+use crate::area::{Area, Mode, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls};
 use crate::menus::{bar, buttons, context_menu_id, entries};
-use crate::operations::{Choice, apply, choices, commit, menus, refuse, set};
+use crate::mesh_actions::{Parts, SelectElements, SetMode};
+use crate::operations::{Choice, choices, menus, set};
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
 use edit_mesh_types::Domain;
-use editor_api::Commands;
+
 use editor_api::egui::{Id, Key, Modifiers, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::{context_menu, menu_at_pointer};
-use mesh_tools_types::Selection;
-use modeling_editor_types::{KeptSettings, Target};
+use editor_api::{ActionSettings, Commands};
+use modeling_editor_types::{KeptSettings, Operate, Target};
 use scene_editor_types::ToolContext;
 
 /// What each key selects.
@@ -40,7 +41,10 @@ pub fn edit(
         hold_shortcuts(ctx.commands, &choices);
         for (key, domain) in DOMAINS {
             if is_key_pressed(ui, key) {
-                select_elements(ctx.commands, state, Some(edited), domain);
+                ctx.commands.act(&SetMode {
+                    parts: Some(Parts::of(domain)),
+                    ..SetMode::default()
+                });
             }
         }
         if is_key_pressed(ui, Key::B) {
@@ -104,25 +108,6 @@ fn hold_shortcuts(commands: &mut Commands, choices: &[Choice]) {
     }
 }
 
-/// Changes what the user selects. What is selected now stays, as far as it can.
-pub fn select_elements(
-    commands: &mut Commands,
-    state: &mut Modeling,
-    edited: Option<&Edited>,
-    domain: Domain,
-) {
-    state.selects = domain;
-    let Some(edited) = edited else {
-        return;
-    };
-    let old = Selection::of(&edited.mesh);
-    let list = old.list(domain);
-    let new = Selection::of_elements(&edited.mesh, domain, |it| list[it as usize]);
-    if new != old {
-        write(commands, edited, &new, None);
-    }
-}
-
 fn click(
     ctx: &mut ToolContext,
     state: &mut Modeling,
@@ -138,8 +123,14 @@ fn click(
         false => Mode::Replace,
     };
     let found: Vec<_> = found.into_iter().collect();
-    if let Some(selection) = selected(edited, state.selects, &found, mode) {
-        write(ctx.commands, edited, &selection, None);
+    if selected(&edited.mesh, state.selects, &found, mode).is_some() {
+        ctx.commands.act(&SelectElements {
+            object: Some(edited.object),
+            parts: Parts::of(state.selects),
+            elements: Some(found),
+            mode,
+            ..SelectElements::default()
+        });
     }
 }
 
@@ -167,12 +158,12 @@ fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, 
         };
         set(&mut settings, name, found.into());
     }
-    match apply(ctx.world, choice.look.id(), &settings, &edited.mesh) {
-        Ok(result) => {
-            let kept = ctx.session.get_or_default::<KeptSettings>();
-            let last = commit(ctx.commands, kept, edited, &choice, settings, result);
-            state.last = Some(last);
-        }
-        Err(error) => refuse(ctx.commands, choice.entry.label, error),
-    }
+    let kept = ctx.session.get_or_default::<KeptSettings>();
+    kept.keep(&settings, &choice.look.kept);
+    ctx.commands.act(&Operate {
+        object: Some(edited.object),
+        kind: choice.look.id().to_owned(),
+        settings: ActionSettings(settings),
+        ..Operate::default()
+    });
 }

@@ -1,6 +1,7 @@
 //! The materials of a mesh that can be edited: its faces choose among them.
 
-use edit_mesh_types::{Domain, EditMesh, ReplaceMesh, names};
+use crate::actions::{AddPart, GivePart, RemovePart};
+use edit_mesh_types::{Domain, EditMesh, names};
 use editor_api::PanelContext;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Button, Icon, Property, choice, tr};
@@ -34,30 +35,26 @@ pub fn choose_part(
     if let Some(index) = Property::new(label).show(ui, field).0 {
         chosen.choose(object, index);
     }
-    let Some((path, mesh, index)) = parts[current].mesh() else {
+    let Some((_, mesh, index)) = parts[current].mesh() else {
         return current;
     };
-    let mut change = None;
+    let object = Some(object);
+    let part = Some(index);
     ui.horizontal_wrapped(|ui| {
         if Button::new(tr("Add")).icon(Icon::Add).show(ui).clicked() {
-            change = Some(("Add a material to the mesh", add(mesh)));
-            chosen.choose(object, parts.len());
+            ctx.commands.act(&AddPart { object });
         }
         let can_remove = mesh.materials().len() > 1;
         let button = |ui: &mut Ui| Button::new(tr("Remove")).icon(Icon::Remove).show(ui);
         if ui.add_enabled_ui(can_remove, button).inner.clicked() {
-            change = Some(("Take a material away from the mesh", remove(mesh, index)));
-            chosen.choose(object, current.saturating_sub(1));
+            ctx.commands.act(&RemovePart { object, part });
         }
-        let given = give(mesh, index);
+        let can_give = give(mesh, index).is_some();
         let button = |ui: &mut Ui| Button::new(tr("Give to the selected faces")).show(ui);
-        if ui.add_enabled_ui(given.is_some(), button).inner.clicked() {
-            change = given.map(|mesh| ("Give a material to faces", mesh));
+        if ui.add_enabled_ui(can_give, button).inner.clicked() {
+            ctx.commands.act(&GivePart { object, part });
         }
     });
-    if let Some((label, mesh)) = change {
-        ctx.commands.run(tr(label), ReplaceMesh::new(path, mesh));
-    }
     ui.add_space(6.0);
     current
 }
@@ -67,7 +64,7 @@ pub fn choose_part(
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn add(mesh: &EditMesh) -> EditMesh {
+pub fn add(mesh: &EditMesh) -> EditMesh {
     let mut new = mesh.clone();
     let mut materials = mesh.materials().to_vec();
     materials.resize(materials.len().max(1) + 1, String::new());
@@ -81,7 +78,7 @@ fn add(mesh: &EditMesh) -> EditMesh {
 ///
 /// * `mesh` - The mesh.
 /// * `index` - The position of the place.
-fn remove(mesh: &EditMesh, index: usize) -> EditMesh {
+pub fn remove(mesh: &EditMesh, index: usize) -> EditMesh {
     let mut new = mesh.clone();
     let mut materials = mesh.materials().to_vec();
     materials.remove(index);
@@ -103,7 +100,7 @@ fn remove(mesh: &EditMesh, index: usize) -> EditMesh {
 ///
 /// * `mesh` - The mesh.
 /// * `index` - The position of the material.
-fn give(mesh: &EditMesh, index: usize) -> Option<EditMesh> {
+pub fn give(mesh: &EditMesh, index: usize) -> Option<EditMesh> {
     let selected = Selection::of(mesh);
     let mut faces = selected.elements(Domain::Face);
     if faces.all(|face| mesh.face_material(face) == index) {

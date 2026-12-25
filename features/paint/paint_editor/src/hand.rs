@@ -14,8 +14,9 @@ use paint_editor_types::{
     Adjusted, Adjusting, Move, Reach, brushes, by_press, draw_circles, from_press, has_release,
     is_drag, is_pressed, is_pressed_on, moves, resized,
 };
-use paint_types::{Brush, Canvas, Pixels, Stroke};
+use paint_types::{Brush, Canvas, Pixels, Seams, Stroke};
 use scene_types::Image;
+use std::sync::Arc;
 
 /// What the user is doing. It is in the session.
 #[derive(Resource, Default)]
@@ -124,6 +125,55 @@ pub trait Shown {
 /// * `place` - On the screen.
 pub fn to_vec(place: Pos2) -> Vec2 {
     Vec2::new(place.x, place.y)
+}
+
+/// Prepares to paint on an image. `None` if it is not there.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `name` - The path of the image.
+/// * `seams` - What follows the pixels of the model.
+pub fn new_stroke(world: WorldView, name: &str, seams: Arc<Seams>) -> Option<Stroke> {
+    let assets = world.resource::<Assets>()?;
+    let image = assets.get::<Image>(name)?;
+    let pixels = Pixels::new(image.size(), image.pixels().to_vec());
+    Some(Stroke::new(pixels, seams))
+}
+
+/// A brush, as the user chose it.
+///
+/// # Arguments
+///
+/// * `settings` - What the user chose to paint with.
+/// * `held` - What the user holds.
+/// * `target` - What is painted.
+/// * `is_inverted` - Whether it paints with the other color.
+/// * `source` - From the brush to what it copies.
+pub fn brush_of(
+    settings: &PaintSettings,
+    held: &Held,
+    target: &Target,
+    is_inverted: bool,
+    source: Option<Vec2>,
+) -> Brush {
+    let index = usize::from(is_inverted);
+    let color = match target.part.is_color {
+        true => settings.colors[index].map(|level| f32::from(level) / 255.0),
+        false => [settings.levels[index]; 3],
+    };
+    Brush {
+        effect: held.kind.effect,
+        blend: held.blend.blend,
+        falloff: held.falloff.falloff,
+        color: Vec4::new(color[0], color[1], color[2], 1.0),
+        radius: settings.radius,
+        strength: held.values.strength,
+        spacing: held.values.spacing,
+        builds_up: held.kind.builds_up.unwrap_or(held.values.builds_up),
+        channels: target.part.channels,
+        source,
+    }
 }
 
 impl Hand<'_> {
@@ -353,7 +403,13 @@ impl Hand<'_> {
         let Some(mut active) = self.start(ui, held.kind.id, source, modifiers.command) else {
             return;
         };
-        let brush = self.brush(&held, &active);
+        let brush = brush_of(
+            self.settings,
+            &held,
+            self.target,
+            active.is_inverted,
+            active.source,
+        );
         let canvases = shown.canvases(&mut self.painting.surfaces, self.settings);
         match held.kind.reach {
             Reach::Circle => {
@@ -409,11 +465,10 @@ impl Hand<'_> {
         };
         let assets = self.world.resource::<Assets>()?;
         let image = assets.get::<Image>(name)?;
-        let pixels = Pixels::new(image.size(), image.pixels().to_vec());
         Some(Active {
             image: name.clone(),
             brush,
-            stroke: Stroke::new(pixels, seams),
+            stroke: new_stroke(self.world, name, seams)?,
             place: self.place,
             origin: assets.origin::<Image>(name)?,
             edits: image.edits(),
@@ -421,32 +476,6 @@ impl Hand<'_> {
             is_inverted,
             frame: ui.ctx().cumulative_frame_nr(),
         })
-    }
-
-    /// The brush as it is at this frame.
-    ///
-    /// # Arguments
-    ///
-    /// * `held` - What the user holds.
-    /// * `active` - The stroke that goes on.
-    fn brush(&self, held: &Held, active: &Active) -> Brush {
-        let index = usize::from(active.is_inverted);
-        let color = match self.target.part.is_color {
-            true => self.settings.colors[index].map(|level| f32::from(level) / 255.0),
-            false => [self.settings.levels[index]; 3],
-        };
-        Brush {
-            effect: held.kind.effect,
-            blend: held.blend.blend,
-            falloff: held.falloff.falloff,
-            color: Vec4::new(color[0], color[1], color[2], 1.0),
-            radius: self.settings.radius,
-            strength: held.values.strength,
-            spacing: held.values.spacing,
-            builds_up: held.kind.builds_up.unwrap_or(held.values.builds_up),
-            channels: self.target.part.channels,
-            source: active.source,
-        }
     }
 
     /// Moves the brush, unless the stroke is over. It is over if something else changed the image,
@@ -495,7 +524,13 @@ impl Hand<'_> {
         let kind = all.into_iter().find(|kind| kind.id == active.brush);
         let held = kind.and_then(|kind| self.settings.hold(kind, self.extensions));
         if let Some(held) = held.filter(|_| !now.is_empty()) {
-            let brush = self.brush(&held, &active);
+            let brush = brush_of(
+                self.settings,
+                &held,
+                self.target,
+                active.is_inverted,
+                active.source,
+            );
             let canvases = shown.canvases(&mut self.painting.surfaces, self.settings);
             for step in now {
                 let place = to_vec(step.place());

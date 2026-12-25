@@ -1,14 +1,17 @@
 use crate::shape::{Edited, shown_faces};
-use edit_mesh_types::EditMesh;
 use editor_api::ui_kit::tr;
-use editor_api::{PanelContext, WorldView};
+use editor_api::{ActionSettings, PanelContext, WorldView};
 use engine_api::Extensions;
-use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    KeptSettings, LastOperation, OperationEntry, OperationLook, OperationLooks, OperationMenu,
-    RunningOperation, find_operation,
+    KeptSettings, LastOperation, Operate, OperationEntry, OperationLook, OperationLooks,
+    OperationMenu, RunningOperation, base_of, find_operation,
 };
-use std::sync::Arc;
+
+/// An operation that is done in the background, before the action that gives its result to the mesh.
+pub struct Running {
+    pub action: Operate,
+    pub work: RunningOperation,
+}
 
 /// The lines of a menu, with the operation of each one. Those whose operation is gone are left out.
 ///
@@ -51,32 +54,29 @@ pub fn start(
     edited: &Edited,
     look: OperationLook,
     entry: &OperationEntry,
-) -> Result<RunningOperation, String> {
+) -> Result<Running, String> {
     let missing = || tr("The operation is not there anymore").to_owned();
     let kind = find_operation(ctx.world, look.id()).ok_or_else(missing)?;
     let descriptor = kind.call(|kind| kind.descriptor()).ok_or_else(missing)?;
     let kept = ctx.session.get::<KeptSettings>();
     let settings = look.first_settings(&descriptor, entry, kept);
+    let action = Operate {
+        object: Some(edited.object),
+        kind: look.id().to_owned(),
+        settings: ActionSettings(settings.ok_or_else(missing)?),
+        faces: Some(shown_faces(&edited.mesh)),
+        version: None,
+    };
+    let base = base_of(&edited.mesh, action.faces.as_deref());
     let operation = LastOperation {
-        settings: settings.ok_or_else(missing)?,
+        settings: action.settings.0.clone(),
         label: entry.label,
-        base: with_shown_faces(&edited.mesh),
+        base: base.map_err(|error| error.to_string())?,
         result: edited.mesh.clone(),
         before: Some(edited.mesh.clone()),
         path: edited.path.clone(),
         look,
     };
-    RunningOperation::start(ctx.world, operation)
-}
-
-/// The mesh with the faces that the panel shows selected, for an operation to be done to them.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh as the user sees it.
-fn with_shown_faces(mesh: &EditMesh) -> Arc<EditMesh> {
-    let mut base = mesh.clone();
-    let faces = shown_faces(mesh);
-    Selection::of_faces(mesh, |face| faces.binary_search(&face).is_ok()).write(&mut base);
-    Arc::new(base)
+    let work = RunningOperation::start(ctx.world, operation)?;
+    Ok(Running { action, work })
 }

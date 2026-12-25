@@ -79,7 +79,7 @@ impl Editor {
             self.game_buttons(ui, area);
         }
         let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
-        let undo = self.history.next_undo().map(str::to_owned);
+        let undo = self.next_undo().map(str::to_owned);
         let redo = self.history.next_redo().map(str::to_owned);
         let mut choice = None;
         for (change, icon, name, action) in [

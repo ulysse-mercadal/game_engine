@@ -1,5 +1,6 @@
 //! Creates and changes materials in the editor.
 
+mod actions;
 mod files;
 mod image_field;
 mod mesh_parts;
@@ -30,6 +31,7 @@ impl EditorPlugin for MaterialEditor {
         registrar.panel("material.material", Place::Right, MaterialPanel::default());
         registrar.provide::<SavedFiles>(Box::new(SavedMaterials));
         registrar.provide::<AssetKinds>(Box::new(MaterialKind));
+        actions::register(registrar);
         for slot in slots::ALL {
             registrar.provide::<MaterialSlots>(Box::new(slot));
         }

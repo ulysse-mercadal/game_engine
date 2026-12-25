@@ -1,5 +1,6 @@
 //! What the user can do to the tree of entities.
 
+use crate::{ancestors, parent_of};
 use bevy_reflect::Reflect;
 use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
@@ -8,7 +9,6 @@ use engine_api::{
     Batch, Command, DespawnAll, Duplicate, RemoveComponent, SetComponent, Spawn, SpawnThen,
 };
 use glam::{Affine3A, Vec3};
-use scene_editor_types::{ancestors, parent_of};
 use scene_types::{GlobalTransform, Name, Transform};
 use std::collections::HashSet;
 

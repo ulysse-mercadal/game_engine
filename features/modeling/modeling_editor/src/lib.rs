@@ -8,6 +8,8 @@ mod files;
 mod hint;
 mod keys;
 mod menus;
+mod mesh_actions;
+mod modifier_actions;
 mod modifiers_panel;
 mod motion;
 mod object_drag;
@@ -55,6 +57,8 @@ impl EditorPlugin for ModelingEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        mesh_actions::register(registrar);
+        modifier_actions::register(registrar);
         registrar.workspace(workspace());
         registrar.workspace_panel(OPERATION, OperationPanel::default());
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);

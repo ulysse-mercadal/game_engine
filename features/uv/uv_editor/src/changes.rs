@@ -1,24 +1,38 @@
 //! What the menu and the keys of the panel do at once.
 
 use crate::shape::Shape;
+use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::{Key, Modifiers};
 use glam::Vec2;
 
 /// A change that needs no settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Change {
+    /// Selects every point.
+    #[default]
     SelectAll,
+    /// Selects nothing.
     SelectNothing,
+    /// Selects what is not selected.
     Invert,
+    /// Selects everything that is joined to the selected points.
     SelectLinked,
+    /// Leaves them in place when the mesh is unfolded.
     Pin,
+    /// Lets them go when the mesh is unfolded.
     Unpin,
+    /// Puts them all at their middle.
     Weld,
+    /// Joins the sides that are cut on the image and together on the surface.
     Stitch,
+    /// Puts them all on a vertical line.
     AlignColumns,
+    /// Puts them all on a horizontal line.
     AlignRows,
+    /// Swaps left and right.
     FlipAcross,
+    /// Swaps top and bottom.
     FlipDown,
 }
 

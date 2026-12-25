@@ -10,6 +10,7 @@ use modeling_types::{Gesture, Operation, OperationError};
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.duplicate")]
 pub struct Duplicate {
+    /// How far the copy goes, in meters.
     pub offset: Vec3,
 }
 
