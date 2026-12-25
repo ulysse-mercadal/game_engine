@@ -1,10 +1,8 @@
-use crate::run_all;
 use editor_api::PanelContext;
 use editor_api::egui::{Id, Rect, Sense, Ui, vec2};
 use editor_api::ui_kit::{Written, choice, size, tr, write_over};
 use engine_api::ecs::Entity;
-use engine_api::{RemoveComponent, SetComponent};
-use scene_editor_types::{layer_label, layer_names, layer_of, parent_of};
+use scene_editor_types::{ChangeLayer, layer_label, layer_names, layer_of, parent_of};
 use scene_types::Layer;
 
 /// The last lines of the list.
@@ -36,8 +34,10 @@ pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     match names.get(chosen) {
         Some(name) => set_layer(ctx, entities, name),
         None if labels[chosen] == tr(INHERIT) => {
-            let changes = own.into_iter().map(RemoveComponent::new::<Layer>);
-            run_all(ctx, tr("Change the layer"), changes);
+            ctx.commands.act(&ChangeLayer {
+                objects: own,
+                layer: None,
+            });
         }
         None => {
             ui.data_mut(|data| data.insert_temp(writing, true));
@@ -73,7 +73,8 @@ fn new_layer(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], writing: 
 }
 
 fn set_layer(ctx: &mut PanelContext, entities: &[Entity], name: &str) {
-    let layer = Layer(name.to_owned());
-    let changes = entities.iter().map(|it| SetComponent::new(*it, &layer));
-    run_all(ctx, tr("Change the layer"), changes);
+    ctx.commands.act(&ChangeLayer {
+        objects: entities.to_vec(),
+        layer: Some(name.to_owned()),
+    });
 }

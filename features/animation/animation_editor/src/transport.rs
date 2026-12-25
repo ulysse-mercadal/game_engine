@@ -1,8 +1,9 @@
 //! The bar at the top of the panels: to play, and to choose the frames.
 
-use crate::edit::Edit;
+use crate::actions::InsertKeys;
+use crate::curve_actions::SetLength;
 use crate::keyboard::{Do, shortcut_text};
-use crate::keying::{Wanted, insert};
+use crate::keying::Wanted;
 use crate::session::Session;
 use crate::shown::property_label;
 use crate::timeline;
@@ -95,7 +96,15 @@ fn numbers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
     };
     let mut change = |gesture, new: Timeline| {
         if new != old {
-            timeline::change(ctx, gesture, &new);
+            let length = SetLength {
+                start: Some(new.start),
+                end: Some(new.end),
+                frames_per_second: Some(new.frames_per_second),
+            };
+            match gesture {
+                Some(gesture) => ctx.commands.act_during(gesture, &length),
+                None => ctx.commands.act(&length),
+            }
         }
     };
     if let Some(edited) = field(ui, tr("Start"), old.start.into(), &frames) {
@@ -185,7 +194,10 @@ fn property_menu(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
             }
         });
     if let Some(wanted) = wanted {
-        let edit: Edit = insert(ctx.world, session.frame, &[wanted]);
-        edit.run(ctx.world, ctx.commands, session, tr("Insert keys"));
+        ctx.commands.act(&InsertKeys {
+            properties: vec![wanted],
+            frame: Some(session.frame),
+            ..InsertKeys::default()
+        });
     }
 }

@@ -23,7 +23,6 @@ impl EditorPlugin for SmoothEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Smoothing",
             group: ModifierLook::DEFORM,
         }));
     }
@@ -31,6 +30,7 @@ impl EditorPlugin for SmoothEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Sky)
+        .named("Smoothing")
         .added_elsewhere()
         .field(
             FieldLook::new("factor", "Strength")
@@ -38,4 +38,5 @@ fn look() -> ComponentLook {
                 .decimals(2),
         )
         .field(FieldLook::new("repeat", "Iterations").limits(0.0, 1_000.0))
+        .main(&["factor", "repeat"])
 }

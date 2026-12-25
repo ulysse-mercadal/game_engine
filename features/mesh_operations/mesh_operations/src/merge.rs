@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.merge")]
 pub struct Merge {
+    /// Which vertices become one, and where.
     pub place: MergeAt,
 }
 
@@ -53,6 +54,7 @@ impl Operation for Merge {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.merge_close")]
 pub struct MergeClose {
+    /// How close they have to be, in meters.
     pub distance: f32,
 }
 

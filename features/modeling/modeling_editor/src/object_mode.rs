@@ -2,15 +2,15 @@
 
 use crate::keys::{self, is_pressed};
 use crate::menus::{bar, button, buttons, entries};
+use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
-use crate::objects::{self, CopyObjects};
 use crate::operations::choices;
 use crate::state::Modeling;
+use editor_api::ActionSettings;
 use editor_api::egui::{Id, Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Entry, Icon, menu, menu_at_pointer, tr};
-use engine_api::DespawnAll;
-use modeling_editor_types::menus;
-use scene_editor_types::ToolContext;
+use modeling_editor_types::{AddMesh, menus};
+use scene_editor_types::{DeleteObjects, ToolContext};
 
 /// What the user can do to objects without leaving the workspace.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,8 +88,12 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
         chosen = entries(ui, &choices, add.id).or(chosen.take());
     });
     if let Some(choice) = chosen {
-        let added = objects::add(ctx.world, ctx.commands, &choice);
-        state.last = added.or(state.last.take());
+        let settings = choice.settings(ctx.world, None);
+        ctx.commands.act(&AddMesh {
+            kind: choice.look.id().to_owned(),
+            settings: ActionSettings(settings.unwrap_or_default()),
+            ..AddMesh::default()
+        });
     }
     let by_key = OBJECT_ENTRIES.iter();
     let mut by_key = by_key.filter(|entry| is_over && is_pressed(ui, entry.shortcuts));
@@ -119,13 +123,13 @@ pub fn run_on_objects(
             state.object_drag = ObjectDrag::start(ctx, kind, label, pointer);
         }
         ObjectAction::Duplicate => {
-            let copies = CopyObjects(selected.to_vec());
-            ctx.commands.run(tr(label), copies);
+            let objects = selected.to_vec();
+            ctx.commands.act(&CopyMeshes { objects });
             state.moves_copies = true;
         }
         ObjectAction::Delete => {
-            let delete = DespawnAll(selected.to_vec());
-            ctx.commands.run(tr(label), delete);
+            let objects = selected.to_vec();
+            ctx.commands.act(&DeleteObjects { objects });
         }
     }
 }

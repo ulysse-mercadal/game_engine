@@ -1,3 +1,4 @@
+use crate::action_run::{ActionRun, Asked, PATIENCE};
 use crate::assistant::Assistant;
 use crate::dialogs::Dialog;
 use crate::dock::{Contents, Tab};
@@ -15,7 +16,7 @@ use crate::workspaces::Workspaces;
 use ecs::Host;
 use editor_api::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT};
 use editor_api::egui::{
-    Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
+    Context, CursorIcon, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Language, Theme, add_texts, empty_state, error_details, semibold,
@@ -33,6 +34,7 @@ use engine_api::{Assets, Command, CommandError, LogicPlugin, ResourceMap, Tasks,
 use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// How often to look at what is done in the background.
@@ -66,6 +68,13 @@ pub struct Editor {
     pub(crate) assistant: Option<Assistant>,
     /// See [`crate::file_picker`].
     pub(crate) files: FilePicker,
+    /// See [`crate::action_run`].
+    pub(crate) action_run: Option<ActionRun>,
+    /// What a panel asked for right after an action that takes a while.
+    pub(crate) asked: VecDeque<Asked>,
+    /// Where actions are prepared, apart from what a game waits for.
+    pub(crate) action_tasks: Tasks,
+    pub(crate) patience: Duration,
     /// See [`Editor::choose_after_text`].
     pub(crate) waiting: Option<Choice>,
     /// The system shows the menus itself, as on macOS.
@@ -117,6 +126,10 @@ impl Default for Editor {
             dialog: None,
             assistant: None,
             files: FilePicker::default(),
+            action_run: None,
+            asked: VecDeque::new(),
+            action_tasks: Tasks::default(),
+            patience: PATIENCE,
             waiting: None,
             has_system_menu: false,
             project: String::new(),
@@ -199,6 +212,21 @@ impl Editor {
         &mut self.selection
     }
 
+    /// Chooses how long a frame can wait for the actions that are prepared in the background. What
+    /// takes longer is done in a later frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `patience` - The longest wait.
+    pub fn set_patience(&mut self, patience: Duration) {
+        self.patience = patience;
+    }
+
+    /// Whether actions are being run, which may take several frames.
+    pub fn is_running_actions(&self) -> bool {
+        self.action_run.is_some()
+    }
+
     /// Runs the systems, without letting time go by unless there is a game, draws the window, then makes the
     /// changes that the panels asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -207,6 +235,7 @@ impl Editor {
             self.choose(ui.ctx(), choice);
         }
         self.run_assistant(ui.ctx());
+        self.go_on_with_user_actions(ui.ctx());
         self.keep_changes(ui.ctx());
         // Before the shortcuts, which would take its keys.
         self.read_game_input(ui.ctx());
@@ -264,6 +293,11 @@ impl Editor {
         if !ui.input(|input| input.pointer.any_down()) {
             self.history.end_gesture(self.engine.world());
         }
+        self.guard_scene(ui.ctx());
+        if self.is_running_actions() {
+            ui.ctx().set_cursor_icon(CursorIcon::Progress);
+            ui.request_repaint_after(TASKS_PERIOD);
+        }
     }
 
     /// Chooses the language of the window, from the next frame. It is saved with the other
@@ -304,8 +338,11 @@ impl Editor {
         }
     }
 
-    /// Makes a change that can be undone.
+    /// Makes a change that can be undone. Refuses while actions are being run.
     pub fn run(&mut self, request: Request) {
+        if !self.can_change() {
+            return;
+        }
         let result = self.make_change(request);
         self.finish_change(result);
     }
@@ -367,13 +404,21 @@ impl Editor {
         follows.collect()
     }
 
+    /// Takes back the last change, or the actions that are being run.
     pub fn undo(&mut self) {
+        if self.cancel_actions() {
+            return;
+        }
         self.release();
         let result = self.history.undo(self.engine.world_mut());
         self.finish_change(result);
     }
 
+    /// Makes the change that was undone last. Refuses while actions are being run.
     pub fn redo(&mut self) {
+        if !self.can_change() {
+            return;
+        }
         self.release();
         let result = self.history.redo(self.engine.world_mut());
         self.finish_change(result);

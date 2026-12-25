@@ -26,6 +26,7 @@ impl LogicPlugin for WeldPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.weld")]
 pub struct Weld {
+    /// How close they have to be, in meters.
     pub distance: f32,
 }
 

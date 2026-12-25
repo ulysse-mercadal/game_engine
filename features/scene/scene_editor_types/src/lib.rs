@@ -1,24 +1,33 @@
 //! What other plugins of the editor can add to the view of the scene: tools, ways to
 //! draw, and what is drawn over the image.
 
+mod actions;
 mod change;
+mod edits;
 mod hierarchy;
 mod hint;
 mod layers;
 mod marks;
 mod overlay;
+mod placing;
 mod projection;
 mod state;
 mod tool;
 
+pub use actions::{
+    ActivateObjects, AddObject, Align, ChangeLayer, DeleteObjects, DuplicateObjects, MakeGroup,
+    MoveObjects, RenameObject, SelectObjects, ShowObjects,
+};
 pub use change::{
     ObjectBefore, ObjectChange, place_objects, round_to, snap_angle, snap_move, snap_scale,
 };
+pub use edits::Axis;
 pub use hierarchy::{ancestors, parent_of};
 pub use hint::view_hint;
 pub use layers::{layer_label, layer_names, layer_of};
 pub use marks::{Mark, MeshShape, MeshShapes, ViewMark, ViewMarks};
 pub use overlay::{ViewMode, ViewModes, ViewOverlay, ViewOverlays};
+pub use placing::{Move, ObjectPlace, PlaceObjects, Resize, Turn};
 pub use projection::{Projection, Ray};
 pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
 pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ToolView, ViewTool, ViewTools};

@@ -22,6 +22,7 @@ impl LogicPlugin for TriangulatePlugin {
     }
 }
 
+/// Cuts the faces in triangles.
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "modifier.triangulate")]
 pub struct Triangulate {
