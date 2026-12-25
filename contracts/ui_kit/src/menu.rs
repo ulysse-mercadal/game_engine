@@ -1,8 +1,9 @@
 use crate::paint::{line_text, pill, text_width};
 use crate::{Icon, SMALL, Theme, size};
+use egui::containers::menu::menu_style;
 use egui::{
-    Align2, FontId, Id, Popup, PopupCloseBehavior, PopupKind, Pos2, Rect, Response, Role, Sense,
-    Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, FontId, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind, Pos2,
+    Rect, Response, Role, ScrollArea, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// Opens a menu below a button when it is clicked.
@@ -24,13 +25,34 @@ pub fn menu_at(ui: &Ui, id: Id, position: Pos2, content: impl FnOnce(&mut Ui)) -
     is_open
 }
 
+/// Opens a menu under the mouse when `opens` is true, for a shortcut. To call at each frame.
+pub fn menu_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut Ui)) {
+    let anchor = PopupAnchor::PointerFixed;
+    let popup = Popup::new(id, ui.ctx().clone(), anchor, ui.layer_id());
+    let popup = popup.kind(PopupKind::Menu).style(menu_style);
+    let layout = Layout::top_down_justified(Align::Min);
+    let opening = opens.then_some(SetOpenCommand::Bool(true));
+    show(popup.layout(layout).open_memory(opening), content);
+}
+
+/// Left above and below a menu that is as high as the window.
+const MARGIN: f32 = 24.0;
+
+/// Shows the entries of a menu, which scroll if there are too many for the window.
+///
+/// # Arguments
+///
+/// * `popup` - where the menu goes
+/// * `content` - draws the entries
 fn show(popup: Popup, content: impl FnOnce(&mut Ui)) {
     let popup = popup.gap(4.0);
     popup
         .close_behavior(PopupCloseBehavior::CloseOnClick)
         .show(|ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            content(ui);
+            let height = ui.ctx().content_rect().height() - 2.0 * MARGIN;
+            let entries = ScrollArea::vertical().min_scrolled_height(height);
+            entries.max_height(height).show(ui, content);
         });
 }
 

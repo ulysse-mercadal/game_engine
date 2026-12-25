@@ -156,6 +156,12 @@ pub struct MeshInstance {
     pub material: String,
 }
 
+/// What draws an object whose mesh is computed, along with its [`MeshInstance`] if it has one.
+/// Each update can compute it again, so it is not saved.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "scene.drawn_meshes", transient)]
+pub struct DrawnMeshes(pub Vec<MeshInstance>);
+
 /// Point of view of the image.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "scene.camera")]

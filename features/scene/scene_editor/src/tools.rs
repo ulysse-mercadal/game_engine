@@ -79,7 +79,10 @@ pub fn current<'a>(
     workspace: &Workspace,
 ) -> Option<Item<'a>> {
     let chosen = &session.get_or_default::<ToolSettings>().tool;
-    let is_own = |tool: &dyn ViewTool| tool.workspace() == Some(workspace.id);
+    let is_own = |tool: &dyn ViewTool| {
+        let of = tool.workspace();
+        of.is_some() && workspace.uses(of)
+    };
     // Without its button, the user could not see which one it is.
     let is_chosen = |tool: &dyn ViewTool| {
         tool.id() == chosen && tool.workspace().is_none() && workspace.uses(None)

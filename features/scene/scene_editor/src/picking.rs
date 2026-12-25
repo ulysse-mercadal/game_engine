@@ -5,7 +5,7 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Extensions};
 use glam::{BVec3, Vec3};
 use scene_editor_types::{MeshShapes, Ray};
-use scene_types::{GlobalTransform, Hidden, Material, Mesh, MeshInstance};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Material, Mesh, MeshInstance};
 
 /// The closest object on the way of a ray.
 pub fn pick(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<Entity> {
@@ -15,9 +15,17 @@ pub fn pick(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<Entit
 /// The same, with its distance.
 pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entity, f32)> {
     let assets = world.resource::<Assets>()?;
-    let objects = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+    let instances = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
+    let computed = world.query::<(Entity, &DrawnMeshes, &GlobalTransform)>();
+    let computed = computed.iter().flat_map(|(entity, meshes, place)| {
+        let meshes = meshes.0.iter();
+        meshes.map(move |mesh| (entity, mesh, place))
+    });
     let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
-    let visible = objects.iter().filter(|(it, ..)| !hidden.contains(it));
+    let visible = instances
+        .iter()
+        .chain(computed)
+        .filter(|(it, ..)| !hidden.contains(it));
     let hits = visible.filter_map(|(entity, object, place)| {
         let mesh = assets.get::<Mesh>(&object.mesh)?;
         // The length of the direction changes along with the mesh, so that distances
@@ -28,11 +36,11 @@ pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entit
             direction: to_mesh.transform_vector3(ray.direction),
             ..ray
         };
-        let corners = corners(world, extensions, entity, mesh)?;
+        let corners = corners(world, extensions, entity, &object.mesh, mesh)?;
         if !crosses_box(local, corners) {
             return None;
         }
-        let shape = shape(world, extensions, entity, mesh);
+        let shape = shape(world, extensions, entity, &object.mesh, mesh);
         let mesh = shape.as_ref().unwrap_or(mesh);
         let material = assets.get::<Material>(&object.material);
         let both_sides = material.is_some_and(|material| material.double_sided);
@@ -68,10 +76,16 @@ pub fn bounds_of_all(
 pub fn bounds(world: WorldView, extensions: &Extensions, entity: Entity) -> Option<(Vec3, f32)> {
     let place = world.get::<GlobalTransform>(entity)?;
     let size = || {
-        let instance = world.get::<MeshInstance>(entity)?;
         let assets = world.resource::<Assets>()?;
-        let mesh = assets.get::<Mesh>(&instance.mesh)?;
-        let [low, high] = corners(world, extensions, entity, mesh)?;
+        let instance = world.get::<MeshInstance>(entity);
+        let computed = world.get::<DrawnMeshes>(entity);
+        let computed = computed.iter().flat_map(|meshes| &meshes.0);
+        let meshes = instance.as_deref().into_iter().chain(computed);
+        let boxes = meshes.filter_map(|it| {
+            let mesh = assets.get::<Mesh>(&it.mesh)?;
+            corners(world, extensions, entity, &it.mesh, mesh)
+        });
+        let [low, high] = boxes.reduce(|[low, high], [a, b]| [low.min(a), high.max(b)])?;
         // Each corner takes each of its numbers from one of the two.
         let corners = (0..8).map(|index| {
             let from_high = BVec3::new(index & 1 != 0, index & 2 != 0, index & 4 != 0);
@@ -95,16 +109,23 @@ fn corners(
     world: WorldView,
     extensions: &Extensions,
     entity: Entity,
+    name: &str,
     mesh: &Mesh,
 ) -> Option<[Vec3; 2]> {
     let shapes = extensions.get::<MeshShapes>();
-    let mut bent = shapes.filter_map(|it| it.call(|it| it.bounds(world, entity, mesh))?);
+    let mut bent = shapes.filter_map(|it| it.call(|it| it.bounds(world, entity, name, mesh))?);
     bent.next().or_else(|| mesh.bounds())
 }
 
-fn shape(world: WorldView, extensions: &Extensions, entity: Entity, mesh: &Mesh) -> Option<Mesh> {
+fn shape(
+    world: WorldView,
+    extensions: &Extensions,
+    entity: Entity,
+    name: &str,
+    mesh: &Mesh,
+) -> Option<Mesh> {
     let mut shapes = extensions.get::<MeshShapes>();
-    shapes.find_map(|it| it.call(|it| it.shape(world, entity, mesh))?)
+    shapes.find_map(|it| it.call(|it| it.shape(world, entity, name, mesh))?)
 }
 
 /// Whether a ray goes through a box, which is much faster to know than for a mesh.
@@ -207,6 +228,23 @@ mod tests {
         cube(&mut world, big);
         let small = cube(&mut world, small);
         assert_eq!(pick_ahead(&world), Some(small));
+    }
+
+    #[test]
+    fn an_object_with_computed_meshes_is_picked() {
+        let mut world = world();
+        let mesh = |mesh: &str| MeshInstance {
+            mesh: mesh.to_owned(),
+            ..MeshInstance::default()
+        };
+        let affine = Affine3A::from_translation(Vec3::NEG_Z * 2.0);
+        let meshes = DrawnMeshes(vec![mesh("nothing"), mesh("cube")]);
+        let object = world.spawn((meshes, GlobalTransform { affine })).unwrap();
+        let view = WorldView::new(&world);
+        assert_eq!(pick_ahead(&world), Some(object));
+        let (center, radius) = bounds(view, &Extensions::default(), object).unwrap();
+        assert_eq!(center, Vec3::NEG_Z * 2.0);
+        assert!((radius - 0.75_f32.sqrt()).abs() < 1e-5);
     }
 
     #[test]

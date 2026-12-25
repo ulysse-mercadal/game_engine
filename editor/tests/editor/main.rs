@@ -6,6 +6,7 @@ mod assistant;
 mod extensions;
 mod game;
 mod materials;
+mod modeling;
 mod painting;
 mod properties;
 mod scenes;
@@ -110,6 +111,10 @@ fn a_component_is_added_from_the_menu() {
     click(&mut window, "Nouvel objet");
     let entity = find(window.state().world(), "Objet");
     click(&mut window, "Ajouter un composant");
+    window
+        .get_by_role_and_label(Role::Button, "PointLight")
+        .scroll_to_me();
+    window.run_steps(3);
     click(&mut window, "PointLight");
     assert!(window.state().world().has::<PointLight>(entity));
     undo(&mut window);

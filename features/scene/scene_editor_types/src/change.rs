@@ -1,12 +1,13 @@
+use crate::{Snap, ancestors, parent_of};
 use editor_api::WorldView;
 use engine_api::ecs::Entity;
+use engine_api::{Batch, SetComponent};
 use glam::{Affine3A, Quat, Vec3};
-use scene_editor_types::{Snap, ancestors, parent_of};
 use scene_types::{GlobalTransform, Transform};
 
 /// What a tool does to objects, in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Change {
+pub enum ObjectChange {
     Move(Vec3),
     /// Around a point.
     Turn {
@@ -20,13 +21,13 @@ pub enum Change {
 
 /// An object as it was before the change.
 #[derive(Clone, Copy, Debug)]
-pub struct Before {
+pub struct ObjectBefore {
     pub entity: Entity,
     pub transform: Transform,
     parent: Affine3A,
 }
 
-impl Before {
+impl ObjectBefore {
     /// `None` if it has no place, or if its parent is flat.
     pub fn of(world: WorldView, entity: Entity) -> Option<Self> {
         let transform = *world.get::<Transform>(entity)?;
@@ -46,13 +47,13 @@ impl Before {
         first.filter_map(|it| Self::of(world, *it)).collect()
     }
 
-    pub fn after(&self, change: Change) -> Transform {
+    pub fn after(&self, change: ObjectChange) -> Transform {
         let mut new = self.transform;
         let to_parent = self.parent.inverse();
         match change {
-            Change::Move(moved) => new.translation += to_parent.transform_vector3(moved),
-            Change::Scale(factors) => new.scale *= factors,
-            Change::Turn {
+            ObjectChange::Move(moved) => new.translation += to_parent.transform_vector3(moved),
+            ObjectChange::Scale(factors) => new.scale *= factors,
+            ObjectChange::Turn {
                 center,
                 axis,
                 angle,
@@ -71,6 +72,20 @@ impl Before {
     }
 }
 
+/// Gives objects their new places. `None` if nothing would change.
+pub fn place_objects(
+    world: WorldView,
+    places: impl IntoIterator<Item = (Entity, Transform)>,
+) -> Option<Batch> {
+    let changed = places.into_iter().filter(|(entity, new)| {
+        let current = world.get::<Transform>(*entity);
+        new.affine().is_finite() && current.is_some_and(|current| *current != *new)
+    });
+    let changes = changed.map(|(entity, new)| SetComponent::new(entity, &new));
+    let changes = Batch::of(changes);
+    (!changes.0.is_empty()).then_some(changes)
+}
+
 /// Whether an object moves along with one of these, being below it. A parent without a place
 /// moves nothing.
 fn follows(world: WorldView, entity: Entity, others: &[Entity]) -> bool {
@@ -80,7 +95,7 @@ fn follows(world: WorldView, entity: Entity, others: &[Entity]) -> bool {
 }
 
 /// The closest multiple of a step.
-fn round(value: f32, step: f32) -> f32 {
+pub fn round_to(value: f32, step: f32) -> f32 {
     match step > 0.0 {
         true => (value / step).round() * step,
         false => value,
@@ -89,19 +104,19 @@ fn round(value: f32, step: f32) -> f32 {
 
 pub fn snap_move(moved: Vec3, steps: Option<Snap>) -> Vec3 {
     let step = steps.map_or(0.0, |steps| steps.distance);
-    moved.map(|value| round(value, step))
+    moved.map(|value| round_to(value, step))
 }
 
 pub fn snap_angle(angle: f32, steps: Option<Snap>) -> f32 {
     let step = steps.map_or(0.0, |steps| steps.angle.to_radians());
-    round(angle, step)
+    round_to(angle, step)
 }
 
 /// A scale of 0 could not be changed anymore.
 pub fn snap_scale(factors: Vec3, steps: Option<Snap>) -> Vec3 {
     const SMALLEST: f32 = 0.01;
     let step = steps.map_or(0.0, |steps| steps.scale);
-    factors.map(|factor| round(factor, step).max(SMALLEST))
+    factors.map(|factor| round_to(factor, step).max(SMALLEST))
 }
 
 #[cfg(test)]
@@ -109,9 +124,9 @@ mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
 
-    fn below(parent: Affine3A, transform: Transform) -> Before {
+    fn below(parent: Affine3A, transform: Transform) -> ObjectBefore {
         let entity = engine_api::ecs::World::new().spawn(()).unwrap();
-        Before {
+        ObjectBefore {
             entity,
             transform,
             parent,
@@ -130,7 +145,7 @@ mod tests {
             Vec3::X,
         );
         let before = below(parent, Transform::at(Vec3::ONE));
-        let after = before.after(Change::Move(Vec3::Y));
+        let after = before.after(ObjectChange::Move(Vec3::Y));
         let expected = Affine3A::from_translation(Vec3::Y) * parent * before.transform.affine();
         assert_same(parent * after.affine(), expected);
     }
@@ -142,7 +157,7 @@ mod tests {
             let parent = Affine3A::from_scale_rotation_translation(scale, rotation, Vec3::X);
             let before = below(parent, Transform::at(Vec3::new(0.0, 1.0, 3.0)));
             let (center, angle) = (Vec3::Z, FRAC_PI_2);
-            let after = before.after(Change::Turn {
+            let after = before.after(ObjectChange::Turn {
                 center,
                 axis: Vec3::Y,
                 angle,
