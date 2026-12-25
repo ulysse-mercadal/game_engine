@@ -1,0 +1,212 @@
+//! Blocks that describe the protocol: its transport and its messages.
+
+use super::canvas::{Canvas, word};
+use super::library::message_argument;
+use super::value::{field, small_button};
+use editor_api::egui::{Response, Sense, Ui, vec2};
+use editor_api::ui_kit::{
+    Button, ButtonKind, Icon, Number, SMALL, Theme, caption, check_box, number, size, small_choice,
+    tr, tr_with,
+};
+use network_script_types::{
+    BlockKind, Edit, Expression, ExpressionKind, message_text, text_literal,
+};
+use network_types::{Field, Message, Sender};
+use std::ops::Range;
+
+const NEW_FIELD: &str = "value";
+/// Of a new field. It does not lose anything, unlike smaller ones.
+const NEW_KIND: &str = "f32";
+
+impl Canvas<'_> {
+    pub fn transport(&mut self, ui: &mut Ui, name: &Expression) {
+        word(ui, tr("the games talk with"));
+        let ExpressionKind::Text(current) = &name.kind else {
+            return word(ui, self.script.part(&name.span));
+        };
+        let all = &self.library.transports;
+        let labels: Vec<_> = all.iter().map(|it| it.label.as_str()).collect();
+        let known = all.iter().find(|it| it.id == *current);
+        let shown = known.map_or(current.as_str(), |it| &it.label);
+        if let Some(chosen) = small_choice(ui, tr("Transport"), shown, &labels) {
+            let text = text_literal(&all[chosen].id);
+            self.result.edit = Some(Edit::Value(name.span.clone(), text));
+        }
+        if let Some(known) = known.filter(|it| !it.help.is_empty()) {
+            help(ui, &known.help);
+        }
+    }
+
+    /// Whether the transport of the script loses nothing.
+    fn is_stream(&self) -> bool {
+        let blocks = &self.script.body().blocks;
+        let name = blocks.iter().find_map(|block| match &block.kind {
+            BlockKind::Transport(Expression {
+                kind: ExpressionKind::Text(name),
+                ..
+            }) => Some(name),
+            _ => None,
+        });
+        let transports = &self.library.transports;
+        transports
+            .iter()
+            .any(|it| Some(&it.id) == name && it.is_stream)
+    }
+
+    pub fn message(&mut self, ui: &mut Ui, message: &Message, span: &Range<usize>) {
+        let mut new = message.clone();
+        ui.horizontal(|ui| self.message_title(ui, &mut new));
+        ui.horizontal(|ui| self.delivery(ui, &mut new));
+        let mut removed = None;
+        for (index, field) in new.fields.iter_mut().enumerate() {
+            ui.push_id(index, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    self.message_field(ui, field);
+                    if small_button(ui, Icon::Close, tr("Remove the field")) {
+                        removed = Some(index);
+                    }
+                });
+            });
+        }
+        if let Some(index) = removed {
+            new.fields.remove(index);
+        }
+        let add = Button::new(tr("Add a field")).icon(Icon::Add);
+        if add.kind(ButtonKind::Quiet).show(ui).clicked() {
+            new.fields.push(self.new_field(message));
+        }
+        if new != *message {
+            self.result.edit = Some(self.change_message(message, &new, span));
+        }
+    }
+
+    fn message_title(&mut self, ui: &mut Ui, message: &mut Message) {
+        word(ui, tr("message"));
+        if let Some(name) = field(ui, tr("Name of the message"), &message.name) {
+            message.name = name;
+        }
+        word(ui, tr("sent by"));
+        let labels = Sender::ALL.map(|sender| match sender {
+            Sender::Client => tr("the players"),
+            Sender::Server => tr("the server"),
+            Sender::Any => tr("everyone"),
+        });
+        let current = Sender::ALL.iter().position(|it| *it == message.sender);
+        let current = labels[current.unwrap_or_default()];
+        if let Some(chosen) = small_choice(ui, tr("Sent by"), current, &labels) {
+            message.sender = Sender::ALL[chosen];
+        }
+        caption(ui, &self.size(message));
+    }
+
+    /// Only for a transport that can lose packets.
+    fn delivery(&self, ui: &mut Ui, message: &mut Message) {
+        if self.is_stream() {
+            return caption(ui, tr("Always arrives, in order, with this transport"));
+        }
+        let check = |ui: &mut Ui, label: &str, help_text: &str, value: &mut bool| {
+            if check_box(ui, label, *value) {
+                *value = !*value;
+            }
+            word(ui, label);
+            help(ui, help_text);
+        };
+        check(
+            ui,
+            tr("must arrive"),
+            tr("It is sent again until the other game has it."),
+            &mut message.is_reliable,
+        );
+        check(
+            ui,
+            tr("in order"),
+            tr("It never arrives after one that was sent later."),
+            &mut message.is_ordered,
+        );
+    }
+
+    fn message_field(&mut self, ui: &mut Ui, content: &mut Field) {
+        if let Some(name) = field(ui, tr("Name of the field"), &content.name) {
+            content.name = name;
+        }
+        let library = self.library;
+        let kinds = &library.kinds;
+        let labels: Vec<_> = kinds.iter().map(|it| it.name.label.as_str()).collect();
+        let kind = library.kind(&content.kind);
+        let shown = kind.map_or(content.kind.as_str(), |it| &it.name.label);
+        if let Some(chosen) = small_choice(ui, tr("Kind of the field"), shown, &labels) {
+            content.kind.clone_from(&kinds[chosen].name.id);
+            content.options.clear();
+        }
+        let Some(kind) = kind else {
+            return;
+        };
+        for option in kind.options {
+            let label = library.option_label(option.id);
+            word(ui, label);
+            let value = content.option(option);
+            let options = Number {
+                decimals: 2,
+                speed: 0.1,
+                ..Number::default()
+            };
+            let edited = ui.allocate_ui(vec2(64.0, size::FIELD), |ui| {
+                number(ui, option.id, value, &options)
+            });
+            if let Some(edited) = edited.inner {
+                content.options.insert(option.id.to_owned(), edited.value);
+                self.result.gesture = edited.gesture;
+            }
+        }
+        if !kind.name.help.is_empty() {
+            help(ui, &kind.name.help);
+        }
+    }
+
+    fn new_field(&self, message: &Message) -> Field {
+        let is_free = |name: &String| !message.fields.iter().any(|it| it.name == *name);
+        let numbered = (2..).map(|number| format!("{NEW_FIELD}_{number}"));
+        let mut names = std::iter::once(NEW_FIELD.to_owned()).chain(numbered);
+        let kinds = &self.library.kinds;
+        let kind = kinds.iter().find(|it| it.name.id == NEW_KIND);
+        let kind = kind.or(kinds.first());
+        Field {
+            name: names.find(is_free).unwrap_or_default(),
+            kind: kind.map_or(String::new(), |it| it.name.id.clone()),
+            options: Default::default(),
+        }
+    }
+
+    /// What the fields take, for the user.
+    fn size(&self, message: &Message) -> String {
+        let bits = message.fields.iter().map(|field| self.library.bits(field));
+        let known: usize = bits.clone().flatten().sum();
+        let bytes = known.div_ceil(8);
+        let size = [("size", &bytes as _)];
+        match bits.clone().all(|it| it.is_some()) {
+            true => tr_with("{size} bytes", &size),
+            false => tr_with("{size} bytes or more", &size),
+        }
+    }
+
+    /// Those who use a message follow its new name.
+    fn change_message(&self, old: &Message, new: &Message, span: &Range<usize>) -> Edit {
+        let mut parts = vec![(span.clone(), message_text(new))];
+        if old.name != new.name {
+            let uses = self
+                .script
+                .uses_of_message(&old.name, |call| message_argument(call, self.library));
+            let name = text_literal(&new.name);
+            parts.extend(uses.into_iter().map(|span| (span, name.clone())));
+        }
+        Edit::Several(parts)
+    }
+}
+
+/// A sign that explains when the mouse is over it.
+fn help(ui: &mut Ui, text: &str) -> Response {
+    let (area, response) = ui.allocate_exact_size(vec2(SMALL, size::ROW), Sense::hover());
+    Icon::Info.paint(ui, area.center(), SMALL, Theme::of(ui).secondary);
+    response.on_hover_text(text)
+}

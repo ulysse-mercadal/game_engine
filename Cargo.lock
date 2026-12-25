@@ -1424,6 +1424,12 @@ dependencies = [
  "light_editor",
  "light_types",
  "muda",
+ "network",
+ "network_editor",
+ "network_effects",
+ "network_library",
+ "network_sockets",
+ "network_types",
  "overlay",
  "overlay_editor",
  "plugin_host",
@@ -3146,6 +3152,29 @@ dependencies = [
  "scene",
  "scene_types",
  "tempfile",
+]
+
+[[package]]
+name = "network_editor"
+version = "0.1.0"
+dependencies = [
+ "asset_editor_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "network_editor_types",
+ "network_script_types",
+ "network_types",
+ "scene_render_types",
+ "scene_types",
+]
+
+[[package]]
+name = "network_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
 ]
 
 [[package]]
