@@ -33,9 +33,21 @@ pub trait ViewTool: Send + Sync {
     }
 
     /// Whether the view must leave a key to the tool.
-    fn uses_key(&self, key: Key) -> bool {
-        _ = key;
+    fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
+        _ = (key, session);
         false
+    }
+
+    /// Whether the user is in the middle of something that needs the wheel, the keys and every
+    /// button of the mouse. The view does not move meanwhile.
+    fn is_busy(&self, session: &ResourceMap) -> bool {
+        _ = session;
+        false
+    }
+
+    /// Tells the passes that draw the image what the tool needs, in the settings of the view.
+    fn view_settings(&self, ctx: &ToolView, settings: &mut ResourceMap) {
+        _ = (ctx, settings);
     }
 
     /// Draws over the image and reacts to the mouse, at each frame where the user has the
@@ -43,6 +55,13 @@ pub trait ViewTool: Send + Sync {
     ///
     /// What it has to remember goes in the session.
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool;
+}
+
+/// What a tool can look at before the image is drawn.
+pub struct ToolView<'a> {
+    pub world: WorldView<'a>,
+    pub selection: &'a Selection,
+    pub session: &'a ResourceMap,
 }
 
 /// Everything a tool has access to.

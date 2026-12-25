@@ -13,6 +13,7 @@ use crate::thumbnails::Artist;
 use crate::views::Views;
 use crate::workspaces::Workspaces;
 use ecs::Host;
+use editor_api::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT};
 use editor_api::egui::{
     Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
 };
@@ -21,13 +22,14 @@ use editor_api::ui_kit::{
     size, tr, tr_with,
 };
 use editor_api::{
-    Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Party, PartyRequest,
-    Request, Selection, Stats, Thumbnails, WorldView, set_busy,
+    ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, HeldShortcuts, Level, Messages,
+    PanelContext, Party, PartyRequest, Previewers, Request, Selection, Stats, Thumbnails,
+    UserChange, WorldView, set_busy,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
-use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
+use engine_api::ecs::{Entity, World, catch_panic};
+use engine_api::{Assets, Command, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
 use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
@@ -41,6 +43,8 @@ pub struct Editor {
     pub(crate) engine: Engine,
     pub(crate) panels: Panels,
     pub(crate) history: History,
+    /// What takes back the changes that are only shown, see [`Commands::hold`].
+    held: Vec<Box<dyn Command>>,
     /// See [`crate::game`].
     pub(crate) game: Option<Game>,
     /// See [`crate::party`].
@@ -49,6 +53,8 @@ pub struct Editor {
     pub(crate) gamepads: Option<Gamepads>,
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
     pub(crate) captured: Option<Rect>,
+    /// See [`Commands::hold_shortcuts`](editor_api::Commands::hold_shortcuts).
+    pub(crate) held_shortcuts: HeldShortcuts,
     pub(crate) messages: Messages,
     pub(crate) workspaces: Workspaces,
     pub(crate) selection: Selection,
@@ -97,10 +103,12 @@ impl Default for Editor {
             engine,
             panels,
             history: History::default(),
+            held: Vec::new(),
             game: None,
             party: RunningParty::default(),
             gamepads: None,
             captured: None,
+            held_shortcuts: HeldShortcuts::default(),
             messages: Messages::default(),
             workspaces: Workspaces::default(),
             selection: Selection::default(),
@@ -223,10 +231,14 @@ impl Editor {
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
+        self.release();
+        self.held_shortcuts = commands.take_held_shortcuts();
+        let zooms = [ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT];
+        let can_zoom = !zooms.iter().any(|it| self.held_shortcuts.has(it));
+        ui.ctx()
+            .options_mut(|options| options.zoom_with_keyboard = can_zoom);
         for preview in commands.take_previews() {
-            if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
-                self.report("scene", error.to_string());
-            }
+            _ = self.show(preview);
             ui.request_repaint();
         }
         let requests = commands.take();
@@ -237,6 +249,10 @@ impl Editor {
         if !party_requests.is_empty() {
             self.run_party_requests(party_requests);
             ui.request_repaint();
+        }
+        for command in commands.take_held() {
+            let inverse = self.show(command);
+            self.held.extend(inverse);
         }
         if let Some(scene) = commands.take_scene() {
             self.leave_scene(ui.ctx(), Next::OpenFile(scene));
@@ -271,18 +287,92 @@ impl Editor {
         }
     }
 
+    /// Makes a change that the user does not know about. Returns what takes it back.
+    fn show(&mut self, command: Box<dyn Command>) -> Option<Box<dyn Command>> {
+        let result = apply_safely(command, self.engine.world_mut());
+        result
+            .inspect_err(|error| self.report("scene", error.to_string()))
+            .ok()
+    }
+
+    /// Goes back to the scene without what is only shown.
+    pub(crate) fn release(&mut self) {
+        while let Some(inverse) = self.held.pop() {
+            _ = self.show(inverse);
+        }
+    }
+
     /// Makes a change that can be undone.
     pub fn run(&mut self, request: Request) {
-        let result = self.history.run(self.engine.world_mut(), request);
+        let result = self.make_change(request);
         self.finish_change(result);
     }
 
+    /// Makes a change, and what plugins add to it. Returns the entities to show.
+    pub(crate) fn make_change(&mut self, request: Request) -> Result<Vec<Entity>, CommandError> {
+        self.release();
+        let targets = catch_panic(|| request.command.targets()).unwrap_or_default();
+        let follows = self.watch_change(&targets);
+        let shown = self.history.run(self.engine.world_mut(), request)?;
+        for follow in follows {
+            let world = WorldView::new(self.engine.world());
+            let commands = catch_panic(|| follow(world));
+            let commands = commands.map_err(CommandError::new)?;
+            for command in commands {
+                self.history.extend(self.engine.world_mut(), command)?;
+            }
+        }
+        Ok(shown)
+    }
+
+    /// Leaves the scene as it really is. Returns what shows the previews again.
+    pub(crate) fn hide_previews(&mut self) -> Vec<Box<dyn Command>> {
+        let world = WorldView::new(self.engine.world());
+        let previewers = self.panels.extensions().get::<Previewers>();
+        let commands = previewers.filter_map(|it| it.call(|it| it.take_back(world)));
+        let commands: Vec<_> = commands.flatten().collect();
+        self.apply_quietly(commands)
+    }
+
+    /// Makes changes that the user does not see as such. Returns what takes them back.
+    pub(crate) fn apply_quietly(
+        &mut self,
+        commands: Vec<Box<dyn Command>>,
+    ) -> Vec<Box<dyn Command>> {
+        let mut inverses = Vec::new();
+        for command in commands {
+            match apply_safely(command, self.engine.world_mut()) {
+                Ok(inverse) => inverses.push(inverse),
+                Err(error) => self.report("scene", error.to_string()),
+            }
+        }
+        inverses.reverse();
+        inverses
+    }
+
+    fn watch_change(&self, targets: &[Entity]) -> Vec<Follow> {
+        let world = WorldView::new(self.engine.world());
+        let followers = self.panels.extensions().get::<ChangeFollowers>();
+        let follows = followers.filter_map(|it| {
+            let change = UserChange {
+                world,
+                session: &self.session,
+                entities: targets,
+                is_panel_open: &|panel| self.is_panel_open(panel),
+            };
+            it.call(|it| it.watch(&change))?
+        });
+        follows.collect()
+    }
+
     pub fn undo(&mut self) {
+        self.release();
         let result = self.history.undo(self.engine.world_mut());
         self.finish_change(result);
     }
 
     pub fn redo(&mut self) {
+        self.release();
         let result = self.history.redo(self.engine.world_mut());
         self.finish_change(result);
     }

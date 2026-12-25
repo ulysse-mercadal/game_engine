@@ -6,12 +6,13 @@ use crate::target::{Missing, Target};
 use editor_api::WorldView;
 use editor_api::egui::{Align2, FontId, Key, Pos2, Ui, vec2};
 use editor_api::ui_kit::{Icon, Theme, tr};
+use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use paint_types::Canvas;
 use scene_editor_types::{Projection, ToolContext, ViewTool};
 
-/// Paints on the selected object.
+/// Paints on the selected object. A click on another object selects it.
 pub struct PaintTool;
 
 impl ViewTool for PaintTool {
@@ -39,17 +40,22 @@ impl ViewTool for PaintTool {
         Some(WORKSPACE)
     }
 
-    fn uses_key(&self, key: Key) -> bool {
+    fn uses_key(&self, key: Key, _: &ResourceMap) -> bool {
         [Key::F, Key::X].contains(&key)
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
         let mut settings = ctx.session.remove::<PaintSettings>().unwrap_or_default();
         let mut painting = ctx.session.remove::<Painting>().unwrap_or_default();
-        let target = Target::find(ctx.world, ctx.selection, &settings, ctx.extensions);
+        let target = Target::find(
+            ctx.world,
+            ctx.selection,
+            ctx.session,
+            &settings,
+            ctx.extensions,
+        );
         let is_taken = match target {
             Ok(target) if target.image.is_ok() => {
-                // A click on another object selects it.
                 let hovered = ctx.selection.hovered();
                 let is_free = hovered.is_none_or(|entity| entity == target.object);
                 let model = Model {
@@ -88,7 +94,13 @@ impl ViewTool for PaintTool {
     }
 }
 
-/// At the bottom of the view.
+/// Tells something at the bottom of the view.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the view gives to the tool.
+/// * `text` - In the language of the user.
 fn show_hint(ui: &Ui, ctx: &ToolContext, text: &str) {
     let theme = Theme::of(ui);
     let painter = ui.painter_at(ctx.view.rect);

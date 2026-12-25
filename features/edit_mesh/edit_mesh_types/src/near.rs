@@ -1,0 +1,46 @@
+use glam::{IVec3, Vec3};
+use std::collections::HashMap;
+
+/// Finds points that are at the same place, or almost.
+#[derive(Clone, Debug)]
+pub struct NearPoints {
+    distance: f32,
+    /// Points by the box of a grid where they are.
+    boxes: HashMap<IVec3, Vec<(Vec3, u32)>>,
+}
+
+/// Boxes are larger than the distance, so that most points only have to look in one.
+const BOX_SIZE: f32 = 8.0;
+
+impl NearPoints {
+    /// Points are at the same place up to this `distance`.
+    pub fn new(distance: f32) -> Self {
+        Self {
+            distance: distance.max(f32::MIN_POSITIVE),
+            boxes: HashMap::new(),
+        }
+    }
+
+    pub fn insert(&mut self, point: Vec3, index: u32) {
+        let place = self.place(point);
+        self.boxes.entry(place).or_default().push((point, index));
+    }
+
+    /// The closest of the points that were inserted, if one is near enough.
+    pub fn find(&self, point: Vec3) -> Option<u32> {
+        let low = self.place(point - self.distance);
+        let high = self.place(point + self.distance);
+        let boxes = (low.x..=high.x).flat_map(|x| {
+            (low.y..=high.y).flat_map(move |y| (low.z..=high.z).map(move |z| IVec3::new(x, y, z)))
+        });
+        let points = boxes.filter_map(|place| self.boxes.get(&place)).flatten();
+        let near = points.map(|(other, index)| (other.distance(point), *index));
+        let near = near.filter(|(distance, _)| *distance <= self.distance);
+        let closest = near.min_by(|a, b| a.0.total_cmp(&b.0));
+        closest.map(|(_, index)| index)
+    }
+
+    fn place(&self, point: Vec3) -> IVec3 {
+        (point / (self.distance * BOX_SIZE)).floor().as_ivec3()
+    }
+}

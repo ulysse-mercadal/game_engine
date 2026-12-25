@@ -1,11 +1,11 @@
-use crate::change::{Before, Change};
 use crate::drag::Drag;
 use crate::gizmo::{Gizmo, Handle};
 use crate::shapes::{Drawn, handles, under};
 use editor_api::egui::{Id, Key, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
-use engine_api::{Batch, SetComponent};
-use scene_editor_types::{ToolContext, ToolSettings, ViewTool};
+use scene_editor_types::{
+    ObjectBefore, ObjectChange, ToolContext, ToolSettings, ViewTool, place_objects,
+};
 use scene_types::{GlobalTransform, Transform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,27 +127,22 @@ impl TransformTool {
         }
         let start: Pos2 = ui.input(|input| input.pointer.press_origin())?;
         let drawn = under(handles, start)?;
-        let objects = Before::of_all(ctx.world, ctx.selection.entities());
+        let objects = ObjectBefore::of_all(ctx.world, ctx.selection.entities());
         let frame = ui.ctx().cumulative_frame_nr();
         let drag = Drag::start(self.0, drawn, gizmo, objects, start, ctx.projection, frame);
         ctx.session.insert(drag);
         Some(drawn.handle)
     }
 
-    fn apply(&self, ctx: &mut ToolContext, objects: &[Before], change: Change) {
+    fn apply(&self, ctx: &mut ToolContext, objects: &[ObjectBefore], change: ObjectChange) {
         let new = objects.iter().map(|it| (*it, it.after(change)));
         self.set(ctx, new);
     }
 
     /// Everything until the button is released is one change for the user.
-    fn set(&self, ctx: &mut ToolContext, new: impl Iterator<Item = (Before, Transform)>) {
-        let changed = new.filter(|(before, new)| {
-            let current = ctx.world.get::<Transform>(before.entity);
-            new.affine().is_finite() && current.is_some_and(|current| *current != *new)
-        });
-        let changes = changed.map(|(before, new)| SetComponent::new(before.entity, &new));
-        let changes = Batch::of(changes);
-        if !changes.0.is_empty() {
+    fn set(&self, ctx: &mut ToolContext, new: impl Iterator<Item = (ObjectBefore, Transform)>) {
+        let places = new.map(|(before, new)| (before.entity, new));
+        if let Some(changes) = place_objects(ctx.world, places) {
             let gesture = Id::unique("gizmo");
             ctx.commands.drag(gesture, tr(self.label()), changes);
         }

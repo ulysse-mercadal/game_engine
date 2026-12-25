@@ -20,18 +20,29 @@ impl Polygon {
     /// One more than the corners of the triangle for each plane, up to seven.
     const MAX: usize = 10;
 
+    /// A triangle that is not cut yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - In order.
     pub fn new(corners: [Point; 3]) -> Self {
         let mut polygon = Self::default();
         corners.into_iter().for_each(|corner| polygon.push(corner));
         polygon
     }
 
+    /// The corners, in order. There are none if nothing is left.
     pub fn points(&self) -> &[Point] {
         &self.points[..self.count]
     }
 
+    /// Adds a corner. Rounding could add corners to a thin polygon. They are not needed, so they
+    /// are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - It comes after the others.
     fn push(&mut self, point: Point) {
-        // Rounding could add corners to a thin polygon. They are not needed.
         if self.count < Self::MAX {
             self.points[self.count] = point;
             self.count += 1;
@@ -39,6 +50,10 @@ impl Polygon {
     }
 
     /// Keeps the part where `side` is positive. It must change evenly from a point to another.
+    ///
+    /// # Arguments
+    ///
+    /// * `side` - How far a place is on the side to keep.
     pub fn cut(&self, side: impl Fn(Vec3) -> f32) -> Self {
         let mut kept = Self::default();
         let points = self.points();

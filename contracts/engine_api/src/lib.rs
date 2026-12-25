@@ -20,8 +20,8 @@ pub mod ecs {
         Inactive, Lifecycle, MigrationError, Moment, Mut, OnTargetDespawn, Phase, Prefab,
         PrefabInstance, PrefabNode, Query, QueryData, QueryIter, ReadOnlyQueryData, Relation,
         RelationRule, Resource, SavedComponent, Scene, SceneNumber, Schema, System, SystemConfig,
-        SystemContext, SystemStats, Time, Value, With, Without, World, catch_panic, drop_safely,
-        unique_token, value_of,
+        SystemContext, SystemStats, Time, Value, With, Without, World, catch_panic, component_from,
+        drop_safely, unique_token, value_of,
     };
 }
 

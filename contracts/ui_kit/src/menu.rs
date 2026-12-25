@@ -1,8 +1,9 @@
 use crate::paint::{line_text, pill, text_width};
 use crate::{Icon, SMALL, Theme, size};
+use egui::containers::menu::menu_style;
 use egui::{
-    Align2, FontId, Id, Popup, PopupCloseBehavior, PopupKind, Pos2, Rect, Response, Role, Sense,
-    Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, FontId, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind, Pos2,
+    Rect, Response, Role, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// Opens a menu below a button when it is clicked.
@@ -13,6 +14,16 @@ pub fn menu(button: &Response, content: impl FnOnce(&mut Ui)) {
 /// Opens a menu where the right button of the mouse is clicked.
 pub fn context_menu(target: &Response, content: impl FnOnce(&mut Ui)) {
     show(Popup::context_menu(target), content);
+}
+
+/// Opens a menu under the mouse when `opens` is true, for a shortcut. To call at each frame.
+pub fn menu_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut Ui)) {
+    let anchor = PopupAnchor::PointerFixed;
+    let popup = Popup::new(id, ui.ctx().clone(), anchor, ui.layer_id());
+    let popup = popup.kind(PopupKind::Menu).style(menu_style);
+    let layout = Layout::top_down_justified(Align::Min);
+    let opening = opens.then_some(SetOpenCommand::Bool(true));
+    show(popup.layout(layout).open_memory(opening), content);
 }
 
 /// Opens a menu at a point of the window, for one that a key opens. Returns whether it is still

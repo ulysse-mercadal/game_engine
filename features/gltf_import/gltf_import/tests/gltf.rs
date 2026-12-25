@@ -3,11 +3,15 @@
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use engine::Engine;
+use engine_api::Assets;
 use engine_api::Extensions;
-use glam::Vec3;
-use import_types::{ImportError, ImportedLight, ImportedModel, Importer, Importers, SourceFile};
+use glam::{Quat, Vec3};
+use import_types::{
+    ImportError, ImportedComponent, ImportedLight, ImportedModel, Importer, Importers, SourceFile,
+};
 use scene_types::{Material, Mesh, Transparency, Wrap};
 use serde_json::{Value, json};
+use skeleton_types::{Bone, Clip, Influences, Skeleton, Skin};
 
 /// Imports a file written in a folder that also has the image `red paint.png`.
 fn import(content: &[u8], name: &str) -> Result<ImportedModel, ImportError> {
@@ -388,4 +392,123 @@ fn the_files_that_another_needs_are_listed() {
             Ok(vec!["parts/tree.bin".into(), "red paint.png".into()])
         );
     }
+}
+
+/// The square, pulled by the node `Arm`, which turns a quarter around Z in two seconds.
+fn bent_file() -> Value {
+    let mut file = file(4, &[0, 1, 2, 0, 2, 3]);
+    let mut data: Vec<u8> = [0_u8, 1, 0, 0].repeat(4);
+    let numbers =
+        |numbers: &[f32]| -> Vec<u8> { numbers.iter().flat_map(|it| it.to_le_bytes()).collect() };
+    data.extend(numbers(&[0.25, 0.75, 0.0, 0.0].repeat(4)));
+    // Two matrices that go one step back along X.
+    let mut matrix = [0.0; 16];
+    (0..4).for_each(|i| matrix[i * 5] = 1.0);
+    matrix[12] = -1.0;
+    data.extend(numbers(&matrix.repeat(2)));
+    data.extend(numbers(&[0.0, 2.0]));
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    data.extend(numbers(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, half, half]));
+    let uri = format!(
+        "data:application/octet-stream;base64,{}",
+        BASE64_STANDARD.encode(&data)
+    );
+    let mut push = |list: &str, value: Value| file[list].as_array_mut().unwrap().push(value);
+    push("buffers", json!({ "uri": uri, "byteLength": data.len() }));
+    let sizes = [16, 64, 128, 8, 32];
+    let mut offset = 0;
+    for size in sizes {
+        push(
+            "bufferViews",
+            json!({ "buffer": 1, "byteOffset": offset, "byteLength": size }),
+        );
+        offset += size;
+    }
+    push(
+        "accessors",
+        json!({ "bufferView": 2, "componentType": 5121, "count": 4, "type": "VEC4" }),
+    );
+    push(
+        "accessors",
+        json!({ "bufferView": 3, "componentType": 5126, "count": 4, "type": "VEC4" }),
+    );
+    push(
+        "accessors",
+        json!({ "bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4" }),
+    );
+    let times = json!({
+        "bufferView": 5, "componentType": 5126, "count": 2, "type": "SCALAR",
+        "min": [0], "max": [2]
+    });
+    push("accessors", times);
+    push(
+        "accessors",
+        json!({ "bufferView": 6, "componentType": 5126, "count": 2, "type": "VEC4" }),
+    );
+    file["meshes"][0]["primitives"][0]["attributes"] =
+        json!({ "POSITION": 0, "JOINTS_0": 2, "WEIGHTS_0": 3 });
+    file["nodes"] = json!([
+        { "mesh": 0, "skin": 0 },
+        { "name": "Shoulder", "children": [2] },
+        { "name": "Arm" }
+    ]);
+    file["skins"] = json!([{ "name": "Body", "joints": [1, 2], "inverseBindMatrices": 4 }]);
+    file["animations"] = json!([{
+        "name": "Wave",
+        "channels": [{ "sampler": 0, "target": { "node": 2, "path": "rotation" } }],
+        "samplers": [{ "input": 5, "output": 6 }]
+    }]);
+    file["scenes"][0]["nodes"] = json!([0, 1]);
+    file
+}
+
+#[test]
+fn bones_and_animations_are_read() {
+    let model = import_json(&bent_file()).unwrap();
+    assert!(model.warnings.is_empty(), "{:?}", model.warnings);
+    let mut assets = Assets::default();
+    for asset in model.assets {
+        asset.insert(&mut assets);
+    }
+    let skeleton = assets.get::<Skeleton>("test.gltf#skin/Body").unwrap();
+    let names: Vec<_> = skeleton.bones.iter().map(|bone| &bone.name).collect();
+    assert_eq!(names, ["Shoulder", "Arm"]);
+    let first = skeleton.bones[0].from_mesh.translation;
+    assert_eq!(Vec3::from(first), Vec3::NEG_X);
+
+    // The square has no normal, so each triangle got its own vertices.
+    let influences = assets.get::<Influences>(&model.meshes[0].0).unwrap();
+    assert_eq!(influences.all().len(), 6);
+    assert_eq!(influences.all()[5].bones[..2], [1, 0]);
+    assert_eq!(influences.all()[5].weights[..2], [0.75, 0.25]);
+
+    let clip = assets.get::<Clip>("test.gltf#animation/Wave").unwrap();
+    assert_eq!((clip.seconds, clip.tracks.len()), (2.0, 1));
+    assert_eq!(clip.tracks[0].bone, "Arm");
+    let turned = clip.tracks[0].rotation.as_ref().unwrap().at(1.0);
+    let expected = Quat::from_rotation_z(std::f32::consts::FRAC_PI_4);
+    assert!(turned.abs_diff_eq(expected, 1e-5), "{turned}");
+
+    let node = |name: &str| model.nodes.iter().find(|node| node.name == name).unwrap();
+    let bone = ImportedComponent::new(Bone {
+        name: "Arm".to_owned(),
+    });
+    assert_eq!(node("Arm").components, [bone]);
+    let skeleton = "test.gltf#skin/Body".to_owned();
+    let skin = ImportedComponent::new(Skin { skeleton });
+    assert_eq!(node("Node 0").mesh_components, [skin]);
+}
+
+#[test]
+fn broken_bones_and_animations_are_left_out_with_a_warning() {
+    let mut file = bent_file();
+    file["accessors"][2]["componentType"] = json!(5126);
+    file["accessors"][4]["count"] = json!(1);
+    file["accessors"][6]["count"] = json!(1);
+    let model = import_json(&file).unwrap();
+    assert_eq!(model.warnings.len(), 3, "{:?}", model.warnings);
+    assert_eq!(model.meshes.len(), 1);
+    // Out of the file.
+    file["accessors"][5]["count"] = json!(1000);
+    assert!(import_json(&file).is_ok());
 }

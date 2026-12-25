@@ -1,11 +1,12 @@
-use crate::change::{Before, Change, snap_angle, snap_move, snap_scale};
 use crate::gizmo::{Gizmo, Handle, LENGTH};
 use crate::shapes::Drawn;
 use crate::tool::Kind;
 use editor_api::egui::{Pos2, Vec2};
 use engine_api::ecs::Resource;
 use glam::Vec3;
-use scene_editor_types::{Projection, Snap};
+use scene_editor_types::{
+    ObjectBefore, ObjectChange, Projection, Snap, snap_angle, snap_move, snap_scale,
+};
 
 /// What the user is holding. It is in the session.
 #[derive(Resource)]
@@ -15,7 +16,7 @@ pub struct Drag {
     pub handle: Handle,
     /// As it was at the start.
     gizmo: Gizmo,
-    pub objects: Vec<Before>,
+    pub objects: Vec<ObjectBefore>,
     start: Pos2,
     /// See [`Gizmo::held`].
     held: Vec3,
@@ -30,7 +31,7 @@ impl Drag {
         kind: Kind,
         drawn: &Drawn,
         gizmo: Gizmo,
-        objects: Vec<Before>,
+        objects: Vec<ObjectBefore>,
         start: Pos2,
         projection: &Projection,
         frame: u64,
@@ -59,26 +60,26 @@ impl Drag {
         pointer: Pos2,
         projection: &Projection,
         steps: Option<Snap>,
-    ) -> Option<Change> {
+    ) -> Option<ObjectChange> {
         let held = || self.gizmo.held(self.handle, projection.ray(pointer));
         Some(match (self.kind, self.handle) {
-            (Kind::Turn, _) => Change::Turn {
+            (Kind::Turn, _) => ObjectChange::Turn {
                 center: self.gizmo.center,
                 axis: self.gizmo.around(self.handle),
                 angle: snap_angle((pointer - self.start).dot(self.tangent) / LENGTH, steps),
             },
             (Kind::Move, _) => {
                 let moved = snap_move(held()? - self.held, steps);
-                Change::Move(self.gizmo.axes * moved)
+                ObjectChange::Move(self.gizmo.axes * moved)
             }
             (Kind::Scale, Handle::All) => {
                 let moved = pointer - self.start;
                 let factor = 1.0 + (moved.x - moved.y) / LENGTH;
-                Change::Scale(snap_scale(Vec3::splat(factor), steps))
+                ObjectChange::Scale(snap_scale(Vec3::splat(factor), steps))
             }
             (Kind::Scale, _) => {
                 let grown = (held()? - self.held) / (LENGTH * self.gizmo.unit);
-                Change::Scale(snap_scale(Vec3::ONE + grown, steps))
+                ObjectChange::Scale(snap_scale(Vec3::ONE + grown, steps))
             }
         })
     }

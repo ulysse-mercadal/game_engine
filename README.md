@@ -136,6 +136,8 @@ the window needs the library `xkbcommon-x11` under X11.
 - Paint textures in the workspace `Texture`, on the model or on the image beside it. Select an
   object, choose what to paint, such as its color or its roughness, and hold the left button.
   See [Painting](#painting) for the keys.
+- Say where the image goes on a mesh that can be edited in the workspace `UV`. See
+  [Texture coordinates](#texture-coordinates).
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
   theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
@@ -168,6 +170,71 @@ number of pixels of `Margin`, for seams not to be seen.
 Materials are files `.material`, and textures are images of the project. What was painted is
 written when the scene is saved. A file that another program changes meanwhile is read again,
 unless it was also changed here.
+
+A mesh that can be edited has several materials if its faces need them. The panel `Material`
+adds and removes them, and gives one to the selected faces. The brush paints the images of the
+one that is chosen.
+
+### Texture coordinates
+
+The panel `UV` shows the faces of the mesh over its image, where each one takes its colors. It
+shows those that are selected on the model, or all of them if none is. The menu `UV` unfolds
+the faces along the seams, projects the image on them, and packs the islands so that they do
+not cover each other. Mark the seams on the model first, as the cuts to lay it flat.
+
+The tools of the workspace `Modeling` are in the view beside it, to choose faces and mark seams.
+The panel `Last operation` changes the settings of what was just done, such as the margin
+between the islands.
+
+| Key over the image | What it does |
+| --- | --- |
+| 1, 2, 3 and 4 | Select points, edges, faces or whole islands |
+| Click, or drag a rectangle | Select. Shift adds, and Ctrl with a rectangle takes away |
+| A, Alt+A and Ctrl+I | Select everything, nothing, or the rest |
+| L and Shift+L | Select the island under the mouse, or leave it out |
+| G, R and S | Move, turn and resize, until a click. Escape gives up |
+| X or Y meanwhile | Along this axis only |
+| A number meanwhile | By exactly this much. Ctrl goes by steps |
+| V | Stitch the selected edges to the faces that they touch on the model |
+| M | Join the points into one |
+| P and Alt+P | Pin points, which stay in place when their faces are unfolded, and free them |
+
+### Editable meshes
+
+`edit_mesh_types` has the mesh that the tools of the editor change, `EditMesh`. Faces have
+any number of sides, and vertices, edges, faces and corners have named attributes: texture
+coordinates are a `Vec2` for each corner of a face, and seams a `bool` for each edge. Weights
+for bones are in named groups. A tool that makes a new mesh says which elements each new one
+comes from, with a `Mix`, and every attribute follows, those of other plugins included.
+
+They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
+What is drawn is computed from it.
+
+### Modeling
+
+The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is over the view.
+
+- Shift+A adds an object. Tab goes from the objects to the mesh of the one that is selected,
+  and back. An object with an imported mesh gets a copy of it to edit.
+- 1, 2 and 3 choose vertices, edges or faces. Select them with a click, with a box by
+  dragging or after B, or with a brush after C. Alt and a click select a loop.
+- G, R and S move, turn and resize. E extrudes, I insets, Ctrl+B bevels and Ctrl+R cuts a
+  loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis. A click or
+  Enter accepts, a right click or Escape cancels.
+- O makes what is around the selection follow it.
+- The panel `Last operation` changes what was just done.
+- X removes, and the other operations are in the menus over the view and in the one of the
+  right click.
+
+The panel `Modifiers` has a stack of changes that are computed again each time the mesh does,
+and that leave it as it is until they are applied.
+
+Each modifier is a plugin, in `features/modifiers`, and so is the set of operations. The
+workspace only knows the traits `Modifier` and `Operation` of `modeling_types`. To add a
+modifier, write a component that implements `Modifier`, and register it with
+`provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
+`ModifierLook`. An operation is the same with `provide_operation` and `OperationLook`, which
+also has its menus and its shortcuts.
 
 ### Use it with an AI
 
@@ -212,12 +279,17 @@ theirs from their type.
 A workspace is a tab at the top of the window with panels arranged for a task. Each one comes
 from a plugin, with `EditorRegistrar::workspace`, and can show the panels of others. The one
 of the scene has every panel added with `EditorRegistrar::panel`; those added with
-`workspace_panel` are only in the workspaces that name them.
+`workspace_panel` are only in the workspaces that name them. A workspace that has its own
+tools can lend them to another one, see `Workspace::with_tools_of`.
 
 Plugins of the editor complete each other as those of the engine do, with extension
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
 view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
 user chooses for several panels, such as the current tool, is in `PanelContext::session`.
+
+`uv_types` has the calculations on texture coordinates: islands, unfolding, projections and
+packing. The plugin `uv` makes operations of them, in the extension points of
+`modeling_types`, and the menu `UV` shows any operation that asks to be in it.
 
 `paint_editor_types` has those of painting: brushes, blend modes and falloffs. All of the ones
 that come with the editor are in `brushes_editor`, so another plugin can bring its own in the
@@ -366,7 +438,13 @@ scene.
 The ways to go from a key to the next one fill the extension point `Interpolations`, and what
 transforms a whole curve, such as noise or cycles, fills `CurveModifiers`. `easing` and
 `curve_modifiers` do only that. The editor builds the menus and the fields from them, so a new
-one needs nothing else. Bones and animations of imported models are not supported yet.
+one needs nothing else.
+
+The bones and the animations of a glTF file come with its model. A bone is an object like any
+other, that a mesh with a `Skin` follows. Add a `ClipPlayer` to the model to choose which
+animation it plays: the Animation workspace shows it at the current frame, without changing the
+scene. When a game changes its clip, the new one comes little by little. Layers play over it,
+for the whole model or from one bone. While Record is on, whatever changes in the scene gets a key at that frame.
 
 ## Tests
 

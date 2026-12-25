@@ -1,6 +1,5 @@
 //! Tools that move, turn and resize objects with the mouse in the view of the scene.
 
-mod change;
 mod drag;
 mod gizmo;
 mod shapes;

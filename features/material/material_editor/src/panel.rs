@@ -1,4 +1,5 @@
 use crate::image_field::{Edited, SIZES, image_field};
+use crate::mesh_parts::choose_part;
 use crate::surface::surface_fields;
 use asset_editor_types::{AssetFiles, Listing, name_of};
 use editor_api::egui::{ScrollArea, Ui};
@@ -7,17 +8,17 @@ use editor_api::ui_kit::{
     section, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
-use engine_api::ecs::Entity;
-use engine_api::{Assets, SetComponent};
-use material_editor_types::slots;
+use engine_api::{Assets, Batch};
+use material_editor_types::{MaterialPart, assign, parts_of, parts_with, slots};
 use material_types::{
     FileState, MaterialFiles, PutMaterial, is_editable, is_material_file, make_editable,
-    new_material, users_of,
+    new_material,
 };
-use scene_types::{Material, MeshInstance};
+use scene_types::Material;
 use std::sync::Arc;
 
-/// The material of the selected object.
+/// The material of the selected object. It cannot be changed while the game runs, since it would
+/// not be undone with the rest when the game stops.
 pub struct MaterialPanel {
     /// Side of new images.
     size: u32,
@@ -27,12 +28,6 @@ impl Default for MaterialPanel {
     fn default() -> Self {
         Self { size: 1024 }
     }
-}
-
-/// The object whose material is shown.
-struct Object {
-    entity: Entity,
-    instance: MeshInstance,
 }
 
 impl Panel for MaterialPanel {
@@ -45,32 +40,37 @@ impl Panel for MaterialPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let selected = ctx.selection.main().and_then(|entity| {
-            let instance = ctx.world.get::<MeshInstance>(entity)?.clone();
-            Some(Object { entity, instance })
-        });
-        let Some(object) = selected else {
+        let object = ctx.selection.main();
+        let parts = object.map(|object| (object, parts_of(ctx.world, object)));
+        let Some((object, parts)) = parts.filter(|(_, parts)| !parts.is_empty()) else {
             let help = tr("Select an object that has a mesh to see its material.");
             return empty_state(ui, Icon::Material, tr("No material"), help);
         };
         ScrollArea::vertical().show(ui, |ui| {
-            // It would not be undone with the rest when the game stops.
             if ctx.game != GameState::Stopped {
                 caption(ui, tr("Stop the game to change it."));
                 ui.disable();
             }
-            self.object(ui, ctx, &object);
+            let chosen = choose_part(ui, ctx, object, &parts);
+            self.part(ui, ctx, &parts[chosen]);
         });
     }
 }
 
 impl MaterialPanel {
-    fn object(&mut self, ui: &mut Ui, ctx: &mut PanelContext, object: &Object) {
+    /// The fields of a material. Nothing shows until the file is read.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `part` - The part of the object that has the material.
+    fn part(&mut self, ui: &mut Ui, ctx: &mut PanelContext, part: &MaterialPart) {
         let listing = listing(ui, ctx);
-        choose_material(ui, ctx, object, listing.as_deref());
-        let path = &object.instance.material;
+        choose_material(ui, ctx, part, listing.as_deref());
+        let path = &part.material;
         if !is_editable(path) {
-            return start_editing(ui, ctx, object);
+            return start_editing(ui, ctx, part);
         }
         let failure = ctx.world.resource::<MaterialFiles>();
         let failure = failure.and_then(|files| match files.state(path) {
@@ -82,7 +82,6 @@ impl MaterialPanel {
         }
         let material = ctx.world.resource::<Assets>();
         let material = material.and_then(|assets| assets.get::<Material>(path).cloned());
-        // Until the file is read.
         let Some(material) = material else {
             return;
         };
@@ -113,6 +112,11 @@ impl MaterialPanel {
         });
     }
 
+    /// The field for the size of new images.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
     fn choose_size(&mut self, ui: &mut Ui) {
         let names = SIZES.map(|size| size.to_string());
         let names = names.each_ref().map(String::as_str);
@@ -126,6 +130,11 @@ impl MaterialPanel {
 }
 
 /// The files of the project, once the disk is read.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
 fn listing(ui: &Ui, ctx: &mut PanelContext) -> Option<Arc<Listing>> {
     let folder = ctx.world.resource::<Assets>()?.folder.clone();
     let files = ctx.session.get_or_default::<AssetFiles>();
@@ -133,6 +142,11 @@ fn listing(ui: &Ui, ctx: &mut PanelContext) -> Option<Arc<Listing>> {
 }
 
 /// Those of the project that are saved, and those that are not yet.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `listing` - The files of the project, once they are known.
 fn known_materials(ctx: &PanelContext, listing: Option<&Listing>) -> Vec<String> {
     let files = ctx.world.resource::<MaterialFiles>();
     let new = files.iter().flat_map(|files| files.paths());
@@ -145,13 +159,21 @@ fn known_materials(ctx: &PanelContext, listing: Option<&Listing>) -> Vec<String>
     all
 }
 
+/// The field to give another material to a part.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `part` - The part of the object that has the material.
+/// * `listing` - The files of the project, once they are known.
 fn choose_material(
     ui: &mut Ui,
     ctx: &mut PanelContext,
-    object: &Object,
+    part: &MaterialPart,
     listing: Option<&Listing>,
 ) {
-    let current = &object.instance.material;
+    let current = &part.material;
     let label = tr("Material");
     let field = FileField {
         name: label,
@@ -177,25 +199,28 @@ fn choose_material(
         });
     });
     if is_new {
-        create_material(ctx, object);
+        create_material(ctx, part);
     }
     if let Some(material) = chosen {
-        let instance = MeshInstance {
-            material,
-            ..object.instance.clone()
-        };
-        let change = SetComponent::new(object.entity, &instance);
+        let change = Batch(assign(std::slice::from_ref(part), &material));
         ctx.commands.run(tr("Choose a material"), change);
     }
 }
 
-/// For an object without a material, or with one that comes from a model.
-fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, object: &Object) {
+/// The button that gives a material to change, to an object without one or with one that comes
+/// from a model.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `part` - The part of the object that has the material.
+fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, part: &MaterialPart) {
     ui.add_space(6.0);
-    if object.instance.material.is_empty() {
+    if part.material.is_empty() {
         let button = Button::new(tr("New material")).icon(Icon::Add);
         if button.kind(ButtonKind::Main).wide().show(ui).clicked() {
-            create_material(ctx, object);
+            create_material(ctx, part);
         }
         return;
     }
@@ -211,18 +236,22 @@ fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, object: &Object) {
         let Some(assets) = ctx.world.resource::<Assets>() else {
             return;
         };
-        let material = &object.instance.material;
-        let objects = ctx.world.query::<(Entity, &MeshInstance)>();
-        let users = users_of(objects.iter(), material);
-        let new = make_editable(&assets, &users, material);
+        let users = parts_with(ctx.world, &part.material);
+        let new = make_editable(&assets, &part.material, |path| assign(&users, path));
         ctx.commands
             .run(tr("Make a material editable"), new.changes);
     }
 }
 
-fn create_material(ctx: &mut PanelContext, object: &Object) {
+/// Gives a new material to a part.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `part` - The part of the object that has the material.
+fn create_material(ctx: &mut PanelContext, part: &MaterialPart) {
     if let Some(assets) = ctx.world.resource::<Assets>() {
-        let new = new_material(&assets, object.entity, &object.instance);
+        let new = new_material(&assets, |path| assign(std::slice::from_ref(part), path));
         ctx.commands.run(tr("New material"), new.changes);
     }
 }

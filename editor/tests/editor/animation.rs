@@ -1,13 +1,16 @@
 //! The workspace of the animation, used with a mouse and a keyboard.
 
+use crate::scenes::Copy;
 use crate::window::*;
 use animation_types::{Curves, Playback, Playhead, Target, Timeline};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use egui_kittest::kittest::Queryable;
+use engine_api::Assets;
 use engine_api::ecs::Entity;
 use glam::Vec3;
 use scene_types::Transform;
+use skeleton_types::{Bone, Clip, ClipLayer, ClipPlayer, Moves, Track, Values};
 
 const WORKSPACE: &str = "Espace de travail Animation";
 
@@ -395,4 +398,114 @@ fn undoing_a_move_keeps_the_same_key() {
     window.run_steps(1);
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert_eq!(frames(&window, lamp, "translation", 0), [100.0, 200.0]);
+}
+
+#[test]
+fn what_changes_is_recorded_as_keys() {
+    let (mut window, lamp) = open_animation();
+    let start = translation(&window, lamp).x;
+    let record = "Enregistrer les changements en clés";
+    go_to(&mut window, 1.0);
+    write_number(&mut window, "Position X", "1");
+    assert!(frames(&window, lamp, "translation", 0).is_empty());
+    undo(&mut window);
+    click(&mut window, record);
+    write_number(&mut window, "Position X", "2");
+    go_to(&mut window, 100.0);
+    write_number(&mut window, "Position X", "5");
+    assert_eq!(frames(&window, lamp, "translation", 0), [1.0, 100.0]);
+    // Only what changed.
+    assert!(frames(&window, lamp, "rotation", 0).is_empty());
+    go_to(&mut window, 1.0);
+    assert!((translation(&window, lamp).x - 2.0).abs() < 1e-3);
+
+    // The key goes away along with the change.
+    undo(&mut window);
+    assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
+    undo(&mut window);
+    assert!(frames(&window, lamp, "translation", 0).is_empty());
+    assert_eq!(translation(&window, lamp).x, start);
+    redo(&mut window);
+    assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
+
+    // Nor in a workspace that does not show the button.
+    open_tab(&mut window, "Espace de travail Scène");
+    write_number(&mut window, "Position X", "4");
+    assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
+    undo(&mut window);
+    open_tab(&mut window, WORKSPACE);
+
+    // It stops with the same button.
+    click(&mut window, record);
+    write_number(&mut window, "Position X", "3");
+    assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
+    no_message(&window);
+}
+
+#[test]
+fn the_clips_of_a_model_are_chosen_in_a_list() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    open_tab(&mut window, WORKSPACE);
+    let crates = find(window.state().world(), "Crates");
+    click(&mut window, "Crates");
+    let before = translation(&window, crates);
+    let clip = |seconds: f32| {
+        let up = Vec3::Y * 9.0;
+        let track = Track {
+            bone: "crates".to_owned(),
+            translation: Values::new(vec![0.0, seconds], Moves::Linear(vec![Vec3::ZERO, up])),
+            ..Track::default()
+        };
+        Clip {
+            seconds,
+            tracks: vec![track],
+        }
+    };
+    let world = window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert("robot.glb#animation/Jump", clip(2.0));
+    assets.insert("robot.glb#animation/Walk", clip(1.0));
+    drop(assets);
+    let bone = Bone {
+        name: "crates".to_owned(),
+    };
+    world.insert(crates, bone).unwrap();
+    world.insert(crates, ClipPlayer::default()).unwrap();
+    window.run_steps(2);
+    window
+        .get_by_role_and_label(Role::ComboBox, "Animation")
+        .click();
+    window.run_steps(2);
+    click(&mut window, "Walk (robot.glb)");
+    let player = window.state().world().get::<ClipPlayer>(crates);
+    assert_eq!(player.unwrap().clip, "robot.glb#animation/Walk");
+    // The editor shows it at the current frame.
+    let ruler_place = ruler(&window);
+    go_to(&mut window, 13.0);
+    assert_eq!(ruler_place, ruler(&window));
+    assert!((translation(&window, crates).y - 4.5).abs() < 0.2);
+    click(&mut window, "Ajouter à Calques");
+    window.run_steps(2);
+    let player = window.state().world().get::<ClipPlayer>(crates).unwrap();
+    assert_eq!(player.layers, [ClipLayer::default()]);
+    drop(player);
+    undo(&mut window);
+    // The file has the real place, still shown elsewhere.
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert!((translation(&window, crates).y - 4.5).abs() < 0.2);
+    let again = copy.open();
+    let saved = find(again.state().world(), "Crates");
+    assert_eq!(translation(&again, saved), before);
+    // The game starts, and stops, without what the preview shows.
+    click(&mut window, "Lancer");
+    click(&mut window, "Arrêter");
+    window.run_steps(2);
+    assert!((translation(&window, crates).y - 4.5).abs() < 0.2);
+    // Without a clip, it is back.
+    let player = window.state_mut().world_mut().get_mut::<ClipPlayer>(crates);
+    player.unwrap().clip.clear();
+    window.run_steps(2);
+    assert_eq!(translation(&window, crates), before);
+    no_message(&window);
 }

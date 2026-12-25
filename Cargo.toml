@@ -17,6 +17,7 @@ members = [
     "features/*/*",
     "player",
     "tests/architecture",
+    "tests/mesh_testing",
     "tests/coding_style",
     "tests/plugin_fixtures/*",
     "tests/plugin_reload",
@@ -53,12 +54,14 @@ curve_modifiers = { path = "features/animation/curve_modifiers" }
 easing = { path = "features/animation/easing" }
 asset_editor = { path = "features/asset/asset_editor" }
 asset_editor_types = { path = "features/asset/asset_editor_types" }
+edit_mesh_types = { path = "features/edit_mesh/edit_mesh_types" }
 forward = { path = "features/forward/forward" }
 gltf_import = { path = "features/gltf_import/gltf_import" }
 import = { path = "features/import/import" }
 import_editor = { path = "features/import/import_editor" }
 import_types = { path = "features/import/import_types" }
 inspector_editor = { path = "features/inspector/inspector_editor" }
+inspector_editor_types = { path = "features/inspector/inspector_editor_types" }
 light = { path = "features/light/light" }
 light_editor = { path = "features/light/light_editor" }
 light_render_types = { path = "features/light/light_render_types" }
@@ -67,6 +70,38 @@ shadow = { path = "features/shadow/shadow" }
 debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
+mesh_tools_types = { path = "features/edit_mesh/mesh_tools_types" }
+mesh_operations_editor = { path = "features/mesh_operations/mesh_operations_editor" }
+mesh_operations = { path = "features/mesh_operations/mesh_operations" }
+modeling = { path = "features/modeling/modeling" }
+modeling_editor = { path = "features/modeling/modeling_editor" }
+modeling_editor_types = { path = "features/modeling/modeling_editor_types" }
+modeling_view = { path = "features/modeling/modeling_view" }
+modeling_types = { path = "features/modeling/modeling_types" }
+array_modifier = { path = "features/modifiers/array_modifier" }
+array_modifier_editor = { path = "features/modifiers/array_modifier_editor" }
+bevel_modifier = { path = "features/modifiers/bevel_modifier" }
+bevel_modifier_editor = { path = "features/modifiers/bevel_modifier_editor" }
+cast_modifier = { path = "features/modifiers/cast_modifier" }
+cast_modifier_editor = { path = "features/modifiers/cast_modifier_editor" }
+deform_modifier = { path = "features/modifiers/deform_modifier" }
+deform_modifier_editor = { path = "features/modifiers/deform_modifier_editor" }
+mirror_modifier = { path = "features/modifiers/mirror_modifier" }
+mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
+screw_modifier = { path = "features/modifiers/screw_modifier" }
+screw_modifier_editor = { path = "features/modifiers/screw_modifier_editor" }
+smooth_modifier = { path = "features/modifiers/smooth_modifier" }
+smooth_modifier_editor = { path = "features/modifiers/smooth_modifier_editor" }
+solidify_modifier = { path = "features/modifiers/solidify_modifier" }
+solidify_modifier_editor = { path = "features/modifiers/solidify_modifier_editor" }
+subdivision_modifier = { path = "features/modifiers/subdivision_modifier" }
+subdivision_modifier_editor = { path = "features/modifiers/subdivision_modifier_editor" }
+triangulate_modifier = { path = "features/modifiers/triangulate_modifier" }
+triangulate_modifier_editor = { path = "features/modifiers/triangulate_modifier_editor" }
+weld_modifier = { path = "features/modifiers/weld_modifier" }
+weld_modifier_editor = { path = "features/modifiers/weld_modifier_editor" }
+wireframe_modifier = { path = "features/modifiers/wireframe_modifier" }
+wireframe_modifier_editor = { path = "features/modifiers/wireframe_modifier_editor" }
 material = { path = "features/material/material" }
 material_editor = { path = "features/material/material_editor" }
 material_editor_types = { path = "features/material/material_editor_types" }
@@ -92,8 +127,15 @@ scene_render_types = { path = "features/scene/scene_render_types" }
 scene_types = { path = "features/scene/scene_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
 
+skeleton = { path = "features/skeleton/skeleton" }
+skeleton_editor = { path = "features/skeleton/skeleton_editor" }
+skeleton_types = { path = "features/skeleton/skeleton_types" }
+uv = { path = "features/uv/uv" }
+uv_editor = { path = "features/uv/uv_editor" }
+uv_types = { path = "features/uv/uv_types" }
 stats_editor = { path = "features/stats/stats_editor" }
 
+mesh_testing = { path = "tests/mesh_testing" }
 render_testing = { path = "tests/render_testing" }
 fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
 
@@ -161,6 +203,10 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.material_types]
+opt-level = 3
+
+# It solves large systems of equations.
+[profile.dev.package.uv_types]
 opt-level = 3
 
 [profile.release]

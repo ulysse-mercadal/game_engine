@@ -3,7 +3,7 @@ use engine_api::ecs::{Definition, Resource};
 use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
 use render_api::wgpu::{Buffer, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, RenderError};
-use scene_types::{Mesh, MeshInstance};
+use scene_types::{DrawnMeshes, Mesh, MeshInstance};
 use std::collections::{BTreeSet, HashMap};
 
 /// The sides of the triangles of each mesh, by revision of the asset.
@@ -31,7 +31,10 @@ impl Extractor for ExtractEdges {
         let assets = assets.ok_or_else(|| RenderError::new("the world has no assets"))?;
         let mut old = ctx.inputs.remove::<SceneEdges>().unwrap_or_default().0;
         let mut used = HashMap::new();
-        for object in ctx.world.query::<&MeshInstance>().iter() {
+        let instances = ctx.world.query::<&MeshInstance>();
+        let computed = ctx.world.query::<&DrawnMeshes>();
+        let computed = computed.iter().flat_map(|meshes| &meshes.0);
+        for object in instances.iter().chain(computed) {
             let Some((mesh, revision)) = assets.get_with_revision::<Mesh>(&object.mesh) else {
                 continue;
             };

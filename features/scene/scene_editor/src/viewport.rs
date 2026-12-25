@@ -1,4 +1,5 @@
 use crate::drop::drop_in_view;
+use crate::marks::Marks;
 use crate::orbit::{Orbit, Side};
 use crate::overlay::{self, Repair, Turn};
 use crate::picking::{bounds_of_all, hit, pick};
@@ -11,9 +12,12 @@ use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
 use editor_api::{
     GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, is_shortcut_pressed,
 };
+use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
-use scene_editor_types::{Projection, ToolContext, ToolSettings, ViewModes, ViewOverlays};
+use scene_editor_types::{
+    Projection, ToolContext, ToolSettings, ToolView, ViewModes, ViewOverlays,
+};
 use scene_render_types::{Highlight, camera_viewpoint};
 use std::collections::HashSet;
 
@@ -96,15 +100,27 @@ impl Panel for SceneView {
         let tool = tool.as_ref();
         // The mouse is for the game while it has the focus.
         let is_played = ctx.game == GameState::Running && response.has_focus();
-        if self.uses_scene_camera && ctx.game == GameState::Stopped {
+        let is_busy = tool.and_then(|tool| tool.call(|tool| tool.is_busy(ctx.session)));
+        let is_still = is_played || is_busy == Some(true);
+        if self.uses_scene_camera && ctx.game == GameState::Stopped && !is_still {
             self.leave_scene_camera(ui, &response, tool, ctx);
-        } else if !self.uses_scene_camera && !is_played {
+        } else if !self.uses_scene_camera && !is_still {
             self.navigate(ui, &response, tool, ctx);
         }
         let area = response.rect;
         let viewpoint = (!self.uses_scene_camera).then(|| self.orbit.viewpoint());
-        self.mode_keys(ui, &response, tool, ctx);
-        let request = self.request(ui, area, viewpoint, ctx);
+        if !is_still {
+            self.mode_keys(ui, &response, tool, ctx);
+        }
+        let mut request = self.request(ui, area, viewpoint, ctx);
+        if let Some(tool) = tool.filter(|_| ctx.game == GameState::Stopped) {
+            let view = ToolView {
+                world: ctx.world,
+                selection: ctx.selection,
+                session: ctx.session,
+            };
+            tool.call(|tool| tool.view_settings(&view, &mut request.settings));
+        }
         draw(ui, area, request, ctx);
         let eye = viewpoint.or_else(|| camera_viewpoint(&ctx.world.query()));
         match eye {
@@ -191,8 +207,9 @@ impl SceneView {
                 false => self.orbit.turn(fingers),
             }
             self.orbit.zoom(scrolled.closer);
-            let wants_focus = is_pressed(ui, tool, Key::F);
-            let around = || bounds_of_all(ctx.world, ctx.selection.entities());
+            let mut keys = [Key::F, Key::Period].into_iter();
+            let wants_focus = keys.any(|key| is_pressed(ui, ctx.session, tool, key));
+            let around = || bounds_of_all(ctx.world, ctx.extensions, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
                 self.orbit.focus(center, radius);
             }
@@ -229,13 +246,13 @@ impl SceneView {
         if !response.contains_pointer() {
             return;
         }
-        if is_pressed(ui, tool, Key::Num1) {
+        if is_pressed(ui, ctx.session, tool, Key::Num1) {
             self.mode = None;
         }
         for mode in ctx.extensions.get::<ViewModes>() {
             let mode = mode.call(|mode| (mode.key, mode.label.to_owned()));
             if let Some((Some(key), label)) = mode
-                && is_pressed(ui, tool, key)
+                && is_pressed(ui, ctx.session, tool, key)
             {
                 self.mode = Some(label);
             }
@@ -344,7 +361,7 @@ impl SceneView {
     ) {
         let area = response.rect;
         let projection = Projection::new(eye, area);
-        let world = ctx.world;
+        let (world, extensions) = (ctx.world, ctx.extensions);
         let mut tool_context = ToolContext {
             world,
             commands: ctx.commands,
@@ -353,7 +370,7 @@ impl SceneView {
             extensions: ctx.extensions,
             projection: &projection,
             view: response,
-            pick: &|place| pick(world, projection.ray(place)),
+            pick: &|place| pick(world, extensions, projection.ray(place)),
         };
         let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
         let is_taken = is_taken.unwrap_or(false);
@@ -364,7 +381,11 @@ impl SceneView {
             // The scene may have changed while the mouse stayed there.
             self.under = None;
         }
-        let under = pointer.and_then(|pointer| self.under(eye, &projection, pointer, ctx));
+        let marks = self.shows_marks.then(|| Marks::read(ctx, &projection));
+        let under = pointer.and_then(|pointer| {
+            let mark = marks.as_ref().and_then(|marks| marks.at(pointer));
+            mark.or_else(|| self.under(eye, &projection, pointer, ctx))
+        });
         if let Some(entity) = under {
             ctx.selection.hover(entity);
         }
@@ -377,7 +398,8 @@ impl SceneView {
                 None => ctx.selection.clear(),
             }
         }
-        if self.shows_marks {
+        if let Some(marks) = marks {
+            marks.show(ui, ctx);
             for entity in ctx.selection.entities().to_vec() {
                 overlay::outlines(ui, ctx, &projection, entity);
             }
@@ -394,7 +416,7 @@ impl SceneView {
         }
         let steps = ctx.session.get_or_default::<ToolSettings>().steps();
         let step = steps.map(|steps| steps.distance);
-        let distance = |ray| hit(world, ray).map(|(_, distance)| distance);
+        let distance = |ray| hit(world, extensions, ray).map(|(_, distance)| distance);
         let ahead = self.orbit.distance;
         drop_in_view(ui, response, &projection, ctx, step, ahead, distance);
         let is_new =
@@ -418,7 +440,7 @@ impl SceneView {
         if let Some(known) = known.filter(|it| it.pointer == pointer && it.eye == *eye) {
             return known.entity.filter(|entity| ctx.world.is_alive(*entity));
         }
-        let entity = pick(ctx.world, projection.ray(pointer));
+        let entity = pick(ctx.world, ctx.extensions, projection.ray(pointer));
         self.under = Some(Under {
             pointer,
             eye: *eye,
@@ -429,8 +451,8 @@ impl SceneView {
 }
 
 /// Whether the user presses a key that is not for the tool.
-fn is_pressed(ui: &Ui, tool: Option<&Item>, key: Key) -> bool {
-    let is_used = tool.and_then(|tool| tool.call(|tool| tool.uses_key(key)));
+fn is_pressed(ui: &Ui, session: &ResourceMap, tool: Option<&Item>, key: Key) -> bool {
+    let is_used = tool.and_then(|tool| tool.call(|tool| tool.uses_key(key, session)));
     !is_used.unwrap_or(false) && is_shortcut_pressed(ui, key)
 }
 
