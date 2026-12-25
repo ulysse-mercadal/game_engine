@@ -200,7 +200,7 @@ impl Form {
         if let Some(edited) = edited {
             let strength = if strength > 0.0 { strength } else { 1.0 };
             self.take(edited, |material, value| {
-                material.emission = to_linear(value) * strength;
+                material.emission = emission_of(to_linear(value), strength);
             });
         }
         let label = tr("Glow");
@@ -305,6 +305,21 @@ fn glow(material: &Material) -> (Vec3, f32) {
     }
 }
 
+/// What a material sends for a color, as strong as before however dark the color is. If it became
+/// weaker, it would go away while the user chooses: the color is read again in each frame.
+///
+/// # Arguments
+///
+/// * `color` - The color. Nothing is sent for black.
+/// * `strength` - How strong it is.
+fn emission_of(color: Vec3, strength: f32) -> Vec3 {
+    let brightest = color.max_element();
+    match brightest > 0.0 {
+        true => color / brightest * strength,
+        false => Vec3::ZERO,
+    }
+}
+
 /// What the user reads for the ways to show what is behind, and which one it is.
 ///
 /// # Arguments
@@ -394,6 +409,23 @@ mod tests {
             transparency_summary(&material),
             "Opaque · 0.50 · Double sided"
         );
+    }
+
+    /// Each frame of a choice starts from the color of the frame before.
+    #[test]
+    fn a_dark_color_does_not_weaken_the_glow() {
+        let mut material = Material {
+            emission: Vec3::new(4.0, 0.0, 0.0),
+            ..Material::default()
+        };
+        for _ in 0..10 {
+            let (_, strength) = glow(&material);
+            material.emission = emission_of(to_linear([90, 20, 0]), strength);
+        }
+        let (tint, strength) = glow(&material);
+        assert!((strength - 4.0).abs() < 1e-3, "{strength}");
+        assert_eq!(to_screen(tint)[0], 255);
+        assert_eq!(emission_of(Vec3::ZERO, 4.0), Vec3::ZERO);
     }
 
     #[test]

@@ -1,9 +1,8 @@
 use crate::WORKSPACE;
 use crate::hand::{Hand, Painting, Place, Shown, to_vec};
 use crate::settings::{PaintSettings, Source};
-use crate::surface::{Surfaces, as_canvases};
+use crate::surface::{Scene, Surfaces, as_canvases};
 use crate::target::{Missing, Target};
-use editor_api::WorldView;
 use editor_api::egui::{Align2, FontId, Key, Pos2, Ui, vec2};
 use editor_api::ui_kit::{Icon, Theme, tr};
 use engine_api::ResourceMap;
@@ -59,7 +58,10 @@ impl ViewTool for PaintTool {
                 let hovered = ctx.selection.hovered();
                 let is_free = hovered.is_none_or(|entity| entity == target.object);
                 let model = Model {
-                    world: ctx.world,
+                    scene: Scene {
+                        world: ctx.world,
+                        extensions: ctx.extensions,
+                    },
                     projection: ctx.projection,
                     target: &target,
                     pick: ctx.pick,
@@ -115,7 +117,7 @@ fn show_hint(ui: &Ui, ctx: &ToolContext, text: &str) {
 
 /// The object as the view shows it.
 struct Model<'a> {
-    world: WorldView<'a>,
+    scene: Scene<'a>,
     projection: &'a Projection,
     target: &'a Target,
     /// See [`ToolContext::pick`].
@@ -128,7 +130,7 @@ impl Shown for Model<'_> {
         surfaces: &'a mut Surfaces,
         settings: &PaintSettings,
     ) -> Vec<&'a dyn Canvas> {
-        as_canvases(surfaces.model(self.world, self.projection, self.target, settings))
+        as_canvases(surfaces.model(self.scene, self.projection, self.target, settings))
     }
 
     fn source_at(
@@ -137,7 +139,7 @@ impl Shown for Model<'_> {
         settings: &PaintSettings,
         place: Vec2,
     ) -> Option<Source> {
-        let models = surfaces.model(self.world, self.projection, self.target, settings);
+        let models = surfaces.model(self.scene, self.projection, self.target, settings);
         let point = models.first()?.surface(place)?;
         let from_eye = self.projection.eye().to_eye().inverse();
         Some(Source::World(from_eye.transform_point3(point)))

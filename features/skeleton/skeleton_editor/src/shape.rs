@@ -9,6 +9,7 @@ use scene_editor_types::MeshShape;
 use scene_types::{GlobalTransform, Mesh};
 use skeleton_types::{Binding, Influences, Skeleton, Skin, find_around};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Remembers the boxes of each mesh, since the mouse asks for them each time that it moves.
@@ -61,6 +62,17 @@ impl MeshShape for BentShapes {
     fn shape(&self, world: WorldView, entity: Entity, name: &str, mesh: &Mesh) -> Option<Mesh> {
         with_moves(world, entity, name, mesh, |influences, moves, _| {
             influences.bend(mesh, moves)
+        })
+    }
+
+    fn pose(&self, world: WorldView, entity: Entity, name: &str, mesh: &Mesh) -> Option<u64> {
+        with_moves(world, entity, name, mesh, |_, moves, revisions| {
+            let mut hasher = DefaultHasher::new();
+            revisions.hash(&mut hasher);
+            for number in moves.iter().flat_map(Affine3A::to_cols_array) {
+                number.to_bits().hash(&mut hasher);
+            }
+            Some(hasher.finish())
         })
     }
 }

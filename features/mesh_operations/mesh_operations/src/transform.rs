@@ -4,7 +4,7 @@ use crate::common::selected;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
-use glam::{Mat3, Quat, Vec3};
+use glam::{Mat3, Vec3};
 use mesh_tools_types::{Nearest, smooth, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
@@ -166,6 +166,24 @@ impl Operation for Move {
     }
 }
 
+/// How to turn what is in an object. A mirror makes it turn the other way.
+///
+/// # Arguments
+///
+/// * `axis` - What to turn around, in the mesh and of length 1.
+/// * `angle` - In radians.
+/// * `stretch` - How the object stretches the mesh.
+fn turn(axis: Vec3, angle: f32, stretch: Option<Mat3>) -> Mat3 {
+    let even = Mat3::from_axis_angle(axis, angle);
+    let Some(stretch) = stretch else {
+        return even;
+    };
+    let seen = (stretch * axis).normalize_or(axis);
+    let seen = Mat3::from_axis_angle(seen, angle * stretch.determinant().signum());
+    let turn = stretch.inverse() * seen * stretch;
+    if turn.is_finite() { turn } else { even }
+}
+
 /// Turns what is selected around a point.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.rotate")]
@@ -176,6 +194,9 @@ pub struct Rotate {
     pub axis: Vec3,
     /// The point that does not move, in the mesh.
     pub center: Vec3,
+    /// How the object stretches the mesh, for what turns to keep its shape in the world. Each line
+    /// is where an axis of the mesh goes.
+    pub stretch: Option<Mat3>,
     /// What else moves around the selection.
     pub spread: Spread,
 }
@@ -186,6 +207,7 @@ impl Default for Rotate {
             angle: 0.0,
             axis: Vec3::Y,
             center: Vec3::ZERO,
+            stretch: None,
             spread: Spread::default(),
         }
     }
@@ -198,13 +220,14 @@ impl Operation for Rotate {
             angle,
             axis,
             center: gesture.center,
+            stretch: gesture.stretch(),
             spread: self.spread.follow(gesture),
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
-        let turn = Quat::from_axis_angle(axis, self.angle);
+        let turn = turn(axis, self.angle, self.stretch);
         move_vertices(mesh, self.spread, |position| {
             self.center + turn * (position - self.center)
         })
