@@ -1,0 +1,29 @@
+//! Meshes that can be edited, and what the tools that edit them share: modelling, texture
+//! coordinates, painting and animation.
+//!
+//! An [`EditMesh`] keeps what the user made: faces with any number of sides, loose edges, and
+//! any number of named values. What is drawn is a [`scene_types::Mesh`], computed from it by
+//! [`EditMesh::parts`].
+
+mod attribute;
+mod builder;
+mod error;
+mod import;
+mod mesh;
+mod mix;
+mod near;
+mod polygon;
+mod render;
+mod topology;
+mod weights;
+
+pub use attribute::{Attribute, AttributeValue, Domain, Values, names};
+pub use builder::MeshBuilder;
+pub use error::EditMeshError;
+pub use mesh::{EditMesh, FaceCorners};
+pub use mix::Mix;
+pub use near::NearPoints;
+pub use polygon::{newell_normal, triangulate};
+pub use render::MeshPart;
+pub use topology::Topology;
+pub use weights::{Weight, Weights};
