@@ -51,7 +51,8 @@ impl FlatFace {
         crossed.count() % 2 == 1
     }
 
-    /// Whether the line between two corners stays inside of the face.
+    /// Whether the line between two corners stays inside of the face. It does not if it touches
+    /// another corner, or follows a side.
     ///
     /// # Arguments
     ///
@@ -62,13 +63,19 @@ impl FlatFace {
     ///
     /// Panics if the face has fewer points.
     pub fn links(&self, start: usize, end: usize) -> bool {
-        let [start, end] = [start, end].map(|corner| self.points[corner]);
+        let is_other = |corner: &usize| *corner != start && *corner != end;
+        let mut others = (0..self.points.len()).filter(is_other);
+        let ends = [start, end].map(|corner| self.points[corner]);
+        let near = ends[0].distance(ends[1]) * 1e-4;
+        let is_touched = others.any(|other| to_line(ends, self.points[other]) <= near);
+        let [start, end] = ends;
         let is_crossed = self.sides().any(|[a, b]| {
             let sides = [side(start, end, a), side(start, end, b)];
             let others = [side(a, b, start), side(a, b, end)];
             sides[0] * sides[1] < 0.0 && others[0] * others[1] < 0.0
         });
-        !is_crossed && self.contains(start.midpoint(end))
+        let middle = start.midpoint(end);
+        !is_touched && !is_crossed && self.contains(middle) && self.to_border(middle) > near
     }
 
     /// How far a point is from the closest side.
@@ -77,11 +84,7 @@ impl FlatFace {
     ///
     /// * `point` - Where it is seen.
     pub fn to_border(&self, point: Vec2) -> f32 {
-        let distances = self.sides().map(|[a, b]| {
-            let length = a.distance_squared(b).max(f32::MIN_POSITIVE);
-            let along = ((point - a).dot(b - a) / length).clamp(0.0, 1.0);
-            point.distance(a.lerp(b, along))
-        });
+        let distances = self.sides().map(|side| to_line(side, point));
         distances.fold(f32::INFINITY, f32::min)
     }
 
@@ -111,6 +114,19 @@ impl FlatFace {
         let nexts = self.points.iter().cycle().skip(1);
         self.points.iter().zip(nexts).map(|(a, b)| [*a, *b])
     }
+}
+
+/// How far a point is from a line.
+///
+/// # Arguments
+///
+/// * `ends` - The ends of the line.
+/// * `point` - The point.
+fn to_line(ends: [Vec2; 2], point: Vec2) -> f32 {
+    let [a, b] = ends;
+    let length = a.distance_squared(b).max(f32::MIN_POSITIVE);
+    let along = ((point - a).dot(b - a) / length).clamp(0.0, 1.0);
+    point.distance(a.lerp(b, along))
 }
 
 /// On which side of a line a point is: above zero on its left.

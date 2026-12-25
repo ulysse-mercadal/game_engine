@@ -1,7 +1,7 @@
 use super::borders::{borders, shared_corners};
 use super::quadric::Quadric;
 use crate::FaceMerger;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, FaceCorners, MeshBuilder, Mix, Topology, names};
 use glam::DVec3;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -544,11 +544,40 @@ impl<'a> Surface<'a> {
                 faces.extend(builder.face(corners, Mix::copy(face)).map(|_| face));
             }
         }
-        let result = builder.finish();
+        let mut result = builder.finish();
+        self.keep_diagonals(&mut result, &faces, triangulate);
         match triangulate {
             true => result,
             false => self.join_triangles(&result, &faces),
         }
+    }
+
+    /// Draws the faces that did not change along the same diagonal as before.
+    ///
+    /// # Arguments
+    ///
+    /// * `result` - The new mesh.
+    /// * `faces` - The face of the mesh that each of its faces comes from.
+    /// * `triangulate` - Whether all of them are triangles.
+    fn keep_diagonals(&self, result: &mut EditMesh, faces: &[u32], triangulate: bool) {
+        let Some(old) = self.mesh.values::<bool>(Domain::Corner, names::DIAGONAL) else {
+            return;
+        };
+        let mut marks = vec![false; result.count(Domain::Corner)];
+        for (new, face) in result.faces().zip(faces) {
+            let range = |face: FaceCorners| {
+                let corners = face.indices();
+                corners.start as usize..corners.end as usize
+            };
+            let (to, from) = (range(new), range(self.mesh.face(*face)));
+            let is_same = !triangulate && !self.is_changed[*face as usize];
+            if is_same && from.len() == to.len() {
+                marks[to].copy_from_slice(&old[from]);
+            }
+        }
+        result
+            .values_mut::<bool>(Domain::Corner, names::DIAGONAL)
+            .copy_from_slice(&marks);
     }
 
     /// Makes faces again from their triangles, if they are still flat.
