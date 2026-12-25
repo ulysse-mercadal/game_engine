@@ -38,6 +38,11 @@ struct Connection {
 }
 
 impl Client {
+    /// Prepares a client. It connects with the first call.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Where the editor writes how to connect, see [`Place::folder`].
     pub fn new(folder: PathBuf) -> Self {
         Self {
             folder,
@@ -56,12 +61,19 @@ impl Client {
         self.current.clone()
     }
 
-    /// `call` is a [`Call`](crate::Call), which the editor checks: it may be newer.
+    /// Asks the editor to do something. If the connection is lost, the call is not made
+    /// again, since it may be done.
+    ///
+    /// It connects again if the editor was closed, or opened again, since the last
+    /// call.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - A [`Call`](crate::Call), which the editor checks: it may be newer.
     pub fn call(&mut self, call: &Value) -> Reply {
         let Ok(place) = Place::read(&self.folder) else {
             return Reply::error(NOT_OPEN);
         };
-        // The editor was closed, or opened again, since the last call.
         let is_old = |connection: &Connection| {
             connection.place != place
                 || has_ended(&connection.reader.get_ref().stream).unwrap_or(true)
@@ -85,7 +97,6 @@ impl Client {
                 self.connection = Some(connection);
                 reply
             }
-            // It is not asked again, since it may be done.
             Err(error) => Reply::error(format!(
                 "The connection with the editor was lost, the call may be done or not: {error}"
             )),
@@ -113,6 +124,10 @@ impl Current {
     }
 
     /// Returns `false` if the call is already stopped.
+    ///
+    /// # Arguments
+    ///
+    /// * `stream` - The connection of the call that starts.
     fn follow(&self, stream: Option<TcpStream>) -> bool {
         let mut state = lock(&self.0);
         state.stream = stream;
@@ -121,6 +136,16 @@ impl Current {
 }
 
 impl Connection {
+    /// Connects to the editor, once it has shown that it knows the token: it may have
+    /// crashed, and another program may have its port.
+    ///
+    /// The editor answers in time, unless its program is stopped: this is why reads
+    /// have a limit.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the editor listens.
+    /// * `name` - The name of the AI.
     fn open(place: Place, name: &str) -> io::Result<Self> {
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, place.port))?;
         stream.set_nodelay(true)?;
@@ -134,7 +159,6 @@ impl Connection {
                 challenge: challenge.clone(),
             },
         )?;
-        // The editor may have crashed, and another program may have its port.
         let proof = receive::<Proof>(&mut reader)?;
         if !proof.is_some_and(|proof| is_proof(&place.token, &challenge, &proof.proof)) {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -144,11 +168,15 @@ impl Connection {
             name: name.to_owned(),
         };
         send(&mut stream, &hello)?;
-        // The editor answers in time, unless its program is stopped.
         reader.get_mut().trust(Some(ANSWER_TIME + GREETING_TIME))?;
         Ok(Self { reader, place })
     }
 
+    /// Sends a call, and waits for its answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - The call.
     fn call(&mut self, call: &Value) -> io::Result<Reply> {
         send(&mut self.reader.get_mut().stream, call)?;
         receive(&mut self.reader)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())

@@ -57,6 +57,13 @@ impl Extractor for ExtractCage {
     }
 }
 
+/// Prepares the cage of the mesh that is edited. `None` if there is none. If only the
+/// view changed, the elements are kept.
+///
+/// # Arguments
+///
+/// * `ctx` - What gives access to the world and to the card.
+/// * `old` - The cage of the last frame.
 fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers> {
     let edited = ctx.settings.get::<EditedMesh>()?;
     let mesh = ctx.world.get::<EditableMesh>(edited.object)?;
@@ -91,6 +98,11 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
 }
 
 /// `None` if there is nothing to draw, or too much for the card.
+///
+/// # Arguments
+///
+/// * `device` - The card.
+/// * `elements` - The elements to send.
 fn upload<T: Pod>(device: &Device, elements: &[T]) -> Option<Elements> {
     let contents: &[u8] = bytemuck::cast_slice(elements);
     let largest = device.limits().max_buffer_size;

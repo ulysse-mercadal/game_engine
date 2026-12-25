@@ -19,6 +19,12 @@ struct Limits {
 }
 
 impl Listened {
+    /// Reads a connection with limits, since the other side is not known yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `stream` - The connection.
+    /// * `time` - How long the other side has to show who it is.
     pub fn new(stream: TcpStream, time: Duration) -> Self {
         let limits = Limits {
             deadline: Instant::now() + time,
@@ -30,7 +36,15 @@ impl Listened {
         }
     }
 
-    /// Removes the limits, now that the other side is known. `time` is for each read.
+    /// Removes the limits, now that the other side is known.
+    ///
+    /// # Arguments
+    ///
+    /// * `time` - How long each read can take. `None` waits forever.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection refuses this limit.
     pub fn trust(&mut self, time: Option<Duration>) -> io::Result<()> {
         self.limits = None;
         self.stream.set_read_timeout(time)

@@ -9,6 +9,7 @@ contracts/render_api/src/pipeline.rs
 contracts/render_api/src/port.rs
 contracts/render_api/src/value.rs
 contracts/render_api/tests
+core/ai_link
 core/ecs
 core/ecs/src/access.rs
 core/ecs/src/activity.rs
@@ -73,6 +74,7 @@ features/modeling/modeling_editor_types/src/last.rs
 features/modeling/modeling_editor_types/src/running.rs
 features/modeling/modeling_types
 features/modeling/modeling_types/src/own.rs
+features/modeling/modeling_view
 features/modifiers/array_modifier
 features/modifiers/bevel_modifier
 features/modifiers/boolean_modifier

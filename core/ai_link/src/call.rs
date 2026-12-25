@@ -317,6 +317,12 @@ pub fn tools() -> Vec<Tool> {
     calls.into_iter().flatten().filter_map(tool).collect()
 }
 
+/// Describes one of the calls to the AI, or gives `None` if its schema has no name or
+/// no description.
+///
+/// # Arguments
+///
+/// * `call` - The schema of one of the calls.
 fn tool(call: &Value) -> Option<Tool> {
     Some(Tool {
         name: call["properties"]["name"]["const"].as_str()?.to_owned(),
