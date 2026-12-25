@@ -1,11 +1,15 @@
-/// Value of a text such as `800 * 1.5` or `-(1 + 2) / 4`. `None` if it means nothing.
+/// Value of a text such as `800 * 1.5` or `-(1 + 2) / 4`. `None` if it means nothing, as `0/0`.
+///
+/// # Arguments
+///
+/// * `text` - What the user wrote.
 pub fn evaluate(text: &str) -> Option<f64> {
     let mut parser = Parser {
         rest: text.trim(),
         depth: 0,
     };
     let value = parser.sum()?;
-    parser.rest.is_empty().then_some(value)
+    (parser.rest.is_empty() && !value.is_nan()).then_some(value)
 }
 
 /// Deeper texts are refused, they would fill the stack.
@@ -122,5 +126,12 @@ mod tests {
             assert_eq!(evaluate(text), None, "{text}");
         }
         assert_eq!(evaluate(&"(".repeat(100_000)), None);
+    }
+
+    #[test]
+    fn what_is_not_a_number_is_refused() {
+        for text in ["0/0", "inf - inf", "0 * inf", "inf / inf"] {
+            assert_eq!(evaluate(text), None, "{text}");
+        }
     }
 }

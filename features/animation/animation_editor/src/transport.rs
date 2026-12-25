@@ -4,7 +4,7 @@ use crate::edit::Edit;
 use crate::keyboard::{Do, shortcut_text};
 use crate::keying::{Wanted, insert};
 use crate::session::Session;
-use crate::shown::{component_name, property_label};
+use crate::shown::property_label;
 use crate::timeline;
 use animation_types::{Target, Timeline, properties};
 use editor_api::egui::{Align, FontId, Layout, Rect, ScrollArea, Sense, Ui, vec2};
@@ -167,7 +167,7 @@ fn property_menu(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
                 let Some(component) = ctx.world.component(id).filter(|_| !found.is_empty()) else {
                     continue;
                 };
-                caption(ui, component_name(component));
+                caption(ui, ctx.looks.title(component));
                 for (path, _) in found {
                     let target = Target {
                         component: id.to_owned(),

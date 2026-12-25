@@ -31,6 +31,7 @@ const fn count(name: &'static str, label: &'static str) -> Parameter {
         label,
         default: 0.0,
         kind,
+        is_detail: false,
     }
 }
 

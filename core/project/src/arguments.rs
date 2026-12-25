@@ -1,5 +1,6 @@
 use engine_api::Launch;
 use render_api::wgpu::Backends;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// Opened when no other project is given.
@@ -18,17 +19,19 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    /// Reads the command line of a program.
+    /// Reads the command line.
     ///
     /// # Arguments
     ///
-    /// * `arguments` - The arguments, starting with the name of the program.
+    /// * `arguments` - They start with the name of the program. Only the folder may have
+    ///   characters that are not Unicode.
     ///
     /// # Errors
     ///
-    /// Tells how to use the program, if an argument is wrong.
-    pub fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Self, String> {
+    /// Tells how to use the program if something is unknown or missing.
+    pub fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
         let program = arguments.next().unwrap_or_default();
+        let program = program.to_string_lossy();
         let usage = || {
             format!(
                 "usage: {program} [--backend vulkan|metal|dx12|gl] [--check] \
@@ -42,12 +45,17 @@ impl Arguments {
             launch: Launch::Alone,
         };
         while let Some(argument) = arguments.next() {
-            match &*argument {
+            let Some(option) = argument.to_str() else {
+                parsed.project = argument.into();
+                continue;
+            };
+            let mut text = || arguments.next()?.into_string().ok();
+            match option {
                 "--check" => parsed.check = true,
-                "--host" => parsed.launch = Launch::Host(arguments.next().ok_or_else(usage)?),
-                "--join" => parsed.launch = Launch::Join(arguments.next().ok_or_else(usage)?),
+                "--host" => parsed.launch = Launch::Host(text().ok_or_else(usage)?),
+                "--join" => parsed.launch = Launch::Join(text().ok_or_else(usage)?),
                 "--backend" => {
-                    let names = arguments.next().ok_or_else(usage)?;
+                    let names = text().ok_or_else(usage)?;
                     parsed.backends = Backends::from_comma_list(&names);
                     if parsed.backends.is_empty() {
                         return Err(usage());
@@ -71,7 +79,7 @@ mod tests {
     ///
     /// * `line` - The text.
     fn parse(line: &str) -> Result<Arguments, String> {
-        Arguments::parse(line.split(' ').map(str::to_owned))
+        Arguments::parse(line.split(' ').map(OsString::from))
     }
 
     #[test]
@@ -100,5 +108,16 @@ mod tests {
         ] {
             assert!(parse(line).unwrap_err().starts_with("usage: player"));
         }
+    }
+
+    /// Linux allows any bytes in the names of folders.
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_can_have_any_name() {
+        use std::os::unix::ffi::OsStringExt;
+        let folder = OsString::from_vec(b"/games/caf\xe9".to_vec());
+        let arguments = [OsString::from("player"), folder.clone()];
+        let parsed = Arguments::parse(arguments.into_iter()).unwrap();
+        assert_eq!(parsed.project, PathBuf::from(folder));
     }
 }

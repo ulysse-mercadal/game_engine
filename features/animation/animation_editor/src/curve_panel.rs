@@ -4,13 +4,11 @@ use crate::edit::{Edit, KeyChange};
 use crate::menus::{EASINGS, EXTRAPOLATIONS, HANDLES, interpolations};
 use crate::session::{CurveSet, Session};
 use crate::shown::{self, Channel, Shown};
-use animation_types::{
-    Curve, CurveModifiers, Evaluator, HandleKind, Key, Parameter, ParameterKind, Target,
-};
-use editor_api::egui::{Id, ScrollArea, Ui};
+use animation_types::{Curve, CurveModifiers, Evaluator, Key, Parameter, ParameterKind, Target};
+use editor_api::egui::{Align2, FontId, Id, ScrollArea, Sense, Ui, vec2};
 use editor_api::ui_kit::{
-    Button, Entry, Icon, Number, Property, check_row, choice, empty_state, header, menu, number,
-    section, tr,
+    Block, Button, Entry, Fold, Icon, Number, Property, SEPARATOR, SMALL, Theme, bold, check_row,
+    choice, empty_state, header, line_text, menu, number, section, size, tr, tr_with,
 };
 use editor_api::{Panel, PanelContext, WorldView};
 use engine_api::Extensions;
@@ -46,25 +44,55 @@ fn draw(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, shown: &Show
         return empty_state(ui, Icon::Curve, tr("No curve is selected"), help);
     };
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            ui.label(&edited.channel.name);
-        });
+        heading(ui, edited.channel);
         let is_ready = !edited.channel.curve.is_locked && !session.is_moving();
         ui.add_enabled_ui(is_ready, |ui| {
             if !edited.chosen.is_empty() {
+                let title = match edited.chosen.len() {
+                    1 => tr("Selected key").to_owned(),
+                    count => tr_with("{count} selected keys", &[("count", &count)]),
+                };
                 let id = Id::unique("animation.key");
-                section(ui, id, tr("Key"), 0.0, |ui| {
+                Block::new(id, Icon::Keyframe, &title).show(ui, |ui| {
                     key(ui, ctx, session, &edited);
                 });
+                ui.add_space(6.0);
             }
             let id = Id::unique("animation.curve");
-            section(ui, id, tr("Curve"), 0.0, |ui| {
+            Block::new(id, Icon::Curve, tr("Whole curve")).show(ui, |ui| {
                 extrapolation(ui, ctx, session, &edited);
             });
+            ui.add_space(6.0);
             modifiers(ui, ctx, session, &edited);
         });
     });
+}
+
+/// What the panel is about: the property, then the object that has it.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `channel` - The curve.
+fn heading(ui: &mut Ui, channel: &Channel) {
+    let theme = Theme::of(ui);
+    let space = vec2(ui.available_width(), size::SEARCH);
+    let (area, response) = ui.allocate_exact_size(space, Sense::hover());
+    let center = area.left_center() + vec2(15.0, 0.0);
+    let axis = channel.curve.target.channel as usize;
+    let color = theme.axes.get(axis).filter(|_| !channel.is_alone);
+    let color = *color.unwrap_or(&theme.secondary);
+    Icon::Curve.paint(ui, center, SMALL, color);
+    let line = area.with_min_x(area.left() + 30.0);
+    let (font, align) = (bold(12.5), Align2::LEFT_CENTER);
+    let property = line_text(ui, line, &channel.property, font, theme.text, align);
+    let line = line.with_min_x(property.area.right() + 8.0);
+    let object = tr_with("of {object}", &[("object", &channel.object)]);
+    if line.width() > 0.0 {
+        let font = FontId::proportional(12.0);
+        line_text(ui, line, &object, font, theme.muted, align);
+    }
+    response.on_hover_text(&channel.name);
 }
 
 /// The selected curve, or the one of the selected keys if they all have the same.
@@ -161,7 +189,9 @@ fn key(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited: &Edit
             Some(curve.change(&chosen, |_, key| key.value = value))
         });
     }
-    if let Some(change) = shape(ui, ctx.world, edited) {
+    let id = Id::unique("animation.shape");
+    let change = section(ui, id, tr("Shape"), 0.0, |ui| shape(ui, ctx.world, edited));
+    if let Some(change) = change.flatten() {
         edited.change(ctx, session, None, |curve| {
             Some(curve.change(&chosen, |_, key| change.apply(key)))
         });
@@ -190,30 +220,70 @@ fn shape(ui: &mut Ui, world: WorldView, edited: &Edited) -> Option<KeyChange> {
     });
     let name = tr("Interpolation");
     let show = |ui: &mut Ui| choice(ui, name, current.as_deref(), &labels);
-    let (chosen, _) = Property::new(name).show(ui, show);
+    let line = Property::new(name).indent(size::INDENT);
+    let (chosen, _) = line.show(ui, show);
     let mut change = chosen.map(|index| KeyChange::Interpolation(all[index].0.to_owned()));
     let uses = Uses::of(world, edited);
     if uses.easing {
         let easing = edited.common(|key| key.easing);
-        let easing = pick(ui, tr("Easing"), easing, &EASINGS);
+        let easing = pick(ui, tr("Easing"), size::INDENT, easing, &EASINGS);
         change = change.or(easing.map(KeyChange::Easing));
     }
-    for (is_right, name, is_used) in [
-        (false, tr("Left handle"), uses.left),
-        (true, tr("Right handle"), uses.right),
-    ] {
-        if !is_used {
-            continue;
+    change.or(handles(ui, edited, &uses))
+}
+
+/// The kinds of the handles of the selected keys. They take a single line as long as they are the
+/// same on both sides.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `edited` - The curve and its selected keys.
+/// * `uses` - Which handles change something.
+fn handles(ui: &mut Ui, edited: &Edited, uses: &Uses) -> Option<KeyChange> {
+    let left = edited.common(|key| key.left.kind);
+    let right = edited.common(|key| key.right.kind);
+    let curve = (edited.channel.entity, &edited.channel.curve.target);
+    let id = Id::unique(("animation.handles", curve, &edited.chosen));
+    let is_apart = ui.data(|data| data.get_temp(id)).unwrap_or(false);
+    if uses.left && uses.right && left.is_some() && left == right && !is_apart {
+        let kind = HANDLES.iter().map(|(label, _)| tr(label));
+        let labels: Vec<_> = kind.chain([tr("One for each side…")]).collect();
+        let current = HANDLES.iter().position(|(_, kind)| Some(*kind) == left);
+        let current = current.map(|index| labels[index]);
+        let name = tr("Handles");
+        let show = |ui: &mut Ui| choice(ui, name, current, &labels);
+        let (chosen, _) = Property::new(name).indent(size::INDENT).show(ui, show);
+        let kind = chosen.map(|index| HANDLES.get(index));
+        if kind == Some(None) {
+            ui.data_mut(|data| data.insert_temp(id, true));
         }
-        let kind = |key: &Key| {
-            if is_right {
-                key.right.kind
-            } else {
-                key.left.kind
+        return kind.flatten().map(|(_, kind)| KeyChange::Handles(*kind));
+    }
+    let mut change = None;
+    for (is_right, name, current, is_used) in [
+        (false, tr("Left handle"), left, uses.left),
+        (true, tr("Right handle"), right, uses.right),
+    ] {
+        if is_used {
+            let mut all: Vec<_> = HANDLES.map(|(label, kind)| (label, Some(kind))).into();
+            if let Some(kind) = current.filter(|_| uses.left && uses.right) {
+                all.push(("Same on both sides", None));
+                let chosen = pick(ui, name, size::INDENT, Some(Some(kind)), &all);
+                if chosen == Some(None) {
+                    ui.data_mut(|data| data.remove::<bool>(id));
+                }
+                let same = (left != right).then_some(KeyChange::Handles(kind));
+                change = change.or(chosen.and_then(|chosen| match chosen {
+                    Some(kind) => Some(KeyChange::Handle(is_right, kind)),
+                    None => same,
+                }));
+                continue;
             }
-        };
-        let chosen: Option<HandleKind> = pick(ui, name, edited.common(kind), &HANDLES);
-        change = change.or(chosen.map(|kind| KeyChange::Handle(is_right, kind)));
+            let current = current.map(Some);
+            let chosen = pick(ui, name, size::INDENT, current, &all).flatten();
+            change = change.or(chosen.map(|kind| KeyChange::Handle(is_right, kind)));
+        }
     }
     change
 }
@@ -248,9 +318,18 @@ impl Uses {
 }
 
 /// A list where one value is chosen. Returns another one.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `name` - What the user reads before it.
+/// * `indent` - Distance from the labels that are not in a group.
+/// * `current` - The value. `None` for several ones.
+/// * `all` - Those that can be chosen, with their names in English.
 fn pick<T: Copy + PartialEq>(
     ui: &mut Ui,
     name: &str,
+    indent: f32,
     current: Option<T>,
     all: &[(&str, T)],
 ) -> Option<T> {
@@ -258,13 +337,13 @@ fn pick<T: Copy + PartialEq>(
     let current = all.iter().position(|(_, value)| Some(*value) == current);
     let current = current.map(|index| labels[index]);
     let show = |ui: &mut Ui| choice(ui, name, current, &labels);
-    let (chosen, _) = Property::new(name).show(ui, show);
+    let (chosen, _) = Property::new(name).indent(indent).show(ui, show);
     chosen.map(|index| all[index].1)
 }
 
 fn extrapolation(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited: &Edited) {
     let current = Some(edited.channel.curve.extrapolation);
-    if let Some(chosen) = pick(ui, tr("Extrapolation"), current, &EXTRAPOLATIONS) {
+    if let Some(chosen) = pick(ui, tr("Extrapolation"), 0.0, current, &EXTRAPOLATIONS) {
         edited.change(ctx, session, None, |curve| {
             curve.extrapolation = chosen;
             curve.update();
@@ -291,7 +370,7 @@ fn modifiers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited:
         let label = known.map_or(modifier.kind.as_str(), |(_, label, _)| tr(label));
         ui.push_id(index, |ui| {
             let id = Id::unique(("animation.modifier", index));
-            let title = header(ui, id, Icon::Curve, label, Some(modifier.is_on));
+            let title = header(ui, id, Icon::Modifier, label, Some(modifier.is_on));
             let mut set = |new| change = Some((index, new));
             if title.is_toggled {
                 set(ModifierChange::Toggle);
@@ -311,12 +390,30 @@ fn modifiers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, edited:
                 }
             });
             let parameters = known.map_or(&[][..], |(.., parameters)| parameters);
-            for it in parameters.iter().filter(|_| title.is_open) {
-                let value = modifier.settings.get(it.name).copied();
-                let factor = edited.channel.factor;
-                if let Some((value, gesture)) = parameter(ui, it, value, factor) {
+            if !title.is_open {
+                return;
+            }
+            ui.add_space(2.0);
+            let value = |it: &Parameter| modifier.settings.get(it.name).copied();
+            let factor = edited.channel.factor;
+            let mut line = |ui: &mut Ui, it: &Parameter, indent| {
+                if let Some((value, gesture)) = parameter(ui, it, indent, value(it), factor) {
                     set(ModifierChange::Set(it.name, value, gesture));
                 }
+            };
+            let (details, main): (Vec<_>, Vec<_>) = parameters.iter().partition(|it| it.is_detail);
+            main.into_iter().for_each(|it| line(ui, it, 0.0));
+            if !details.is_empty() {
+                let texts = details
+                    .iter()
+                    .filter_map(|it| detail_text(it, value(it), factor));
+                let summary = texts.collect::<Vec<_>>().join(SEPARATOR);
+                let details_id = id.with("details");
+                let group = Fold::new(details_id, tr("Details")).closed(&summary);
+                group.show(ui, |ui| {
+                    let details = details.into_iter();
+                    details.for_each(|it| line(ui, it, size::INDENT));
+                });
             }
         });
     }
@@ -375,16 +472,52 @@ fn known_modifiers(world: WorldView) -> Vec<KnownModifier> {
         .collect()
 }
 
-/// `value` is `None` while it is the usual one. Returns a new one.
+/// What a closed group says about a setting. `None` for one that is as usual, unless it is a choice.
+///
+/// # Arguments
+///
+/// * `parameter` - The setting.
+/// * `value` - What the user chose. `None` while it is the usual one.
+/// * `factor` - What the user reads the values of the curve multiplied by.
+fn detail_text(parameter: &Parameter, value: Option<f32>, factor: f32) -> Option<String> {
+    let current = value.unwrap_or(parameter.default);
+    let name = tr(parameter.label);
+    if let ParameterKind::Choice(all) = parameter.kind {
+        return all.get(current as usize).map(|label| tr(label).to_owned());
+    }
+    if current == parameter.default {
+        return None;
+    }
+    let shown = match parameter.kind {
+        ParameterKind::Toggle => return Some(name.to_owned()),
+        ParameterKind::Value => current * factor,
+        _ => current,
+    };
+    let rounded = (f64::from(shown) * 1000.0).round() / 1000.0;
+    Some(format!("{name} {rounded}"))
+}
+
+/// The line of a setting. Returns a new value, and the drag that it is a part of.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `parameter` - The setting.
+/// * `indent` - Distance from the labels that are not in a group.
+/// * `value` - What the user chose. `None` while it is the usual one.
+/// * `factor` - What the user reads the values of the curve multiplied by.
 fn parameter(
     ui: &mut Ui,
     parameter: &Parameter,
+    indent: f32,
     value: Option<f32>,
     factor: f32,
 ) -> Option<(f32, Option<Id>)> {
     let name = tr(parameter.label);
     let current = value.unwrap_or(parameter.default);
-    let line = Property::new(name).changed(current != parameter.default);
+    let line = Property::new(name)
+        .changed(current != parameter.default)
+        .indent(indent);
     let (new, is_reset) = line.show(ui, |ui| match parameter.kind {
         ParameterKind::Toggle => {
             let is_on = current != 0.0;

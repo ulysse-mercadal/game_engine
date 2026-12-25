@@ -1,21 +1,27 @@
-use crate::image_field::{Edited, SIZES, image_field};
+use crate::image_field::{
+    Edited, SIZES, image_button, image_line, image_settings, settings_summary,
+};
 use crate::mesh_parts::choose_part;
-use crate::surface::surface_fields;
+use crate::slots::{COLOR, EMISSION, OCCLUSION, RELIEF, ROUGHNESS_METALLIC};
+use crate::surface::{Form, Side, emission_summary, transparency_summary};
 use asset_editor_types::{AssetFiles, Listing, name_of};
-use editor_api::egui::{ScrollArea, Ui};
+use editor_api::egui::{Id, ScrollArea, Ui};
 use editor_api::ui_kit::{
-    Button, ButtonKind, Entry, FileField, Icon, Property, caption, choice, empty_state, menu,
-    section, tr,
+    Block, Button, ButtonKind, Entry, FileField, Icon, Property, caption, choice, empty_state,
+    menu, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::{Assets, Batch};
-use material_editor_types::{MaterialPart, assign, parts_of, parts_with, slots};
+use material_editor_types::{MaterialPart, MaterialSlot, assign, parts_of, parts_with, slots};
 use material_types::{
     FileState, MaterialFiles, PutMaterial, is_editable, is_material_file, make_editable,
     new_material,
 };
 use scene_types::Material;
 use std::sync::Arc;
+
+/// Draws the line of a value.
+type Line = fn(&mut Form, &mut Ui, Side);
 
 /// The material of the selected object. It cannot be changed while the game runs, since it would
 /// not be undone with the rest when the game stops.
@@ -85,31 +91,52 @@ impl MaterialPanel {
         let Some(material) = material else {
             return;
         };
-        let id = ui.scope_id();
-        section(ui, id.with("surface"), tr("Surface"), 0.0, |ui| {
-            if let Some((material, gesture)) = surface_fields(ui, &material) {
-                let change = PutMaterial {
-                    path: path.clone(),
-                    material: Some(material),
-                };
-                match gesture {
-                    Some(gesture) => ctx.commands.drag(gesture, tr("Change a material"), change),
-                    None => ctx.commands.run(tr("Change a material"), change),
+        let edited = Edited {
+            path,
+            material: &material,
+            size: self.size,
+            listing: listing.as_deref(),
+        };
+        let mut form = Form::new(&material);
+        let slots = slots(ctx.extensions);
+        ui.add_space(6.0);
+        Block::new(block("surface"), Icon::Material, tr("Surface")).show(ui, |ui| {
+            surface_lines(ui, ctx, &mut form, &edited, &slots);
+        });
+        ui.add_space(6.0);
+        let summary = emission_summary(&material);
+        let emission = Block::new(block("emission"), Icon::Sun, tr("Emission"));
+        emission.closed(&summary).show(ui, |ui| {
+            let slot = slots.iter().find(|slot| slot.id == EMISSION);
+            let mut side = |ui: &mut Ui| {
+                if let Some(slot) = slot {
+                    image_button(ui, ctx, &edited, slot, tr("Emission"));
                 }
-            }
-        });
-        section(ui, id.with("images"), tr("Images"), 0.0, |ui| {
-            self.choose_size(ui);
-            let edited = Edited {
-                path,
-                material: &material,
-                size: self.size,
-                listing: listing.as_deref(),
             };
-            for slot in slots(ctx.extensions) {
-                image_field(ui, ctx, &edited, &slot);
-            }
+            form.emission(ui, slot.is_some().then_some(&mut side));
         });
+        ui.add_space(6.0);
+        let summary = transparency_summary(&material);
+        let transparency = Block::new(block("transparency"), Icon::Duplicate, tr("Transparency"));
+        let transparency = transparency.closed(&summary);
+        transparency.show(ui, |ui| form.transparency(ui));
+        ui.add_space(6.0);
+        let summary = settings_summary(ctx, &material, &slots);
+        let images = Block::new(block("images"), Icon::Texture, tr("Settings of the images"));
+        images.closed(&summary).show(ui, |ui| {
+            self.choose_size(ui);
+            image_settings(ui, ctx, &material, &slots);
+        });
+        if let Some((material, gesture)) = form.change() {
+            let change = PutMaterial {
+                path: path.clone(),
+                material: Some(material),
+            };
+            match gesture {
+                Some(gesture) => ctx.commands.drag(gesture, tr("Change a material"), change),
+                None => ctx.commands.run(tr("Change a material"), change),
+            }
+        }
     }
 
     /// The field for the size of new images.
@@ -126,6 +153,65 @@ impl MaterialPanel {
         if let Some(chosen) = Property::new(label).show(ui, field).0 {
             self.size = SIZES[chosen];
         }
+    }
+}
+
+/// Where it is remembered whether a block is open. The same for every object.
+///
+/// # Arguments
+///
+/// * `name` - The one of the block.
+fn block(name: &str) -> Id {
+    Id::unique(("material.block", name))
+}
+
+/// The values of the surface, each one with its image. The images that other plugins bring come
+/// last.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `form` - What the user changes.
+/// * `edited` - The material.
+/// * `slots` - The images that it can have.
+fn surface_lines(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    form: &mut Form,
+    edited: &Edited,
+    slots: &[MaterialSlot],
+) {
+    let lines: [(&str, &str, Line); 5] = [
+        (COLOR, "Color", Form::color),
+        (ROUGHNESS_METALLIC, "Roughness", Form::roughness),
+        (ROUGHNESS_METALLIC, "Metallic", Form::metallic),
+        (RELIEF, "Relief", Form::relief),
+        (OCCLUSION, "Occlusion", Form::occlusion),
+    ];
+    for (id, label, line) in lines {
+        let slot = slots.iter().find(|slot| slot.id == id);
+        let needs_image = [RELIEF, OCCLUSION].contains(&id);
+        let has_image = slot.is_some_and(|slot| slot.image_of(edited.material).is_some());
+        if let Some(slot) = slot
+            && needs_image
+            && !has_image
+        {
+            image_line(ui, ctx, edited, slot);
+            continue;
+        }
+        let mut side = |ui: &mut Ui| {
+            if let Some(slot) = slot {
+                image_button(ui, ctx, edited, slot, tr(label));
+            }
+        };
+        if slot.is_some() || !needs_image {
+            line(form, ui, slot.is_some().then_some(&mut side));
+        }
+    }
+    let known = [COLOR, ROUGHNESS_METALLIC, RELIEF, OCCLUSION, EMISSION];
+    for slot in slots.iter().filter(|slot| !known.contains(&slot.id)) {
+        image_line(ui, ctx, edited, slot);
     }
 }
 

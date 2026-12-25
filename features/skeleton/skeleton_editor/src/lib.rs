@@ -36,17 +36,20 @@ impl EditorPlugin for SkeletonEditor {
         let name = FieldLook::new("name", "Name in the skeleton");
         registrar.component(
             ComponentLook::new("skeleton.bone", Icon::Bone)
+                .named("Bone")
                 .always_on()
                 .field(name),
         );
         let skeleton = FieldLook::new("skeleton", "Skeleton").choices(skeletons);
         registrar.component(
             ComponentLook::new("skeleton.skin", Icon::Bone)
+                .named("Link to the skeleton")
                 .without_object_icon()
                 .field(skeleton),
         );
         registrar.component(
             ComponentLook::new("skeleton.clip_player", Icon::Animation)
+                .named("Clip player")
                 .field(FieldLook::new("clip", "Clip").choices(clips))
                 .field(FieldLook::new("is_playing", "Playing"))
                 .field(FieldLook::new("repeats", "Repeats"))
