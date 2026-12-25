@@ -11,8 +11,8 @@ use crate::shown::{self, Channel, Shown};
 use animation_types::{CurveModifiers, Evaluator, Key, Parameter, ParameterKind};
 use editor_api::egui::{Align2, FontId, Id, ScrollArea, Sense, Ui, vec2};
 use editor_api::ui_kit::{
-    Block, Button, Entry, Fold, Icon, Number, Property, SMALL, Theme, bold, check_row, choice,
-    empty_state, header, line_text, menu, number, section, size, tr, tr_with,
+    Block, Button, Entry, Fold, Icon, Number, Property, SEPARATOR, SMALL, Theme, bold, check_row,
+    choice, empty_state, header, line_text, menu, number, section, size, tr, tr_with,
 };
 use editor_api::{Action, Panel, PanelContext, WorldView};
 use engine_api::Extensions;
@@ -288,7 +288,22 @@ fn handles(ui: &mut Ui, edited: &Edited, uses: &Uses) -> Option<KeyChange> {
         (true, tr("Right handle"), right, uses.right),
     ] {
         if is_used {
-            let chosen = pick(ui, name, size::INDENT, current, &HANDLES);
+            let mut all: Vec<_> = HANDLES.map(|(label, kind)| (label, Some(kind))).into();
+            if let Some(kind) = current.filter(|_| uses.left && uses.right) {
+                all.push(("Same on both sides", None));
+                let chosen = pick(ui, name, size::INDENT, Some(Some(kind)), &all);
+                if chosen == Some(None) {
+                    ui.data_mut(|data| data.remove::<bool>(id));
+                }
+                let same = (left != right).then_some(KeyChange::Handles(kind));
+                change = change.or(chosen.and_then(|chosen| match chosen {
+                    Some(kind) => Some(KeyChange::Handle(is_right, kind)),
+                    None => same,
+                }));
+                continue;
+            }
+            let current = current.map(Some);
+            let chosen = pick(ui, name, size::INDENT, current, &all).flatten();
             change = change.or(chosen.map(|kind| KeyChange::Handle(is_right, kind)));
         }
     }
@@ -414,7 +429,7 @@ fn modifiers(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited) {
                 let texts = details
                     .iter()
                     .filter_map(|it| detail_text(it, value(it), factor));
-                let summary = texts.collect::<Vec<_>>().join(" · ");
+                let summary = texts.collect::<Vec<_>>().join(SEPARATOR);
                 let details_id = id.with("details");
                 let group = Fold::new(details_id, tr("Details")).closed(&summary);
                 group.show(ui, |ui| {

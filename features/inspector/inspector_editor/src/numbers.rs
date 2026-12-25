@@ -1,6 +1,6 @@
 use crate::fields::{Change, Edit};
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Edited, Number as Control, color, number, vector};
+use editor_api::ui_kit::{Edited, Number as Control, color, color_code, number, vector};
 use editor_api::{FieldKind, FieldLook};
 use engine_api::ecs::Value;
 use glam::{EulerRot, Quat};
@@ -178,8 +178,8 @@ pub fn number_text(value: &Number, kind: &str, look: Option<&FieldLook>) -> Stri
 /// * `items` - Red, green and blue.
 pub fn color_text(items: &[Value]) -> String {
     let parts = items.iter().filter_map(Value::as_f64).map(to_screen);
-    let digits: Vec<_> = parts.map(|part| format!("{part:02X}")).collect();
-    format!("#{}", digits.concat())
+    let parts: Vec<_> = parts.collect();
+    parts.try_into().map(color_code).unwrap_or_default()
 }
 
 /// From what is saved to what the user sees.

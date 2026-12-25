@@ -55,7 +55,7 @@ struct ReadyStep {
 
 /// Where a list of actions is after a frame.
 pub enum Progress {
-    Later(ActionRun),
+    Later(Box<ActionRun>),
     Done(Vec<ActionResult>),
     /// Nothing is changed.
     Failed(String),
@@ -118,7 +118,7 @@ impl Editor {
                 Ok(true) => {}
                 Ok(false) => {
                     run.selection = self.selection.clone();
-                    return Progress::Later(run);
+                    return Progress::Later(Box::new(run));
                 }
                 Err(error) => return Progress::Failed(self.take_back(run, error)),
             }
@@ -290,7 +290,7 @@ impl Editor {
         let id = run.steps[0].id().to_owned();
         match self.go_on_with_actions(run) {
             Progress::Later(run) => {
-                self.action_run = Some(run);
+                self.action_run = Some(*run);
                 ctx.request_repaint_after(LOOK_PERIOD);
             }
             Progress::Done(done) => {

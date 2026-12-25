@@ -87,7 +87,8 @@ impl FileField<'_> {
     /// * `ui` - Where it is drawn.
     pub fn show_small(&self, ui: &mut Ui) -> Response {
         let (area, response) = ui.allocate_exact_size(Vec2::splat(size::FIELD), Sense::click());
-        let path = self.path.unwrap_or_default();
+        let is_empty = self.path == Some("");
+        let path = self.path.unwrap_or(tr(SEVERAL));
         let enabled = ui.is_enabled();
         response.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, enabled, self.name);
@@ -102,7 +103,7 @@ impl FileField<'_> {
                 ui.painter().add(image_shape(picture, place, 5.0));
             }
             None => {
-                let color = match (self.problem, path.is_empty()) {
+                let color = match (self.problem, is_empty) {
                     (Some(_), _) => theme.error,
                     (None, true) => theme.muted,
                     (None, false) => ink(ui),
@@ -110,9 +111,9 @@ impl FileField<'_> {
                 self.icon.paint(ui, area.center(), SMALL, color);
             }
         }
-        let shown = match (self.problem, path.is_empty()) {
+        let shown = match (self.problem, is_empty) {
             (Some(problem), _) => format!("{path}\n{problem}"),
-            (None, true) => tr("No image").to_owned(),
+            (None, true) => tr("None").to_owned(),
             (None, false) => path.to_owned(),
         };
         response.on_hover_text(shown)

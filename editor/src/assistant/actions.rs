@@ -160,7 +160,7 @@ impl Editor {
                 return Err(format!("{error}. Nothing was changed in the scene."));
             }
             Progress::Later(run) => {
-                self.action_run = Some(run);
+                self.action_run = Some(*run);
                 return Ok(None);
             }
         };

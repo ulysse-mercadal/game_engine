@@ -5,12 +5,16 @@ use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Ui, Vec2};
 use editor_api::ui_kit::{Icon, Language};
-use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, ViewRequest};
+use editor_api::{
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Panel, PanelContext, Place,
+    ViewRequest, WorldView,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{Component, Entity, World};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, Tasks};
-use glam::{IVec3, Vec3};
+use glam::{IVec3, Vec3, Vec4};
+use inspector_editor_types::{About, edit_value};
 use light_types::PointLight;
 use scene_types::Name;
 use std::path::Path;
@@ -141,6 +145,20 @@ pub struct Lists {
     pub paints: Vec<Paint>,
 }
 
+/// A component whose fields are in a group, see [`TestPanels`].
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.grouped")]
+pub struct Grouped {
+    pub paint: Paint,
+    pub place: Vec4,
+    pub pick: String,
+}
+
+/// What the user can choose in [`Grouped::pick`]: the values and their names.
+fn picks(_: WorldView, _: &serde_json::Value) -> Vec<(String, String)> {
+    vec![("id_1".to_owned(), "First".to_owned())]
+}
+
 pub struct TestPlugin;
 
 impl LogicPlugin for TestPlugin {
@@ -151,6 +169,7 @@ impl LogicPlugin for TestPlugin {
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<Sample>();
         registrar.component::<Lists>();
+        registrar.component::<Grouped>();
     }
 }
 
@@ -163,6 +182,8 @@ pub struct TestPanel {
     pub panics: bool,
     pub size: [u32; 2],
     pub errors: Vec<String>,
+    /// How many [`Grouped`] are below, with the fields that a plugin can use in its own panel.
+    pub values: usize,
 }
 
 impl EditorPlugin for TestPanels {
@@ -172,6 +193,10 @@ impl EditorPlugin for TestPanels {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.panel("test.panel", Place::Bottom, self.clone());
+        let grouped = ComponentLook::new("test.grouped", Icon::Plugin)
+            .field(FieldLook::new("pick", "Pick").choices(picks))
+            .group("Together", &["pick", "paint", "place"]);
+        registrar.component(grouped);
     }
 }
 
@@ -184,14 +209,23 @@ impl Panel for TestPanels {
         Icon::Plugin
     }
 
-    fn ui(&mut self, _: &mut Ui, ctx: &mut PanelContext) {
+    fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let (panics, size) = {
             let state = self.0.lock().unwrap();
             (state.panics, state.size)
         };
         assert!(!panics, "it is broken");
         ctx.view.draw(ViewRequest::new(size, None));
-        self.0.lock().unwrap().errors = ctx.view.errors().to_vec();
+        let mut state = self.0.lock().unwrap();
+        state.errors = ctx.view.errors().to_vec();
+        for index in 0..state.values {
+            let component = ctx.world.component("test.grouped").unwrap();
+            let look = ctx.looks.get(component.id);
+            let mut value = (component.default_value)().unwrap();
+            ui.push_id(index, |ui| {
+                edit_value(ui, ctx, &mut value, About { component, look })
+            });
+        }
     }
 }
 
