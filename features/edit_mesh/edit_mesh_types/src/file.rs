@@ -4,6 +4,7 @@ use crate::{
 };
 use glam::{Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Without the dot.
 pub const FILE_EXTENSION: &str = "mesh";
@@ -129,22 +130,23 @@ impl Header {
         let corners = numbers.integers(self.corners)?;
         let faces = split(&corners, &sizes)?;
         let mut mesh = rebuild(positions, &edges, &faces)?;
-        mesh.weights.groups = self.groups;
-        if self.weights > 0 {
+        let vertices = if self.weights > 0 {
             let sizes = numbers.integers(self.vertices)?;
             let groups = numbers.integers(self.weights)?;
             let values = numbers.floats(self.weights)?;
             let weights = groups.into_iter().zip(values);
             let weights = weights.map(|(group, value)| Weight { group, value });
-            let vertices = split(&weights.collect::<Vec<_>>(), &sizes)?;
-            mesh.weights = Weights::new(mesh.weights.groups, vertices)?;
-        }
+            split(&weights.collect::<Vec<_>>(), &sizes)?
+        } else {
+            Vec::new()
+        };
+        mesh.weights = Arc::new(Weights::new(self.groups, vertices)?);
         for attribute in self.attributes {
             let values = numbers.values(attribute.values, mesh.count(attribute.domain))?;
             mesh.attributes.push(Attribute {
                 name: attribute.name,
                 domain: attribute.domain,
-                values,
+                values: Arc::new(values),
             });
         }
         mesh.materials = self.materials;

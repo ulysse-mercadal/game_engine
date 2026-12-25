@@ -2,6 +2,7 @@ use crate::mesh::Corner;
 use crate::{Attribute, Domain, EditMesh, Mix};
 use glam::Vec3;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Makes a mesh from another one. Each new element tells which old ones it is made from, and
 /// gets its attributes and its weights from them.
@@ -21,7 +22,10 @@ use std::collections::HashMap;
 /// ```
 pub struct MeshBuilder<'a> {
     source: &'a EditMesh,
-    mesh: EditMesh,
+    positions: Vec<Vec3>,
+    ends: Vec<[u32; 2]>,
+    face_ends: Vec<u32>,
+    sides: Vec<Corner>,
     vertices: Vec<Mix>,
     edges: Vec<Mix>,
     faces: Vec<Mix>,
@@ -34,7 +38,10 @@ impl<'a> MeshBuilder<'a> {
     pub fn new(source: &'a EditMesh) -> Self {
         Self {
             source,
-            mesh: EditMesh::default(),
+            positions: Vec::new(),
+            ends: Vec::new(),
+            face_ends: Vec::new(),
+            sides: Vec::new(),
             vertices: Vec::new(),
             edges: Vec::new(),
             faces: Vec::new(),
@@ -49,9 +56,9 @@ impl<'a> MeshBuilder<'a> {
 
     /// `from` has vertices of the source.
     pub fn vertex(&mut self, position: Vec3, from: Mix) -> u32 {
-        self.mesh.positions.push(position);
+        self.positions.push(position);
         self.vertices.push(from);
-        self.mesh.positions.len() as u32 - 1
+        self.positions.len() as u32 - 1
     }
 
     /// The same vertex as in the source.
@@ -60,7 +67,7 @@ impl<'a> MeshBuilder<'a> {
     }
 
     pub fn position(&self, vertex: u32) -> Vec3 {
-        self.mesh.position(vertex)
+        self.positions[vertex as usize]
     }
 
     /// Adds the edge between two vertices, or finds it if it is there. `from` has edges of the
@@ -70,10 +77,10 @@ impl<'a> MeshBuilder<'a> {
             return None;
         }
         let ends = [a.min(b), a.max(b)];
-        let next = self.mesh.edges.len() as u32;
+        let next = self.ends.len() as u32;
         let edge = *self.edge_of.entry(ends).or_insert(next);
         if edge == next {
-            self.mesh.edges.push(ends);
+            self.ends.push(ends);
             self.edges.push(from);
         } else if self.edges[edge as usize] == Mix::nothing() {
             self.edges[edge as usize] = from;
@@ -103,12 +110,12 @@ impl<'a> MeshBuilder<'a> {
         for (index, (vertex, mix)) in corners.into_iter().enumerate() {
             let next = vertices[(index + 1) % vertices.len()];
             let edge = self.edge([vertex, next], Mix::nothing())?;
-            self.mesh.corners.push(Corner { vertex, edge });
+            self.sides.push(Corner { vertex, edge });
             self.corners.push(mix);
         }
-        self.mesh.face_ends.push(self.mesh.corners.len() as u32);
+        self.face_ends.push(self.sides.len() as u32);
         self.faces.push(from);
-        Some(self.mesh.face_ends.len() as u32 - 1)
+        Some(self.face_ends.len() as u32 - 1)
     }
 
     /// The same face as in the source, on other vertices. `vertex` gives the new one for each
@@ -127,7 +134,7 @@ impl<'a> MeshBuilder<'a> {
     /// Copies the whole source, and returns the first new vertex: the others follow it in the
     /// same order.
     pub fn copy_all(&mut self, place: impl Fn(Vec3) -> Vec3) -> u32 {
-        let first = self.mesh.positions.len() as u32;
+        let first = self.positions.len() as u32;
         for (vertex, position) in self.source.positions().iter().enumerate() {
             self.vertex(place(*position), Mix::copy(vertex as u32));
         }
@@ -141,7 +148,6 @@ impl<'a> MeshBuilder<'a> {
     }
 
     pub fn finish(self) -> EditMesh {
-        let mut mesh = self.mesh;
         let attributes = self.source.attributes.iter();
         let attributes = attributes.map(|attribute| {
             let mixes = match attribute.domain {
@@ -153,14 +159,19 @@ impl<'a> MeshBuilder<'a> {
             Attribute {
                 name: attribute.name.clone(),
                 domain: attribute.domain,
-                values: attribute.values.mixed(mixes),
+                values: Arc::new(attribute.values.mixed(mixes)),
             }
         });
-        mesh.attributes = attributes.collect();
-        mesh.weights = self.source.weights.mixed(&self.vertices);
-        mesh.materials.clone_from(&self.source.materials);
-        mesh.drawn_uv.clone_from(&self.source.drawn_uv);
-        mesh
+        EditMesh {
+            attributes: attributes.collect(),
+            weights: Arc::new(self.source.weights.mixed(&self.vertices)),
+            positions: Arc::new(self.positions),
+            edges: Arc::new(self.ends),
+            face_ends: Arc::new(self.face_ends),
+            corners: Arc::new(self.sides),
+            materials: self.source.materials.clone(),
+            drawn_uv: self.source.drawn_uv.clone(),
+        }
     }
 }
 

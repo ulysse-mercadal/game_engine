@@ -229,7 +229,7 @@ fn values_with_another_type_are_replaced() {
         .attributes()
         .iter()
         .filter(|it| it.name == names::MATERIAL);
-    let found: Vec<_> = found.map(|it| &it.values).collect();
+    let found: Vec<_> = found.map(|it| &*it.values).collect();
     assert_eq!(found, [&Values::Float(vec![2.0])]);
 }
 
@@ -293,4 +293,18 @@ fn points_almost_at_the_same_place_are_found() {
     assert_eq!(near.find(Vec3::splat(0.02)), Some(1));
     assert_eq!(near.find(Vec3::new(4.95, 0.0, 0.0)), Some(2));
     assert_eq!(near.find(Vec3::new(4.8, 0.0, 0.0)), None);
+}
+
+#[test]
+fn a_selection_does_not_change_what_is_seen() {
+    let mesh = square();
+    let mut selected = mesh.clone();
+    selected.values_mut::<bool>(Domain::Face, names::SELECTED)[0] = true;
+    assert!(mesh != selected && mesh.looks_like(&selected));
+    let mut moved = mesh.clone();
+    moved.positions_mut()[0].x -= 1.0;
+    assert!(!mesh.looks_like(&moved));
+    let mut heavier = mesh.clone();
+    heavier.values_mut::<bool>(Domain::Edge, names::SEAM)[1] = true;
+    assert!(!mesh.looks_like(&heavier));
 }
