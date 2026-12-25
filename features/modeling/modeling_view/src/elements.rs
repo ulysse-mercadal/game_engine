@@ -1,7 +1,7 @@
 //! What is drawn for a mesh: a list for each kind of element, as the shader reads them.
 
 use bytemuck::{Pod, Zeroable};
-use edit_mesh_types::{Domain, EditMesh, names, triangulate};
+use edit_mesh_types::{Domain, EditMesh, names};
 use mesh_tools_types::{Selection, active};
 
 /// A vertex, or the middle of a face.
@@ -37,9 +37,9 @@ fn hidden(mesh: &EditMesh, domain: Domain) -> impl Fn(u32) -> bool {
 /// * `selection` - What is selected in it.
 pub fn fills(mesh: &EditMesh, selection: &Selection) -> Vec<[[f32; 3]; 3]> {
     let faces = selection.elements(Domain::Face).flat_map(|face| {
-        let face = mesh.face(face);
-        let points: Vec<_> = face.vertices().map(|it| mesh.position(it)).collect();
-        let triangles = triangulate(&points).into_iter();
+        let points = mesh.face(face);
+        let points: Vec<_> = points.vertices().map(|it| mesh.position(it)).collect();
+        let triangles = mesh.face_triangles(face).into_iter();
         let triangles = triangles.map(|corners| corners.map(|corner| points[corner].to_array()));
         triangles.collect::<Vec<_>>()
     });

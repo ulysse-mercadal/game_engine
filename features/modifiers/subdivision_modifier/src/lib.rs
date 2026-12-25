@@ -7,7 +7,7 @@ use edit_mesh_types::{Domain, EditMesh, LARGEST};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
-use smooth::{sharpness, subdivide};
+use smooth::{Sharpness, subdivide};
 
 #[derive(Default)]
 struct SubdivisionPlugin;
@@ -52,7 +52,7 @@ impl Modifier for Subdivision {
         if faces.saturating_mul(4_usize.saturating_pow(more)) > LARGEST {
             return Err(ModifierError::too_large());
         }
-        let mut sharp = sharpness(mesh);
+        let mut sharp = Sharpness::new(mesh);
         let mut mesh = mesh.clone();
         for _ in 0..self.levels {
             (mesh, sharp) = subdivide(&mesh, &sharp, self.is_simple);

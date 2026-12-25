@@ -3,34 +3,56 @@
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, names};
 use glam::Vec3;
 
-/// For how many levels each edge stays sharp, from its crease. Small creases need more
-/// precision than large ones, so it follows their square.
+/// For how many levels edges and vertices stay sharp.
+pub struct Sharpness {
+    edges: Vec<f32>,
+    vertices: Vec<f32>,
+}
+
+impl Sharpness {
+    /// Reads the creases of a mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    pub fn new(mesh: &EditMesh) -> Self {
+        Self {
+            edges: levels(mesh, Domain::Edge),
+            vertices: levels(mesh, Domain::Vertex),
+        }
+    }
+}
+
+/// For how many levels each element stays sharp, from its crease. Small creases need more precision
+/// than large ones, so it follows their square.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-pub fn sharpness(mesh: &EditMesh) -> Vec<f32> {
-    let edges = 0..mesh.count(Domain::Edge) as u32;
-    let creases = edges.map(|edge| mesh.value::<f32>(Domain::Edge, names::CREASE, edge));
-    let sharpness = creases.map(|crease| match crease >= 1.0 {
+/// * `domain` - The kind of the elements.
+fn levels(mesh: &EditMesh, domain: Domain) -> Vec<f32> {
+    let Some(creases) = mesh.values::<f32>(domain, names::CREASE) else {
+        return vec![0.0; mesh.count(domain)];
+    };
+    let levels = creases.iter().map(|crease| match *crease >= 1.0 {
         true => f32::INFINITY,
         false => crease.max(0.0).powi(2) * 10.0,
     });
-    sharpness.collect()
+    levels.collect()
 }
 
-/// Subdivides the mesh once. Also returns the sharpness of the new edges.
+/// Subdivides the mesh once. Also returns the sharpness of what is new.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-/// * `sharp` - For how many levels each edge stays sharp.
+/// * `sharp` - For how many levels its elements stay sharp.
 /// * `is_simple` - Whether vertices stay where they are, so that the shape does not get round.
 ///
 /// # Panics
 ///
-/// Panics if `sharp` has fewer values than the mesh has edges.
-pub fn subdivide(mesh: &EditMesh, sharp: &[f32], is_simple: bool) -> (EditMesh, Vec<f32>) {
+/// Panics if `sharp` has fewer values than the mesh has elements.
+pub fn subdivide(mesh: &EditMesh, sharp: &Sharpness, is_simple: bool) -> (EditMesh, Sharpness) {
     let topology = Topology::new(mesh);
     let rules = Rules {
         mesh,
@@ -60,7 +82,7 @@ pub fn subdivide(mesh: &EditMesh, sharp: &[f32], is_simple: bool) -> (EditMesh, 
     for (edge, ends) in (0..).zip(mesh.edges()) {
         for end in ends {
             builder.edge([*end, edges[edge as usize]], Mix::copy(edge));
-            new_sharp.push((sharp[edge as usize] - 1.0).max(0.0));
+            new_sharp.push((sharp.edges[edge as usize] - 1.0).max(0.0));
         }
     }
     for (index, face) in (0..).zip(mesh.faces()) {
@@ -81,13 +103,20 @@ pub fn subdivide(mesh: &EditMesh, sharp: &[f32], is_simple: bool) -> (EditMesh, 
     }
     let mesh = builder.finish();
     new_sharp.resize(mesh.count(Domain::Edge), 0.0);
+    let vertices = sharp.vertices.iter().map(|levels| (levels - 1.0).max(0.0));
+    let mut vertices: Vec<_> = vertices.collect();
+    vertices.resize(mesh.count(Domain::Vertex), 0.0);
+    let new_sharp = Sharpness {
+        edges: new_sharp,
+        vertices,
+    };
     (mesh, new_sharp)
 }
 
 struct Rules<'a> {
     mesh: &'a EditMesh,
     topology: &'a Topology,
-    sharp: &'a [f32],
+    sharp: &'a Sharpness,
     /// The center of each face.
     faces: Vec<Vec3>,
 }
@@ -111,7 +140,7 @@ impl Rules<'_> {
     /// * `edge` - The edge.
     fn is_sharp(&self, edge: u32) -> f32 {
         match self.topology.edge_corners(edge).len() {
-            2 => self.sharp[edge as usize].min(1.0),
+            2 => self.sharp.edges[edge as usize].min(1.0),
             _ => 1.0,
         }
     }
@@ -132,13 +161,28 @@ impl Rules<'_> {
         }
     }
 
-    /// Where a vertex goes. One between two sharp edges is on a line, and follows it.
-    /// With more of them, it is a corner and stays.
+    /// Where a vertex goes. The more it is sharp, the less it moves.
     ///
     /// # Arguments
     ///
     /// * `vertex` - The vertex.
     fn vertex(&self, vertex: u32) -> Vec3 {
+        let stays = self.sharp.vertices[vertex as usize].min(1.0);
+        match stays < 1.0 {
+            true => self
+                .along_edges(vertex)
+                .lerp(self.mesh.position(vertex), stays),
+            false => self.mesh.position(vertex),
+        }
+    }
+
+    /// Where a vertex goes from the edges around it. One between two sharp edges is on a line, and follows it.
+    /// With more of them, it is a corner and stays.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    fn along_edges(&self, vertex: u32) -> Vec3 {
         let place = self.mesh.position(vertex);
         let edges = self.topology.vertex_edges(vertex);
         let sharp = edges.iter().filter(|edge| self.is_sharp(**edge) > 0.0);

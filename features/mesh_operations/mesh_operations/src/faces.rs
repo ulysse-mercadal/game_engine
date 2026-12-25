@@ -1,5 +1,27 @@
 //! Changes to the way that faces are turned or cut.
 
+mod beautify;
+mod connect;
+mod diagonal;
+mod grid_fill;
+mod poke;
+mod quads;
+mod rotate_edge;
+mod thicken;
+mod unsubdivide;
+mod uvs;
+
+pub use beautify::Beautify;
+pub use connect::{ConnectPairs, SplitByEdges};
+pub use diagonal::ChangeDiagonal;
+pub use grid_fill::GridFill;
+pub use poke::Poke;
+pub use quads::TrianglesToQuads;
+pub use rotate_edge::RotateEdge;
+pub use thicken::{SolidifyFaces, WireframeFaces};
+pub use unsubdivide::Unsubdivide;
+pub use uvs::{ReverseUvs, RotateUvs};
+
 use crate::common::{groups, selected_faces};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, newell_normal};

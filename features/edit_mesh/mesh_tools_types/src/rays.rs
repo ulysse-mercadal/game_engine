@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh, names, triangulate};
+use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use std::ops::Range;
 
@@ -62,7 +62,7 @@ impl MeshRays {
         let triangles = faces.flat_map(|face| {
             let vertices = mesh.face(face);
             let points: Vec<_> = vertices.vertices().map(|it| mesh.position(it)).collect();
-            let triangles = triangulate(&points).into_iter();
+            let triangles = mesh.face_triangles(face).into_iter();
             let triangles = triangles.map(|corners| Triangle {
                 corners: corners.map(|corner| points[corner]),
                 face,

@@ -1,5 +1,6 @@
 //! What edges and faces keep for the other tools.
 
+use crate::faces::angle;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
 use modeling_editor_types::{OperationEntry, OperationLook, menus};
@@ -8,12 +9,19 @@ use modeling_editor_types::{OperationEntry, OperationLook, menus};
 pub fn looks() -> Vec<OperationLook> {
     let edge = |label| OperationEntry::new(label, &menus::EDGE);
     let face = |label| OperationEntry::new(label, &menus::FACE);
-    let amount = FieldLook::new("amount", "Strength").limits(0.0, 1.0);
+    let amount = || FieldLook::new("amount", "Strength").limits(0.0, 1.0);
+    let vertex_crease = OperationEntry::new("Crease the vertices", &menus::VERTEX);
     let crease = edge("Crease").shortcut(Modifiers::SHIFT, Key::E);
     vec![
         OperationLook::new("mesh.crease")
-            .field(amount.decimals(2))
+            .field(amount().decimals(2))
             .entry(crease.follows_mouse()),
+        OperationLook::new("mesh.crease_vertices")
+            .field(amount().decimals(2))
+            .entry(vertex_crease.follows_mouse()),
+        OperationLook::new("mesh.bevel_weight")
+            .field(amount().decimals(2))
+            .entry(edge("Bevel weight").follows_mouse()),
         OperationLook::new("mesh.mark_seam")
             .field(FieldLook::new("is_seam", "Seam"))
             .entry(edge("Mark as seam"))
@@ -22,6 +30,10 @@ pub fn looks() -> Vec<OperationLook> {
             .field(FieldLook::new("is_sharp", "Sharp edge"))
             .entry(edge("Mark as sharp"))
             .entry(edge("Remove the sharp mark").with("is_sharp", false)),
+        OperationLook::new("mesh.sharp_by_angle")
+            .field(angle("angle", "Largest angle"))
+            .field(FieldLook::new("keeps_marks", "Keep the marks"))
+            .entry(edge("Sharp edges by angle")),
         OperationLook::new("mesh.shade")
             .field(FieldLook::new("is_smooth", "Smooth shading"))
             .entry(face("Smooth shading"))

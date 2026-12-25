@@ -51,6 +51,20 @@ fn creases_keep_edges_sharp() {
 }
 
 #[test]
+fn creases_keep_vertices_in_place() {
+    let mut mesh = cube();
+    mesh.values_mut::<f32>(Domain::Vertex, names::CREASE)[7] = 1.0;
+    let sharp = subdivided(&mesh, 3, false);
+    assert_eq!(sharp.position(7), Vec3::ONE);
+    assert_eq!(sharp.position(0), subdivided(&cube(), 3, false).position(0));
+    assert_ball(&sharp);
+    mesh.values_mut::<f32>(Domain::Vertex, names::CREASE)[7] = 0.5;
+    let half = subdivided(&mesh, 3, false).position(7).length();
+    let round = subdivided(&cube(), 3, false).position(7).length();
+    assert!(half > round && half < Vec3::ONE.length());
+}
+
+#[test]
 fn flat_meshes_keep_their_texture() {
     let mesh = subdivided(&grid(3), 2, true);
     for corner in 0..mesh.count(Domain::Corner) as u32 {

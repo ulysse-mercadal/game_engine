@@ -1,3 +1,4 @@
+use crate::polygon::with_other_diagonal;
 use crate::{Domain, EditMesh, Topology, names, newell_normal, triangulate};
 use glam::{Vec2, Vec3};
 use scene_types::{Mesh, Vertex};
@@ -43,7 +44,7 @@ impl EditMesh {
     /// # Arguments
     ///
     /// * `face` - The face.
-    fn face_area_normal(&self, face: u32) -> Vec3 {
+    pub fn face_area_normal(&self, face: u32) -> Vec3 {
         let corners = self.face(face);
         newell_normal(corners.vertices().map(|vertex| self.position(vertex)))
     }
@@ -61,6 +62,27 @@ impl EditMesh {
         let corners = self.face(face);
         let sum: Vec3 = corners.vertices().map(|it| self.position(it)).sum();
         sum / corners.len() as f32
+    }
+
+    /// Cuts a face in triangles, that turn like it does. Each one has three positions among the
+    /// corners of the face.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this face.
+    pub fn face_triangles(&self, face: u32) -> Vec<[usize; 3]> {
+        let polygon = self.face(face);
+        let points = polygon.vertices().map(|it| self.position(it));
+        let points: Vec<_> = points.collect();
+        let triangles = triangulate(&points);
+        match self.value(Domain::Face, names::OTHER_DIAGONAL, face) {
+            true => with_other_diagonal(&points).unwrap_or(triangles),
+            false => triangles,
+        }
     }
 
     /// The triangles to draw, one part for each material that has faces.
@@ -84,7 +106,6 @@ impl EditMesh {
                 continue;
             }
             let part = parts.entry(self.face_material(face)).or_default();
-            let points: Vec<_> = corners.vertices().map(|it| self.position(it)).collect();
             let vertices: Vec<_> = corners.vertices().collect();
             let drawn = corners.indices().map(|corner| {
                 let corner = corner as usize;
@@ -93,7 +114,7 @@ impl EditMesh {
                 part.vertex(vertex, self.position(vertex), normals[corner], uv)
             });
             let drawn: Vec<_> = drawn.collect();
-            for triangle in triangulate(&points) {
+            for triangle in self.face_triangles(face) {
                 part.indices.extend(triangle.map(|corner| drawn[corner]));
                 part.faces.push(face);
             }

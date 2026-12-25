@@ -3,63 +3,11 @@
 use edit_mesh_types::{Domain, EditMesh, names, newell_normal};
 use glam::Vec3;
 use mesh_operations::*;
-use mesh_testing::{assert_ball, assert_closed, ball, cube, grid, volume};
+use mesh_testing::{
+    all, assert_ball, assert_closed, ball, counts, cube, grid, mesh, select, sides, volume,
+};
 use mesh_tools_types::{Selection, pick};
 use modeling_types::Operation;
-
-/// The mesh with everything selected.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn all(mesh: EditMesh) -> EditMesh {
-    select(mesh, Domain::Vertex, |_| true)
-}
-
-/// The mesh with only some elements selected.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `domain` - The kind of the elements.
-/// * `takes` - Tells whether to select each one.
-fn select(mut mesh: EditMesh, domain: Domain, takes: impl Fn(u32) -> bool) -> EditMesh {
-    Selection::of_elements(&mesh, domain, takes).write(&mut mesh);
-    mesh
-}
-
-/// A mesh from points and faces.
-///
-/// # Arguments
-///
-/// * `points` - Where the vertices are.
-/// * `faces` - The vertices around each face.
-/// * `edges` - The edges without a face.
-fn mesh(points: &[[f32; 3]], faces: &[&[u32]], edges: &[[u32; 2]]) -> EditMesh {
-    let points = points.iter().map(|point| Vec3::from(*point)).collect();
-    let faces: Vec<_> = faces.iter().map(|face| face.to_vec()).collect();
-    EditMesh::new(points, &faces, edges).unwrap()
-}
-
-/// How many vertices, edges and faces a mesh has.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn counts(mesh: &EditMesh) -> [usize; 3] {
-    [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| mesh.count(domain))
-}
-
-/// How many sides each face has.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn sides(mesh: &EditMesh) -> Vec<usize> {
-    let mut sides: Vec<_> = mesh.faces().map(|face| face.len()).collect();
-    sides.sort_unstable();
-    sides
-}
 
 #[test]
 fn loose_elements_leave() {
