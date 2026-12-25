@@ -113,7 +113,7 @@ impl WriteScript {
     /// # Arguments
     ///
     /// * `path` - The file, from the folder of the assets.
-    /// * `expected` - What the user saw in it. `None` if it must not exist.
+    /// * `expected` - What is in it now. `None` if it does not exist yet.
     /// * `text` - The new text.
     pub fn new(path: String, expected: Option<String>, text: String) -> Self {
         Self {

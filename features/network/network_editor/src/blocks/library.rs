@@ -160,7 +160,8 @@ impl Library {
         self.messages.iter().find(|it| it.name == name)
     }
 
-    /// The texts that a parameter can have. `None` if it is not one of a list.
+    /// The texts that a parameter can have. `None` if it is not one of a list, or if there
+    /// is nothing in the list yet.
     ///
     /// # Arguments
     ///

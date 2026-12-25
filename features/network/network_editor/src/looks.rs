@@ -193,8 +193,8 @@ const PRESETS: &[LinkPreset] = &[
     },
 ];
 
-/// Adds what the user reads for the functions, the blocks, the defects and the names of
-/// the network.
+/// Adds what the user reads for the network: its functions, blocks, defects, names, ready
+/// links and components.
 ///
 /// # Arguments
 ///

@@ -218,7 +218,8 @@ fn lines_of(
     })
 }
 
-/// The name of an entity that is under the mouse, above it.
+/// Shows the name of an entity above it, in the view. The mouse is on this entity, or on
+/// its row in the hierarchy.
 ///
 /// # Arguments
 ///
@@ -250,7 +251,7 @@ pub fn name_tag(ui: &Ui, area: Rect, ctx: &PanelContext, projection: &Projection
     ui.painter().galley(text, galley, theme.text);
 }
 
-/// Where the top of an entity is on the screen. `None` if it has no place, or if it is
+/// Where the top of an entity is on the screen. `None` if it has no [`bounds`], or if it is
 /// behind the eye.
 ///
 /// # Arguments

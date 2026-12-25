@@ -309,8 +309,8 @@ impl SceneView {
 
     /// The buttons at the top left of the image.
     ///
-    /// Those of what goes over the image are only there when the game is stopped, since
-    /// it hides all of it.
+    /// The buttons for what goes over the image are only there when the game is stopped,
+    /// since nothing goes over the image during the game.
     ///
     /// # Arguments
     ///
@@ -428,10 +428,11 @@ impl SceneView {
         }
     }
 
-    /// Shows what is selected and what is under the mouse, and lets the user select.
+    /// Lets the tool work, then shows what is selected and what is under the mouse. Also
+    /// lets the user select, turn the view with the axes, and drop files.
     ///
-    /// A click looks again for what is under the mouse, since the scene may have
-    /// changed while it stayed there.
+    /// A click looks again for what is under the mouse, since the scene may have changed
+    /// while it stayed there.
     ///
     /// # Arguments
     ///

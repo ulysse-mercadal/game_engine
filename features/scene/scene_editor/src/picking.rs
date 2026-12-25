@@ -20,8 +20,8 @@ pub fn pick(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<Entit
 
 /// The closest object on the way of a ray, with its distance.
 ///
-/// The length of the direction changes along with the mesh, so that distances are the
-/// same for every object.
+/// The ray is moved into the space of each mesh. Its direction does not get a length of 1
+/// again there, so that distances are the same for every object.
 ///
 /// # Arguments
 ///
@@ -63,8 +63,8 @@ pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entit
     hits.min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
-/// The center and the radius of a sphere around several objects. `None` if none of them
-/// has a place.
+/// The center and the radius of a sphere around several objects. `None` if none of them has
+/// one, see [`bounds`].
 ///
 /// # Arguments
 ///
@@ -92,7 +92,8 @@ pub fn bounds_of_all(
     })
 }
 
-/// The center and the radius of a sphere around an object. `None` if it has no place.
+/// The center and the radius of a sphere around an object. `None` if it has no place, or if
+/// its size is 0 or not finite.
 ///
 /// # Arguments
 ///
@@ -204,7 +205,7 @@ fn crosses_box(ray: Ray, [low, high]: [Vec3; 2]) -> bool {
 ///
 /// # Arguments
 ///
-/// * `mesh` - What this asset is.
+/// * `mesh` - The mesh, as it is drawn.
 /// * `ray` - The ray.
 /// * `both_sides` - Whether triangles are also seen from behind.
 fn distance_to_mesh(mesh: &Mesh, ray: Ray, both_sides: bool) -> Option<f32> {

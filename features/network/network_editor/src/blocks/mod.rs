@@ -140,8 +140,11 @@ impl BlockEditor {
         (text != script.text()).then_some(text)
     }
 
-    /// What can be added to the script. A new block that is clicked goes after the one
-    /// that is selected, or at the end.
+    /// What can be added to the script. Returns the change when the user clicks a new
+    /// block.
+    ///
+    /// An action goes after the selected block, or at the end of the last event. The others
+    /// go to their usual place.
     ///
     /// # Arguments
     ///

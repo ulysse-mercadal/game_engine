@@ -13,9 +13,10 @@ pub struct Ray {
 }
 
 impl Ray {
-    /// The ray that goes from the eye through a point of an image.
+    /// The ray that goes through a point of an image, away from the eye.
     ///
-    /// The third number of its direction is -1 from the eye, so distances are depths.
+    /// It starts at the eye, or beside it without perspective. Seen from the eye, the third
+    /// number of its direction is -1, so distances are depths.
     ///
     /// # Arguments
     ///
@@ -92,7 +93,7 @@ impl Projection {
         self.scale
     }
 
-    /// The ray that goes from the eye through a point of the screen.
+    /// The ray that goes through a point of the screen, see [`Ray::through`].
     ///
     /// # Arguments
     ///

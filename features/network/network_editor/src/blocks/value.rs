@@ -69,7 +69,7 @@ impl Canvas<'_> {
     ///
     /// * `ui` - Where to draw it.
     /// * `value` - The value.
-    /// * `slot` - Where the value is.
+    /// * `slot` - What the value is for.
     pub fn value(&mut self, ui: &mut Ui, value: &Expression, slot: Slot) {
         ui.push_id(slot.name, |ui| {
             let area = match &value.kind {
@@ -262,7 +262,7 @@ impl Canvas<'_> {
     ///
     /// * `ui` - Where to draw it.
     /// * `value` - The value.
-    /// * `slot` - Where the value is.
+    /// * `slot` - What the value is for.
     /// * `current` - The current value, without quotes.
     /// * `all` - The values to choose from.
     fn choice(
@@ -337,7 +337,7 @@ impl Canvas<'_> {
     /// * `ui` - Where to draw it.
     /// * `value` - The value.
     /// * `fields` - The names and the values that the script gives.
-    /// * `slot` - Where the value is.
+    /// * `slot` - What the value is for.
     fn message_values(
         &mut self,
         ui: &mut Ui,

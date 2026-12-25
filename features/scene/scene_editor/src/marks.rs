@@ -66,7 +66,7 @@ impl Marks {
     }
 }
 
-/// From a point to a segment.
+/// How far a point is from a segment.
 ///
 /// # Arguments
 ///
