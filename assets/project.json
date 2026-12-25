@@ -13,6 +13,7 @@
     "curve_modifiers",
     "material",
     "modeling",
+    "rig",
     "mesh_operations",
     "array_modifier",
     "bevel_modifier",

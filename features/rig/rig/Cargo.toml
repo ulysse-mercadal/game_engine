@@ -1,0 +1,28 @@
+[package]
+name = "rig"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+edit_mesh_types.workspace = true
+engine_api.workspace = true
+modeling_types.workspace = true
+scene_types.workspace = true
+skeleton_types.workspace = true
+
+[dev-dependencies]
+engine.workspace = true
+glam.workspace = true
+mesh_testing.workspace = true
+modeling.workspace = true
+rig_types.workspace = true
+scene.workspace = true
+skeleton.workspace = true
