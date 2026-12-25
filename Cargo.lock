@@ -5487,9 +5487,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "uv"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+ "uv_types",
+]
+
+[[package]]
 name = "uv_types"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "edit_mesh_types",
  "glam",
  "scene_types",

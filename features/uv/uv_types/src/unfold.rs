@@ -1,6 +1,7 @@
 use crate::{
     Chart, Packing, Pins, conformal, even, islands_of_seams, names, pack_map, project_smart,
 };
+use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec2;
 
@@ -8,7 +9,7 @@ use glam::Vec2;
 const CUT_ANGLE: f32 = 66.0;
 
 /// How a surface is laid flat.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Method {
     /// Angles are kept: squares stay squares.
     #[default]

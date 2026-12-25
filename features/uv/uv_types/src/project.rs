@@ -1,10 +1,11 @@
 use crate::islands::join;
+use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, Topology};
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
 /// The axis that a texture is wrapped around.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Axis {
     X,
     #[default]
@@ -30,6 +31,14 @@ impl Axis {
             Self::Y => [Vec3::X, Vec3::NEG_Z],
             Self::Z => [Vec3::X, Vec3::Y],
         }
+    }
+
+    /// Two directions that go right and up on a surface with this normal, of length 1: walls
+    /// stay upright, and floors have the north up.
+    pub fn upright(normal: Vec3) -> [Vec3; 2] {
+        let [_, up] = Self::of(normal).frame();
+        let up = up.reject_from_normalized(normal).normalize_or_zero();
+        [up.cross(normal), up]
     }
 
     /// The closest one to a direction.
@@ -135,10 +144,7 @@ pub fn project_smart(
     });
     for faces in &islands {
         let normal = sides[side_of[faces[0] as usize]];
-        // Walls stay upright, and floors have north up.
-        let [_, up] = Axis::of(normal).frame();
-        let up = up.reject_from_normalized(normal).normalize_or_zero();
-        project_flat(mesh, uvs, faces, [up.cross(normal), up]);
+        project_flat(mesh, uvs, faces, Axis::upright(normal));
     }
     islands
 }
