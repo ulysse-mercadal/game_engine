@@ -217,14 +217,7 @@ fn to_command(
             if key.is_some_and(|key| keys.contains_key(&key)) {
                 return Err(CommandError::new("another object has the same key"));
             }
-            let components = components.into_iter().map(|(component, value)| {
-                let value = first_value(world, &component, value)?;
-                Ok((component, value))
-            });
-            let mut spawn = Spawn(components.collect::<Result<_, CommandError>>()?);
-            if let Some(name) = name {
-                spawn.0.push((NAME.to_owned(), name.into()));
-            }
+            let mut spawn = to_spawn(world, name, components)?;
             if let Some(parent) = parent {
                 spawn = spawn.with(&ChildOf(find(&parent)?));
             }
@@ -238,16 +231,7 @@ fn to_command(
             value,
         } => {
             let entity = find(&object)?;
-            let info = world.descriptor(&component)?.type_info;
-            let value = match world.value(entity, &component) {
-                Some(Ok(old)) if value.is_null() => old,
-                Some(Ok(mut old)) => {
-                    let merged = merge(Some(info()), &mut old, value);
-                    merged.map_err(|error| CommandError::new(format!("{component}: {error}")))?;
-                    old
-                }
-                _ => first_value(world, &component, value)?,
-            };
+            let value = new_value(world, entity, &component, value)?;
             Box::new(SetComponent {
                 entity,
                 component,
@@ -276,6 +260,56 @@ fn to_command(
             }
         }
     })
+}
+
+/// What creates an object. Fields that are missing get their default value.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `name` - The name of the object. `None` to leave it without one.
+/// * `components` - What the AI gives for each component, by id.
+fn to_spawn(
+    world: &World,
+    name: Option<String>,
+    components: Map<String, Value>,
+) -> Result<Spawn, CommandError> {
+    let components = components.into_iter().map(|(component, value)| {
+        let value = first_value(world, &component, value)?;
+        Ok((component, value))
+    });
+    let mut spawn = Spawn(components.collect::<Result<_, CommandError>>()?);
+    if let Some(name) = name {
+        spawn.0.push((NAME.to_owned(), name.into()));
+    }
+    Ok(spawn)
+}
+
+/// The value of a component once an AI changed it. What is not given stays as it was, or is as
+/// usual if the object does not have the component.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The object.
+/// * `component` - The id of the component.
+/// * `value` - What the AI gives, which can be nothing.
+fn new_value(
+    world: &World,
+    entity: Entity,
+    component: &str,
+    value: Value,
+) -> Result<Value, CommandError> {
+    let info = world.descriptor(component)?.type_info;
+    match world.value(entity, component) {
+        Some(Ok(old)) if value.is_null() => Ok(old),
+        Some(Ok(mut old)) => {
+            let merged = merge(Some(info()), &mut old, value);
+            merged.map_err(|error| CommandError::new(format!("{component}: {error}")))?;
+            Ok(old)
+        }
+        _ => first_value(world, component, value),
+    }
 }
 
 /// The value of a component that is added. What is not given is as usual.

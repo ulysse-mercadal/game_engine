@@ -119,16 +119,8 @@ impl Batch {
         let mut failures = Vec::new();
         let started = self.ready.into_iter().zip(registrations).zip(systems);
         for ((candidate, registration), systems) in started {
-            let id = candidate.manifest.id;
-            let mut footprint = Footprint {
-                systems,
-                ..Footprint::default()
-            };
-            let started = catch_panic(|| footprint.fill(registration, id, world));
-            plugins.set(candidate, PluginState::Active, footprint);
-            if let Err(message) = started.and_then(|result| result) {
-                failures.push((id, message));
-            }
+            let failure = candidate.start(registration, systems, plugins, world);
+            failures.extend(failure);
         }
         for candidate in self.waiting {
             let state = PluginState::Waiting(Vec::new());
@@ -169,6 +161,33 @@ impl Candidate {
             plugin: self.manifest.id,
             message,
         })
+    }
+
+    /// Adds the plugin to the engine, with what it declared. Returns why it failed, if it did: it
+    /// is there all the same, for what it added to be removed.
+    ///
+    /// # Arguments
+    ///
+    /// * `registration` - What the plugin declared.
+    /// * `systems` - Its systems, already in the schedule.
+    /// * `plugins` - The plugins of the engine.
+    /// * `world` - The world of the engine.
+    fn start(
+        self,
+        registration: Registration,
+        systems: Vec<SystemId>,
+        plugins: &mut Plugins,
+        world: &mut World,
+    ) -> Option<Failed> {
+        let id = self.manifest.id;
+        let mut footprint = Footprint {
+            systems,
+            ..Footprint::default()
+        };
+        let started = catch_panic(|| footprint.fill(registration, id, world));
+        plugins.set(self, PluginState::Active, footprint);
+        let message = started.and_then(|result| result).err()?;
+        Some((id, message))
     }
 }
 
