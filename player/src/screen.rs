@@ -96,9 +96,7 @@ impl Screen {
             _ => return None,
         };
         let result = self.renderer.render(world, self.size());
-        if let Some(image) = self.renderer.image()
-            && image.texture.size() == target.texture.size()
-        {
+        if let Some(image) = self.renderer.image() {
             let view = target.texture.create_view(&TextureViewDescriptor {
                 format: self.configuration.view_formats.first().copied(),
                 ..TextureViewDescriptor::default()
