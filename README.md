@@ -240,6 +240,11 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - 1, 2 and 3 choose vertices, edges or faces. Select them with a click, with a box by
   dragging or after B, with a lasso by dragging with Ctrl and the right button, or with a
   brush after C. With Shift too, the lasso removes. Alt and a click select a loop.
+- Ctrl and a click take the shortest path from the last element, which is white. With Shift too,
+  everything between both. Ctrl+Shift with + or - goes to the next or the previous element of the
+  same path, and Shift+G selects what is similar.
+- X opens the menu of what to delete, dissolve or collapse, M the one that merges vertices.
+  `Mesh > Clean up` repairs a mesh: loose or flat parts, bent or hollow faces, holes.
 - G, R and S move, turn and resize. E extrudes, I insets, Ctrl+B bevels and Ctrl+R cuts a
   loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis. A click or
   Enter accepts, a right click or Escape cancels.
