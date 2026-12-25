@@ -96,7 +96,7 @@ impl Editor {
     }
 
     /// Does an action for the user, who reads why when it fails. It is done later if it takes a
-    /// while, or if others are being run.
+    /// while, and not at all while others are being run.
     ///
     /// # Arguments
     ///
@@ -113,10 +113,6 @@ impl Editor {
         gesture: Option<Id>,
         label: Option<String>,
     ) {
-        if self.action_run.is_some() && gesture.is_none() {
-            let id = id.to_owned();
-            return self.asked.push_back(Asked { id, input, label });
-        }
         if !self.can_change() {
             return;
         }
@@ -146,9 +142,21 @@ impl Editor {
     /// * `commands` - What they asked for.
     pub(crate) fn run_asked_actions(&mut self, ctx: &Context, commands: &mut Commands) {
         for asked in commands.take_actions() {
-            match asked.settings.map(ActionInput::Settings) {
-                Ok(input) => self.act(ctx, asked.id, input, asked.gesture, asked.label),
-                Err(error) => self.report_action(asked.id, &error),
+            let input = match asked.settings.map(ActionInput::Settings) {
+                Ok(input) => input,
+                Err(error) => {
+                    self.report_action(asked.id, &error);
+                    continue;
+                }
+            };
+            let waits = asked.gesture.is_none() && self.can_wait(ctx, asked.is_late);
+            match waits {
+                true => self.asked.push_back(Asked {
+                    id: asked.id.to_owned(),
+                    input,
+                    label: asked.label,
+                }),
+                false => self.act(ctx, asked.id, input, asked.gesture, asked.label),
             }
         }
     }

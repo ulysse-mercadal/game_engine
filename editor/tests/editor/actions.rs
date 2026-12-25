@@ -4,7 +4,7 @@ use crate::assistant::{Asked, Session, text};
 use crate::scenes::Copy;
 use crate::window::*;
 use bevy_reflect::Reflect;
-use editor_api::egui::{Id, Key, Modifiers, Pos2, Ui};
+use editor_api::egui::{Event, Id, Key, Modifiers, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::Icon;
 use editor_api::{
     Action, ActionContext, ActionError, ActionKind, ActionLook, ActionSettings, ComponentLook,
@@ -245,6 +245,9 @@ impl Panel for Lifter {
             let gate = "panel".to_owned();
             ctx.commands.act(&Dig { gate });
             ctx.commands.act(&lift);
+        }
+        if ui.button("Lift once ready").clicked() {
+            ctx.commands.act_late(&lift);
         }
         if ui.button("Dig with care").clicked() {
             let gate = "care".to_owned();
@@ -570,6 +573,40 @@ fn an_ai_does_not_use_the_window_during_an_action_of_the_user() {
     open_gate("care");
     finish_tasks(&mut session.window);
     assert_eq!(height(&session.window), before - 1.0);
+}
+
+/// A click with Alt goes through, since it can move the view.
+#[test]
+fn only_what_was_ready_late_waits_for_the_end_of_actions() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let before = height(&session.window);
+    let asked = begin_to_dig(&mut session, "late");
+    let window = &mut session.window;
+    let count = window.state().messages().iter().count();
+    for (label, is_refused) in [("Lift once ready", false), ("Dig and lift", true)] {
+        let place = window.get_by_label(label).rect().center();
+        window.hover_at(place);
+        for pressed in [true, false] {
+            window.event(Event::PointerButton {
+                pos: place,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::ALT,
+            });
+            window.run_steps(1);
+        }
+        window.run_steps(2);
+        let has_message = window.state().messages().iter().count() > count;
+        assert_eq!(has_message, is_refused, "{label}");
+    }
+    open_gate("late");
+    let reply = session.finish(asked);
+    assert!(!reply.is_error, "{}", text(&reply));
+    finish_tasks(&mut session.window);
+    assert_eq!(height(&session.window), before + 7.0 + 1.0);
+    undo(&mut session.window);
+    assert_eq!(height(&session.window), before + 7.0);
 }
 
 /// What the action computes has no end before the one of the test.

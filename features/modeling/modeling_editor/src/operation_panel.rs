@@ -159,7 +159,7 @@ impl OperationPanel {
                     base: last.base.clone(),
                     result: Ok(result),
                 });
-                ctx.commands.act(&ChangeLast { settings });
+                ctx.commands.act_late(&ChangeLast { settings });
                 last
             }
             shown => {
