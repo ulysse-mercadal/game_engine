@@ -85,6 +85,11 @@ impl AssetKind for SceneFiles {
     }
 }
 
+/// How the panels show the components of the scene.
+///
+/// Those that are hidden are shown elsewhere, or are not for the user. The name is above the
+/// components, and the hierarchy shows the links. The hierarchy and the top of the properties
+/// show what is hidden or inactive, and the layer.
 fn looks() -> [ComponentLook; 11] {
     let layers = FieldLook::new("layers", "Visible layers")
         .kind(FieldKind::Layer)

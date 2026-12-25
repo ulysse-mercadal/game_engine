@@ -146,8 +146,8 @@ fn groups(script: &Script, library: &Library) -> Vec<(&'static str, Vec<Offer>)>
     ]
 }
 
-/// What declares the protocol: messages, then the transport and the rate if the script
-/// has none.
+/// What declares the protocol: a message, then the transport and the rate if the script has
+/// none, since a protocol has a single one of each.
 ///
 /// # Arguments
 ///
