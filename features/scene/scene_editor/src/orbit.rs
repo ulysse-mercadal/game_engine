@@ -260,6 +260,7 @@ mod tests {
         }
     }
 
+    /// It looks at where the old target is after the slide, from the eye.
     #[test]
     fn the_target_follows_the_mouse_when_sliding() {
         let mut orbit = Orbit::default();

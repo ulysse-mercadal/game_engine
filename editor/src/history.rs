@@ -427,7 +427,7 @@ mod tests {
     use glam::Vec3;
     use scene_types::Transform;
 
-    /// Makes a change that nothing tells from another one.
+    /// Makes a change without a name or a gesture: adds an empty object.
     ///
     /// # Arguments
     ///

@@ -27,7 +27,11 @@ impl Editor {
         }
     }
 
-    /// As without the editor, the game starts with everything that it needs.
+    /// Starts the game from the scene as it is, and stops the games of the party. Does
+    /// nothing if there is a game already, or while actions are being run.
+    ///
+    /// The systems settle first: as without the editor, the game starts with everything
+    /// that it needs.
     pub(crate) fn start_game(&mut self) {
         self.release();
         if self.game.is_some() || !self.can_change() {

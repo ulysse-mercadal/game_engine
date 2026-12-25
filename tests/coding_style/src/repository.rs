@@ -4,8 +4,8 @@ use crate::Problem;
 use std::path::{Path, PathBuf};
 use std::{fmt, fs, io};
 
-/// Cargo leaves this file in the folders it builds in.
-const BUILD_MARK: &str = "CACHEDIR.TAG";
+/// Cargo and CMake leave these files in the folders they build in.
+const BUILD_MARKS: [&str; 2] = ["CACHEDIR.TAG", "CMakeCache.txt"];
 
 /// A file, and what breaks the rules in it.
 #[derive(Clone, Debug)]
@@ -64,7 +64,7 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
         let path = entry.path();
         let kind = entry.file_type()?;
         let is_rust = path.extension().is_some_and(|extension| extension == "rs");
-        let is_built = path.join(BUILD_MARK).exists();
+        let is_built = BUILD_MARKS.iter().any(|mark| path.join(mark).exists());
         if (kind.is_file() && is_rust) || (kind.is_dir() && !is_built) {
             collect(&path, files)?;
         }
