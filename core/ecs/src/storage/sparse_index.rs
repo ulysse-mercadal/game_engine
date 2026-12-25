@@ -10,6 +10,11 @@ pub struct SparseIndex {
 }
 
 impl SparseIndex {
+    /// Row of an entity, if it has one.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity_index` - Index of the entity.
     #[inline]
     pub fn get(&self, entity_index: u32) -> Option<usize> {
         let (page, offset) = locate(entity_index);
@@ -17,6 +22,12 @@ impl SparseIndex {
         (row != EMPTY).then_some(row as usize)
     }
 
+    /// Remembers the row of an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity_index` - Index of the entity.
+    /// * `row` - The row.
     pub fn set(&mut self, entity_index: u32, row: usize) {
         let (page, offset) = locate(entity_index);
         if page >= self.pages.len() {
@@ -26,6 +37,11 @@ impl SparseIndex {
         page[offset] = row as u32;
     }
 
+    /// Forgets the row of an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity_index` - Index of the entity.
     pub fn clear(&mut self, entity_index: u32) {
         let (page, offset) = locate(entity_index);
         if let Some(Some(page)) = self.pages.get_mut(page) {
@@ -33,12 +49,18 @@ impl SparseIndex {
         }
     }
 
+    /// Memory that the index takes.
     pub fn memory_bytes(&self) -> usize {
         let allocated = self.pages.iter().flatten().count();
         self.pages.capacity() * size_of::<Page>() + allocated * PAGE_SIZE * size_of::<u32>()
     }
 }
 
+/// Page of an entity, and its place in the page.
+///
+/// # Arguments
+///
+/// * `entity_index` - Index of the entity.
 #[inline]
 fn locate(entity_index: u32) -> (usize, usize) {
     let index = entity_index as usize;

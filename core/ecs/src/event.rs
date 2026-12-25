@@ -55,14 +55,39 @@ pub(crate) struct Subscriber {
 
 impl Events {
     /// Gets ready for this version of the event.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn declare<E: Event>(&mut self) {
         self.channel_mut::<E>();
     }
 
+    /// Sends an event.
+    ///
+    /// # Arguments
+    ///
+    /// * `event` - The event.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn emit<E: Event>(&mut self, event: E) {
         self.append(&mut vec![event]);
     }
 
+    /// Sends several events at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `events` - The events, which are taken out of the list.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn append<E: Event>(&mut self, events: &mut Vec<E>) {
         let channel = self.channel_mut::<E>();
         let queue = channel
@@ -75,6 +100,15 @@ impl Events {
             .append(events);
     }
 
+    /// Gives the events that were not read yet with these cursors.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursors` - Where the reader stopped, which moves to the end.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared, and this one was not.
     pub fn read<E: Event>(&self, cursors: &mut EventCursors) -> &[E] {
         let Some(channel) = self.channel::<E>() else {
             assert!(
@@ -90,6 +124,17 @@ impl Events {
         &channel.events::<E>()[unread..]
     }
 
+    /// Adds a function that is called for each event.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - What identifies the subscriber.
+    /// * `callback` - The function. It queues its changes to the world.
+    ///
+    /// # Panics
+    ///
+    /// Panics if events must be declared and this one was not, or if it has subscribers
+    /// built against another version of it.
     pub fn subscribe<E: Event>(
         &mut self,
         id: SubscriptionId,
@@ -107,6 +152,11 @@ impl Events {
         channel.subscribers.push(Subscriber { id, callback });
     }
 
+    /// Removes a subscriber, and returns whether it was there.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - What identifies the subscriber.
     pub fn unsubscribe(&mut self, id: SubscriptionId) -> bool {
         let count = self.subscriber_count();
         for channel in &mut self.channels {
@@ -116,6 +166,10 @@ impl Events {
     }
 
     /// Calls every subscriber that has events waiting.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - Receives the id of the subscriber, and what runs it.
     pub fn dispatch(
         &self,
         mut call: impl FnMut(SubscriptionId, &mut dyn FnMut(&World, &mut DeferredQueue)),
@@ -136,6 +190,7 @@ impl Events {
         }
     }
 
+    /// Remembers that the subscribers got every event sent so far.
     pub fn mark_dispatched(&mut self) {
         for channel in &mut self.channels {
             channel.undispatched = channel.end();
@@ -200,6 +255,11 @@ impl Events {
 }
 
 impl Channel {
+    /// Makes an empty channel.
+    ///
+    /// # Arguments
+    ///
+    /// * `schema` - Description of the event.
     fn new(schema: Schema) -> Self {
         Self {
             schema,
@@ -229,6 +289,10 @@ impl Channel {
     }
 
     /// Index in the queue of the event with this number.
+    ///
+    /// # Arguments
+    ///
+    /// * `number` - How many events were sent before it.
     fn position(&self, number: u64) -> usize {
         number.saturating_sub(self.start) as usize
     }
@@ -245,6 +309,12 @@ trait ErasedQueue: Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
     fn len(&self) -> usize;
+    /// Drops the oldest events, one by one: two destructors that panic at once would
+    /// abort the process.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - How many to drop.
     fn drop_first(&mut self, count: usize);
 }
 
@@ -262,7 +332,6 @@ impl<E: Event> ErasedQueue for Vec<E> {
     }
 
     fn drop_first(&mut self, count: usize) {
-        // One by one: two destructors that panic at once would abort the process.
         self.drain(..count).for_each(drop_safely);
     }
 }
