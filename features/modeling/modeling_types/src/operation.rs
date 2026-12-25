@@ -81,6 +81,9 @@ pub struct Gesture {
     pub typed: Option<f32>,
     /// How many times the wheel turned.
     pub scrolled: i32,
+    /// How the object turns and stretches the mesh. What the user sees moves, turns and grows as
+    /// it would without it.
+    pub object: Mat3,
 }
 
 /// What the user holds a movement to.
@@ -104,6 +107,7 @@ impl Default for Gesture {
             limit: None,
             typed: None,
             scrolled: 0,
+            object: Mat3::IDENTITY,
         }
     }
 }
@@ -121,7 +125,10 @@ impl Gesture {
             (Some(Limit::Axis(axis)), Some(typed)) => axis * typed,
             (None, Some(typed)) => Vec3::X * typed,
             (Some(Limit::Axis(axis)), None) => axis * self.along(axis),
-            (Some(Limit::Plane(normal)), _) => self.moved.reject_from_normalized(normal),
+            (Some(Limit::Plane(normal)), _) => {
+                let away = self.away_from(normal);
+                self.moved - away * (self.moved.dot(normal) / away.dot(normal))
+            }
             (None, None) => self.moved,
         }
     }
@@ -133,11 +140,43 @@ impl Gesture {
     ///
     /// * `axis` - The direction, of length 1.
     fn along(&self, axis: Vec3) -> f32 {
-        let seen = axis.reject_from_normalized(self.view.normalize_or(Vec3::Z));
-        match seen.length_squared() > 1e-3 {
-            true => self.moved.dot(seen) / seen.length_squared(),
-            false => self.away,
+        let lengths = self.lengths();
+        let view = self.view.normalize_or(Vec3::Z);
+        let seen = axis - view * (axis.dot(lengths * view) / view.dot(lengths * view));
+        let length = axis.dot(lengths * axis);
+        let shown = seen.dot(lengths * seen);
+        match shown > length * 1e-3 {
+            true => self.moved.dot(lengths * seen) / shown,
+            false => self.away * lengths.determinant().powf(1.0 / 6.0) / length.sqrt(),
         }
+    }
+
+    /// Gives the lengths and the angles that the user sees: for two directions of the mesh, `a`
+    /// times this times `b` is their product in the world. An object that is flat counts as if it
+    /// was not stretched.
+    fn lengths(&self) -> Mat3 {
+        let lengths = self.object.transpose() * self.object;
+        let is_known = lengths.inverse().is_finite() && lengths.determinant() > 0.0;
+        if is_known { lengths } else { Mat3::IDENTITY }
+    }
+
+    /// The direction that the user sees at a right angle from a plane, of length 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `normal` - The normal of the plane, in the mesh.
+    fn away_from(&self, normal: Vec3) -> Vec3 {
+        let away = self.lengths().inverse() * normal;
+        away.normalize_or(normal)
+    }
+
+    /// How the object turns and stretches the mesh. `None` if it is the same in every direction,
+    /// since the mesh then turns as it is seen.
+    pub fn stretch(&self) -> Option<Mat3> {
+        let lengths = self.lengths();
+        let size = lengths.determinant().cbrt();
+        let is_even = (lengths * size.recip()).abs_diff_eq(Mat3::IDENTITY, 1e-3);
+        (!is_even).then_some(self.object)
     }
 
     /// For settings that are a size, such as the width of a bevel: moving away makes it larger.
@@ -151,10 +190,12 @@ impl Gesture {
     /// The mouse turns the way it is seen, even around an axis that goes away.
     pub fn turn(&self) -> (Vec3, f32) {
         let axis = match self.limit {
-            Some(Limit::Axis(axis) | Limit::Plane(axis)) => axis,
+            Some(Limit::Axis(axis)) => axis,
+            Some(Limit::Plane(normal)) => self.away_from(normal),
             None => self.view,
         };
-        let side = if axis.dot(self.view) < 0.0 { -1.0 } else { 1.0 };
+        let towards_user = axis.dot(self.lengths() * self.view);
+        let side = if towards_user < 0.0 { -1.0 } else { 1.0 };
         let typed = self.typed.map(f32::to_radians);
         (axis, typed.unwrap_or(self.angle * side))
     }
@@ -162,12 +203,17 @@ impl Gesture {
     /// How much to grow along each axis.
     pub fn factors(&self) -> Mat3 {
         let factor = self.typed.unwrap_or(self.scale);
-        let along = |axis: Vec3| Mat3::from_cols(axis * axis.x, axis * axis.y, axis * axis.z);
+        let along = |axis: Vec3| {
+            let normal = self.lengths() * axis;
+            let normal = normal / normal.dot(axis);
+            Mat3::from_cols(axis * normal.x, axis * normal.y, axis * normal.z)
+        };
         match self.limit {
             None => Mat3::from_diagonal(Vec3::splat(factor)),
             Some(Limit::Axis(axis)) => Mat3::IDENTITY + along(axis) * (factor - 1.0),
             Some(Limit::Plane(normal)) => {
-                Mat3::from_diagonal(Vec3::splat(factor)) + along(normal) * (1.0 - factor)
+                Mat3::from_diagonal(Vec3::splat(factor))
+                    + along(self.away_from(normal)) * (1.0 - factor)
             }
         }
     }
