@@ -46,6 +46,7 @@ enum Kind {
 }
 
 impl EditMesh {
+    /// The content of a file with this mesh.
     pub fn to_bytes(&self) -> Vec<u8> {
         let header = serde_json::to_vec(&self.header());
         let header = header.expect("it only has texts and numbers");
@@ -71,6 +72,15 @@ impl EditMesh {
         numbers.0
     }
 
+    /// Reads the content of a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - What [`EditMesh::to_bytes`] gave.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is not a mesh, if it comes from a newer version, or if it is damaged.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, EditMeshError> {
         let rest = bytes.strip_prefix(&MAGIC).ok_or(EditMeshError::NotAMesh)?;
         let mut rest = Reader(rest);
@@ -108,6 +118,11 @@ impl EditMesh {
     }
 }
 
+/// What the header says of the values of an attribute.
+///
+/// # Arguments
+///
+/// * `values` - Those of the attribute.
 fn kind(values: &Values) -> Kind {
     match values {
         Values::Bool(_) => Kind::Bool,
@@ -120,6 +135,11 @@ fn kind(values: &Values) -> Kind {
 }
 
 impl Header {
+    /// Reads the numbers that the header describes.
+    ///
+    /// # Arguments
+    ///
+    /// * `numbers` - What follows the header.
     fn read(self, mut numbers: Reader) -> Result<EditMesh, EditMeshError> {
         let positions = numbers.vectors(self.vertices)?;
         let positions: Vec<_> = positions.into_iter().map(Vec3::from_array).collect();
@@ -240,7 +260,8 @@ impl EdgeFinder {
     /// # Arguments
     ///
     /// * `ends` - The vertices, in any order.
-    fn find(&self, [a, b]: [u32; 2]) -> Option<u32> {
+    fn find(&self, ends: [u32; 2]) -> Option<u32> {
+        let [a, b] = ends;
         let low = a.min(b) as usize;
         let others = &self.others[self.starts[low] as usize..self.starts[low + 1] as usize];
         let place = others.binary_search_by_key(&a.max(b), |(other, _)| *other);
@@ -249,6 +270,11 @@ impl EdgeFinder {
 }
 
 /// Cuts a list in several, that have these lengths.
+///
+/// # Arguments
+///
+/// * `items` - The whole list.
+/// * `sizes` - How long each part is. They have to use the whole list.
 fn split<T: Clone>(items: &[T], sizes: &[u32]) -> Result<Vec<Vec<T>>, EditMeshError> {
     let mut rest = items;
     let lists = sizes.iter().map(|size| {
@@ -262,6 +288,11 @@ fn split<T: Clone>(items: &[T], sizes: &[u32]) -> Result<Vec<Vec<T>>, EditMeshEr
 }
 
 impl Writer {
+    /// Adds the values of an attribute at the end.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - One for each element.
     fn values(&mut self, values: &Values) {
         match values {
             Values::Bool(values) => self.integers(values.iter().map(|it| u32::from(*it))),
@@ -275,6 +306,12 @@ impl Writer {
 }
 
 impl Reader<'_> {
+    /// Takes the values of an attribute.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the values are.
+    /// * `count` - How many elements have one.
     fn values(&mut self, kind: Kind, count: usize) -> Result<Values, EditMeshError> {
         Ok(match kind {
             Kind::Bool => {

@@ -174,6 +174,7 @@ pub fn ready_path(scene: &Path) -> PathBuf {
 pub struct ReadyMeshes(BTreeMap<ReadyKey, Vec<u8>>);
 
 impl ReadyMeshes {
+    /// Whether there is no mesh.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -286,11 +287,21 @@ mod tests {
     use super::*;
     use glam::Vec3;
 
+    /// A mesh with a single face.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Where its first vertex is.
     fn triangle(x: f32) -> EditMesh {
         let positions = [Vec3::ZERO, Vec3::X, Vec3::Y].map(|it| it + Vec3::X * x);
         EditMesh::new(positions.to_vec(), &[vec![0, 1, 2]], &[]).unwrap()
     }
 
+    /// The key of [`triangle`] without modifiers.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Where its first vertex is.
     fn key(x: f32) -> ReadyKey {
         ReadyKey::new(&triangle(x))
     }
