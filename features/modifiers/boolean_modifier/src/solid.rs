@@ -42,18 +42,19 @@ pub fn combine(mesh: &EditMesh, first: u32, operation: Volumes) -> Result<Pieces
         Volumes::Intersection => OpType::Intersect,
     };
     let result = catch_panic(|| {
-        let one = volume(mesh, 0..first, "the mesh")?;
-        let other = volume(mesh, first..faces, "the other mesh")?;
+        let (one, is_inside_out) = volume(mesh, 0..first, "the mesh")?;
+        let (other, _) = volume(mesh, first..faces, "the other mesh")?;
         let result = one.boolean_with_engine(&other, operation, BooleanEngine::Auto);
         match result.status() {
-            Error::NoError => Ok(pieces(&result.get_mesh_gl64(-1))),
+            Error::NoError => Ok(pieces(&result.get_mesh_gl64(-1), is_inside_out)),
             error => Err(ModifierError::new(format!("no result: {error:?}"))),
         }
     });
     result.unwrap_or_else(|_| Err(ModifierError::new("these meshes cannot be combined")))
 }
 
-/// Reads the volume inside of some faces.
+/// Reads the volume inside of some faces, even if they look inside. Also returns whether they
+/// do.
 ///
 /// # Arguments
 ///
@@ -64,7 +65,11 @@ pub fn combine(mesh: &EditMesh, first: u32, operation: Volumes) -> Result<Pieces
 /// # Errors
 ///
 /// Fails if the faces have a hole.
-fn volume(mesh: &EditMesh, faces: Range<u32>, name: &str) -> Result<Manifold, ModifierError> {
+fn volume(
+    mesh: &EditMesh,
+    faces: Range<u32>,
+    name: &str,
+) -> Result<(Manifold, bool), ModifierError> {
     let mut content = MeshGL64 {
         num_prop: 3,
         ..MeshGL64::default()
@@ -88,13 +93,41 @@ fn volume(mesh: &EditMesh, faces: Range<u32>, name: &str) -> Result<Manifold, Mo
         let triangles = content.tri_verts.len() / 3;
         content.face_id.resize(triangles, face.into());
     }
+    let is_inside_out = signed_volume(&content) < 0.0;
+    if is_inside_out {
+        turn_over(&mut content.tri_verts);
+    }
     let volume = Manifold::from_mesh_gl64_robust(&content);
     match volume.status() {
-        Error::NoError => Ok(volume),
+        Error::NoError => Ok((volume, is_inside_out)),
         _ => Err(ModifierError::new(format!(
             "{name} has a hole in its surface"
         ))),
     }
+}
+
+/// The volume inside of a closed surface, below 0 if its triangles look inside.
+///
+/// # Arguments
+///
+/// * `mesh` - The triangles.
+fn signed_volume(mesh: &MeshGL64) -> f64 {
+    let place = |vertex: u64| DVec3::from_array(mesh.get_vert_pos(vertex as usize));
+    let triangles = mesh.tri_verts.as_chunks::<3>().0.iter();
+    let volumes = triangles.map(|vertices| {
+        let [a, b, c] = vertices.map(|vertex| place(vertex) - place(mesh.tri_verts[0]));
+        a.dot(b.cross(c)) / 6.0
+    });
+    volumes.sum()
+}
+
+/// Makes triangles look to the other side.
+///
+/// # Arguments
+///
+/// * `corners` - The vertices of the triangles, three for each.
+fn turn_over<T>(corners: &mut [T]) {
+    corners.chunks_mut(3).for_each(<[T]>::reverse);
 }
 
 /// Reads a result. Vertices that are only apart for the attributes of the library are joined.
@@ -102,16 +135,21 @@ fn volume(mesh: &EditMesh, faces: Range<u32>, name: &str) -> Result<Manifold, Mo
 /// # Arguments
 ///
 /// * `mesh` - What the library gave.
-fn pieces(mesh: &MeshGL64) -> Pieces {
+/// * `is_inside_out` - Whether to make the triangles look inside.
+fn pieces(mesh: &MeshGL64, is_inside_out: bool) -> Pieces {
     let merged = mesh.merge_from_vert.iter().zip(&mesh.merge_to_vert);
     let merged: HashMap<_, _> = merged.collect();
     let vertex = |index: usize| {
         let vertex = &mesh.tri_verts[index];
         **merged.get(vertex).unwrap_or(&vertex) as u32
     };
-    let triangles = mesh.face_id.iter().enumerate().map(|(index, face)| Piece {
-        vertices: [0, 1, 2].map(|side| vertex(3 * index + side)),
-        face: *face as u32,
+    let triangles = mesh.face_id.iter().enumerate().map(|(index, face)| {
+        let mut vertices = [0, 1, 2].map(|side| vertex(3 * index + side));
+        if is_inside_out {
+            turn_over(&mut vertices);
+        }
+        let face = *face as u32;
+        Piece { vertices, face }
     });
     Pieces {
         positions: (0..mesh.num_vert())
