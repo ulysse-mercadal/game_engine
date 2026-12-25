@@ -38,6 +38,16 @@ struct Installed {
     plugin: Box<dyn EditorPlugin>,
 }
 
+/// What saves the files of a plugin.
+pub struct Saver {
+    /// The id of the plugin.
+    pub plugin: &'static str,
+    /// Whether the plugin no longer runs. What fails must then not prevent the user from saving
+    /// the rest, since nothing can be done about it.
+    pub is_stopped: bool,
+    pub item: Arc<SharedExtension<dyn SavesFiles>>,
+}
+
 /// An action, to use it now.
 pub struct ReadyAction {
     pub id: &'static str,
@@ -219,11 +229,17 @@ impl Panels {
 
     /// What saves the files of the plugins, sorted by plugin. A plugin that stopped may have
     /// changes that the user did not save yet, so its files are still saved.
-    pub fn savers(&self) -> Vec<Arc<SharedExtension<dyn SavesFiles>>> {
+    pub fn savers(&self) -> Vec<Saver> {
         let mut plugins: Vec<_> = self.plugins.iter().collect();
         plugins.sort_by_key(|plugin| plugin.manifest.id);
-        let savers = plugins.into_iter().flat_map(|plugin| &plugin.savers);
-        savers.cloned().collect()
+        let savers = plugins.into_iter().flat_map(|plugin| {
+            plugin.savers.iter().map(|item| Saver {
+                plugin: plugin.manifest.id,
+                is_stopped: plugin.extensions != ExtensionState::Present,
+                item: item.clone(),
+            })
+        });
+        savers.collect()
     }
 
     /// Adds and removes extensions, as the plugins of the engine start and stop. Returns
