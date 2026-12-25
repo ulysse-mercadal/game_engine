@@ -2,6 +2,10 @@ use std::fmt::{Debug, Write};
 
 /// Tells whether two values are the same without keeping them. Scenes contain it, so it is
 /// the same on every computer.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 pub fn digest(value: &impl Debug) -> u64 {
     let mut hash = Fnv(0xcbf2_9ce4_8422_2325);
     write!(hash, "{value:?}").expect("it only counts");

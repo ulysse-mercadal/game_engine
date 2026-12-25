@@ -7,6 +7,15 @@ use std::io::Cursor;
 const MAX_SIDE: u32 = 16384;
 
 /// Reads the content of an image file.
+///
+/// # Arguments
+///
+/// * `content` - What is in the file.
+///
+/// # Errors
+///
+/// Fails if the format is not known, if the content is damaged, or if the image is too
+/// large.
 pub fn decode_image(content: &[u8]) -> Result<Image, ImportError> {
     let failed = |error: &dyn std::fmt::Display| ImportError::new(error.to_string());
     let reader = ImageReader::new(Cursor::new(content)).with_guessed_format();

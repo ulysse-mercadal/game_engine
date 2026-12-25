@@ -13,6 +13,11 @@ type Parts = Vec<(Entity, ModelPart)>;
 
 /// Removes what was created for a model, except the children that the user moved somewhere
 /// else.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `model` - The model.
 pub fn empty_model(world: &mut World, model: Entity) {
     let Some(spawned) = world.remove::<ModelSpawned>(model) else {
         return;
@@ -29,8 +34,16 @@ pub fn empty_model(world: &mut World, model: Entity) {
 }
 
 /// Creates, changes and removes the entities of a model so that they follow its file.
+/// If what tells them apart was disabled, it is only enabled again, because the
+/// children are still there.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `model` - The model.
+/// * `path` - Path of the file.
+/// * `content` - What is in its file now.
 pub fn fill_model(world: &mut World, model: Entity, path: String, content: &Content) {
-    // Queries do not see it when it is disabled, but the children are there.
     if world.is_enabled::<ModelSpawned>(model) == Some(false) {
         world.set_enabled::<ModelSpawned>(model, true);
         return;
@@ -59,6 +72,11 @@ pub fn fill_model(world: &mut World, model: Entity, path: String, content: &Cont
 
 /// Entities that come from the file of a model, parents first and older ones first. Those
 /// that were moved out of the model are not there.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `model` - The model.
 fn find_parts(world: &World, model: Entity) -> Parts {
     let mut found = Vec::new();
     let mut to_visit = vec![model];
@@ -74,6 +92,12 @@ fn find_parts(world: &World, model: Entity) -> Parts {
 }
 
 /// Changes the entities whose object is still in the file.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `parts` - Its entities that come from the file.
+/// * `content` - What is in its file now.
 fn update_objects(world: &mut World, parts: &Parts, content: &Content) {
     let objects = content.objects.iter();
     let objects: BTreeMap<_, _> = objects.map(|object| (&object.key, object)).collect();
@@ -85,6 +109,14 @@ fn update_objects(world: &mut World, parts: &Parts, content: &Content) {
     }
 }
 
+/// Gives an entity what its object has now.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `part` - What it got from the file.
+/// * `object` - Its object in the file.
 fn update_components(world: &mut World, entity: Entity, part: &ModelPart, object: &Object) {
     let given = [
         update(world, entity, part, Some(&object.name)),
@@ -100,8 +132,15 @@ fn update_components(world: &mut World, entity: Entity, part: &ModelPart, object
     insert(world, entity, ModelPart { given, ..part });
 }
 
-/// Gives the component of the file to an entity, unless the one it has was changed by the
-/// user. Returns what the entity got from the file.
+/// Gives the component of the file to an entity, unless the one it has was changed by
+/// the user. One that is disabled stays so. Returns what the entity got from the file.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `part` - What it got from the file.
+/// * `new` - The component that the file has now, if there is one.
 fn update<C: Component + Clone + Debug>(
     world: &mut World,
     entity: Entity,
@@ -116,7 +155,6 @@ fn update<C: Component + Clone + Debug>(
             return former;
         }
         match new {
-            // It stays disabled if it is.
             Some(new) => insert(world, entity, new.clone()),
             None => _ = world.remove::<C>(entity),
         }
@@ -134,7 +172,15 @@ const KNOWN: [&str; 6] = [
     DirectionalLight::ID,
 ];
 
-/// Same as [`update`] for the others.
+/// Same as [`update`] for the components that only the importer knows. What the user
+/// changed, removed or added stays as it is.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `part` - What it got from the file.
+/// * `object` - Its object in the file.
 fn update_others(
     world: &mut World,
     entity: Entity,
@@ -146,7 +192,6 @@ fn update_others(
         let is_same = digest_of(world, entity, &former.id) == Some(former.digest);
         let is_gone = object.others.iter().all(|it| it.id() != former.id);
         if !is_same {
-            // Changed or removed here.
             given.push(former.clone());
         } else if is_gone {
             world.remove_by_id(entity, &former.id);
@@ -154,7 +199,6 @@ fn update_others(
     }
     for other in &object.others {
         let is_kept = given.iter().any(|it: &GivenComponent| it.id == other.id());
-        // One that the user added stays too.
         let is_new = part.given.iter().all(|it| it.id != other.id());
         if is_kept || is_new && digest_of(world, entity, other.id()).is_some() {
             continue;
@@ -168,21 +212,48 @@ fn update_others(
     given
 }
 
+/// Whether only the importer knows a component.
+///
+/// # Arguments
+///
+/// * `given` - The component.
 fn is_other(given: &GivenComponent) -> bool {
     !KNOWN.contains(&given.id.as_str())
 }
 
+/// Digest of a component that an entity has. `None` if it has none.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `id` - Id of the component.
 fn digest_of(world: &World, entity: Entity, id: &str) -> Option<u64> {
     let mut found = None;
     world.inspect_by_id(entity, id, |component| found = Some(digest(&component)));
     found
 }
 
+/// What an entity got from the file for a component.
+///
+/// # Arguments
+///
+/// * `part` - What it got from the file.
 fn given<C: Component>(part: &ModelPart) -> Option<&GivenComponent> {
     part.given.iter().find(|given| given.id == C::ID)
 }
 
-/// Creates the entities of the objects that are new in the file.
+/// Creates the entities of the objects that are new in the file. When several entities
+/// are copies of the parent, the oldest one gets the child. If the user deleted the
+/// parent, there is none.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `model` - The model.
+/// * `parts` - Its entities that come from the file.
+/// * `spawned` - What the model already created.
+/// * `content` - What is in its file now.
 fn add_objects(
     world: &mut World,
     model: Entity,
@@ -191,7 +262,6 @@ fn add_objects(
     content: &Content,
 ) {
     let known: BTreeSet<_> = spawned.keys.drain(..).collect();
-    // When some are copies of others, the oldest one is kept.
     let parts = parts.iter().rev();
     let mut entities: BTreeMap<_, _> = parts.map(|(entity, part)| (&part.key, *entity)).collect();
     for object in &content.objects {
@@ -204,7 +274,6 @@ fn add_objects(
             Some(parent) => entities.get(&content.objects[parent].key).copied(),
             None => Some(model),
         };
-        // The user deleted its parent.
         let Some(parent) = parent else {
             continue;
         };
@@ -217,6 +286,14 @@ fn add_objects(
     }
 }
 
+/// Creates the entity of an object.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `object` - Its object in the file.
+/// * `model` - The model.
+/// * `parent` - The entity where it goes.
 fn spawn(world: &mut World, object: &Object, model: Entity, parent: Entity) -> Entity {
     let part = ModelPart {
         model,
@@ -236,8 +313,15 @@ fn spawn(world: &mut World, object: &Object, model: Entity, parent: Entity) -> E
     entity
 }
 
-/// Removes the entities whose object is not in the file anymore. One that was copied, changed,
-/// or that contains something else stays, and does not follow the file anymore.
+/// Removes the entities whose object is not in the file anymore, starting with what the
+/// others contain. One that was copied, changed, or that contains something else stays,
+/// and does not follow the file anymore.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `parts` - Its entities that come from the file.
+/// * `content` - What is in its file now.
 fn remove_objects(world: &mut World, parts: &Parts, content: &Content) {
     let objects = content.objects.iter();
     let keys: BTreeSet<_> = objects.map(|object| &object.key).collect();
@@ -246,7 +330,6 @@ fn remove_objects(world: &mut World, parts: &Parts, content: &Content) {
     let gone: Vec<_> = gone
         .map(|(entity, part)| (*entity, part, !seen.insert(&part.key)))
         .collect();
-    // What they contain goes first.
     for (entity, part, is_copy) in gone.into_iter().rev() {
         let is_free = !is_copy && world.dependents(entity).is_empty();
         if is_free && is_as_given(world, entity, part) {
@@ -258,6 +341,12 @@ fn remove_objects(world: &mut World, parts: &Parts, content: &Content) {
 }
 
 /// Whether the user changed nothing, not even its place.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `part` - What it got from the file.
 fn is_as_given(world: &World, entity: Entity, part: &ModelPart) -> bool {
     let given = part.given.iter().map(|given| given.id.as_str());
     let known: BTreeSet<_> = given.chain([ChildOf::ID, ModelPart::ID]).collect();
@@ -277,17 +366,38 @@ fn is_as_given(world: &World, entity: Entity, part: &ModelPart) -> bool {
         && part.given.iter().filter(|it| is_other(it)).all(has_other)
 }
 
+/// Whether a component is the one that the file gave, or is missing in both.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `part` - What it got from the file.
 fn has_given<C: Component + Debug>(world: &World, entity: Entity, part: &ModelPart) -> bool {
     let current = world.get::<C>(entity);
     current.map(|component| digest(&*component)) == given::<C>(part).map(|given| given.digest)
 }
 
+/// Adds a component, if there is one.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `value` - The component.
 fn insert_some<C: Component + Clone>(world: &mut World, entity: Entity, value: Option<&C>) {
     if let Some(value) = value {
         insert(world, entity, value.clone());
     }
 }
 
+/// Adds a component to an entity that must be alive.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
+/// * `component` - The component.
 fn insert<C: Component>(world: &mut World, entity: Entity, component: C) {
     let result = world.insert(entity, component);
     result.expect("the entity is alive");

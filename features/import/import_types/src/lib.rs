@@ -25,8 +25,15 @@ pub trait Importer: Send + Sync {
     /// Extensions of its files, in lower case and without the dot.
     fn extensions(&self) -> &[&str];
 
-    /// Paths of the files that this one needs, from its own folder. `file` can be anywhere
-    /// on the disk.
+    /// Paths of the files that this one needs, from its own folder.
+    ///
+    /// # Arguments
+    ///
+    /// * `file` - The file, which can be anywhere on the disk.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read.
     fn related(&self, file: &Path) -> Result<Vec<String>, ImportError> {
         _ = file;
         Ok(Vec::new())
@@ -34,6 +41,14 @@ pub trait Importer: Send + Sync {
 
     /// Turns a file into meshes, materials and nodes. What it cannot read but can do
     /// without goes in the warnings of the model.
+    ///
+    /// # Arguments
+    ///
+    /// * `file` - The file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is nothing to use in the file.
     fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError>;
 }
 
@@ -42,6 +57,11 @@ pub trait Importer: Send + Sync {
 pub struct ImportError(String);
 
 impl ImportError {
+    /// An error with a message for who uses the file.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What went wrong.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }

@@ -9,6 +9,11 @@ use skeleton_types::{Influence, Influences, Skeleton, SkeletonBone};
 use std::collections::BTreeSet;
 
 /// Each skin becomes a skeleton, and each primitive that has weights gets influences.
+///
+/// # Arguments
+///
+/// * `model` - Where to add the skeletons.
+/// * `content` - The file.
 pub fn import(model: &mut ImportedModel, content: &FileContent) {
     for skin in content.document.skins() {
         match read_skeleton(&skin, content) {
@@ -22,6 +27,10 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) {
 }
 
 /// Nodes that skins or animations use.
+///
+/// # Arguments
+///
+/// * `content` - The file.
 pub fn bones(content: &FileContent) -> BTreeSet<usize> {
     let joints = content.document.skins();
     let joints = joints.flat_map(|skin| skin.joints().map(|node| node.index()));
@@ -30,6 +39,12 @@ pub fn bones(content: &FileContent) -> BTreeSet<usize> {
     joints.chain(moved).collect()
 }
 
+/// The bones of a skin, and where the mesh is for each of them.
+///
+/// # Arguments
+///
+/// * `skin` - The skin.
+/// * `content` - The file.
 fn read_skeleton(skin: &Skin, content: &FileContent) -> Result<Skeleton, ImportError> {
     let mut matrices = Vec::new();
     if let Some(accessor) = skin.inverse_bind_matrices() {
@@ -56,15 +71,24 @@ fn read_skeleton(skin: &Skin, content: &FileContent) -> Result<Skeleton, ImportE
     })
 }
 
-/// What pulls the vertices of a primitive. `None` if nothing does. `corners` gives the vertex of
-/// the file that each one of the mesh comes from, if they are not the same.
+/// What pulls the vertices of a primitive. `None` if nothing does.
+///
+/// # Arguments
+///
+/// * `primitive` - The primitive.
+/// * `content` - The file.
+/// * `mesh` - The mesh made from the primitive.
+/// * `corners` - The vertex of the file that each one of the mesh comes from, if they are not the same.
+///
+/// # Errors
+///
+/// Fails if the weights are not of the expected type, or if some vertices have none.
 pub fn influences(
     primitive: &Primitive,
     content: &FileContent,
     mesh: &Mesh,
     corners: Option<&[u32]>,
 ) -> Result<Option<Influences>, ImportError> {
-    // The vertices that the file has.
     let positions = primitive.get(&Semantic::Positions);
     let count = positions.map_or(0, |it| it.count());
     let reader = primitive.reader(|buffer| Some(&content.buffers[buffer.index()]));
@@ -104,6 +128,13 @@ pub fn influences(
 }
 
 /// The asset for a primitive, which has the name of its mesh.
+///
+/// # Arguments
+///
+/// * `content` - The file.
+/// * `mesh` - The mesh where the primitive is.
+/// * `primitive` - The primitive.
+/// * `influences` - What pulls its vertices.
 pub fn asset(
     content: &FileContent,
     mesh: &gltf::Mesh,

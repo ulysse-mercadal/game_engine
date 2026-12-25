@@ -96,6 +96,11 @@ fn engine() -> (Engine, Arc<AtomicU32>) {
     (engine_with(fake), reads)
 }
 
+/// An engine with everything that models need.
+///
+/// # Arguments
+///
+/// * `fake` - The plugin that reads their files.
 fn engine_with(fake: FakePlugin) -> Engine {
     let mut engine = Engine::default();
     let plugins = vec![
@@ -108,22 +113,40 @@ fn engine_with(fake: FakePlugin) -> Engine {
     engine
 }
 
+/// Runs frames until every file is read. None of them may fail.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
 fn update(engine: &mut Engine) {
     let failures = engine.settle();
     assert!(failures.is_empty(), "{failures:?}");
 }
 
+/// Adds a model.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `path` - Path of its file.
 fn spawn(engine: &mut Engine, path: &str) -> Entity {
     let model = Model { path: path.into() };
     engine.world_mut().spawn(model).unwrap()
 }
 
+/// The entities that have a name.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `name` - The name.
 fn find(engine: &Engine, name: &str) -> Vec<Entity> {
     let names = engine.world().query::<(Entity, &Name)>();
     let found = names.iter().filter(|(_, it)| it.0 == name);
     found.map(|(entity, _)| entity).collect()
 }
 
+/// The body has two meshes, each in its own part.
 #[test]
 fn a_model_gets_its_nodes_as_children() {
     let (mut engine, _) = engine();
@@ -140,7 +163,6 @@ fn a_model_gets_its_nodes_as_children() {
     assert_eq!(world.get::<ChildOf>(wheel).unwrap().0, body);
     let place = world.get::<GlobalTransform>(wheel).unwrap();
     assert_eq!(place.position(), Vec3::new(1.0, 1.0, 0.0));
-    // The body has two meshes, each in its own part.
     assert!(!world.has::<MeshInstance>(body));
     assert_eq!(world.sources::<ChildOf>(body).len(), 3);
     let mesh = world.get::<MeshInstance>(wheel).unwrap().mesh.clone();
@@ -162,12 +184,12 @@ fn a_file_is_read_once_and_children_are_created_once() {
     assert_eq!(find(&engine, "Wheel").len(), 3);
 }
 
+/// The engine loses its assets, as if their types had been built again.
 #[test]
 fn a_reload_reads_assets_again_and_keeps_children() {
     let (mut engine, reads) = engine();
     spawn(&mut engine, "car.fake");
     update(&mut engine);
-    // As if the types of the assets had been built again.
     engine.world_mut().insert_resource(Assets::default());
     let plugin = (import::ENGINE_PLUGIN.create)();
     let replaced = engine.replace(&["import"], vec![plugin]);
@@ -344,6 +366,7 @@ fn a_model_whose_mark_is_disabled_is_not_filled_again() {
     assert_eq!(engine.world().entity_count(), count);
 }
 
+/// What the user made of the children of the model stays.
 #[test]
 fn a_model_is_read_again_when_files_change() {
     let (mut engine, reads) = engine();
@@ -356,10 +379,11 @@ fn a_model_is_read_again_when_files_change() {
     assets.unwrap().files_changed();
     update(&mut engine);
     assert_eq!(reads.load(Relaxed), 4);
-    // What the user made of its children stays.
     assert_eq!(find(&engine, "Body").len(), 1);
 }
 
+/// The file changes while it is read, so what comes from this first reading is already
+/// old.
 #[test]
 fn frames_go_on_while_a_file_is_read() {
     let fake = FakePlugin::default();
@@ -379,7 +403,6 @@ fn frames_go_on_while_a_file_is_read() {
     while reads.load(Relaxed) == 0 {
         std::thread::yield_now();
     }
-    // What is being read is already old.
     let assets = engine.world().resource_mut::<Assets>();
     assets.unwrap().files_changed();
     assert!(engine.update(Duration::ZERO).is_empty());
@@ -415,6 +438,13 @@ fn a_plugin_that_was_replaced_cannot_stop_the_new_one() {
     assert_eq!(find(&engine, "Body").len(), 1);
 }
 
+/// A node of a file.
+///
+/// # Arguments
+///
+/// * `name` - The name.
+/// * `parent` - Place of its parent in the list.
+/// * `x` - Where it is along X.
 fn node(name: &str, parent: Option<usize>, x: f32) -> ImportedNode {
     ImportedNode {
         name: name.into(),
@@ -431,6 +461,11 @@ struct Changing {
 }
 
 impl Changing {
+    /// A model whose file will change.
+    ///
+    /// # Arguments
+    ///
+    /// * `nodes` - What is in the file.
     fn new(nodes: Vec<ImportedNode>) -> Self {
         let fake = FakePlugin::default();
         let shared = fake.nodes.clone();
@@ -444,6 +479,11 @@ impl Changing {
         changing
     }
 
+    /// Changes the file, and waits until the model follows it.
+    ///
+    /// # Arguments
+    ///
+    /// * `nodes` - What is in the file.
     fn change(&mut self, nodes: Vec<ImportedNode>) {
         *self.nodes.lock().unwrap() = Some(nodes);
         let assets = self.engine.world().resource_mut::<Assets>();
@@ -452,6 +492,11 @@ impl Changing {
         update(&mut self.engine);
     }
 
+    /// The only entity that has a name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     fn one(&self, name: &str) -> Entity {
         let [entity] = find(&self.engine, name)[..] else {
             panic!("there is one {name}");
@@ -459,15 +504,31 @@ impl Changing {
         entity
     }
 
+    /// How many entities have a name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     fn count(&self, name: &str) -> usize {
         find(&self.engine, name).len()
     }
 
+    /// Where an entity is along X.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     fn x(&self, name: &str) -> f32 {
         let transform = self.engine.world().get::<Transform>(self.one(name));
         transform.unwrap().translation.x
     }
 
+    /// Gives a component to an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
+    /// * `component` - The component.
     fn put(&mut self, name: &str, component: impl Component) {
         let entity = self.one(name);
         self.engine.world_mut().insert(entity, component).unwrap();
@@ -508,6 +569,7 @@ fn the_objects_of_a_model_follow_its_file() {
     assert_ne!(model.one("Wheel"), wheel);
 }
 
+/// What the user changed belongs to them afterwards, so the file does not get it back.
 #[test]
 fn what_was_changed_in_a_model_stays() {
     let old = vec![
@@ -534,7 +596,6 @@ fn what_was_changed_in_a_model_stays() {
     assert_eq!((count("Deleted"), count("Screw"), count("Same")), (0, 0, 0));
     assert_eq!((count("Lit"), count("Full"), count("Mine")), (1, 1, 1));
 
-    // They belong to the user now, so the file does not get them back.
     model.change(vec![node("Moved", None, 3.0), node("Lit", None, 3.0)]);
     assert_eq!((model.count("Lit"), model.x("Moved")), (2, 9.0));
 }
@@ -639,6 +700,7 @@ fn what_stays_after_another_file_is_chosen_does_not_follow_it() {
     assert_eq!(model.count("Wheel"), 2);
 }
 
+/// What the user changed stays.
 #[test]
 fn what_only_the_importer_knows_follows_the_file_too() {
     let on = |layer: &str| {
@@ -657,7 +719,6 @@ fn what_only_the_importer_knows_follows_the_file_too() {
     assert_eq!(layer(&model).as_deref(), Some("b"));
     model.change(vec![node("Wheel", None, 0.0)]);
     assert_eq!(layer(&model), None);
-    // What the user changed stays.
     model.change(vec![on("a")]);
     model.put("Wheel", Layer("mine".to_owned()));
     model.change(vec![on("b")]);
