@@ -44,7 +44,7 @@ pub fn cells(place: Vec3, seed: u32) -> f32 {
     let distances = around.map(|offset| {
         let other = cell.wrapping_add(offset);
         let point = Vec3::from_array([0, 1, 2].map(|axis| chance(other, seed ^ axis << 30)));
-        (offset.as_vec3() + point).distance(place - cell.as_vec3())
+        (offset.as_vec3() + point).distance(place - place.floor())
     });
     let nearest = distances.fold(f32::INFINITY, f32::min);
     (1.0 - nearest).max(0.0)
@@ -58,7 +58,7 @@ pub fn cells(place: Vec3, seed: u32) -> f32 {
 /// * `seed` - Chooses one of the patterns.
 fn slopes(place: Vec3, seed: u32) -> f32 {
     let cell = place.floor().as_ivec3();
-    let inside = place - cell.as_vec3();
+    let inside = place - place.floor();
     let eased = inside * inside * inside * (inside * (inside * 6.0 - 15.0) + 10.0);
     let corners = CORNERS.iter().map(|corner| {
         let from_corner = inside - corner.as_vec3();
@@ -122,6 +122,13 @@ mod tests {
             let jumps = places().map(|it| (pattern(it) - pattern(it + Vec3::X * 1e-3)).abs());
             assert!(jumps.fold(0.0, f32::max) < 1e-2);
         }
+    }
+
+    #[test]
+    fn far_places_have_a_value_too() {
+        let place = Vec3::new(1e12, -3e10, 0.5);
+        assert!((0.0..=1.0).contains(&clouds(place, 8, 1)));
+        assert!((0.0..=1.0).contains(&cells(place, 1)));
     }
 
     #[test]
