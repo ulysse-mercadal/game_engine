@@ -50,11 +50,24 @@ struct Loan {
 /// Those that no thread uses.
 static FREE: Mutex<Vec<&'static [Gpu]>> = Mutex::new(Vec::new());
 
+/// Held by the thread that opens devices.
+///
+/// It is not the lock of [`FREE`]. Windows lets a thread that ends give its devices back
+/// while no library can be loaded, and to open a device loads some, so each thread would
+/// wait for the other.
+static OPENING: Mutex<()> = Mutex::new(());
+
+/// Graphics cards that no thread uses, if there are some.
+fn take_free() -> Option<&'static [Gpu]> {
+    FREE.lock().unwrap_or_else(PoisonError::into_inner).pop()
+}
+
 impl Loan {
     fn new() -> Self {
-        let mut free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
-        let gpus = free.pop();
-        let gpus = gpus.unwrap_or_else(|| Box::leak(open().into_boxed_slice()));
+        let gpus = take_free().unwrap_or_else(|| {
+            let _alone = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+            take_free().unwrap_or_else(|| Box::leak(open().into_boxed_slice()))
+        });
         Self { gpus }
     }
 }
