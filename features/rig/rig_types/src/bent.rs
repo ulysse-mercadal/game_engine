@@ -7,8 +7,8 @@ use std::collections::HashMap;
 ///
 /// # Arguments
 ///
-/// * `mesh` - the mesh as it was made, with its weights
-/// * `moves` - those of the bones, by name, in the space of the mesh
+/// * `mesh` - The mesh as it was made, with its weights.
+/// * `moves` - Those of the bones, by name, in the space of the mesh.
 pub fn bend(mesh: &EditMesh, moves: &HashMap<String, Affine3A>) -> EditMesh {
     let weights = mesh.weights();
     let groups = weights.groups().iter().map(|name| moves.get(name).copied());

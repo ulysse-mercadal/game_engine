@@ -43,10 +43,10 @@ impl Skeleton {
     ///
     /// # Arguments
     ///
-    /// * `assets` - where the skeletons of the files are
-    /// * `skin` - the one of the object
-    /// * `binding` - the one of the object, if it has one
-    /// * `influences` - what the bones do to its mesh
+    /// * `assets` - Where the skeletons of the files are.
+    /// * `skin` - The one of the object.
+    /// * `binding` - The one of the object, if it has one.
+    /// * `influences` - What the bones do to its mesh.
     pub fn of(
         assets: &Assets,
         skin: &Skin,
@@ -77,7 +77,9 @@ impl Skeleton {
     /// # Arguments
     ///
     /// * `mesh` - Where the mesh is in the world.
-    /// * `places` - Where the bones are in the world, one for each bone of the skeleton and in the same order. `None` for one that is missing, which leaves its vertices where they are.
+    /// * `places` - Where the bones are in the world, one for each bone of the skeleton and
+    ///   in the same order. `None` for one that is missing, which leaves its vertices where
+    ///   they are.
     pub fn moves(
         &self,
         mesh: &Affine3A,
@@ -123,7 +125,8 @@ impl Influence {
     ///
     /// # Arguments
     ///
-    /// * `all` - The bones with their weights. Those whose weight is not finite or not above zero are left out.
+    /// * `all` - The bones with their weights. Those whose weight is not finite or not
+    ///   above zero are left out.
     pub fn new(all: impl IntoIterator<Item = (u32, f32)>) -> Self {
         let is_useful = |(_, weight): &(u32, f32)| weight.is_finite() && *weight > 0.0;
         let mut all: Vec<_> = all.into_iter().filter(is_useful).collect();
@@ -148,7 +151,7 @@ impl Influence {
     ///
     /// # Arguments
     ///
-    /// * `moves` - those of the bones, in the space of the mesh
+    /// * `moves` - Those of the bones, in the space of the mesh.
     pub fn blend(&self, moves: &[Affine3A]) -> Affine3A {
         let mut matrix = Mat3A::ZERO;
         let mut translation = Vec3A::ZERO;
@@ -187,9 +190,9 @@ impl Influences {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - what the bones pull
-    /// * `influences` - one for each vertex, with positions in `names`
-    /// * `names` - the bones
+    /// * `mesh` - What the bones pull.
+    /// * `influences` - One for each vertex, with positions in `names`.
+    /// * `names` - The bones.
     ///
     /// # Errors
     ///

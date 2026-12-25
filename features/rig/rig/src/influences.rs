@@ -23,7 +23,7 @@ impl Source {
     ///
     /// # Arguments
     ///
-    /// * `other` - what it was
+    /// * `other` - What it was.
     fn is_same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.modified, &other.modified) && self.bones == other.bones
     }
@@ -42,7 +42,7 @@ impl Known {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - what the system has access to
+    /// * `ctx` - What the system has access to.
     pub fn follow(&mut self, ctx: &SystemContext) {
         let resources = (
             ctx.resource::<ModifiedMeshes>(),
@@ -85,9 +85,9 @@ impl Known {
 ///
 /// # Arguments
 ///
-/// * `assets` - where the skeletons of the files are
-/// * `skin` - the one of the object
-/// * `binding` - the one of the object, if it has one
+/// * `assets` - Where the skeletons of the files are.
+/// * `skin` - The one of the object.
+/// * `binding` - The one of the object, if it has one.
 fn bones<'a>(assets: &'a Assets, skin: &Skin, binding: Option<&'a Binding>) -> &'a [SkeletonBone] {
     let skeleton = || assets.get::<Skeleton>(&skin.skeleton);
     let bones = binding.map(|binding| &binding.bones);
@@ -99,9 +99,9 @@ fn bones<'a>(assets: &'a Assets, skin: &Skin, binding: Option<&'a Binding>) -> &
 ///
 /// # Arguments
 ///
-/// * `name` - the asset of the drawn mesh
-/// * `source` - what it was made from, and the bones
-/// * `assets` - gets the influences
+/// * `name` - The asset of the drawn mesh.
+/// * `source` - What it was made from, and the bones.
+/// * `assets` - Gets the influences.
 fn replace(name: &str, source: &Source, assets: &mut Assets) {
     let weights = source.modified.mesh.weights();
     let names = weights.groups().iter();
@@ -128,8 +128,8 @@ fn replace(name: &str, source: &Source, assets: &mut Assets) {
 ///
 /// # Arguments
 ///
-/// * `weights` - those of the mesh
-/// * `vertex` - its position in the mesh
+/// * `weights` - Those of the mesh.
+/// * `vertex` - Its position in the mesh.
 fn influence(weights: &Weights, vertex: u32) -> Influence {
     let weights = weights.of(vertex).iter();
     Influence::new(weights.map(|weight| (weight.group, weight.value)))

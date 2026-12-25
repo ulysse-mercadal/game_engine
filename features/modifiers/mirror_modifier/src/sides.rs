@@ -5,9 +5,9 @@ use edit_mesh_types::{Domain, EditMesh, Weight, Weights, opposite_side};
 ///
 /// # Arguments
 ///
-/// * `mesh` - both halves
-/// * `side` - for each vertex, how much of it is reflected: 0 for one of the first half, 1 for
-///   its reflection, and a half for one that is in the middle
+/// * `mesh` - Both halves.
+/// * `side` - For each vertex, how much of it is reflected: 0 for one of the first half, 1 for
+///   its reflection, and a half for one that is in the middle.
 pub fn swap_groups(mesh: &mut EditMesh, side: impl Fn(u32) -> f32) {
     let old = mesh.weights();
     let mut groups = old.groups().to_vec();
@@ -43,8 +43,8 @@ pub fn swap_groups(mesh: &mut EditMesh, side: impl Fn(u32) -> f32) {
 ///
 /// # Arguments
 ///
-/// * `groups` - the names of all of them
-/// * `name` - the one to find
+/// * `groups` - The names of all of them.
+/// * `name` - The one to find.
 fn position(groups: &mut Vec<String>, name: String) -> u32 {
     let known = groups.iter().position(|group| *group == name);
     let position = known.unwrap_or_else(|| {
@@ -58,9 +58,9 @@ fn position(groups: &mut Vec<String>, name: String) -> u32 {
 ///
 /// # Arguments
 ///
-/// * `weights` - those of a vertex
-/// * `group` - the one to change
-/// * `value` - what to add
+/// * `weights` - Those of a vertex.
+/// * `group` - The one to change.
+/// * `value` - What to add.
 fn add(weights: &mut Vec<Weight>, group: u32, value: f32) {
     match weights.iter_mut().find(|weight| weight.group == group) {
         Some(weight) => weight.value += value,

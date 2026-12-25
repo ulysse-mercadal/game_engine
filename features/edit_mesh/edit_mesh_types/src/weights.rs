@@ -25,7 +25,8 @@ impl Weights {
     /// # Arguments
     ///
     /// * `groups` - The name of each group.
-    /// * `vertices` - The weights of each vertex, in any order. The last one wins if a group is there twice.
+    /// * `vertices` - The weights of each vertex, in any order. The last one wins if a
+    ///   group is there twice.
     ///
     /// # Errors
     ///
@@ -93,9 +94,9 @@ impl Weights {
     ///
     /// # Arguments
     ///
-    /// * `groups` - the new ones
-    /// * `target` - gives the new name of a group. Its weights are lost if this name is not in
-    ///   `groups`, or if there is none
+    /// * `groups` - The new ones.
+    /// * `target` - Gives the new name of a group. Its weights are lost if this name is not in
+    ///   `groups`, or if there is none.
     pub fn moved_to(&self, groups: Vec<String>, target: impl Fn(&str) -> Option<String>) -> Self {
         let places = self.groups.iter().map(|name| {
             let name = target(name)?;

@@ -59,7 +59,7 @@ impl AttachToBones {
     ///
     /// # Arguments
     ///
-    /// * `world` - where the object is
+    /// * `world` - Where the object is.
     fn own_mesh(&self, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let (path, _) = stored(world, self.object)?;
         let shared = is_shared(&world.query(), &path);
@@ -71,7 +71,7 @@ impl AttachToBones {
     ///
     /// # Arguments
     ///
-    /// * `world` - where the object is
+    /// * `world` - Where the object is.
     fn changes(&self, world: &World) -> Result<Vec<Box<dyn Command>>, CommandError> {
         let bones = whole_skeleton(world, self.bone);
         if bones.is_empty() || bones.contains(&self.object) {
@@ -107,9 +107,9 @@ impl AttachToBones {
     ///
     /// # Arguments
     ///
-    /// * `world` - where both are
-    /// * `bones` - those of the skeleton, the highest one first
-    /// * `shapes` - the same, with their names
+    /// * `world` - Where both are.
+    /// * `bones` - Those of the skeleton, the highest one first.
+    /// * `shapes` - The same, with their names.
     fn go_near(
         &self,
         world: &World,
@@ -145,9 +145,9 @@ impl AttachToBones {
 ///
 /// # Arguments
 ///
-/// * `world` - where both are
-/// * `entity` - the one that may be below
-/// * `top` - the other one
+/// * `world` - Where both are.
+/// * `entity` - The one that may be below.
+/// * `top` - The other one.
 fn is_below(world: &World, entity: Entity, top: Entity) -> bool {
     let parent = |entity: &Entity| world.get::<ChildOf>(*entity).map(|link| link.0);
     std::iter::successors(parent(&entity), parent).any(|it| it == top)
@@ -157,8 +157,8 @@ fn is_below(world: &World, entity: Entity, top: Entity) -> bool {
 ///
 /// # Arguments
 ///
-/// * `weights` - all of them
-/// * `names` - the groups to leave out
+/// * `weights` - All of them.
+/// * `names` - The groups to leave out.
 pub fn without(weights: &Weights, names: &HashSet<String>) -> Weights {
     let old = weights.groups().iter();
     let kept: Vec<_> = old.filter(|name| !names.contains(*name)).cloned().collect();
@@ -217,8 +217,8 @@ fn not_attached() -> CommandError {
 ///
 /// # Arguments
 ///
-/// * `world` - where the object is
-/// * `object` - what has the mesh
+/// * `world` - Where the object is.
+/// * `object` - What has the mesh.
 fn known_bones(world: &World, object: Entity) -> Option<Vec<SkeletonBone>> {
     let skin = world.get::<Skin>(object)?;
     if let Some(binding) = world.get::<Binding>(object) {
@@ -232,8 +232,8 @@ fn known_bones(world: &World, object: Entity) -> Option<Vec<SkeletonBone>> {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `entity` - the one to look for
+/// * `world` - Where to look.
+/// * `entity` - The one to look for.
 ///
 /// # Errors
 ///
@@ -247,8 +247,8 @@ fn place(world: &World, entity: Entity) -> Result<Affine3A, CommandError> {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `object` - what has the mesh
+/// * `world` - Where to look.
+/// * `object` - What has the mesh.
 ///
 /// # Errors
 ///
@@ -268,8 +268,8 @@ pub fn stored(world: &World, object: Entity) -> Result<(String, Arc<EditMesh>), 
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `bones` - those to look for
+/// * `world` - Where to look.
+/// * `bones` - Those to look for.
 ///
 /// # Errors
 ///
@@ -297,9 +297,9 @@ fn shapes(world: &World, bones: &[Entity]) -> Result<Vec<BoneShape>, CommandErro
 ///
 /// # Arguments
 ///
-/// * `world` - where the bones are
-/// * `mesh` - where the mesh is
-/// * `bones` - those to remember
+/// * `world` - Where the bones are.
+/// * `mesh` - Where the mesh is.
+/// * `bones` - Those to remember.
 fn binding(world: &World, mesh: &Affine3A, bones: &[Entity]) -> Result<Binding, CommandError> {
     let bones = bones.iter().map(|bone| {
         let name = world.get::<Bone>(*bone).map(|bone| bone.name.clone());
