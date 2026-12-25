@@ -6,7 +6,9 @@ use engine_api::ecs::Definition;
 use engine_api::{Assets, Extensions};
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError};
-use scene_render_types::{Batch, DeformedMeshes, InstanceData, MeshDeformers, SceneMeshes};
+use scene_render_types::{
+    Batch, DeformedMeshes, Frustum, InstanceData, MeshDeformers, SceneMeshes, viewpoint,
+};
 use scene_types::DRAWN_OBJECTS;
 use std::ops::Range;
 
@@ -31,11 +33,21 @@ impl Extractor for ExtractMeshes {
 
         let mut objects = ctx.inputs.remove::<Objects>().unwrap_or_default();
         let changed = objects.update(ctx, &deformed, |name| uploader.mesh(&assets, name));
+        let [width, height] = ctx.size.map(|side| side.max(1) as f32);
+        let frustum = viewpoint(ctx).map(|eye| Frustum::new(&eye, width / height));
+        let mut drawn = 0;
         let batches = objects.groups.iter().filter_map(|group| {
+            let all = group.instances.clone();
+            let (visible, count) = match &frustum {
+                Some(frustum) => frustum.visible(&objects.bounds, all),
+                None => (vec![all.clone()], all.len()),
+            };
+            drawn += count;
             Some(Batch {
                 mesh: group.uploaded.clone()?,
                 material: uploader.material(&assets, &group.material),
                 instances: group.instances.clone(),
+                visible,
                 mirrored: group.mirrored,
             })
         });
@@ -45,11 +57,10 @@ impl Extractor for ExtractMeshes {
         if let Some(mipmapper) = mipmapper {
             ctx.inputs.insert(mipmapper);
         }
-        let entities = objects.entities.clone();
-        ctx.counts.insert(DRAWN_OBJECTS, entities.len() as u64);
+        ctx.counts.insert(DRAWN_OBJECTS, drawn as u64);
         ctx.inputs.insert(SceneMeshes {
             instances: write_instances(ctx, buffer, &objects.instances, changed),
-            entities,
+            entities: objects.entities.clone(),
             bounds: objects.bounds.clone(),
             batches,
             uploads,
