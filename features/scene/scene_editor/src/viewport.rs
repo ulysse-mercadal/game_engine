@@ -452,20 +452,8 @@ impl SceneView {
     ) {
         let area = response.rect;
         let projection = Projection::new(eye, area);
-        let (world, extensions) = (ctx.world, ctx.extensions);
-        let layers = self.layers(world);
-        let mut tool_context = ToolContext {
-            world,
-            commands: ctx.commands,
-            selection: ctx.selection,
-            session: ctx.session,
-            extensions: ctx.extensions,
-            projection: &projection,
-            view: response,
-            pick: &|place| pick(world, extensions, &layers, projection.ray(place)),
-        };
-        let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
-        let is_taken = is_taken.unwrap_or(false);
+        let layers = self.layers(ctx.world);
+        let is_taken = use_tool(ui, response, &projection, tool, &layers, ctx);
         let is_free = !is_taken && ui.input(|input| !input.pointer.any_down());
         let is_clicked = response.clicked() && !is_taken;
         let pointer = response.hover_pos().filter(|_| is_free || is_clicked);
@@ -481,40 +469,69 @@ impl SceneView {
             ctx.selection.hover(entity);
         }
         if is_clicked {
-            let adds = ui.input(|input| input.modifiers.command || input.modifiers.shift);
-            match under {
-                Some(entity) if adds => ctx.selection.toggle(entity),
-                Some(entity) => ctx.selection.select(entity),
-                None if adds => {}
-                None => ctx.selection.clear(),
-            }
+            select_clicked(ui, ctx, under);
         }
         if let Some(marks) = marks {
             marks.show(ui, ctx);
             for entity in ctx.selection.entities().to_vec() {
                 overlay::outlines(ui, ctx, &projection, entity);
             }
-            if let Some(turn) = overlay::orientation(ui, area, &projection) {
-                if self.uses_scene_camera {
-                    self.orbit.start_from(eye);
-                    self.uses_scene_camera = false;
-                }
-                match turn {
-                    Turn::By(moved) => self.orbit.turn(in_view(moved, area)),
-                    Turn::To(side) => self.orbit.look_from(side),
-                }
-            }
+            self.show_axes(ui, area, eye, &projection);
         }
-        let steps = ctx.session.get_or_default::<ToolSettings>().steps();
-        let step = steps.map(|steps| steps.distance);
-        let distance = |ray| hit(world, extensions, &layers, ray).map(|(_, distance)| distance);
-        let ahead = self.orbit.distance;
-        drop_in_view(ui, response, &projection, ctx, step, ahead, distance);
+        self.drop_file(ui, response, &projection, &layers, ctx);
         let is_new =
             |entity: &Entity| ctx.world.is_alive(*entity) && !ctx.selection.contains(*entity);
         if let Some(entity) = ctx.selection.hovered().filter(is_new) {
             overlay::name_tag(ui, area, ctx, &projection, entity);
         }
+    }
+
+    /// Shows the axes in a corner. The user turns the view with them, which leaves the camera of
+    /// the scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is.
+    /// * `eye` - What the image is seen from.
+    /// * `projection` - How the view shows the world.
+    fn show_axes(&mut self, ui: &mut Ui, area: Rect, eye: &Viewpoint, projection: &Projection) {
+        let Some(turn) = overlay::orientation(ui, area, projection) else {
+            return;
+        };
+        if self.uses_scene_camera {
+            self.orbit.start_from(eye);
+            self.uses_scene_camera = false;
+        }
+        match turn {
+            Turn::By(moved) => self.orbit.turn(in_view(moved, area)),
+            Turn::To(side) => self.orbit.look_from(side),
+        }
+    }
+
+    /// Adds the file that is dropped on the view, on what is under the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `response` - The view, with what the mouse does in it.
+    /// * `projection` - How the view shows the world.
+    /// * `layers` - The names of the layers that the view shows.
+    /// * `ctx` - What the panel can read and change.
+    fn drop_file(
+        &self,
+        ui: &Ui,
+        response: &Response,
+        projection: &Projection,
+        layers: &[String],
+        ctx: &mut PanelContext,
+    ) {
+        let (world, extensions) = (ctx.world, ctx.extensions);
+        let steps = ctx.session.get_or_default::<ToolSettings>().steps();
+        let step = steps.map(|steps| steps.distance);
+        let distance = |ray| hit(world, extensions, layers, ray).map(|(_, distance)| distance);
+        let ahead = self.orbit.distance;
+        drop_in_view(ui, response, projection, ctx, step, ahead, distance);
     }
 }
 
@@ -561,6 +578,56 @@ impl SceneView {
             entity,
         });
         entity
+    }
+}
+
+/// Lets the tool work. Returns whether what the mouse does is for it.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `response` - The view, with what the mouse does in it.
+/// * `projection` - How the view shows the world.
+/// * `tool` - The current tool. `None` to select.
+/// * `layers` - The names of the layers that the view shows.
+/// * `ctx` - What the panel can read and change.
+fn use_tool(
+    ui: &mut Ui,
+    response: &Response,
+    projection: &Projection,
+    tool: Option<&Item>,
+    layers: &[String],
+    ctx: &mut PanelContext,
+) -> bool {
+    let (world, extensions) = (ctx.world, ctx.extensions);
+    let mut tool_context = ToolContext {
+        world,
+        commands: ctx.commands,
+        selection: ctx.selection,
+        session: ctx.session,
+        extensions,
+        projection,
+        view: response,
+        pick: &|place| pick(world, extensions, layers, projection.ray(place)),
+    };
+    let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
+    is_taken.unwrap_or(false)
+}
+
+/// Selects what the user clicks. The command key or the shift key keeps the rest selected.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the view.
+/// * `ctx` - What the panel can read and change.
+/// * `under` - What is under the mouse.
+fn select_clicked(ui: &Ui, ctx: &mut PanelContext, under: Option<Entity>) {
+    let adds = ui.input(|input| input.modifiers.command || input.modifiers.shift);
+    match under {
+        Some(entity) if adds => ctx.selection.toggle(entity),
+        Some(entity) => ctx.selection.select(entity),
+        None if adds => {}
+        None => ctx.selection.clear(),
     }
 }
 

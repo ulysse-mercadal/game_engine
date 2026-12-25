@@ -2,7 +2,7 @@ use crate::actions;
 use crate::drop::{self, drop_below};
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{
-    Align, Id, Key, KeyboardShortcut, Label, Rect, RichText, ScrollArea, Sense, Ui,
+    Align, Id, Key, KeyboardShortcut, Label, Rect, Response, RichText, ScrollArea, Sense, Ui,
 };
 use editor_api::ui_kit::{
     Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search, tr,
@@ -290,41 +290,36 @@ impl Tree<'_> {
         if row.clicked() && !response.is_toggled && !response.is_eye_clicked {
             self.select(ui, ctx, entity);
         }
-        let is_selected = ctx.selection.contains(entity);
-        if row.secondary_clicked() && !is_selected {
+        if row.secondary_clicked() && !ctx.selection.contains(entity) {
             ctx.selection.select(entity);
         }
         if row.double_clicked() {
             self.start_renaming(entity);
         }
-        let concerned = |ctx: &PanelContext| match is_selected {
-            true => ctx.selection.entities().to_vec(),
-            false => vec![entity],
-        };
         if response.is_eye_clicked {
             let hides = !is_hidden(ctx.world, entity);
-            let objects = concerned(ctx);
+            let objects = concerned(ctx, entity);
             show(ctx, &objects, !hides);
         }
-        if row.drag_started() {
-            row.dnd_set_drag_payload::<Dragged>(concerned(ctx));
-        }
-        let dragged = row.dnd_hover_payload::<Dragged>();
-        let is_target =
-            dragged.is_some_and(|dragged| !dragged.contains(&entity)) || drop::is_target(row, ctx);
-        drop_below(row, ctx, Some(entity));
-        remember_target(ui, row_id(entity), is_target);
-        if let Some(dropped) = row.dnd_release_payload::<Dragged>() {
-            move_to(ctx, &dropped, Some(entity));
-        }
+        drag(ui, ctx, entity, row);
         let mut choice = None;
         context_menu(row, |ui| {
-            choice = menu(ui, ctx.world, &concerned(ctx));
+            choice = menu(ui, ctx.world, &concerned(ctx, entity));
         });
-        let Some(choice) = choice else {
-            return;
-        };
-        let objects = concerned(ctx);
+        if let Some(choice) = choice {
+            self.make_choice(ctx, entity, choice);
+        }
+    }
+
+    /// Does what the user chose in the menu of an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    /// * `entity` - The object.
+    /// * `choice` - What they chose.
+    fn make_choice(&mut self, ctx: &mut PanelContext, entity: Entity, choice: Choice) {
+        let objects = concerned(ctx, entity);
         match choice {
             Choice::AddChild => ctx.commands.act(&AddObject {
                 parent: Some(entity),
@@ -431,6 +426,42 @@ impl Tree<'_> {
             let object = Some(entity);
             ctx.commands.act(&RenameObject { object, name: new });
         }
+    }
+}
+
+/// What is done to an object is for all the selected ones, if it is one of them.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `entity` - The object.
+fn concerned(ctx: &PanelContext, entity: Entity) -> Vec<Entity> {
+    match ctx.selection.contains(entity) {
+        true => ctx.selection.entities().to_vec(),
+        false => vec![entity],
+    }
+}
+
+/// Drags the row of an object, or drops something on it: other rows, that go below the object,
+/// or files.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `ctx` - What the panel can read and change.
+/// * `entity` - The object.
+/// * `row` - The row, with what the mouse does on it.
+fn drag(ui: &Ui, ctx: &mut PanelContext, entity: Entity, row: &Response) {
+    if row.drag_started() {
+        row.dnd_set_drag_payload::<Dragged>(concerned(ctx, entity));
+    }
+    let dragged = row.dnd_hover_payload::<Dragged>();
+    let is_target =
+        dragged.is_some_and(|dragged| !dragged.contains(&entity)) || drop::is_target(row, ctx);
+    drop_below(row, ctx, Some(entity));
+    remember_target(ui, row_id(entity), is_target);
+    if let Some(dropped) = row.dnd_release_payload::<Dragged>() {
+        move_to(ctx, &dropped, Some(entity));
     }
 }
 
