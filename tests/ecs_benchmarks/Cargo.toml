@@ -1,0 +1,22 @@
+[package]
+name = "ecs_benchmarks"
+description = "Compares the ECS to another one"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Apart from the ECS, because they change the features of crates that the engine shares. The
+# engine and its tests are built without this crate.
+[dev-dependencies]
+bevy_ecs.workspace = true
+bevy_reflect.workspace = true
+criterion.workspace = true
+ecs.workspace = true
+
+[[bench]]
+name = "ecs"
+harness = false
