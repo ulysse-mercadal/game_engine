@@ -10,6 +10,14 @@ const MAX_POINTS: usize = 5_000;
 const MAX_LINES: usize = 60_000;
 
 /// Draws the faces over the image, with their points at these places.
+///
+/// # Arguments
+///
+/// * `ui` - Where the panel is drawn.
+/// * `place` - Where the image is on the screen.
+/// * `shape` - What the panel shows of the mesh.
+/// * `places` - Where each point of the shape is, in texture coordinates. A gesture may have moved
+///   them.
 pub fn draw(ui: &Ui, place: &ImagePlace, shape: &Shape, places: &[Vec2]) {
     let painter = ui.painter_at(place.area);
     let border = Stroke::new(1.0, Theme::of(ui).outline);
@@ -37,6 +45,11 @@ struct Drawing<'a> {
 }
 
 impl Drawing<'_> {
+    /// Whether the user selected a point.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Its number in the shape.
     fn is_selected(&self, point: u32) -> bool {
         self.shape.selected[point as usize]
     }
@@ -79,6 +92,11 @@ impl Drawing<'_> {
         mesh
     }
 
+    /// Draws the points that are seen, unless there are too many.
+    ///
+    /// # Arguments
+    ///
+    /// * `draw` - Draws a point from its place on the screen, its radius and its color.
     fn dots(&self, mut draw: impl FnMut(Pos2, f32, Color32)) {
         let points = self.points.iter().zip(0..);
         let seen = points.filter(|(it, _)| self.area.contains(**it));
@@ -97,7 +115,15 @@ impl Drawing<'_> {
     }
 }
 
-/// Its sides fade, for the line to look smooth.
+/// Adds a line whose sides fade, to look smooth.
+///
+/// # Arguments
+///
+/// * `mesh` - The triangles to add it to.
+/// * `from` - One end, on the screen.
+/// * `to` - The other end.
+/// * `width` - In points of the screen.
+/// * `color` - In the middle of the line.
 fn add_line(mesh: &mut Mesh, [from, to]: [Pos2; 2], width: f32, color: Color32) {
     let along = (to - from).normalized();
     let across = vec2(-along.y, along.x);

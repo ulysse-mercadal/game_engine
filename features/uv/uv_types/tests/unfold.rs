@@ -27,6 +27,12 @@ fn cube() -> EditMesh {
 
 /// A grid of squares, whose points are placed by `shape` from 0 to 1. `is_closed` joins its left
 /// and right sides.
+///
+/// # Arguments
+///
+/// * `count` - How many squares each side has.
+/// * `is_closed` - Whether the left and right sides are the same.
+/// * `shape` - Places a point, from its place in the grid.
 fn grid(count: u32, is_closed: bool, shape: impl Fn(Vec2) -> Vec3) -> EditMesh {
     let width = if is_closed { count } else { count + 1 };
     let mut positions = Vec::new();
@@ -46,24 +52,50 @@ fn grid(count: u32, is_closed: bool, shape: impl Fn(Vec2) -> Vec3) -> EditMesh {
     EditMesh::new(positions, &faces, &[]).unwrap()
 }
 
+/// A place on a hill in the middle of a square.
+///
+/// # Arguments
+///
+/// * `place` - From 0 to 1.
 fn bump(place: Vec2) -> Vec3 {
     let away = place.distance(Vec2::splat(0.5));
     Vec3::new(place.x, place.y, 0.4 * (-20.0 * away * away).exp())
 }
 
+/// The numbers of every face.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
 fn all(mesh: &EditMesh) -> Vec<u32> {
     (0..mesh.count(Domain::Face) as u32).collect()
 }
 
+/// The texture coordinates of every corner.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
 fn uvs(mesh: &EditMesh) -> &[Vec2] {
     mesh.values(Domain::Corner, MAP).unwrap()
 }
 
+/// The faces of each part of the image.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
 fn islands(mesh: &EditMesh) -> Vec<Vec<u32>> {
     islands_in_map(mesh, &Topology::new(mesh), uvs(mesh), &all(mesh))
 }
 
 /// Twice the area of a face in the image, for those who see it from the front.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `face` - Its number in the mesh.
 fn turned_area(mesh: &EditMesh, uvs: &[Vec2], face: u32) -> f32 {
     let corners: Vec<_> = mesh.face(face).indices().collect();
     let places: Vec<_> = corners.iter().map(|it| uvs[*it as usize]).collect();
@@ -73,6 +105,11 @@ fn turned_area(mesh: &EditMesh, uvs: &[Vec2], face: u32) -> f32 {
 }
 
 /// How much the angles at the corners of the faces changed, at most.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
 fn worst_angle(mesh: &EditMesh, uvs: &[Vec2]) -> f32 {
     let mut worst = 0.0_f32;
     for face in mesh.faces() {
@@ -91,6 +128,12 @@ fn worst_angle(mesh: &EditMesh, uvs: &[Vec2]) -> f32 {
     worst
 }
 
+/// Cuts the surface along some edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `is_seam` - Whether to cut an edge, from the places of its ends.
 fn mark_seams(mesh: &mut EditMesh, is_seam: impl Fn([Vec3; 2]) -> bool) {
     let ends = mesh.edges().iter();
     let ends = ends.map(|ends| is_seam(ends.map(|vertex| mesh.position(vertex))));
@@ -99,6 +142,7 @@ fn mark_seams(mesh: &mut EditMesh, is_seam: impl Fn([Vec3; 2]) -> bool) {
         .unwrap();
 }
 
+/// Six squares fit in three rows of three.
 #[test]
 fn a_cube_without_seams_becomes_six_squares() {
     let mut mesh = cube();
@@ -108,7 +152,6 @@ fn a_cube_without_seams_becomes_six_squares() {
     assert!(worst_angle(&mesh, uvs(&mesh)) < 1e-3);
     for face in faces {
         let area = turned_area(&mesh, uvs(&mesh), face) / 2.0;
-        // Six squares fit in three rows of three.
         assert!((0.1..0.12).contains(&area), "{area}");
     }
     assert!(
@@ -195,6 +238,7 @@ fn a_bump_keeps_its_angles_or_its_size() {
     assert!(same_sizes < same_angles * 0.7, "{same_sizes} {same_angles}");
 }
 
+/// The square is turned by a quarter, and half as large.
 #[test]
 fn pins_stay_where_they_are() {
     let mesh = grid(10, false, |place| place.extend(0.0));
@@ -207,7 +251,6 @@ fn pins_stay_where_they_are() {
             .position(|it| it.distance(place) < 1e-4);
         found.unwrap() as u32
     };
-    // The square is turned by a quarter, and half as large.
     let pins = Pins::from([
         (point_at(Vec3::ZERO), Vec2::new(0.2, 0.3)),
         (point_at(Vec3::X), Vec2::new(0.2, 0.8)),
@@ -288,7 +331,8 @@ fn a_large_surface_is_unfolded_quickly() {
     );
 }
 
-/// A disc whose triangles all have its center.
+/// A disc whose triangles all have its center. It took 14 seconds when the center was not put
+/// aside.
 #[test]
 fn a_fan_is_unfolded_quickly() {
     let count = 2000;
@@ -302,7 +346,6 @@ fn a_fan_is_unfolded_quickly() {
     let faces = all(&mesh);
     let start = std::time::Instant::now();
     unfold(&mut mesh, MAP, &faces, &Unfolding::default());
-    // It took 14 seconds when the center was not put aside.
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     let is_front = |face: &u32| turned_area(&mesh, uvs(&mesh), *face) > 0.0;
     assert!(faces.iter().all(is_front));
@@ -360,6 +403,12 @@ fn a_face_behind_flat_ones_keeps_its_shape() {
     }
 }
 
+/// Leaves corners where they are in the image.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `corners` - Their numbers in the mesh.
 fn pin(mesh: &mut EditMesh, corners: impl Iterator<Item = u32>) {
     let pinned = mesh.values_mut::<bool>(Domain::Corner, uv_types::names::PINNED);
     corners.for_each(|corner| pinned[corner as usize] = true);
@@ -376,15 +425,14 @@ fn pins_of_a_closed_surface_stay_too() {
     assert_eq!(uvs(&mesh), before);
 }
 
+/// Every corner of the first point of the grid. Without a size, it gets the one of the image.
 #[test]
 fn an_island_with_one_pin_keeps_its_size() {
     let mut mesh = grid(4, false, |place| place.extend(0.0) * 10.0);
     let faces = all(&mesh);
-    // Every corner of the first point of the grid.
     let corners = 0..mesh.count(Domain::Corner) as u32;
     let corners: Vec<_> = corners.filter(|it| mesh.corner_vertex(*it) == 0).collect();
     pin(&mut mesh, corners.iter().copied());
-    // Without a size, it gets the one of the image.
     unfold(&mut mesh, MAP, &faces, &Unfolding::default());
     let size = |uvs: &[Vec2]| {
         let far = uvs.iter().map(|uv| uv.abs().max_element());

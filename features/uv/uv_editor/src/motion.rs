@@ -4,7 +4,7 @@ use glam::Vec2;
 /// of the size.
 const STEPS: [f32; 3] = [1.0 / 16.0, 5.0, 0.1];
 
-/// Of the numbers that the user can write.
+/// Of the numbers that the user can write. A larger one is a mistake.
 const LARGEST: f32 = 1e4;
 
 /// What the user does to the selected points with the mouse.
@@ -41,7 +41,14 @@ pub struct Moved {
 }
 
 impl Motion {
-    /// `start` and `center` are texture coordinates.
+    /// Starts from where the mouse is.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the mouse does.
+    /// * `size` - The size of the image, in pixels.
+    /// * `start` - Where the mouse is, in texture coordinates.
+    /// * `center` - The middle of what moves, in texture coordinates.
     pub fn new(kind: MotionKind, size: Vec2, start: Vec2, center: Vec2) -> Self {
         Self {
             kind,
@@ -54,11 +61,19 @@ impl Motion {
     }
 
     /// Limits the change to an axis, or frees it if it already was.
+    ///
+    /// # Arguments
+    ///
+    /// * `axis` - 0 for the horizontal one, and 1 for the vertical one.
     pub fn hold(&mut self, axis: usize) {
         self.axis = (self.axis != Some(axis)).then_some(axis);
     }
 
     /// Takes what can be a part of a number.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - What the user wrote. The rest of it is ignored.
     pub fn write(&mut self, text: &str) {
         for letter in text.chars() {
             match letter {
@@ -72,9 +87,15 @@ impl Motion {
     }
 
     /// What the mouse asks for, at these texture coordinates.
+    /// A number that the user wrote comes first, and is for the horizontal axis if none was
+    /// chosen.
+    ///
+    /// # Arguments
+    ///
+    /// * `mouse` - Where it is, in texture coordinates.
+    /// * `by_steps` - Whether the result goes step by step.
     pub fn change(&self, mouse: Vec2, by_steps: bool) -> Moved {
         let mouse = mouse * self.size;
-        // More digits than that are a mistake.
         let typed = self.typed.parse::<f32>().ok();
         let typed = typed.map(|it| it.clamp(-LARGEST, LARGEST));
         let step = |value: f32, step: f32| match by_steps {
@@ -91,7 +112,6 @@ impl Motion {
             MotionKind::Move => {
                 let moved = (mouse - self.start) / self.size;
                 let moved = moved.map(|it| step(it, STEPS[0]));
-                // A number is for the horizontal axis if the user did not choose.
                 let moved = typed.map_or(moved, |it| match self.axis {
                     None => Vec2::new(it, 0.0),
                     Some(_) => Vec2::splat(it),
@@ -113,12 +133,23 @@ impl Motion {
     }
 
     /// Texture coordinates of a point once it is changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - What the mouse asks for.
+    /// * `uv` - Where the point was before the gesture.
     pub fn apply(&self, change: &Moved, uv: Vec2) -> Vec2 {
         let from_center = (uv * self.size - self.center) * change.scale;
         let turned = Vec2::from_angle(change.angle).rotate(from_center);
         (self.center + turned) / self.size + change.offset
     }
 
+    /// Keeps only the part of a change that is along the chosen axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The whole change.
+    /// * `usual` - What means no change, for the other axis.
     fn limit(&self, value: Vec2, usual: Vec2) -> Vec2 {
         match self.axis {
             Some(0) => Vec2::new(value.x, usual.y),
@@ -135,15 +166,33 @@ mod tests {
     const SIZE: Vec2 = Vec2::new(200.0, 100.0);
     const CENTER: Vec2 = Vec2::splat(0.5);
 
+    /// On an image of 200 by 100 pixels, from its top left.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the mouse does.
     fn motion(kind: MotionKind) -> Motion {
         Motion::new(kind, SIZE, Vec2::new(0.6, 0.5), CENTER)
     }
 
+    /// Where a point goes.
+    ///
+    /// # Arguments
+    ///
+    /// * `motion` - The gesture.
+    /// * `mouse` - Where the mouse is, in texture coordinates.
+    /// * `by_steps` - Whether the result goes step by step.
     fn moved(motion: &Motion, mouse: [f32; 2], by_steps: bool) -> Vec2 {
         let change = motion.change(mouse.into(), by_steps);
         motion.apply(&change, Vec2::new(0.75, 0.5))
     }
 
+    /// Checks a place, without the errors of rounding.
+    ///
+    /// # Arguments
+    ///
+    /// * `found` - The place to check.
+    /// * `expected` - What it should be.
     fn assert_near(found: Vec2, expected: [f32; 2]) {
         assert!(found.distance(expected.into()) < 1e-5, "{found}");
     }
@@ -169,7 +218,6 @@ mod tests {
         assert_near(moved(&motion, [0.5, 0.9], false), [0.5, 1.0]);
         motion.write("180");
         assert_near(moved(&motion, [0.0, 0.0], false), [0.25, 0.5]);
-        // The mouse is on the center.
         assert_near(
             moved(
                 &super::Motion {

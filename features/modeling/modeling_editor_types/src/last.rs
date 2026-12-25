@@ -24,7 +24,7 @@ impl LastOperation {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene that has the mesh.
+    /// * `world` - The scene that has the mesh.
     pub fn is_current(&self, world: WorldView) -> bool {
         let assets = world.resource::<Assets>();
         let mesh = assets

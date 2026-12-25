@@ -100,6 +100,7 @@ fn assert_near(found: &[[f32; 2]], expected: &[[f32; 2]]) {
     assert!(is_same, "{found:?} instead of {expected:?}");
 }
 
+/// The whole drag is one change.
 #[test]
 fn a_point_is_selected_then_dragged() {
     let mut window = open_mesh(squares());
@@ -108,7 +109,6 @@ fn a_point_is_selected_then_dragged() {
     assert_eq!(selected(&window), [[0.5, 0.5]]);
     drag(&mut window, [0.5, 0.5], [0.75, 0.25]);
     assert_near(&selected(&window), &[[0.75, 0.25]]);
-    // The whole drag is one change.
     undo(&mut window);
     assert_eq!(places(&window), before);
     assert_eq!(selected(&window), [[0.5, 0.5]]);
@@ -174,6 +174,7 @@ fn a_gesture_takes_a_number_and_an_axis() {
     no_message(&window);
 }
 
+/// The model follows the gesture. Selecting is all there is to undo.
 #[test]
 fn escape_puts_the_points_back() {
     let mut window = open_mesh(squares());
@@ -183,16 +184,15 @@ fn escape_puts_the_points_back() {
     press(&mut window, Modifiers::NONE, Key::G);
     window.hover_at(on_screen([0.8, 0.9]));
     window.run_steps(2);
-    // The model follows the gesture.
     assert_ne!(places(&window), before);
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert_eq!(places(&window), before);
-    // Selecting is all there is to undo.
     undo(&mut window);
     assert!(selected(&window).is_empty());
     no_message(&window);
 }
 
+/// The faces that are selected on the model stay as they were.
 #[test]
 fn the_menu_has_what_plugins_do_to_the_faces() {
     let mut window = open_mesh(squares());
@@ -205,7 +205,6 @@ fn the_menu_has_what_plugins_do_to_the_faces() {
     for face in places.chunks(4) {
         assert!(corners.iter().all(|it| face.contains(&Vec2::from(*it))));
     }
-    // The faces that are selected on the model stay as they were.
     assert_eq!(
         Selection::of(&mesh(&window)).elements(Domain::Face).count(),
         0
@@ -232,16 +231,15 @@ fn open_moving() -> (Window, Vec<Vec2>) {
     (window, before)
 }
 
+/// The object goes away, then comes back. What is undone is the selection, then it is made again.
 #[test]
 fn a_gesture_that_is_interrupted_leaves_nothing() {
-    // The object goes away, then comes back.
     let (mut window, before) = open_moving();
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert_eq!(places(&window), before);
     undo(&mut window);
     assert_eq!(places(&window), before);
 
-    // What is undone is the selection, then it is made again.
     let (mut window, before) = open_moving();
     undo(&mut window);
     assert_eq!(places(&window), before);
@@ -256,7 +254,8 @@ fn a_gesture_that_is_interrupted_leaves_nothing() {
     no_message(&window);
 }
 
-/// The view of the scene is beside the panel, and has its own keys.
+/// The view of the scene is beside the panel, and has its own keys. The next click is for the view
+/// again.
 #[test]
 fn a_gesture_keeps_the_mouse_and_the_keys() {
     let (mut window, before) = open_moving();
@@ -270,7 +269,6 @@ fn a_gesture_keeps_the_mouse_and_the_keys() {
     click_at(&mut window, outside);
     assert_ne!(places(&window), before);
     assert_eq!(window.state_mut().selection().main(), object);
-    // The next click is for the view again.
     click_at(&mut window, outside);
     assert_ne!(window.state_mut().selection().main(), object);
     no_message(&window);

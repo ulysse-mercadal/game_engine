@@ -11,6 +11,7 @@ pub const MENU: OperationMenu = OperationMenu {
     shortcuts: &[KeyboardShortcut::new(Modifiers::NONE, Key::U)],
 };
 
+/// How the settings of each operation are shown, and its lines in the menu.
 pub fn looks() -> Vec<OperationLook> {
     let margin = || {
         FieldLook::new("margin", "Margin")

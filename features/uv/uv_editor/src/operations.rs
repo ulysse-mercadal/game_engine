@@ -14,8 +14,8 @@ use std::sync::Arc;
 ///
 /// # Arguments
 ///
-/// * `extensions` - what the plugins bring to the editor.
-/// * `menu` - the menu to fill.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `menu` - The menu to fill.
 pub fn entries(
     extensions: &Extensions,
     menu: &OperationMenu,
@@ -53,10 +53,10 @@ impl Running {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene, which has the operations.
-    /// * `edited` - the mesh to change.
-    /// * `look` - the operation.
-    /// * `entry` - the line that the user chose.
+    /// * `world` - The scene, which has the operations.
+    /// * `edited` - The mesh to change.
+    /// * `look` - The operation.
+    /// * `entry` - The line that the user chose.
     ///
     /// # Errors
     ///
@@ -93,7 +93,7 @@ impl Running {
     ///
     /// # Arguments
     ///
-    /// * `edited` - the mesh as it is now.
+    /// * `edited` - The mesh as it is now.
     pub fn is_for(&self, edited: &Edited) -> bool {
         self.path == edited.path && Arc::ptr_eq(&self.mesh, &edited.mesh)
     }
@@ -102,7 +102,7 @@ impl Running {
     ///
     /// # Arguments
     ///
-    /// * `done` - what the operation gave.
+    /// * `done` - What the operation gave.
     pub fn into_last(self, done: Done) -> LastOperation {
         LastOperation {
             look: self.look,
@@ -119,9 +119,9 @@ impl Running {
 ///
 /// # Arguments
 ///
-/// * `kind` - the operation.
-/// * `mesh` - the mesh to start from.
-/// * `preset` - the settings that are not the usual ones, by name.
+/// * `kind` - The operation.
+/// * `mesh` - The mesh to start from.
+/// * `preset` - The settings that are not the usual ones, by name.
 ///
 /// # Errors
 ///
@@ -161,7 +161,8 @@ fn run(
 ///
 /// # Arguments
 ///
-/// * `a`, `b` - the meshes to compare.
+/// * `a` - A mesh.
+/// * `b` - The other one.
 fn has_same_elements(a: &EditMesh, b: &EditMesh) -> bool {
     let domains = [Domain::Vertex, Domain::Edge, Domain::Face];
     domains.iter().all(|it| a.count(*it) == b.count(*it))

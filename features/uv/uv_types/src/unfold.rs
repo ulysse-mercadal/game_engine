@@ -28,6 +28,13 @@ pub struct Unfolding {
 /// Lays faces flat, cut along the seams, and arranges them in the image. Closed surfaces without
 /// a seam are cut where they turn, or stay as they are if they have pins. Islands with pins stay
 /// where these are. A single one does not tell the size, so the island keeps the one it had.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `map` - The attribute that has the texture coordinates.
+/// * `faces` - The faces to work on. The others are left alone.
+/// * `unfolding` - How to lay the surface flat, and to arrange its parts.
 pub fn unfold(mesh: &mut EditMesh, map: &str, faces: &[u32], unfolding: &Unfolding) {
     let topology = Topology::new(mesh);
     let mut uvs = mesh.values_mut::<Vec2>(Domain::Corner, map).to_vec();
@@ -65,6 +72,13 @@ pub fn unfold(mesh: &mut EditMesh, map: &str, faces: &[u32], unfolding: &Unfoldi
         .copy_from_slice(&uvs);
 }
 
+/// The points of a chart that the user pinned, with their places.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `pinned` - Whether each corner of the mesh is pinned.
 fn pins_of(chart: &Chart, uvs: &[Vec2], pinned: Option<&[bool]>) -> Pins {
     let Some(pinned) = pinned else {
         return Pins::new();
@@ -78,6 +92,13 @@ fn pins_of(chart: &Chart, uvs: &[Vec2], pinned: Option<&[bool]>) -> Pins {
 
 /// Turns and resizes an island around its pin, for it to be as close as possible to what it was.
 /// An island that had no size gets the one of the image.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `places` - Where the points of the chart are.
+/// * `pin` - The number of the point that stays.
 fn keep_size(chart: &Chart, uvs: &[Vec2], places: &mut [Vec2], pin: u32) {
     let center = places[pin as usize];
     let mut change = Vec2::ZERO;

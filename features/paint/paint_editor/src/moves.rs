@@ -53,7 +53,7 @@ pub fn from_press(mut moves: Vec<Move>) -> Vec<Move> {
 ///
 /// # Arguments
 ///
-/// * `moves` - in the order of the frame.
+/// * `moves` - In the order of the frame.
 pub fn by_press(moves: Vec<Move>) -> Vec<Vec<Move>> {
     let mut parts = vec![Vec::new()];
     for step in moves {

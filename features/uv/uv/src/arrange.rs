@@ -57,7 +57,7 @@ impl Operation for Evened {
     }
 }
 
-/// Puts the whole image on each selected face.
+/// Puts the whole image on each selected face: its four corners, or a circle in it.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "uv.fill_each")]
 pub struct FillEach;
@@ -69,7 +69,6 @@ impl Operation for FillEach {
                 let corners = mesh.face(*face);
                 let count = corners.len() as f32;
                 for (corner, place) in corners.indices().zip(0..) {
-                    // The four corners of the image, or a circle in it.
                     uvs[corner as usize] = match corners.len() {
                         4 => [Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO][place],
                         _ => {
