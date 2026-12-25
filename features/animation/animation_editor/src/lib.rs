@@ -1,5 +1,6 @@
 //! The workspace where objects are animated, with keys and curves.
 
+mod actions;
 mod axis;
 mod canvas;
 mod curve_panel;
@@ -21,16 +22,14 @@ mod transport;
 use animation_types::{Curves, Playback, Timeline};
 use curve_panel::CurvePanel;
 use dope_sheet::DopeSheet;
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
-use editor_api::ui_kit::{Icon, Language, tr};
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    Action, ActionContext, ChangeFollowers, ComponentLook, EditorPlugin, EditorRegistrar,
-    FieldLook, Place, Workspace, export_editor_plugin,
+    ChangeFollowers, ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Place, Workspace,
+    export_editor_plugin,
 };
 use engine_api::Manifest;
 use engine_api::ecs::Component;
 use graph::Graph;
-use session::Session;
 
 const WORKSPACE: &str = "animation";
 
@@ -61,24 +60,7 @@ impl EditorPlugin for AnimationEditor {
                 .split_panel("animation.dope_sheet", Place::Bottom, 0.45)
                 .panel("animation.graph", Place::Bottom),
         );
-        registrar.action(Action {
-            id: "animation.insert",
-            label: "Insert keys",
-            icon: Some(Icon::Keyframe),
-            shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::I)),
-            workspace: None,
-            is_enabled: |ctx| !ctx.selection.entities().is_empty(),
-            run: insert_keys,
-        });
-        registrar.action(Action {
-            id: "animation.play",
-            label: "Play the animation",
-            icon: Some(Icon::Play),
-            shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::Space)),
-            workspace: Some(WORKSPACE),
-            is_enabled: |_| true,
-            run: |ctx| ctx.session.get_or_default::<Session>().toggle_play(),
-        });
+        actions::register(registrar);
     }
 }
 
@@ -98,13 +80,4 @@ fn register_looks(registrar: &mut EditorRegistrar) {
             .field(FieldLook::new("end", "End"))
             .field(FieldLook::new("frames_per_second", "Frames per second").limits(1.0, 1000.0)),
     );
-}
-
-/// Keys where the selected objects are.
-fn insert_keys(ctx: &mut ActionContext) {
-    let wanted = canvas::placement(ctx.selection.entities());
-    let mut session = ctx.session.remove::<Session>().unwrap_or_default();
-    let edit = keying::insert(ctx.world, session.frame, &wanted);
-    edit.run(ctx.world, ctx.commands, &mut session, tr("Insert keys"));
-    ctx.session.insert(session);
 }
