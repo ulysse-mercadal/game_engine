@@ -34,6 +34,7 @@ pub struct Snapshot {
 /// Fails if the model cannot be read, if it has nothing to draw, or if the image cannot
 /// be drawn.
 pub fn draw(gpu: &Gpu, model: &Path, size: [u32; 2]) -> Result<Snapshot, Box<dyn Error>> {
+    scene::images::SENT.lock().unwrap().clear();
     let mut engine = start_engine()?;
     let warnings = import(&mut engine, model)?;
     add_light_and_camera(engine.world_mut(), size)?;
@@ -60,6 +61,29 @@ pub fn draw(gpu: &Gpu, model: &Path, size: [u32; 2]) -> Result<Snapshot, Box<dyn
     };
     eprintln!("WRONG {:?} {:?}", gpu.info().backend, renderer.stats());
     show("first", &pixels);
+    let sent = std::mem::take(&mut *scene::images::SENT.lock().unwrap());
+    for texture in &sent {
+        use render_api::wgpu::*;
+        for level in 0..texture.mip_level_count() {
+            let size = texture.size().mip_level_size(level, TextureDimension::D2);
+            let copy = gpu.device.create_texture(&TextureDescriptor {
+                label: None,
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: texture.format(),
+                usage: TextureUsages::COPY_SRC | TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let mut from = texture.as_image_copy();
+            from.mip_level = level;
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            encoder.copy_texture_to_texture(from, copy.as_image_copy(), size);
+            gpu.queue.submit([encoder.finish()]);
+            show(&format!("image {:?} level {level}", texture.size()), &gpu.read(&copy)?);
+        }
+    }
     show("again", &gpu.read(&image.texture)?);
     let drawn = renderer.render(engine.world(), size);
     drawn.map_err(|errors| join(&errors))?;

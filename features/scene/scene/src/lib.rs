@@ -1,7 +1,7 @@
 //! Computes where things are, and hands meshes and the camera over to the renderer.
 
 mod camera;
-mod images;
+pub mod images;
 mod meshes;
 mod mipmaps;
 mod objects;

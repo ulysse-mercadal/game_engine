@@ -8,6 +8,8 @@ use scene_render_types::GpuImage;
 use scene_types::{Area, Filter, Image, Wrap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub static SENT: std::sync::Mutex<Vec<Texture>> = std::sync::Mutex::new(Vec::new());
+
 /// Sends an image and smaller versions of it, which are used from far away. Without an
 /// image, it is a white pixel.
 ///
@@ -35,6 +37,7 @@ pub fn upload_image(
     let whole = Area { min: [0, 0], size };
     write_area(queue, &texture, whole, pixels);
     mipmapper.fill(device, queue, &texture);
+    SENT.lock().unwrap().push(texture.clone());
     let wrap = image.map_or([Wrap::default(); 2], |image| image.wrap);
     let filter = image.map_or(Filter::default(), |image| image.filter);
     GpuImage {
@@ -118,7 +121,8 @@ fn create_texture(device: &Device, [width, height]: [u32; 2], format: TextureFor
         sample_count: 1,
         dimension: TextureDimension::D2,
         format,
-        usage: TextureUsages::TEXTURE_BINDING
+        usage: TextureUsages::COPY_SRC
+            | TextureUsages::TEXTURE_BINDING
             | TextureUsages::COPY_DST
             | TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
