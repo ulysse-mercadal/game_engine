@@ -3,11 +3,12 @@
 use crate::scenes::Copy;
 use crate::window::*;
 use ai_link::{Client, Content, Place, Reply};
+use animation_types::Curves;
 use editor_api::egui::{Key, Modifiers};
-use engine_api::Input;
 use engine_api::ecs::{ChildOf, Entity};
+use engine_api::{Assets, Input};
 use glam::Vec3;
-use scene_types::{MeshInstance, Transform};
+use scene_types::{Filter, Image, Material, MeshInstance, Transform};
 use serde_json::{Value, json};
 use skeleton_types::Binding;
 use std::thread;
@@ -532,4 +533,112 @@ fn every_action_is_described() {
             );
         }
     }
+}
+
+/// Runs actions together, and returns what they answered.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+/// * `actions` - Each one with its settings.
+fn run(session: &mut Session, actions: Value) -> String {
+    let settings = json!({ "label": "Essai", "actions": actions });
+    session.get("run_actions", settings)
+}
+
+#[test]
+fn an_ai_animates_an_object() {
+    let mut session = Session::new();
+    let lamp = find(session.window.state().world(), "Lamp");
+    let height = json!({ "component": "scene.transform", "property": "translation", "channel": 1 });
+    let curve = json!({ "object": format!("{lamp:?}"), "curve": height });
+    let with = |more: Value| {
+        let mut curve = curve.clone();
+        curve["keys"] = more;
+        json!([curve])
+    };
+    let keys = json!([
+        { "frame": 1.0, "value": 0.0, "interpolation": "linear" },
+        { "frame": 11.0, "value": 2.0 },
+    ]);
+    run(
+        &mut session,
+        json!([
+            { "action": "animation.set_keys", "settings": { "curves": with(keys) } },
+            { "action": "animation.move_keys", "settings": {
+                "keys": with(json!([1])), "frames": 10.0, "value": 1.0, "is_copy": true,
+            } },
+            { "action": "animation.add_curve_modifier", "settings": {
+                "curves": [curve], "kind": "cycles",
+            } },
+            { "action": "animation.set_length", "settings": { "end": 48 } },
+        ]),
+    );
+    let world = session.window.state().world();
+    let curves = world.get::<Curves>(lamp).unwrap().clone();
+    let points = curves.0[0].keys.iter().map(|key| (key.frame, key.value));
+    let points: Vec<_> = points.collect();
+    assert_eq!(points, [(1.0, 0.0), (11.0, 2.0), (21.0, 3.0)]);
+    assert_eq!(curves.0[0].keys[2].interpolation, "linear");
+    assert_eq!(curves.0[0].modifiers.len(), 1);
+
+    let wrong = json!([{ "action": "animation.change_curve_modifier", "settings": {
+        "curves": [curve], "modifier": 0, "settings": { "nothing": 1.0 },
+    } }]);
+    let wrong = json!({ "label": "Non", "actions": wrong });
+    let why = session.refused("run_actions", wrong);
+    assert!(why.contains("after"), "{why}");
+    let wrong = json!([{ "action": "animation.set_keys", "settings": {
+        "curves": [{ "curve": height, "keys": [] }],
+    } }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": wrong }));
+    assert!(why.contains("Il manque `curves[0].object`"), "{why}");
+    undo(&mut session.window);
+    assert!(session.window.state().world().get::<Curves>(lamp).is_none());
+}
+
+#[test]
+fn an_ai_makes_and_changes_a_material() {
+    let mut session = Session::new();
+    let object = {
+        let objects = session.window.state().world();
+        let objects = objects.query::<(Entity, &MeshInstance)>();
+        objects.iter().next().expect("the model has objects").0
+    };
+    let name = |session: &Session| {
+        let world = session.window.state().world();
+        world.get::<MeshInstance>(object).unwrap().material.clone()
+    };
+    let old = name(&session);
+    let slot = "material.color";
+    let actions = json!([
+        { "action": "material.make_editable", "settings": { "object": format!("{object:?}") } },
+        { "action": "material.change", "settings": { "material": "$1.answer", "metallic": 1.0 } },
+        { "action": "material.create_image", "settings": {
+            "material": "$1.answer", "slot": slot, "size": 16,
+        } },
+        { "action": "material.change_image", "settings": { "image": "$3.answer", "is_smooth": false } },
+    ]);
+    run(&mut session, actions);
+    let path = name(&session);
+    assert!(path.starts_with("materials/"), "{path}");
+    let material = {
+        let assets = session.window.state().world().resource::<Assets>().unwrap();
+        let material = assets.get::<Material>(&path).unwrap().clone();
+        let image = material.images.color.as_ref().unwrap();
+        let image = assets.get::<Image>(image).unwrap();
+        assert_eq!(image.size(), [16, 16]);
+        assert_eq!(image.filter, Filter::Pixelated);
+        material
+    };
+    assert_eq!(material.metallic, 1.0);
+
+    let wrong = json!([{ "action": "material.set_image", "settings": {
+        "material": path, "slot": "no.such",
+    } }]);
+    let wrong = json!({ "label": "Non", "actions": wrong });
+    let why = session.refused("run_actions", wrong);
+    assert!(why.contains("material.normal"), "{why}");
+    undo(&mut session.window);
+    assert_eq!(name(&session), old);
 }

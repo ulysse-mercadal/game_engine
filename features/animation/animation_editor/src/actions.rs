@@ -1,7 +1,9 @@
 //! What the user and AIs can do to the animation of the scene.
 
+use crate::key_actions::check_property;
+use crate::keying::Wanted;
 use crate::session::Session;
-use crate::{WORKSPACE, canvas, keying};
+use crate::{WORKSPACE, canvas, curve_actions, key_actions, keying};
 use bevy_reflect::Reflect;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::{Icon, tr};
@@ -21,47 +23,69 @@ pub fn register(registrar: &mut EditorRegistrar) {
     let play = play.icon(Icon::Play).only_in(WORKSPACE);
     let play = play.shortcut(KeyboardShortcut::new(Modifiers::NONE, Key::Space));
     registrar.action(ActionLook::new("Play the animation").entry(play));
+    key_actions::register(registrar);
+    curve_actions::register(registrar);
 }
 
-/// Adds keys to the animation of objects, for where they are at a frame: their position, their
-/// rotation and their scale.
+/// Adds keys with the values that objects have now: their position, their rotation and their scale,
+/// or the properties that are given. To write other values, use `animation.set_keys`.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "animation.insert")]
 pub struct InsertKeys {
     /// Those to animate, or the selected ones if there is none.
     pub objects: Vec<Entity>,
+    /// What to key instead, on any object. Then `objects` does nothing.
+    pub properties: Vec<Wanted>,
     /// When, counted in frames, or the current one.
     pub frame: Option<f32>,
 }
 
 impl Action for InsertKeys {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        ctx.objects(&self.objects).map(drop)
+        for wanted in &self.properties {
+            check_property(ctx.world, wanted.object, &wanted.target(0))?;
+        }
+        match self.properties.is_empty() {
+            true => ctx.objects(&self.objects).map(drop),
+            false => Ok(()),
+        }
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        let wanted = canvas::placement(&ctx.objects(&self.objects)?);
-        let mut session = ctx.session.remove::<Session>().unwrap_or_default();
-        let frame = self.frame.unwrap_or(session.frame);
-        let edit = keying::insert(ctx.world, frame, &wanted);
-        edit.run(ctx.world, ctx.commands, &mut session, tr("Insert keys"));
-        ctx.session.insert(session);
+        self.check(ctx)?;
+        let wanted = match self.properties.is_empty() {
+            true => canvas::placement(&ctx.objects(&self.objects)?),
+            false => self.properties,
+        };
+        let shown = ctx.session.get_or_default::<Session>().frame;
+        let edit = keying::insert(ctx.world, self.frame.unwrap_or(shown), &wanted);
+        edit.run(ctx, tr("Insert keys"));
         Ok(())
     }
 }
 
-/// Plays the animation of the scene in the view, or stops it. The scene does not change.
+/// Plays the animation of the scene in the view, stops it, or shows one of its frames. The scene
+/// does not change.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "animation.play")]
 pub struct PlayAnimation {
     /// Whether it plays. Without it, starts what is stopped and stops what plays.
     pub is_playing: Option<bool>,
+    /// Shows this frame. The animation only plays from there if `is_playing` says so.
+    pub frame: Option<f32>,
 }
 
 impl Action for PlayAnimation {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let session = ctx.session.get_or_default::<Session>();
-        if self.is_playing != Some(session.is_playing) {
+        let is_playing = self.is_playing.unwrap_or(match self.frame {
+            Some(_) => false,
+            None => !session.is_playing,
+        });
+        if let Some(frame) = self.frame {
+            session.go_to(frame);
+        }
+        if is_playing != session.is_playing {
             session.toggle_play();
         }
         Ok(())

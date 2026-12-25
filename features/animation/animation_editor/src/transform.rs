@@ -1,8 +1,9 @@
 //! Moving and scaling keys with the mouse, before the user accepts it.
 
-use crate::edit::{Edit, scale};
-use animation_types::{Key, Target};
-use editor_api::WorldView;
+use crate::edit::Edit;
+use crate::key_actions::{CurveKeys, MoveHandle, MoveKeys, ScaleKeys};
+use animation_types::Target;
+use editor_api::{Action, PanelContext, WorldView};
 use engine_api::ecs::Entity;
 use glam::{Vec2, vec2};
 use std::collections::BTreeMap;
@@ -75,58 +76,63 @@ impl Transform {
         !self.original.keys.is_empty() && entities.all(|entity| world.is_alive(*entity))
     }
 
-    /// What the curves become.
-    pub fn apply(&self, pull: Pull) -> Edit {
-        let mut edit = self.original.clone();
-        match &self.kind {
-            Kind::Move | Kind::Duplicate => {
-                let moved = self.moved(pull);
-                let is_copy = self.kind == Kind::Duplicate;
-                edit.each(|entity, curve, chosen| {
-                    let factor = self.factor(entity, &curve.target);
-                    let by = moved / vec2(1.0, factor);
-                    let change = |key: &mut Key| {
-                        key.frame += by.x;
-                        key.value += by.y;
-                    };
-                    if !is_copy {
-                        return curve.change(chosen, |_, key| change(key));
-                    }
-                    let copies = curve.keys.iter().enumerate();
-                    let copies = copies.filter(|(index, _)| chosen.contains(index));
-                    let mut copies: Vec<_> = copies.map(|(_, key)| key.clone()).collect();
-                    copies.iter_mut().for_each(change);
-                    curve.merge(copies)
-                });
-            }
-            Kind::Scale(pivot) => {
-                let factors = self.scaled(*pivot, pull);
-                let snaps = pull.snaps && factors.x != 1.0 && self.number().is_none();
-                edit.each(|entity, curve, chosen| {
-                    let factor = self.factor(entity, &curve.target);
-                    let pivot = *pivot / vec2(1.0, factor);
-                    curve.change(chosen, |_, key| {
-                        scale(key, pivot, factors);
-                        if snaps {
-                            key.frame = key.frame.round();
-                        }
-                    })
-                });
-            }
-            Kind::Handle(entity, target, index, is_right) => {
-                let moved = self.moved(pull) / vec2(1.0, self.factor(*entity, target));
-                let curves = edit.curves.get_mut(entity);
-                let curve = curves.and_then(|curves| curves.get_mut(target));
-                if let Some(curve) = curve.filter(|curve| !curve.is_locked) {
-                    if let Some(key) = curve.keys.get_mut(*index) {
-                        let handle = if *is_right { key.right } else { key.left };
-                        key.move_handle(*is_right, handle.offset + moved);
-                    }
-                    curve.update();
+    /// Does it, or shows what it would do. The action starts from the scene as it was.
+    ///
+    /// # Arguments
+    ///
+    /// * `pull` - What the mouse and the keyboard say.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `is_accepted` - Whether the user wants to keep it.
+    pub fn act(&self, pull: Pull, ctx: &mut PanelContext, is_accepted: bool) {
+        match self.kind {
+            Kind::Move | Kind::Duplicate => send(ctx, &self.moving(pull), is_accepted),
+            Kind::Scale(center) => send(ctx, &self.scaling(center, pull), is_accepted),
+            Kind::Handle(..) => {
+                if let Some(handle) = self.pulling(pull) {
+                    send(ctx, &handle, is_accepted);
                 }
             }
         }
-        edit
+    }
+
+    fn moving(&self, pull: Pull) -> MoveKeys {
+        let by = self.moved(pull);
+        MoveKeys {
+            keys: CurveKeys::list(&self.original.keys),
+            frames: by.x,
+            value: by.y,
+            is_copy: self.kind == Kind::Duplicate,
+        }
+    }
+
+    fn scaling(&self, center: Vec2, pull: Pull) -> ScaleKeys {
+        let by = self.scaled(center, pull);
+        ScaleKeys {
+            keys: CurveKeys::list(&self.original.keys),
+            center,
+            by,
+            rounds_frames: pull.snaps && by.x != 1.0 && self.number().is_none(),
+        }
+    }
+
+    /// The handle that the user pulls, from where it was.
+    fn pulling(&self, pull: Pull) -> Option<MoveHandle> {
+        let Kind::Handle(object, target, index, is_right) = &self.kind else {
+            return None;
+        };
+        let curve = self.original.curves.get(object)?.get(target)?;
+        let key = curve.keys.get(*index)?;
+        let handle = if *is_right { key.right } else { key.left };
+        let factor = vec2(1.0, self.factor(*object, target));
+        Some(MoveHandle {
+            keys: vec![CurveKeys {
+                object: *object,
+                curve: target.clone(),
+                keys: vec![*index],
+            }],
+            is_right: *is_right,
+            offset: handle.offset * factor + self.moved(pull),
+        })
     }
 
     fn factor(&self, entity: Entity, target: &Target) -> f32 {
@@ -195,6 +201,20 @@ impl Transform {
     }
 }
 
+/// Does an action, or only shows what it would do.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `action` - What to do.
+/// * `is_accepted` - Whether the user wants to keep it.
+fn send<A: Action>(ctx: &mut PanelContext, action: &A, is_accepted: bool) {
+    match is_accepted {
+        true => ctx.commands.act(action),
+        false => ctx.commands.preview_act(action),
+    }
+}
+
 /// How many times farther. A mouse that starts on the point would make it huge.
 fn ratio(to: f32, from: f32) -> f32 {
     /// In points.
@@ -210,7 +230,7 @@ fn ratio(to: f32, from: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::session::KeySet;
-    use animation_types::{Curve, Curves, Handle, HandleKind};
+    use animation_types::{Curve, Curves};
     use engine_api::ecs::World;
 
     /// A transform of the keys at these positions, of a curve with keys at the frames 0, 10
@@ -241,63 +261,44 @@ mod tests {
         }
     }
 
-    fn points(edit: &Edit) -> Vec<(f32, f32)> {
-        let curves = edit.curves.values().next().unwrap();
-        let keys = curves.0[0].keys.iter();
-        keys.map(|key| (key.frame, key.value)).collect()
-    }
-
     #[test]
     fn keys_move_by_whole_frames_and_by_what_the_user_reads() {
-        let moved = transform(Kind::Move, &[1], 2.0).apply(pulled(3.4, 8.0));
-        assert_eq!(points(&moved), [(0.0, 0.0), (13.0, 14.0), (20.0, 20.0)]);
-        let mut only = transform(Kind::Move, &[1], 2.0);
-        only.only = Some(Direction::Value);
-        let moved = only.apply(pulled(3.4, 8.0));
-        assert_eq!(points(&moved)[1], (10.0, 14.0));
+        let by = |transform: &Transform| {
+            let moving = transform.moving(pulled(3.4, 8.0));
+            (moving.frames, moving.value)
+        };
+        let mut moved = transform(Kind::Move, &[1], 2.0);
+        assert_eq!(by(&moved), (3.0, 8.0));
+        moved.only = Some(Direction::Value);
+        assert_eq!(by(&moved), (0.0, 8.0));
         // What is written is not rounded.
-        let mut typed = transform(Kind::Move, &[1], 2.0);
-        typed.typed = "0.5".to_owned();
-        assert_eq!(points(&typed.apply(pulled(3.4, 8.0)))[1], (10.5, 10.0));
+        moved.only = None;
+        moved.typed = "0.5".to_owned();
+        assert_eq!(by(&moved), (0.5, 0.0));
     }
 
     #[test]
-    fn copies_leave_the_keys_and_are_selected() {
-        let copied = transform(Kind::Duplicate, &[0, 1], 1.0).apply(pulled(5.0, 0.0));
-        let frames: Vec<_> = points(&copied).iter().map(|(frame, _)| *frame).collect();
-        assert_eq!(frames, [0.0, 5.0, 10.0, 15.0, 20.0]);
-        let (_, _, chosen) = copied.keys.iter().next().unwrap();
-        assert_eq!(chosen.iter().copied().collect::<Vec<_>>(), [1, 3]);
-    }
-
-    #[test]
-    fn scaling_can_turn_keys_around_with_their_handles() {
-        let mut turned = transform(Kind::Scale(vec2(10.0, 0.0)), &[0, 1, 2], 1.0);
-        turned.only = Some(Direction::Time);
-        turned.typed = "-1".to_owned();
-        for curves in turned.original.curves.values_mut() {
-            let kind = HandleKind::Free;
-            let offset = vec2(2.0, 5.0);
-            curves.0[0].keys[1].right = Handle { kind, offset };
-        }
-        let edit = turned.apply(pulled(0.0, 0.0));
-        assert_eq!(points(&edit), [(0.0, 20.0), (10.0, 10.0), (20.0, 0.0)]);
-        let curves = edit.curves.values().next().unwrap();
-        assert_eq!(curves.0[0].keys[1].left.offset, vec2(-2.0, 5.0));
+    fn scaling_goes_on_whole_frames_unless_a_number_is_written() {
+        let center = vec2(10.0, 0.0);
+        let mut scaled = transform(Kind::Scale(center), &[0, 1, 2], 1.0);
+        scaled.only = Some(Direction::Time);
+        let scaling = scaled.scaling(center, pulled(30.0, 0.0));
+        assert_eq!((scaling.by, scaling.rounds_frames), (vec2(-2.0, 1.0), true));
+        scaled.typed = "-1".to_owned();
+        let scaling = scaled.scaling(center, pulled(30.0, 0.0));
+        assert_eq!(
+            (scaling.by, scaling.rounds_frames),
+            (vec2(-1.0, 1.0), false)
+        );
     }
 
     #[test]
     fn a_handle_is_pulled_from_where_it_was() {
-        let of = |transform: &Transform| {
-            let (entity, target) = transform.factors.keys().next().unwrap().clone();
-            Kind::Handle(entity, target, 1, true)
-        };
         let mut pull = transform(Kind::Move, &[1], 2.0);
-        pull.kind = of(&pull);
-        let handle = |edit: &Edit| edit.curves.values().next().unwrap().0[0].keys[1].right;
-        let before = handle(&pull.original);
-        let after = handle(&pull.apply(pulled(1.0, 4.0)));
-        assert!((after.offset - before.offset - vec2(1.0, 2.0)).length() < 1e-4);
-        assert_eq!(after.kind, HandleKind::Aligned);
+        let (entity, target) = pull.factors.keys().next().unwrap().clone();
+        let before = pull.original.curves[&entity].0[0].keys[1].right.offset;
+        pull.kind = Kind::Handle(entity, target, 1, true);
+        let after = pull.pulling(pulled(1.0, 4.0)).unwrap().offset;
+        assert!((after - before * vec2(1.0, 2.0) - vec2(1.0, 4.0)).length() < 1e-4);
     }
 }

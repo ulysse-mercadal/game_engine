@@ -1,6 +1,6 @@
 //! The curves, on the left of the keys.
 
-use crate::edit::Edit;
+use crate::curve_actions::{ChangeCurves, CurveOf, DeleteCurves};
 use crate::session::{CurveSet, Session};
 use crate::shown::{Channel, Row, RowKind, Shown};
 use editor_api::PanelContext;
@@ -77,8 +77,11 @@ pub fn row(
         let action = if is_muted { tr("Unmute") } else { tr("Mute") };
         let icon = if is_muted { Icon::Remove } else { Icon::Check };
         if icon_button(ui, icon, &format!("{action} {}", row.label)).clicked() {
-            let label = tr("Mute curves");
-            change(ctx, session, &set, label, |it| it.is_muted = !is_muted);
+            ctx.commands.act(&ChangeCurves {
+                curves: CurveOf::list(&set),
+                is_muted: Some(!is_muted),
+                ..ChangeCurves::default()
+            });
         }
         let action = if is_locked { tr("Unlock") } else { tr("Lock") };
         let name = format!("{action} {}", row.label);
@@ -88,8 +91,11 @@ pub fn row(
                 ui.set_opacity(0.25);
             }
             if icon_button(ui, Icon::Lock, &name).clicked() {
-                let label = tr("Lock curves");
-                change(ctx, session, &set, label, |it| it.is_locked = !is_locked);
+                ctx.commands.act(&ChangeCurves {
+                    curves: CurveOf::list(&set),
+                    is_locked: Some(!is_locked),
+                    ..ChangeCurves::default()
+                });
             }
         });
     });
@@ -109,7 +115,8 @@ fn row_menu(
         }
         let delete = Entry::new(tr("Delete the curves")).icon(Icon::Delete);
         if delete.show(ui).clicked() {
-            delete_curves(ctx, session, set);
+            let curves = CurveOf::list(set);
+            ctx.commands.act(&DeleteCurves { curves });
         }
     });
     if row.double_clicked() {
@@ -119,7 +126,7 @@ fn row_menu(
 
 /// Removes the selected curves, when the mouse is over the list. Returns whether the key was
 /// for it.
-pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &mut Session) -> bool {
+pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &Session) -> bool {
     if session.curves.is_empty() || !ui.rect_contains_pointer(area) || ui.ctx().text_edit_focused()
     {
         return false;
@@ -132,28 +139,10 @@ pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &mut Ses
                 .any(|key| input.consume_key(none, key))
     });
     if is_pressed {
-        let chosen = session.curves.clone();
-        delete_curves(ctx, session, &chosen);
+        let curves = CurveOf::list(&session.curves);
+        ctx.commands.act(&DeleteCurves { curves });
     }
     is_pressed
-}
-
-fn delete_curves(ctx: &mut PanelContext, session: &mut Session, chosen: &CurveSet) {
-    let mut edit = Edit::of_curves(ctx.world, chosen, &session.keys);
-    edit.delete_curves(chosen);
-    edit.run(ctx.world, ctx.commands, session, tr("Delete curves"));
-}
-
-fn change(
-    ctx: &mut PanelContext,
-    session: &mut Session,
-    chosen: &CurveSet,
-    label: &str,
-    change: impl FnMut(&mut animation_types::Curve),
-) {
-    let mut edit = Edit::of_curves(ctx.world, chosen, &session.keys);
-    edit.change_curves(chosen, change);
-    edit.run(ctx.world, ctx.commands, session, label);
 }
 
 fn curve_set(channels: &[Channel]) -> CurveSet {

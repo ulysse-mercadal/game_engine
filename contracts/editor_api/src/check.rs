@@ -38,6 +38,50 @@ pub fn check_values(
     whole.check(Some(info), value)
 }
 
+/// Finds what is missing in the items of lists, which have no usual value like the rest.
+///
+/// # Arguments
+///
+/// * `info` - The type of the value.
+/// * `value` - What was given.
+/// * `place` - Where the value is, for the text.
+pub fn missing_field(info: &'static TypeInfo, value: &Value, place: &str) -> Option<String> {
+    match (info, value) {
+        (TypeInfo::Struct(info), Value::Object(fields)) => info.iter().find_map(|field| {
+            let place = format!("{place}{}", field.name());
+            let is_list = matches!(field.type_info(), Some(TypeInfo::List(_)));
+            let place = if is_list { place } else { place + "." };
+            missing_field(field.type_info()?, fields.get(field.name())?, &place)
+        }),
+        (TypeInfo::List(info), Value::Array(items)) => {
+            let info = info.item_info()?;
+            let mut items = items.iter().enumerate();
+            items.find_map(|(index, item)| {
+                let place = format!("{place}[{index}].");
+                missing_in(info, item, &place).or_else(|| missing_field(info, item, &place))
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The first field that an item of a list does not have.
+///
+/// # Arguments
+///
+/// * `info` - The type of the item.
+/// * `item` - What was given.
+/// * `place` - Where it is, for the text.
+fn missing_in(info: &'static TypeInfo, item: &Value, place: &str) -> Option<String> {
+    let (TypeInfo::Struct(info), Value::Object(given)) = (info, item) else {
+        return None;
+    };
+    let mut fields = info.iter().map(NamedField::name);
+    let missing = fields.find(|name| !given.contains_key(*name))?;
+    let name = format!("{place}{missing}");
+    Some(tr_with("`{name}` is missing", &[("name", &name)]))
+}
+
 /// What is known about a value inside another one.
 #[derive(Clone, Copy)]
 struct Part<'a> {
