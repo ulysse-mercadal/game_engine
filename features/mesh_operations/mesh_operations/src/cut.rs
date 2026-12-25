@@ -74,6 +74,8 @@ impl Operation for LoopCut {
         }
     }
 
+    /// All the lines slide together, and the first one never goes past the end of the
+    /// edges.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         if self.edge as usize >= mesh.count(Domain::Edge) {
             return Err(OperationError::new("the edge to cut is not there anymore"));
@@ -82,7 +84,6 @@ impl Operation for LoopCut {
         let ring = edge_ring(mesh, &Topology::new(mesh), self.edge);
         let is_flipped: HashMap<_, _> = ring.into_iter().collect();
         let edges = membership(mesh.count(Domain::Edge), is_flipped.keys().copied());
-        // All the lines slide together, and the first one never goes past the end.
         let room = 1.0 / (cuts + 1) as f32;
         let slide = self.slide.clamp(-1.0, 1.0) * room;
         let part = |edge, cut: u32| {
@@ -107,11 +108,18 @@ struct Cut {
     lines: Vec<u32>,
 }
 
-/// Cuts some edges several times. `part` gives where each cut is on an edge, from 0 to 1.
+/// Cuts some edges several times.
 ///
-/// Faces with four sides get lines across when two opposite sides are cut, and a grid when all
-/// of them are. Triangles that are cut all around get smaller triangles. The others only get
-/// the new vertices.
+/// Faces with four sides get lines across when two opposite sides are cut, and a grid
+/// when all of them are. Triangles that are cut all around get smaller triangles. The
+/// others only get the new vertices.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `edges` - Whether to cut each edge.
+/// * `cuts` - How many times to cut each of them.
+/// * `part` - Gives where each cut is on an edge, from 0 to 1.
 fn cut_edges(
     mesh: &EditMesh,
     edges: &[bool],
@@ -127,7 +135,6 @@ fn cut_edges(
         builder.copy_vertex(vertex);
     }
     let mut pieces = Vec::new();
-    // The vertices of each edge with those that are added, from its first end to the other.
     let mut lines: Vec<Vec<u32>> = Vec::with_capacity(edges.len());
     let mut parts: Vec<Vec<f32>> = Vec::with_capacity(edges.len());
     for (edge, [a, b]) in (0..).zip(mesh.edges()) {
@@ -177,6 +184,12 @@ fn cut_edges(
 }
 
 /// About how many edges or faces there will be, whichever are more.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `edges` - Whether each edge is cut.
+/// * `cuts` - How many times each of them is cut.
 fn size_once_cut(mesh: &EditMesh, edges: &[bool], cuts: usize) -> usize {
     let faces = mesh.faces().map(|face| {
         let cut = face.edges().filter(|edge| edges[*edge as usize]);
@@ -194,7 +207,9 @@ struct Cutter<'a> {
     mesh: &'a EditMesh,
     topology: &'a Topology,
     builder: MeshBuilder<'a>,
+    /// The vertices of each edge with those that are added, from its first end to the other.
     lines: &'a [Vec<u32>],
+    /// Where each of them is on its edge, from 0 to 1.
     parts: &'a [Vec<f32>],
     /// Edges across faces.
     new: Vec<u32>,
@@ -203,6 +218,10 @@ struct Cutter<'a> {
 
 impl Cutter<'_> {
     /// The vertices of the side that starts at a corner, with where they are from it.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
     fn side(&self, corner: u32) -> Vec<(u32, f32)> {
         let edge = self.mesh.corner_edge(corner) as usize;
         let line = self.lines[edge].iter().copied();
@@ -216,6 +235,11 @@ impl Cutter<'_> {
         }
     }
 
+    /// Adds a face again, with the new vertices of its sides.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
     fn polygon(&mut self, face: u32) {
         let mut corners = Vec::new();
         for corner in self.mesh.face(face).indices() {
@@ -228,8 +252,14 @@ impl Cutter<'_> {
         self.builder.face(corners, Mix::copy(face));
     }
 
-    /// Cuts a face with four sides by lines from its side `first` to the opposite one, and by
-    /// `rows` lines the other way.
+    /// Cuts a face with four sides by lines from one side to the opposite one, and by
+    /// others across them.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    /// * `first` - The side, from 0 to 3, where the lines start.
+    /// * `rows` - How many lines go across them.
     fn grid(&mut self, face: u32, first: u32, rows: usize) {
         let start = self.mesh.face(face).indices().start;
         let corners = [0, 1, 2, 3].map(|side| start + (first + side) % 4);
@@ -239,7 +269,6 @@ impl Cutter<'_> {
         let mut left = self.side(corners[3]);
         left.reverse();
         let right = self.side(corners[1]);
-        // Lines from the near side to the far one, each with its vertices and their corners.
         let last = near.len() - 1;
         let columns = near
             .iter()
@@ -295,12 +324,17 @@ impl Cutter<'_> {
         }
     }
 
+    /// Cuts a triangle in smaller ones. They are between lines that start from its last
+    /// side and get shorter and shorter.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
     fn triangle(&mut self, face: u32) {
         let start = self.mesh.face(face).indices().start;
         let corners = [start, start + 1, start + 2];
         let sides = corners.map(|corner| self.side(corner));
         let count = self.cuts + 1;
-        // Lines that start from the last side, shorter and shorter.
         let rows = (0..=count).map(|row| {
             let points = (0..=count - row).map(|column| {
                 let [b, c] = [column, row].map(|step| step as f32 / count as f32);
@@ -338,6 +372,12 @@ impl Cutter<'_> {
         }
     }
 
+    /// Adds an edge that was not in the mesh before.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - The vertex at one end.
+    /// * `b` - The vertex at the other end.
     fn add_line(&mut self, a: u32, b: u32) {
         self.new.extend(self.builder.edge([a, b], Mix::nothing()));
     }

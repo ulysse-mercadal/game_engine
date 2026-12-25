@@ -54,10 +54,20 @@ impl Sender {
         }
     }
 
+    /// The sender that has this name in scripts. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|sender| sender.name() == name)
     }
 
+    /// Whether a side may send such a message.
+    ///
+    /// # Arguments
+    ///
+    /// * `side` - The side.
     pub fn allows(self, side: Side) -> bool {
         match self {
             Self::Client => side == Side::Client,
@@ -77,6 +87,12 @@ pub struct Field {
 }
 
 impl Protocol {
+    /// A message, with its place in the protocol. `None` if there is none with this
+    /// name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the message.
     pub fn message(&self, name: &str) -> Option<(usize, &Message)> {
         let mut messages = self.messages.iter().enumerate();
         messages.find(|(_, message)| message.name == name)
@@ -84,11 +100,12 @@ impl Protocol {
 
     /// Two games can only understand each other if they have the same. It only depends on
     /// what is sent, and not on what is done with it.
+    ///
+    /// This is FNV-1a, which is the same on every machine. The end of each text counts,
+    /// or "ab" and "c" would be the same as "a" and "bc".
     pub fn digest(&self) -> u64 {
-        // FNV-1a, which is the same on every machine.
         let mut digest = 0xcbf2_9ce4_8422_2325_u64;
         let mut add = |bytes: &[u8]| {
-            // The end counts, or "ab" and "c" would be "a" and "bc".
             for byte in bytes.iter().chain(&[0xff]) {
                 digest = (digest ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
             }
@@ -116,6 +133,11 @@ impl Protocol {
 mod tests {
     use super::*;
 
+    /// A protocol with one message, which has one field.
+    ///
+    /// # Arguments
+    ///
+    /// * `names` - Names of the message and of its field.
     fn protocol(names: [&str; 2]) -> Protocol {
         let field = Field {
             name: names[1].to_owned(),

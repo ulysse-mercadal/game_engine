@@ -41,6 +41,11 @@ pub enum ImportedLight {
 }
 
 impl ImportedModel {
+    /// A model with nothing in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Path of its file, from the folder of the assets.
     pub fn new(path: impl Into<String>) -> Self {
         Self {
             path: path.into(),
@@ -56,11 +61,19 @@ impl ImportedModel {
     /// Full name of an asset. It must be the same each time the file is read, because
     /// scenes keep it. Use the names written in the file rather than positions, which
     /// move when the file is changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `asset` - Name of the asset in the file.
     pub fn name(&self, asset: &str) -> String {
         format!("{}#{asset}", self.path)
     }
 
     /// Adds a warning, unless the same one is already there.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - The warning.
     pub fn warn(&mut self, message: impl Into<String>) {
         let message = message.into();
         if !self.warnings.contains(&message) {

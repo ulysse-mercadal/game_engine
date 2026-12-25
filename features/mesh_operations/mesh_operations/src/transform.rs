@@ -19,7 +19,13 @@ pub struct Spread {
 }
 
 impl Spread {
-    /// For each vertex, how much it follows the selected ones, from 0 to 1.
+    /// For each vertex, how much it follows the selected ones, from 0 to 1. Hidden
+    /// vertices do not follow.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `selected` - Whether each vertex is selected.
     fn weights(self, mesh: &EditMesh, selected: &[bool]) -> Vec<f32> {
         if self.radius <= 0.0 {
             return selected.iter().map(|it| f32::from(*it)).collect();
@@ -40,12 +46,23 @@ impl Spread {
     }
 
     /// The wheel changes the radius.
+    ///
+    /// # Arguments
+    ///
+    /// * `gesture` - What the user did.
     fn follow(self, gesture: &Gesture) -> Self {
         let radius = self.radius * 1.1_f32.powi(gesture.scrolled);
         Self { radius, ..self }
     }
 }
 
+/// How far each vertex is from the closest selected one, in a straight line.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selected` - Whether each vertex is selected.
+/// * `longest` - How far to look. Farther vertices get an infinite distance.
 fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     let positions = mesh.positions().iter().zip(selected);
     let sources = positions.clone().filter(|(_, is_selected)| **is_selected);
@@ -57,6 +74,13 @@ fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     distances.collect()
 }
 
+/// How far each vertex is from the closest selected one, along the edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selected` - Whether each vertex is selected.
+/// * `longest` - How far to look. The distance of farther vertices is not exact, and can be infinite.
 fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     /// The closest one comes out of the heap first.
     #[derive(PartialEq)]
@@ -96,7 +120,13 @@ fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Ve
     distances
 }
 
-/// Moves the selected vertices with `change`, and those around them as much as they follow.
+/// Moves the selected vertices, and those around them as much as they follow.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `spread` - How the vertices around follow.
+/// * `change` - Gives the new position of a vertex from the old one.
 fn move_vertices(
     mesh: &EditMesh,
     spread: Spread,

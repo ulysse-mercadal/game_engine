@@ -19,6 +19,11 @@ pub trait System: Send + Sync {
     /// Everything `run` reads and writes. It is only asked once.
     fn access(&self) -> Access;
 
+    /// Runs the system once.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the system can use.
     fn run(&mut self, ctx: &mut SystemContext<'_>);
 }
 
@@ -33,6 +38,7 @@ pub struct SystemContext<'w> {
 }
 
 impl<'w> SystemContext<'w> {
+    /// The time that this system sees.
     pub fn time(&self) -> Time {
         self.time
     }
@@ -43,17 +49,28 @@ impl<'w> SystemContext<'w> {
         Query::new(self.world, self.ticks)
     }
 
-    /// Whether queries stopped seeing the component of some entity since the last run, see
-    /// [`World::lost_since`]. Panics if the system did not declare a query that reads it.
+    /// Whether queries stopped seeing the component of some entity since the last run,
+    /// see [`World::lost_since`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the system did not declare a query that reads it.
     pub fn lost<T: Component>(&self) -> bool {
         self.check(Access::new().query::<&T>());
         self.world.lost_after::<T>(self.ticks.last_run)
     }
 
-    /// See [`World::sources`]. Panics if the system did not declare a query that
-    /// reads this relation.
+    /// See [`World::sources`]. Systems ask for each entity, so the message of the error, which is
+    /// slow to prepare, is only made when there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The entity that the relation points to.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the system did not declare a query that reads this relation.
     pub fn sources<R: Relation>(&self, target: Entity) -> &'w [Entity] {
-        // Systems ask for each entity: only the message of the error is slow to prepare.
         if !self.access.has_component::<R>() {
             self.check(Access::new().query::<&R>());
         }
@@ -79,6 +96,10 @@ impl<'w> SystemContext<'w> {
     }
 
     /// Sends an event. Other systems can read it from the next phase on.
+    ///
+    /// # Arguments
+    ///
+    /// * `event` - The event.
     pub fn emit<E: Event>(&mut self, event: E) {
         self.deferred().emit(event);
     }
@@ -88,6 +109,15 @@ impl<'w> SystemContext<'w> {
         Deferred::new(&self.world.entities, self.queue)
     }
 
+    /// Stops a system that uses something it did not declare.
+    ///
+    /// # Arguments
+    ///
+    /// * `requested` - What it wants to use.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the access of the system does not cover it.
     fn check(&self, requested: Access) {
         if let Some(missing) = self.access.first_missing(&requested) {
             panic!("undeclared access: the system {missing}");
@@ -103,6 +133,13 @@ pub struct FnSystem<F> {
 }
 
 impl<F: FnMut(&mut SystemContext<'_>) + Send + Sync> FnSystem<F> {
+    /// Makes a system from a function.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the system.
+    /// * `access` - What the function reads and writes.
+    /// * `run` - The function.
     pub fn new(name: impl Into<String>, access: Access, run: F) -> Self {
         Self {
             name: name.into(),

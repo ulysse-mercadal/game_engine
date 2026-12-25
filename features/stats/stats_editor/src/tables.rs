@@ -5,6 +5,11 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// What the last frame cost, in numbers.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `ctx` - What the panel can use.
 pub fn tables(ui: &mut Ui, ctx: &PanelContext) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let stats = ctx.stats;
@@ -30,6 +35,12 @@ pub fn tables(ui: &mut Ui, ctx: &PanelContext) {
     section(ui, name, tr("Components"), 0.0, |ui| components(ui, stats));
 }
 
+/// What the frame cost on the processor.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `ctx` - What the panel can use.
 fn processor(ui: &mut Ui, ctx: &PanelContext) {
     let stats = ctx.stats;
     let components = stats.components.iter();
@@ -45,7 +56,12 @@ fn processor(ui: &mut Ui, ctx: &PanelContext) {
     row(ui, tr("Memory of the components"), &bytes(memory as u64));
 }
 
-/// Adds up the views that are shown.
+/// What the frame cost on the graphics card. It adds up the views that are shown.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `ctx` - What the panel can use.
 fn card(ui: &mut Ui, ctx: &PanelContext) {
     let views = &ctx.stats.views;
     let sum = |of: fn(&ViewStats) -> u64| views.iter().map(of).sum::<u64>();
@@ -64,6 +80,12 @@ fn card(ui: &mut Ui, ctx: &PanelContext) {
 }
 
 /// What the scene has in a view, with the names that the user knows.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `ctx` - What the panel can use.
+/// * `view` - The view.
 fn counts(ui: &mut Ui, ctx: &PanelContext, view: &ViewStats) {
     let labels = ctx.extensions.get::<CountLabels>();
     let labels = labels.filter_map(|label| label.call(|label| (label.count, label.label)));
@@ -74,9 +96,15 @@ fn counts(ui: &mut Ui, ctx: &PanelContext, view: &ViewStats) {
     }
 }
 
+/// The time of each pass of a view. What is drawn over the scene has the name of its
+/// pipeline in front, which is only shown in the details.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `view` - The view.
 fn passes(ui: &mut Ui, view: &ViewStats) {
     for pass in &view.frame.passes {
-        // What is drawn over the scene has the name of its pipeline in front.
         let name = pass.node.rsplit('/').next().unwrap_or(&pass.node);
         let time = measured(pass.time.map(|time| time.average));
         let details = tr_with(
@@ -92,6 +120,12 @@ fn passes(ui: &mut Ui, view: &ViewStats) {
     caption(ui, tr("Average times"));
 }
 
+/// How many components of each kind there are, and their memory.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `stats` - What was measured.
 fn components(ui: &mut Ui, stats: &Stats) {
     for component in stats.components.iter().filter(|it| it.count > 0) {
         let memory = bytes(component.memory_bytes as u64);
@@ -102,11 +136,20 @@ fn components(ui: &mut Ui, stats: &Stats) {
 /// What the card does not tell.
 const UNKNOWN: &str = "not measured";
 
+/// A time for the user, who is told when it is not known.
+///
+/// # Arguments
+///
+/// * `time` - The time.
 fn measured(time: Option<Duration>) -> String {
     time.map_or_else(|| tr(UNKNOWN).to_owned(), milliseconds)
 }
 
-/// With spaces between the thousands.
+/// A number for the user, with spaces between the thousands.
+///
+/// # Arguments
+///
+/// * `value` - The number.
 fn thousands(value: u64) -> String {
     let digits = value.to_string();
     let mut text = String::new();
@@ -119,6 +162,13 @@ fn thousands(value: u64) -> String {
     text
 }
 
+/// Shows a value with its name. The whole name shows under the mouse if it was cut.
+///
+/// # Arguments
+///
+/// * `ui` - Where to show it.
+/// * `name` - The name, on the left.
+/// * `value` - The value, on the right.
 fn row(ui: &mut Ui, name: &str, value: &str) -> Response {
     let theme = Theme::of(ui);
     let space = vec2(ui.available_width() - 8.0, size::ROW - 1.0);
@@ -136,10 +186,20 @@ fn row(ui: &mut Ui, name: &str, value: &str) -> Response {
     }
 }
 
+/// A time for the user.
+///
+/// # Arguments
+///
+/// * `time` - The time.
 fn milliseconds(time: Duration) -> String {
     format!("{:.2} ms", time.as_secs_f64() * 1000.0)
 }
 
+/// A size for the user.
+///
+/// # Arguments
+///
+/// * `bytes` - The size in bytes.
 fn bytes(bytes: u64) -> String {
     let kibibytes = bytes as f64 / 1024.0;
     let (size, text) = match kibibytes < 1024.0 {

@@ -32,11 +32,17 @@ pub struct Object {
 }
 
 impl Content {
+    /// Turns the nodes of a file into objects. The parent of a node must come before
+    /// it: any other one is a mistake of the importer, and the node then goes in the
+    /// model itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `nodes` - The nodes.
     pub fn new(nodes: &[ImportedNode]) -> Self {
         let mut list = List::default();
         let mut positions = Vec::with_capacity(nodes.len());
         for node in nodes {
-            // A parent that is not in the list yet is a mistake of the importer.
             let parent = node.parent.and_then(|parent| positions.get(parent));
             positions.push(list.add_node(node, parent.copied()));
         }
@@ -57,7 +63,12 @@ struct List {
 }
 
 impl List {
-    /// Returns the position of its object.
+    /// Adds a node. Returns the position of its object.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - The node.
+    /// * `parent` - Position of the object of its parent.
     fn add_node(&mut self, node: &ImportedNode, parent: Option<usize>) -> usize {
         let (point_light, sun) = match node.light.clone() {
             Some(ImportedLight::Point(light)) => (Some(light), None),
@@ -88,6 +99,12 @@ impl List {
     }
 
     /// An entity only draws one mesh, so the others go in children.
+    ///
+    /// # Arguments
+    ///
+    /// * `parent` - Position of the object that has these meshes.
+    /// * `meshes` - The meshes.
+    /// * `others` - What each of them also gets.
     fn add_parts(&mut self, parent: usize, meshes: &[MeshInstance], others: &[ImportedComponent]) {
         for (index, mesh) in meshes.iter().enumerate() {
             self.add(Object {
@@ -100,6 +117,11 @@ impl List {
         }
     }
 
+    /// Adds an object. Returns its position.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
     fn add(&mut self, mut object: Object) -> usize {
         object.key = self.create_key(&object);
         object.given = object.given();
@@ -107,7 +129,12 @@ impl List {
         self.objects.len() - 1
     }
 
+    /// What tells an object from the others, from one version of the file to the next.
     /// Several objects can have the same name in the same parent.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
     fn create_key(&mut self, object: &Object) -> String {
         let name = &object.name.0;
         let base = match object.parent {
@@ -143,6 +170,11 @@ impl Object {
     }
 }
 
+/// What the file gives for a component that only the importer knows.
+///
+/// # Arguments
+///
+/// * `component` - The component.
 pub fn give_other(component: &ImportedComponent) -> GivenComponent {
     GivenComponent {
         id: component.id().to_owned(),
@@ -150,6 +182,11 @@ pub fn give_other(component: &ImportedComponent) -> GivenComponent {
     }
 }
 
+/// What the file gives for a component.
+///
+/// # Arguments
+///
+/// * `component` - The component.
 pub fn give<C: Component + Debug>(component: &C) -> GivenComponent {
     GivenComponent {
         id: C::ID.to_owned(),

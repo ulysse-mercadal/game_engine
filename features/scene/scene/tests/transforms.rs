@@ -12,11 +12,23 @@ fn engine() -> Engine {
     engine
 }
 
+/// Runs a frame, which must not fail.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
 fn update(engine: &mut Engine) {
     let failures = engine.update(Duration::ZERO);
     assert!(failures.is_empty(), "{failures:?}");
 }
 
+/// Checks where an entity is in the world.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `entity` - The entity.
+/// * `expected` - Where it must be.
 #[track_caller]
 fn assert_at(engine: &Engine, entity: Entity, expected: [f32; 3]) {
     let global = engine.world().get::<GlobalTransform>(entity);
@@ -112,6 +124,11 @@ fn an_object_looks_where_it_is_told() {
 }
 
 /// Where an entity should be, computed from nothing.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
 fn expected_place(world: &World, entity: Entity) -> Option<Affine3A> {
     let places = world.query::<(&Transform, Option<&ChildOf>)>();
     let (place, parent) = places.get(entity)?;
@@ -119,13 +136,13 @@ fn expected_place(world: &World, entity: Entity) -> Option<Affine3A> {
     Some(parent.unwrap_or_default() * place.affine())
 }
 
+/// One of the changes moves a parent and its child at once.
 #[test]
 fn every_change_reaches_the_places() {
     type Step = fn(&mut World, &[Entity]);
     let steps: [Step; 13] = [
         |world, all| world.get_mut::<Transform>(all[0]).unwrap().translation.x = 3.0,
         |world, all| world.get_mut::<Transform>(all[2]).unwrap().translation.y = 5.0,
-        // A parent and its child at once.
         |world, all| {
             for entity in [all[2], all[1]] {
                 world.get_mut::<Transform>(entity).unwrap().translation.z += 2.0;

@@ -49,15 +49,31 @@ impl System for BrokenAccess {
     fn run(&mut self, _ctx: &mut SystemContext<'_>) {}
 }
 
+/// A system that always panics.
+///
+/// # Arguments
+///
+/// * `name` - Its name.
 fn failing(name: &'static str) -> impl System + 'static {
     FnSystem::new(name, Access::new(), move |_| panic!("{name} is broken"))
 }
 
+/// Name of each system.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
 fn system_names(engine: &Engine) -> Vec<String> {
     let stats = engine.schedule().stats().into_iter();
     stats.map(|system| system.name).collect()
 }
 
+/// Why a plugin was stopped.
+///
+/// # Arguments
+///
+/// * `engine` - The engine.
+/// * `id` - Id of the plugin.
 fn failure(engine: &Engine, id: &str) -> String {
     match engine.plugin_state(id) {
         Some(PluginState::Failed(reason)) => reason.clone(),
@@ -111,6 +127,7 @@ fn panicking_destructors_do_not_stop_a_reload() {
     assert!(system_names(&engine).is_empty());
 }
 
+/// The child is broken too, so fixing its parent must not start it.
 #[test]
 fn every_failure_of_a_frame_finds_its_plugin() {
     let mut engine = Engine::default();
@@ -127,7 +144,6 @@ fn every_failure_of_a_frame_finds_its_plugin() {
     assert_eq!(failure(&engine, "parent"), "system `a` failed: a is broken");
     assert_eq!(failure(&engine, "child"), "system `c` failed: c is broken");
 
-    // The child is still broken, fixing its parent must not start it.
     engine.install(vec![plugin("parent", &[], |_| {})]).unwrap();
     failure(&engine, "child");
 }

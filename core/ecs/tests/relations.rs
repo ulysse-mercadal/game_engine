@@ -16,6 +16,11 @@ struct AimsAt {
     accuracy: f32,
 }
 
+/// A link to a target.
+///
+/// # Arguments
+///
+/// * `target` - The target.
 fn aim(target: Entity) -> AimsAt {
     AimsAt {
         target,
@@ -23,10 +28,17 @@ fn aim(target: Entity) -> AimsAt {
     }
 }
 
+/// Spawns a child.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `parent` - Its parent.
 fn spawn_child(world: &mut World, parent: Entity) -> Entity {
     world.spawn(ChildOf(parent)).unwrap()
 }
 
+/// Setting the same parent again changes nothing.
 #[test]
 fn children_follow_every_change_of_parent() {
     let mut world = World::new();
@@ -35,7 +47,6 @@ fn children_follow_every_change_of_parent() {
     assert_eq!(world.sources::<ChildOf>(a), children);
 
     world.insert(children[0], ChildOf(b)).unwrap();
-    // The same parent again changes nothing.
     world.insert(children[1], ChildOf(a)).unwrap();
     assert_eq!(world.sources::<ChildOf>(a), &children[1..]);
     assert_eq!(world.sources::<ChildOf>(b), [children[0]]);
@@ -113,6 +124,7 @@ fn losing_a_target_only_removes_the_link() {
     assert_eq!(*removed.lock().unwrap(), [(turret, 0.5)]);
 }
 
+/// Entities may still aim at each other, with a relation that does not own them.
 #[test]
 fn a_parent_cannot_become_its_own_descendant() {
     let mut world = World::new();
@@ -131,7 +143,6 @@ fn a_parent_cannot_become_its_own_descendant() {
     assert!(!world.has::<ChildOf>(root));
     assert_eq!(world.sources::<ChildOf>(leaf), []);
 
-    // Entities may aim at each other.
     world.insert(root, aim(child)).unwrap();
     world.insert(child, aim(root)).unwrap();
     world.despawn(root);
@@ -228,18 +239,23 @@ fn a_new_entity_can_have_children_right_away() {
     assert_eq!(world.sources::<ChildOf>(parent), [child]);
 }
 
+/// Rebuilds the storage of a component, like a plugin that was reloaded.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn rebuild<T: Component>(world: &mut World) {
     let descriptor = ComponentDescriptor::of::<T>();
     let prepared = world.prepare_components(&[descriptor]).unwrap();
     world.commit_components(prepared);
 }
 
+/// The storage is no longer in the order of the links when it is rebuilt.
 #[test]
 fn links_survive_a_rebuilt_storage() {
     let mut world = World::new();
     let parent = world.spawn(()).unwrap();
     let children = [(); 4].map(|()| spawn_child(&mut world, parent));
-    // The storage is no longer in the order of the links.
     world.despawn(children[0]);
     world.set_enabled::<ChildOf>(children[2], false);
 
@@ -277,6 +293,10 @@ fn migration_that_creates_cycles_cuts_each_one_once() {
     struct ChildOfNext(Entity);
 
     /// Moves targets 4 places back: 0 and 1 then point to each other, like 2 and 3.
+    ///
+    /// # Arguments
+    ///
+    /// * `old` - The saved data.
     fn to_next(_: u32, old: Value) -> Result<Value, MigrationError> {
         let old: Entity = serde_json::from_value(old).unwrap();
         let next = Entity::new(old.index() - 4, 0);
@@ -296,6 +316,12 @@ fn migration_that_creates_cycles_cuts_each_one_once() {
 /// Parent of each entity that is alive.
 type Model = BTreeMap<Entity, Option<Entity>>;
 
+/// An entity, its parent, and so on up to the top.
+///
+/// # Arguments
+///
+/// * `model` - The parent of each entity.
+/// * `entity` - The entity.
 fn ancestors(model: &Model, entity: Entity) -> impl Iterator<Item = Entity> {
     std::iter::successors(Some(entity), |entity| model[entity])
 }

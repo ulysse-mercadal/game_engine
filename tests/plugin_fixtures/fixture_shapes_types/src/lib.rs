@@ -29,8 +29,10 @@ engine_api::extension_point! {
 /// The second version moves `name`, so that calling an item of the other version
 /// would run the wrong function.
 pub trait ShapeKind: Send + Sync {
+    /// How large it is. Only the second version of the plugin has it.
     #[cfg(second_version)]
     fn area(&self) -> f64;
 
+    /// What it is called.
     fn name(&self) -> &str;
 }

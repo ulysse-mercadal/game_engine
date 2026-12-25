@@ -23,6 +23,13 @@ impl LogicPlugin for TestPlugin {
     }
 }
 
+/// A plugin made from a function.
+///
+/// # Arguments
+///
+/// * `id` - Its id.
+/// * `dependencies` - Ids of the plugins that it needs.
+/// * `register` - What it declares.
 pub fn plugin(
     id: &'static str,
     dependencies: &[&'static str],
@@ -36,6 +43,11 @@ pub fn plugin(
     })
 }
 
+/// A system that does nothing.
+///
+/// # Arguments
+///
+/// * `name` - Its name.
 pub fn idle(name: &str) -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     FnSystem::new(name, Access::new(), |_| {})
 }

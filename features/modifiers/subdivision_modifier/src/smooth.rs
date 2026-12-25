@@ -3,19 +3,33 @@
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, names};
 use glam::Vec3;
 
-/// For how many levels each edge stays sharp, from its crease.
+/// For how many levels each edge stays sharp, from its crease. Small creases need more
+/// precision than large ones, so it follows their square.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 pub fn sharpness(mesh: &EditMesh) -> Vec<f32> {
     let edges = 0..mesh.count(Domain::Edge) as u32;
     let creases = edges.map(|edge| mesh.value::<f32>(Domain::Edge, names::CREASE, edge));
     let sharpness = creases.map(|crease| match crease >= 1.0 {
         true => f32::INFINITY,
-        // Small creases need more precision than large ones.
         false => crease.max(0.0).powi(2) * 10.0,
     });
     sharpness.collect()
 }
 
-/// One level. Also returns the sharpness of the new edges.
+/// Subdivides the mesh once. Also returns the sharpness of the new edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `sharp` - For how many levels each edge stays sharp.
+/// * `is_simple` - Whether vertices stay where they are, so that the shape does not get round.
+///
+/// # Panics
+///
+/// Panics if `sharp` has fewer values than the mesh has edges.
 pub fn subdivide(mesh: &EditMesh, sharp: &[f32], is_simple: bool) -> (EditMesh, Vec<f32>) {
     let topology = Topology::new(mesh);
     let rules = Rules {
@@ -79,12 +93,22 @@ struct Rules<'a> {
 }
 
 impl Rules<'_> {
+    /// The middle of an edge.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
     fn middle(&self, edge: u32) -> Vec3 {
         let [a, b] = self.mesh.edges()[edge as usize].map(|end| self.mesh.position(end));
         a.midpoint(b)
     }
 
-    /// From 0 to 1. The borders of a mesh are always sharp.
+    /// How sharp an edge is for this level, from 0 to 1. The borders of a mesh are
+    /// always sharp.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
     fn is_sharp(&self, edge: u32) -> f32 {
         match self.topology.edge_corners(edge).len() {
             2 => self.sharp[edge as usize].min(1.0),
@@ -92,6 +116,11 @@ impl Rules<'_> {
         }
     }
 
+    /// Where the new vertex of an edge is.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
     fn edge(&self, edge: u32) -> Vec3 {
         let middle = self.middle(edge);
         let faces = self.topology.edge_faces(edge);
@@ -103,6 +132,12 @@ impl Rules<'_> {
         }
     }
 
+    /// Where a vertex goes. One between two sharp edges is on a line, and follows it.
+    /// With more of them, it is a corner and stays.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
     fn vertex(&self, vertex: u32) -> Vec3 {
         let place = self.mesh.position(vertex);
         let edges = self.topology.vertex_edges(vertex);
@@ -110,7 +145,6 @@ impl Rules<'_> {
         let sharp: Vec<_> = sharp.copied().collect();
         match sharp[..] {
             [] | [_] => self.round(vertex, edges),
-            // It is on a line, and follows it.
             [a, b] => {
                 let line = (place * 2.0 + self.middle(a) + self.middle(b)) / 4.0;
                 let strength = (self.is_sharp(a) + self.is_sharp(b)) / 2.0;
@@ -130,6 +164,12 @@ impl Rules<'_> {
         }
     }
 
+    /// Where a vertex goes when none of its edges is sharp.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    /// * `edges` - The edges around it.
     fn round(&self, vertex: u32, edges: &[u32]) -> Vec3 {
         let place = self.mesh.position(vertex);
         let faces = self.topology.vertex_faces(vertex);

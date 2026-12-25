@@ -15,9 +15,12 @@ impl LightMask {
     pub const SIZE: [u32; 2] = [1024, 512];
     pub const LEVELS: u32 = 10;
 
-    /// `levels` hold red, green, blue and alpha, row by row from the top. The colors are those
-    /// of a screen, and alpha is not used. `None` unless there are as many levels as needed,
-    /// with the right sizes.
+    /// A mask from its pixels. `None` unless there are as many levels as needed, with
+    /// the right sizes.
+    ///
+    /// # Arguments
+    ///
+    /// * `levels` - Red, green, blue and alpha, row by row from the top, from the largest level to the smallest. The colors are those of a screen, and alpha is not used.
     pub fn new(levels: Vec<Vec<u8>>) -> Option<Self> {
         let sizes = levels.iter().map(Vec::len);
         let expected = (0..Self::LEVELS).map(|level| {
@@ -27,6 +30,11 @@ impl LightMask {
         sizes.eq(expected).then_some(Self { levels })
     }
 
+    /// Width and height of a level.
+    ///
+    /// # Arguments
+    ///
+    /// * `level` - The level, from 0 for the largest, less than [`LEVELS`](Self::LEVELS).
     pub fn level_size(level: u32) -> [u32; 2] {
         Self::SIZE.map(|side| side >> level)
     }

@@ -4,6 +4,11 @@ use common::{Position, Velocity};
 use ecs::{ChildOf, ComponentDescriptor, Entity, Host, Inactive, Lifecycle, World};
 use std::sync::{Arc, Mutex};
 
+/// The entities whose position queries see.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn seen(world: &World) -> Vec<Entity> {
     let positions = world.query::<(Entity, &Position)>();
     let mut seen: Vec<_> = positions.iter().map(|(entity, _)| entity).collect();
@@ -12,6 +17,10 @@ fn seen(world: &World) -> Vec<Entity> {
 }
 
 /// An entity, its child, and the child of its child.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn family(world: &mut World) -> [Entity; 3] {
     let top = world.spawn(Position(0.0)).unwrap();
     let middle = world.spawn((Position(1.0), ChildOf(top))).unwrap();
@@ -73,6 +82,7 @@ fn both_the_entity_and_its_parent_have_to_be_active() {
     assert_eq!(seen(&world), [top, middle, bottom]);
 }
 
+/// What says who the parent of an entity is stays visible.
 #[test]
 fn what_is_added_later_is_put_aside_too() {
     let mut world = World::new();
@@ -80,7 +90,6 @@ fn what_is_added_later_is_put_aside_too() {
     world.insert(entity, Position(1.0)).unwrap();
     let child = world.spawn((ChildOf(entity), Position(2.0))).unwrap();
     assert_eq!(seen(&world), []);
-    // What says who its parent is stays visible.
     assert_eq!(world.query::<&ChildOf>().iter().count(), 1);
 
     world.despawn(entity);

@@ -4,11 +4,19 @@ use mesh_testing::{assert_ball, cube, grid, volume};
 use modeling_types::{Modifier, Places};
 use subdivision_modifier::Subdivision;
 
+/// The mesh once it is subdivided.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `levels` - How many times to do it.
+/// * `is_simple` - Whether vertices stay where they are.
 fn subdivided(mesh: &EditMesh, levels: u32, is_simple: bool) -> EditMesh {
     let modifier = Subdivision { levels, is_simple };
     modifier.apply(mesh, &Places::default()).unwrap()
 }
 
+/// These are the known values for a cube from -1 to 1.
 #[test]
 fn a_cube_becomes_a_ball() {
     assert_eq!(subdivided(&cube(), 0, false), cube());
@@ -17,7 +25,6 @@ fn a_cube_becomes_a_ball() {
         assert_ball(&ball);
         assert_eq!(ball.count(Domain::Face), 6 * 4_usize.pow(levels));
     }
-    // Known values for a cube from -1 to 1.
     let once = subdivided(&cube(), 1, false);
     assert!(once.position(7).distance(Vec3::splat(5.0 / 9.0)) < 1e-5);
     let edge = once.position(8).abs();
