@@ -1,11 +1,13 @@
 //! Reads glTF 2.0 files, `.gltf` and `.glb`.
 
+mod clips;
 mod images;
 mod materials;
 mod meshes;
 mod names;
 mod nodes;
 mod resources;
+mod skins;
 mod validate;
 
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
@@ -50,9 +52,6 @@ impl Importer for GltfImporter {
         for name in document.extensions_used().filter(is_unknown) {
             model.warn(format!("`{name}` is ignored"));
         }
-        if document.animations().len() + document.skins().len() > 0 {
-            model.warn("animations and skins are ignored");
-        }
         let content = FileContent {
             buffers: resources::read_buffers(file, &document, blob)?,
             names: Names::new(&model, &document),
@@ -61,6 +60,8 @@ impl Importer for GltfImporter {
         images::import(&mut model, file, &content);
         materials::import(&mut model, &content);
         meshes::import(&mut model, &content);
+        skins::import(&mut model, &content);
+        clips::import(&mut model, &content);
         nodes::import(&mut model, &content)?;
         Ok(model)
     }
