@@ -100,7 +100,7 @@ fn bevy_world(entities: usize) -> bevy::World {
     world
 }
 
-/// Reads and writes two components of every entity.
+/// Changes a component of every entity from another one.
 ///
 /// # Arguments
 ///

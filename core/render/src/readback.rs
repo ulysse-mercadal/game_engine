@@ -57,8 +57,9 @@ impl Readback {
         }
     }
 
-    /// Waits for the pixels. Another thread that polls the same device may be the one
-    /// that tells they are there, a bit later.
+    /// Waits for the pixels. If another thread polls the same device, that thread may
+    /// be the one that receives the answer of the card, so the pixels can come a bit
+    /// after the poll.
     ///
     /// # Arguments
     ///

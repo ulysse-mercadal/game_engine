@@ -84,7 +84,7 @@ impl Renderer {
     /// # Arguments
     ///
     /// * `adapter` - The card.
-    /// * `device` - What was opened from it.
+    /// * `device` - The device, which must have been opened from `adapter`.
     /// * `queue` - Where to send the commands.
     pub fn new(adapter: &Adapter, device: Device, queue: Queue) -> Self {
         Self {
@@ -212,9 +212,9 @@ impl Renderer {
         result.map(|()| self.changed.extend(values))
     }
 
-    /// Changes parameters, and makes the layout again if a node is turned on or off.
-    /// Even if this fails, the layout is made again at the next frame, because some
-    /// nodes may be prepared for ports they will not have.
+    /// Changes parameters. When a node is turned on or off, the layout is made again at
+    /// the next frame even if it fails here, because some nodes may be prepared for
+    /// ports they will not have.
     ///
     /// # Arguments
     ///

@@ -22,8 +22,8 @@ pub trait Host {
     ///
     /// # Errors
     ///
-    /// Fails if it clashes with a known component, if its definition changed, or if the
-    /// world is closed.
+    /// Fails if it clashes with a known component, if its definition changed, or if it
+    /// is not known yet and the world is closed.
     fn register<T: Component>(&mut self) -> Result<(), EcsError>;
 
     /// The same as [`Host::register`], for a component whose type is not known.
@@ -34,8 +34,8 @@ pub trait Host {
     ///
     /// # Errors
     ///
-    /// Fails if it clashes with a known component, if its definition changed, or if the
-    /// world is closed.
+    /// Fails if it clashes with a known component, if its definition changed, or if it
+    /// is not known yet and the world is closed.
     fn register_descriptor(&mut self, descriptor: ComponentDescriptor) -> Result<(), EcsError>;
 
     /// Rebuilds the storage of these components to match new definitions, for a
@@ -140,6 +140,11 @@ pub trait Host {
     fn remove_resource_by_id(&mut self, id: &str) -> bool;
 
     /// Lets a closed world accept this event.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the event has subscribers built against another version of it, or if
+    /// the world is closed and the event was not declared for this version.
     fn declare_event<E: Event>(&mut self);
 
     /// Calls `callback` for each event of this type, at the next flush.
@@ -150,13 +155,15 @@ pub trait Host {
     ///
     /// # Panics
     ///
-    /// Panics if the world is closed.
+    /// Panics if the world is closed, or if the event has subscribers built against
+    /// another version of it.
     fn subscribe<E: Event>(
         &mut self,
         callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
     ) -> SubscriptionId;
 
-    /// Calls `callback` when a component is attached to or detached from an entity.
+    /// Calls `callback` at a moment of the life of a component: when it is attached,
+    /// removed, enabled or disabled.
     ///
     /// # Arguments
     ///

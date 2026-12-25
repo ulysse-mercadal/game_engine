@@ -73,7 +73,8 @@ impl Schedule {
     ///
     /// # Errors
     ///
-    /// Fails if the order asked for is not possible.
+    /// Fails if the systems of a phase wait for each other, or if two of them have the
+    /// same name.
     pub fn add(
         &mut self,
         phase: Phase,
@@ -104,7 +105,8 @@ impl Schedule {
     ///
     /// # Errors
     ///
-    /// Fails if the order asked for is not possible.
+    /// Fails if the systems of a phase wait for each other, or if two of them have the
+    /// same name.
     pub fn swap(
         &mut self,
         removed: &[SystemId],

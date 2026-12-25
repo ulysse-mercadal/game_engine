@@ -230,7 +230,8 @@ impl<T> Column<T> {
         self.last_loss
     }
 
-    /// Whether the component itself is enabled, even if its entity is inactive.
+    /// Whether the component itself is enabled, even if its entity is inactive. `None`
+    /// if the entity does not have it.
     ///
     /// # Arguments
     ///

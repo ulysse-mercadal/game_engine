@@ -111,7 +111,8 @@ impl World {
         Ok(root)
     }
 
-    /// Forgets a prefab. Its instances stay, but no longer follow anything.
+    /// Forgets a prefab, and returns it. `None` if there is none with this name. Its
+    /// instances stay, but no longer follow anything.
     ///
     /// # Arguments
     ///
@@ -335,7 +336,8 @@ impl World {
         Some((node, self.members_of(&instance.prefab, instance.root)))
     }
 
-    /// Whether an entity is a part of an instance of this prefab, but not its root.
+    /// Whether an entity is a part of an instance of this prefab, or below one, but not
+    /// the root of an instance.
     ///
     /// # Arguments
     ///
