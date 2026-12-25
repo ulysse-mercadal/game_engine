@@ -2,7 +2,7 @@
 
 use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh, names};
-use editor_api::egui::{Pos2, Rect};
+use editor_api::egui::{Pos2, Rect, Vec2};
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::MeshRays;
 use scene_editor_types::{Projection, Ray};
@@ -45,6 +45,16 @@ pub enum Zone {
 }
 
 impl Zone {
+    /// The smallest box around it.
+    fn bounds(self) -> Rect {
+        match self {
+            Self::Box(area) => area,
+            Self::Circle(center, radius) => {
+                Rect::from_center_size(center, Vec2::splat(2.0 * radius))
+            }
+        }
+    }
+
     fn contains(self, point: Pos2) -> bool {
         match self {
             Self::Box(area) => area.contains(point),
@@ -179,22 +189,44 @@ impl<'a> Picker<'a> {
             }
             Domain::Face | Domain::Corner => self.mesh.face_center(element),
         };
-        let is_inside = |element: &u32| match domain {
-            Domain::Edge => {
-                let line = self.line(self.ends(*element));
-                line.is_some_and(|line| zone.crosses(line))
-            }
+        let mut found = match domain {
+            Domain::Edge => self.edges_across(zone),
             _ => {
-                let point = self.on_screen(place(*element));
-                point.is_some_and(|point| zone.contains(point))
+                let is_inside = |element: &u32| {
+                    let point = self.on_screen(place(*element));
+                    point.is_some_and(|point| zone.contains(point))
+                };
+                self.shown(domain).filter(is_inside).collect()
             }
         };
-        let mut found: Vec<_> = self.shown(domain).filter(is_inside).collect();
         found.retain(|element| self.is_seen(place(*element)));
         if domain == Domain::Edge && matches!(zone, Zone::Box(_)) {
             self.prefer_whole(&mut found, zone);
         }
         found
+    }
+
+    /// The edges that cross a zone, seen or not. Most are far from it, which only takes a look
+    /// at their ends.
+    ///
+    /// # Arguments
+    ///
+    /// * `zone` - A part of the screen.
+    fn edges_across(&self, zone: Zone) -> Vec<u32> {
+        let around = zone.bounds();
+        let ends = self.mesh.positions().iter();
+        let ends: Vec<_> = ends.map(|place| self.on_screen(*place)).collect();
+        let is_far = |edge: u32| {
+            let [a, b] = self.mesh.edges()[edge as usize].map(|end| ends[end as usize]);
+            let line = a.zip(b).map(|(a, b)| Rect::from_two_pos(a, b));
+            line.is_some_and(|line| !line.intersects(around))
+        };
+        let near = self.shown(Domain::Edge).filter(|edge| !is_far(*edge));
+        let crossing = near.filter(|edge| {
+            let line = self.line(self.ends(*edge));
+            line.is_some_and(|line| zone.crosses(line))
+        });
+        crossing.collect()
     }
 
     /// Edges that are only a part inside are for a box that has no whole one.
