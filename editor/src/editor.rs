@@ -21,8 +21,8 @@ use editor_api::ui_kit::{
     size, tr, tr_with,
 };
 use editor_api::{
-    Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, PartyRequest, Request,
-    Selection, Stats, Thumbnails, WorldView,
+    Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Party, PartyRequest,
+    Request, Selection, Stats, Thumbnails, WorldView,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
@@ -166,6 +166,11 @@ impl Editor {
 
     pub fn world(&self) -> &World {
         self.engine.world()
+    }
+
+    /// The games that run next to the scene.
+    pub fn party(&self) -> Party<'_> {
+        self.party.view()
     }
 
     pub fn world_mut(&mut self) -> &mut World {
