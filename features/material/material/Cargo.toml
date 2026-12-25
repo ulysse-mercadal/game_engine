@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+edit_mesh_types.workspace = true
 engine_api.workspace = true
 import_types.workspace = true
 material_types.workspace = true

@@ -1,10 +1,12 @@
 //! Materials read from the files of a project.
 
+use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use engine::Engine;
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, Command, Tasks};
 use material_types::{FileState, MaterialFiles, PutMaterial, encode_image};
 use scene_types::{Image, Material, MeshInstance, Wrap};
+use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 
@@ -155,4 +157,24 @@ fn a_file_that_cannot_be_read_is_tried_again() {
     game.update();
     assert!(!is_failed(&game));
     assert_eq!(game.roughness(), 0.25);
+}
+
+/// The user gives a material to a mesh before choosing its faces.
+#[test]
+fn the_materials_of_a_mesh_are_read_even_if_no_face_has_them() {
+    let (mut game, object) = Game::new();
+    assert!(game.engine.world_mut().despawn(object));
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.write_image(50);
+    let mut mesh = EditMesh::default();
+    mesh.set_materials(vec![MATERIAL.to_owned()]);
+    let path = "meshes/Cube.mesh";
+    game.assets(|assets| assets.insert(path, StoredMesh(Arc::new(mesh))));
+    let object = EditableMesh {
+        path: path.to_owned(),
+    };
+    game.engine.world_mut().spawn(object).unwrap();
+    game.update();
+    assert_eq!(game.roughness(), 0.25);
+    assert_eq!(game.first_byte(), 50);
 }
