@@ -1,0 +1,84 @@
+//! Checks files on the disk.
+
+use crate::Problem;
+use std::path::{Path, PathBuf};
+use std::{fmt, fs, io};
+
+/// Cargo leaves this file in the folders it builds in.
+const BUILD_MARK: &str = "CACHEDIR.TAG";
+
+/// A file, and what breaks the rules in it.
+#[derive(Clone, Debug)]
+pub struct Checked {
+    pub path: PathBuf,
+    pub problems: Vec<Problem>,
+}
+
+impl Checked {
+    /// Whether the file follows the rules.
+    pub fn is_clean(&self) -> bool {
+        self.problems.is_empty()
+    }
+}
+
+impl fmt::Display for Checked {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let path = self.path.display();
+        let mut problems = self.problems.iter();
+        problems.try_for_each(|problem| writeln!(formatter, "{path}:{problem}"))
+    }
+}
+
+/// Checks files, and every Rust file of the folders.
+///
+/// # Arguments
+///
+/// * `paths` - The files and folders.
+///
+/// # Errors
+///
+/// Fails if a path cannot be read, or if a file is not valid Rust.
+pub fn check(paths: &[PathBuf]) -> io::Result<Vec<Checked>> {
+    let mut files = Vec::new();
+    for path in paths {
+        collect(path, &mut files)?;
+    }
+    files.sort();
+    files.dedup();
+    files.into_iter().map(check_file).collect()
+}
+
+/// Lists the Rust files at a path, without what builds leave.
+///
+/// # Arguments
+///
+/// * `path` - A file or a folder.
+/// * `files` - Receives the files.
+fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+    if fs::metadata(path)?.is_file() {
+        files.push(path.to_path_buf());
+        return Ok(());
+    }
+    for entry in fs::read_dir(path)? {
+        let path = entry?.path();
+        let is_rust = path.extension().is_some_and(|extension| extension == "rs");
+        let is_built = path.join(BUILD_MARK).exists();
+        if is_rust || (path.is_dir() && !is_built) {
+            collect(&path, files)?;
+        }
+    }
+    Ok(())
+}
+
+/// Checks one file.
+///
+/// # Arguments
+///
+/// * `path` - Where the file is.
+fn check_file(path: PathBuf) -> io::Result<Checked> {
+    let source = fs::read_to_string(&path)?;
+    match crate::check(&source) {
+        Ok(problems) => Ok(Checked { path, problems }),
+        Err(error) => Err(io::Error::other(format!("{}: {error}", path.display()))),
+    }
+}
