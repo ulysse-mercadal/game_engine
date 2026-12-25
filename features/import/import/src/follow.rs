@@ -34,8 +34,9 @@ pub fn empty_model(world: &mut World, model: Entity) {
 }
 
 /// Creates, changes and removes the entities of a model so that they follow its file.
-/// If what tells them apart was disabled, it is only enabled again, because the
-/// children are still there.
+/// If its [`ModelSpawned`] was disabled, it is only enabled again: queries do not see
+/// it then, but the children are still there. Does nothing if the model is not alive
+/// anymore.
 ///
 /// # Arguments
 ///
@@ -96,7 +97,7 @@ fn find_parts(world: &World, model: Entity) -> Parts {
 /// # Arguments
 ///
 /// * `world` - The world.
-/// * `parts` - Its entities that come from the file.
+/// * `parts` - The entities of the model that come from the file.
 /// * `content` - What is in its file now.
 fn update_objects(world: &mut World, parts: &Parts, content: &Content) {
     let objects = content.objects.iter();
@@ -162,7 +163,8 @@ fn update<C: Component + Clone + Debug>(
     given
 }
 
-/// The components that only the plugin that read the file knows.
+/// The components that this plugin knows. Only the plugin that read the file knows the
+/// others.
 const KNOWN: [&str; 6] = [
     Name::ID,
     Transform::ID,
@@ -245,7 +247,7 @@ fn given<C: Component>(part: &ModelPart) -> Option<&GivenComponent> {
 
 /// Creates the entities of the objects that are new in the file. When several entities
 /// are copies of the parent, the oldest one gets the child. If the user deleted the
-/// parent, there is none.
+/// parent, the child is not created.
 ///
 /// # Arguments
 ///
@@ -314,13 +316,13 @@ fn spawn(world: &mut World, object: &Object, model: Entity, parent: Entity) -> E
 }
 
 /// Removes the entities whose object is not in the file anymore, starting with what the
-/// others contain. One that was copied, changed, or that contains something else stays,
-/// and does not follow the file anymore.
+/// others contain. A copy, one that was changed, or one that contains something else
+/// stays, and does not follow the file anymore.
 ///
 /// # Arguments
 ///
 /// * `world` - The world.
-/// * `parts` - Its entities that come from the file.
+/// * `parts` - The entities of the model that come from the file.
 /// * `content` - What is in its file now.
 fn remove_objects(world: &mut World, parts: &Parts, content: &Content) {
     let objects = content.objects.iter();

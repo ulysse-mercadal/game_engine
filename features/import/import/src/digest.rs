@@ -1,7 +1,7 @@
 use std::fmt::{Debug, Write};
 
-/// Tells whether two values are the same without keeping them. Scenes contain it, so it is
-/// the same on every computer.
+/// A number that is the same for equal values, to compare them without keeping them.
+/// Scenes contain it, so it is the same on every computer.
 ///
 /// # Arguments
 ///

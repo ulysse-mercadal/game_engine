@@ -61,7 +61,8 @@ impl ImportedComponent {
         self.value.reflect()
     }
 
-    /// Replaces the one that the entity has.
+    /// Adds a copy of the component to an entity, in place of the one it has, if any.
+    /// If the plugin of the component is off or the entity is dead, nothing happens.
     ///
     /// # Arguments
     ///

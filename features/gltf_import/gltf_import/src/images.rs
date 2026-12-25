@@ -57,7 +57,8 @@ fn decode(
     decode_image(encoded)
 }
 
-/// Far away images are always smoothed, whatever the file asks for.
+/// The image, repeated and smoothed as the texture asks. Far away images are always
+/// smoothed, whatever the file asks for.
 ///
 /// # Arguments
 ///

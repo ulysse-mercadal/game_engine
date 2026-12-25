@@ -8,7 +8,8 @@ use scene_types::Mesh;
 use skeleton_types::{Influence, Influences, Skeleton, SkeletonBone};
 use std::collections::BTreeSet;
 
-/// Each skin becomes a skeleton, and each primitive that has weights gets influences.
+/// Each skin becomes a skeleton. One that cannot be read is left out, with a warning.
+/// What pulls the vertices is read with the meshes, see [`influences`].
 ///
 /// # Arguments
 ///
@@ -82,7 +83,8 @@ fn read_skeleton(skin: &Skin, content: &FileContent) -> Result<Skeleton, ImportE
 ///
 /// # Errors
 ///
-/// Fails if the weights are not of the expected type, or if some vertices have none.
+/// Fails if the bones or the weights are not of the expected type or are out of their
+/// buffer, or if some vertices have none.
 pub fn influences(
     primitive: &Primitive,
     content: &FileContent,
