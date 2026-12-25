@@ -6,10 +6,8 @@ mod tracer;
 use crate::patchwork::Around;
 use edit_mesh_types::Mix;
 use glam::Vec2;
-use islands::link_islands;
 use mesh_tools_types::FlatFace;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use tracer::Tracer;
 
 /// Edges, as the other ends of those of each vertex.
 #[derive(Clone, Debug, Default)]
@@ -99,8 +97,8 @@ impl Lines {
     }
 }
 
-/// Cuts a face along lines. Those that stop inside of it are left out, and closed ones get two links
-/// to the others. There is a single part if the lines cannot cut it.
+/// Cuts a face along lines. Those that stop inside of it are left out, and closed ones get links to
+/// the others. There is a single part if the lines cannot cut it.
 ///
 /// # Arguments
 ///
@@ -123,7 +121,6 @@ pub fn slice(
     if lines.is_empty() {
         return vec![around];
     }
-    link_islands(&around, &mut lines, &place);
     let mut mixes: HashMap<u32, Mix> = around.iter().cloned().collect();
     for vertex in lines.vertices() {
         mixes.entry(vertex).or_insert_with(|| {
@@ -131,8 +128,8 @@ pub fn slice(
             Mix::blend(corners.zip(face.weights(place(vertex))))
         });
     }
-    let parts = Tracer::new(&around, &lines, &place).parts();
-    match parts.iter().all(|part| is_simple(part, &place)) {
+    let parts = islands::parts(&around, lines, &place);
+    match !parts.is_empty() && parts.iter().all(|part| is_simple(part, &place)) {
         true => {
             let parts = parts.into_iter();
             let with_mix = |vertex: u32| (vertex, mixes[&vertex].clone());

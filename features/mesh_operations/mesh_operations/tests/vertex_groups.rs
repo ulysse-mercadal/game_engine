@@ -17,6 +17,11 @@ fn vertices_enter_and_leave_groups() {
         name: "Group".into(),
         weight: 0.5,
     };
+    let broken = AssignGroup {
+        weight: f32::NAN,
+        ..half_weight.clone()
+    };
+    assert!(broken.apply(&half).is_err());
     let changed = half_weight.apply(&all(twice)).unwrap();
     assert_eq!(changed.weights().groups().len(), 2);
     assert_eq!(changed.weights().value(0, 0), 0.5);

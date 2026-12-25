@@ -1,6 +1,5 @@
 use crate::common::is_hidden;
-use crate::drawing::Drawing;
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use glam::Vec3;
 use mesh_tools_types::{FlatFace, Selection};
 use std::collections::HashSet;
@@ -14,14 +13,12 @@ pub struct Crossings<'a> {
     topology: &'a Topology,
     /// A selected face, then another one. The boxes around them touch.
     pairs: Vec<[u32; 2]>,
-    faces: HashSet<u32>,
 }
 
 /// The box around a face.
 #[derive(Clone, Copy)]
 struct Bounds {
     face: u32,
-    is_selected: bool,
     low: Vec3,
     high: Vec3,
 }
@@ -42,14 +39,14 @@ impl<'a> Crossings<'a> {
             let points = corners.vertices().map(|vertex| mesh.position(vertex));
             Bounds {
                 face,
-                is_selected: selection.faces[face as usize],
                 low: points.clone().fold(Vec3::INFINITY, Vec3::min),
                 high: points.fold(Vec3::NEG_INFINITY, Vec3::max),
             }
         });
-        let mut boxes: Vec<_> = boxes.collect();
+        let is_selected = |it: &Bounds| selection.faces[it.face as usize];
+        let (some, others) = boxes.partition(is_selected);
         let mut pairs = Vec::new();
-        find_pairs(&mut boxes, 0, &mut pairs);
+        find_pairs(some, others, &mut pairs);
         let are_apart = |[one, other]: &[u32; 2]| {
             let mut around = mesh.face(*one).edges().collect::<Vec<_>>().into_iter();
             !around.any(|edge| topology.edge_faces(edge).any(|face| face == *other))
@@ -57,40 +54,42 @@ impl<'a> Crossings<'a> {
         pairs.retain(are_apart);
         pairs.sort_unstable();
         Self {
-            faces: pairs.iter().flatten().copied().collect(),
             mesh,
             topology,
             pairs,
         }
     }
 
-    /// Whether a face may go through another one.
-    ///
-    /// # Arguments
-    ///
-    /// * `face` - The face.
-    pub fn has(&self, face: u32) -> bool {
-        self.faces.contains(&face)
+    /// The faces that may go through another one.
+    pub fn faces(&self) -> HashSet<u32> {
+        self.pairs.iter().flatten().copied().collect()
     }
 
-    /// Draws the lines where the faces go through each other, on both of them.
+    /// Only keeps some of the faces.
     ///
     /// # Arguments
     ///
-    /// * `drawing` - A drawing on the same mesh.
-    pub fn draw(&self, drawing: &mut Drawing) {
-        for pair in &self.pairs {
-            let faces = pair.map(|face| {
+    /// * `keeps` - Tells whether to keep each one.
+    pub fn retain(&mut self, keeps: impl Fn(u32) -> bool) {
+        self.pairs
+            .retain(|pair| pair.iter().all(|face| keeps(*face)));
+    }
+
+    /// The lines where the faces go through each other, with both faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `near` - How far from each other two points are the same.
+    pub fn found(&self, near: f32) -> Vec<([u32; 2], [Vec3; 2])> {
+        let lines = self.pairs.iter().flat_map(|pair| {
+            let planes = pair.map(|face| {
                 let vertices: Vec<_> = self.mesh.face(face).vertices().collect();
                 Plane::new(self.mesh, vertices)
             });
-            for [start, end] in self.lines(*pair, &faces, drawing.near()) {
-                for face in *pair {
-                    let ends = [start, end].map(|place| drawing.on_face(face, place));
-                    drawing.line(face, ends);
-                }
-            }
-        }
+            let lines = self.lines(*pair, &planes, near).into_iter();
+            lines.map(|line| (*pair, line))
+        });
+        lines.collect()
     }
 
     /// The parts of a line that are in two faces, as their ends.
@@ -125,74 +124,79 @@ impl<'a> Crossings<'a> {
     }
 }
 
-/// Finds the boxes of selected faces that touch those of others. They are cut in two halves along
-/// one axis after the other, and the ones that go across are looked at with both.
+/// Finds the boxes of a list that touch those of another one. The longest list is cut in two halves
+/// until there are few boxes left.
 ///
 /// # Arguments
 ///
-/// * `boxes` - The boxes, whose order changes.
-/// * `depth` - How many times they were cut already.
+/// * `some` - The boxes of selected faces.
+/// * `others` - Those of the others.
 /// * `pairs` - Where to add the faces.
-fn find_pairs(boxes: &mut [Bounds], depth: usize, pairs: &mut Vec<[u32; 2]>) {
-    const FEW: usize = 16;
-    const DEEPEST: usize = 64;
-    let has_both = boxes.iter().any(|it| it.is_selected) && boxes.iter().any(|it| !it.is_selected);
-    if !has_both {
+fn find_pairs(mut some: Vec<Bounds>, mut others: Vec<Bounds>, pairs: &mut Vec<[u32; 2]>) {
+    const FEW: usize = 256;
+    let [Some(around_some), Some(around_others)] = [&some, &others].map(|it| around(it)) else {
         return;
-    }
-    let axis = depth % 3;
-    let middle = |it: &Bounds| it.low[axis] + it.high[axis];
-    let half = boxes.len() / 2;
-    if boxes.len() <= FEW || depth >= DEEPEST {
-        for (index, one) in boxes.iter().enumerate() {
-            pairs.extend(
-                boxes[index + 1..]
-                    .iter()
-                    .filter_map(|other| touching(one, other)),
-            );
+    };
+    some.retain(|it| it.touches(&around_others));
+    others.retain(|it| it.touches(&around_some));
+    if some.len() * others.len() <= FEW {
+        for one in &some {
+            let near = others.iter().filter(|other| one.touches(other));
+            pairs.extend(near.map(|other| [one.face, other.face]));
         }
         return;
     }
-    boxes.select_nth_unstable_by(half, |a, b| middle(a).total_cmp(&middle(b)));
-    let (left, right) = boxes.split_at_mut(half);
-    let highest = left
-        .iter()
-        .map(|it| it.high[axis])
-        .fold(f32::NEG_INFINITY, f32::max);
-    let lowest = right
-        .iter()
-        .map(|it| it.low[axis])
-        .fold(f32::INFINITY, f32::min);
-    let near_left: Vec<_> = left.iter().filter(|it| it.high[axis] >= lowest).collect();
-    let mut near_right: Vec<_> = right.iter().filter(|it| it.low[axis] <= highest).collect();
-    let other_axis = (axis + 1) % 3;
-    near_right.sort_by(|a, b| a.low[other_axis].total_cmp(&b.low[other_axis]));
-    for one in near_left {
-        let end = near_right.partition_point(|it| it.low[other_axis] <= one.high[other_axis]);
-        pairs.extend(
-            near_right[..end]
-                .iter()
-                .filter_map(|other| touching(one, other)),
-        );
+    if some.len() >= others.len() {
+        let half = second_half(&mut some);
+        find_pairs(some, others.clone(), pairs);
+        find_pairs(half, others, pairs);
+    } else {
+        let half = second_half(&mut others);
+        find_pairs(some.clone(), others, pairs);
+        find_pairs(some, half, pairs);
     }
-    find_pairs(left, depth + 1, pairs);
-    find_pairs(right, depth + 1, pairs);
 }
 
-/// The faces of two boxes that touch, the selected one first. `None` if they do not, or if both or
-/// none of them is selected.
+/// Takes away the half of some boxes that is the farthest along the axis where they are the most
+/// spread.
 ///
 /// # Arguments
 ///
-/// * `one` - A box.
-/// * `other` - Another one.
-fn touching(one: &Bounds, other: &Bounds) -> Option<[u32; 2]> {
-    let is_close = one.low.cmple(other.high).all() && other.low.cmple(one.high).all();
-    let faces = match one.is_selected {
-        true => [one.face, other.face],
-        false => [other.face, one.face],
-    };
-    (is_close && one.is_selected != other.is_selected).then_some(faces)
+/// * `boxes` - The boxes, at least two.
+fn second_half(boxes: &mut Vec<Bounds>) -> Vec<Bounds> {
+    let middles = || boxes.iter().map(|it| it.low + it.high);
+    let low = middles().fold(Vec3::INFINITY, Vec3::min);
+    let high = middles().fold(Vec3::NEG_INFINITY, Vec3::max);
+    let axis = (high - low).max_position();
+    let middle = |it: &Bounds| it.low[axis] + it.high[axis];
+    let half = boxes.len() / 2;
+    boxes.select_nth_unstable_by(half, |a, b| middle(a).total_cmp(&middle(b)));
+    boxes.split_off(half)
+}
+
+/// The box around several boxes. `None` if there is none.
+///
+/// # Arguments
+///
+/// * `boxes` - The boxes.
+fn around(boxes: &[Bounds]) -> Option<Bounds> {
+    let all = boxes.iter().copied();
+    all.reduce(|all, it| Bounds {
+        low: all.low.min(it.low),
+        high: all.high.max(it.high),
+        ..all
+    })
+}
+
+impl Bounds {
+    /// Whether two boxes touch.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other box.
+    fn touches(&self, other: &Self) -> bool {
+        self.low.cmple(other.high).all() && other.low.cmple(self.high).all()
+    }
 }
 
 /// A flat face in space.
@@ -211,7 +215,7 @@ impl Plane {
     /// * `vertices` - The vertices around the face.
     fn new(mesh: &EditMesh, vertices: Vec<u32>) -> Self {
         let points: Vec<_> = vertices.iter().map(|it| mesh.position(*it)).collect();
-        let normal = edit_mesh_types::newell_normal(points.iter().copied());
+        let normal = newell_normal(points.iter().copied());
         Self {
             flat: FlatFace::new(&points),
             normal: normal.normalize_or_zero(),

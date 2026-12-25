@@ -1,56 +1,99 @@
 use crate::common::groups;
 use crate::patchwork::Around;
 use crate::slice::Lines;
+use crate::slice::tracer::Tracer;
 use glam::Vec2;
 use std::collections::{BTreeMap, HashSet};
 
 /// How far from a line a vertex has to be not to be on it, as a part of the length of the line.
 const ON_LINE: f32 = 1e-4;
 
-/// Links the closed lines that touch no side of a face to the others, by two new lines each, so that
-/// they cut the face in parts without a hole. A line is taken away if there is no way to link it.
+/// The parts that lines cut a face into, as the vertices around each one. Closed lines that touch
+/// the others at one vertex at most get links to them, for no part to have a hole. They are left out
+/// if nothing can link them.
 ///
 /// # Arguments
 ///
 /// * `around` - The corners of the face.
 /// * `lines` - The lines, that all end on a side or on another line.
 /// * `place` - Gives where a vertex is seen.
-pub fn link_islands(around: &Around, lines: &mut Lines, place: impl Fn(u32) -> Vec2) {
-    let corners: HashSet<_> = around.iter().map(|(vertex, _)| *vertex).collect();
-    let mut islands = parts(lines);
-    islands.retain(|island| !island.iter().any(|vertex| corners.contains(vertex)));
-    if islands.is_empty() {
-        return;
+pub fn parts(around: &Around, mut lines: Lines, place: impl Fn(u32) -> Vec2) -> Vec<Vec<u32>> {
+    link(around, &mut lines, &place);
+    loop {
+        let parts = Tracer::new(around, &lines, &place).parts();
+        let Some((shared, inside, outside)) = parts.iter().find_map(|part| loop_of(part)) else {
+            return parts;
+        };
+        let view = View::new(around, &lines, &place);
+        let length = |[a, b]: [u32; 2]| place(a).distance(place(b));
+        let cost = |link: [u32; 2]| length(link) - length([link[0], shared]);
+        if let Some(link) = view.best(&inside, &outside, cost) {
+            lines.add(link);
+            continue;
+        }
+        let of_loop = |[a, b]: &[u32; 2]| {
+            let mut ends = [a, b].into_iter();
+            ends.all(|end| *end == shared || inside.contains(end))
+        };
+        let removed: Vec<_> = lines.edges().filter(of_loop).collect();
+        if removed.is_empty() {
+            return Vec::new();
+        }
+        removed.into_iter().for_each(|edge| lines.remove(edge));
     }
-    let nexts = around.iter().cycle().skip(1);
-    let sides = around.iter().zip(nexts).map(|(a, b)| [a.0, b.0]);
-    let mut view = View {
-        walls: sides.chain(lines.edges()).collect(),
-        place,
-    };
-    let is_alone: HashSet<_> = islands.iter().flatten().copied().collect();
-    let linked = lines.vertices().filter(|vertex| !is_alone.contains(vertex));
-    let mut linked: Vec<_> = corners.iter().copied().chain(linked).collect();
+}
+
+/// The first vertex that is twice around a part, with the vertices between both times and the others.
+/// `None` if there is none.
+///
+/// # Arguments
+///
+/// * `part` - The vertices around the part.
+fn loop_of(part: &[u32]) -> Option<(u32, Vec<u32>, Vec<u32>)> {
+    let mut last = BTreeMap::new();
+    for (index, vertex) in part.iter().enumerate() {
+        if let Some(before) = last.insert(*vertex, index) {
+            let inside = part[before + 1..index].to_vec();
+            let outside = part[..before].iter().chain(&part[index + 1..]).copied();
+            let is_apart = |it: &u32| it != vertex && !inside.contains(it);
+            let outside = outside.filter(is_apart).collect();
+            return Some((*vertex, inside, outside));
+        }
+    }
+    None
+}
+
+/// Gives a link to each group of lines that touches no other and no side.
+///
+/// # Arguments
+///
+/// * `around` - The corners of the face.
+/// * `lines` - The lines.
+/// * `place` - Gives where a vertex is seen.
+fn link(around: &Around, lines: &mut Lines, place: impl Fn(u32) -> Vec2) {
+    let corners: HashSet<_> = around.iter().map(|(vertex, _)| *vertex).collect();
+    let (linked, mut islands): (Vec<_>, Vec<_>) = groups_of(lines)
+        .into_iter()
+        .partition(|group| group.iter().any(|vertex| corners.contains(vertex)));
+    let mut linked: Vec<_> = linked.into_iter().flatten().chain(corners).collect();
     linked.sort_unstable();
     linked.dedup();
     while !islands.is_empty() {
-        let distance = |island: &Vec<u32>| view.distance(island, &linked);
-        let distances = islands.iter().map(distance).enumerate();
-        let nearest = distances.min_by(|a, b| a.1.total_cmp(&b.1));
-        let island = islands.swap_remove(nearest.map_or(0, |(index, _)| index));
-        match view.links(&island, &linked) {
-            Some(links) => {
-                links.into_iter().for_each(|link| lines.add(link));
-                view.walls.extend(links);
-                linked.extend(island);
-            }
-            None => {
-                let edges: Vec<_> = lines.edges().collect();
-                let edges = edges.into_iter().filter(|[a, _]| island.contains(a));
-                edges.for_each(|edge| lines.remove(edge));
-            }
-        }
+        let view = View::new(around, lines, &place);
+        islands.sort_by_cached_key(|island| view.distance(island, &linked).to_bits());
+        let length = |[a, b]: [u32; 2]| place(a).distance(place(b));
+        let links = islands.iter().enumerate();
+        let mut links =
+            links.filter_map(|(index, island)| Some((index, view.best(island, &linked, length)?)));
+        let Some((index, link)) = links.next() else {
+            break;
+        };
+        lines.add(link);
+        linked.extend(islands.remove(index));
     }
+    let alone: HashSet<_> = islands.into_iter().flatten().collect();
+    let edges: Vec<_> = lines.edges().filter(|[a, _]| alone.contains(a)).collect();
+    edges.into_iter().for_each(|edge| lines.remove(edge));
 }
 
 /// The vertices of the lines that are linked together.
@@ -58,7 +101,7 @@ pub fn link_islands(around: &Around, lines: &mut Lines, place: impl Fn(u32) -> V
 /// # Arguments
 ///
 /// * `lines` - The lines.
-fn parts(lines: &Lines) -> Vec<Vec<u32>> {
+fn groups_of(lines: &Lines) -> Vec<Vec<u32>> {
     let vertices: Vec<_> = lines.vertices().collect();
     let position = |vertex: u32| vertices.binary_search(&vertex).unwrap_or(0) as u32;
     let links = lines.edges().map(|ends| ends.map(position));
@@ -78,6 +121,22 @@ struct View<P> {
 }
 
 impl<P: Fn(u32) -> Vec2> View<P> {
+    /// Lists the sides of a face and its lines.
+    ///
+    /// # Arguments
+    ///
+    /// * `around` - The corners of the face.
+    /// * `lines` - The lines inside of it.
+    /// * `place` - Gives where a vertex is seen.
+    fn new(around: &Around, lines: &Lines, place: P) -> Self {
+        let nexts = around.iter().cycle().skip(1);
+        let sides = around.iter().zip(nexts).map(|(a, b)| [a.0, b.0]);
+        Self {
+            walls: sides.chain(lines.edges()).collect(),
+            place,
+        }
+    }
+
     /// How far the closest vertices of two lists are.
     ///
     /// # Arguments
@@ -85,7 +144,7 @@ impl<P: Fn(u32) -> Vec2> View<P> {
     /// * `some` - The first list.
     /// * `others` - The second one.
     fn distance(&self, some: &[u32], others: &[u32]) -> f32 {
-        let places: Vec<_> = others.iter().map(|vertex| (self.place)(*vertex)).collect();
+        let places: Vec<_> = others.iter().map(|it| (self.place)(*it)).collect();
         let distances = some.iter().flat_map(|vertex| {
             let place = (self.place)(*vertex);
             places
@@ -95,45 +154,24 @@ impl<P: Fn(u32) -> Vec2> View<P> {
         distances.fold(f32::INFINITY, f32::min)
     }
 
-    /// Two short lines from an island to other vertices, that cross nothing. The second one starts
-    /// far from the first one.
+    /// The cheapest line from one of some vertices to one of others that crosses nothing.
     ///
     /// # Arguments
     ///
-    /// * `island` - The vertices of the island.
-    /// * `others` - The ones to link it to.
-    fn links(&self, island: &[u32], others: &[u32]) -> Option<[[u32; 2]; 2]> {
-        let pairs = island.iter();
-        let pairs = pairs.flat_map(|one| others.iter().map(move |other| [*one, *other]));
-        let pairs: Vec<_> = pairs.collect();
-        let length = |[a, b]: [u32; 2]| (self.place)(a).distance((self.place)(b));
-        let first = self.best(&pairs, length, &[])?;
-        let is_apart = |pair: &&[u32; 2]| pair[0] != first[0] && pair[1] != first[1];
-        let apart: Vec<_> = pairs.iter().filter(is_apart).copied().collect();
-        let cost = |pair: [u32; 2]| length(pair) - length([pair[0], first[0]]);
-        let second = self.best(&apart, cost, &[first])?;
-        Some([first, second])
-    }
-
-    /// The cheapest line that crosses nothing.
-    ///
-    /// # Arguments
-    ///
-    /// * `pairs` - The ends of the lines to choose from.
+    /// * `some` - Where it can start.
+    /// * `others` - Where it can end.
     /// * `cost` - Gives the cost of a line.
-    /// * `more` - Other lines not to cross.
     fn best(
         &self,
-        pairs: &[[u32; 2]],
+        some: &[u32],
+        others: &[u32],
         cost: impl Fn([u32; 2]) -> f32,
-        more: &[[u32; 2]],
     ) -> Option<[u32; 2]> {
-        let mut costs: Vec<_> = pairs.iter().map(|pair| (cost(*pair), *pair)).collect();
+        let pairs = some.iter();
+        let pairs = pairs.flat_map(|one| others.iter().map(move |other| [*one, *other]));
+        let mut costs: Vec<_> = pairs.map(|pair| (cost(pair), pair)).collect();
         costs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let is_free = |pair: &[u32; 2]| {
-            let mut walls = self.walls.iter().chain(more);
-            !walls.any(|wall| self.meet(*pair, *wall))
-        };
+        let is_free = |pair: &[u32; 2]| !self.walls.iter().any(|wall| self.meet(*pair, *wall));
         costs.into_iter().map(|(_, pair)| pair).find(is_free)
     }
 
