@@ -83,7 +83,7 @@ impl Transform {
 /// and the parents. Entities get it when they get a transform, and lose it when the
 /// transform is removed or disabled: from then on they do not move their children.
 #[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
-#[component(id = "scene.global_transform", always_active)]
+#[component(id = "scene.global_transform", always_active, transient)]
 pub struct GlobalTransform {
     /// Not saved, since it can be computed again.
     #[reflect(ignore)]
@@ -100,6 +100,16 @@ impl GlobalTransform {
         let forward = self.affine.transform_vector3(Vec3::NEG_Z);
         forward.normalize_or(Vec3::NEG_Z)
     }
+
+    /// Without the scale, which parents that are turned can bend. It keeps
+    /// [`forward`](Self::forward). There is none for an entity that is flat.
+    pub fn rotation(&self) -> Quat {
+        let up = self.affine.transform_vector3(Vec3::Y);
+        let rotation = look_to_quat(self.forward(), up.normalize_or(Vec3::Y)).inverse();
+        Some(rotation)
+            .filter(|it| it.is_finite())
+            .unwrap_or_default()
+    }
 }
 
 /// Draws a mesh with a material. Both are names of assets.
@@ -112,7 +122,7 @@ pub struct MeshInstance {
 }
 
 /// Point of view of the image.
-#[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "scene.camera")]
 pub struct Camera {
     /// Vertical angle, in radians.
@@ -122,6 +132,8 @@ pub struct Camera {
     /// The camera with the highest priority is used, or the last created one if
     /// several have the same.
     pub priority: i32,
+    /// The [`Layer`](crate::Layer)s that it sees, all of them if there is none.
+    pub layers: Vec<String>,
 }
 
 impl Camera {
@@ -132,7 +144,22 @@ impl Camera {
     ) -> Option<(Self, GlobalTransform)> {
         let cameras = cameras.iter();
         let active = cameras.max_by_key(|(entity, camera, _)| (camera.priority, *entity));
-        active.map(|(_, camera, place)| (*camera, *place))
+        active.map(|(_, camera, place)| (camera.clone(), *place))
+    }
+}
+
+impl Camera {
+    /// A camera that sees a whole sphere, and its place. `from` is the direction to look
+    /// from, and `ratio` the width of the image for a height of one.
+    pub fn around(center: Vec3, radius: f32, from: Vec3, ratio: f32) -> (Self, Transform) {
+        let camera = Self {
+            near: radius * 0.01,
+            ..Self::default()
+        };
+        let narrowest = (camera.field_of_view / 2.0).tan() * ratio.min(1.0);
+        let distance = radius / narrowest.atan().sin();
+        let place = center + from.normalize_or(Vec3::Z) * distance;
+        (camera, Transform::at(place).looking_at(center))
     }
 }
 
@@ -142,6 +169,7 @@ impl Default for Camera {
             field_of_view: 60_f32.to_radians(),
             near: 0.1,
             priority: 0,
+            layers: Vec::new(),
         }
     }
 }

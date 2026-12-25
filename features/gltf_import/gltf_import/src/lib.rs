@@ -13,6 +13,7 @@ use gltf::{Document, Gltf};
 use import_types::{ImportError, ImportedModel, Importer, Importers, SourceFile};
 
 use names::Names;
+use std::path::Path;
 
 #[derive(Default)]
 struct GltfPlugin;
@@ -37,6 +38,10 @@ const KNOWN_EXTENSIONS: [&str; 2] = ["KHR_lights_punctual", "KHR_materials_emiss
 impl Importer for GltfImporter {
     fn extensions(&self) -> &[&str] {
         &["gltf", "glb"]
+    }
+
+    fn related(&self, file: &Path) -> Result<Vec<String>, ImportError> {
+        resources::related(file)
     }
 
     fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError> {

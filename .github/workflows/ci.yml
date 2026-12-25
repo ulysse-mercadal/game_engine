@@ -29,11 +29,11 @@ jobs:
             preset: release
     steps:
       - uses: actions/checkout@v5
-      - name: Install Ninja
+      - name: Install Ninja and system libraries
         shell: bash
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update && sudo apt-get install -y ninja-build ;;
+            Linux) sudo apt-get update && sudo apt-get install -y ninja-build libudev-dev ;;
             macOS) command -v ninja || brew install ninja ;;
             Windows) command -v ninja || choco install ninja -y ;;
           esac

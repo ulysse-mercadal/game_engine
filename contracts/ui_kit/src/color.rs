@@ -1,14 +1,17 @@
+use crate::eyedropper::{eyedropper, eyedropper_width};
 use crate::number::Edited;
 use crate::paint::{field, ink, input, line_text};
 use crate::picker::picker;
 use crate::text::{Written, is_written, write};
-use crate::{SEVERAL, Theme, size};
+use crate::tr;
+use crate::{SEVERAL, Theme, size, tr_with};
 use egui::{
     Align2, Color32, FontId, Frame, Popup, PopupCloseBehavior, Rect, Role, Sense, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
 
-/// A color as the screen shows it. The dot opens a picker, and the code can be written.
+/// A color as the screen shows it. The dot opens a picker, the code can be written, and an
+/// eyedropper takes the color of something in the window.
 pub fn color(
     ui: &mut Ui,
     name: &str,
@@ -18,8 +21,9 @@ pub fn color(
     let space = vec2(ui.available_width(), size::FIELD);
     let (_, area) = ui.allocate_space(space);
     let written = code(ui, name, area, value);
+    let taken = eyedropper(ui, name, area).filter(|new| Some(*new) != value);
     let picked = dot(ui, name, area, value);
-    picked.or(written.map(|value| Edited {
+    picked.or(written.or(taken).map(|value| Edited {
         value,
         gesture: None,
     }))
@@ -27,11 +31,10 @@ pub fn color(
 
 fn code(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<[u8; 3]> {
     let id = ui.scope_id().with(("color", name));
-    let code = |[red, green, blue]: [u8; 3]| format!("#{red:02X}{green:02X}{blue:02X}");
-    let text = value.map_or_else(|| SEVERAL.to_owned(), code);
+    let text = value.map_or_else(|| tr(SEVERAL).to_owned(), code_of);
     let inside = area
         .with_min_x(area.left() + 28.0)
-        .with_max_x(area.right() - 12.0);
+        .with_max_x(area.right() - eyedropper_width());
     let font = FontId::monospace(11.0);
     if is_written(ui, id) {
         input(ui, area, false);
@@ -62,7 +65,7 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<Ed
     let id = ui.scope_id().with(("dot", name));
     let response = ui.interact(place, id, Sense::click());
     let enabled = ui.is_enabled();
-    let label = format!("Choisir la couleur : {name}");
+    let label = tr_with("Choose the color: {name}", &[("name", &name)]);
     response.widget_info(|| WidgetInfo::labeled(Role::ColorWell, enabled, &label));
     let shown = value.map_or(Theme::of(ui).button, |[red, green, blue]| {
         Color32::from_rgb(red, green, blue)
@@ -88,6 +91,11 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<Ed
         value,
         gesture: is_held.then_some(id),
     })
+}
+
+/// Such as `#FFC586`.
+pub(crate) fn code_of([red, green, blue]: [u8; 3]) -> String {
+    format!("#{red:02X}{green:02X}{blue:02X}")
 }
 
 /// Reads `#FFC586`, with or without the `#`.

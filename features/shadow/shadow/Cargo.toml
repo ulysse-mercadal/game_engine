@@ -1,0 +1,20 @@
+[package]
+name = "shadow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+engine_api.workspace = true
+light_render_types.workspace = true
+render_api.workspace = true
+scene_render_types.workspace = true
+serde.workspace = true

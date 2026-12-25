@@ -1,14 +1,14 @@
 //! How the editor shows lights.
 
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, WorldView,
-    export_editor_plugin,
+    ComponentLook, CountLabel, CountLabels, EditorPlugin, EditorRegistrar, FieldKind, FieldLook,
+    WorldView, export_editor_plugin,
 };
 use engine_api::Manifest;
 use engine_api::ecs::Entity;
 use glam::Vec3;
-use light_types::PointLight;
+use light_types::{ACTIVE_LIGHTS, LEFT_OUT_LIGHTS, PointLight};
 use scene_types::GlobalTransform;
 use std::f32::consts::TAU;
 
@@ -23,20 +23,71 @@ impl EditorPlugin for LightEditor {
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {
-        let color = FieldLook::new("color", "Couleur").kind(FieldKind::Color);
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        register_counts(registrar);
+        let color = FieldLook::new("color", "Color").kind(FieldKind::Color);
+        let shadows = shadows();
+        let layers = FieldLook::new("layers", "Lit layers").kind(FieldKind::Layer);
+        let layers = layers.absent("All layers");
+        let temperature = FieldLook::new("temperature", "Temperature")
+            .unit("K")
+            .decimals(0)
+            .limits(1000.0, 15000.0)
+            .starts_at(6500.0)
+            .absent("From the color");
         registrar.component(
             ComponentLook::new("light.point", Icon::PointLight)
                 .field(color.clone())
-                .field(FieldLook::new("intensity", "Intensité").unit("cd"))
-                .field(FieldLook::new("range", "Portée").unit("m"))
+                .field(temperature.clone())
+                .field(
+                    FieldLook::new("intensity", "Intensity")
+                        .unit("lm")
+                        .at_least(0.0)
+                        .decimals(0),
+                )
+                .field(FieldLook::new("range", "Range").unit("m").at_least(0.0))
+                .field(FieldLook::new("radius", "Radius").unit("m").at_least(0.0))
+                .field(shadows.clone())
+                .field(FieldLook::new("mask", "Mask").kind(FieldKind::File("asset.image")))
+                .field(layers.clone())
                 .outline(range),
         );
         registrar.component(
             ComponentLook::new("light.directional", Icon::Sun)
                 .field(color)
-                .field(FieldLook::new("illuminance", "Éclairement").unit("lx")),
+                .field(temperature)
+                .field(
+                    FieldLook::new("illuminance", "Illuminance")
+                        .unit("lx")
+                        .at_least(0.0),
+                )
+                .field(shadows)
+                .field(
+                    FieldLook::new("shadow_distance", "Range of the shadows")
+                        .unit("m")
+                        .at_least(0.0),
+                )
+                .field(layers),
         );
     }
+}
+
+fn register_counts(registrar: &mut EditorRegistrar) {
+    for (count, label) in [
+        (ACTIVE_LIGHTS, "Active lights"),
+        (LEFT_OUT_LIGHTS, "Lights left out"),
+    ] {
+        registrar.provide::<CountLabels>(Box::new(CountLabel { count, label }));
+    }
+}
+
+fn shadows() -> FieldLook {
+    let quality = FieldLook::new("quality", "Quality");
+    let quality = quality.variants(&[("Low", "Low"), ("Medium", "Medium"), ("High", "High")]);
+    FieldLook::new("shadows", "Shadows")
+        .field(FieldLook::new("is_on", "Cast"))
+        .field(quality)
+        .field(FieldLook::new("softness", "Softness").limits(0.0, 1.0))
 }
 
 const CIRCLE_POINTS: u16 = 96;

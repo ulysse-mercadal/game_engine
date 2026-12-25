@@ -5,7 +5,7 @@ use base64::prelude::BASE64_STANDARD;
 use engine::Engine;
 use engine_api::Extensions;
 use glam::Vec3;
-use import_types::{ImportError, ImportedLight, ImportedModel, Importers, SourceFile};
+use import_types::{ImportError, ImportedLight, ImportedModel, Importer, Importers, SourceFile};
 use scene_types::{Material, Mesh, Transparency, Wrap};
 use serde_json::{Value, json};
 
@@ -14,6 +14,12 @@ fn import(content: &[u8], name: &str) -> Result<ImportedModel, ImportError> {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join(name), content).unwrap();
     std::fs::write(folder.path().join("red paint.png"), red_pixel()).unwrap();
+    let file = SourceFile::new(folder.path(), name);
+    with_importer(|importer| importer.import(&file))
+}
+
+/// Uses the plugin as the one that imports models does.
+fn with_importer<R>(run: impl FnOnce(&dyn Importer) -> R) -> R {
     let mut engine = Engine::default();
     let plugins = vec![
         (scene::ENGINE_PLUGIN.create)(),
@@ -24,10 +30,7 @@ fn import(content: &[u8], name: &str) -> Result<ImportedModel, ImportError> {
     engine.install(plugins).expect("the plugins start");
     let extensions = engine.world().resource::<Extensions>().unwrap();
     let importer = extensions.get::<Importers>().next().unwrap();
-    let file = SourceFile::new(folder.path(), name);
-    importer
-        .call(|importer| importer.import(&file))
-        .expect("the plugin does not panic")
+    importer.call(run).expect("the plugin does not panic")
 }
 
 fn import_json(content: &Value) -> Result<ImportedModel, ImportError> {
@@ -199,15 +202,15 @@ fn nodes_keep_their_tree_their_cameras_and_their_lights() {
     let find = |name: &str| model.nodes.iter().find(|node| node.name == name).unwrap();
     let child = find("Child");
     assert_eq!(child.transform.translation, Vec3::new(1.0, 2.0, 3.0));
-    assert_eq!(child.camera.unwrap().near, 0.5);
-    let Some(ImportedLight::Point(light)) = find("Node 2").light else {
+    assert_eq!(child.camera.as_ref().unwrap().near, 0.5);
+    let Some(ImportedLight::Point(light)) = &find("Node 2").light else {
         panic!("it is a point light");
     };
     assert_eq!(
-        (light.color, light.intensity, light.range),
+        (light.color, light.candela(), light.range),
         (Vec3::X, 4.0, 20.0)
     );
-    let sun = find("Node 3").light;
+    let sun = &find("Node 3").light;
     assert!(matches!(sun, Some(ImportedLight::Directional(_))));
     assert_eq!(find("Node 4").light, None);
     assert_eq!(model.warnings.len(), 2, "{:?}", model.warnings);
@@ -355,4 +358,34 @@ fn names_come_from_the_file_unless_they_are_shared() {
     let (name, material) = &model.materials[3];
     assert_eq!((material.roughness, material.metallic), (1.0, 1.0));
     assert_eq!(model.nodes[0].meshes[0].material, *name);
+}
+
+#[test]
+fn the_files_that_another_needs_are_listed() {
+    let content = json!({
+        "asset": { "version": "2.0" },
+        "buffers": [
+            { "byteLength": 3, "uri": "data:application/octet-stream;base64,AAAA" },
+            { "byteLength": 3, "uri": "parts/tree.bin" },
+            { "byteLength": 3 },
+        ],
+        "images": [{ "uri": "red%20paint.png" }, { "bufferView": 0, "mimeType": "image/png" }],
+    });
+    let json = content.to_string().into_bytes();
+    let mut binary = b"glTF".to_vec();
+    binary.extend([2, 0, 0, 0, 0, 0, 0, 0]);
+    binary.extend((json.len() as u32).to_le_bytes());
+    binary.extend(b"JSON");
+    binary.extend(&json);
+    binary.extend(b"what comes after is not read");
+    let folder = tempfile::tempdir().unwrap();
+    for (name, content) in [("a.gltf", json), ("a.glb", binary)] {
+        let file = folder.path().join(name);
+        std::fs::write(&file, content).unwrap();
+        let related = with_importer(|importer| importer.related(&file));
+        assert_eq!(
+            related,
+            Ok(vec!["parts/tree.bin".into(), "red paint.png".into()])
+        );
+    }
 }

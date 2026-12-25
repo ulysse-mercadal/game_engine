@@ -4,14 +4,9 @@ use crate::validate::{check_image, view_range};
 use gltf::Texture;
 use gltf::image::Source;
 use gltf::texture::{MagFilter, WrappingMode};
-use image::{ImageReader, Limits};
-use import_types::{ImportError, ImportedModel, SourceFile};
+use import_types::{ImportError, ImportedModel, SourceFile, decode_image};
 use scene_types::{Filter, Image, Wrap};
 use std::collections::HashMap;
-use std::io::Cursor;
-
-/// The largest side that most graphics cards accept.
-const MAX_SIDE: u32 = 16384;
 
 /// Each texture becomes an image, because it decides how its image is repeated. Those
 /// that use the same image share its pixels.
@@ -46,16 +41,7 @@ fn decode(
         }
         Source::View { view, .. } => &content.buffers[view.buffer().index()][view_range(&view)?],
     };
-    let failed = |error: &dyn std::fmt::Display| ImportError::new(error.to_string());
-    let reader = ImageReader::new(Cursor::new(encoded)).with_guessed_format();
-    let mut reader = reader.map_err(|error| failed(&error))?;
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    reader.limits(limits);
-    let decoded = reader.decode().map_err(|error| failed(&error))?;
-    let pixels = decoded.into_rgba8();
-    Image::new(pixels.dimensions().into(), pixels.into_raw()).map_err(|error| failed(&error))
+    decode_image(encoded)
 }
 
 /// Far away images are always smoothed, whatever the file asks for.

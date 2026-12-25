@@ -2,6 +2,7 @@
   "plugins": [
     "scene",
     "light",
+    "shadow",
     "forward",
     "shader_pass",
     "import",
@@ -15,9 +16,10 @@
     "debug_view_editor",
     "light_editor",
     "inspector_editor",
+    "asset_editor",
     "stats_editor",
     "import_editor"
   ],
   "pipeline": "pipelines/forward.json",
-  "scene": "scenes/start.json"
+  "scene": "scenes/start.scene"
 }

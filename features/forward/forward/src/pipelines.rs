@@ -1,9 +1,9 @@
 use crate::node::{COLOR, DEPTH};
-use light_render_types::LIGHTS_SHADER;
+use light_render_types::{LIGHTS_SHADER, SHADOWS_SHADER};
 use render_api::wgpu::{
     BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
-    BufferBindingType, ColorTargetState, Device, PipelineLayoutDescriptor, ShaderModuleDescriptor,
-    ShaderSource, ShaderStages,
+    BufferBindingType, ColorTargetState, Device, PipelineLayoutDescriptor, SamplerBindingType,
+    ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureSampleType, TextureViewDimension,
 };
 use scene_render_types::{
     MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, closest_depth, material_layout,
@@ -22,12 +22,18 @@ pub struct Pipelines {
 
 impl Pipelines {
     pub fn new(device: &Device) -> Self {
-        let sources = [MESH_SHADER, SURFACE_SHADER, LIGHTS_SHADER, PASS_SHADER];
+        let sources = [
+            MESH_SHADER,
+            SURFACE_SHADER,
+            LIGHTS_SHADER,
+            SHADOWS_SHADER,
+            PASS_SHADER,
+        ];
         let shader = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("forward"),
             source: ShaderSource::Wgsl(sources.concat().into()),
         });
-        let frame_layout = uniforms(device, "forward frame", 3);
+        let frame_layout = frame_layout(device);
         let material_layout = material_layout(device);
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("forward"),
@@ -49,20 +55,43 @@ impl Pipelines {
     }
 }
 
-/// Layout of a group with only uniforms.
-fn uniforms(device: &Device, label: &str, count: u32) -> BindGroupLayout {
-    let entries = (0..count).map(|binding| BindGroupLayoutEntry {
+/// The view, the lights and the settings of the pass, then the shadows and the
+/// masks.
+fn frame_layout(device: &Device) -> BindGroupLayout {
+    let uniform = BindingType::Buffer {
+        ty: BufferBindingType::Uniform,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let shadows = BindingType::Texture {
+        sample_type: TextureSampleType::Depth,
+        view_dimension: TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let shadow_sampler = BindingType::Sampler(SamplerBindingType::Comparison);
+    let masks = BindingType::Texture {
+        sample_type: TextureSampleType::Float { filterable: true },
+        view_dimension: TextureViewDimension::D2Array,
+        multisampled: false,
+    };
+    let kinds = [
+        uniform,
+        uniform,
+        uniform,
+        shadows,
+        shadow_sampler,
+        masks,
+        BindingType::Sampler(SamplerBindingType::Filtering),
+    ];
+    let entries = kinds.into_iter().zip(0..);
+    let entries = entries.map(|(ty, binding)| BindGroupLayoutEntry {
         binding,
         visibility: ShaderStages::VERTEX_FRAGMENT,
-        ty: BindingType::Buffer {
-            ty: BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
+        ty,
         count: None,
     });
     device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-        label: Some(label),
+        label: Some("forward frame"),
         entries: &entries.collect::<Vec<_>>(),
     })
 }

@@ -22,6 +22,7 @@ pub struct SystemConfig {
     pub(super) before: Vec<String>,
     pub(super) after: Vec<String>,
     pub(super) main_thread: bool,
+    pub(super) only_in_game: bool,
 }
 
 impl SystemConfig {
@@ -37,6 +38,7 @@ impl SystemConfig {
             before: Vec::new(),
             after: Vec::new(),
             main_thread: false,
+            only_in_game: false,
         }
     }
 
@@ -61,6 +63,15 @@ impl SystemConfig {
     /// graphics APIs require.
     pub fn on_main_thread(mut self) -> Self {
         self.main_thread = true;
+        self
+    }
+
+    /// Only runs while time goes by, as those of [`Phase::Fixed`] do. This is for the rules
+    /// of a game, which stands still in the editor until it is started.
+    ///
+    /// Events sent while it does not run are lost for it.
+    pub fn only_in_game(mut self) -> Self {
+        self.only_in_game = true;
         self
     }
 }
@@ -127,6 +138,10 @@ impl SystemSlot {
 
     pub fn run(&mut self, world: &World, time: Time) {
         if self.failed {
+            return;
+        }
+        if self.config.only_in_game && time.delta.is_zero() {
+            (self.last, self.average) = Default::default();
             return;
         }
         let this_run = world.next_tick();

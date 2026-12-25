@@ -3,7 +3,7 @@ mod common;
 use bevy_reflect::Reflect;
 use common::{Name, Position};
 use ecs::{
-    Access, ChildOf, Component, ComponentDescriptor, EcsError, Entity, FnSystem, Lifecycle,
+    Access, ChildOf, Component, ComponentDescriptor, EcsError, Entity, FnSystem, Host, Lifecycle,
     MigrationError, Phase, Relation, Schedule, Value, World,
 };
 use std::collections::BTreeMap;

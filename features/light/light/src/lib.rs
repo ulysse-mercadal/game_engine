@@ -1,15 +1,22 @@
 //! Hands the lights of the scene over to the renderer.
 
+mod atlas;
+mod masks;
+mod shadows;
+
 use bytemuck::{Zeroable, bytes_of};
 use engine_api::ecs::{ChildOf, Definition, Entity, World};
-use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
 use light_render_types::{LightUniform, LightsUniform, MAX_LIGHTS, SceneLights};
-use light_types::{DirectionalLight, PointLight};
-use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
+use light_types::{ACTIVE_LIGHTS, DirectionalLight, LEFT_OUT_LIGHTS, PointLight};
+use masks::Masks;
+use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
 use scene_render_types::viewpoint;
-use scene_types::{Camera, GlobalTransform, Hidden};
+use scene_types::{Camera, GlobalTransform, Hidden, Layer, Layers};
+use shadows::{Eye, ShadowPlan};
+use std::cmp::Ordering;
 
 #[derive(Default)]
 struct LightPlugin;
@@ -27,6 +34,7 @@ impl LogicPlugin for LightPlugin {
         registrar.component::<GlobalTransform>();
         registrar.component::<Camera>();
         registrar.component::<Hidden>();
+        registrar.component::<Layer>();
         registrar.component::<ChildOf>();
         registrar.provide::<Extractors>(Box::new(ExtractLights));
     }
@@ -41,67 +49,152 @@ impl Extractor for ExtractLights {
 
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
         let old = ctx.inputs.remove::<SceneLights>();
-        let mut lights = old.unwrap_or_else(|| create(ctx.device));
+        let (buffer, old_masks) = old.map(|old| (old.buffer, old.masks)).unzip();
+        let buffer = buffer.unwrap_or_else(|| create_buffer(ctx.device));
+        let [width, height] = ctx.size.map(|side| side.max(1) as f32);
+        let eye = viewpoint(ctx).map(|viewpoint| Eye {
+            viewpoint,
+            ratio: width / height,
+        });
         let mut uniform = LightsUniform::zeroed();
-        let eye = viewpoint(ctx).map(|eye| eye.place.translation.into());
-        let eye = eye.unwrap_or(Vec3::ZERO);
-        let mut count = 0;
-        for light in all(ctx.world, eye) {
-            if let Some(slot) = uniform.lights.get_mut(count) {
-                *slot = light;
-            }
-            count += 1;
-        }
-        uniform.count = count.min(MAX_LIGHTS) as u32;
-        lights.left_out = count.saturating_sub(MAX_LIGHTS);
-        ctx.queue
-            .write_buffer(&lights.buffer, 0, bytes_of(&uniform));
-        ctx.inputs.insert(lights);
+        let assets = ctx.world.resource::<Assets>();
+        let old_layers = old_masks.as_ref().map_or(&[][..], |old| &old.revisions);
+        let (found, masks) = all(ctx.world, assets.as_deref(), eye, old_layers);
+        uniform.count = found.uniforms.len() as u32;
+        uniform.lights[..found.uniforms.len()].copy_from_slice(&found.uniforms);
+        let (shadows, maps) = found.shadows.finish();
+        uniform.shadows[..maps.len()].copy_from_slice(&maps);
+        ctx.queue.write_buffer(&buffer, 0, bytes_of(&uniform));
+        ctx.counts
+            .insert(ACTIVE_LIGHTS, found.uniforms.len() as u64);
+        ctx.counts.insert(LEFT_OUT_LIGHTS, found.left_out as u64);
+        ctx.inputs.insert(SceneLights {
+            buffer,
+            left_out: found.left_out,
+            shadows,
+            masks: masks.texture(ctx.device, ctx.queue, old_masks),
+        });
         Ok(())
     }
 }
 
-fn create(device: &Device) -> SceneLights {
-    SceneLights {
-        buffer: device.create_buffer(&BufferDescriptor {
-            label: Some("lights"),
-            size: size_of::<LightsUniform>() as u64,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        }),
-        left_out: 0,
+fn create_buffer(device: &Device) -> Buffer {
+    device.create_buffer(&BufferDescriptor {
+        label: Some("lights"),
+        size: size_of::<LightsUniform>() as u64,
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// What to draw with.
+#[derive(Default)]
+struct Found {
+    uniforms: Vec<LightUniform>,
+    shadows: ShadowPlan,
+    left_out: usize,
+}
+
+impl Found {
+    fn add(&mut self, light: impl FnOnce(&mut ShadowPlan) -> LightUniform) {
+        match self.uniforms.len() < MAX_LIGHTS {
+            true => self.uniforms.push(light(&mut self.shadows)),
+            false => self.left_out += 1,
+        }
     }
 }
 
-/// The most useful lights first: those that light the whole scene, then those that
-/// light something close to the eye, then the brightest.
-fn all(world: &World, eye: Vec3) -> Vec<LightUniform> {
-    let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
+/// The most useful lights first: those that light the whole scene, then the points.
+/// `old_masks` is the layers of the masks in the frame before.
+fn all<'a>(
+    world: &World,
+    assets: Option<&'a Assets>,
+    eye: Option<Eye>,
+    old_masks: &[u64],
+) -> (Found, Masks<'a>) {
+    let children = |it| world.sources::<ChildOf>(it);
+    let hidden = Hidden::spread(&world.query(), children);
+    let layers = Layers::new(&world.query(), children);
+    let mut found = Found::default();
     let suns = world.query::<(Entity, &DirectionalLight, &GlobalTransform)>();
-    let suns = suns.iter().filter(|(it, ..)| !hidden.contains(it));
-    let suns = suns.map(|(_, light, place)| LightUniform {
-        place: place.forward().to_array(),
-        range: 0.0,
-        color: (light.color * light.illuminance).to_array(),
-        padding: 0.0,
-    });
+    for (entity, light, place) in suns.iter() {
+        let layers = layers.mask(&light.layers);
+        if !hidden.contains(&entity) && !lights_nothing(light.received(), layers) {
+            found.add(|shadows| sun(light, place, layers, eye, shadows));
+        }
+    }
     let points = world.query::<(Entity, &PointLight, &GlobalTransform)>();
-    let mut points: Vec<_> = points
-        .iter()
-        .filter(|(it, light, _)| light.range > 0.0 && !hidden.contains(it))
-        .collect();
+    let points = points.iter().filter_map(|(entity, light, place)| {
+        let layers = layers.mask(&light.layers);
+        let is_off = light.range <= 0.0 || lights_nothing(light.received(), layers);
+        let is_drawn = !is_off && !hidden.contains(&entity);
+        is_drawn.then_some((light, place, layers))
+    });
+    let mut points: Vec<_> = points.collect();
+    let eye = eye.map_or(Vec3::ZERO, |eye| eye.viewpoint.place.translation.into());
+    points.sort_by(|(a, place_a, _), (b, place_b, _)| closest_to(eye, (a, place_a), (b, place_b)));
+    let room = MAX_LIGHTS - found.uniforms.len();
+    let names = points.iter().take(room).map(|(it, ..)| &it.mask);
+    let masks = Masks::new(assets, names, old_masks);
+    for (light, place, layers) in points {
+        found.add(|shadows| point(light, place, layers, masks.place(&light.mask), shadows));
+    }
+    (found, masks)
+}
+
+/// Those that light something close to the eye come first, then the brightest.
+fn closest_to(
+    eye: Vec3,
+    (a, place_a): (&PointLight, &GlobalTransform),
+    (b, place_b): (&PointLight, &GlobalTransform),
+) -> Ordering {
     let distance = |light: &PointLight, place: &GlobalTransform| {
         (place.position().distance(eye) - light.range).max(0.0)
     };
-    points.sort_by(|(_, a, place_a), (_, b, place_b)| {
-        let by_distance = distance(a, place_a).total_cmp(&distance(b, place_b));
-        by_distance.then(b.intensity.total_cmp(&a.intensity))
-    });
-    let points = points.into_iter().map(|(_, light, place)| LightUniform {
+    let by_distance = distance(a, place_a).total_cmp(&distance(b, place_b));
+    by_distance.then(b.intensity.total_cmp(&a.intensity))
+}
+
+/// Such a light must not take the place of another.
+fn lights_nothing(received: Vec3, layers: u32) -> bool {
+    layers == 0 || received.max_element() <= 0.0
+}
+
+fn sun(
+    light: &DirectionalLight,
+    place: &GlobalTransform,
+    layers: u32,
+    eye: Option<Eye>,
+    shadows: &mut ShadowPlan,
+) -> LightUniform {
+    let maps = shadows.sun(light, place.forward(), layers, eye);
+    LightUniform {
+        place: place.forward().to_array(),
+        color: light.received().to_array(),
+        layers,
+        first_map: maps.first,
+        map_count: maps.count,
+        ..LightUniform::zeroed()
+    }
+}
+
+fn point(
+    light: &PointLight,
+    place: &GlobalTransform,
+    layers: u32,
+    mask: u32,
+    shadows: &mut ShadowPlan,
+) -> LightUniform {
+    let maps = shadows.point(light, place.position(), layers);
+    LightUniform {
         place: place.position().to_array(),
         range: light.range,
-        color: (light.color * light.intensity).to_array(),
-        padding: 0.0,
-    });
-    suns.chain(points).collect()
+        color: light.received().to_array(),
+        radius: light.radius.max(0.0),
+        layers,
+        first_map: maps.first,
+        map_count: maps.count,
+        mask,
+        turn: place.rotation().inverse().to_array(),
+    }
 }

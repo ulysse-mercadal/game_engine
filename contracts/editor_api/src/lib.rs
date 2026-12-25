@@ -9,14 +9,19 @@
 mod action;
 mod commands;
 mod entry;
+mod files;
 mod look;
 mod message;
 mod panel;
 mod plugin;
+mod saving;
 mod selection;
 mod shortcut;
+mod stats;
+mod thumbnails;
 mod toolbar;
 mod view;
+mod workspace;
 mod world;
 
 pub use action::{Action, ActionContext};
@@ -24,16 +29,21 @@ pub use commands::{Commands, Request};
 pub use egui;
 pub use engine_api;
 pub use entry::{BUILD_ID, symbol};
+pub use files::{DraggedFile, FilePicker, FileQuestion};
 pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
-pub use panel::{Panel, PanelContext, Stats};
+pub use panel::{GameState, Panel, PanelContext};
 pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };
-pub use render_api::{Lens, Viewpoint};
+pub use render_api::{FrameStats, Lens, PassTime, Viewpoint};
+pub use saving::{SavedFile, SavedFiles, SavesFiles};
 pub use selection::Selection;
 pub use shortcut::is_shortcut_pressed;
+pub use stats::{CountLabel, CountLabels, Stats, ViewStats};
+pub use thumbnails::{Drawing, Thumbnail, Thumbnails};
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
-pub use view::{View, ViewRequest};
+pub use view::{PlayerView, View, ViewRequest};
+pub use workspace::{PlacedPanel, Size, Workspace};
 pub use world::WorldView;

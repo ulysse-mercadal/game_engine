@@ -1,7 +1,7 @@
 use crate::expression::evaluate;
 use crate::paint::{field, ink, input, line_text, outline, pill, text_width};
 use crate::text::{Written, is_written, write};
-use crate::{CHEVRON, Icon, SEVERAL, SEVERAL_NUMBERS, Theme, size};
+use crate::{CHEVRON, Icon, SEVERAL, SEVERAL_NUMBERS, Theme, size, tr};
 use egui::{
     Align2, Color32, CursorIcon, FontId, Id, Key, Rect, Response, RichText, Sense, Tooltip, Ui,
     WidgetInfo, pos2, vec2,
@@ -139,13 +139,13 @@ fn show_result(ui: &Ui, id: Id, area: Rect, text: &str, options: &Number) {
             let result = format_number(result, options.decimals);
             RichText::new(format!("= {result} {}", options.unit)).color(theme.text)
         }
-        None => RichText::new("Calcul incomplet").color(theme.error),
+        None => RichText::new(tr("Unfinished calculation")).color(theme.error),
     };
     let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
     let below = area.translate(vec2(0.0, 2.0));
     Tooltip::always_open(ctx, layer, id.with("result"), below).show(|ui| {
         ui.label(result.monospace());
-        let help = RichText::new("Entrée valide, Échap annule").small();
+        let help = RichText::new(tr("Enter to accept, Escape to cancel")).small();
         ui.label(help.color(theme.muted));
     });
 }
@@ -200,7 +200,7 @@ fn rest(
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(name);
         node.set_value(shown.map_or_else(
-            || SEVERAL.to_owned(),
+            || tr(SEVERAL).to_owned(),
             |shown| format_number(shown, options.decimals),
         ));
     });

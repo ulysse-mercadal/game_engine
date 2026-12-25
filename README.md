@@ -10,6 +10,9 @@ linker (gcc or clang on Linux, Xcode command line tools on macOS, MSVC Build
 Tools on Windows). The Rust toolchain and every dependency are pinned and
 fetched automatically.
 
+On Linux, reading gamepads needs `pkg-config` and the development files of `libudev`:
+`systemd-devel` on Fedora, `libudev-dev` on Debian and Ubuntu.
+
 ```sh
 cmake --preset dev
 cmake --build --preset dev
@@ -35,9 +38,12 @@ Use the `release` preset for an optimized build. Once `dev` is configured,
 | `contracts/ui_kit` | Colors, fonts, icons and controls that every panel uses |
 | `core/ecs` | Entity component system |
 | `core/engine` | World, schedule and plugin lifecycle |
+| `core/gamepads` | Reads the gamepads for the programs that run a game |
 | `core/plugin_host` | Loads plugins from shared libraries and hot reloads them |
+| `core/project` | A game on the disk: its plugins, its scene and its pipeline |
 | `core/render` | Checks and runs render pipelines |
 | `editor` | The editor, and its window |
+| `player` | Runs a game without the editor |
 | `features` | Plugins of the engine, one folder per feature |
 | `tests` | Tests that need several built plugins, and tools for tests |
 | `tools` | Programs for developers |
@@ -48,7 +54,11 @@ A plugin is a `cdylib` crate that implements `LogicPlugin` and ends with
 `export_plugin!(MyPlugin)`. It only depends on `engine_api`, on `_types` crates and
 on approved external libraries, never on another plugin. What two plugins share
 goes in a `_types` crate. What passes read on the GPU goes apart, in a `_render_types`
-crate, so that the code of a game does not depend on the renderer.
+crate, so that the code of a game does not depend on the renderer. `tests/architecture`
+checks which crate depends on which.
+
+`engine_api::ecs` holds what plugins may use of the ECS. The calls that run a world, such
+as flushing or snapshots, are in `ecs::Host`, for crates that depend on `ecs` directly.
 
 A plugin declares in `register` everything it uses: components, resources, events
 and extension points. The engine relies on it to refuse plugins built against
@@ -66,6 +76,11 @@ the changes of their prefab, except for the fields that were changed on them.
 
 When a plugin is reloaded, its components keep their data, except the fields
 marked `#[reflect(ignore)]`. Its resources start again from their initial value.
+
+Systems also run while a scene is edited, for objects to follow what the user does. The
+rules of a game are for `only_in_game()` systems, which wait for the game to start. What
+it counts, such as a score, is a `game_resource`: it starts from its first value again
+with each game. What the player does is in the resource `Input`.
 
 `tests/plugin_fixtures` has a complete example: a parent plugin with an extension
 point, and a child that fills it.
@@ -89,17 +104,47 @@ the window needs the library `xkbcommon-x11` under X11.
   magnet of the toolbar makes changes go step by step.
 - Press 1 to 5 over the view for the render modes: lit, unlit, wireframe, normals and
   depth.
+- Choose a plan, from the front, the right or the top, in the list of cameras of the view.
+- Press Ctrl+D to duplicate what is selected, Ctrl+G to put it in a group, and H to hide
+  it. The box at the top of the properties turns an object off, for every system.
+- Choose the layer of an object below its name. Everything below it follows, and cameras and
+  lights can be limited to some layers.
+- Start the game with the button in the middle of the toolbar. The scene comes back as it
+  was when the game is stopped, and what was changed in between is lost. Assets that the
+  game replaces, such as a material, stay as it left them. The game gets the
+  keyboard until you press Escape, and again when you click in the view.
 - Drag an object on another one in the hierarchy to make it its child, and press F2 to
   rename it.
 - Drag a number to change it, slower with shift. Double-click it to write a value or an
   operation, such as `8 * 1.5`.
+- Drag a file of the panel `Assets` in the view, on an object of the hierarchy or on a field.
+  Double-click it to add it to the scene, or to open it if it is a scene. `Import` copies
+  files of the disk in the project, with those they need. So does dropping them on the
+  window, except under Wayland.
+- Go from one workspace to another with the tabs at the top, or with Ctrl+Page Up and
+  Ctrl+Page Down. Each one has the panels that its task needs, arranged as you left them.
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
-  theme and the font, which are in the menu `Affichage`.
+  theme, the font and the language, which are in the menu `View`.
 - Plugins that are built again are reloaded while the editor runs.
 
-The other shortcuts are in the menu `Aide`. On macOS, the menus are in the bar of the system.
+The other shortcuts are in the menu `Help`. On macOS, the menus are in the bar of the system.
 
-Scenes cannot be saved yet.
+Scenes are files `.scene` of the project. They keep every entity with its components, by
+id, except what a component marks `#[reflect(ignore)]` and those that are `transient`. A
+file only changes where the scene did, so versions of it can be compared.
+
+### Use it with an AI
+
+An AI can build scenes and use the editor like a person does, with the Model Context
+Protocol. Open `Extensions > Connect an AI`, allow the connection, and copy the command
+for Claude Code or the settings for another AI. The AI then starts `engine-mcp`, which is
+beside the editor and finds it by itself.
+
+It can read and change objects, use the menus, the mouse and the keyboard, see the window, play
+the game, and read and write the files of the project. What it changes in the scene can be
+undone, but not the files it writes. Nothing is listened to until you allow it, and then only
+programs of this computer that can read your files can connect. The tools are the variants of
+`Call`, in `core/ai_link`.
 
 ### Panels
 
@@ -114,18 +159,38 @@ takes it back, so every change can be undone. A panel that panics is stopped, an
 of the editor goes on.
 
 Panels are drawn with the controls of `editor_api::ui_kit`, so that they look the same and
-follow the theme. The interface is in French.
+follow the theme.
 
-A plugin also adds actions to the menu `Scène`, with their shortcuts, and tells how its
+The code is in English. What the user reads goes through `ui_kit::tr`, or `tr_with` when it
+has values, which look for it in the language of the user. Each crate that shows something
+has a file for each language, such as `texts/fr.json`, that `EditorRegistrar::texts` gives to
+the editor. The names that a plugin registers are in English too, and the editor translates
+them. Tests fail when a text is missing. To add a language, add it to `Language` and write
+its files.
+
+A plugin also adds actions to the menu `Scene`, with their shortcuts, and tells how its
 components look: their icon, the names and units of their fields, and lines to draw over
 the view. `light_editor` does only that. Components need no panel: the inspector builds
-theirs from their type. It cannot add items to a list yet, nor choose a variant that has
-fields.
+theirs from their type.
+
+A workspace is a tab at the top of the window with panels arranged for a task. Each one comes
+from a plugin, with `EditorRegistrar::workspace`, and can show the panels of others. The one
+of the scene has every panel added with `EditorRegistrar::panel`; those added with
+`workspace_panel` are only in the workspaces that name them.
 
 Plugins of the editor complete each other as those of the engine do, with extension
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the
 view: tools, other pipelines to draw the scene, and pipelines to draw over it. What the
 user chooses for several panels, such as the current tool, is in `PanelContext::session`.
+
+## Playing
+
+```sh
+build/dev/cargo/debug/player
+```
+
+It runs the project in `assets`, or another folder given as an argument, without the editor
+and what only the editor needs. `--backend` works as for the editor.
 
 ## Render pipelines
 
@@ -159,6 +224,10 @@ A pipeline that contains an error is refused as a whole, and the previous one st
 on screen. So is a parameter that would break it. The `shader_pass` plugin turns a WGSL
 file into a node whose ports are read from the shader. wgpu runs it on Vulkan, Metal,
 DirectX 12 and OpenGL.
+
+`shadow.maps` draws what the lights of the scene see in a single texture, that `forward.lit`
+reads. Its setting `size` is the height of this texture, and the width is twice as much:
+4096 takes 128 MB on the card, and needs one that has textures of 8192 pixels. Without this node, nothing has a shadow.
 
 ### Drawing the scene
 

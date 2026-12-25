@@ -1,4 +1,6 @@
-use engine_api::ecs::{Access, ChildOf, Entity, FnSystem, Query, SystemContext, With, Without};
+use engine_api::ecs::{
+    Access, Changed, ChildOf, Entity, FnSystem, Query, SystemContext, With, Without,
+};
 use glam::Affine3A;
 use scene_types::{GlobalTransform, Transform};
 
@@ -6,6 +8,7 @@ pub fn system() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     let access = Access::new()
         .query::<(Entity, &Transform, Option<&ChildOf>)>()
         .query::<(Entity, With<GlobalTransform>, Without<Transform>)>()
+        .query::<Changes>()
         .query::<&mut GlobalTransform>();
     FnSystem::new("scene.transforms", access, |ctx| {
         propagate(ctx);
@@ -13,27 +16,96 @@ pub fn system() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     })
 }
 
-/// Goes down from each entity that does not follow another one.
+/// Where to go down from, and the place of what is above.
+type Start = (Entity, Affine3A);
+
+/// What tells that an entity has to move.
+type Changes = (
+    Entity,
+    With<Transform>,
+    Option<Changed<Transform>>,
+    Option<Changed<ChildOf>>,
+    Option<Changed<GlobalTransform>>,
+);
+
+/// Only computes the places that may be different from those of the last run.
 fn propagate(ctx: &mut SystemContext<'_>) {
+    // Those that lost something do not count as changed.
+    let is_lost = ctx.lost::<Transform>() || ctx.lost::<ChildOf>() || ctx.lost::<GlobalTransform>();
+    let starts = match is_lost {
+        true => None,
+        false => changed(ctx),
+    };
+    let starts = starts.unwrap_or_else(|| roots(ctx));
+    go_down(ctx, starts);
+}
+
+/// Each entity that does not follow another one. A parent without any place does not move
+/// its children.
+fn roots(ctx: &SystemContext<'_>) -> Vec<Start> {
+    let transforms = ctx.query::<(Entity, &Transform, Option<&ChildOf>)>();
+    let roots = transforms.iter().filter(|(_, _, parent)| {
+        let parent = parent.and_then(|parent| transforms.get(parent.0));
+        parent.is_none()
+    });
+    roots
+        .map(|(entity, ..)| (entity, Affine3A::IDENTITY))
+        .collect()
+}
+
+/// Each entity that changed, without those that follow another one that did. `None` if the
+/// place of a parent is not known.
+fn changed(ctx: &SystemContext<'_>) -> Option<Vec<Start>> {
+    let changes = ctx.query::<Changes>();
+    let places = ctx.query::<&GlobalTransform>();
+    let parents = ctx.query::<(&ChildOf, With<Transform>)>();
+    // Such a parent does not count without a transform.
+    let parent = |entity| {
+        let parent = parents.get(entity).map(|(link, ())| link.0);
+        parent.filter(|parent| changes.get(*parent).is_some())
+    };
+    let is_changed = |entity| changes.get(entity).is_some_and(has_changed);
+    let mut starts = Vec::new();
+    for (entity, ..) in changes.iter().filter(|it| has_changed(*it)) {
+        let parent_of_it = parent(entity);
+        let mut above = parent_of_it;
+        while let Some(entity) = above.filter(|entity| !is_changed(*entity)) {
+            above = parent(entity);
+        }
+        if above.is_none() {
+            let place = match parent_of_it {
+                Some(parent) => places.get(parent)?.affine,
+                None => Affine3A::IDENTITY,
+            };
+            starts.push((entity, place));
+        }
+    }
+    Some(starts)
+}
+
+fn has_changed(
+    (_, (), transform, parent, place): (Entity, (), Option<()>, Option<()>, Option<()>),
+) -> bool {
+    transform.or(parent).or(place).is_some()
+}
+
+fn go_down(ctx: &mut SystemContext<'_>, starts: Vec<Start>) {
     let mut missing = Vec::new();
     let transforms = ctx.query::<(Entity, &Transform, Option<&ChildOf>)>();
     let mut globals = ctx.query::<&mut GlobalTransform>();
-    let mut waiting = Vec::new();
-    for (entity, transform, parent) in transforms.iter() {
-        // A parent without any place does not move its children.
-        if parent.is_some_and(|parent| transforms.get(parent.0).is_some()) {
+    let mut waiting = starts;
+    while let Some((entity, above)) = waiting.pop() {
+        let Some((_, transform, _)) = transforms.get(entity) else {
             continue;
+        };
+        let affine = above * transform.affine();
+        if !store(&mut globals, entity, affine) {
+            missing.push((entity, GlobalTransform { affine }));
         }
-        waiting.push((entity, transform.affine()));
-        while let Some((entity, affine)) = waiting.pop() {
-            if !store(&mut globals, entity, affine) {
-                missing.push((entity, GlobalTransform { affine }));
-            }
-            for &child in ctx.sources::<ChildOf>(entity) {
-                // Its relation can be disabled, in which case it is on its own.
-                if let Some((_, transform, Some(_))) = transforms.get(child) {
-                    waiting.push((child, affine * transform.affine()));
-                }
+        for &child in ctx.sources::<ChildOf>(entity) {
+            // Its relation can be disabled, in which case it is on its own.
+            if let Some((_, _, Some(_))) = transforms.get(child) {
+                waiting.push((child, affine));
             }
         }
     }

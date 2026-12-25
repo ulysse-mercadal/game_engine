@@ -318,7 +318,7 @@ fn the_grid_stays_in_place_far_from_the_origin() {
         let place = Vec3::new(500.5, 1.0, 500.5);
         let below = Vec3::new(500.5, 0.0, 500.49);
         let eye = Transform::at(place).looking_at(below);
-        let mut studio = Studio::over(gpu, PLAIN_IMAGE, GRID, (camera, eye));
+        let mut studio = Studio::over(gpu, PLAIN_IMAGE, GRID, (camera.clone(), eye));
         let image = studio.render();
         // The lines are at half a meter on each side.
         let is_line = |x: &u32| image.at([*x, 100]) != PLAIN;
@@ -338,12 +338,13 @@ fn a_plan_seen_from_a_side_has_a_grid_that_objects_hide() {
         let mut studio = Studio::new(gpu, GRID, Vec3::Z);
         // 20 pixels for each meter.
         studio.renderer.viewpoint = Some(Viewpoint {
-            place: Affine3A::from_translation(Vec3::Z * 1000.0),
+            // The grid is behind the eye.
+            place: Affine3A::from_translation(Vec3::NEG_Z),
             lens: Lens::Orthographic {
                 height: 10.0,
-                far: 2000.0,
+                far: 1000.0,
             },
-            near: 0.0,
+            near: -1000.0,
         });
         let image = studio.render();
         let [x_axis, y_axis] = [image.at([150, 100]), image.at([100, 50])];

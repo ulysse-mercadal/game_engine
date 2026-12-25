@@ -58,6 +58,8 @@ pub struct ToolSettings {
     pub is_local: bool,
     /// Whether changes go step by step.
     pub is_snapping: bool,
+    /// Whether the axes of a scale written in a panel keep their proportions.
+    pub links_scale: bool,
     pub snap: Snap,
 }
 
@@ -76,6 +78,7 @@ impl Default for ToolSettings {
             tool: SELECT.to_owned(),
             is_local: false,
             is_snapping: false,
+            links_scale: false,
             snap: Snap {
                 distance: 0.25,
                 angle: 15.0,

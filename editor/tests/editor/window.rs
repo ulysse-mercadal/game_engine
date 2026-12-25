@@ -3,14 +3,15 @@
 use bevy_reflect::Reflect;
 use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Event, Key, Modifiers, Pos2, Ui, Vec2};
-use editor_api::ui_kit::Icon;
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Ui, Vec2};
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, ViewRequest};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{Component, Entity, World};
-use engine_api::{LogicPlugin, LogicRegistrar, Manifest};
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::{IVec3, Vec3};
+use light_types::PointLight;
 use scene_types::Name;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,7 @@ pub fn editor(project: &Project) -> Editor {
         &gltf_import::ENGINE_PLUGIN,
         &overlay::ENGINE_PLUGIN,
         &debug_view::ENGINE_PLUGIN,
+        &shadow::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
@@ -38,14 +40,17 @@ pub fn editor(project: &Project) -> Editor {
         &debug_view_editor::EDITOR_PLUGIN,
         &light_editor::EDITOR_PLUGIN,
         &inspector_editor::EDITOR_PLUGIN,
+        &asset_editor::EDITOR_PLUGIN,
         &stats_editor::EDITOR_PLUGIN,
         &import_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
+    editor.set_language(Language::French);
     let logic = logic.map(|plugin| (plugin.create)()).into();
     let panels = panels.map(|plugin| (plugin.create)()).into();
     editor.install(logic, panels).expect("the plugins start");
-    editor.open_scene(project).expect("the scene is valid");
+    let opened = editor.open_scene(&project.settings.scene);
+    opened.expect("the scene is valid");
     editor
 }
 
@@ -72,6 +77,14 @@ pub enum Paint {
     Mix(u8, u8),
 }
 
+/// A component with lists.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.lists")]
+pub struct Lists {
+    pub numbers: Vec<f32>,
+    pub paints: Vec<Paint>,
+}
+
 pub struct TestPlugin;
 
 impl LogicPlugin for TestPlugin {
@@ -81,6 +94,7 @@ impl LogicPlugin for TestPlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<Sample>();
+        registrar.component::<Lists>();
     }
 }
 
@@ -133,12 +147,22 @@ pub fn open_with(plugin: TestPlugin, panels: TestPanels) -> Window {
 }
 
 pub fn window(editor: Editor) -> Window {
-    let mut window = Harness::builder()
-        .with_size(SIZE)
-        .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor);
-    // Imported models appear on the second frame.
-    window.run_steps(4);
+    let mut window = window_without_models(editor);
+    show_models(&mut window);
     window
+}
+
+pub fn window_without_models(editor: Editor) -> Window {
+    Harness::builder()
+        .with_size(SIZE)
+        .build_ui_state(|ui, editor: &mut Editor| editor.ui(ui), editor)
+}
+
+/// Runs the first frames, with the models that are read in the background.
+pub fn show_models(window: &mut Window) {
+    window.run_steps(1);
+    window.state().world().resource::<Tasks>().unwrap().wait();
+    window.run_steps(4);
 }
 
 pub fn open() -> Window {
@@ -151,9 +175,30 @@ pub fn find(world: &World, name: &str) -> Entity {
     found.expect("the entity exists").0
 }
 
+pub fn light_of(window: &Window, lamp: Entity) -> PointLight {
+    let light = window.state().world().get::<PointLight>(lamp);
+    light.expect("it is a lamp").clone()
+}
+
 pub fn click(window: &mut Window, label: &str) {
     window.get_by_role_and_label(Role::Button, label).click();
     window.run_steps(3);
+}
+
+pub fn double_click(window: &mut Window, label: &str) {
+    let button = window.get_by_role_and_label(Role::Button, label);
+    let position = button.rect().center();
+    window.hover_at(position);
+    window.run_steps(1);
+    // In a single frame, since the time of a test goes too fast for two clicks.
+    let events = [true, false, true, false].map(|pressed| Event::PointerButton {
+        pos: position,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    window.input_mut().events.extend(events);
+    window.run_steps(4);
 }
 
 pub fn right_click(window: &mut Window, label: &str) {
@@ -205,6 +250,16 @@ pub fn write(window: &mut Window, field: &str, text: &str) {
     click_at(window, position);
     press(window, Modifiers::COMMAND, Key::A);
     type_text(window, text);
+}
+
+/// Gives a number to a field, and leaves it.
+pub fn write_number(window: &mut Window, field: &str, text: &str) {
+    let field = window.get_by_role_and_label(Role::SpinButton, field);
+    field.focus();
+    window.run_steps(2);
+    press(window, Modifiers::COMMAND, Key::A);
+    type_text(window, text);
+    press(window, Modifiers::NONE, Key::Enter);
 }
 
 /// Drags the last number that starts with this text to the right.

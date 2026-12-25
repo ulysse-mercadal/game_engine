@@ -1,12 +1,16 @@
+mod host;
+
+pub use host::Host;
+
 use crate::bundle::Bundle;
 use crate::component::{Component, ComponentDescriptor, Value};
-use crate::components::{Components, PreparedComponents};
+use crate::components::Components;
 use crate::deferred::{Deferred, DeferredQueue};
 use crate::entity::{Entities, Entity};
 use crate::error::EcsError;
 use crate::event::{Event, Events, SubscriptionId};
-use crate::groups::{ComponentSet, GroupId};
-use crate::observer::{Lifecycle, Observer};
+
+use crate::observer::Lifecycle;
 use crate::panic::catch_panic;
 use crate::persist::Converted;
 use crate::prefab::{Prefab, SavedComponent};
@@ -14,7 +18,7 @@ use crate::query::{Mut, Query, QueryData};
 use crate::relation::{OnTargetDespawn, Relation};
 use crate::resource::{Resource, Resources};
 use crate::storage::{AnyColumn, ComponentMasks};
-use crate::tick::{Tick, Ticks};
+use crate::tick::{Moment, Tick, Ticks, WorldId};
 use atomic_refcell::{AtomicRef, AtomicRefMut};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,6 +47,7 @@ pub struct ComponentStats {
 /// Entities, their components, resources and events.
 #[derive(Default)]
 pub struct World {
+    id: WorldId,
     pub(crate) entities: Entities,
     pub(crate) components: Components,
     pub(crate) events: Events,
@@ -65,57 +70,6 @@ impl World {
         Self::default()
     }
 
-    /// Inserting a component registers it too. Registering early gives a clear
-    /// error when two plugins disagree on a component.
-    pub fn register<T: Component>(&mut self) -> Result<(), EcsError> {
-        self.register_descriptor(ComponentDescriptor::of::<T>())
-    }
-
-    pub fn register_descriptor(&mut self, descriptor: ComponentDescriptor) -> Result<(), EcsError> {
-        self.components.register(descriptor).map(|_| ())
-    }
-
-    /// Rebuilds the storage of these components to match new definitions, for a
-    /// plugin reload. Data goes through [`Component::migrate`] when the version
-    /// changed. Nothing changes until [`World::commit_components`].
-    pub fn prepare_components(
-        &mut self,
-        descriptors: &[ComponentDescriptor],
-    ) -> Result<PreparedComponents, EcsError> {
-        let tick = self.advance_tick();
-        self.components.prepare(descriptors, tick)
-    }
-
-    /// Every rebuilt component counts as added. Do not change the world between
-    /// the two calls, the changes would be lost.
-    ///
-    /// A relation is removed if its migration gave it a target it cannot have.
-    pub fn commit_components(&mut self, prepared: PreparedComponents) {
-        let replaced = self.components.commit(prepared);
-        for (component, _) in &replaced {
-            self.restore_links(*component);
-            self.restore_activity(*component);
-        }
-        let renamed = replaced
-            .into_iter()
-            .map(|(component, old)| (old, self.components.id_of(component)))
-            .filter(|(old, new)| old != new);
-        let renamed = renamed.collect();
-        for prefab in self.prefabs.values_mut() {
-            prefab.rename_components(&renamed);
-        }
-    }
-
-    /// Once closed, only registered components, declared resources and declared
-    /// events can be used, and no callback or group can be added. The engine closes
-    /// the world while plugins run, so that a missing declaration is an error right
-    /// away and not at the next reload.
-    pub fn set_closed(&mut self, closed: bool) {
-        self.components.closed = closed;
-        self.events.closed = closed;
-        self.resources.closed = closed;
-    }
-
     pub fn component_descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> + '_ {
         self.components.descriptors()
     }
@@ -130,17 +84,11 @@ impl World {
             .map(|()| entity)
     }
 
-    /// Respawns an entity under the exact handle it had before, for undo and
-    /// scene loading.
-    pub fn restore(&mut self, entity: Entity) -> Result<(), EcsError> {
-        self.entities.restore(entity)
-    }
-
-    /// Makes sure that [`World::restore`] works whatever happens after an entity is
-    /// despawned. Its index is never used again for another one, which costs a few
-    /// bytes.
-    pub fn keep_handle(&mut self, entity: Entity) {
-        self.entities.keep(entity);
+    /// Spawns empty entities, from the lowest index to the highest.
+    pub(crate) fn spawn_in_order(&mut self, count: usize) -> Vec<Entity> {
+        let mut entities: Vec<_> = (0..count).map(|_| self.entities.spawn()).collect();
+        entities.sort_unstable();
+        entities
     }
 
     /// Also despawns the entities that depend on it through a relation, each one
@@ -166,7 +114,8 @@ impl World {
         }
         for component in components {
             self.detach(component, entity);
-            self.components.column_mut(component).remove(entity);
+            let tick = self.advance_tick();
+            self.components.column_mut(component).remove(entity, tick);
         }
         self.inactive.remove(&entity);
         self.entities.despawn(entity);
@@ -187,7 +136,8 @@ impl World {
     fn remove_untyped(&mut self, component: usize, entity: Entity) {
         self.notify(component, entity, Lifecycle::Removed);
         self.detach(component, entity);
-        self.components.column_mut(component).remove(entity);
+        let tick = self.advance_tick();
+        self.components.column_mut(component).remove(entity, tick);
         if self.decides_activity(component) {
             self.update_activity(entity);
         }
@@ -253,7 +203,11 @@ impl World {
         self.components.typed_mut::<T>(component).row(entity)?;
         self.notify(component, entity, Lifecycle::Removed);
         self.detach(component, entity);
-        let removed = self.components.typed_mut::<T>(component).remove(entity);
+        let tick = self.advance_tick();
+        let removed = self
+            .components
+            .typed_mut::<T>(component)
+            .remove(entity, tick);
         if self.decides_activity(component) {
             self.update_activity(entity);
         }
@@ -330,22 +284,6 @@ impl World {
         Some(changed)
     }
 
-    /// Keeps these components in the same order in memory, which makes queries that
-    /// read them together faster: `world.group::<(Position, Velocity)>()`.
-    ///
-    /// Attaching and detaching them gets a little slower. A component can only
-    /// belong to one group. Queries give the same results, in another order.
-    pub fn group<S: ComponentSet>(&mut self) -> Result<GroupId, EcsError> {
-        self.check_open();
-        self.components.add_group(&S::descriptors())
-    }
-
-    /// Returns `false` if the group does not exist. A group asked for several times
-    /// has to be removed as many times.
-    pub fn ungroup(&mut self, group: GroupId) -> bool {
-        self.components.remove_group(group)
-    }
-
     /// Reads a component whose type is unknown, by its id. `None` if the entity
     /// does not have it.
     pub fn value(&self, entity: Entity, component: &str) -> Option<Result<Value, String>> {
@@ -356,10 +294,6 @@ impl World {
     /// not active, see [`World::is_active`].
     pub fn is_enabled<T: Component>(&self, entity: Entity) -> Option<bool> {
         self.components.borrow::<T>()?.is_enabled(entity)
-    }
-
-    pub fn component_stats(&mut self) -> Vec<ComponentStats> {
-        self.components.stats()
     }
 }
 
@@ -403,6 +337,14 @@ impl World {
         components
             .map(|component| self.components.id_of(component))
             .collect()
+    }
+
+    /// Those that are not transient, see [`Component::TRANSIENT`].
+    pub fn lasting_ids(&self, entity: Entity) -> Vec<&'static str> {
+        let components = self.masks.components(entity).into_iter();
+        let components = components.map(|component| self.components.descriptor(component));
+        let lasting = components.filter(|component| !component.is_transient);
+        lasting.map(|component| component.id).collect()
     }
 
     /// `None` if the entity does not have it.
@@ -562,20 +504,48 @@ impl World {
     /// Every component counts as changed. Use [`World::query_since`] to only
     /// get recent changes.
     pub fn query<D: QueryData>(&self) -> Query<'_, D> {
-        self.query_since(Tick::ZERO)
+        self.query_since(Moment::default())
     }
 
-    pub fn query_since<D: QueryData>(&self, last_run: Tick) -> Query<'_, D> {
-        let this_run = self.next_tick();
-        Query::new(self, Ticks { last_run, this_run })
+    /// The moment is one of this world, or everything counts as changed.
+    pub fn query_since<D: QueryData>(&self, moment: Moment) -> Query<'_, D> {
+        let ticks = Ticks {
+            last_run: self.tick_of(moment),
+            this_run: self.next_tick(),
+        };
+        Query::new(self, ticks)
     }
 
-    /// Date of the latest change, to give to [`World::query_since`] later on.
-    ///
-    /// Takes the world exclusively because an open query dates its writes from
-    /// when it was created.
-    pub fn tick(&mut self) -> Tick {
-        Tick(*self.tick.get_mut())
+    /// Now, to give to [`World::query_since`] later on. A query that is open to write dates
+    /// its changes from when it was created.
+    pub fn moment(&self) -> Moment {
+        Moment {
+            world: Some(self.id),
+            tick: self.next_tick(),
+        }
+    }
+
+    /// Whether the moment is one of this world.
+    pub fn knows(&self, moment: Moment) -> bool {
+        moment.world == Some(self.id)
+    }
+
+    /// Whether queries stopped seeing the component of some entity since then: it was
+    /// removed or disabled, or its entity is gone or [`Inactive`](crate::Inactive).
+    pub fn lost_since<T: Component>(&self, moment: Moment) -> bool {
+        self.lost_after::<T>(self.tick_of(moment))
+    }
+
+    pub(crate) fn lost_after<T: Component>(&self, tick: Tick) -> bool {
+        let column = self.components.borrow::<T>();
+        column.is_some_and(|column| column.last_loss() > tick)
+    }
+
+    fn tick_of(&self, moment: Moment) -> Tick {
+        match self.knows(moment) {
+            true => moment.tick,
+            false => Tick::ZERO,
+        }
     }
 
     pub(crate) fn next_tick(&self) -> Tick {
@@ -584,18 +554,12 @@ impl World {
 
     pub(crate) fn advance_tick(&mut self) -> Tick {
         *self.tick.get_mut() += 1;
-        self.tick()
+        Tick(*self.tick.get_mut())
     }
 }
 
 /// Resources.
 impl World {
-    /// Lets a closed world accept this resource, until
-    /// [`World::remove_resource_by_id`] is called.
-    pub fn declare_resource(&mut self, id: &'static str) {
-        self.resources.declare(id);
-    }
-
     /// Returns the value it replaces, if any. Panics if the world is closed and
     /// the resource was not declared.
     pub fn insert_resource<R: Resource>(&mut self, resource: R) -> Option<R> {
@@ -608,12 +572,6 @@ impl World {
 
     pub fn has_resource(&self, id: &str) -> bool {
         self.resources.contains(id)
-    }
-
-    /// For a plugin loader, which must remove the resources of a plugin before it
-    /// swaps it.
-    pub fn remove_resource_by_id(&mut self, id: &str) -> bool {
-        self.resources.remove_by_id(id)
     }
 
     /// Panics if the resource is being written.
@@ -629,53 +587,8 @@ impl World {
 
 /// Events, observers and deferred changes.
 impl World {
-    /// Lets a closed world accept this event.
-    pub fn declare_event<E: Event>(&mut self) {
-        self.events.declare::<E>();
-    }
-
     pub fn emit<E: Event>(&mut self, event: E) {
         self.events.emit(event);
-    }
-
-    /// Calls `callback` for each event of this type, at the next flush.
-    pub fn subscribe<E: Event>(
-        &mut self,
-        callback: impl Fn(&World, &E, &mut Deferred<'_>) + Send + Sync + 'static,
-    ) -> SubscriptionId {
-        self.check_open();
-        let id = self.new_subscription();
-        self.events.subscribe(id, move |world, event, queue| {
-            callback(world, event, &mut Deferred::new(&world.entities, queue));
-        });
-        id
-    }
-
-    /// Calls `callback` when a component is attached to or detached from an entity.
-    pub fn observe<T: Component>(
-        &mut self,
-        moment: Lifecycle,
-        callback: impl Fn(&World, Entity, &mut Deferred<'_>) + Send + Sync + 'static,
-    ) -> Result<SubscriptionId, EcsError> {
-        self.check_open();
-        let component = self.components.register_type::<T>()?;
-        let id = self.new_subscription();
-        let observer = Observer {
-            id,
-            moment,
-            callback: Box::new(move |world, entity, queue| {
-                callback(world, entity, &mut Deferred::new(&world.entities, queue));
-            }),
-        };
-        self.components.add_observer(component, observer);
-        Ok(id)
-    }
-
-    /// Removes a subscriber or an observer.
-    pub fn unsubscribe(&mut self, id: SubscriptionId) -> bool {
-        // The callback may own values whose destructor panics.
-        catch_panic(|| self.events.unsubscribe(id) || self.components.remove_observer(id))
-            .unwrap_or(true)
     }
 
     /// Changes to apply at the next flush.
@@ -683,38 +596,13 @@ impl World {
         Deferred::new(&self.entities, &mut self.pending)
     }
 
-    /// Applies deferred changes and gives waiting events to their subscribers.
-    pub fn flush(&mut self) {
-        self.entities.flush();
-        for _ in 0..MAX_FLUSH_ROUNDS {
-            self.dispatch_events();
-            if self.pending.is_empty() && self.callback_changes.is_empty() {
-                return;
-            }
-            self.apply_pending();
+    /// Drops the changes and the events that are still waiting.
+    pub(crate) fn forget_changes(&mut self) {
+        std::mem::take(&mut self.pending).discard(self);
+        for (_, mut queue) in std::mem::take(&mut self.callback_changes) {
+            queue.discard(self);
         }
-    }
-
-    /// Starts a new event frame and drops the events of the frame before last.
-    pub fn advance_events(&mut self) {
-        self.events.advance();
-    }
-
-    /// Drops every event, read or not. Subscribers are kept.
-    ///
-    /// A plugin loader must call this before it swaps a plugin, after a flush:
-    /// queued events may be of a type that just changed.
-    pub fn clear_events(&mut self) {
-        self.events.clear();
-        self.pending.clear_events();
-        for (_, queue) in &mut self.callback_changes {
-            queue.clear_events();
-        }
-    }
-
-    /// Callbacks that failed since the last call. They no longer run.
-    pub fn take_failures(&mut self) -> Vec<CallbackFailure> {
-        std::mem::take(&mut self.failures)
+        self.clear_events();
     }
 
     fn apply_pending(&mut self) {

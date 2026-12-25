@@ -20,6 +20,7 @@ pub struct Column<T> {
     states: Vec<State>,
     /// Number of rows that queries do not see.
     hidden_count: usize,
+    last_loss: Tick,
     group: Option<ColumnGroup>,
 }
 
@@ -40,7 +41,7 @@ impl State {
 }
 
 /// Group that a column belongs to. Its first `len` rows are the entities that have
-/// every component of the group, all enabled, in the same order in each column.
+/// every component of the group, all visible, in the same order in each column.
 #[derive(Clone, Copy)]
 pub struct ColumnGroup {
     pub id: u64,
@@ -61,6 +62,7 @@ impl<T> Default for Column<T> {
             changed: Vec::new(),
             states: Vec::new(),
             hidden_count: 0,
+            last_loss: Tick::ZERO,
             group: None,
         }
     }
@@ -124,8 +126,9 @@ impl<T> Column<T> {
         None
     }
 
-    pub fn remove(&mut self, entity: Entity) -> Option<T> {
+    pub fn remove(&mut self, entity: Entity, tick: Tick) -> Option<T> {
         let row = self.row(entity)?;
+        self.last_loss = tick;
         self.index.clear(entity.index());
         self.entities.swap_remove(row);
         self.added.swap_remove(row);
@@ -161,10 +164,18 @@ impl<T> Column<T> {
                 self.added[row] = tick;
                 self.changed[row] = tick;
             }
-            (true, false) => self.hidden_count += 1,
+            (true, false) => {
+                self.hidden_count += 1;
+                self.last_loss = tick;
+            }
             _ => return false,
         }
         true
+    }
+
+    /// When queries stopped seeing a row for the last time.
+    pub fn last_loss(&self) -> Tick {
+        self.last_loss
     }
 
     /// Whether the component itself is enabled, even if its entity is inactive.
@@ -304,7 +315,9 @@ impl<T: Component> Column<T> {
     /// Rebuilds a column from rows saved by version `from` of the component.
     pub fn load(rows: Vec<SavedRow>, from: u32, tick: Tick) -> Result<Self, String> {
         let registry = registry_of::<T>();
+        // The new definition may have lost some.
         let mut column = Self::default();
+        column.last_loss = tick;
         for row in rows {
             let value = migrate::<T>(row.value, from)?;
             column.insert(row.entity, from_value(value, &registry)?, tick);
@@ -331,7 +344,7 @@ impl<T: Component> Column<T> {
 pub trait AnyColumn: Any + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
-    fn remove(&mut self, entity: Entity) -> bool;
+    fn remove(&mut self, entity: Entity, tick: Tick) -> bool;
     /// Returns whether queries see it differently, or `None` without this component.
     fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool>;
     /// Same as `set_enabled`, for the state of the whole entity.
@@ -363,8 +376,8 @@ impl<T: Component> AnyColumn for AtomicRefCell<Column<T>> {
         self
     }
 
-    fn remove(&mut self, entity: Entity) -> bool {
-        let removed = self.get_mut().remove(entity);
+    fn remove(&mut self, entity: Entity, tick: Tick) -> bool {
+        let removed = self.get_mut().remove(entity, tick);
         let was_there = removed.is_some();
         drop_safely(removed);
         was_there

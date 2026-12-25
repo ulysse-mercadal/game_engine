@@ -1,0 +1,157 @@
+//! The value that a type starts from, when nothing else gives one.
+
+use bevy_reflect::enums::VariantInfo;
+use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
+use engine_api::ecs::Value;
+use serde_json::Map;
+
+/// Types inside types, further than any that is edited by hand.
+const MAX_DEPTH: usize = 16;
+
+/// As it is saved. `None` for the types that have no obvious value.
+pub fn first_value(info: &'static TypeInfo) -> Option<Value> {
+    value_of(info, MAX_DEPTH)
+}
+
+/// The same for a variant of an enum, with its name.
+pub fn first_variant(variant: &'static VariantInfo) -> Option<Value> {
+    variant_of(variant, MAX_DEPTH)
+}
+
+fn value_of(info: &'static TypeInfo, depth: usize) -> Option<Value> {
+    let depth = depth.checked_sub(1)?;
+    if let Some(value) = known_value(info.type_path()) {
+        return Some(value);
+    }
+    match info {
+        TypeInfo::Struct(info) if is_glam(info.type_path()) => {
+            let parts = info.iter().map(|part| value_of(part.type_info()?, depth));
+            // A matrix full of zeros is of no use.
+            let parts = parts.map(|part| part.filter(is_simple));
+            parts.collect::<Option<Vec<_>>>().map(Value::from)
+        }
+        TypeInfo::Struct(info) => fields_of(info.iter(), depth),
+        TypeInfo::TupleStruct(info) => items_of(info.iter(), depth),
+        TypeInfo::Tuple(info) => items_of(info.iter(), depth),
+        TypeInfo::Array(info) => {
+            let item = value_of(info.item_info()?, depth)?;
+            Some(vec![item; info.capacity()].into())
+        }
+        TypeInfo::List(_) => Some(Value::Array(Vec::new())),
+        TypeInfo::Map(_) => Some(Value::Object(Map::new())),
+        TypeInfo::Enum(info) if is_option(info.type_path_table().module_path()) => {
+            Some(Value::Null)
+        }
+        TypeInfo::Enum(info) => info.iter().find_map(|variant| variant_of(variant, depth)),
+        _ => None,
+    }
+}
+
+fn known_value(path: &str) -> Option<Value> {
+    match path {
+        "bool" => Some(false.into()),
+        "f32" | "f64" => Some(0.0.into()),
+        "u8" | "u16" | "u32" | "u64" | "usize" => Some(0.into()),
+        "i8" | "i16" | "i32" | "i64" | "isize" => Some(0.into()),
+        "alloc::string::String" => Some("".into()),
+        "glam::Quat" | "glam::DQuat" => Some(vec![0.0, 0.0, 0.0, 1.0].into()),
+        _ => None,
+    }
+}
+
+fn is_glam(path: &str) -> bool {
+    path.starts_with("glam::")
+}
+
+fn is_simple(value: &Value) -> bool {
+    value.is_number() || value.is_boolean()
+}
+
+pub fn is_option(module: Option<&str>) -> bool {
+    module == Some("core::option")
+}
+
+fn variant_of(variant: &'static VariantInfo, depth: usize) -> Option<Value> {
+    let content = match variant {
+        VariantInfo::Unit(info) => return Some(info.name().into()),
+        VariantInfo::Struct(info) => fields_of(info.iter(), depth)?,
+        VariantInfo::Tuple(info) => items_of(info.iter(), depth)?,
+    };
+    let content = [(variant.name().to_owned(), content)];
+    Some(Value::Object(content.into_iter().collect()))
+}
+
+fn fields_of(fields: impl Iterator<Item = &'static NamedField>, depth: usize) -> Option<Value> {
+    let fields = fields.map(|field| {
+        let value = value_of(field.type_info()?, depth)?;
+        Some((field.name().to_owned(), value))
+    });
+    fields.collect::<Option<Map<_, _>>>().map(Value::Object)
+}
+
+/// A single item is saved without a list around it.
+fn items_of(items: impl Iterator<Item = &'static UnnamedField>, depth: usize) -> Option<Value> {
+    let items = items.map(|item| value_of(item.type_info()?, depth));
+    let mut items = items.collect::<Option<Vec<_>>>()?;
+    match items.len() {
+        1 => items.pop(),
+        _ => Some(items.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_reflect::{Reflect, Typed};
+    use glam::{Mat4, Quat, Vec3};
+
+    #[derive(Reflect)]
+    struct Wave {
+        name: String,
+        start: Vec3,
+        turn: Quat,
+        next: Option<u8>,
+        shape: Shape,
+        parts: Vec<Wave>,
+    }
+
+    #[derive(Reflect)]
+    enum Shape {
+        Ball { radius: f32 },
+        Cube(Size),
+        Pair(u8, u8),
+        Point,
+    }
+
+    #[derive(Reflect)]
+    struct Size(f32);
+
+    fn written<T: Typed>() -> Option<String> {
+        first_value(T::type_info()).map(|value| value.to_string())
+    }
+
+    #[test]
+    fn a_value_is_made_from_its_type() {
+        let expected = r#"{"name":"","next":null,"parts":[],"shape":{"Ball":{"radius":0.0}},"start":[0.0,0.0,0.0],"turn":[0.0,0.0,0.0,1.0]}"#;
+        let expected: Value = serde_json::from_str(expected).unwrap();
+        assert_eq!(first_value(Wave::type_info()).unwrap(), expected);
+        assert_eq!(written::<[u8; 2]>().unwrap(), "[0,0]");
+        assert_eq!(written::<Mat4>(), None);
+    }
+
+    #[test]
+    fn every_variant_can_be_chosen() {
+        let TypeInfo::Enum(info) = Shape::type_info() else {
+            panic!("it is an enum");
+        };
+        let all = info.iter().filter_map(first_variant);
+        let all: Vec<_> = all.map(|value| value.to_string()).collect();
+        let expected = [
+            r#"{"Ball":{"radius":0.0}}"#,
+            r#"{"Cube":0.0}"#,
+            r#"{"Pair":[0,0]}"#,
+            r#""Point""#,
+        ];
+        assert_eq!(all, expected);
+    }
+}

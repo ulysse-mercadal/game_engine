@@ -1,15 +1,16 @@
 //! What is drawn over the image of the scene.
 
 use crate::hierarchy::name;
+use crate::orbit::Side;
 use crate::picking::bounds;
 use editor_api::egui::{
-    Align2, Color32, FontId, Id, Popup, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
+    Align2, Color32, FontId, Id, Popup, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use editor_api::egui::{Margin, RichText, StrokeKind};
 use editor_api::ui_kit::{
     Button, ButtonKind, CHEVRON, Icon, SMALL, Theme, empty_state, error_details, line_text,
-    line_top, semibold, size, view,
+    line_top, semibold, size, tr, tr_with, view,
 };
 use editor_api::{Level, Outline, PanelContext};
 use engine_api::ecs::{Entity, catch_panic};
@@ -79,14 +80,35 @@ fn pill(ui: &Ui, area: Rect, fill: Color32) {
     ui.painter().rect_filled(area, area.height() / 2.0, fill);
 }
 
-/// The axes of the world, in the corner of the image.
-pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) {
+/// What the user does with the axes in the corner of the image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Turn {
+    /// Drags them by this distance, in points.
+    By(Vec2),
+    /// Clicks one, to look along it.
+    To(Side),
+}
+
+/// The axes of the world, in the corner of the image. They turn the eye, for those who have
+/// a single button.
+pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn> {
     const LENGTH: f32 = 22.0;
+    const SIDES: [Side; 3] = [Side::Right, Side::Top, Side::Front];
     let center = area.right_top() + vec2(-44.0, 45.0);
+    let place = Rect::from_center_size(center, Vec2::splat(LENGTH * 2.0 + 20.0));
+    let id = ui.scope_id().with("orientation");
+    let response = ui.interact(place, id, Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr("Turn the view")));
+    if response.hovered() || response.dragged() {
+        let color = Theme::of(ui).panel.gamma_multiply(0.7);
+        ui.painter()
+            .circle_filled(center, place.width() / 2.0, color);
+    }
     let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| projection.direction(axis));
     let mut order = [0, 1, 2];
     // The closest is drawn last.
     order.sort_by(|a, b| axes[*a].z.total_cmp(&axes[*b].z));
+    let mut clicked = None;
     for axis in order {
         let color = view::AXES[axis];
         let end = center + vec2(axes[axis].x, -axes[axis].y) * LENGTH;
@@ -97,7 +119,16 @@ pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) {
         let font = semibold(10.0);
         let area = Rect::from_center_size(end, vec2(16.0, 16.0));
         line_text(ui, area, letter, font, view::ON_AXIS, Align2::CENTER_CENTER);
+        let pointer = response.interact_pointer_pos();
+        if response.clicked() && pointer.is_some_and(|it| it.distance(end) <= 9.0) {
+            clicked = Some(Turn::To(SIDES[axis]));
+        }
     }
+    let dragged = response.dragged().then(|| Turn::By(response.drag_delta()));
+    response.on_hover_text(tr(
+        "Drag to turn the view, click an axis to look from there",
+    ));
+    clicked.or(dragged)
 }
 
 /// The lines that the components of an entity ask for.
@@ -136,7 +167,10 @@ fn lines_of(
     let world = ctx.world;
     catch_panic(|| outline(world, entity)).unwrap_or_else(|error| {
         ui.data_mut(|data| data.insert_temp(id, true));
-        let text = format!("Un repère de la vue 3D s'est arrêté : {error}");
+        let text = tr_with(
+            "A gizmo of the 3D view stopped: {error}",
+            &[("error", &error)],
+        );
         ctx.messages.add(Level::Error, "extension", text);
         Vec::new()
     })
@@ -201,13 +235,14 @@ pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> 
     line_text(
         &ui,
         text,
-        "Le rendu s'est arrêté",
+        tr("The rendering stopped"),
         semibold(13.0),
         theme.text,
         align,
     );
-    let help = "L'image affichée est la dernière reçue. La scène reste modifiable et rien \
-                n'est perdu.";
+    let help = tr(
+        "The image is the last one that was drawn. The scene can still be changed and nothing is lost.",
+    );
     let help = RichText::new(help).font(FontId::proportional(12.0));
     ui.label(help.color(theme.secondary));
     ui.add_space(8.0);
@@ -215,9 +250,9 @@ pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> 
     error_details(&mut ui, &report, room.max(32.0));
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        let restart = Button::new("Relancer le rendu").icon(Icon::Restart);
+        let restart = Button::new(tr("Restart the rendering")).icon(Icon::Restart);
         let restart = restart.kind(ButtonKind::Main).show(ui).clicked();
-        let copy = Button::new("Copier le rapport").show(ui).clicked();
+        let copy = Button::new(tr("Copy the report")).show(ui).clicked();
         let restart = restart.then_some(Repair::Restart);
         restart.or(copy.then_some(Repair::CopyReport))
     })
@@ -225,6 +260,6 @@ pub fn error_card(ui: &mut Ui, area: Rect, errors: &[String]) -> Option<Repair> 
 }
 
 pub fn no_camera(ui: &mut Ui) {
-    let help = "Ajoutez un composant Camera à un objet pour voir la scène comme dans le jeu.";
-    empty_state(ui, Icon::Camera, "Aucune caméra", help);
+    let help = tr("Add a Camera component to an object to see the scene as in the game.");
+    empty_state(ui, Icon::Camera, tr("No camera"), help);
 }

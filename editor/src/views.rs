@@ -1,19 +1,26 @@
 //! Draws the scene for the panels that show it.
 
-mod present;
-
 use crate::panels::Panels;
 use editor_api::egui::TextureId;
-use editor_api::{View, ViewRequest};
+use editor_api::{View, ViewRequest, ViewStats};
 use egui_wgpu::RenderState;
-use engine_api::Extensions;
-use engine_api::ecs::World;
-use present::Presenter;
-use render::{GraphError, Problem, Renderer, ShaderFolder};
-use render_api::wgpu::{FilterMode, Texture, TextureViewDescriptor};
-use render_api::{Extractors, Pipeline, RenderNodes};
+use engine_api::ecs::{World, catch_panic};
+use engine_api::{Assets, Extensions};
+use render::{GraphError, Presenter, Problem, Readback, Renderer, SMOOTH_SENDING, ShaderFolder};
+use render_api::wgpu::{
+    Device, Extent3d, FilterMode, Texture, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureUsages, TextureViewDescriptor,
+};
+use render_api::{Extractors, Pipeline, PipelineError, RenderNodes};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// egui reads the colors of a texture as they are stored, and expects them to be ready
+/// for the screen.
+const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+
+const MEMORY_PERIOD: Duration = Duration::from_secs(1);
 
 /// One renderer for each panel that shows the scene.
 pub struct Views {
@@ -23,6 +30,19 @@ pub struct Views {
     shaders: ShaderFolder,
     presenter: Presenter,
     drawn: HashMap<&'static str, DrawnView>,
+    /// Draws what is not in the scene, such as the pictures of models.
+    apart: Option<DrawnView>,
+    is_waiting: bool,
+    stats: Vec<ViewStats>,
+    memory: MemoryCheck,
+}
+
+/// The driver lists everything to tell how much memory is used, which is too slow for each
+/// frame.
+#[derive(Default)]
+struct MemoryCheck {
+    done: Option<Instant>,
+    used: Option<u64>,
 }
 
 struct DrawnView {
@@ -40,6 +60,8 @@ struct Loaded {
     pipelines: Vec<Arc<Pipeline>>,
     /// Versions of the plugins that draw.
     plugins: Option<[u64; 2]>,
+    /// Of the shaders, see [`Assets::files_revision`].
+    files: Option<u64>,
     size: [u32; 2],
 }
 
@@ -52,11 +74,15 @@ struct Shown {
 impl Views {
     pub fn new(gpu: RenderState, pipeline: Pipeline, shaders: ShaderFolder) -> Self {
         Self {
-            presenter: Presenter::new(&gpu.device),
+            presenter: Presenter::new(&gpu.device, FORMAT),
             gpu,
             pipeline: Arc::new(pipeline),
             shaders,
             drawn: HashMap::new(),
+            apart: None,
+            is_waiting: false,
+            stats: Vec::new(),
+            memory: MemoryCheck::default(),
         }
     }
 
@@ -64,11 +90,17 @@ impl Views {
     /// Returns the errors that were not there the last time.
     pub fn draw(&mut self, world: &World, panels: &mut Panels) -> Vec<String> {
         self.forget_missing(panels);
+        self.stats.clear();
+        self.is_waiting = false;
         let mut new = Vec::new();
         for panel in panels.iter_mut() {
-            if let Some(request) = panel.view.take_request() {
+            let request = panel.view.take_request();
+            // As for a panel that is too small to show anything.
+            let request = request.filter(|request| !request.size.contains(&0));
+            if let Some(request) = request {
                 let old = panel.view.errors().to_vec();
                 self.draw_one(panel.id, request, world, &mut panel.view);
+                self.add_stats(panel.id, &panel.title);
                 let errors = panel.view.errors().iter();
                 new.extend(errors.filter(|error| !old.contains(error)).cloned());
             }
@@ -76,19 +108,46 @@ impl Views {
         new
     }
 
-    fn draw_one(&mut self, id: &'static str, request: ViewRequest, world: &World, view: &mut View) {
-        if request.size.contains(&0) {
-            return;
+    /// Whether the last call to [`draw`](Self::draw) left out a part of the scene, which comes
+    /// with the next ones.
+    pub fn is_waiting(&self) -> bool {
+        self.is_waiting
+    }
+
+    fn add_stats(&mut self, panel: &str, title: &str) {
+        let drawn = self.drawn.get(panel);
+        let frame = drawn.map(|drawn| drawn.renderer.stats().clone());
+        // Nothing was drawn if there is no pass.
+        let frame = frame.filter(|frame| !frame.passes.is_empty());
+        self.stats.extend(frame.map(|frame| ViewStats {
+            title: title.to_owned(),
+            frame,
+        }));
+    }
+
+    /// What the last call to [`draw`](Self::draw) cost, for each panel that it drew.
+    pub fn take_stats(&mut self) -> Vec<ViewStats> {
+        std::mem::take(&mut self.stats)
+    }
+
+    /// Memory of the card that is used, in bytes, checked from time to time.
+    pub fn card_memory(&mut self) -> Option<u64> {
+        let is_recent = |done: Instant| done.elapsed() < MEMORY_PERIOD;
+        if !self.memory.done.is_some_and(is_recent) {
+            let report = self.gpu.device.generate_allocator_report();
+            self.memory = MemoryCheck {
+                done: Some(Instant::now()),
+                used: report.map(|report| report.total_allocated_bytes),
+            };
         }
-        let drawn = self.drawn.entry(id).or_insert_with(|| {
-            let RenderState {
-                adapter,
-                device,
-                queue,
-                ..
-            } = &self.gpu;
-            DrawnView::new(Renderer::new(adapter, device.clone(), queue.clone()))
-        });
+        self.memory.used
+    }
+
+    fn draw_one(&mut self, id: &'static str, request: ViewRequest, world: &World, view: &mut View) {
+        let drawn = self
+            .drawn
+            .entry(id)
+            .or_insert_with(|| DrawnView::for_panel(&self.gpu));
         if view.take_restart() {
             drawn.loaded = None;
         }
@@ -97,13 +156,69 @@ impl Views {
         drawn.renderer.settings = request.settings;
         let pipeline = request.pipeline.unwrap_or_else(|| self.pipeline.clone());
         let pipelines = std::iter::once(pipeline).chain(request.overlays);
-        drawn.load(pipelines.collect(), world, &self.shaders, size);
+        let files = files_of(world);
+        drawn.load(pipelines.collect(), world, files, &self.shaders, size);
         let result = drawn.renderer.render(world, size);
+        self.is_waiting |= drawn.renderer.is_waiting();
         let errors = drawn.refused.iter().cloned();
         let errors = errors.chain(result.err().unwrap_or_default());
         let errors = errors.map(|error| error.to_string()).collect();
         drawn.show(&self.gpu, &self.presenter);
         view.finish(drawn.shown.as_ref().map(|shown| shown.id), errors);
+    }
+
+    /// The pipeline of the project, as it is used.
+    pub fn pipeline_text(&self) -> Result<String, PipelineError> {
+        self.pipeline.to_text()
+    }
+
+    /// Draws a world that has nothing but what `fill` puts there, in a square of `side`
+    /// pixels. `world` is the one of the engine, for its plugins that draw.
+    pub fn draw_apart(
+        &mut self,
+        world: &World,
+        fill: impl FnOnce(&mut World),
+        side: u32,
+    ) -> Result<Readback, String> {
+        let result = self.try_draw_apart(world, fill, side);
+        if result.is_err() {
+            // What fails with a world must not be refused for the next ones.
+            self.free_apart();
+        }
+        result
+    }
+
+    /// Frees what [`draw_apart`](Self::draw_apart) keeps for the next world.
+    pub fn free_apart(&mut self) {
+        self.apart = None;
+    }
+
+    fn try_draw_apart(
+        &mut self,
+        world: &World,
+        fill: impl FnOnce(&mut World),
+        side: u32,
+    ) -> Result<Readback, String> {
+        let mut apart = World::new();
+        let extensions = world.resource::<Extensions>();
+        apart.insert_resource(extensions.map(|it| it.clone()).unwrap_or_default());
+        apart.insert_resource(Assets::default());
+        catch_panic(|| fill(&mut apart))?;
+        let RenderState { device, queue, .. } = &self.gpu;
+        let drawn = self.apart.get_or_insert_with(|| DrawnView::of(&self.gpu));
+        let size = [side; 2];
+        let pipelines = vec![self.pipeline.clone()];
+        drawn.load(pipelines, &apart, files_of(world), &self.shaders, size);
+        if !drawn.refused.is_empty() {
+            return Err(join(&drawn.refused));
+        }
+        let rendered = drawn.renderer.render(&apart, size);
+        rendered.map_err(|errors| join(&errors))?;
+        let image = drawn.renderer.image().ok_or("there is no image")?;
+        let target = create_target(device, image.texture.size());
+        let view = target.create_view(&TextureViewDescriptor::default());
+        self.presenter.copy(device, queue, &image.view, &view);
+        Readback::start(device, queue, &target).map_err(|error| error.to_string())
     }
 
     fn forget_missing(&mut self, panels: &Panels) {
@@ -116,21 +231,31 @@ impl Views {
 }
 
 impl DrawnView {
-    fn new(renderer: Renderer) -> Self {
+    fn of(gpu: &RenderState) -> Self {
+        let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
         Self {
-            renderer,
+            renderer: Renderer::new(&gpu.adapter, device, queue),
             loaded: None,
             refused: Vec::new(),
             shown: None,
         }
     }
 
+    /// For a panel, whose image must stay smooth. It measures the time of its passes.
+    fn for_panel(gpu: &RenderState) -> Self {
+        let mut drawn = Self::of(gpu);
+        drawn.renderer.sending_limit = Some(SMOOTH_SENDING);
+        drawn.renderer.measure_time();
+        drawn
+    }
+
     /// Loads the pipelines when they change, and each time a plugin that draws is
-    /// reloaded. If they were refused, another size may be fine.
+    /// reloaded or files change. If they were refused, another size may be fine.
     fn load(
         &mut self,
         pipelines: Vec<Arc<Pipeline>>,
         world: &World,
+        files: Option<u64>,
         shaders: &ShaderFolder,
         size: [u32; 2],
     ) {
@@ -143,11 +268,13 @@ impl DrawnView {
         let new = Loaded {
             pipelines,
             plugins,
+            files,
             size,
         };
         let is_done = |old: &Loaded| {
             let is_same_size = old.size == size || self.refused.is_empty();
-            is_same_size && old.plugins == new.plugins && old.pipelines == new.pipelines
+            let is_same_code = (old.plugins, old.files) == (new.plugins, new.files);
+            is_same_size && is_same_code && old.pipelines == new.pipelines
         };
         if self.loaded.as_ref().is_some_and(is_done) {
             return;
@@ -166,15 +293,27 @@ impl DrawnView {
         let size = image.texture.size();
         let fits = |shown: &Shown| shown.texture.size() == size;
         if !self.shown.as_ref().is_some_and(fits) {
-            let texture = present::create_target(&gpu.device, size);
+            let texture = create_target(&gpu.device, size);
             let id = self.shown.as_ref().map(|shown| shown.id);
             let id = register(gpu, &texture, id);
             self.shown = Some(Shown { texture, id });
         }
         if let Some(shown) = &self.shown {
-            presenter.copy(&gpu.device, &gpu.queue, &image.view, &shown.texture);
+            let target = shown.texture.create_view(&TextureViewDescriptor::default());
+            presenter.copy(&gpu.device, &gpu.queue, &image.view, &target);
         }
     }
+}
+
+/// See [`Assets::files_revision`].
+fn files_of(world: &World) -> Option<u64> {
+    let assets = world.resource::<Assets>();
+    assets.map(|assets| assets.files_revision())
+}
+
+fn join(errors: &[GraphError]) -> String {
+    let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+    errors.join("\n")
 }
 
 /// A single pipeline that draws the others over the first one.
@@ -191,6 +330,21 @@ fn stack(pipelines: &[Arc<Pipeline>]) -> Result<Pipeline, Vec<GraphError>> {
         })?;
     }
     Ok(all)
+}
+
+fn create_target(device: &Device, size: Extent3d) -> Texture {
+    device.create_texture(&TextureDescriptor {
+        label: Some("view"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: FORMAT,
+        usage: TextureUsages::RENDER_ATTACHMENT
+            | TextureUsages::TEXTURE_BINDING
+            | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
 }
 
 /// Keeps the same id if there is one, so that a panel that was already drawn shows the

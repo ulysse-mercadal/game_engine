@@ -1,4 +1,5 @@
 use crate::{Batch, InstanceData, SceneMeshes};
+use render_api::DrawCounts;
 use render_api::wgpu::{
     self, ColorTargetState, CompareFunction, DepthStencilState, Device, Face, FragmentState,
     FrontFace, IndexFormat, PipelineLayout, PrimitiveState, RenderPass, RenderPipeline,
@@ -14,11 +15,11 @@ pub const MESH_SHADER: &str = concat!(include_str!("view.wgsl"), include_str!("m
 
 const VERTEX_ATTRIBUTES: [VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
-const INSTANCE_ATTRIBUTES: [VertexAttribute; 3] =
-    wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4];
+const INSTANCE_ATTRIBUTES: [VertexAttribute; 4] =
+    wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Uint32];
 
 /// Vertex buffers of a pass that draws [`SceneMeshes`]: vertices, then instances.
-/// Their attributes are at locations 0 to 5.
+/// Their attributes are at locations 0 to 6.
 pub const VERTEX_BUFFERS: [VertexBufferLayout<'static>; 2] = [
     VertexBufferLayout {
         array_stride: size_of::<Vertex>() as u64,
@@ -80,9 +81,9 @@ impl MeshPipelines {
     }
 
     /// Draws everything. The pass must have the layout of the materials at the group 1.
-    pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes) {
+    pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
         for batch in &meshes.batches {
-            self.draw(pass, meshes, batch, batch.instances.clone());
+            self.draw(pass, meshes, batch, batch.instances.clone(), counts);
         }
     }
 
@@ -93,6 +94,7 @@ impl MeshPipelines {
         meshes: &SceneMeshes,
         batch: &Batch,
         instances: Range<u32>,
+        counts: &DrawCounts,
     ) {
         // An empty buffer cannot be bound.
         if batch.mesh.index_count == 0 {
@@ -103,6 +105,7 @@ impl MeshPipelines {
         pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
         pass.set_vertex_buffer(1, meshes.instances.slice(..));
         pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
+        counts.add(u64::from(batch.mesh.index_count / 3) * instances.len() as u64);
         pass.draw_indexed(0..batch.mesh.index_count, 0, instances);
     }
 

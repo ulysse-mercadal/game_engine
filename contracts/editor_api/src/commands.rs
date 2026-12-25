@@ -1,11 +1,15 @@
 use egui::Id;
 use engine_api::Command;
+use std::path::PathBuf;
 
 /// Changes that a panel asks for. They are made once every panel is drawn, and can be
 /// undone.
 #[derive(Default)]
 pub struct Commands {
     requests: Vec<Request>,
+    scene: Option<PathBuf>,
+    changed_files: Vec<String>,
+    workspace: Option<&'static str>,
 }
 
 pub struct Request {
@@ -26,6 +30,39 @@ impl Commands {
     /// undone together.
     pub fn drag(&mut self, gesture: Id, label: impl Into<String>, command: impl Command + 'static) {
         self.push(label.into(), Some(gesture), Box::new(command));
+    }
+
+    /// Opens another scene, once the user decided what to do with the changes of this one.
+    /// `path` starts from the folder of the project.
+    pub fn open_scene(&mut self, path: impl Into<PathBuf>) {
+        self.scene = Some(path.into());
+    }
+
+    /// The scene to open, for the editor.
+    pub fn take_scene(&mut self) -> Option<PathBuf> {
+        self.scene.take()
+    }
+
+    /// Goes to another [`Workspace`](crate::Workspace), by id. Used to edit there what the user
+    /// chose here.
+    pub fn open_workspace(&mut self, id: &'static str) {
+        self.workspace = Some(id);
+    }
+
+    /// The workspace to open, for the editor.
+    pub fn take_workspace(&mut self) -> Option<&'static str> {
+        self.workspace.take()
+    }
+
+    /// Tells that files of the project were replaced or added, for what comes from them to
+    /// be read again. Paths start from the folder of the project.
+    pub fn files_changed(&mut self, paths: impl IntoIterator<Item = String>) {
+        self.changed_files.extend(paths);
+    }
+
+    /// The files that changed, for the editor.
+    pub fn take_changed_files(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.changed_files)
     }
 
     /// Takes everything that was asked for, for the editor.

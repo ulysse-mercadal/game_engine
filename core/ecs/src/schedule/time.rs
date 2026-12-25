@@ -5,7 +5,7 @@ use std::time::Duration;
 pub struct Time {
     /// Time to simulate: the frame's duration, or the step in the fixed phase.
     pub delta: Duration,
-    /// Total time since the schedule started. The fixed phase has its own count,
+    /// Total time since the start of the game. The fixed phase has its own count,
     /// which only depends on how many steps it ran.
     pub elapsed: Duration,
     /// How far this frame is between two fixed steps, from 0 to 1. Rendering
@@ -64,6 +64,11 @@ impl FixedStep {
             self.remaining -= self.step * steps;
         }
         steps
+    }
+
+    /// Forgets the time that waits for the next step.
+    pub fn restart(&mut self) {
+        self.remaining = Duration::ZERO;
     }
 
     pub fn interpolation(&self) -> f32 {

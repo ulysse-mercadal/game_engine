@@ -15,14 +15,14 @@ impl World {
     /// Returns the copies of the given ones, in the same order.
     ///
     /// Links between copied entities lead to the copies, and other links stay the same.
-    /// Fields that are not saved get their default value. A part of a prefab copied
+    /// What is not saved is not copied: such fields get their default value. A part of a prefab copied
     /// without the root of its instance does not follow the prefab. Nothing changes on
     /// error.
     pub fn copy(&mut self, entities: &[Entity]) -> Result<Vec<Entity>, EcsError> {
         if let Some(dead) = entities.iter().find(|entity| !self.is_alive(**entity)) {
             return Err(EcsError::DeadEntity(*dead));
         }
-        // From the top, so that the copies are created in the same order.
+        // From the top, so that the copies are in the same order.
         let mut seen = HashSet::new();
         let mut originals = Vec::new();
         for entity in entities {
@@ -30,10 +30,8 @@ impl World {
             let tree = std::iter::once(*entity).chain(below);
             originals.extend(tree.filter(|entity| seen.insert(*entity)));
         }
-        let mut copies = Copies::new();
-        for original in &originals {
-            copies.insert(*original, self.spawn(())?);
-        }
+        let copies = self.spawn_in_order(originals.len());
+        let copies: Copies = originals.iter().copied().zip(copies).collect();
         let filled = originals
             .iter()
             .try_for_each(|original| self.fill_copy(*original, &copies));
@@ -49,7 +47,7 @@ impl World {
     fn fill_copy(&mut self, original: Entity, copies: &Copies) -> Result<(), EcsError> {
         let copy = copies[&original];
         let same_or_copy = |entity| copies.get(&entity).copied().unwrap_or(entity);
-        for id in self.component_ids(original) {
+        for id in self.lasting_ids(original) {
             if id == PrefabInstance::ID && !self.is_whole_instance(original, copies) {
                 continue;
             }

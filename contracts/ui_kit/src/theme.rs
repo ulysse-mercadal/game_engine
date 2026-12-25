@@ -166,6 +166,7 @@ pub mod view {
 /// Sizes in points.
 pub mod size {
     pub const FIELD: f32 = 26.0;
+    pub const LARGE_BUTTON: f32 = 30.0;
     pub const SEARCH: f32 = 28.0;
     pub const ROW: f32 = 24.0;
     pub const TAB_BAR: f32 = 36.0;

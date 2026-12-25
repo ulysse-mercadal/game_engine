@@ -24,8 +24,10 @@ mod prefab;
 mod query;
 mod relation;
 mod resource;
+mod scene;
 mod schedule;
 mod schema;
+mod snapshot;
 mod storage;
 mod system;
 mod tick;
@@ -51,11 +53,13 @@ pub use query::{
 };
 pub use relation::{ChildOf, OnTargetDespawn, Relation, RelationRule};
 pub use resource::Resource;
+pub use scene::{Scene, SceneNumber};
 pub use schedule::{
     FixedStep, Phase, Schedule, ScheduleError, SystemConfig, SystemFailure, SystemId, SystemStats,
     Time,
 };
 pub use schema::{Definition, Schema};
+pub use snapshot::Snapshot;
 pub use system::{FnSystem, System, SystemContext};
-pub use tick::{Tick, Ticks};
-pub use world::{CallbackFailure, ComponentStats, World};
+pub use tick::Moment;
+pub use world::{CallbackFailure, ComponentStats, Host, World};

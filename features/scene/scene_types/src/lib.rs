@@ -3,10 +3,15 @@
 
 mod components;
 mod image;
+mod layers;
 mod material;
 mod mesh;
 
 pub use components::{Camera, GlobalTransform, Hidden, MeshInstance, Name, Transform};
 pub use image::{Filter, Image, ImageError, Wrap};
+pub use layers::{Layer, Layers, MAX_LAYERS};
 pub use material::{Material, MaterialImages, Transparency};
 pub use mesh::{Mesh, MeshError, Vertex};
+
+/// How many objects an image draws, among the counts of the scene.
+pub const DRAWN_OBJECTS: &str = "scene.drawn_objects";

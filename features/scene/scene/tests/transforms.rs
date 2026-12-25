@@ -1,6 +1,6 @@
 use engine::Engine;
-use engine_api::ecs::{ChildOf, Entity};
-use glam::{Quat, Vec3};
+use engine_api::ecs::{ChildOf, Entity, World};
+use glam::{Affine3A, Quat, Vec3};
 use scene_types::{GlobalTransform, Transform};
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
@@ -109,4 +109,59 @@ fn an_object_looks_where_it_is_told() {
     }
     let still = Transform::at(from).looking_at(from);
     assert_eq!(still, Transform::at(from));
+}
+
+/// Where an entity should be, computed from nothing.
+fn expected_place(world: &World, entity: Entity) -> Option<Affine3A> {
+    let places = world.query::<(&Transform, Option<&ChildOf>)>();
+    let (place, parent) = places.get(entity)?;
+    let parent = parent.and_then(|parent| expected_place(world, parent.0));
+    Some(parent.unwrap_or_default() * place.affine())
+}
+
+#[test]
+fn every_change_reaches_the_places() {
+    type Step = fn(&mut World, &[Entity]);
+    let steps: [Step; 13] = [
+        |world, all| world.get_mut::<Transform>(all[0]).unwrap().translation.x = 3.0,
+        |world, all| world.get_mut::<Transform>(all[2]).unwrap().translation.y = 5.0,
+        // A parent and its child at once.
+        |world, all| {
+            for entity in [all[2], all[1]] {
+                world.get_mut::<Transform>(entity).unwrap().translation.z += 2.0;
+            }
+        },
+        |world, all| _ = world.insert(all[3], ChildOf(all[0])).unwrap(),
+        |world, all| _ = world.set_enabled::<ChildOf>(all[3], false),
+        |world, all| _ = world.set_enabled::<ChildOf>(all[3], true),
+        |world, all| _ = world.remove::<Transform>(all[1]).unwrap(),
+        |world, all| _ = world.insert(all[1], Transform::at(Vec3::ONE)).unwrap(),
+        |world, all| _ = world.set_enabled::<Transform>(all[1], false),
+        |world, all| _ = world.set_enabled::<Transform>(all[1], true),
+        |world, all| _ = world.remove::<GlobalTransform>(all[2]).unwrap(),
+        |world, all| *world.get_mut::<GlobalTransform>(all[2]).unwrap() = Default::default(),
+        |world, all| _ = world.remove::<ChildOf>(all[2]).unwrap(),
+    ];
+    let mut engine = engine();
+    let world = engine.world_mut();
+    let mut all = vec![world.spawn(Transform::at(Vec3::X)).unwrap()];
+    for _ in 0..3 {
+        let parent = ChildOf(*all.last().unwrap());
+        all.push(world.spawn((Transform::at(Vec3::X), parent)).unwrap());
+    }
+    update(&mut engine);
+    for (index, step) in steps.iter().enumerate() {
+        step(engine.world_mut(), &all);
+        update(&mut engine);
+        for entity in &all {
+            let place = engine.world().get::<GlobalTransform>(*entity);
+            let place = place.map(|place| place.affine);
+            let expected = expected_place(engine.world(), *entity);
+            let is_right = match (place, expected) {
+                (Some(place), Some(expected)) => place.abs_diff_eq(expected, 1e-5),
+                (place, expected) => place == expected,
+            };
+            assert!(is_right, "after the step {index}: {place:?}, {expected:?}");
+        }
+    }
 }

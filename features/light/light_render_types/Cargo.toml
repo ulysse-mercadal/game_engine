@@ -11,4 +11,5 @@ workspace = true
 [dependencies]
 bytemuck.workspace = true
 engine_api.workspace = true
+glam.workspace = true
 render_api.workspace = true

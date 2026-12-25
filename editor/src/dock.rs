@@ -2,18 +2,17 @@
 //! tabs.
 
 mod drag;
-mod tabs;
+pub mod tabs;
 
-use crate::panels::Panels;
-use editor_api::Place;
 use editor_api::egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, UiBuilder, Vec2, vec2};
 use editor_api::ui_kit::{Theme, size};
+use editor_api::{Place, PlacedPanel, Size};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub use tabs::Tab;
 
-/// Where the panels are in the window, by id. It is saved when the editor closes.
+/// Where the panels of a workspace are in the window, by id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Layout {
     root: Option<Node>,
@@ -42,8 +41,8 @@ struct Split {
     /// Whether the first part is the one that keeps its size when the window changes. The
     /// other one takes the rest.
     is_first_fixed: bool,
-    /// Of the fixed part, in points.
-    size: f32,
+    /// Of the fixed part.
+    size: Size,
 }
 
 /// Where a panel goes, relative to a stack.
@@ -78,18 +77,14 @@ struct Changes {
 
 impl Layout {
     /// Adds the panels that have no place yet.
-    pub fn add_missing(&mut self, panels: &Panels) {
+    pub fn add_missing(&mut self, panels: &[PlacedPanel]) {
         // The center comes first: others go around it.
-        for place in [Place::Center, Place::Bottom, Place::Left, Place::Right] {
-            for panel in panels.iter().filter(|panel| panel.place == place) {
-                if !self.is_open(panel.id) && !self.closed.contains(panel.id) {
-                    let mut neighbors = panels.iter().filter(|other| other.place == place);
-                    let neighbor = neighbors.find(|other| self.is_open(other.id));
-                    match (neighbor, place) {
-                        (None, Place::Center) => self.add_center(panel.id, panels),
-                        _ => self.add(panel.id, place, neighbor.map(|neighbor| neighbor.id)),
-                    }
-                }
+        let sides = [Place::Center, Place::Bottom, Place::Left, Place::Right];
+        let on_side = |side| panels.iter().filter(move |panel| panel.place == side);
+        let others = panels.iter().filter(|panel| !sides.contains(&panel.place));
+        for panel in sides.into_iter().flat_map(on_side).chain(others) {
+            if !self.is_open(panel.id) && !self.closed.contains(panel.id) {
+                self.add_in_place(*panel, panels);
             }
         }
     }
@@ -108,12 +103,16 @@ impl Layout {
         self.closed.insert(panel.to_owned());
     }
 
-    /// Shows a panel that may be behind others, or closed.
-    pub fn show(&mut self, panel: &str, panels: &Panels) {
-        self.open(panel);
-        self.add_missing(panels);
-        if let Some(stack) = self.root.as_mut().and_then(|root| root.find_mut(panel)) {
-            stack.activate(panel);
+    /// Shows a panel that may be behind others, or closed. `others` tells where each panel
+    /// goes.
+    pub fn show(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
+        self.closed.remove(panel.id);
+        if !self.is_open(panel.id) {
+            self.add_in_place(panel, others);
+        }
+        let stack = self.root.as_mut().and_then(|root| root.find_mut(panel.id));
+        if let Some(stack) = stack {
+            stack.activate(panel.id);
         }
     }
 
@@ -135,22 +134,46 @@ impl Layout {
         }
     }
 
+    /// Puts a panel with those of the same place.
+    fn add_in_place(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
+        let mut neighbors = others.iter().filter(|other| other.place == panel.place);
+        let neighbor = neighbors.find(|other| self.is_open(other.id));
+        match (neighbor, panel.place) {
+            (None, Place::Center) => self.add_center(panel, others),
+            (None, Place::Beside(anchor) | Place::Below(anchor)) if self.is_open(anchor) => {
+                self.split_stack(anchor, panel);
+            }
+            _ => self.add(panel, neighbor.map(|neighbor| neighbor.id)),
+        }
+    }
+
+    /// Gives a panel a part of the room of another one.
+    fn split_stack(&mut self, anchor: &str, panel: PlacedPanel) {
+        let root = self.root.as_mut();
+        let Some(node) = root.and_then(|root| root.find_node(anchor)) else {
+            return;
+        };
+        let (target, size) = side(panel.place, panel.size);
+        node.split_with(Node::Stack(Stack::new(panel.id)), target, size);
+    }
+
     /// Gives a panel the room that nothing else needs. What took it goes back to the side
     /// where its panels belong.
-    fn add_center(&mut self, panel: &str, panels: &Panels) {
-        let place_of = |id: &str| panels.iter().find(|it| it.id == id).map(|it| it.place);
+    fn add_center(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
         let Some(root) = &mut self.root else {
-            return self.add(panel, Place::Center, None);
+            return self.add(panel, None);
         };
         let rest = root.flexible_mut();
-        let place = match rest {
-            Node::Stack(stack) => stack.panels.first().and_then(|id| place_of(id)),
+        let first = match rest {
+            Node::Stack(stack) => stack.panels.first(),
             Node::Split(_) => None,
         };
-        let (target, size) = side(place.unwrap_or(Place::Bottom));
-        let center = Node::Stack(Stack::new(panel));
-        let old = std::mem::replace(rest, Node::Stack(Stack::new("")));
-        *rest = Node::split(center, old, target, size);
+        let old = first.and_then(|id| others.iter().find(|it| it.id == id));
+        let place = old.map_or(Place::Bottom, |old| old.place);
+        let (target, size) = side(place, old.and_then(|old| old.size));
+        let center = Node::Stack(Stack::new(panel.id));
+        let old = std::mem::replace(rest, center);
+        rest.split_with(old, target, size);
     }
 
     /// Fixes what a damaged file could hold.
@@ -161,20 +184,20 @@ impl Layout {
     }
 
     /// Puts a panel with a neighbor, or on a side of the window.
-    fn add(&mut self, panel: &str, place: Place, neighbor: Option<&str>) {
+    fn add(&mut self, panel: PlacedPanel, neighbor: Option<&str>) {
         let stack = neighbor.and_then(|neighbor| self.root.as_mut()?.find_mut(neighbor));
         if let Some(stack) = stack {
-            stack.panels.push(panel.to_owned());
+            stack.panels.push(panel.id.to_owned());
             return;
         }
-        let new = Node::Stack(Stack::new(panel));
-        self.root = Some(match self.root.take() {
-            None => new,
+        let new = Node::Stack(Stack::new(panel.id));
+        match &mut self.root {
+            None => self.root = Some(new),
             Some(root) => {
-                let (target, size) = side(place);
-                Node::split(root, new, target, size)
+                let (target, size) = side(panel.place, panel.size);
+                root.split_with(new, target, size);
             }
-        });
+        }
     }
 
     fn move_to(&mut self, panel: &str, neighbor: &str, target: Target) {
@@ -198,9 +221,7 @@ impl Layout {
                 true => size::PANEL_MIN,
                 false => 300.0,
             };
-            let old = std::mem::replace(node, Node::Stack(Stack::new(panel)));
-            let new = std::mem::replace(node, Node::Stack(Stack::new("")));
-            *node = Node::split(old, new, target, size);
+            node.split_with(Node::Stack(Stack::new(panel)), target, Size::Points(size));
         }
     }
 
@@ -211,12 +232,15 @@ impl Layout {
 }
 
 /// Where the panels of a place go around the others, and the size that they get.
-fn side(place: Place) -> (Target, f32) {
-    match place {
-        Place::Left => (Target::Left, 250.0),
-        Place::Right | Place::Center => (Target::Right, 300.0),
-        Place::Bottom => (Target::Bottom, 212.0),
-    }
+fn side(place: Place, size: Option<Size>) -> (Target, Size) {
+    let (target, usual) = match place {
+        Place::Left => (Target::Left, Size::Points(250.0)),
+        Place::Right | Place::Center => (Target::Right, Size::Points(300.0)),
+        Place::Bottom => (Target::Bottom, Size::Points(212.0)),
+        Place::Beside(_) => (Target::Right, Size::Share(0.5)),
+        Place::Below(_) => (Target::Bottom, Size::Share(0.5)),
+    };
+    (target, size.unwrap_or(usual))
 }
 
 impl Target {
@@ -244,16 +268,17 @@ impl Stack {
 }
 
 impl Node {
-    /// Puts `new` on a side of `old`, with a size that it keeps.
-    fn split(old: Self, new: Self, target: Target, size: f32) -> Self {
+    /// Puts something on a side of this, with a size that it keeps.
+    fn split_with(&mut self, new: Self, target: Target, size: Size) {
+        let old = std::mem::replace(self, Self::Stack(Stack::new("")));
         let is_first = target.is_first();
         let parts = if is_first { [new, old] } else { [old, new] };
-        Self::Split(Box::new(Split {
+        *self = Self::Split(Box::new(Split {
             is_vertical: target.is_vertical(),
             parts,
             is_first_fixed: is_first,
             size,
-        }))
+        }));
     }
 
     fn find(&self, panel: &str) -> Option<&Stack> {
@@ -305,8 +330,9 @@ impl Node {
                 (!stack.panels.is_empty()).then_some(Self::Stack(stack))
             }
             Self::Split(mut split) => {
-                if !split.size.is_finite() {
-                    split.size = 300.0;
+                let (Size::Points(size) | Size::Share(size)) = split.size;
+                if !size.is_finite() {
+                    split.size = Size::Points(300.0);
                 }
                 let parts = split.parts.map(|part| part.repaired(known));
                 match parts {
@@ -413,7 +439,11 @@ impl Split {
             // Both are too small, in the same way.
             return total * fixed / (fixed + other);
         }
-        self.size.max(fixed).min(total - other)
+        let size = match self.size {
+            Size::Points(size) => size,
+            Size::Share(share) => share * total,
+        };
+        size.max(fixed).min(total - other)
     }
 
     fn along(&self, size: Vec2) -> f32 {
@@ -452,8 +482,14 @@ impl Split {
                 (false, true) => pointer.x - area.left(),
                 (false, false) => area.right() - pointer.x,
             };
-            self.size = edge - half;
-            self.size = self.fixed_size(self.along(area.size()) - size::GAP);
+            let total = self.along(area.size()) - size::GAP;
+            let is_share = matches!(self.size, Size::Share(_));
+            self.size = Size::Points(edge - half);
+            let size = self.fixed_size(total);
+            self.size = match is_share {
+                true => Size::Share(size / total),
+                false => Size::Points(size),
+            };
         }
     }
 }
@@ -475,12 +511,17 @@ mod tests {
     use super::*;
     use editor_api::egui::pos2;
 
+    fn placed(id: &'static str, place: Place) -> PlacedPanel {
+        let size = None;
+        PlacedPanel { id, place, size }
+    }
+
     /// A stack of `a` and `b`, with `c` on its right.
     fn layout() -> Layout {
         let mut layout = Layout::default();
-        layout.add("a", Place::Center, None);
-        layout.add("b", Place::Center, Some("a"));
-        layout.add("c", Place::Right, None);
+        layout.add(placed("a", Place::Center), None);
+        layout.add(placed("b", Place::Center), Some("a"));
+        layout.add(placed("c", Place::Right), None);
         layout
     }
 
@@ -541,12 +582,41 @@ mod tests {
     }
 
     #[test]
+    fn a_panel_can_take_a_share_of_another_one() {
+        let half = |id, place| {
+            let size = Some(Size::Share(0.5));
+            PlacedPanel { id, place, size }
+        };
+        let panels = [
+            half("side", Place::Beside("main")),
+            half("low", Place::Below("side")),
+            half("alone", Place::Beside("nothing")),
+            placed("main", Place::Center),
+        ];
+        let mut layout = Layout::default();
+        layout.add_missing(&panels);
+        let Some(Node::Split(window)) = &layout.root else {
+            panic!("there are two sides");
+        };
+        assert_eq!(stack(&layout, "alone"), ["alone"]);
+        let Node::Split(split) = &window.parts[0] else {
+            panic!("the center is split");
+        };
+        for width in [900.0, 2560.0] {
+            let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 500.0));
+            let [main, side] = split.areas(area);
+            assert_eq!(main.width(), side.width());
+        }
+        assert!(matches!(&split.parts[1], Node::Split(split) if split.is_vertical));
+    }
+
+    #[test]
     fn a_damaged_layout_is_repaired() {
         let mut layout = layout();
         let Some(Node::Split(split)) = &mut layout.root else {
             panic!("there are two sides");
         };
-        split.size = f32::NAN;
+        split.size = Size::Points(f32::NAN);
         split.parts[0] = Node::Stack(Stack {
             panels: vec!["c".to_owned(), "a".to_owned(), "a".to_owned()],
             active: 9,

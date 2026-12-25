@@ -1,14 +1,17 @@
 //! Contract between the import plugin and those that read a file format.
 
 mod files;
+mod images;
 mod model;
 
 pub use files::SourceFile;
+pub use images::decode_image;
 pub use model::{ImportedLight, ImportedModel, ImportedNode};
 
 use bevy_reflect::Reflect;
 use engine_api::ecs::{Component, Entity, Resource};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 engine_api::extension_point! {
     /// File formats that can be imported.
@@ -19,6 +22,13 @@ engine_api::extension_point! {
 pub trait Importer: Send + Sync {
     /// Extensions of its files, in lower case and without the dot.
     fn extensions(&self) -> &[&str];
+
+    /// Paths of the files that this one needs, from its own folder. `file` can be anywhere
+    /// on the disk.
+    fn related(&self, file: &Path) -> Result<Vec<String>, ImportError> {
+        _ = file;
+        Ok(Vec::new())
+    }
 
     /// Turns a file into meshes, materials and nodes. What it cannot read but can do
     /// without goes in the warnings of the model.
@@ -37,9 +47,10 @@ impl ImportError {
 
 /// Fills the entity with the content of a file, as children.
 ///
-/// The children are only created once, so they can be changed afterwards. They are
-/// removed, changes included, when the path changes, or when this component is removed
-/// or disabled.
+/// The children can be changed afterwards. When the file changes, they follow it, except for
+/// what was changed here. An object whose name or parent is another one in the file counts as
+/// another object. They are removed, changes included, when the path changes, or when
+/// this component is removed or disabled.
 /// Meshes and materials are read again each time the game starts.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "import.model", always_active)]
@@ -56,6 +67,30 @@ pub struct ModelSpawned {
     pub path: String,
     /// Without what they contain.
     pub children: Vec<Entity>,
+    /// Of the content that they follow. Another one means that the file changed.
+    pub digest: u64,
+    /// The [`ModelPart::key`] of each object that was created, even if it was deleted here.
+    pub keys: Vec<String>,
+}
+
+/// An object that comes from the file of a [`Model`].
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[component(id = "import.part", always_active)]
+pub struct ModelPart {
+    /// The entity that has the [`Model`].
+    pub model: Entity,
+    /// Where it was created.
+    pub parent: Entity,
+    /// Names that lead to it in the file.
+    pub key: String,
+    /// What it got from the file. A component that is different now was changed here.
+    pub given: Vec<GivenComponent>,
+}
+
+#[derive(Reflect, Clone, Debug, Default, PartialEq, Eq)]
+pub struct GivenComponent {
+    pub id: String,
+    pub digest: u64,
 }
 
 /// What happened to each file, by path.
@@ -63,5 +98,12 @@ pub struct ModelSpawned {
 #[resource(id = "import.reports")]
 pub struct ImportReports(pub BTreeMap<String, ImportReport>);
 
-/// Warnings if the file was imported. To try again after an error, remove it.
-pub type ImportReport = Result<Vec<String>, ImportError>;
+/// To read a file again, for instance after an error, remove its report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImportReport {
+    /// It is read in the background.
+    Reading,
+    /// With what was left out.
+    Imported(Vec<String>),
+    Failed(ImportError),
+}

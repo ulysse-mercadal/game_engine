@@ -1,24 +1,28 @@
+use crate::drop::drop_in_view;
 use crate::orbit::{Orbit, Side};
-use crate::overlay::{self, Repair};
-use crate::picking::{bounds_of_all, pick};
+use crate::overlay::{self, Repair, Turn};
+use crate::picking::{bounds_of_all, hit, pick};
+use crate::scroll::Scroll;
 use crate::tools;
 use editor_api::egui::{
-    Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Ui, UiBuilder, vec2,
+    Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, vec2,
 };
-use editor_api::ui_kit::{Entry, Icon, menu, size};
-use editor_api::{Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
+use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
+use editor_api::{GameState, Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
 use engine_api::ecs::Entity;
 use glam::Vec2;
-use scene_editor_types::{Projection, ToolContext, ViewModes, ViewOverlays};
+use scene_editor_types::{Projection, ToolContext, ToolSettings, ViewModes, ViewOverlays};
 use scene_render_types::{Highlight, camera_viewpoint};
 use std::collections::HashSet;
 
 /// The way to draw of the project.
-const PROJECT_MODE: &str = "Éclairé";
+const PROJECT_MODE: &str = "Lit";
 
 /// The scene as it is drawn, seen from a free camera or from the one of the game.
 pub struct SceneView {
     orbit: Orbit,
+    scroll: Scroll,
     uses_scene_camera: bool,
     /// Label of the way to draw. `None` for the one of the project.
     mode: Option<String>,
@@ -42,10 +46,10 @@ enum Camera {
 impl Camera {
     fn label(self) -> &'static str {
         match self {
-            Self::Perspective => "Perspective",
-            Self::Plan(None) => "Orthographique",
+            Self::Perspective => tr("Perspective"),
+            Self::Plan(None) => tr("Orthographic"),
             Self::Plan(Some(side)) => side.label(),
-            Self::Game => "Caméra du jeu",
+            Self::Game => tr("Camera of the game"),
         }
     }
 }
@@ -61,6 +65,7 @@ impl Default for SceneView {
     fn default() -> Self {
         Self {
             orbit: Orbit::default(),
+            scroll: Scroll::default(),
             uses_scene_camera: false,
             mode: None,
             hidden: HashSet::new(),
@@ -72,7 +77,7 @@ impl Default for SceneView {
 
 impl Panel for SceneView {
     fn title(&self) -> &str {
-        "Scène"
+        "Scene"
     }
 
     fn icon(&self) -> Icon {
@@ -86,7 +91,11 @@ impl Panel for SceneView {
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let space = ui.available_size();
         let response = ui.allocate_response(space, Sense::click_and_drag());
-        if !self.uses_scene_camera {
+        // The mouse is for the game while it has the focus.
+        let is_played = ctx.game == GameState::Running && response.has_focus();
+        if self.uses_scene_camera && ctx.game == GameState::Stopped {
+            self.leave_scene_camera(ui, &response, ctx);
+        } else if !self.uses_scene_camera && !is_played {
             self.navigate(ui, &response, ctx);
         }
         let area = response.rect;
@@ -96,7 +105,10 @@ impl Panel for SceneView {
         draw(ui, area, request, ctx);
         let eye = viewpoint.or_else(|| camera_viewpoint(&ctx.world.query()));
         match eye {
-            Some(eye) => self.show_marks(ui, &response, &eye, ctx),
+            Some(eye) if ctx.game == GameState::Stopped => {
+                self.show_marks(ui, &response, &eye, ctx);
+            }
+            Some(_) => play(&response, ctx),
             None => overlay::no_camera(&mut ui.new_child(UiBuilder::new().max_rect(area))),
         }
         self.controls(ui, area, ctx);
@@ -109,7 +121,7 @@ pub struct GameView;
 
 impl Panel for GameView {
     fn title(&self) -> &str {
-        "Jeu"
+        "Game"
     }
 
     fn icon(&self) -> Icon {
@@ -127,16 +139,33 @@ impl Panel for GameView {
         let area = ui.available_rect_before_wrap();
         let request = ViewRequest::new(pixels(ui, area), None);
         draw(ui, area, request, ctx);
+        let response = ui.allocate_rect(area, Sense::click_and_drag());
+        play(&response, ctx);
         show_errors(ui, area, ctx);
     }
 }
 
 impl SceneView {
+    /// Moving the view must not move the camera of the game, so it goes on with the free
+    /// one, from the same place.
+    fn leave_scene_camera(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
+        let Some(eye) = camera_viewpoint(&ctx.world.query()) else {
+            return;
+        };
+        let free = self.orbit;
+        self.orbit.start_from(&eye);
+        let start = self.orbit;
+        self.navigate(ui, response, ctx);
+        self.uses_scene_camera = self.orbit == start;
+        if self.uses_scene_camera {
+            self.orbit = free;
+        }
+    }
+
     fn navigate(&mut self, ui: &Ui, response: &Response, ctx: &PanelContext) {
         let is_held = |button| response.dragged_by(button);
         let (shift, alt) = ui.input(|input| (input.modifiers.shift, input.modifiers.alt));
-        let moved = response.drag_delta() / response.rect.height().max(1.0);
-        let moved = Vec2::new(moved.x, moved.y);
+        let moved = in_view(response.drag_delta(), response.rect);
         let is_moving = is_held(PointerButton::Middle)
             || is_held(PointerButton::Secondary)
             || (alt && is_held(PointerButton::Primary));
@@ -146,8 +175,13 @@ impl SceneView {
             self.orbit.turn(moved);
         }
         if response.contains_pointer() {
-            let scrolled = ui.input(|input| input.smooth_scroll_delta.y);
-            self.orbit.zoom(scrolled * 0.005);
+            let scrolled = ui.input(|input| self.scroll.read(input));
+            let fingers = in_view(scrolled.fingers, response.rect);
+            match shift {
+                true => self.orbit.slide(fingers),
+                false => self.orbit.turn(fingers),
+            }
+            self.orbit.zoom(scrolled.closer);
             let wants_focus = is_shortcut_pressed(ui, Key::F);
             let around = || bounds_of_all(ctx.world, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
@@ -170,7 +204,8 @@ impl SceneView {
         request.pipeline = current.map(|(_, pipeline)| pipeline);
         let overlays = ctx.extensions.get::<ViewOverlays>();
         let overlays = overlays.filter_map(|it| it.call(|it| (it.label, it.pipeline.clone())));
-        let shown = overlays.filter(|(label, _)| !self.hidden.contains(*label));
+        let is_editing = ctx.game == GameState::Stopped;
+        let shown = overlays.filter(|(label, _)| is_editing && !self.hidden.contains(*label));
         request.overlays = shown.map(|(_, pipeline)| pipeline).collect();
         let is_alive = |entity: &Entity| ctx.world.is_alive(*entity);
         request.settings.insert(Highlight {
@@ -205,13 +240,16 @@ impl SceneView {
         let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
         self.mode_menu(&mut ui, ctx);
         self.camera_menu(&mut ui);
-        self.overlay_toggles(&mut ui, ctx);
-        overlay::toggle(&mut ui, Icon::Gizmo, "Repères", &mut self.shows_marks);
+        // The game hides all of them.
+        if ctx.game == GameState::Stopped {
+            self.overlay_toggles(&mut ui, ctx);
+            overlay::toggle(&mut ui, Icon::Gizmo, tr("Gizmos"), &mut self.shows_marks);
+        }
     }
 
     fn camera_menu(&mut self, ui: &mut Ui) {
         let current = self.camera();
-        let button = overlay::menu_button(ui, Icon::Camera, current.label(), "Caméra");
+        let button = overlay::menu_button(ui, Icon::Camera, current.label(), tr("Camera"));
         menu(&button, |ui| {
             let sides = Side::ALL.map(|side| Camera::Plan(Some(side)));
             let all = [Camera::Perspective, Camera::Plan(None)].into_iter();
@@ -253,10 +291,10 @@ impl SceneView {
         let is_known = |label: &&String| modes.iter().any(|(mode, _)| mode == label);
         let current = self.mode.clone().filter(|label| is_known(&label));
         let shown = current.as_deref().unwrap_or(PROJECT_MODE);
-        let button = overlay::menu_button(ui, Icon::Material, shown, "Mode de rendu");
+        let button = overlay::menu_button(ui, Icon::Material, tr(shown), tr("Render mode"));
         menu(&button, |ui| {
             for (label, key) in [(PROJECT_MODE, Some(Key::Num1))].into_iter().chain(modes) {
-                let mut entry = Entry::new(label).checked(label == shown);
+                let mut entry = Entry::new(tr(label)).checked(label == shown);
                 if let Some(key) = key {
                     entry = entry.shortcut(key.symbol_or_name());
                 }
@@ -278,7 +316,7 @@ impl SceneView {
             }
             seen.push(label);
             let mut is_shown = !self.hidden.contains(label);
-            overlay::toggle(ui, icon, label, &mut is_shown);
+            overlay::toggle(ui, icon, tr(label), &mut is_shown);
             match is_shown {
                 true => _ = self.hidden.remove(label),
                 false => _ = self.hidden.insert(label.to_owned()),
@@ -304,7 +342,9 @@ impl SceneView {
             projection: &projection,
             view: response,
         };
-        let is_taken = tools::use_current(ui, ctx.extensions, &mut tool);
+        // Otherwise the user could not see which one it is.
+        let has_tools = ctx.workspace.uses(None);
+        let is_taken = has_tools && tools::use_current(ui, ctx.extensions, &mut tool);
         let is_free = !is_taken && ui.input(|input| !input.pointer.any_down());
         let is_clicked = response.clicked() && !is_taken;
         let pointer = response.hover_pos().filter(|_| is_free || is_clicked);
@@ -329,8 +369,23 @@ impl SceneView {
             for entity in ctx.selection.entities().to_vec() {
                 overlay::outlines(ui, ctx, &projection, entity);
             }
-            overlay::orientation(ui, area, &projection);
+            if let Some(turn) = overlay::orientation(ui, area, &projection) {
+                if self.uses_scene_camera {
+                    self.orbit.start_from(eye);
+                    self.uses_scene_camera = false;
+                }
+                match turn {
+                    Turn::By(moved) => self.orbit.turn(in_view(moved, area)),
+                    Turn::To(side) => self.orbit.look_from(side),
+                }
+            }
         }
+        let steps = ctx.session.get_or_default::<ToolSettings>().steps();
+        let step = steps.map(|steps| steps.distance);
+        let world = ctx.world;
+        let distance = |ray| hit(world, ray).map(|(_, distance)| distance);
+        let ahead = self.orbit.distance;
+        drop_in_view(ui, response, &projection, ctx, step, ahead, distance);
         let is_new =
             |entity: &Entity| ctx.world.is_alive(*entity) && !ctx.selection.contains(*entity);
         if let Some(entity) = ctx.selection.hovered().filter(is_new) {
@@ -362,13 +417,24 @@ impl SceneView {
     }
 }
 
-/// Shows the image of the scene, with round corners.
+fn play(response: &Response, ctx: &mut PanelContext) {
+    if ctx.game == GameState::Running {
+        ctx.view.play(response);
+    }
+}
+
+/// Shows the image of the scene, with round corners, and an outline during the game.
 fn draw(ui: &Ui, area: Rect, request: ViewRequest, ctx: &mut PanelContext) {
     let texture = ctx.view.draw(request);
     if let Some(texture) = texture {
         Image::new((texture, area.size()))
             .corner_radius(size::PANEL_RADIUS)
             .paint_at(ui, area);
+    }
+    if ctx.game != GameState::Stopped {
+        let line = Stroke::new(2.0, Theme::of(ui).green_text);
+        let painter = ui.painter();
+        painter.rect_stroke(area, size::PANEL_RADIUS, line, StrokeKind::Inside);
     }
 }
 
@@ -381,6 +447,11 @@ fn show_errors(ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
         Some(Repair::CopyReport) => ui.ctx().copy_text(ctx.view.errors().join("\n")),
         None => {}
     }
+}
+
+/// A distance on the screen, as a fraction of the height of the view.
+fn in_view(moved: editor_api::egui::Vec2, area: Rect) -> Vec2 {
+    Vec2::new(moved.x, moved.y) / area.height().max(1.0)
 }
 
 /// Size of an area of the screen.

@@ -2,16 +2,18 @@
 
 use engine::Engine;
 use engine_api::Assets;
-use engine_api::ecs::{ChildOf, Entity, Inactive};
-use glam::Vec3;
+use engine_api::ecs::{ChildOf, Entity, Inactive, World};
+use glam::{Quat, Vec3};
 use light_render_types::MAX_LIGHTS;
-use light_types::{DirectionalLight, PointLight};
+use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
-use render_api::{Lens, Pipeline, Value, Viewpoint};
+use render_api::wgpu::{DownlevelFlags, Features};
+use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
 use scene_types::{
-    Camera, Filter, Hidden, Image, Material, MaterialImages, Mesh, MeshInstance, Transform,
-    Transparency,
+    Camera, DRAWN_OBJECTS, Filter, Hidden, Image, Layer, Material, MaterialImages, Mesh,
+    MeshInstance, Transform, Transparency,
 };
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -32,17 +34,11 @@ impl Studio {
             (shader_pass::ENGINE_PLUGIN.create)(),
             (scene::ENGINE_PLUGIN.create)(),
             (light::ENGINE_PLUGIN.create)(),
+            (shadow::ENGINE_PLUGIN.create)(),
             (forward::ENGINE_PLUGIN.create)(),
         ];
         engine.install(plugins).expect("the plugins start");
-        let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
-        let assets = root().join("assets");
-        let text = std::fs::read_to_string(assets.join("pipelines/forward.json"));
-        let pipeline = Pipeline::from_text(&text.expect("the file exists"));
-        let pipeline = pipeline.expect("the pipeline is valid");
-        let shaders = ShaderFolder::new(assets);
-        let loaded = renderer.load(pipeline, engine.world(), &shaders, SIZE);
-        loaded.expect("the pipeline works");
+        let renderer = new_renderer(gpu, &engine);
         Self {
             gpu,
             engine,
@@ -108,6 +104,19 @@ impl Studio {
         let [r, g, b, _] = self.render()[(y * SIZE[0] + x) as usize];
         [r, g, b]
     }
+}
+
+/// With the default pipeline of games.
+fn new_renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
+    let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
+    let assets = root().join("assets");
+    let text = std::fs::read_to_string(assets.join("pipelines/forward.json"));
+    let pipeline = Pipeline::from_text(&text.expect("the file exists"));
+    let pipeline = pipeline.expect("the pipeline is valid");
+    let shaders = ShaderFolder::new(assets);
+    let loaded = renderer.load(pipeline, engine.world(), &shaders, SIZE);
+    loaded.expect("the pipeline works");
+    renderer
 }
 
 fn root() -> PathBuf {
@@ -187,7 +196,7 @@ fn a_point_light_fades_until_its_range() {
         studio.material("white", matte(Vec3::ONE));
         studio.object("cube", "white", Transform::default());
         let light = PointLight {
-            intensity: 2.0,
+            intensity: PointLight::lumens(2.0),
             range: 4.0,
             ..PointLight::default()
         };
@@ -201,6 +210,208 @@ fn a_point_light_fades_until_its_range() {
         let [near, middle, far] = [1.5, 2.5, 3.5].map(&mut brightness);
         assert!(near > middle && middle > far && far > 0);
         assert_eq!(brightness(4.0), 0);
+    });
+}
+
+#[test]
+fn a_light_only_reaches_its_layers() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.material("white", matte(Vec3::ONE));
+        let object = studio.object("cube", "white", Transform::default());
+        let sun = studio.sun(-Vec3::Z, 3.0);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.layers = vec!["stage".to_owned()];
+        assert_eq!(studio.center(), [0; 3]);
+        let layer = Layer("stage".to_owned());
+        studio.engine.world_mut().insert(object, layer).unwrap();
+        assert!(studio.center()[0] > 200);
+    });
+}
+
+#[test]
+fn a_camera_only_sees_its_layers() {
+    with_every_api(|studio| {
+        studio.darken();
+        let camera = studio.camera(Vec3::Z * 5.0);
+        studio.material("red", glowing(RED));
+        let object = studio.object("cube", "red", Transform::default());
+        assert!(studio.center()[0] > 150);
+        let layer = Layer("ghosts".to_owned());
+        let world = studio.engine.world_mut();
+        world.insert(object, layer).unwrap();
+        let mut camera = world.get_mut::<Camera>(camera).unwrap();
+        camera.layers = vec![String::new()];
+        assert_eq!(studio.center(), [0; 3]);
+    });
+}
+
+/// Lets another color through on each side of the light.
+fn two_colors(left: [u8; 4], right: [u8; 4]) -> LightMask {
+    let levels = (0..LightMask::LEVELS).map(|level| {
+        let [width, height] = LightMask::level_size(level);
+        let half = |color: [u8; 4]| color.repeat(width as usize / 2);
+        [half(left), half(right)].concat().repeat(height as usize)
+    });
+    LightMask::new(levels.collect()).expect("it has the right size")
+}
+
+#[test]
+fn a_mask_colors_the_light() {
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    let [red, green, blue] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.material("white", matte(Vec3::ONE));
+        let wall = Transform {
+            scale: Vec3::new(20.0, 20.0, 1.0),
+            ..Transform::default()
+        };
+        studio.object("cube", "white", wall);
+        studio.assets(|assets| assets.insert("glass.png", two_colors(red, blue)));
+        let light = PointLight {
+            intensity: PointLight::lumens(20.0),
+            mask: "glass.png".to_owned(),
+            ..PointLight::default()
+        };
+        let front = Transform::at(Vec3::Z * 2.0);
+        let lamp = studio.engine.world_mut().spawn((light, front)).unwrap();
+        // Which of red, green and blue are on the left and on the right.
+        let sides = |studio: &mut Studio| {
+            let image = studio.render();
+            [0.3, 0.7].map(|x| at(&image, x, 0.5)[..3].iter().map(|it| *it > 50).collect())
+        };
+        let [none, red_only, blue_only] = [[false; 3], [true, false, false], [false, false, true]];
+        let green_only = [false, true, false];
+        let found: [Vec<_>; 2] = sides(studio);
+        assert_eq!(found, [red_only, blue_only]);
+
+        // Upside down.
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_z(PI);
+        assert_eq!(sides(studio), [blue_only, red_only]);
+
+        // With the middle of the image on the right.
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_y(-FRAC_PI_2);
+        assert_eq!(sides(studio), [red_only, red_only]);
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(lamp).unwrap().rotation = Quat::from_rotation_z(PI);
+
+        studio.assets(|assets| assets.insert("glass.png", two_colors(BLACK, green)));
+        assert_eq!(sides(studio), [green_only, none]);
+
+        // Another light, with another mask.
+        studio.assets(|assets| assets.insert("window.png", two_colors(red, BLACK)));
+        let light = PointLight {
+            intensity: PointLight::lumens(20.0),
+            mask: "window.png".to_owned(),
+            ..PointLight::default()
+        };
+        studio.engine.world_mut().spawn((light, front)).unwrap();
+        assert_eq!(sides(studio), [[true, true, false], none]);
+    });
+}
+
+/// A floor seen from above, with a cube between its middle and the light.
+fn shaded_floor(studio: &mut Studio) -> Entity {
+    studio.darken();
+    studio.camera(Vec3::new(0.0, 6.0, 6.0));
+    studio.material("white", matte(Vec3::ONE));
+    let floor = Transform {
+        translation: Vec3::Y * -0.5,
+        scale: Vec3::new(20.0, 1.0, 20.0),
+        ..Transform::default()
+    };
+    studio.object("cube", "white", floor);
+    studio.object("cube", "white", Transform::at(Vec3::new(3.0, 3.0, 0.0)))
+}
+
+#[test]
+fn the_sun_is_stopped_by_objects() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        let sun = studio.sun(Vec3::new(-1.0, -1.0, 0.0), 3.0);
+        assert_eq!(studio.center(), [0; 3]);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.shadows.is_on = false;
+        assert!(studio.center()[0] > 150);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.shadows.is_on = true;
+        world.despawn(cube);
+        assert!(studio.center()[0] > 150, "it is not in its own shadow");
+    });
+}
+
+#[test]
+fn a_point_light_is_stopped_by_objects() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        for from in [Vec3::new(5.0, 5.0, 0.0), Vec3::new(0.5, 6.0, -0.5)] {
+            let light = PointLight {
+                intensity: PointLight::lumens(100.0),
+                ..PointLight::default()
+            };
+            let lamp = (light, Transform::at(from));
+            let lamp = studio.engine.world_mut().spawn(lamp).unwrap();
+            let mut brightness = |place: Vec3| {
+                let cube = studio.engine.world_mut().get_mut::<Transform>(cube);
+                cube.unwrap().translation = place;
+                studio.center()[0]
+            };
+            assert_eq!(brightness(from / 2.0), 0);
+            assert!(brightness(from / 2.0 + Vec3::Z * 5.0) > 30);
+            studio.engine.world_mut().despawn(lamp);
+        }
+    });
+}
+
+#[test]
+fn only_what_a_light_reaches_has_a_shadow() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        let sun = studio.sun(Vec3::new(-1.0, -1.0, 0.0), 3.0);
+        let world = studio.engine.world_mut();
+        world.insert(cube, Layer("ghosts".to_owned())).unwrap();
+        assert_eq!(studio.center(), [0; 3]);
+        let world = studio.engine.world_mut();
+        let mut light = world.get_mut::<DirectionalLight>(sun).unwrap();
+        light.layers = vec![String::new()];
+        assert!(studio.center()[0] > 150);
+    });
+}
+
+#[test]
+fn a_large_light_has_a_large_reflection() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        let mirror = Material {
+            roughness: 0.1,
+            metallic: 1.0,
+            ..Material::default()
+        };
+        studio.material("mirror", mirror);
+        studio.object("cube", "mirror", Transform::default());
+        let mut lit_pixels = |radius: f32| {
+            let light = PointLight {
+                radius,
+                ..PointLight::default()
+            };
+            let place = Transform::at(Vec3::Z * 3.0);
+            let lamp = studio.engine.world_mut().spawn((light, place)).unwrap();
+            let image = studio.render();
+            studio.engine.world_mut().despawn(lamp);
+            image.iter().filter(|pixel| pixel[0] > 100).count()
+        };
+        let small = lit_pixels(0.0);
+        let large = lit_pixels(0.5);
+        assert!(small > 0 && large * 2 > small * 3, "{small} {large}");
     });
 }
 
@@ -286,6 +497,15 @@ fn a_renderer_can_draw_several_worlds() {
         assert!(studio.center()[0] > 150);
         std::mem::swap(&mut studio.engine, &mut other.engine);
         assert!(studio.center()[1] > 150);
+
+        studio.engine = Studio::new(studio.gpu).engine;
+        studio.darken();
+        studio.renderer.viewpoint = Some(Viewpoint {
+            place: Transform::at(Vec3::Z * 5.0).affine(),
+            lens: Lens::Perspective { field_of_view: 1.0 },
+            near: 0.1,
+        });
+        assert_eq!(studio.center(), [0; 3]);
     });
 }
 
@@ -318,7 +538,11 @@ fn far_lights_are_left_out_first() {
         };
         for distance in [1000.0; MAX_LIGHTS].into_iter().chain([2.0]) {
             let place = Transform::at(Vec3::Z * distance);
-            studio.engine.world_mut().spawn((lamp, place)).unwrap();
+            studio
+                .engine
+                .world_mut()
+                .spawn((lamp.clone(), place))
+                .unwrap();
         }
         assert!(studio.center()[0] > 100);
     });
@@ -486,8 +710,9 @@ fn a_lit_scene_looks_like_the_reference() {
         studio.sun(Vec3::new(-0.5, -1.0, -0.7), 3.0);
         let lamp = PointLight {
             color: Vec3::new(1.0, 0.5, 0.2),
-            intensity: 4.0,
+            intensity: PointLight::lumens(4.0),
             range: 6.0,
+            ..PointLight::default()
         };
         let place = Transform::at(Vec3::new(-1.0, 1.2, 1.2));
         studio.engine.world_mut().spawn((lamp, place)).unwrap();
@@ -575,5 +800,191 @@ fn a_viewpoint_replaces_the_camera_of_the_scene() {
         assert!(r < 50 && b > 100);
         studio.renderer.viewpoint = None;
         assert!(studio.center()[0] > 100);
+    });
+}
+
+#[test]
+fn an_image_tells_what_it_cost() {
+    with_every_api(|studio| {
+        studio.renderer.measure_time();
+        studio.camera(Vec3::Z * 5.0);
+        studio.sun(-Vec3::Z, 3.0);
+        studio.material("white", matte(Vec3::ONE));
+        for x in [-1.0, 0.0, 1.0] {
+            studio.object("cube", "white", Transform::at(Vec3::X * x));
+        }
+        // The card gives the times later.
+        for _ in 0..3 {
+            studio.render();
+        }
+        let stats = studio.renderer.stats();
+        let pass = |name: &str| stats.passes.iter().find(|pass| pass.node == name);
+        let main = pass("scene").expect("the pipeline has it");
+        assert_eq!((main.calls, main.triangles), (1, 3 * 12));
+        assert_eq!(stats.scene[ACTIVE_LIGHTS], 1);
+        assert_eq!(stats.scene[DRAWN_OBJECTS], 3);
+        // At least the image, with four bytes for each pixel.
+        assert!(stats.memory >= u64::from(SIZE[0] * SIZE[1]) * 4);
+        let needed = Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let flags = studio.gpu.adapter.get_downlevel_capabilities().flags;
+        let can_measure = studio.gpu.device.features().contains(needed)
+            && flags.contains(DownlevelFlags::NONBLOCKING_QUERY_RESOLVE);
+        assert_eq!(main.time.is_some(), can_measure);
+        let is_plausible = |time: PassTime| time.last < Duration::from_secs(5);
+        assert!(stats.time().is_none_or(is_plausible));
+        let nothing = studio.renderer.render(studio.engine.world(), [0, 0]);
+        nothing.expect("a minimized window is fine");
+        assert_eq!(*studio.renderer.stats(), FrameStats::default());
+    });
+}
+
+/// A renderer only reads what changed since the last image. It must give the same as another
+/// one that has never seen the scene.
+#[test]
+fn every_change_shows() {
+    type Step = fn(&mut Studio, &[Entity]);
+    fn world(studio: &mut Studio) -> &mut World {
+        studio.engine.world_mut()
+    }
+    fn move_to(studio: &mut Studio, entity: Entity, change: impl Fn(&mut Transform)) {
+        change(&mut world(studio).get_mut::<Transform>(entity).unwrap());
+    }
+    let steps: [Step; 16] = [
+        |_, _| {},
+        |studio, all| move_to(studio, all[0], |place| place.translation.y = 1.0),
+        |studio, all| move_to(studio, all[1], |place| place.translation.y = -1.0),
+        // Inside out.
+        |studio, all| {
+            move_to(studio, all[1], |place| {
+                place.scale = Vec3::new(-1.0, 2.0, 1.0)
+            })
+        },
+        |studio, all| _ = world(studio).insert(all[2], ChildOf(all[0])).unwrap(),
+        |studio, all| _ = world(studio).insert(all[0], Hidden).unwrap(),
+        |studio, all| _ = world(studio).remove::<Hidden>(all[0]).unwrap(),
+        |studio, all| _ = world(studio).insert(all[1], Inactive).unwrap(),
+        |studio, all| _ = world(studio).remove::<Inactive>(all[1]).unwrap(),
+        |studio, all| {
+            let mut object = world(studio).get_mut::<MeshInstance>(all[1]).unwrap();
+            object.material = "red".to_owned();
+        },
+        |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::splat(0.5)))),
+        |studio, _| studio.assets(|assets| _ = assets.remove::<Mesh>("cube")),
+        |studio, _| studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::ONE))),
+        |studio, all| {
+            let mut camera = world(studio).get_mut::<Camera>(all[3]).unwrap();
+            camera.layers = vec!["ghosts".to_owned()];
+        },
+        |studio, all| {
+            let layer = Layer("ghosts".to_owned());
+            world(studio).insert(all[0], layer).unwrap();
+        },
+        |studio, all| assert!(world(studio).despawn(all[0])),
+    ];
+    with_every_api(|studio| {
+        let camera = studio.camera(Vec3::Z * 6.0);
+        studio.material("red", glowing(RED));
+        studio.material("white", matte(Vec3::ONE));
+        studio.sun(Vec3::new(-0.5, -1.0, -1.0), 3.0);
+        let places = [-1.5, 0.0, 1.5].map(|x| Transform::at(Vec3::X * x));
+        let mut all = places.map(|it| studio.object("cube", "white", it)).to_vec();
+        all.push(camera);
+        let mut before = Vec::new();
+        for (index, step) in steps.iter().enumerate() {
+            step(studio, &all);
+            let image = studio.render();
+            let known = std::mem::replace(
+                &mut studio.renderer,
+                new_renderer(studio.gpu, &studio.engine),
+            );
+            assert!(image == studio.render(), "after the step {index}");
+            assert!(image != before, "the step {index} shows");
+            studio.renderer = known;
+            before = image;
+        }
+    });
+}
+
+/// How many of the three objects of a scene are drawn, from the left.
+fn drawn(studio: &mut Studio) -> [bool; 3] {
+    let image = studio.render();
+    [0.2, 0.5, 0.8].map(|x| at(&image, x, 0.5)[0] > 100)
+}
+
+#[test]
+fn a_large_scene_comes_over_several_images() {
+    let pixels = |color: [u8; 4]| Image::new([8, 8], color.repeat(64)).unwrap();
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.renderer.sending_limit = Some(1);
+        let mut objects = Vec::new();
+        for (name, x) in [("a", -2.0), ("b", 0.0), ("c", 2.0)] {
+            studio.assets(|assets| assets.insert(name, Mesh::cuboid(Vec3::ONE)));
+            studio.material(name, glowing(Vec3::ONE));
+            objects.push(studio.object(name, name, Transform::at(Vec3::X * x)));
+        }
+        let middle = objects[1];
+        let mut images = Vec::new();
+        while images.is_empty() || studio.renderer.is_waiting() {
+            images.push(drawn(studio));
+            assert!(images.len() < 10);
+        }
+        assert!(images.len() > 2 && images[0] != [true; 3]);
+        assert_eq!(images.last(), Some(&[true; 3]));
+        assert!(images.is_sorted_by_key(|image| image.iter().filter(|it| **it).count()));
+
+        // What is replaced stays until the new one is there.
+        let flat = Vec3::new(1.0, 0.01, 1.0);
+        studio.assets(|assets| {
+            for name in ["a", "b", "c"] {
+                assets.insert(name, Mesh::cuboid(flat));
+            }
+        });
+        let count = |image: [bool; 3]| image.iter().filter(|it| **it).count();
+        assert_eq!(count(drawn(studio)), 2);
+        assert!(studio.renderer.is_waiting());
+        assert_eq!(count(drawn(studio)), 1);
+
+        // So does a material whose images have to wait.
+        studio.assets(|assets| {
+            assets.insert("a", Mesh::cuboid(Vec3::ONE));
+            assets.insert("dark", pixels([0, 0, 0, 255]));
+            assets.insert("light", pixels([255; 4]));
+        });
+        while studio.renderer.is_waiting() {
+            drawn(studio);
+        }
+        assert!(drawn(studio)[0]);
+        let mut material = glowing(Vec3::ONE);
+        material.images.emission = Some("dark".to_owned());
+        material.images.color = Some("light".to_owned());
+        studio.material("a", material);
+        assert!(drawn(studio)[0] && studio.renderer.is_waiting());
+        assert!(!drawn(studio)[0] && !studio.renderer.is_waiting());
+
+        // One that replaces nothing has none of its images at first.
+        let mut material = matte(Vec3::ONE);
+        material.images.color = Some("glass".to_owned());
+        material.images.occlusion = Some("shade".to_owned());
+        studio.assets(|assets| {
+            assets.insert("glass", pixels([0, 0, 0, 255]));
+            assets.insert("shade", pixels([255; 4]));
+            assets.insert("d", Mesh::cuboid(Vec3::ONE));
+        });
+        studio.material("glass", material);
+        studio.sun(Vec3::NEG_Z, 5.0);
+        let object = MeshInstance {
+            mesh: "d".to_owned(),
+            material: "glass".to_owned(),
+        };
+        let world = studio.engine.world_mut();
+        world.insert(middle, object).unwrap();
+        assert!(drawn(studio)[1] && studio.renderer.is_waiting());
+        let mut shown = Vec::new();
+        while studio.renderer.is_waiting() {
+            shown.push(drawn(studio)[1]);
+        }
+        assert_eq!((shown[0], shown.last()), (true, Some(&false)));
     });
 }

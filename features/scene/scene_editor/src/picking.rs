@@ -9,6 +9,11 @@ use scene_types::{GlobalTransform, Hidden, Material, Mesh, MeshInstance};
 
 /// The closest object on the way of a ray.
 pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
+    hit(world, ray).map(|(entity, _)| entity)
+}
+
+/// The same, with its distance.
+pub fn hit(world: WorldView, ray: Ray) -> Option<(Entity, f32)> {
     let assets = world.resource::<Assets>()?;
     let objects = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
     let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
@@ -31,8 +36,7 @@ pub fn pick(world: WorldView, ray: Ray) -> Option<Entity> {
         let distance = distance_to_mesh(mesh, local, both_sides)?;
         Some((entity, distance))
     });
-    let closest = hits.min_by(|(_, a), (_, b)| a.total_cmp(b));
-    closest.map(|(entity, _)| entity)
+    hits.min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
 /// Center and radius of a sphere around several objects.

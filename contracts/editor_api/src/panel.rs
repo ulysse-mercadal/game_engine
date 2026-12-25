@@ -1,8 +1,8 @@
-use crate::{Commands, Looks, Messages, Selection, View, WorldView};
+use crate::{
+    Commands, FilePicker, Looks, Messages, Selection, Stats, Thumbnails, View, Workspace, WorldView,
+};
 use egui::Ui;
-use engine_api::ecs::{ComponentStats, SystemStats};
 use engine_api::{Extensions, ResourceMap};
-use std::time::Duration;
 use ui_kit::Icon;
 
 /// A part of the window, that the user can move and close.
@@ -18,6 +18,12 @@ pub trait Panel: Send {
 
     /// Without a margin, for a panel that is a picture.
     fn is_full(&self) -> bool {
+        false
+    }
+
+    /// Whether files that are dropped on the window are for this panel, which is then shown.
+    /// See [`FilePicker::take_dropped`].
+    fn takes_files(&self) -> bool {
         false
     }
 
@@ -41,19 +47,21 @@ pub struct PanelContext<'a> {
     /// current tool. A value that plugins share is a resource of a `_types` crate. The
     /// others are lost when their plugin is reloaded.
     pub session: &'a mut ResourceMap,
+    pub files: &'a mut FilePicker,
+    pub thumbnails: &'a mut Thumbnails,
     /// Name of the scene.
     pub scene: &'a str,
+    pub game: GameState,
+    /// The current one.
+    pub workspace: &'a Workspace,
 }
 
-/// What the last frame cost.
-#[derive(Clone, Debug, Default)]
-pub struct Stats {
-    /// Time that the last frame took to run the systems.
-    pub update: Duration,
-    /// To draw the panels.
-    pub panels: Duration,
-    /// To prepare the images of the scene, without what the graphics card does.
-    pub render: Duration,
-    pub systems: Vec<SystemStats>,
-    pub components: Vec<ComponentStats>,
+/// What the game does inside the editor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GameState {
+    /// The user edits the scene.
+    #[default]
+    Stopped,
+    Running,
+    Paused,
 }

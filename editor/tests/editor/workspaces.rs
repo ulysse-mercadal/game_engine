@@ -1,0 +1,212 @@
+use crate::choose;
+use crate::scenes::Copy;
+use crate::window::*;
+use editor::{Editor, Project};
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui, Vec2};
+use editor_api::ui_kit::{Icon, Language};
+use editor_api::{
+    Action, ActionContext, EditorPlugin, EditorRegistrar, Panel, PanelContext, Place, SavedFile,
+    SavedFiles, SavesFiles, Workspace, WorldView,
+};
+use egui_kittest::kittest::Queryable;
+use engine_api::{Manifest, Spawn};
+use scene_types::Name;
+
+const SCENE: &str = "Espace de travail Scène";
+const PAINT: &str = "Espace de travail Painting";
+
+/// A workspace with a panel of its own, and the view of the scene.
+struct Paint;
+
+impl EditorPlugin for Paint {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.paint", "1.0.0")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.workspace(
+            Workspace::new("test.paint", "Painting", Icon::Texture)
+                .panel("scene.viewport", Place::Center)
+                .wide_panel("test.brushes", Place::Left, 400.0)
+                .with_own_tools(),
+        );
+        registrar.workspace_panel("test.brushes", Brushes);
+        registrar.provide::<SavedFiles>(Box::new(Painting));
+        for (id, modifiers) in [("Paint", Modifiers::NONE), ("Fill", Modifiers::ALT)] {
+            registrar.action(Action {
+                id,
+                label: id,
+                icon: None,
+                shortcut: Some(KeyboardShortcut::new(modifiers, Key::Delete)),
+                workspace: Some("test.paint"),
+                is_enabled: |_| true,
+                run: match id {
+                    "Paint" => |ctx| add(ctx, "Paint"),
+                    _ => |ctx| add(ctx, "Fill"),
+                },
+            });
+        }
+    }
+}
+
+fn add(ctx: &mut ActionContext, name: &str) {
+    let object = Spawn::default().with(&Name(name.to_owned()));
+    ctx.commands.run(name, object);
+}
+
+/// A file with the number of objects.
+struct Painting;
+
+impl SavesFiles for Painting {
+    fn files(&self, world: WorldView) -> Result<Vec<SavedFile>, String> {
+        let count = world.query::<&Name>().iter().count();
+        Ok(vec![SavedFile {
+            path: "paintings/count.txt".into(),
+            content: count.to_string().into_bytes(),
+        }])
+    }
+}
+
+struct Brushes;
+
+impl Panel for Brushes {
+    fn title(&self) -> &str {
+        "Brushes"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Texture
+    }
+
+    fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        if ui.button(ctx.workspace.id).clicked() {
+            ctx.commands.open_workspace("scene");
+        }
+    }
+}
+
+fn open_with_paint() -> Window {
+    open_project(&project())
+}
+
+fn open_project(project: &Project) -> Window {
+    let mut editor = editor(project);
+    let installed = editor.install(Vec::new(), vec![Box::new(Paint)]);
+    installed.expect("the plugin starts");
+    window(editor)
+}
+
+fn has_tab(window: &Window, title: &str) -> bool {
+    window.query_by_role_and_label(Role::Tab, title).is_some()
+}
+
+#[test]
+fn a_workspace_only_shows_the_panels_that_it_names() {
+    let mut window = open_with_paint();
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+    open_tab(&mut window, PAINT);
+    assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Brushes"));
+    let view = window.get_by_role_and_label(Role::Tab, "Scène");
+    assert!(view.rect().left() > 400.0);
+    // A panel can go to another workspace.
+    click(&mut window, "test.paint");
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+}
+
+#[test]
+fn each_workspace_keeps_its_own_arrangement() {
+    let mut window = open_with_paint();
+    open_tab(&mut window, PAINT);
+    choose(&mut window, "Panneaux", "Hiérarchie");
+    choose(&mut window, "Panneaux", "Brushes");
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+    open_tab(&mut window, SCENE);
+    choose(&mut window, "Panneaux", "Hiérarchie");
+    assert!(!has_tab(&window, "Hiérarchie"));
+    press(&mut window, Modifiers::COMMAND, Key::PageDown);
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+    choose(&mut window, "Panneaux", "Rétablir la disposition");
+    assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Brushes"));
+    press(&mut window, Modifiers::COMMAND, Key::PageDown);
+    assert!(!has_tab(&window, "Hiérarchie"));
+}
+
+#[test]
+fn a_workspace_with_its_own_tools_turns_the_others_off() {
+    let mut window = open_with_paint();
+    click(&mut window, "Crates");
+    let count = |window: &Window| window.state().world().entity_count();
+    let before = count(&window);
+    let has_magnet = |window: &Window| {
+        let magnet = window.query_by_role_and_label(Role::CheckBox, "Aimant");
+        magnet.is_some()
+    };
+    assert!(has_magnet(&window));
+    open_tab(&mut window, PAINT);
+    assert!(!has_magnet(&window));
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    find(window.state().world(), "Paint");
+    press(&mut window, Modifiers::ALT, Key::Delete);
+    find(window.state().world(), "Fill");
+    assert_eq!(count(&window), before + 2);
+    open_tab(&mut window, SCENE);
+    press(&mut window, Modifiers::ALT, Key::Delete);
+    assert_eq!(count(&window), before + 2);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(count(&window) < before + 2);
+}
+
+#[test]
+fn what_a_plugin_keeps_is_saved_with_the_scene() {
+    let copy = Copy::new();
+    let mut window = open_project(&copy.project());
+    open_tab(&mut window, PAINT);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let count = window.state().world().query::<&Name>().iter().count();
+    let file = copy.0.path().join("paintings/count.txt");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), count.to_string());
+}
+
+#[test]
+fn the_current_workspace_is_shown_even_in_a_small_window() {
+    let mut window = open_with_paint();
+    open_tab(&mut window, PAINT);
+    window.set_size(Vec2::new(620.0, 560.0));
+    window.run_steps(3);
+    assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
+    click(&mut window, "1 autres onglets");
+    // There is a menu with the same name.
+    let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
+    entries.last().expect("it is in the list").click();
+    window.run_steps(3);
+    assert!(has_tab(&window, SCENE) && !has_tab(&window, PAINT));
+}
+
+#[test]
+fn two_plugins_cannot_have_the_same_workspace() {
+    struct Other;
+    impl EditorPlugin for Other {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("test.other", "1.0.0")
+        }
+
+        fn register(&self, registrar: &mut EditorRegistrar) {
+            registrar.workspace(Workspace::new("test.paint", "Other", Icon::Texture));
+        }
+    }
+    let mut editor = editor(&project());
+    let plugins: Vec<Box<dyn EditorPlugin>> = vec![Box::new(Paint), Box::new(Other)];
+    let error = editor.install(Vec::new(), plugins).unwrap_err();
+    assert!(error.to_string().contains("test.paint"), "{error}");
+}
+
+#[test]
+fn panels_are_shown_even_if_no_plugin_has_a_workspace() {
+    let mut editor = Editor::new(&project());
+    // It is the same for all the tests.
+    editor.set_language(Language::French);
+    let window = window_without_models(editor);
+    assert!(has_tab(&window, "Messages"));
+}

@@ -2,7 +2,7 @@ use editor_api::egui::{Align, Align2, Color32, FontId, Layout, Rect, Role, Scrol
 use editor_api::egui::{Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use editor_api::ui_kit::{
     Button, Entry, Icon, SMALL, Theme, badge, context_menu, icon_button, line_text, line_top,
-    search, semibold, size,
+    search, semibold, size, tr,
 };
 use editor_api::{EditorPlugin, EditorRegistrar, Level, Message, Panel, PanelContext, Place};
 use engine_api::Manifest;
@@ -89,8 +89,8 @@ impl MessagesPanel {
         let mut line = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
         line.spacing_mut().item_spacing.x = 4.0;
         let is_cleared = match area.width() < NARROW {
-            true => icon_button(&mut line, Icon::Delete, "Vider").clicked(),
-            false => Button::new("Vider").show(&mut line).clicked(),
+            true => icon_button(&mut line, Icon::Delete, tr("Clear")).clicked(),
+            false => Button::new(tr("Clear")).show(&mut line).clicked(),
         };
         if is_cleared {
             ctx.messages.clear();
@@ -102,10 +102,10 @@ impl MessagesPanel {
             line.allocate_ui_with_layout(
                 vec2(room.min(220.0), size::SEARCH),
                 Layout::top_down(Align::Min),
-                |ui| search(ui, "Filtrer les messages", &mut self.wanted),
+                |ui| search(ui, tr("Filter the messages"), &mut self.wanted),
             );
         } else {
-            search(ui, "Filtrer les messages", &mut self.wanted);
+            search(ui, tr("Filter the messages"), &mut self.wanted);
         }
     }
 }
@@ -113,9 +113,9 @@ impl MessagesPanel {
 fn look(ui: &Ui, level: Level) -> (Icon, Color32, &'static str) {
     let theme = Theme::of(ui);
     match level {
-        Level::Error => (Icon::Error, theme.error, "Erreurs"),
-        Level::Warning => (Icon::Warning, theme.warning, "Avertissements"),
-        Level::Information => (Icon::Info, theme.secondary, "Informations"),
+        Level::Error => (Icon::Error, theme.error, tr("Errors")),
+        Level::Warning => (Icon::Warning, theme.warning, tr("Warnings")),
+        Level::Information => (Icon::Info, theme.secondary, tr("Information")),
     }
 }
 
@@ -172,7 +172,14 @@ fn row(ui: &mut Ui, message: &Message) {
     let font = FontId::proportional(12.0);
     let right = area.with_max_x(area.right() - 8.0);
     let align = Align2::RIGHT_CENTER;
-    let source = line_text(ui, right, &message.source, font.clone(), theme.muted, align);
+    let source = line_text(
+        ui,
+        right,
+        tr(&message.source),
+        font.clone(),
+        theme.muted,
+        align,
+    );
     let mut text = area
         .with_min_x(area.left() + 90.0)
         .with_max_x(source.area.left() - 12.0);
@@ -214,7 +221,7 @@ fn tall_row(ui: &mut Ui, message: &Message) {
     let place = area.min + vec2(28.0, 7.0);
     let below = place.y + galley.size().y + 2.0;
     ui.painter().galley(place, galley, theme.text);
-    let origin = format!("{} {}", time(message), message.source);
+    let origin = format!("{} {}", time(message), tr(&message.source));
     let origin_area = Rect::from_min_size(pos2(place.x, below), vec2(width, 16.0));
     let font = FontId::monospace(11.0);
     line_text(
@@ -255,7 +262,7 @@ fn background(ui: &Ui, area: Rect, level: Level) {
 
 fn copy_menu(response: &editor_api::egui::Response, message: &Message) {
     context_menu(response, |ui| {
-        let entry = Entry::new("Copier le message");
+        let entry = Entry::new(tr("Copy the message"));
         if entry.show(ui).clicked() {
             ui.ctx().copy_text(message.text.clone());
         }

@@ -1,5 +1,6 @@
 use ecs::{
-    Component, EcsError, Entity, SavedComponent, Value, World, catch_panic, drop_safely, value_of,
+    Component, EcsError, Entity, Host, SavedComponent, Value, World, catch_panic, drop_safely,
+    value_of,
 };
 use std::collections::HashSet;
 

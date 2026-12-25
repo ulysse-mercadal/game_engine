@@ -1,37 +1,52 @@
 //! The menu bar and the toolbar.
 
 use crate::Editor;
-use crate::menus::{Choice, Line, Menu, shortcut_text};
-use editor_api::ToolbarParts;
-use editor_api::egui::text::{LayoutJob, TextFormat};
+use crate::menus::{Choice, Line, Menu, SAVE, shortcut_text};
+use editor_api::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use editor_api::egui::{
-    Align, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2,
-    vec2,
+    Align, Context, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2,
 };
-use editor_api::ui_kit::{Entry, Icon, Theme, line_top, menu, size, tool_button};
+use editor_api::ui_kit::{
+    Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button, tr,
+    tr_with,
+};
+use editor_api::{GameState, ToolbarPart, ToolbarParts};
+
+/// Between the buttons of a bar.
+const SPACING: f32 = 2.0;
 
 impl Editor {
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui, area: Rect) {
-        self.draw_title(ui, area);
-        if self.has_system_menu {
-            return;
+        let title = self.draw_title(ui, area);
+        let mut left = area.left() + 8.0;
+        if !self.has_system_menu {
+            left = self.window_menus(ui, area.with_min_x(left)) + 16.0;
         }
-        let mut bar = row(ui, area.with_min_x(area.left() + 8.0), Align::Min);
+        let tabs = area.with_min_x(left).with_max_x(title - 16.0);
+        self.workspace_tabs(ui, tabs);
+    }
+
+    /// Returns where they end.
+    fn window_menus(&mut self, ui: &mut Ui, area: Rect) -> f32 {
+        let mut bar = row(ui, area, Align::Min);
         let buttons: Vec<_> = self
             .menus()
             .into_iter()
             .map(|menu| (menu_button(&mut bar, menu.title), menu))
             .collect();
+        let end = bar.min_rect().right();
         follow_mouse(&buttons);
         for (button, menu) in buttons {
             if let Some(choice) = show_menu(&button, menu) {
                 self.choose(ui.ctx(), choice);
             }
         }
+        end
     }
 
-    /// Name of the project and of the scene, in the middle of the bar.
-    fn draw_title(&self, ui: &Ui, area: Rect) {
+    /// Name of the project and of the scene, at the end of the bar. Returns where it starts.
+    fn draw_title(&self, ui: &Ui, area: Rect) -> f32 {
         let theme = Theme::of(ui);
         let mut title = LayoutJob::default();
         let mut add = |text: &str, color| {
@@ -42,14 +57,16 @@ impl Editor {
             );
         };
         add(&format!("{} / ", self.project), theme.muted);
-        add(&self.scene, theme.text);
-        if self.history.next_undo().is_some() {
-            add(" (modifié)", theme.muted);
+        add(self.scene_name(), theme.text);
+        if self.is_changed() {
+            add(tr(" (changed)"), theme.muted);
         }
+        title.wrap = TextWrapping::truncate_at_width(area.width() / 4.0);
         let galley = ui.painter().layout_job(title);
-        let left = area.center().x - galley.size().x / 2.0;
+        let left = area.right() - 18.0 - galley.size().x;
         let place = pos2(left, line_top(ui, &galley, area.center().y));
         ui.painter().galley(place, galley, theme.text);
+        left
     }
 
     pub(crate) fn toolbar(&mut self, ui: &mut Ui, area: Rect) {
@@ -57,29 +74,81 @@ impl Editor {
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
         self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
+        self.game_buttons(ui, area);
         let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
         let undo = self.history.next_undo().map(str::to_owned);
         let redo = self.history.next_redo().map(str::to_owned);
         let mut choice = None;
         for (change, icon, name, action) in [
-            (redo, Icon::Redo, "Rétablir", Choice::Redo),
-            (undo, Icon::Undo, "Annuler", Choice::Undo),
+            (redo, Icon::Redo, tr("Redo"), Choice::Redo),
+            (undo, Icon::Undo, tr("Undo"), Choice::Undo),
         ] {
-            let help = change.as_ref().map(|change| format!("{name} : {change}"));
+            let help = change
+                .as_ref()
+                .map(|change| tr_with("{name}: {change}", &[("name", &name), ("change", change)]));
             let button = tool_button(&mut right, icon, name, change.is_some());
             let button = button.on_hover_text(help.as_deref().unwrap_or(name));
             choice = choice.or(button.clicked().then_some(action));
         }
+        let can_save = self.can_save();
+        let help = tr_with(
+            "Save the scene ({shortcut})",
+            &[("shortcut", &shortcut_text(ui, &SAVE))],
+        );
+        let save = tool_button(&mut right, Icon::Save, tr("Save the scene"), can_save);
+        choice = choice.or(save
+            .on_hover_text(help)
+            .clicked()
+            .then_some(Choice::SaveScene));
         separator(&mut right);
         let (icon, name) = match self.preferences.is_dark {
-            true => (Icon::Sun, "Passer au thème clair"),
-            false => (Icon::Moon, "Passer au thème sombre"),
+            true => (Icon::Sun, tr("Use the light theme")),
+            false => (Icon::Moon, tr("Use the dark theme")),
         };
         let button = tool_button(&mut right, icon, name, true).on_hover_text(name);
         let switch = Choice::DarkTheme(!self.preferences.is_dark);
         choice = choice.or(button.clicked().then_some(switch));
         if let Some(choice) = choice {
-            self.choose(ui.ctx(), choice);
+            self.choose_from_toolbar(ui.ctx(), choice);
+        }
+    }
+
+    /// The toolbar is drawn before the text that the user was writing, which has to change
+    /// the scene first.
+    pub(crate) fn choose_from_toolbar(&mut self, ctx: &Context, choice: Choice) {
+        match ctx.text_edit_focused() {
+            true => self.choose_after_text(ctx, choice),
+            false => self.choose(ctx, choice),
+        }
+    }
+
+    /// Starts and stops the game, in the middle of the toolbar.
+    fn game_buttons(&mut self, ui: &mut Ui, area: Rect) {
+        let state = self.game_state();
+        let is_stopped = state == GameState::Stopped;
+        let (icon, name, action) = match is_stopped {
+            true => (Icon::Play, tr("Play"), Choice::StartGame),
+            false => (Icon::Stop, tr("Stop"), Choice::StopGame),
+        };
+        let start = Button::new(name).icon(icon);
+        let start = start.kind(ButtonKind::Main).large();
+        let width = start.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING);
+        let left = area.center().x - width / 2.0;
+        let mut row = row(ui, area.with_min_x(left), Align::Min);
+        let is_paused = state == GameState::Paused;
+        let (icon, name) = match is_paused {
+            true => (Icon::Play, tr("Resume")),
+            false => (Icon::Pause, tr("Pause")),
+        };
+        let start = start.show(&mut row).clicked().then_some(action);
+        let pause = tool_button(&mut row, icon, name, !is_stopped).on_hover_text(name);
+        let pause = pause.clicked().then_some(Choice::PauseGame(!is_paused));
+        let name = tr("Next frame");
+        let step = tool_button(&mut row, Icon::NextFrame, name, !is_stopped);
+        let step = step.on_hover_text(name).clicked();
+        let choice = start.or(pause).or(step.then_some(Choice::StepGame));
+        if let Some(choice) = choice {
+            self.choose_from_toolbar(ui.ctx(), choice);
         }
     }
 }
@@ -88,8 +157,11 @@ impl Editor {
     /// What the plugins add on the left. One that panics is not shown anymore.
     fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) {
         let mut row = row(ui, area, Align::Min);
+        let workspace = self.workspace();
         let result = self.with_actions(|ctx| {
             let parts = ctx.extensions.get::<ToolbarParts>();
+            let is_here = |part: &dyn ToolbarPart| workspace.uses(part.workspace());
+            let parts = parts.filter(|part| part.call(is_here) == Some(true));
             let mut parts: Vec<_> = parts.collect();
             parts.sort_by_key(|part| part.call(|part| part.order()));
             for (index, part) in parts.into_iter().enumerate() {
@@ -112,7 +184,7 @@ fn row(ui: &mut Ui, area: Rect, side: Align) -> Ui {
         _ => Layout::left_to_right(Align::Center),
     };
     let mut row = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
-    row.spacing_mut().item_spacing.x = 2.0;
+    row.spacing_mut().item_spacing.x = SPACING;
     row
 }
 

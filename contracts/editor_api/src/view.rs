@@ -1,4 +1,4 @@
-use egui::TextureId;
+use egui::{EventFilter, Id, Rect, Response, TextureId};
 use engine_api::ResourceMap;
 use render_api::{Pipeline, Viewpoint};
 use std::sync::Arc;
@@ -10,6 +10,15 @@ pub struct View {
     texture: Option<TextureId>,
     errors: Vec<String>,
     is_restarted: bool,
+    player: Option<PlayerView>,
+}
+
+/// Where the player looks at the game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerView {
+    /// What has the focus of egui while the game gets the keyboard and the mouse.
+    pub focus: Id,
+    pub area: Rect,
 }
 
 #[non_exhaustive]
@@ -52,6 +61,28 @@ impl View {
         self.is_restarted = true;
     }
 
+    /// Lets the user play over the image, to call at each frame while the game runs. The
+    /// keyboard and the mouse are for the game from the first call until the user clicks
+    /// somewhere else, and again after a click there.
+    pub fn play(&mut self, response: &Response) {
+        if self.player.is_none() || response.clicked() {
+            response.request_focus();
+        }
+        self.player = Some(PlayerView {
+            focus: response.id,
+            area: response.rect,
+        });
+        // The game uses them too.
+        let filter = EventFilter {
+            tab: true,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+        };
+        let memory = |memory: &mut egui::Memory| memory.set_focus_lock_filter(response.id, filter);
+        response.ctx.memory_mut(memory);
+    }
+
     /// Why the last image could not be drawn. The one before stays in the texture.
     pub fn errors(&self) -> &[String] {
         &self.errors
@@ -68,6 +99,16 @@ impl View {
     /// Whether a panel asked to restart since the last call.
     pub fn take_restart(&mut self) -> bool {
         std::mem::take(&mut self.is_restarted)
+    }
+
+    /// `None` if the panel never called [`View::play`] for this game.
+    pub fn player(&self) -> Option<PlayerView> {
+        self.player
+    }
+
+    /// Forgets the game that is over.
+    pub fn stop_playing(&mut self) {
+        self.player = None;
     }
 
     pub fn finish(&mut self, texture: Option<TextureId>, errors: Vec<String>) {

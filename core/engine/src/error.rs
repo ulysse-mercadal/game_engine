@@ -1,4 +1,4 @@
-use engine_api::ecs::{EcsError, ScheduleError};
+use ecs::{EcsError, ScheduleError};
 
 /// Why plugins could not be installed. The engine is left as it was.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

@@ -9,6 +9,8 @@ pub use material::{
     GpuImage, GpuMaterial, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, SURFACE_SHADER,
     material_layout,
 };
-pub use meshes::{Batch, GpuMesh, InstanceData, SceneMeshes, Uploads};
+pub use meshes::{Batch, GpuMesh, InstanceData, SceneMeshes, Sphere, Uploads};
 pub use pass::{MESH_SHADER, MeshPass, MeshPipelines, VERTEX_BUFFERS, closest_depth};
-pub use view::{Highlight, SceneView, VIEW_SHADER, ViewUniform, camera_viewpoint, viewpoint};
+pub use view::{
+    Highlight, SceneView, VIEW_SHADER, ViewUniform, camera_viewpoint, viewpoint, visible_layers,
+};
