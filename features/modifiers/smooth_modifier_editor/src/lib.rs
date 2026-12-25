@@ -23,7 +23,7 @@ impl EditorPlugin for SmoothEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Smooth",
+            label: "Smoothing",
             group: ModifierLook::DEFORM,
         }));
     }
