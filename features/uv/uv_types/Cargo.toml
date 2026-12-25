@@ -14,4 +14,5 @@ edit_mesh_types.workspace = true
 glam.workspace = true
 
 [dev-dependencies]
+mesh_testing.workspace = true
 scene_types.workspace = true
