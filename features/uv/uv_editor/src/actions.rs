@@ -35,7 +35,7 @@ pub struct ReadUvs {
 
 impl Action for ReadUvs {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        shape_of(ctx, self.object).map(drop)
+        edited_of(ctx, self.object).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
@@ -85,13 +85,12 @@ pub enum SelectFrom {
 
 impl Action for SelectUvs {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        let (_, shape) = shape_of(ctx, self.object)?;
-        check_points(&shape, &self.points)
+        edited_of(ctx, self.object).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        self.check(ctx)?;
         let (path, shape) = shape_of(ctx, self.object)?;
+        check_points(&shape, &self.points)?;
         let old = &shape.selected;
         let mut selected: Vec<_> = match self.from {
             SelectFrom::Nothing => vec![false; old.len()],
@@ -122,7 +121,7 @@ pub struct EditUvs {
 
 impl Action for EditUvs {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        shape_of(ctx, self.object).map(drop)
+        edited_of(ctx, self.object).map(drop)
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
@@ -172,23 +171,21 @@ impl Default for PlaceUvs {
 
 impl Action for PlaceUvs {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        let (_, shape) = shape_of(ctx, self.object)?;
-        check_points(&shape, &self.points)?;
+        edited_of(ctx, self.object)?;
         if !self.places.is_empty() && self.places.len() != self.points.len() {
             let text = tr("There must be as many places as points");
             return Err(ActionError::new(text));
         }
-        match self.points.is_empty() && !shape.selected.contains(&true) {
-            true => Err(ActionError::new(tr("No point is selected"))),
-            false => Ok(()),
-        }
+        Ok(())
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        self.check(ctx)?;
-        let object = ctx.object(self.object)?;
-        let size = Edited::of(ctx.world, object).map_or(Vec2::ONE, |edited| edited.size(ctx.world));
+        let size = edited_of(ctx, self.object)?.size(ctx.world);
         let (path, shape) = shape_of(ctx, self.object)?;
+        check_points(&shape, &self.points)?;
+        if self.points.is_empty() && !shape.selected.contains(&true) {
+            return Err(ActionError::new(tr("No point is selected")));
+        }
         let label = match (self.angle != 0.0, self.scale != Vec2::ONE) {
             (true, _) => "Turn",
             (_, true) => "Resize",
@@ -235,6 +232,23 @@ impl PlaceUvs {
     }
 }
 
+/// The mesh of an object, that has texture coordinates. This is fast, unlike [`shape_of`].
+///
+/// # Arguments
+///
+/// * `ctx` - What runs the action.
+/// * `object` - The one of the settings.
+fn edited_of(ctx: &ActionContext, object: Option<Entity>) -> Result<Edited, ActionError> {
+    ctx.check_stopped()?;
+    let edited = Edited::of(ctx.world, ctx.object(object)?);
+    let no_mesh = || ActionError::new(tr("Select an object whose mesh can be edited."));
+    let edited = edited.ok_or_else(no_mesh)?;
+    match edited.mesh.drawn_uv() {
+        Some(_) => Ok(edited),
+        None => Err(no_map()),
+    }
+}
+
 /// The texture coordinates of an object, with the path of its mesh.
 ///
 /// # Arguments
@@ -242,13 +256,14 @@ impl PlaceUvs {
 /// * `ctx` - What runs the action.
 /// * `object` - The one of the settings.
 fn shape_of(ctx: &ActionContext, object: Option<Entity>) -> Result<(String, Shape), ActionError> {
-    ctx.check_stopped()?;
-    let edited = Edited::of(ctx.world, ctx.object(object)?);
-    let no_mesh = || ActionError::new(tr("Select an object whose mesh can be edited."));
-    let edited = edited.ok_or_else(no_mesh)?;
+    let edited = edited_of(ctx, object)?;
     let shape = Shape::new(edited.mesh);
-    let no_map = || ActionError::new(tr("The mesh has no texture coordinates. Unfold it first."));
     Ok((edited.path, shape.ok_or_else(no_map)?))
+}
+
+/// Tells that a mesh cannot be edited on an image.
+fn no_map() -> ActionError {
+    ActionError::new(tr("The mesh has no texture coordinates. Unfold it first."))
 }
 
 /// Refuses points that the mesh does not have.
