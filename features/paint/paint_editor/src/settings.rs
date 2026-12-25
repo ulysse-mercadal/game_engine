@@ -1,8 +1,9 @@
-use editor_api::egui::Pos2;
 use engine_api::Extensions;
 use engine_api::ecs::Resource;
 use glam::{Vec2, Vec3};
-use paint_editor_types::{BlendMode, BrushKind, FalloffShape, blend_modes, brushes, falloffs};
+use paint_editor_types::{
+    Adjusting, BlendMode, BrushKind, FalloffShape, blend_modes, brushes, falloffs,
+};
 use std::collections::HashMap;
 
 /// What the user chose to paint with. It is in the session.
@@ -56,23 +57,6 @@ pub enum Source {
     /// In pixels from the top left.
     Image(Vec2),
 }
-
-/// The user moves the mouse to change a value, without holding a button.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Adjusting {
-    pub value: Adjusted,
-    pub start: Pos2,
-    /// Value to go back to.
-    pub old: f32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Adjusted {
-    Radius,
-    Strength,
-}
-
-pub const RADIUS: std::ops::RangeInclusive<f32> = 1.0..=500.0;
 
 impl Default for PaintSettings {
     fn default() -> Self {

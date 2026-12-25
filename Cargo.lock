@@ -1755,6 +1755,7 @@ dependencies = [
  "rig",
  "rig_editor",
  "rig_types",
+ "rig_view",
  "scene",
  "scene_editor",
  "scene_types",
@@ -4916,10 +4917,25 @@ dependencies = [
  "editor_api",
  "engine_api",
  "glam",
+ "mesh_tools_types",
+ "modeling_types",
+ "paint_editor_types",
+ "paint_types",
+ "render_api",
+ "rig_editor_types",
  "rig_types",
  "scene_editor_types",
  "scene_types",
  "skeleton_types",
+]
+
+[[package]]
+name = "rig_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "rig_types",
 ]
 
 [[package]]
@@ -4933,6 +4949,30 @@ dependencies = [
  "modeling_types",
  "scene_types",
  "skeleton_types",
+]
+
+[[package]]
+name = "rig_view"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "debug_view",
+ "edit_mesh_types",
+ "engine",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "modeling",
+ "modeling_types",
+ "overlay",
+ "render",
+ "render_api",
+ "render_testing",
+ "rig_types",
+ "scene",
+ "scene_render_types",
+ "scene_types",
+ "serde",
 ]
 
 [[package]]

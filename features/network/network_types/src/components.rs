@@ -13,7 +13,8 @@ pub struct NetworkGame {
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq, Eq)]
 #[component(id = "network.player", always_active)]
 pub struct NetworkPlayer {
-    /// They are counted from 1, in the order in which they join.
+    /// They are counted from 1, in the order in which they join, except for those who ask for
+    /// a number with [`WantedPlayer`](crate::WantedPlayer).
     pub number: u32,
 }
 

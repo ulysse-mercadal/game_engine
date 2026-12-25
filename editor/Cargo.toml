@@ -101,6 +101,7 @@ render_testing.workspace = true
 rig.workspace = true
 rig_editor.workspace = true
 rig_types.workspace = true
+rig_view.workspace = true
 scene.workspace = true
 scene_editor.workspace = true
 scene_types.workspace = true

@@ -22,7 +22,7 @@ use engine_api::{
 };
 use network_types::{
     FieldKinds, LinkConditions, LinkEffects, LinkState, NetworkError, NetworkGame, NetworkPlayer,
-    NetworkStatus, ScriptFile, ScriptFunctions, Transports,
+    NetworkStatus, ScriptFile, ScriptFunctions, Transports, WantedPlayer,
 };
 use session::{Opening, Session};
 use std::time::Duration;
@@ -51,6 +51,7 @@ impl LogicPlugin for NetworkPlugin {
         registrar.shared_resource::<Launch>();
         registrar.resource(Running::default());
         registrar.resource(LinkConditions::default());
+        registrar.resource(WantedPlayer::default());
         registrar.game_resource(NetworkStatus::default());
         // The script can touch anything, so it needs the whole world.
         let system = FnSystem::new("network.session", Access::new(), |ctx| {
@@ -79,7 +80,8 @@ fn step(world: &mut World, delta: Duration) {
     // The status is new each time a game starts.
     let known = running.and_then(|running| running.0);
     let known = known.filter(|_| status != Some(LinkState::Off));
-    let session = known.map_or_else(|| start(world, Opening::new(launch)), Ok);
+    let wanted = world.resource::<WantedPlayer>().map_or(0, |it| it.0);
+    let session = known.map_or_else(|| start(world, Opening::new(launch, wanted)), Ok);
     let result = session.and_then(|session| run(world, session, delta));
     match result {
         Ok(session) => _ = world.insert_resource(Running(Some(session))),

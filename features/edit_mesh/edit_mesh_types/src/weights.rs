@@ -51,6 +51,13 @@ impl Weights {
         weights.map_or(&[], Vec::as_slice)
     }
 
+    /// About how much memory they take.
+    pub(crate) fn bytes(&self) -> usize {
+        let vertices = self.vertices.iter();
+        let vertices = vertices.map(|it| size_of_val(it) + size_of_val(it.as_slice()));
+        vertices.sum()
+    }
+
     /// Zero for a vertex that is not in the group.
     pub fn value(&self, vertex: u32, group: u32) -> f32 {
         let weights = self.of(vertex);

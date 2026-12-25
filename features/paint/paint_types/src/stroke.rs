@@ -1,4 +1,4 @@
-use crate::{Blend, Canvas, Dab, Effect, Falloff, Pixels, Sample, Seams, Touched};
+use crate::{Blend, BrushPath, Canvas, Dab, Effect, Falloff, Pixels, Sample, Seams, Touched};
 use glam::{UVec2, Vec2, Vec4};
 use material_types::Patch;
 use scene_types::Area;
@@ -40,9 +40,7 @@ pub struct Stroke {
     strongest: Vec<f32>,
     /// For the current dab, the position of each pixel in the list of those it touches, plus 1.
     positions: Vec<u32>,
-    last: Option<Vec2>,
-    /// How far the brush went since the last dab.
-    traveled: f32,
+    path: BrushPath,
     /// Squares that changed since [`take_changes`](Self::take_changes), and since the start.
     recent: BTreeSet<[u32; 2]>,
     changed: BTreeSet<[u32; 2]>,
@@ -70,16 +68,14 @@ impl Stroke {
             seams,
             strongest: vec![0.0; count],
             positions: vec![0; count],
-            last: None,
-            traveled: 0.0,
+            path: BrushPath::default(),
             recent: BTreeSet::new(),
             changed: BTreeSet::new(),
         }
     }
 
     /// Moves the brush to a place of the screen. Each canvas shows the image in its own way, such
-    /// as the other side of a model that is painted along. The brush may have been larger before,
-    /// so the next dab may be due at once.
+    /// as the other side of a model that is painted along.
     ///
     /// # Arguments
     ///
@@ -87,25 +83,10 @@ impl Stroke {
     /// * `brush` - What the user paints with.
     /// * `canvases` - What shows the image, each one in its own way.
     pub fn go_to(&mut self, place: Vec2, brush: &Brush, canvases: &[&dyn Canvas]) {
-        let Some(last) = self.last else {
-            self.last = Some(place);
-            return self.dab(place, Vec2::ZERO, brush, canvases);
-        };
-        let step = (brush.radius * 2.0 * brush.spacing).max(1.0);
-        let length = last.distance(place);
-        let mut next = (step - self.traveled).max(0.0);
-        while next <= length {
-            let motion = (place - last) / length * step;
-            self.dab(
-                last + (place - last) * next / length,
-                motion,
-                brush,
-                canvases,
-            );
-            next += step;
+        let step = brush.radius * 2.0 * brush.spacing;
+        for mark in self.path.go_to(place, step) {
+            self.dab(mark.center, mark.motion, brush, canvases);
         }
-        self.traveled = length - (next - step);
-        self.last = Some(place);
     }
 
     /// Paints once. Every new color comes from the pixels as they are before the dab.
