@@ -155,7 +155,7 @@ file only changes where the scene did, so versions of it can be compared.
 
 A stroke is a single change to undo. The brush can copy what it does on the other side of the
 model, and spare what is hidden. Colors go past the borders of what the model shows, by the
-number of pixels of `Borders`, for seams not to be seen.
+number of pixels of `Margin`, for seams not to be seen.
 
 Materials are files `.material`, and textures are images of the project. What was painted is
 written when the scene is saved. A file that another program changes meanwhile is read again,
