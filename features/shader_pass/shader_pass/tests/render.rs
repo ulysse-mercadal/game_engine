@@ -591,6 +591,10 @@ fn unsupported_shaders_are_explained() {
             "@fragment fn main() -> @location(0) vec4u { return vec4u(1); }",
             "`color` needs a format",
         ),
+        (
+            "@fragment fn main() -> @location(4000000000) vec4f { return vec4f(1.0); }",
+            "`color` has a `@location` that is too large",
+        ),
     ];
     for (source, expected) in cases {
         with_every_api(&[("case", source)], |studio| {

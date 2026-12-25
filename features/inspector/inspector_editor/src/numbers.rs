@@ -80,7 +80,7 @@ pub fn edit_rotation(
     };
     let shown = angles.map(|angle| (!is_mixed).then_some(f64::from(angle)));
     let (index, edited) = vector(ui, name, &shown, &control)?;
-    angles[index] = edited.value as f32;
+    angles[index] = Some(edited.value as f32).filter(|angle| angle.is_finite())?;
     ui.data_mut(|data| data.insert_temp(id, angles));
     items.clone_from_slice(&saved(from_angles(angles)));
     let angle = Angle {

@@ -9,6 +9,7 @@ use import_types::{
 };
 use light_types::{LightMask, PointLight};
 use scene_types::{GlobalTransform, Layer, Mesh, MeshInstance, Name, Transform};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,15 +34,36 @@ impl LogicPlugin for FakePlugin {
     fn register(&self, registrar: &mut LogicRegistrar) {
         let (reads, door) = (self.reads.clone(), self.door.clone());
         let nodes = self.nodes.clone();
-        let importer = FakeImporter { reads, door, nodes };
+        let importer = FakeImporter {
+            reads,
+            reads_by_path: Mutex::default(),
+            door,
+            nodes,
+        };
         registrar.provide::<Importers>(Box::new(importer));
     }
 }
 
 struct FakeImporter {
     reads: Arc<AtomicU32>,
+    /// Several files are read at the same time, in any order.
+    reads_by_path: Mutex<BTreeMap<String, u32>>,
     door: Arc<Mutex<()>>,
     nodes: Nodes,
+}
+
+impl FakeImporter {
+    /// Counts one more reading of a file. Returns how many there were before.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file.
+    fn count(&self, path: &str) -> u32 {
+        let mut reads = self.reads_by_path.lock().unwrap();
+        let count = reads.entry(path.to_owned()).or_default();
+        *count += 1;
+        *count - 1
+    }
 }
 
 impl Importer for FakeImporter {
@@ -50,7 +72,8 @@ impl Importer for FakeImporter {
     }
 
     fn import(&self, file: &SourceFile) -> Result<ImportedModel, ImportError> {
-        let read = self.reads.fetch_add(1, Relaxed);
+        self.reads.fetch_add(1, Relaxed);
+        let before = self.count(file.path());
         drop(self.door.lock().unwrap());
         if file.path() == "broken.fake" {
             return Err(ImportError::new("it is broken"));
@@ -83,8 +106,8 @@ impl Importer for FakeImporter {
             model.nodes = nodes.clone();
         }
         model.warn("no color");
-        if read > 0 {
-            model.warn(format!("read again {read}"));
+        if before > 0 {
+            model.warn(format!("read again {before}"));
         }
         Ok(model)
     }
