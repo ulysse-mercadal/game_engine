@@ -1,9 +1,8 @@
 //! What makes both sides of the middle of the object the same.
 
-mod plane;
-
 use crate::common::{agreeing, selected, with_selection};
 use crate::faces::turned;
+use crate::plane::{Plane, cut_along};
 use crate::select::Axis;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
@@ -11,7 +10,6 @@ use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::{Kept, Nearest, Selection, swap_groups};
 use modeling_types::{Operation, OperationError};
-use plane::cut_at_origin;
 use std::collections::HashMap;
 
 /// What puts points on the other side of the origin.
@@ -81,7 +79,15 @@ impl Operation for Symmetrize {
                 *away = 0.0;
             }
         }
-        let cut = cut_at_origin(&mesh, &selection, axis);
+        let plane = Plane {
+            normal: Vec3::AXES[axis],
+            offset: 0.0,
+            near: 0.0,
+        };
+        let mut cut = cut_along(&mesh, &selection, plane).mesh;
+        for place in &mut cut.positions_mut()[mesh.count(Domain::Vertex)..] {
+            place[axis] = 0.0;
+        }
         let half = self.half_of(&cut);
         if Selection::of(&half).is_empty() {
             return Err(OperationError::new("nothing is selected on this side"));

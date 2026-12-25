@@ -1,23 +1,45 @@
 //! Cuts what is selected along a plane.
 
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, Drawn};
 use edit_mesh_types::{Domain, EditMesh, FaceCorners, Topology};
 use glam::Vec3;
 use mesh_tools_types::Selection;
 
-/// The mesh with new vertices and edges where the selected edges and faces go through the plane
-/// across an axis, at the origin. The vertices that it had keep their numbers, and the new ones are
-/// exactly on the plane.
+/// A plane that goes on without end.
+#[derive(Clone, Copy, Debug)]
+pub struct Plane {
+    /// The direction that it looks to, of length 1.
+    pub normal: Vec3,
+    /// How far it is from the origin along the normal.
+    pub offset: f32,
+    /// Points closer than this are on the plane.
+    pub near: f32,
+}
+
+impl Plane {
+    /// How far a point is in front of the plane. Below 0, it is behind, and 0 is on it.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    pub fn away(&self, point: Vec3) -> f32 {
+        let away = point.dot(self.normal) - self.offset;
+        if away.abs() <= self.near { 0.0 } else { away }
+    }
+}
+
+/// The mesh with new vertices and edges where the selected edges and faces go through a plane. The
+/// vertices that it had keep their numbers.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 /// * `selection` - What is selected.
-/// * `axis` - The number of the axis, 0 for X.
-pub fn cut_at_origin(mesh: &EditMesh, selection: &Selection, axis: usize) -> EditMesh {
+/// * `plane` - The plane.
+pub fn cut_along(mesh: &EditMesh, selection: &Selection, plane: Plane) -> Drawn {
     let topology = Topology::new(mesh);
     let mut drawing = Drawing::new(mesh, &topology);
-    let away = |vertex: u32| mesh.position(vertex)[axis];
+    let away = |vertex: u32| plane.away(mesh.position(vertex));
     let mut crossing = vec![None; mesh.count(Domain::Edge)];
     for edge in selection.elements(Domain::Edge) {
         let [a, b] = mesh.edges()[edge as usize].map(away);
@@ -37,7 +59,7 @@ pub fn cut_at_origin(mesh: &EditMesh, selection: &Selection, axis: usize) -> Edi
         if !is_beside(1.0) || !is_beside(-1.0) {
             continue;
         }
-        let along = Vec3::AXES[axis].cross(mesh.face_normal(face));
+        let along = plane.normal.cross(mesh.face_normal(face));
         points.sort_by(|a, b| {
             let [a, b] = [a, b].map(|it| drawing.place(*it).dot(along));
             a.total_cmp(&b)
@@ -46,10 +68,5 @@ pub fn cut_at_origin(mesh: &EditMesh, selection: &Selection, axis: usize) -> Edi
             drawing.line(face, [ends[0], ends[1]]);
         }
     }
-    let count = mesh.count(Domain::Vertex);
-    let mut cut = drawing.finish().mesh;
-    for place in &mut cut.positions_mut()[count..] {
-        place[axis] = 0.0;
-    }
-    cut
+    drawing.finish()
 }

@@ -259,6 +259,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - O makes what is around the selection follow it.
 - G twice slides the selected edges, or the vertices, along the surface, and Shift+V slides vertices.
   Shift+Alt+S rounds the selection to a sphere, and Ctrl+Shift+Alt+S leans it.
+- `Mesh > Cut at the cursor` cuts the selection along a plane. The panel `Last operation` turns the plane,
+  takes one side away and closes the shape.
 - With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
   the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
   object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.

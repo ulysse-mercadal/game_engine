@@ -1,0 +1,108 @@
+//! What the user sees around objects.
+
+use crate::state::Edited;
+use edit_mesh_types::{Domain, EditMesh, Topology};
+use editor_api::Lens;
+use glam::{Affine3A, Vec3};
+use modeling_types::ModifiedMeshes;
+use scene_editor_types::{Projection, ToolContext};
+
+/// Where the user looks from, in the world. `None` without perspective.
+///
+/// # Arguments
+///
+/// * `projection` - How the view shows the world.
+pub fn eye(projection: &Projection) -> Option<Vec3> {
+    let eye = projection.eye();
+    matches!(eye.lens, Lens::Perspective { .. }).then(|| eye.place.translation.into())
+}
+
+/// The direction that the user looks to in the middle of the view, in the world.
+///
+/// # Arguments
+///
+/// * `projection` - How the view shows the world.
+pub fn sight(projection: &Projection) -> Vec3 {
+    projection.eye().place.transform_vector3(Vec3::NEG_Z)
+}
+
+/// The lines around the selected objects as the user sees them, but not those of the last one, in
+/// the mesh of the last one. Objects have their modifiers.
+///
+/// # Arguments
+///
+/// * `ctx` - Where the user works.
+/// * `place` - Where the last selected object is.
+pub fn outlines(ctx: &ToolContext, place: &Affine3A) -> Vec<[Vec3; 2]> {
+    let main = ctx.selection.main();
+    let others = ctx.selection.entities().iter();
+    let others = others.filter(|object| Some(**object) != main);
+    let mut lines = Vec::new();
+    for object in others {
+        let Some(edited) = Edited::of(ctx.world, *object) else {
+            continue;
+        };
+        let modified = ctx.world.resource::<ModifiedMeshes>();
+        let modified = modified.and_then(|meshes| Some(meshes.0.get(object)?.mesh.clone()));
+        let mesh = modified.unwrap_or(edited.mesh);
+        let to_object = edited.place.inverse();
+        let eye = eye(ctx.projection).map(|eye| to_object.transform_point3(eye));
+        let direction = to_object.transform_vector3(sight(ctx.projection));
+        let to_mesh = place.inverse() * edited.place;
+        let outline = outline(&mesh, eye, direction).into_iter();
+        lines.extend(outline.map(|ends| ends.map(|end| to_mesh.transform_point3(end))));
+    }
+    lines
+}
+
+/// The edges between what the user sees of a mesh and what they do not see, and those of its borders.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `eye` - Where the user looks from, with perspective.
+/// * `direction` - Where they look, without perspective.
+fn outline(mesh: &EditMesh, eye: Option<Vec3>, direction: Vec3) -> Vec<[Vec3; 2]> {
+    let topology = Topology::new(mesh);
+    let looks_at_eye = |face: u32| {
+        let way = eye.map_or(direction, |eye| mesh.face_center(face) - eye);
+        mesh.face_area_normal(face).dot(way) < 0.0
+    };
+    let is_seen: Vec<_> = (0..mesh.count(Domain::Face) as u32)
+        .map(looks_at_eye)
+        .collect();
+    let edges = (0..).zip(mesh.edges()).filter(|(edge, _)| {
+        let mut faces = topology
+            .edge_faces(*edge)
+            .map(|face| is_seen[face as usize]);
+        match (faces.next(), faces.next(), faces.next()) {
+            (Some(one), Some(other), None) => one != other,
+            _ => true,
+        }
+    });
+    let lines = edges.map(|(_, ends)| ends.map(|end| mesh.position(end)));
+    lines.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mesh_testing::{cube, grid};
+
+    #[test]
+    fn a_cube_has_a_square_around_it() {
+        let front = outline(&cube(), None, Vec3::NEG_Z);
+        assert_eq!(front.len(), 4);
+        let eye = Some(Vec3::Z * 5.0);
+        let seen = outline(&cube(), eye, Vec3::NEG_Z);
+        assert_eq!(seen.len(), 4);
+        assert!(seen.iter().flatten().all(|end| end.z == 1.0));
+        let corner = outline(&cube(), Some(Vec3::splat(5.0)), Vec3::NEG_ONE);
+        assert_eq!(corner.len(), 6);
+    }
+
+    #[test]
+    fn a_sheet_has_its_borders() {
+        assert_eq!(outline(&grid(3), None, Vec3::NEG_Y).len(), 12);
+    }
+}

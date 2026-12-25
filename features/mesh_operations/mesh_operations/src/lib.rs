@@ -3,6 +3,7 @@
 mod add;
 mod align;
 mod bevel;
+mod bisect;
 mod clean;
 mod common;
 mod connect_path;
@@ -18,12 +19,14 @@ mod fill;
 mod hull;
 mod inset;
 mod intersect;
+mod knife;
 mod loops;
 mod marks;
 mod merge;
 mod normals;
 mod offset_loops;
 mod patchwork;
+mod plane;
 mod pull;
 mod ring;
 mod rip;
@@ -43,6 +46,7 @@ pub use add::{
 };
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
 pub use bevel::{BevelEdges, BevelVertices};
+pub use bisect::Bisect;
 pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
     SplitConcave, SplitNonPlanar,
@@ -64,6 +68,7 @@ pub use fill::{Bridge, Fill};
 pub use hull::ConvexHull;
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};
+pub use knife::{Knife, KnifeLine};
 pub use loops::{CurveLoops, Flatten, FlattenAlong, RelaxLoops, SpaceLoops, ToCircle};
 pub use marks::{
     BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
@@ -135,6 +140,7 @@ impl LogicPlugin for MeshOperations {
             BevelEdges,
             BevelVertices,
             BevelWeight,
+            Bisect,
             Bridge,
             ChangeDiagonal,
             CombineVolumes,
@@ -167,6 +173,7 @@ impl LogicPlugin for MeshOperations {
             Inset,
             Intersect,
             InvertSelection,
+            Knife,
             LeaveGroup,
             LoopCut,
             MakeConsistent,
