@@ -5,9 +5,13 @@ use crate::blocks::BlockEditor;
 use crate::code::CodeEditor;
 use crate::file::SceneScript;
 use editor_api::egui::{Rect, RichText, Ui, UiBuilder, vec2};
-use editor_api::ui_kit::{Button, ButtonKind, Icon, Theme, empty_state, small_choice, tr, tr_with};
-use editor_api::{Panel, PanelContext};
+use editor_api::ui_kit::{
+    Button, ButtonKind, Icon, Theme, caption, empty_state, small_choice, tr, tr_with,
+};
+use editor_api::{GameState, Panel, PanelContext};
 
+/// The script cannot be changed while the game of the scene runs, since it would not be undone
+/// with the rest when the game stops. The games of the network do not prevent it.
 #[derive(Default)]
 pub struct ProtocolPanel {
     file: SceneScript,
@@ -48,6 +52,10 @@ impl Panel for ProtocolPanel {
             return propose_game(ui, ctx);
         }
         self.header(ui);
+        if ctx.game != GameState::Stopped {
+            caption(ui, tr("Stop the game to change it."));
+            ui.disable();
+        }
         match self.mode {
             Mode::Blocks => self.show_blocks(ui, ctx),
             Mode::Lua => {
