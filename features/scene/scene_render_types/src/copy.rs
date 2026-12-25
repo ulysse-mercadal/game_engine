@@ -16,8 +16,8 @@ impl CopyImage {
     ///
     /// # Arguments
     ///
-    /// * `device` - the graphics card
-    /// * `format` - the one of the image where it goes
+    /// * `device` - The graphics card.
+    /// * `format` - The one of the image where it goes.
     pub fn new(device: &Device, format: TextureFormat) -> Self {
         let shader = device.create_shader_module(include_wgsl!("copy.wgsl"));
         let label = Some("copy of an image");
@@ -67,8 +67,8 @@ impl CopyImage {
     ///
     /// # Arguments
     ///
-    /// * `device` - the graphics card
-    /// * `image` - what to copy, as large as the image where it goes
+    /// * `device` - The graphics card.
+    /// * `image` - What to copy, as large as the image where it goes.
     pub fn bind(&self, device: &Device, image: &TextureView) -> BindGroup {
         device.create_bind_group(&BindGroupDescriptor {
             label: Some("copy of an image"),
@@ -84,8 +84,8 @@ impl CopyImage {
     ///
     /// # Arguments
     ///
-    /// * `pass` - where to draw
-    /// * `image` - comes from [`bind`](Self::bind)
+    /// * `pass` - Where to draw.
+    /// * `image` - Comes from [`bind`](Self::bind).
     pub fn draw(&self, pass: &mut RenderPass, image: &BindGroup) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, image, &[]);

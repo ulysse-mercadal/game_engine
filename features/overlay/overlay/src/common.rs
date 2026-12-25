@@ -24,6 +24,11 @@ pub struct Kind {
 }
 
 impl Kind {
+    /// A kind of node, made with its default.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Name of the kind in pipelines.
     pub fn new<N: RenderNode + Default + 'static>(id: &'static str) -> Self {
         Self {
             id,
@@ -47,6 +52,12 @@ impl NodeKind for Kind {
     }
 }
 
+/// An input that must be linked to a texture.
+///
+/// # Arguments
+///
+/// * `name` - Name of the input.
+/// * `kind` - What the shader reads in it.
 pub fn texture_input(name: &str, kind: TextureKind) -> InputPort {
     InputPort {
         name: name.to_owned(),
@@ -70,6 +81,16 @@ pub fn color_output() -> OutputPort {
     }
 }
 
+/// The texture linked to an input.
+///
+/// # Arguments
+///
+/// * `context` - What the pass knows of this frame.
+/// * `name` - Name of the input.
+///
+/// # Panics
+///
+/// Panics if no texture is linked to it.
 pub fn input_view<'a>(context: &PassContext<'a>, name: &str) -> &'a TextureView {
     match context.input(name) {
         Some(PortResource::Texture { view, .. }) => view,
@@ -77,6 +98,12 @@ pub fn input_view<'a>(context: &PassContext<'a>, name: &str) -> &'a TextureView 
     }
 }
 
+/// A texture that the shader of the fragments reads.
+///
+/// # Arguments
+///
+/// * `binding` - Number of the binding in the shader.
+/// * `sample_type` - What the shader reads in it.
 pub fn texture_entry(binding: u32, sample_type: TextureSampleType) -> BindGroupLayoutEntry {
     BindGroupLayoutEntry {
         binding,
@@ -96,7 +123,14 @@ pub enum Resource<'a> {
     Texture(&'a TextureView),
 }
 
-/// The resources are in the order of the bindings.
+/// Gives resources to a shader.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `label` - Name for the tools that inspect the card.
+/// * `layout` - What the shader expects.
+/// * `resources` - The resources, in the order of the bindings.
 fn bind(
     device: &Device,
     label: &str,
@@ -125,8 +159,20 @@ pub struct ScreenPass {
 }
 
 impl ScreenPass {
-    /// `fragment` is the function of `shader` that gives the colors. `entries` starts at
-    /// the binding 1.
+    /// Compiles a pass that covers the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - The device and the formats.
+    /// * `label` - Name for the tools that inspect the card.
+    /// * `shader` - Text of the shader, which comes after `screen.wgsl`.
+    /// * `fragment` - The function that gives the colors, in `shader` or in `screen.wgsl`.
+    /// * `entries` - What the shader reads, from the binding 1. The image below is at 0.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the node has no output named [`COLOR`], or if this output is not a
+    /// texture.
     pub fn new(
         context: &PrepareContext,
         label: &str,
@@ -178,11 +224,32 @@ impl ScreenPass {
         Ok(Self { layout, pipeline })
     }
 
-    /// Only copies the image below.
+    /// A pass that only copies the image below.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - The device and the formats.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the node has no output named [`COLOR`], or if this output is not a
+    /// texture.
     pub fn copy(context: &PrepareContext) -> Result<Self, RenderError> {
         Self::new(context, "copy", "", "copy", &[])
     }
 
+    /// Draws over the whole image.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - What the pass knows of this frame.
+    /// * `label` - Name for the tools that inspect the card.
+    /// * `resources` - What the shader reads, from the binding 1.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no texture is linked to the input [`COLOR`], or if the node has no
+    /// texture output with this name.
     pub fn draw(&self, context: &mut PassContext, label: &str, resources: Vec<Resource>) {
         let mut all = vec![Resource::Texture(input_view(context, COLOR))];
         all.extend(resources);

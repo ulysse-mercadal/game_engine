@@ -2,8 +2,9 @@
 //!
 //! Systems declare what they read and write, so accesses are checked once per
 //! query and never while iterating.
+//!
+//! The crate also names itself `ecs`, so that the derive macros work inside of it.
 
-// Lets the derive macros name this crate from the inside.
 extern crate self as ecs;
 
 mod access;

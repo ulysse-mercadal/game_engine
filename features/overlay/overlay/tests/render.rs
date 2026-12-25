@@ -97,6 +97,12 @@ struct Studio {
 
 impl Studio {
     /// Looks at the origin, with one of the overlays.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The card to draw with.
+    /// * `overlay` - Text of the pipeline of the overlay.
+    /// * `from` - Where the camera is.
     fn new(gpu: &'static Gpu, overlay: &str, from: Vec3) -> Self {
         let camera = (
             Camera::default(),
@@ -105,6 +111,14 @@ impl Studio {
         Self::over(gpu, PLAIN_IMAGE, overlay, camera)
     }
 
+    /// A scene seen by a camera, with one of the overlays over an image.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The card to draw with.
+    /// * `below` - Text of the pipeline that makes the image.
+    /// * `overlay` - Text of the pipeline of the overlay.
+    /// * `camera` - The camera, and where it is.
     fn over(gpu: &'static Gpu, below: &str, overlay: &str, camera: (Camera, Transform)) -> Self {
         let mut engine = Engine::default();
         let plugins = vec![
@@ -132,6 +146,11 @@ impl Studio {
         }
     }
 
+    /// Adds a cube.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is.
     fn cube(&mut self, place: Vec3) -> Entity {
         let mesh = MeshInstance {
             mesh: "cube".to_owned(),
@@ -160,6 +179,12 @@ struct Image {
 }
 
 impl Image {
+    /// Color of a pixel.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Column, from the left.
+    /// * `y` - Row, from the top.
     fn at(&self, [x, y]: [u32; 2]) -> [u8; 3] {
         let start = (y * self.width + x) as usize * 4;
         self.pixels[start..start + 3].try_into().unwrap()
@@ -179,10 +204,17 @@ const GRID: &str = include_str!("../../overlay_editor/src/grid.json");
 const OUTLINE: &str = include_str!("../../overlay_editor/src/outline.json");
 
 /// Green, at least almost.
+///
+/// # Arguments
+///
+/// * `r` - Red.
+/// * `g` - Green.
+/// * `b` - Blue.
 fn is_green([r, g, b]: [u8; 3]) -> bool {
     g > 100 && r < 30 && b < 60
 }
 
+/// The selection is drawn over what is under the mouse.
 #[test]
 fn a_line_goes_around_what_is_selected_and_its_children() {
     for gpu in render_testing::all() {
@@ -199,7 +231,6 @@ fn a_line_goes_around_what_is_selected_and_its_children() {
         });
         let image = studio.render();
         let colors = image.towards_center();
-        // The selection is drawn over what is under the mouse.
         assert!(colors.iter().any(|color| is_green(*color)), "{colors:?}");
         assert!(!colors.contains(&[255; 3]), "{colors:?}");
         assert_eq!(image.at([100, 100]), PLAIN);
@@ -227,10 +258,10 @@ fn a_selected_object_is_seen_behind_another() {
     }
 }
 
+/// The camera is above, and a bit in front.
 #[test]
 fn the_grid_has_colored_axes_and_goes_behind_objects() {
     for gpu in render_testing::all() {
-        // From above, a bit in front.
         let mut studio = Studio::new(gpu, GRID, Vec3::new(0.0, 8.0, 0.01));
         let image = studio.render();
         let [x_axis, z_axis] = [image.at([60, 100]), image.at([100, 60])];
@@ -307,10 +338,11 @@ fn a_pipeline_that_reads_its_last_image_can_have_an_overlay() {
     }
 }
 
+/// The camera is close to the ground, as when the user looks at something small. The
+/// lines are at half a meter on each side of it.
 #[test]
 fn the_grid_stays_in_place_far_from_the_origin() {
     for gpu in render_testing::all() {
-        // Close to the ground, as when the user looks at something small.
         let camera = Camera {
             near: 0.005,
             ..Camera::default()
@@ -320,7 +352,6 @@ fn the_grid_stays_in_place_far_from_the_origin() {
         let eye = Transform::at(place).looking_at(below);
         let mut studio = Studio::over(gpu, PLAIN_IMAGE, GRID, (camera.clone(), eye));
         let image = studio.render();
-        // The lines are at half a meter on each side.
         let is_line = |x: &u32| image.at([*x, 100]) != PLAIN;
         let lines: Vec<_> = (0..SIZE[0]).filter(is_line).collect();
         let half = 100.0 * 0.5 / (camera.field_of_view / 2.0).tan();
@@ -332,13 +363,12 @@ fn the_grid_stays_in_place_far_from_the_origin() {
     }
 }
 
+/// There are 20 pixels for each meter, and the grid is behind the eye.
 #[test]
 fn a_plan_seen_from_a_side_has_a_grid_that_objects_hide() {
     for gpu in render_testing::all() {
         let mut studio = Studio::new(gpu, GRID, Vec3::Z);
-        // 20 pixels for each meter.
         studio.renderer.viewpoint = Some(Viewpoint {
-            // The grid is behind the eye.
             place: Affine3A::from_translation(Vec3::NEG_Z),
             lens: Lens::Orthographic {
                 height: 10.0,

@@ -26,10 +26,21 @@ impl LogicPlugin for SocketsPlugin {
     }
 }
 
+/// Tells which address does not work.
+///
+/// # Arguments
+///
+/// * `address` - The address.
+/// * `error` - What the system answered.
 fn problem(address: &str, error: &std::io::Error) -> NetworkError {
     NetworkError::new(format!("`{address}`: {error}"))
 }
 
+/// An address as a text, empty if the system does not give one.
+///
+/// # Arguments
+///
+/// * `address` - The address.
 fn text(address: std::io::Result<SocketAddr>) -> String {
     address.map_or_else(|_| String::new(), |it| it.to_string())
 }

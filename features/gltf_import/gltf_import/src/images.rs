@@ -101,7 +101,13 @@ fn take_pixels(size: [u32; 2], left: &mut usize) -> Result<(), ImportError> {
     Ok(())
 }
 
-/// Far away images are always smoothed, whatever the file asks for.
+/// The image, repeated and smoothed as the texture asks. Far away images are always
+/// smoothed, whatever the file asks for.
+///
+/// # Arguments
+///
+/// * `image` - The image.
+/// * `texture` - The texture that shows it.
 fn sampled(mut image: Image, texture: &Texture) -> Image {
     let sampler = texture.sampler();
     image.wrap = [sampler.wrap_s(), sampler.wrap_t()].map(wrap);
@@ -111,6 +117,11 @@ fn sampled(mut image: Image, texture: &Texture) -> Image {
     image
 }
 
+/// What is beyond a side of an image.
+///
+/// # Arguments
+///
+/// * `mode` - What the file asks for.
 fn wrap(mode: WrappingMode) -> Wrap {
     match mode {
         WrappingMode::Repeat => Wrap::Repeat,

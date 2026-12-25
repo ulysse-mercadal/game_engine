@@ -30,20 +30,43 @@ fn world() -> World {
     world
 }
 
+/// A red lamp.
+///
+/// # Arguments
+///
+/// * `power` - Its power.
 fn lamp(power: f32) -> Lamp {
     let color = "red".to_owned();
     Lamp { power, color }
 }
 
+/// Applies a command that must work, and returns the one that undoes it.
+///
+/// # Arguments
+///
+/// * `world` - The world to change.
+/// * `command` - The command.
 fn apply(world: &mut World, command: impl Command + 'static) -> Box<dyn Command> {
     Box::new(command).apply(world).expect("the command works")
 }
 
+/// The error of a command that must be refused.
+///
+/// # Arguments
+///
+/// * `world` - The world to change.
+/// * `command` - The command.
 fn error(world: &mut World, command: impl Command + 'static) -> CommandError {
     let result = Box::new(command).apply(world);
     result.err().expect("the command is refused")
 }
 
+/// A command that changes the lamp of an entity.
+///
+/// # Arguments
+///
+/// * `entity` - The entity.
+/// * `value` - The new lamp.
 fn set(entity: Entity, value: Value) -> SetComponent {
     let component = Lamp::ID.to_owned();
     SetComponent {
@@ -54,6 +77,10 @@ fn set(entity: Entity, value: Value) -> SetComponent {
 }
 
 /// Every component of every entity.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn content(world: &World) -> Vec<(Entity, &'static str, Value, Option<bool>)> {
     let entities = world.entities();
     let parts = entities.flat_map(|entity| {
@@ -67,6 +94,11 @@ fn content(world: &World) -> Vec<(Entity, &'static str, Value, Option<bool>)> {
 }
 
 /// Checks that undo and redo give back exactly what was there.
+///
+/// # Arguments
+///
+/// * `world` - The world to change.
+/// * `command` - The command.
 fn check_round_trip(world: &mut World, command: impl Command + 'static) {
     let before = content(world);
     let undo = apply(world, command);

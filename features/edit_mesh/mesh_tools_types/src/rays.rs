@@ -49,6 +49,12 @@ struct Ray {
 }
 
 impl MeshRays {
+    /// Sorts the triangles of a mesh in boxes. Hidden faces are left out: rays go
+    /// through them.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     pub fn new(mesh: &EditMesh) -> Self {
         let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
         let is_hidden = |face: u32| hidden.is_some_and(|hidden| hidden[face as usize]);
@@ -73,6 +79,12 @@ impl MeshRays {
         rays
     }
 
+    /// Adds the box around some triangles, then cuts it in two until few of them are
+    /// left in each.
+    ///
+    /// # Arguments
+    ///
+    /// * `range` - The positions of the triangles.
     fn add_box(&mut self, range: Range<usize>) {
         let triangles = &mut self.triangles[range.clone()];
         let corners = triangles.iter().flat_map(|it| it.corners);
@@ -97,7 +109,13 @@ impl MeshRays {
         self.add_box(middle..range.end);
     }
 
-    /// The first face that a ray meets, on either side. `distances` are those to look at.
+    /// The first face that a ray meets, on either side, or `None` if it meets none.
+    ///
+    /// # Arguments
+    ///
+    /// * `origin` - Where the ray starts.
+    /// * `direction` - Where it goes. Distances are counted in its length.
+    /// * `distances` - The distances to look at.
     pub fn hit(&self, origin: Vec3, direction: Vec3, distances: Range<f32>) -> Option<RayHit> {
         let ray = Ray { origin, direction };
         let mut nearest = None;
@@ -114,19 +132,32 @@ impl MeshRays {
             match &bounds.inside {
                 Inside::Halves(second) => waiting.extend([*second, index + 1]),
                 Inside::Triangles(range) => {
-                    for triangle in &self.triangles[range.clone()] {
-                        let distance = ray.distance_to(triangle.corners);
-                        let is_new = |it: &f32| *it >= distances.start && *it < end;
-                        if let Some(distance) = distance.filter(is_new) {
-                            end = distance;
-                            let face = triangle.face;
-                            nearest = Some(RayHit { face, distance });
-                        }
+                    if let Some(hit) = self.closest(ray, range, distances.start..end) {
+                        end = hit.distance;
+                        nearest = Some(hit);
                     }
                 }
             }
         }
         nearest
+    }
+
+    /// The first triangle that a ray meets among those of a box.
+    ///
+    /// # Arguments
+    ///
+    /// * `ray` - The ray.
+    /// * `range` - The positions of the triangles.
+    /// * `distances` - The distances to look at.
+    fn closest(&self, ray: Ray, range: &Range<usize>, distances: Range<f32>) -> Option<RayHit> {
+        let hits = self.triangles[range.clone()].iter().filter_map(|triangle| {
+            let distance = ray.distance_to(triangle.corners)?;
+            let face = triangle.face;
+            distances
+                .contains(&distance)
+                .then_some(RayHit { face, distance })
+        });
+        hits.min_by(|a, b| a.distance.total_cmp(&b.distance))
     }
 }
 
@@ -136,12 +167,24 @@ impl Triangle {
     }
 }
 
+/// The lowest and the highest corner of the box around some points.
+///
+/// # Arguments
+///
+/// * `points` - The points.
 fn around(points: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
     let nothing = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     points.fold(nothing, |(low, high), it| (low.min(it), high.max(it)))
 }
 
 impl Ray {
+    /// Whether the ray goes through a box. It accepts a little more than that, because
+    /// a flat box is crossed at a single distance, that rounding can miss.
+    ///
+    /// # Arguments
+    ///
+    /// * `bounds` - The box.
+    /// * `distances` - The distances to look at.
     fn crosses(self, bounds: &Bounds, distances: Range<f32>) -> bool {
         let (mut enter, mut leave) = (distances.start, distances.end);
         for axis in 0..3 {
@@ -157,11 +200,17 @@ impl Ray {
             enter = enter.max(a.min(b));
             leave = leave.min(a.max(b));
         }
-        // Flat boxes are crossed at a single distance, that rounding can miss.
         enter <= leave + leave.abs() * 1e-5
     }
 
-    /// Möller and Trumbore's method.
+    /// How far the ray meets a triangle, on either side, with the method of Möller and
+    /// Trumbore. `None` if it does not. It can be negative, behind the origin.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - The first corner of the triangle.
+    /// * `b` - The second corner.
+    /// * `c` - The third corner.
     fn distance_to(self, [a, b, c]: [Vec3; 3]) -> Option<f32> {
         let (side, other_side) = (b - a, c - a);
         let normal = self.direction.cross(other_side);

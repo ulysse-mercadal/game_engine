@@ -33,6 +33,13 @@ impl Operation for Duplicate {
     }
 }
 
+/// Adds a copy of the selected elements.
+///
+/// # Arguments
+///
+/// * `builder` - Where to add it.
+/// * `selection` - What to copy.
+/// * `offset` - How far the copy is from what it copies.
 fn copy_selected(builder: &mut MeshBuilder, selection: &Selection, offset: Vec3) {
     let mesh = builder.source();
     let mut vertices = vec![0; mesh.count(Domain::Vertex)];
@@ -55,9 +62,11 @@ fn copy_selected(builder: &mut MeshBuilder, selection: &Selection, offset: Vec3)
 pub struct Split;
 
 impl Operation for Split {
+    /// Only the selected faces are detached, with copies of the edges and the vertices
+    /// that they share with others. Edges and vertices that are selected without a face
+    /// stay where they are.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected_faces(mesh)?;
-        // Only what the faces have leaves.
         let selection = Selection::of_faces(mesh, |face| selection.faces[face as usize]);
         let mut stays = vec![false; mesh.count(Domain::Vertex)];
         let mut is_needed = vec![false; mesh.count(Domain::Edge)];

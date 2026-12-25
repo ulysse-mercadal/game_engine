@@ -27,6 +27,10 @@ struct Studio {
 }
 
 /// A cube that glows, pulled by one bone, seen from the front.
+///
+/// # Arguments
+///
+/// * `gpu` - The graphics card.
 fn studio(gpu: &'static Gpu) -> Studio {
     let mut engine = Engine::default();
     let plugins = vec![
@@ -71,6 +75,11 @@ fn skin() -> Skin {
     }
 }
 
+/// Adds the mesh, its skeleton, its material and its clip.
+///
+/// # Arguments
+///
+/// * `assets` - Where to add them.
 fn add_assets(assets: &mut Assets) {
     let mesh = Mesh::cuboid(Vec3::ONE);
     let influences = vec![Influence::new([(0, 1.0)]); mesh.vertices().len()];
@@ -103,6 +112,12 @@ fn add_assets(assets: &mut Assets) {
     assets.insert("slide", clip);
 }
 
+/// What draws the world.
+///
+/// # Arguments
+///
+/// * `gpu` - The graphics card.
+/// * `engine` - The engine that has the world.
 fn renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
     let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
@@ -115,6 +130,11 @@ fn renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
 }
 
 impl Studio {
+    /// Runs one frame of the engine.
+    ///
+    /// # Arguments
+    ///
+    /// * `seconds` - The time that went by.
     fn update(&mut self, seconds: f32) {
         let failures = self.engine.update(Duration::from_secs_f32(seconds));
         assert!(failures.is_empty(), "{failures:?}");
@@ -131,6 +151,12 @@ impl Studio {
         [17, 45, 73].map(|x| pixels[(row + x) * 4] > 150)
     }
 
+    /// Moves an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `place` - Where it goes.
     fn place(&mut self, entity: Entity, place: Transform) {
         *self.engine.world_mut().get_mut(entity).unwrap() = place;
     }
@@ -140,15 +166,22 @@ const LEFT: [bool; 3] = [true, false, false];
 const MIDDLE: [bool; 3] = [false, true, false];
 const RIGHT: [bool; 3] = [false, false, true];
 
+/// Runs a test on each graphics card that can bend meshes. The others draw them as they
+/// were made.
+///
+/// # Arguments
+///
+/// * `test` - The test.
 fn with_every_api(test: impl Fn(&mut Studio)) {
     for gpu in render_testing::all() {
-        // What cannot compute draws meshes as they were made.
         if gpu.device.limits().max_storage_buffers_per_shader_stage >= 4 {
             test(&mut studio(gpu));
         }
     }
 }
 
+/// Only the bones place a mesh, wherever its object is. Without its skin, it is where
+/// its object is.
 #[test]
 fn a_mesh_follows_its_bone() {
     with_every_api(|studio| {
@@ -158,7 +191,6 @@ fn a_mesh_follows_its_bone() {
         studio.place(bone, Transform::at(Vec3::X * 2.0));
         studio.update(0.0);
         assert_eq!(studio.seen(), RIGHT);
-        // Only the bones place it, wherever its object is.
         let mesh = studio.mesh;
         let turned = Transform {
             rotation: Quat::from_rotation_z(0.7),
@@ -168,7 +200,6 @@ fn a_mesh_follows_its_bone() {
         studio.place(mesh, turned);
         studio.update(0.0);
         assert_eq!(studio.seen(), RIGHT);
-        // Without its skin, it is where its object is.
         studio.engine.world_mut().remove::<Skin>(mesh);
         studio.place(mesh, Transform::at(Vec3::X * -2.0));
         studio.update(0.0);
@@ -176,12 +207,12 @@ fn a_mesh_follows_its_bone() {
     });
 }
 
+/// The same mesh is also there without bones, on the left.
 #[test]
 fn hidden_and_copied_objects_do_not_mix() {
     with_every_api(|studio| {
         let mesh = studio.mesh;
         let world = studio.engine.world_mut();
-        // The same mesh without bones, on the left.
         world
             .spawn((cube(), Transform::at(Vec3::X * -2.0)))
             .unwrap();
@@ -193,6 +224,7 @@ fn hidden_and_copied_objects_do_not_mix() {
     });
 }
 
+/// The first frame shows the start. A game that is late does not jump far at once.
 #[test]
 fn a_game_plays_a_clip() {
     with_every_api(|studio| {
@@ -202,7 +234,6 @@ fn a_game_plays_a_clip() {
             ..ClipPlayer::default()
         };
         studio.engine.world_mut().insert(model, player).unwrap();
-        // The first frame shows the start. A game that is late does not jump far at once.
         studio.update(0.1);
         assert_eq!(studio.seen(), LEFT);
         (0..10).for_each(|_| studio.update(0.1));
@@ -210,6 +241,8 @@ fn a_game_plays_a_clip() {
     });
 }
 
+/// The user can move the bone until the moment changes, and that is where it stays
+/// without the clip.
 #[test]
 fn the_editor_shows_the_moment_of_the_playhead() {
     let mut studio = studio(render_testing::any());
@@ -230,12 +263,10 @@ fn the_editor_shows_the_moment_of_the_playhead() {
         place.unwrap().translation.x
     };
     assert!((x(&studio) - 1.98).abs() < 1e-3, "{}", x(&studio));
-    // The user can move the bone until the moment changes.
     let bone = studio.bone;
     studio.place(bone, Transform::at(Vec3::X * 7.0));
     studio.update(0.0);
     assert_eq!(x(&studio), 7.0);
-    // That is where it stays without the clip.
     let set_clip = |studio: &mut Studio, clip: &str| {
         let player = studio.engine.world_mut().get_mut::<ClipPlayer>(model);
         player.unwrap().clip = clip.to_owned();
@@ -251,6 +282,8 @@ fn the_editor_shows_the_moment_of_the_playhead() {
 
 /// The layer only moves the hand, halfway. The next clip then leaves the arm, which goes back
 /// little by little.
+///
+/// Nothing moves the hand once its layer is gone.
 #[test]
 fn clips_are_mixed_and_leave_bones_at_rest() {
     let mut studio = studio(render_testing::any());
@@ -302,12 +335,15 @@ fn clips_are_mixed_and_leave_bones_at_rest() {
     }
     assert!((heights[1] - 1.5).abs() < 1e-3, "{heights:?}");
     assert_eq!([heights[0], heights[2], heights[3]], [3.0, 0.0, 0.0]);
-    // Nothing moves the hand since the layer is gone.
     assert_eq!(y(&studio, hand), 1.0);
     assert!(!studio.engine.world().has::<Rest>(hand));
 }
 
 /// Holds a bone 3 meters above its parent.
+///
+/// # Arguments
+///
+/// * `bone` - The name of the bone.
 fn raise(bone: &str) -> Clip {
     let track = Track {
         bone: bone.to_owned(),

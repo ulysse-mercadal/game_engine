@@ -73,6 +73,8 @@ impl Default for Screw {
 }
 
 impl Modifier for Screw {
+    /// After a full turn without any height, the last step is the first one. Without
+    /// any height, a vertex on the axis turns on itself and stays a single one.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let steps = self.steps.max(1);
         let edges = outline(mesh);
@@ -81,7 +83,6 @@ impl Modifier for Screw {
             return Err(ModifierError::too_large());
         }
         let axis = self.axis.direction();
-        // The last step is then the first one.
         let is_closed = (self.angle.abs() - TAU).abs() < 1e-4 && self.height == 0.0 && steps > 2;
         let mut builder = MeshBuilder::new(mesh);
         let mut rings: Vec<Vec<u32>> = Vec::new();
@@ -95,7 +96,6 @@ impl Modifier for Screw {
             let moved = axis * (self.height * part);
             let ring = (0..mesh.count(Domain::Vertex) as u32).map(|vertex| {
                 let place = mesh.position(vertex);
-                // It turns on itself.
                 let is_on_axis = place.reject_from_normalized(axis).length() < 1e-5;
                 match rings.first() {
                     Some(first) if is_on_axis && self.height == 0.0 => first[vertex as usize],

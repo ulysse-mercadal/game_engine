@@ -73,6 +73,11 @@ impl Arguments {
 mod tests {
     use super::*;
 
+    /// Reads a command line written as one text.
+    ///
+    /// # Arguments
+    ///
+    /// * `line` - The text.
     fn parse(line: &str) -> Result<Arguments, String> {
         Arguments::parse(line.split(' ').map(OsString::from))
     }

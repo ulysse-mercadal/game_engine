@@ -55,6 +55,10 @@ pub const IMAGE_COUNT: usize = 5;
 
 /// Layout of the materials: a [`MaterialUniform`], then each image followed by its
 /// sampler. Passes that draw materials put it at the group 1.
+///
+/// # Arguments
+///
+/// * `device` - The device.
 pub fn material_layout(device: &Device) -> BindGroupLayout {
     let uniform = BindingType::Buffer {
         ty: BufferBindingType::Uniform,

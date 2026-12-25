@@ -30,6 +30,14 @@ pub struct Uploader<'a> {
 }
 
 impl<'a> Uploader<'a> {
+    /// Starts a frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The device.
+    /// * `queue` - Where to send what goes to the card.
+    /// * `sending` - How much can be sent in this frame.
+    /// * `old` - What the frame before used.
     pub fn new(device: &'a Device, queue: &'a Queue, sending: Sending, old: Uploads) -> Self {
         Self {
             device,
@@ -42,8 +50,14 @@ impl<'a> Uploader<'a> {
         }
     }
 
-    /// `None` if there is no such mesh, if it is too large for the card, or if it has to wait.
-    /// The one that it replaces is used meanwhile.
+    /// The mesh to draw for this name, sent to the card if it is not there yet. If it
+    /// has to wait, it is the one that it replaces, or `None` if there was none. Also
+    /// `None` if there is no such mesh, or if it is too large for the card.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The assets.
+    /// * `name` - Name of the asset.
     pub fn mesh(&mut self, assets: &Assets, name: &str) -> Option<Arc<GpuMesh>> {
         let mesh = assets.get_with_revision::<Mesh>(name);
         let largest = self.device.limits().max_buffer_size;
@@ -57,14 +71,19 @@ impl<'a> Uploader<'a> {
         keep(named, before, name, sent)
     }
 
-    /// A plain white material if there is no such one. While its images wait, it is the one that
-    /// it replaces, or has none of them.
+    /// A material, plain white if there is no such one. While some of its images wait,
+    /// it is the one that it replaces, or else has a white pixel in the place of those
+    /// that wait. Even if the material is already there, its images are marked as used.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The assets.
+    /// * `name` - Name of the asset.
     pub fn material(&mut self, assets: &Assets, name: &str) -> Arc<GpuMaterial> {
         let nothing = Material::default();
         let material = assets.get_with_revision::<Material>(name);
         let (material, revision) = material.unwrap_or((&nothing, 0));
         let slots = slots(material).map(|slot| self.find(assets, slot));
-        // Even if the material is already there, its images are still in use.
         let images = slots.map(|slot| self.image(slot));
         let is_whole = images.iter().all(Option::is_some);
         let before = self.old.named_materials.get(name);
@@ -77,6 +96,16 @@ impl<'a> Uploader<'a> {
         shown
     }
 
+    /// Makes a material, or finds the same one. An image that waits is replaced by a
+    /// white pixel.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the asset.
+    /// * `material` - The material.
+    /// * `revision` - Revision of the asset.
+    /// * `slots` - What to put in the place of each image.
+    /// * `images` - The images, if they are on the card.
     fn create_material(
         &mut self,
         name: &str,
@@ -107,7 +136,13 @@ impl<'a> Uploader<'a> {
         shared.expect("it does not wait")
     }
 
-    /// Finds an image that the card accepts.
+    /// Finds an image that the card accepts. The slot is empty if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The assets.
+    /// * `name` - Name of the asset.
+    /// * `is_color` - Whether it holds colors.
     fn find<'b>(&self, assets: &'b Assets, (name, is_color): (Option<&str>, bool)) -> Slot<'b> {
         let largest = self.device.limits().max_texture_dimension_2d;
         let image =
@@ -121,6 +156,12 @@ impl<'a> Uploader<'a> {
         }
     }
 
+    /// An image that is on the card. `None` if it has to wait. When it changed, the
+    /// texture shows it as it was until the new pixels can go.
+    ///
+    /// # Arguments
+    ///
+    /// * `slot` - The image.
     fn image(&mut self, slot: Slot) -> Option<Arc<GpuImage>> {
         let (device, queue) = (self.device, self.queue);
         let mipmapper = &mut self.mipmapper;
@@ -139,7 +180,6 @@ impl<'a> Uploader<'a> {
         if let Some(image) = slot.image {
             let missing = missing_areas(&sent, image);
             let size: usize = missing.iter().map(|area| area.pixel_count() * 4).sum();
-            // Until it can go, the texture shows the image as it was.
             if size > 0 && self.sending.allows(size as u64) {
                 let mipmapper = mipmapper.get_or_insert_with(create_mipmapper);
                 update_image(device, queue, mipmapper, &sent, image, &missing);
@@ -156,6 +196,13 @@ impl<'a> Uploader<'a> {
 
 /// Takes a value from this frame, else from the frame before, else creates it if it can be sent
 /// now.
+///
+/// # Arguments
+///
+/// * `used` - What this frame uses.
+/// * `old` - What the frame before used.
+/// * `key` - What makes the value different from the others.
+/// * `create` - Makes the value. `None` if it has to wait.
 fn share<K: Eq + Hash + Copy, T>(
     used: &mut HashMap<K, Arc<T>>,
     old: &mut HashMap<K, Arc<T>>,
@@ -171,6 +218,13 @@ fn share<K: Eq + Hash + Copy, T>(
 }
 
 /// Remembers what this name shows: what was sent, else the same as in the frame before.
+///
+/// # Arguments
+///
+/// * `used` - What this frame uses.
+/// * `old` - What the frame before used.
+/// * `name` - Name of the asset.
+/// * `sent` - What was sent, if it did not have to wait.
 fn keep<T>(
     used: &mut HashMap<String, Arc<T>>,
     old: &HashMap<String, Arc<T>>,
@@ -183,6 +237,10 @@ fn keep<T>(
 }
 
 /// Names of the images in the order of the layout, and whether they are colors.
+///
+/// # Arguments
+///
+/// * `material` - The material.
 fn slots(material: &Material) -> [(Option<&str>, bool); IMAGE_COUNT] {
     let images = &material.images;
     [
@@ -216,6 +274,11 @@ impl Slot<'_> {
 
 /// The numbers of a material. An image that is missing changes nothing, except that
 /// nothing glows, since the color of the light is not known.
+///
+/// # Arguments
+///
+/// * `material` - The material.
+/// * `slots` - The images that are there.
 fn describe(material: &Material, slots: &[Slot; IMAGE_COUNT]) -> MaterialUniform {
     let [_, _, normal, _, emission] = slots;
     let has_lost_emission = material.images.emission.is_some() && emission.image.is_none();
@@ -237,14 +300,32 @@ fn describe(material: &Material, slots: &[Slot; IMAGE_COUNT]) -> MaterialUniform
     }
 }
 
+/// Size of the largest of the two buffers of a mesh, in bytes.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn largest_buffer(mesh: &Mesh) -> u64 {
     size_of_val(mesh.vertices()).max(size_of_val(mesh.indices())) as u64
 }
 
+/// Size of a mesh on the card, in bytes.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn mesh_size(mesh: &Mesh) -> u64 {
     (size_of_val(mesh.vertices()) + size_of_val(mesh.indices())) as u64
 }
 
+/// Sends a mesh.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `name` - Name of the asset.
+/// * `mesh` - The mesh.
+/// * `revision` - Revision of the asset.
 fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, revision: u64) -> GpuMesh {
     let buffer = |contents, usage| {
         device.create_buffer_init(&BufferInitDescriptor {
@@ -262,6 +343,11 @@ fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, revision: u64) -> GpuMe
     }
 }
 
+/// A sphere around a mesh.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn bounds(mesh: &Mesh) -> Sphere {
     let [low, high] = mesh.bounds().unwrap_or_default();
     Sphere {
@@ -270,6 +356,15 @@ fn bounds(mesh: &Mesh) -> Sphere {
     }
 }
 
+/// What the shaders read for a material.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `layout` - What they expect.
+/// * `name` - Name of the asset.
+/// * `uniform` - The numbers of the material.
+/// * `images` - Its images, in the order of the layout.
 fn create_group(
     device: &Device,
     layout: &BindGroupLayout,

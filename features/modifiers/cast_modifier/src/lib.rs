@@ -54,6 +54,7 @@ impl Default for Cast {
 }
 
 impl Modifier for Cast {
+    /// A vertex in the middle has no side to go to, and stays.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let distances = mesh.positions().iter().map(|it| self.distance(*it));
         let average = distances.sum::<f32>() / mesh.positions().len().max(1) as f32;
@@ -61,7 +62,6 @@ impl Modifier for Cast {
         let mut mesh = mesh.clone();
         for position in mesh.positions_mut() {
             let distance = self.distance(*position);
-            // What is in the middle has no side to go to.
             if distance > 1e-6 {
                 let across = self.across(*position);
                 let target = *position - across + across * (radius / distance);
@@ -74,6 +74,10 @@ impl Modifier for Cast {
 
 impl Cast {
     /// The part of a position that the shape changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `position` - The position.
     fn across(&self, position: Vec3) -> Vec3 {
         match self.shape {
             Shape::Cylinder => position.with_y(0.0),
@@ -81,7 +85,12 @@ impl Cast {
         }
     }
 
-    /// From the center, in a way that is the same for the whole shape.
+    /// How far a position is from the center, measured so that the whole shape is at
+    /// the same distance.
+    ///
+    /// # Arguments
+    ///
+    /// * `position` - The position.
     fn distance(&self, position: Vec3) -> f32 {
         match self.shape {
             Shape::Box => position.abs().max_element(),

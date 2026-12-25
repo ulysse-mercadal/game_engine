@@ -24,6 +24,11 @@ impl Extractor for ExtractView {
     }
 }
 
+/// Room for what the shaders know of the camera.
+///
+/// # Arguments
+///
+/// * `device` - The device.
 fn create(device: &Device) -> SceneView {
     SceneView {
         buffer: device.create_buffer(&BufferDescriptor {
@@ -35,6 +40,13 @@ fn create(device: &Device) -> SceneView {
     }
 }
 
+/// What the shaders know of the camera.
+///
+/// # Arguments
+///
+/// * `eye` - What the camera sees.
+/// * `width` - Width of the image.
+/// * `height` - Height of the image.
 fn view(eye: Viewpoint, [width, height]: [u32; 2]) -> ViewUniform {
     let ratio = width as f32 / height as f32;
     let projection = eye.projection(ratio);

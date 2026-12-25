@@ -108,6 +108,12 @@ impl RenderNode for MaskNode {
 }
 
 /// The instances of some entities, as few ranges as possible.
+///
+/// # Arguments
+///
+/// * `all` - The entity of each instance.
+/// * `range` - The instances to look at.
+/// * `wanted` - The entities.
 fn runs(all: &[Entity], range: Range<u32>, wanted: &HashSet<Entity>) -> Vec<Range<u32>> {
     let mut runs: Vec<Range<u32>> = Vec::new();
     if wanted.is_empty() {

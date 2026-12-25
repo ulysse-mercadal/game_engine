@@ -26,16 +26,37 @@ struct PartBuilder {
 
 impl EditMesh {
     /// The direction that a face looks to. Zero for a face without a surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this face.
     pub fn face_normal(&self, face: u32) -> Vec3 {
         self.face_area_normal(face).normalize_or_zero()
     }
 
+    /// The direction that a face looks to, times twice its area.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
     fn face_area_normal(&self, face: u32) -> Vec3 {
         let corners = self.face(face);
         newell_normal(corners.vertices().map(|vertex| self.position(vertex)))
     }
 
     /// The middle of the corners of a face.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this face.
     pub fn face_center(&self, face: u32) -> Vec3 {
         let corners = self.face(face);
         let sum: Vec3 = corners.vertices().map(|it| self.position(it)).sum();
@@ -48,6 +69,10 @@ impl EditMesh {
     }
 
     /// The same for some of the faces only. The light goes over them as if the others were there.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_drawn` - Tells whether to take each face.
     pub fn parts_of(&self, is_drawn: impl Fn(u32) -> bool) -> Vec<MeshPart> {
         let normals = self.corner_normals(&Topology::new(self));
         let uvs = self.drawn_uv();
@@ -80,6 +105,10 @@ impl EditMesh {
     }
 
     /// The direction that light sees at each corner. Faces share it where they are smooth.
+    ///
+    /// # Arguments
+    ///
+    /// * `topology` - The topology of this mesh.
     pub fn corner_normals(&self, topology: &Topology) -> Vec<Vec3> {
         let faces = 0..self.count(Domain::Face) as u32;
         let faces: Vec<_> = faces.map(|face| self.face_normal(face)).collect();
@@ -104,7 +133,13 @@ impl EditMesh {
         normals.collect()
     }
 
-    /// The corners that start both sides of an edge, if light goes smoothly over it.
+    /// The corners that start both sides of an edge, or `None` if light does not go
+    /// smoothly over it or if it does not have two sides.
+    ///
+    /// # Arguments
+    ///
+    /// * `topology` - The topology of this mesh.
+    /// * `edge` - The edge.
     fn smooth_sides(&self, topology: &Topology, edge: u32) -> Option<[u32; 2]> {
         let sides: [u32; 2] = topology.edge_corners(edge).try_into().ok()?;
         let is_sharp: bool = self.value(Domain::Edge, names::SHARP, edge);
@@ -113,21 +148,33 @@ impl EditMesh {
         (are_smooth && !is_sharp).then_some(sides)
     }
 
-    /// Both sides of an edge, at each of its ends. The sides are corners that start on it.
+    /// Both sides of an edge, at each of its ends. The two faces go along the edge in
+    /// opposite ways, unless one is turned over.
+    ///
+    /// # Arguments
+    ///
+    /// * `topology` - The topology of this mesh.
+    /// * `one` - The corner that starts the first side.
+    /// * `other` - The corner that starts the other side.
     pub(crate) fn facing_corners(
         &self,
         topology: &Topology,
         [one, other]: [u32; 2],
     ) -> [[u32; 2]; 2] {
         let next = [topology.next(one), topology.next(other)];
-        // The two faces go along the edge in opposite ways, unless one is turned over.
         match self.corner_vertex(one) == self.corner_vertex(other) {
             true => [[one, other], next],
             false => [[one, next[1]], [next[0], other]],
         }
     }
 
-    /// How much of the way around its vertex a corner takes.
+    /// The angle between both sides of a corner, in radians. Zero if one of them has no
+    /// length.
+    ///
+    /// # Arguments
+    ///
+    /// * `topology` - The topology of this mesh.
+    /// * `corner` - The corner.
     fn corner_angle(&self, topology: &Topology, corner: u32) -> f32 {
         let place = |corner| self.position(self.corner_vertex(corner));
         let center = place(corner);
@@ -141,7 +188,15 @@ impl EditMesh {
 }
 
 impl PartBuilder {
-    /// The same vertex is used by all the faces that see it the same way.
+    /// Adds a vertex to draw and returns its number. The same one is used by all the
+    /// faces that see it the same way.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - The vertex of the mesh.
+    /// * `position` - Where it is.
+    /// * `normal` - The direction that light sees there.
+    /// * `uv` - The texture coordinates there.
     fn vertex(&mut self, source: u32, position: Vec3, normal: Vec3, uv: Vec2) -> u32 {
         let [x, y, z] = normal.to_array().map(f32::to_bits);
         let [u, v] = uv.to_array().map(f32::to_bits);
@@ -158,6 +213,11 @@ impl PartBuilder {
         index
     }
 
+    /// The part that was made.
+    ///
+    /// # Arguments
+    ///
+    /// * `material` - The position of its material in the mesh.
     fn finish(self, material: usize) -> MeshPart {
         let mesh = Mesh::new(self.vertices, self.indices);
         MeshPart {
@@ -173,11 +233,20 @@ impl PartBuilder {
 struct Groups(Vec<u32>);
 
 impl Groups {
+    /// Each item starts alone in its group.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - How many items there are.
     fn new(count: usize) -> Self {
         Self((0..count as u32).collect())
     }
 
     /// The item that stands for the group.
+    ///
+    /// # Arguments
+    ///
+    /// * `item` - An item of the group.
     fn find(&mut self, mut item: u32) -> u32 {
         while self.0[item as usize] != item {
             let above = self.0[item as usize];
@@ -187,6 +256,12 @@ impl Groups {
         item
     }
 
+    /// Makes one group of two.
+    ///
+    /// # Arguments
+    ///
+    /// * `one` - An item of the first group.
+    /// * `other` - An item of the other group.
     fn join(&mut self, one: u32, other: u32) {
         let (one, other) = (self.find(one), self.find(other));
         self.0[one.max(other) as usize] = one.min(other);
