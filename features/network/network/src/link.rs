@@ -10,7 +10,8 @@ use std::time::Duration;
 
 /// An endpoint that gives and takes packets when the simulated network does.
 pub struct Link {
-    endpoint: Box<dyn Endpoint>,
+    /// `None` once another link has it.
+    endpoint: Option<Box<dyn Endpoint>>,
     is_stream: bool,
     /// In the order in which they apply.
     effects: Vec<(&'static str, SharedExtension<dyn LinkEffect>)>,
@@ -27,8 +28,8 @@ struct Lane {
     count: u64,
     /// When the packets that wait for each other are gone.
     busy: Duration,
-    /// When the last one arrives. In a stream, none overtakes it.
-    last: Duration,
+    /// When the last one of each peer arrives. In a stream, none of the same peer overtakes it.
+    last: BTreeMap<Peer, Duration>,
 }
 
 /// Any number does, as long as it is always the same.
@@ -51,7 +52,7 @@ impl Link {
         effects.sort_by_key(|(order, id, _)| (*order, *id));
         let effects = effects.into_iter().map(|(_, id, effect)| (id, effect));
         Self {
-            endpoint,
+            endpoint: Some(endpoint),
             is_stream,
             effects: effects.collect(),
             random: Random::new(SEED),
@@ -62,7 +63,17 @@ impl Link {
 
     /// Where the link is, as the transport writes it.
     pub fn address(&self) -> String {
-        self.endpoint.address()
+        let endpoint = self.endpoint.as_ref();
+        endpoint.map_or_else(String::new, |endpoint| endpoint.address())
+    }
+
+    /// Gives what the transport opened, without anyone, for another link to go on with it.
+    /// Nothing goes through this one anymore.
+    pub fn take_endpoint(&mut self) -> Option<Box<dyn Endpoint>> {
+        let mut endpoint = self.endpoint.take()?;
+        let known = std::mem::take(&mut self.coming.last).into_keys();
+        known.for_each(|peer| endpoint.close(peer));
+        Some(endpoint)
     }
 
     /// Forgets someone.
@@ -71,7 +82,11 @@ impl Link {
     ///
     /// * `peer` - The other end.
     pub fn close(&mut self, peer: Peer) {
-        self.endpoint.close(peer);
+        self.going.last.remove(&peer);
+        self.coming.last.remove(&peer);
+        if let Some(endpoint) = &mut self.endpoint {
+            endpoint.close(peer);
+        }
     }
 
     /// Sends a packet at once and without the defects, for the last words.
@@ -81,7 +96,9 @@ impl Link {
     /// * `peer` - The other end.
     /// * `packet` - The packet.
     pub fn send_now(&mut self, peer: Peer, packet: &[u8]) {
-        _ = self.endpoint.send(peer, packet);
+        if let Some(endpoint) = &mut self.endpoint {
+            _ = endpoint.send(peer, packet);
+        }
     }
 
     /// Prepares a packet, which leaves with [`Self::flush`] once its delay is over.
@@ -101,7 +118,7 @@ impl Link {
     ) {
         let copies = self.fates(true, packet.len(), now, conditions);
         let event = TransportEvent::Packet(peer, packet);
-        self.going.add(event, &copies, self.is_stream);
+        self.going.add(peer, event, &copies, self.is_stream);
     }
 
     /// Gives to the transport what had to wait until now. Returns who cannot be reached.
@@ -110,10 +127,13 @@ impl Link {
     ///
     /// * `now` - Time since the game started.
     pub fn flush(&mut self, now: Duration) -> Vec<(Peer, NetworkError)> {
+        let Some(endpoint) = &mut self.endpoint else {
+            return Vec::new();
+        };
         let mut unreachable = Vec::new();
         for event in self.going.take(now) {
             if let TransportEvent::Packet(peer, packet) = event {
-                let sent = self.endpoint.send(peer, &packet);
+                let sent = endpoint.send(peer, &packet);
                 unreachable.extend(sent.err().map(|error| (peer, error)));
             }
         }
@@ -128,14 +148,16 @@ impl Link {
     /// * `now` - Time since the game started.
     /// * `conditions` - The defects of the link.
     pub fn receive(&mut self, now: Duration, conditions: &LinkConditions) -> Vec<TransportEvent> {
-        for event in self.endpoint.receive() {
-            let copies = match &event {
-                TransportEvent::Packet(_, packet) => {
-                    self.fates(false, packet.len(), now, conditions)
+        let endpoint = self.endpoint.as_mut();
+        let events = endpoint.map_or_else(Vec::new, |endpoint| endpoint.receive());
+        for event in events {
+            let (peer, copies) = match &event {
+                TransportEvent::Packet(peer, packet) => {
+                    (*peer, self.fates(false, packet.len(), now, conditions))
                 }
-                TransportEvent::Closed(_) => vec![self.coming.last.max(now)],
+                TransportEvent::Closed(peer) => (*peer, vec![self.coming.after_last(*peer, now)]),
             };
-            self.coming.add(event, &copies, self.is_stream);
+            self.coming.add(peer, event, &copies, self.is_stream);
         }
         self.coming.take(now)
     }
@@ -182,19 +204,29 @@ impl Lane {
     ///
     /// # Arguments
     ///
+    /// * `peer` - Who it is about.
     /// * `event` - The event.
     /// * `times` - When each copy arrives.
-    /// * `is_stream` - Whether a copy cannot arrive before those that were added earlier.
-    fn add(&mut self, event: TransportEvent, times: &[Duration], is_stream: bool) {
+    /// * `is_stream` - Whether a copy cannot arrive before those that were added earlier for the
+    ///   same peer.
+    fn add(&mut self, peer: Peer, event: TransportEvent, times: &[Duration], is_stream: bool) {
         for time in times {
-            let time = match is_stream {
-                true => self.last.max(*time),
-                false => *time,
-            };
-            self.last = self.last.max(time);
+            let last = self.after_last(peer, *time);
+            self.last.insert(peer, last);
+            let time = if is_stream { last } else { *time };
             self.waiting.insert((time, self.count), event.clone());
             self.count += 1;
         }
+    }
+
+    /// A time, or the one of the last event of a peer if it is later.
+    ///
+    /// # Arguments
+    ///
+    /// * `peer` - The peer.
+    /// * `time` - The time.
+    fn after_last(&self, peer: Peer, time: Duration) -> Duration {
+        self.last.get(&peer).map_or(time, |last| time.max(*last))
     }
 
     /// Takes out what arrives until now, in the order of the times.
@@ -206,5 +238,36 @@ impl Lane {
         let later = self.waiting.split_off(&(now + Duration::from_nanos(1), 0));
         let ready = std::mem::replace(&mut self.waiting, later);
         ready.into_values().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Adds a packet of a stream, which holds the time that it is given, in milliseconds.
+    ///
+    /// # Arguments
+    ///
+    /// * `lane` - Where it goes.
+    /// * `peer` - The other end.
+    /// * `time` - When it would arrive.
+    fn add(lane: &mut Lane, peer: u64, time: u8) {
+        let peer = Peer(peer);
+        let arrival = Duration::from_millis(time.into());
+        let event = TransportEvent::Packet(peer, vec![time]);
+        lane.add(peer, event, &[arrival], true);
+    }
+
+    #[test]
+    fn a_late_packet_of_a_stream_only_delays_those_of_its_peer() {
+        let mut lane = Lane::default();
+        add(&mut lane, 1, 200);
+        add(&mut lane, 1, 10);
+        add(&mut lane, 2, 20);
+        let packet = |peer, time| TransportEvent::Packet(Peer(peer), vec![time]);
+        assert_eq!(lane.take(Duration::from_millis(199)), [packet(2, 20)]);
+        let late = lane.take(Duration::from_millis(200));
+        assert_eq!(late, [packet(1, 200), packet(1, 10)]);
     }
 }
