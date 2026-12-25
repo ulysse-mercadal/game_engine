@@ -1,4 +1,4 @@
-//! Shows the settings of the modifier "Smooth".
+//! Shows the settings of the modifier "Smoothing".
 
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
@@ -23,7 +23,7 @@ impl EditorPlugin for SmoothEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Smooth",
+            label: "Smoothing",
             group: ModifierLook::DEFORM,
         }));
     }
@@ -37,5 +37,5 @@ fn look() -> ComponentLook {
                 .limits(0.0, 1.0)
                 .decimals(2),
         )
-        .field(FieldLook::new("repeat", "Repeats").limits(0.0, 1_000.0))
+        .field(FieldLook::new("repeat", "Iterations").limits(0.0, 1_000.0))
 }

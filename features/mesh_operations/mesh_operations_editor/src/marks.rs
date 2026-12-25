@@ -18,7 +18,7 @@ pub fn looks() -> Vec<OperationLook> {
             .entry(edge("Mark as seam"))
             .entry(edge("Remove the seam").with("is_seam", false)),
         OperationLook::new("mesh.mark_sharp")
-            .field(FieldLook::new("is_sharp", "Sharp"))
+            .field(FieldLook::new("is_sharp", "Sharp edge"))
             .entry(edge("Mark as sharp"))
             .entry(edge("Remove the sharp mark").with("is_sharp", false)),
         OperationLook::new("mesh.shade")
