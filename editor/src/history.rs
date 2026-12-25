@@ -5,6 +5,8 @@ use engine_api::{Batch, Command, CommandError, apply_safely};
 
 /// The oldest changes are forgotten past this many.
 const MAX_LENGTH: usize = 1000;
+/// The same for the memory that they take, except for the last one.
+const MAX_BYTES: usize = 1 << 30;
 
 /// Every change made to the world, to go back and forth.
 pub struct History {
@@ -86,10 +88,28 @@ impl History {
                 commands: vec![inverse],
             }),
         }
-        if self.done.len() > MAX_LENGTH {
+        while self.done.len() > MAX_LENGTH || (self.done.len() > 1 && self.bytes() > MAX_BYTES) {
             self.forget_oldest();
         }
         Ok(targets)
+    }
+
+    /// Makes a change that is undone with the last one.
+    pub fn extend(
+        &mut self,
+        world: &mut World,
+        command: Box<dyn Command>,
+    ) -> Result<(), CommandError> {
+        let inverse = apply_safely(command, world)?;
+        if let Some(last) = self.done.last_mut() {
+            last.commands.push(inverse);
+        }
+        Ok(())
+    }
+
+    fn bytes(&self) -> usize {
+        let commands = self.done.iter().flat_map(|entry| &entry.commands);
+        commands.map(|command| command.bytes()).sum()
     }
 
     /// Nothing can be added to the last change anymore, see
@@ -216,6 +236,30 @@ mod tests {
         }
         undo_all(&mut history, &mut world);
         assert!(history.is_changed());
+    }
+
+    #[test]
+    fn large_changes_are_forgotten_first() {
+        struct Large;
+        impl Command for Large {
+            fn apply(self: Box<Self>, _: &mut World) -> Result<Box<dyn Command>, CommandError> {
+                Ok(self)
+            }
+
+            fn bytes(&self) -> usize {
+                MAX_BYTES / 2
+            }
+        }
+        let (mut history, mut world) = (History::default(), World::new());
+        for _ in 0..5 {
+            let request = Request {
+                label: String::new(),
+                gesture: None,
+                command: Box::new(Large),
+            };
+            history.run(&mut world, request).unwrap();
+        }
+        assert_eq!(history.done.len(), 2);
     }
 
     #[test]

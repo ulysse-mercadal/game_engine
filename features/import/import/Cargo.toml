@@ -19,6 +19,7 @@ light_types.workspace = true
 scene_types.workspace = true
 
 [dev-dependencies]
+bevy_reflect.workspace = true
 engine.workspace = true
 glam.workspace = true
 light.workspace = true

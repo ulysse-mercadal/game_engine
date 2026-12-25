@@ -1,11 +1,13 @@
-use crate::{FileContent, materials, meshes};
+use crate::{FileContent, materials, meshes, skins};
 use glam::{Quat, Vec3};
 use gltf::Node;
 use gltf::camera::Projection;
 use gltf::khr_lights_punctual::Kind;
-use import_types::{ImportError, ImportedLight, ImportedModel, ImportedNode};
+use import_types::{ImportError, ImportedComponent, ImportedLight, ImportedModel, ImportedNode};
 use light_types::{DirectionalLight, PointLight};
 use scene_types::{Camera, MeshInstance, Transform};
+use skeleton_types::{Bone, Skin};
+use std::collections::BTreeSet;
 
 /// Reads the main scene of the file, from the top of its tree.
 pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), ImportError> {
@@ -15,6 +17,7 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
         model.warn("the file has no scene");
         return Ok(());
     };
+    let bones = skins::bones(content);
     let mut is_done = vec![false; document.nodes().len()];
     let mut waiting: Vec<_> = scene.nodes().map(|node| (node, None)).collect();
     while let Some((node, parent)) = waiting.pop() {
@@ -23,7 +26,7 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
             let message = format!("the node {} has several parents", node.index());
             return Err(ImportError::new(message));
         }
-        let converted = convert(model, content, &node, parent);
+        let converted = convert(model, content, &node, parent, &bones);
         let index = model.nodes.len();
         model.nodes.push(converted);
         waiting.extend(node.children().map(|child| (child, Some(index))));
@@ -36,6 +39,7 @@ fn convert(
     content: &FileContent,
     node: &Node,
     parent: Option<usize>,
+    bones: &BTreeSet<usize>,
 ) -> ImportedNode {
     let camera = node.camera().and_then(|it| convert_camera(model, &it));
     let light = node.light().and_then(|it| convert_light(model, &it));
@@ -47,7 +51,29 @@ fn convert(
         meshes: find_meshes(content, node),
         camera,
         light,
+        components: find_bone(content, node, bones),
+        mesh_components: find_skin(content, node),
     }
+}
+
+fn find_bone(
+    content: &FileContent,
+    node: &Node,
+    bones: &BTreeSet<usize>,
+) -> Vec<ImportedComponent> {
+    let bone = bones.contains(&node.index()).then(|| {
+        let name = content.names.bones[node.index()].clone();
+        ImportedComponent::new(Bone { name })
+    });
+    bone.into_iter().collect()
+}
+
+fn find_skin(content: &FileContent, node: &Node) -> Vec<ImportedComponent> {
+    let skin = node.skin().map(|skin| {
+        let skeleton = content.names.skins[skin.index()].clone();
+        ImportedComponent::new(Skin { skeleton })
+    });
+    skin.into_iter().collect()
 }
 
 fn convert_transform(model: &mut ImportedModel, node: &Node) -> Transform {
