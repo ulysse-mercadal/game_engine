@@ -1,7 +1,7 @@
 //! Operations on faces and on the edges between them.
 
 use edit_mesh_types::{Domain, EditMesh, names};
-use glam::{Vec2, Vec3};
+use glam::{EulerRot, Quat, Vec2, Vec3};
 use mesh_operations::*;
 use mesh_testing::{
     all, assert_ball, assert_closed, ball, counts, cube, edge, grid, mesh, select, sides, volume,
@@ -619,4 +619,51 @@ fn a_chosen_diagonal_stays_when_the_face_changes() {
             assert_eq!(cut(&moved), before);
         }
     }
+}
+
+#[test]
+fn an_edge_that_is_away_from_faces_cuts_nothing() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [5.0, 0.0, 0.0],
+        [6.0, 0.0, 0.0],
+    ];
+    let apart = all(mesh(&points, &[&[0, 1, 2, 3]], &[[4, 5]]));
+    assert!(SplitByEdges.apply(&apart).is_err());
+}
+
+#[test]
+fn vertices_on_the_same_side_are_not_connected() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [2.0, 2.0, 0.0],
+        [0.0, 2.0, 0.0],
+    ];
+    let flat = mesh(&points, &[&[0, 1, 2, 3, 4]], &[]);
+    for turn in 0_u8..50 {
+        let turn = f32::from(turn);
+        let turn = Quat::from_euler(EulerRot::XYZ, turn * 0.37, turn, 0.3);
+        let mut turned = flat.clone();
+        for place in turned.positions_mut() {
+            *place = turn * *place;
+        }
+        let side = select(turned.clone(), Domain::Vertex, |it| [0, 2].contains(&it));
+        assert!(ConnectPairs.apply(&side).is_err());
+        let across = select(turned, Domain::Vertex, |it| [1, 4].contains(&it));
+        let across = ConnectPairs.apply(&across).unwrap();
+        assert_eq!(across.count(Domain::Face), 2);
+    }
+}
+
+#[test]
+fn a_chosen_diagonal_is_not_a_border() {
+    let one = select(grid(4), Domain::Face, |face| face == 5);
+    let changed = ChangeDiagonal.apply(&one).unwrap();
+    let flat = DissolveFlat::default().apply(&all(changed)).unwrap();
+    assert_eq!(flat.count(Domain::Face), 1);
 }
