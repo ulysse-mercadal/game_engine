@@ -16,6 +16,7 @@ mod mix;
 mod near;
 mod polygon;
 mod render;
+mod sides;
 mod topology;
 mod weights;
 
@@ -29,5 +30,6 @@ pub use mix::Mix;
 pub use near::NearPoints;
 pub use polygon::{newell_normal, triangulate};
 pub use render::MeshPart;
+pub use sides::opposite_side;
 pub use topology::Topology;
 pub use weights::{Weight, Weights};
