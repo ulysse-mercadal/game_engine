@@ -199,3 +199,28 @@ fn the_materials_of_a_mesh_are_read_even_if_no_face_has_them() {
     assert_eq!(game.roughness(), 0.25);
     assert_eq!(game.first_byte(), 50);
 }
+
+/// A plugin that starts again knows nothing, but the assets are still there.
+#[test]
+fn what_the_user_changed_stays_when_the_plugin_starts_again() {
+    let (mut game, _) = Game::new();
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.write_image(50);
+    game.update();
+    let change = PutMaterial {
+        path: MATERIAL.to_owned(),
+        material: Some(Material {
+            roughness: 0.5,
+            ..Material::default()
+        }),
+    };
+    Box::new(change).apply(game.engine.world_mut()).unwrap();
+    let world = game.engine.world_mut();
+    world.insert_resource(MaterialFiles::default());
+    game.update();
+    assert_eq!(game.roughness(), 0.5);
+    let files = game.world().resource::<MaterialFiles>().unwrap();
+    let changed = game.assets(|assets| files.changed(assets)).unwrap();
+    let changed: Vec<_> = changed.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(changed, [MATERIAL]);
+}

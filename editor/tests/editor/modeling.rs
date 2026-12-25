@@ -15,6 +15,8 @@ use modeling_types::{
 };
 use scene_types::{Hidden, MeshInstance, Transform};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 const MODELING: &str = "Espace de travail Modélisation";
 /// Over the view, away from what is drawn over the image.
@@ -294,6 +296,35 @@ fn the_settings_of_the_last_operation_do_it_again() {
     let [low, high] = bounds(&mesh(&mut window));
     assert_eq!(high - low, Vec3::ONE);
     no_message(&window);
+}
+
+/// The result comes once the user already did something else.
+#[test]
+fn a_late_result_does_not_replace_another_mesh() {
+    let mut window = edit_cube();
+    let world = window.state().world();
+    let tasks = world.resource::<Tasks>().unwrap().clone();
+    let is_free = Arc::new(AtomicBool::new(false));
+    let blocked: Vec<_> = (0..8)
+        .map(|_| {
+            let is_free = is_free.clone();
+            tasks.start(move || {
+                while !is_free.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            })
+        })
+        .collect();
+    write_number(&mut window, "Taille", "6");
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    press(&mut window, Modifiers::SHIFT, Key::A);
+    click(&mut window, "Plan");
+    let plane = counts(&mut window);
+    is_free.store(true, Ordering::Relaxed);
+    drop(blocked);
+    finish_tasks(&mut window);
+    assert_eq!(counts(&mut window), plane);
 }
 
 #[test]
