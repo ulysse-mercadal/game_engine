@@ -29,6 +29,12 @@ pub struct ChangeLook {
     pub key: Option<(Modifiers, Key)>,
 }
 
+/// A change that is only in a menu.
+///
+/// # Arguments
+///
+/// * `change` - What it does.
+/// * `label` - Its name in the menu, in English.
 const fn look(change: Change, label: &'static str) -> ChangeLook {
     ChangeLook {
         change,
@@ -37,6 +43,14 @@ const fn look(change: Change, label: &'static str) -> ChangeLook {
     }
 }
 
+/// A change that has a shortcut too.
+///
+/// # Arguments
+///
+/// * `change` - What it does.
+/// * `label` - Its name in the menu, in English.
+/// * `modifiers` - The keys to hold.
+/// * `key` - The key to press.
 const fn with_key(
     change: Change,
     label: &'static str,
@@ -70,6 +84,10 @@ pub const EDIT: &[ChangeLook] = &[
 
 impl Change {
     /// The new mesh, or `None` if there is nothing to change.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` - What the panel shows of the mesh.
     pub fn apply(self, shape: &Shape) -> Option<EditMesh> {
         let count = shape.points.places.len();
         let selected = &shape.selected;
@@ -94,7 +112,6 @@ impl Change {
                     .stitch(&shape.mesh, &shape.topology, selected)?;
                 let mut mesh = EditMesh::clone(&shape.mesh);
                 let all = mesh.values_mut::<Vec2>(Domain::Corner, &shape.map);
-                // Those of the other faces are not shown, and stay as they are.
                 for corner in shape.points.corners.iter().flatten() {
                     all[*corner as usize] = uvs[*corner as usize];
                 }
@@ -117,6 +134,11 @@ impl Change {
 impl Shape {
     /// `place` gives the new place of each selected point, from its own and from the middle of
     /// all of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Gives the new place of a selected point, from its own and from the middle of
+    ///   all of them.
     fn moved(&self, place: impl Fn(Vec2, Vec2) -> Vec2) -> Option<EditMesh> {
         let [low, high] = self.selected_box()?;
         let middle = (low + high) / 2.0;

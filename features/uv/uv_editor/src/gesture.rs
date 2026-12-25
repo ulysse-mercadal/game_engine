@@ -30,7 +30,16 @@ pub struct Gesture {
 }
 
 impl Gesture {
-    /// `None` if nothing is selected.
+    /// Starts to move, turn or resize the selected points. `None` if there are none.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the mouse does to them.
+    /// * `shape` - What the panel shows of the mesh.
+    /// * `place` - Where the image is on the screen.
+    /// * `start` - Where the mouse is, on the screen.
+    /// * `path` - The file of the mesh.
+    /// * `is_held` - Whether it ends when the button goes up, instead of with a click.
     pub fn new(
         kind: MotionKind,
         shape: &Shape,
@@ -53,13 +62,25 @@ impl Gesture {
 
     /// Whether the mesh is as the gesture found it or as it shows it. Otherwise something else
     /// changed it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh as it is now.
     pub fn knows(&self, mesh: &Arc<EditMesh>) -> bool {
         [&self.start, &self.shown]
             .iter()
             .any(|it| Arc::ptr_eq(it, mesh))
     }
 
-    /// Returns `None` once it is over.
+    /// Follows the mouse and the keyboard for a frame. Returns `None` once it is over.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `shape` - What the panel shows of the mesh.
+    /// * `place` - Where the image is on the screen.
+    /// * `pointer` - Where the mouse is, on the screen.
+    /// * `work` - What changes the mesh.
     pub fn go_on(
         mut self,
         ui: &Ui,
@@ -92,6 +113,10 @@ impl Gesture {
     }
 
     /// Whether the user accepts, and whether the user gives up.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
     fn end(&self, ui: &Ui) -> (bool, bool) {
         ui.input(|input| {
             let is_done = match self.is_held {
@@ -104,6 +129,13 @@ impl Gesture {
     }
 
     /// Moves the points to where the mouse asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `shape` - What the panel shows of the mesh.
+    /// * `place` - Where the image is on the screen.
+    /// * `pointer` - Where the mouse is, on the screen.
     fn follow(&mut self, ui: &Ui, shape: &Shape, place: &ImagePlace, pointer: Pos2) {
         let by_steps = ui.input(|input| input.modifiers.command);
         let moved = self.motion.change(place.uv(pointer), by_steps);
@@ -120,6 +152,11 @@ impl Gesture {
         }
     }
 
+    /// Takes the axes and the numbers that the user writes.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
     fn read_keys(&mut self, ui: &Ui) {
         ui.input(|input| {
             for (axis, key) in [Key::X, Key::Y].into_iter().enumerate() {
@@ -142,6 +179,12 @@ impl Gesture {
     }
 
     /// Says how far it went, at the bottom of the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `place` - Where the image is on the screen.
+    /// * `moved` - What the gesture does at this frame.
     fn write(&self, ui: &Ui, place: &ImagePlace, moved: &Moved) {
         let text = match self.motion.kind {
             MotionKind::Move => format!("{:.3}  {:.3}", moved.offset.x, moved.offset.y),
@@ -160,6 +203,10 @@ impl Gesture {
 }
 
 /// Nothing else gets the mouse meanwhile, nor the keys that depend on where it is.
+///
+/// # Arguments
+///
+/// * `ui` - Where the panel is drawn.
 fn keep_mouse(ui: &Ui) {
     let window = ui.ctx().content_rect();
     let area = Area::new(Id::unique("uv.gesture")).order(Order::Foreground);

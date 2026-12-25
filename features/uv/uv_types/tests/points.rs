@@ -31,6 +31,12 @@ impl Strip {
         }
     }
 
+    /// The places of the points under the mouse, in order.
+    ///
+    /// # Arguments
+    ///
+    /// * `element` - What the user works on, from points to islands.
+    /// * `place` - Where the mouse is, in texture coordinates.
     fn pick(&self, element: Element, place: Vec2) -> Vec<Vec2> {
         let picked = self
             .points
@@ -40,11 +46,11 @@ impl Strip {
     }
 }
 
+/// Seven sides for the two that are together, and four for the last one.
 #[test]
 fn corners_at_the_same_place_are_one_point() {
     let strip = Strip::new();
     assert_eq!(strip.points.places.len(), 6 + 4);
-    // Seven sides for the two that are together, and four for the last one.
     assert_eq!(strip.points.sides().len(), 11);
     let cuts = strip.points.sides().iter().filter(|side| side.is_cut);
     assert_eq!(cuts.count(), 2);
@@ -83,6 +89,7 @@ fn a_rectangle_takes_what_is_in_it() {
     assert_eq!(count(Element::Face, [0.06, 0.0], [0.09, 0.2]), 0);
 }
 
+/// Only what the user sees at the right of the first island.
 #[test]
 fn an_island_is_stitched_to_its_neighbor() {
     let Strip {
@@ -90,7 +97,6 @@ fn an_island_is_stitched_to_its_neighbor() {
         topology,
         points,
     } = Strip::new();
-    // Only what the user sees at the right of the first island.
     let chosen = points
         .places
         .iter()
@@ -108,13 +114,13 @@ fn an_island_is_stitched_to_its_neighbor() {
     assert!(points.stitch(&mesh, &topology, &[false; 10]).is_none());
 }
 
+/// The middle of the first island: two faces have it.
 #[test]
 fn corners_follow_their_points() {
     let Strip {
         mut mesh, points, ..
     } = Strip::new();
     let mut corners = vec![false; 12];
-    // The middle of the first island: two faces have it.
     corners[1] = true;
     let chosen = points.of_corners(&corners);
     assert_eq!(chosen.iter().filter(|it| **it).count(), 1);

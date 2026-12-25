@@ -20,6 +20,11 @@ struct Flat {
 /// become smaller. This is the method of the least squares conformal maps, by Lévy and others.
 ///
 /// The result has the size of the surface, or the one that pins give.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `pins` - The points that stay where they are, with their places in the image.
 pub fn conformal(chart: &Chart, pins: &Pins) -> Vec<Vec2> {
     let flats = flats(chart);
     let is_free = pins.len() < 2;
@@ -33,12 +38,17 @@ pub fn conformal(chart: &Chart, pins: &Pins) -> Vec<Vec2> {
 
 /// Lays a chart flat with the same lengths as on the surface, as far as possible: the image is
 /// as large everywhere. This is the method "as rigid as possible", by Liu and others.
+/// One point always stays, since nothing else would tell where the others go.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `pins` - The points that stay where they are, with their places in the image.
 pub fn even(chart: &Chart, pins: &Pins) -> Vec<Vec2> {
     let flats = flats(chart);
     let start = conformal(chart, pins);
     let mut places: Vec<_> = start.into_iter().map(up).collect();
     let is_free = pins.len() < 2;
-    // One point has to stay, or nothing tells where the others go.
     let held: BTreeMap<u32, DVec2> = match pins.is_empty() {
         true => places.first().map(|it| (0, *it)).into_iter().collect(),
         false => pins.iter().map(|(point, uv)| (*point, up(*uv))).collect(),
@@ -53,24 +63,14 @@ pub fn even(chart: &Chart, pins: &Pins) -> Vec<Vec2> {
     }
     let system = System::new(unknowns.count, &entries);
     for _ in 0..STEPS {
-        let mut targets = [vec![0.0; unknowns.count], vec![0.0; unknowns.count]];
+        let mut target = vec![DVec2::ZERO; unknowns.count];
         for flat in &flats {
-            let turn = flat.turn(&places);
-            for (side, weight) in flat.weights().into_iter().enumerate() {
-                let [from, to] = flat.side(side);
-                let along = turn.rotate(flat.corners[to] - flat.corners[from]) * weight;
-                let [from, to] = [from, to].map(|it| flat.points[it]);
-                for (point, other, along) in [(from, to, -along), (to, from, along)] {
-                    let Some(row) = unknowns.row(point) else {
-                        continue;
-                    };
-                    let known = held.get(&other).map_or(DVec2::ZERO, |it| *it * weight);
-                    targets[0][row] += along.x + known.x;
-                    targets[1][row] += along.y + known.y;
-                }
-            }
+            flat.pull(&places, &held, &unknowns, &mut target);
         }
-        let [x, y] = targets.map(|target| system.solve(&target));
+        let [x, y] = [DVec2::X, DVec2::Y].map(|axis| {
+            let target: Vec<_> = target.iter().map(|it| it.dot(axis)).collect();
+            system.solve(&target)
+        });
         for (row, point) in unknowns.points.iter().enumerate() {
             places[*point as usize] = DVec2::new(x[row], y[row]);
         }
@@ -87,6 +87,12 @@ struct Unknowns {
 }
 
 impl Unknowns {
+    /// Gives a row to each point that can move.
+    ///
+    /// # Arguments
+    ///
+    /// * `points` - How many points there are.
+    /// * `held` - Those that stay, with their places.
     fn new(points: usize, held: &BTreeMap<u32, DVec2>) -> Self {
         let free = (0..points as u32).filter(|point| !held.contains_key(point));
         let free: Vec<_> = free.collect();
@@ -101,12 +107,24 @@ impl Unknowns {
         }
     }
 
+    /// The row of a point. `None` if it stays in place.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Its number in the chart.
     fn row(&self, point: u32) -> Option<usize> {
         let row = self.rows[point as usize];
         (row != u32::MAX).then_some(row as usize)
     }
 
-    /// Two points pull each other.
+    /// Makes two points pull each other.
+    ///
+    /// # Arguments
+    ///
+    /// * `entries` - The matrix to add it to.
+    /// * `from` - One of the points.
+    /// * `to` - The other one.
+    /// * `weight` - How strong it is.
     fn link(&self, entries: &mut Vec<(u32, u32, f64)>, from: u32, to: u32, weight: f64) {
         let rows = [from, to].map(|point| self.row(point).map(|row| row as u32));
         for row in rows.into_iter().flatten() {
@@ -121,6 +139,10 @@ impl Unknowns {
 
 impl Flat {
     /// The corners at the ends of a side. It has the number of the corner in front of it.
+    ///
+    /// # Arguments
+    ///
+    /// * `side` - From 0 to 2.
     fn side(&self, side: usize) -> [usize; 2] {
         [(side + 1) % 3, (side + 2) % 3]
     }
@@ -136,7 +158,40 @@ impl Flat {
         })
     }
 
+    /// Adds what the triangle asks for its points, for its sides to be as on the surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `places` - Where the points are now in the image.
+    /// * `held` - The points that stay, with their places.
+    /// * `unknowns` - The others.
+    /// * `target` - What the system has to give, for each unknown. It is changed.
+    fn pull(
+        &self,
+        places: &[DVec2],
+        held: &BTreeMap<u32, DVec2>,
+        unknowns: &Unknowns,
+        target: &mut [DVec2],
+    ) {
+        let turn = self.turn(places);
+        for (side, weight) in self.weights().into_iter().enumerate() {
+            let [from, to] = self.side(side);
+            let along = turn.rotate(self.corners[to] - self.corners[from]) * weight;
+            let [from, to] = [from, to].map(|it| self.points[it]);
+            for (point, other, along) in [(from, to, -along), (to, from, along)] {
+                if let Some(row) = unknowns.row(point) {
+                    let known = held.get(&other).map_or(DVec2::ZERO, |it| *it * weight);
+                    target[row] += along + known;
+                }
+            }
+        }
+    }
+
     /// How the triangle is turned in the image, as a direction of length 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `places` - Where the points are in the image.
     fn turn(&self, places: &[DVec2]) -> DVec2 {
         let weights = self.weights();
         let turns = [0, 1, 2].map(|side| {
@@ -154,6 +209,10 @@ impl Flat {
 const THIN: f64 = 0.01;
 
 /// Triangles without a surface get a small one, for what is behind them to stay linked.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
 fn flats(chart: &Chart) -> Vec<Flat> {
     let count = chart.triangles.len().max(1) as f32;
     let usual = f64::from((chart.area() / count).sqrt());
@@ -181,16 +240,30 @@ fn flats(chart: &Chart) -> Vec<Flat> {
     flats.collect()
 }
 
+/// Where a point is on the surface.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `point` - Its number in the chart.
 fn place(chart: &Chart, point: u32) -> DVec3 {
     chart.positions[point as usize].as_dvec3()
 }
 
 /// Images go down, and the surface is easier to turn with an axis that goes up.
+///
+/// # Arguments
+///
+/// * `uv` - Texture coordinates.
 fn up(uv: Vec2) -> DVec2 {
     DVec2::new(f64::from(uv.x), -f64::from(uv.y))
 }
 
 /// Two points far from each other, at the distance that they have on the surface.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
 fn hold(chart: &Chart) -> BTreeMap<u32, DVec2> {
     let mut points = chart.border();
     if points.is_empty() {
@@ -213,17 +286,22 @@ fn hold(chart: &Chart) -> BTreeMap<u32, DVec2> {
 
 /// Each triangle asks that its third corner is where the two others say. The sum of the squares
 /// of what is missing is as small as possible.
+/// The two coordinates of a point follow each other among the unknowns. For a triangle that keeps
+/// its angles, the sum of the products of its factors with its places, as complex numbers, is 0.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `flats` - Its triangles, laid flat one by one.
+/// * `held` - The points that stay, with their places.
 fn solve_angles(chart: &Chart, flats: &[Flat], held: &BTreeMap<u32, DVec2>) -> Vec<DVec2> {
     let unknowns = Unknowns::new(chart.positions.len(), held);
-    // The two coordinates of a point follow each other.
     let count = unknowns.count * 2;
     let mut entries = Vec::new();
     let mut target = vec![0.0; count];
     for flat in flats {
         let [a, b, c] = flat.corners;
         let size = (b - a).perp_dot(c - a).sqrt();
-        // The sum of the products of these with the places, as complex numbers, is 0 if the
-        // triangle keeps its angles.
         let factors = [(c - b) / size, (a - c) / size, (b - a) / size];
         for (one, factor) in flat.points.iter().zip(factors) {
             let Some(row) = unknowns.row(*one) else {
@@ -232,20 +310,17 @@ fn solve_angles(chart: &Chart, flats: &[Flat], held: &BTreeMap<u32, DVec2>) -> V
             for (other, by) in flat.points.iter().zip(factors) {
                 let same = factor.dot(by);
                 let turned = factor.perp_dot(by);
-                match unknowns.row(*other) {
-                    Some(column) => {
-                        let (row, column) = (row as u32 * 2, column as u32 * 2);
-                        entries.push((row, column, same));
-                        entries.push((row + 1, column + 1, same));
-                        entries.push((row, column + 1, -turned));
-                        entries.push((row + 1, column, turned));
-                    }
-                    None => {
-                        let known = held[other];
-                        target[row * 2] -= same * known.x - turned * known.y;
-                        target[row * 2 + 1] -= same * known.y + turned * known.x;
-                    }
-                }
+                let Some(column) = unknowns.row(*other) else {
+                    let known = DVec2::new(same, turned).rotate(held[other]);
+                    target[row * 2] -= known.x;
+                    target[row * 2 + 1] -= known.y;
+                    continue;
+                };
+                let (row, column) = (row as u32 * 2, column as u32 * 2);
+                entries.push((row, column, same));
+                entries.push((row + 1, column + 1, same));
+                entries.push((row, column + 1, -turned));
+                entries.push((row + 1, column, turned));
             }
         }
     }
@@ -262,6 +337,14 @@ fn solve_angles(chart: &Chart, flats: &[Flat], held: &BTreeMap<u32, DVec2>) -> V
 
 /// Goes back to coordinates of the image, with the size of the surface if nothing else tells
 /// it, and where the only pin is.
+/// A surface that goes through itself may have no better answer than being seen from a side.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `places` - Where the points are, with an axis that goes up.
+/// * `pins` - The points that stay where they are, with their places in the image.
+/// * `is_free` - Whether nothing gives the size.
 fn finish(chart: &Chart, mut places: Vec<DVec2>, pins: &Pins, is_free: bool) -> Vec<Vec2> {
     if is_free {
         let areas = chart.triangles.iter().map(|triangle| {
@@ -273,7 +356,6 @@ fn finish(chart: &Chart, mut places: Vec<DVec2>, pins: &Pins, is_free: bool) -> 
         let scale = if scale.is_finite() { scale } else { 1.0 };
         places.iter_mut().for_each(|place| *place *= scale);
     }
-    // A surface that goes through itself may have no better answer than being seen from a side.
     if !is_reasonable(chart, &places, pins) {
         places = seen_from_front(chart);
     }
@@ -289,6 +371,12 @@ fn finish(chart: &Chart, mut places: Vec<DVec2>, pins: &Pins, is_free: bool) -> 
 
 /// Whether nothing is further than going along all the sides of the surface, or than many times
 /// the distance between the pins.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
+/// * `places` - Where the points are, with an axis that goes up.
+/// * `pins` - The points that stay where they are, with their places in the image.
 fn is_reasonable(chart: &Chart, places: &[DVec2], pins: &Pins) -> bool {
     let sides = chart
         .triangles
@@ -313,6 +401,10 @@ fn is_reasonable(chart: &Chart, places: &[DVec2], pins: &Pins) -> bool {
 }
 
 /// The surface as someone in front of most of it sees it.
+///
+/// # Arguments
+///
+/// * `chart` - A surface in one piece, as it is cut.
 fn seen_from_front(chart: &Chart) -> Vec<DVec2> {
     let normals = chart.triangles.iter().map(|triangle| {
         let [a, b, c] = triangle.map(|point| place(chart, point));

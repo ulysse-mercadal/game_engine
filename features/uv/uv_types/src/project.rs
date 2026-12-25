@@ -35,6 +35,10 @@ impl Axis {
 
     /// Two directions that go right and up on a surface with this normal, of length 1: walls
     /// stay upright, and floors have the north up.
+    ///
+    /// # Arguments
+    ///
+    /// * `normal` - The direction that the surface faces.
     pub fn upright(normal: Vec3) -> [Vec3; 2] {
         let [_, up] = Self::of(normal).frame();
         let up = up.reject_from_normalized(normal).normalize_or_zero();
@@ -42,6 +46,10 @@ impl Axis {
     }
 
     /// The closest one to a direction.
+    ///
+    /// # Arguments
+    ///
+    /// * `direction` - Of any length.
     fn of(direction: Vec3) -> Self {
         let size = direction.abs();
         match size.max_element() {
@@ -54,6 +62,14 @@ impl Axis {
 
 /// Lays faces flat as they are seen by someone. `right` and `up` are their directions, whose
 /// lengths tell how large the result is.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `faces` - The faces to work on. The others are left alone.
+/// * `right` - What goes to the right of the image.
+/// * `up` - What goes to its top.
 pub fn project_flat(mesh: &EditMesh, uvs: &mut [Vec2], faces: &[u32], [right, up]: [Vec3; 2]) {
     for face in faces {
         let corners = mesh.face(*face);
@@ -64,14 +80,19 @@ pub fn project_flat(mesh: &EditMesh, uvs: &mut [Vec2], faces: &[u32], [right, up
     }
 }
 
-/// Projects an image from the six sides of a box. `size` is the length that a whole image
-/// covers.
+/// Projects an image from the six sides of a box. It is not mirrored on the sides that look back.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `faces` - The faces to work on. The others are left alone.
+/// * `size` - The length that a whole image covers.
 pub fn project_box(mesh: &EditMesh, uvs: &mut [Vec2], faces: &[u32], size: f32) {
     for face in faces {
         let normal = mesh.face_normal(*face);
         let axis = Axis::of(normal);
         let [right, up] = axis.frame();
-        // An image is not mirrored on the side that looks back.
         let side = normal.dot(axis.direction()).signum();
         let scale = 1.0 / size.max(f32::MIN_POSITIVE);
         project_flat(mesh, uvs, &[*face], [right * side * scale, up * scale]);
@@ -80,6 +101,16 @@ pub fn project_box(mesh: &EditMesh, uvs: &mut [Vec2], faces: &[u32], size: f32) 
 
 /// Wraps an image around an axis that goes through the middle of the faces: like a label on a
 /// can, or like a map on a globe if `is_round`.
+/// A face goes on after a whole turn, instead of coming back through the image. At a pole, a
+/// corner takes the direction of its face.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `faces` - The faces to work on. The others are left alone.
+/// * `axis` - The one to go around.
+/// * `is_round` - Whether it is a sphere, instead of a cylinder.
 pub fn project_around(
     mesh: &EditMesh,
     uvs: &mut [Vec2],
@@ -107,12 +138,10 @@ pub fn project_around(
         for (corner, vertex) in corners.indices().zip(corners.vertices()) {
             let place = mesh.position(vertex) - center;
             let aside = Vec2::new(place.dot(right), place.dot(-up));
-            // At a pole, every direction is right: the one of the face is the best.
             let turn = match aside.length() > widest * 1e-4 {
                 true => aside.y.atan2(aside.x),
                 false => middle_turn,
             };
-            // The face goes on after a whole turn, instead of coming back through the image.
             let away = (turn - middle_turn + PI).rem_euclid(TAU) - PI;
             let across = 0.5 - (middle_turn + away) / TAU;
             let down = match is_round {
@@ -126,6 +155,14 @@ pub fn project_around(
 
 /// Cuts a surface in parts that are almost flat, where it turns by more than `angle`, and lays
 /// each of them flat. They are not arranged yet. Returns their faces.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `topology` - How the faces and the edges of the mesh touch.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `faces` - The faces to work on. The others are left alone.
+/// * `angle` - In radians.
 pub fn project_smart(
     mesh: &EditMesh,
     topology: &Topology,
@@ -150,11 +187,17 @@ pub fn project_smart(
 }
 
 /// Directions for each face to be close to one of them.
+/// Each one starts from a face that has none yet, then goes to the middle of what is close.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `faces` - The faces to work on. The others are left alone.
+/// * `limit` - The cosine of the largest angle to a face.
 fn directions(mesh: &EditMesh, faces: &[u32], limit: f32) -> Vec<Vec3> {
     let mut left: Vec<Vec3> = faces.iter().map(|face| mesh.face_normal(*face)).collect();
     left.retain(|normal| *normal != Vec3::ZERO);
     let mut found = Vec::new();
-    // It starts from a direction that is there, then goes to the middle of what is close.
     while let Some(first) = left.first() {
         let mut direction = *first;
         for _ in 0..4 {
@@ -174,6 +217,13 @@ fn directions(mesh: &EditMesh, faces: &[u32], limit: f32) -> Vec<Vec3> {
     found
 }
 
+/// The closest direction for each face.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `faces` - The faces to work on. The others are left alone.
+/// * `sides` - The directions.
 fn closest(mesh: &EditMesh, faces: &[u32], sides: &[Vec3]) -> impl Iterator<Item = usize> {
     faces.iter().map(|face| {
         let normal = mesh.face_normal(*face);
@@ -187,6 +237,12 @@ fn closest(mesh: &EditMesh, faces: &[u32], sides: &[Vec3]) -> impl Iterator<Item
 }
 
 /// Moves and resizes faces for them to fill the image, without changing their shape.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+/// * `faces` - The faces to work on. The others are left alone.
 pub fn fit(mesh: &EditMesh, uvs: &mut [Vec2], faces: &[u32]) {
     let corners = faces.iter().flat_map(|face| mesh.face(*face).indices());
     let start = [Vec2::INFINITY, Vec2::NEG_INFINITY];

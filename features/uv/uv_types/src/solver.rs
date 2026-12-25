@@ -29,6 +29,11 @@ struct Rows {
 
 impl Rows {
     /// Entries at the same place are added.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - How many rows there are.
+    /// * `entries` - A row, a column and a value each.
     fn new(size: usize, entries: &[(u32, u32, f64)]) -> Self {
         let ends = ends(size, entries.iter().map(|(row, ..)| *row));
         let mut places: Vec<_> = (0..size).map(|row| range(&ends, row).start).collect();
@@ -56,6 +61,12 @@ impl Rows {
         rows
     }
 
+    /// Rows that are still empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - How many rows there will be.
+    /// * `count` - How many entries there will be.
     fn with_capacity(size: usize, count: usize) -> Self {
         Self {
             ends: Vec::with_capacity(size),
@@ -64,7 +75,12 @@ impl Rows {
         }
     }
 
-    /// `order` has the old place of each unknown, and `places` the new ones.
+    /// The same matrix, with its unknowns in another order.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - The old place of each unknown.
+    /// * `places` - The new place of each unknown.
     fn reordered(&self, order: &[u32], places: &[u32]) -> Self {
         let mut rows = Self::with_capacity(order.len(), self.values.len());
         for old in order {
@@ -77,6 +93,11 @@ impl Rows {
         rows
     }
 
+    /// The columns of a row, with their values.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - Its number.
     fn row(&self, row: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
         let range = range(&self.ends, row);
         let columns = self.columns[range.clone()].iter();
@@ -86,6 +107,11 @@ impl Rows {
 }
 
 /// Where each list ends, from the list of each item.
+///
+/// # Arguments
+///
+/// * `count` - How many lists there are.
+/// * `lists` - The list of each item.
 fn ends(count: usize, lists: impl Iterator<Item = u32>) -> Vec<usize> {
     let mut ends = vec![0; count];
     lists.for_each(|list| ends[list as usize] += 1);
@@ -97,13 +123,23 @@ fn ends(count: usize, lists: impl Iterator<Item = u32>) -> Vec<usize> {
     ends
 }
 
+/// Where a list is among the items.
+///
+/// # Arguments
+///
+/// * `ends` - Where each list ends.
+/// * `list` - Its number.
 fn range(ends: &[usize], list: usize) -> std::ops::Range<usize> {
     list.checked_sub(1).map_or(0, |before| ends[before])..ends[list]
 }
 
 impl System {
-    /// Each entry is a row, a column and a value. Those at the same place are added. The matrix
-    /// must be positive.
+    /// Prepares a matrix, which must be positive.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - How many unknowns there are.
+    /// * `entries` - A row, a column and a value each. Those at the same place are added.
     pub fn new(size: usize, entries: &[(u32, u32, f64)]) -> Self {
         let matrix = Rows::new(size, entries);
         let order = order(&matrix);
@@ -116,6 +152,11 @@ impl System {
 
     /// Computes the triangle row by row. A row only depends on the columns that are reached from
     /// its entries, going from each column to the first row under it.
+    ///
+    /// # Arguments
+    ///
+    /// * `matrix` - The matrix, with its unknowns in this order.
+    /// * `order` - The old place of each unknown.
     fn factor(matrix: &Rows, order: Vec<u32>) -> Self {
         let size = order.len();
         let mut reach = Reach::new(size);
@@ -131,7 +172,6 @@ impl System {
             inverses: vec![0.0; size],
             ends,
         };
-        // How far each column is filled.
         let mut filled: Vec<_> = (0..size)
             .map(|column| range(&system.ends, column).start)
             .collect();
@@ -170,6 +210,10 @@ impl System {
     }
 
     /// Finds the unknowns that give `target`.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What the matrix has to give, for each row.
     pub fn solve(&self, target: &[f64]) -> Vec<f64> {
         let sorted = self.order.iter().map(|unknown| target[*unknown as usize]);
         let mut sorted: Vec<_> = sorted.collect();
@@ -193,6 +237,11 @@ impl System {
         found
     }
 
+    /// The rows of a column of the triangle, with their values.
+    ///
+    /// # Arguments
+    ///
+    /// * `column` - Its number.
     fn column(&self, column: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
         let range = range(&self.ends, column);
         let rows = self.rows[range.clone()].iter().map(|row| *row as usize);
@@ -211,6 +260,11 @@ struct Reach {
 }
 
 impl Reach {
+    /// Nothing is reached yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - How many unknowns there are.
     fn new(size: usize) -> Self {
         Self {
             parents: vec![u32::MAX; size],
@@ -224,7 +278,13 @@ impl Reach {
         self.seen.fill(u32::MAX);
     }
 
-    /// Rows must be asked for in order. A column comes before those that depend on it.
+    /// The columns that a row depends on. Each one comes before those that depend on it. Rows must
+    /// be asked for in order.
+    ///
+    /// # Arguments
+    ///
+    /// * `matrix` - The matrix.
+    /// * `row` - The number of the row.
     fn of(&mut self, matrix: &Rows, row: usize) -> &[u32] {
         self.found.clear();
         self.seen[row] = row as u32;
@@ -239,8 +299,6 @@ impl Reach {
                 }
                 column = *parent as usize;
             }
-            // What was found before may depend on this path, but not the other way around: it is
-            // read from the end.
             self.found.extend(self.path.drain(..).rev());
         }
         self.found.reverse();
@@ -251,6 +309,10 @@ impl Reach {
 /// An order of the unknowns where few of them depend on each other: the matrix is cut in two
 /// parts by a thin line of unknowns, which come last, and each part is cut again. Those that are
 /// linked to nearly everything, such as the tip of a cone, come after all the others.
+///
+/// # Arguments
+///
+/// * `matrix` - The matrix. Only what is linked matters, not the values.
 fn order(matrix: &Rows) -> Vec<u32> {
     let size = matrix.ends.len();
     let mut cutter = Cutter {
@@ -259,7 +321,6 @@ fn order(matrix: &Rows) -> Vec<u32> {
         levels: vec![0; size],
         next: 1,
     };
-    // It is filled from the end.
     let mut order = Vec::with_capacity(size);
     let most = SMALL.max((CROWDED * (size as f64).sqrt()) as usize);
     let is_crowded = |unknown: &u32| range(&matrix.ends, *unknown as usize).len() > most;
@@ -293,13 +354,17 @@ struct Cutter<'a> {
 
 impl Cutter<'_> {
     /// Returns a line, then what is on each side of it.
+    /// What is reached last from anywhere is at an end of the part, which makes a short line. A
+    /// part in several pieces is cut between them.
+    ///
+    /// # Arguments
+    ///
+    /// * `part` - The unknowns to cut.
     fn cut(&mut self, part: Vec<u32>) -> [Vec<u32>; 3] {
-        // The last one that is reached is at an end of the part, which makes a short line.
         let reached = self.walk(part[0]);
         let reached = self.walk(reached[reached.len() - 1]);
         let number = self.parts[part[0] as usize];
         if reached.len() < part.len() {
-            // The others are not linked to these.
             let is_left = |unknown: &u32| self.parts[*unknown as usize] != number;
             let left = part.into_iter().filter(is_left).collect();
             return [Vec::new(), self.split(reached), left];
@@ -318,6 +383,10 @@ impl Cutter<'_> {
     }
 
     /// Makes a new part.
+    ///
+    /// # Arguments
+    ///
+    /// * `unknowns` - What it is made of.
     fn split(&mut self, unknowns: Vec<u32>) -> Vec<u32> {
         for unknown in &unknowns {
             self.parts[*unknown as usize] = self.next;
@@ -328,6 +397,10 @@ impl Cutter<'_> {
 
     /// The unknowns of a part that are linked to one of them, the closest first. They become
     /// another part.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - The unknown to start from.
     fn walk(&mut self, start: u32) -> Vec<u32> {
         let part = self.parts[start as usize];
         let next = self.next;
@@ -354,7 +427,8 @@ impl Cutter<'_> {
 mod tests {
     use super::*;
 
-    /// A net of ropes held at its border.
+    /// A net of ropes held at its border, with two unknowns that are not linked to the others, and
+    /// one that nothing tells. Most of the triangle stays empty.
     #[test]
     fn it_finds_the_unknowns() {
         let side = 40;
@@ -364,19 +438,16 @@ mod tests {
             for x in 0..side {
                 let here = place(x, y);
                 entries.push((here, here, 4.1));
-                for (is_there, other) in [
+                let others = [
                     (x > 0, here.wrapping_sub(1)),
                     (x + 1 < side, here + 1),
                     (y > 0, here.wrapping_sub(side)),
                     (y + 1 < side, here + side),
-                ] {
-                    if is_there {
-                        entries.push((here, other, -1.0));
-                    }
-                }
+                ];
+                let others = others.into_iter().filter(|(is_there, _)| *is_there);
+                entries.extend(others.map(|(_, other)| (here, other, -1.0)));
             }
         }
-        // Two unknowns that are not linked to the others, and one that nothing tells.
         let size = (side * side) as usize;
         entries.extend([
             (size as u32, size as u32, 2.0),
@@ -393,7 +464,6 @@ mod tests {
             assert!((found - expected).abs() < 1e-9, "{found} {expected}");
         }
         assert_eq!(found[size + 2], 0.0);
-        // Most of the triangle stays empty.
         assert!(system.values.len() < size * 25, "{}", system.values.len());
     }
 }

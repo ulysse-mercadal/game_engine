@@ -37,7 +37,18 @@ pub struct Side {
     pub is_cut: bool,
 }
 
+/// The corners to bring together, by the islands that they are in.
+type Links = BTreeMap<usize, BTreeMap<usize, Vec<[u32; 2]>>>;
+
 impl UvPoints {
+    /// Groups the corners that are at the same place in the image, and next to each other.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `uvs` - The texture coordinates of every corner of the mesh.
+    /// * `faces` - The faces that are shown.
     pub fn new(mesh: &EditMesh, topology: &Topology, uvs: &[Vec2], faces: &[u32]) -> Self {
         let mut found = Self {
             points: vec![u32::MAX; mesh.count(Domain::Corner)],
@@ -63,6 +74,13 @@ impl UvPoints {
         found
     }
 
+    /// The sides of the faces, each one once.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `uvs` - The texture coordinates of every corner of the mesh.
     fn find_sides(&self, mesh: &EditMesh, topology: &Topology, uvs: &[Vec2]) -> Vec<Side> {
         let mut sides = Vec::new();
         for corner in self
@@ -74,7 +92,6 @@ impl UvPoints {
             let fold = fold(mesh, topology, mesh.corner_edge(corner));
             let is_together = fold.is_some_and(|fold| is_same_fold(uvs, &fold));
             let points = [corner, next].map(|corner| self.points[corner as usize]);
-            // The other face has it too.
             let other = fold.map(|fold| fold.ends[0]);
             let other = other.and_then(|ends| {
                 ends.into_iter()
@@ -92,6 +109,7 @@ impl UvPoints {
         sides
     }
 
+    /// The sides of the faces, each one once.
     pub fn sides(&self) -> &[Side] {
         &self.sides
     }
@@ -102,6 +120,11 @@ impl UvPoints {
     }
 
     /// The points around a face that is shown.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `face` - Its number in the mesh.
     pub fn face_points<'a>(
         &'a self,
         mesh: &EditMesh,
@@ -112,6 +135,10 @@ impl UvPoints {
     }
 
     /// The points that have a corner in this list.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - Whether each corner of the mesh is in the list.
     pub fn of_corners(&self, corners: &[bool]) -> Vec<bool> {
         let points = self.corners.iter();
         let is_in = |own: &Vec<u32>| own.iter().any(|corner| corners[*corner as usize]);
@@ -119,6 +146,11 @@ impl UvPoints {
     }
 
     /// Changes a list of corners for those that are shown.
+    ///
+    /// # Arguments
+    ///
+    /// * `points` - Whether each point is in the list.
+    /// * `corners` - Whether each corner of the mesh is in the list. It is changed.
     pub fn write_corners(&self, points: &[bool], corners: &mut [bool]) {
         for (own, is_in) in self.corners.iter().zip(points) {
             own.iter()
@@ -127,6 +159,11 @@ impl UvPoints {
     }
 
     /// Changes the texture coordinates to these places.
+    ///
+    /// # Arguments
+    ///
+    /// * `places` - The new place of each point.
+    /// * `uvs` - The texture coordinates of every corner of the mesh.
     pub fn write_places(&self, places: &[Vec2], uvs: &mut [Vec2]) {
         for (own, place) in self.corners.iter().zip(places) {
             own.iter().for_each(|corner| uvs[*corner as usize] = *place);
@@ -134,6 +171,14 @@ impl UvPoints {
     }
 
     /// The points of what is the closest to a place, no further than `distance`.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `element` - What the user works on, from points to islands.
+    /// * `place` - In texture coordinates.
+    /// * `distance` - In texture coordinates.
     pub fn pick(
         &self,
         mesh: &EditMesh,
@@ -172,6 +217,13 @@ impl UvPoints {
         found.unwrap_or_default()
     }
 
+    /// Whether a place is inside a face, in the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `face` - Its number in the mesh.
+    /// * `place` - In texture coordinates.
     fn is_in_face(&self, mesh: &EditMesh, face: u32, place: Vec2) -> bool {
         let points = self.face_points(mesh, face);
         let places = points.map(|point| self.places[point as usize]);
@@ -183,6 +235,13 @@ impl UvPoints {
         crossed.count() % 2 == 1
     }
 
+    /// The points of the island that has a face.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `face` - Its number in the mesh.
     fn island_of(&self, mesh: &EditMesh, topology: &Topology, face: u32) -> Vec<u32> {
         let islands = self.islands(mesh, topology);
         let mut islands = islands.into_iter();
@@ -192,6 +251,12 @@ impl UvPoints {
         self.points_of(mesh, &faces)
     }
 
+    /// The points of some faces, each one once.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `faces` - Their numbers in the mesh.
     fn points_of(&self, mesh: &EditMesh, faces: &[u32]) -> Vec<u32> {
         let points = faces.iter().flat_map(|face| self.face_points(mesh, *face));
         let mut points: Vec<_> = points.collect();
@@ -200,10 +265,22 @@ impl UvPoints {
         points
     }
 
+    /// The faces that are shown, by island.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
     fn islands(&self, mesh: &EditMesh, topology: &Topology) -> Vec<Vec<u32>> {
         islands_in_map(mesh, topology, &self.uvs(mesh), &self.faces)
     }
 
+    /// The texture coordinates of every corner of the mesh. Those that are not shown are at (0,
+    /// 0).
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
     fn uvs(&self, mesh: &EditMesh) -> Vec<Vec2> {
         let mut uvs = vec![Vec2::ZERO; mesh.count(Domain::Corner)];
         self.write_places(&self.places, &mut uvs);
@@ -211,6 +288,12 @@ impl UvPoints {
     }
 
     /// The whole islands that have a point in this list.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `points` - Whether each point is in the list.
     pub fn linked(&self, mesh: &EditMesh, topology: &Topology, points: &[bool]) -> Vec<bool> {
         let mut linked = vec![false; self.places.len()];
         for faces in self.islands(mesh, topology) {
@@ -223,6 +306,14 @@ impl UvPoints {
     }
 
     /// The points in a rectangle, with what goes with them: a face needs its middle in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `element` - What the user works on, from points to islands.
+    /// * `low` - The lowest corner of the rectangle, in texture coordinates.
+    /// * `high` - Its highest corner.
     pub fn in_box(
         &self,
         mesh: &EditMesh,
@@ -265,6 +356,14 @@ impl UvPoints {
     /// Brings islands next to those that they touch on the surface, along the sides whose points
     /// are in this list, and joins them. The largest island of each group stays in place.
     /// Returns the new places of the corners, or `None` if nothing can be joined.
+    /// One of the two sides of an edge is enough, since the user may only see that one as
+    /// selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `points` - Whether each point is in the list.
     pub fn stitch(
         &self,
         mesh: &EditMesh,
@@ -274,6 +373,31 @@ impl UvPoints {
         let mut uvs = self.uvs(mesh);
         let mut islands = self.islands(mesh, topology);
         islands.sort_by_key(|faces| std::cmp::Reverse(faces.len()));
+        let links = self.links(mesh, topology, points, &islands);
+        if links.is_empty() {
+            return None;
+        }
+        bring_islands(mesh, &islands, &links, &mut uvs);
+        let pairs = links.values().flat_map(BTreeMap::values).flatten();
+        self.join(pairs.copied(), &mut uvs);
+        Some(uvs)
+    }
+
+    /// The corners to bring together where islands touch.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `points` - Whether each point is selected.
+    /// * `islands` - The faces of each island.
+    fn links(
+        &self,
+        mesh: &EditMesh,
+        topology: &Topology,
+        points: &[bool],
+        islands: &[Vec<u32>],
+    ) -> Links {
         let mut island_of = vec![usize::MAX; mesh.count(Domain::Face)];
         for (island, faces) in islands.iter().enumerate() {
             faces
@@ -284,8 +408,7 @@ impl UvPoints {
             let point = self.points[corner as usize];
             point != u32::MAX && points[point as usize]
         };
-        // The corners to bring together, by the islands that they are in.
-        let mut links: BTreeMap<usize, BTreeMap<usize, Vec<[u32; 2]>>> = BTreeMap::new();
+        let mut links = Links::new();
         for edge in 0..mesh.count(Domain::Edge) as u32 {
             let Some(fold) = fold(mesh, topology, edge) else {
                 continue;
@@ -293,7 +416,6 @@ impl UvPoints {
             let [one, other] = fold.faces.map(|face| island_of[face as usize]);
             let sides = [0, 1].map(|side| fold.ends.iter().all(|ends| is_chosen(ends[side])));
             let is_between = one != other && one.max(other) != usize::MAX;
-            // One side is enough: the user may only see that one as chosen.
             if is_between && sides.contains(&true) {
                 let to = links.entry(one).or_default().entry(other).or_default();
                 to.extend(fold.ends);
@@ -301,41 +423,16 @@ impl UvPoints {
                 back.extend(fold.ends.map(|[a, b]| [b, a]));
             }
         }
-        if links.is_empty() {
-            return None;
-        }
-        let mut is_placed = vec![false; islands.len()];
-        for start in links.keys() {
-            if std::mem::replace(&mut is_placed[*start], true) {
-                continue;
-            }
-            let mut waiting = vec![*start];
-            while let Some(still) = waiting.pop() {
-                for (moved, pairs) in &links[&still] {
-                    let places = pairs.iter();
-                    let places = places.map(|pair| pair.map(|corner| uvs[corner as usize]));
-                    let bring = similarity(&places.collect::<Vec<_>>());
-                    let Some(bring) = bring.filter(|_| !is_placed[*moved]) else {
-                        continue;
-                    };
-                    for corner in islands[*moved]
-                        .iter()
-                        .flat_map(|it| mesh.face(*it).indices())
-                    {
-                        uvs[corner as usize] = bring(uvs[corner as usize]);
-                    }
-                    is_placed[*moved] = true;
-                    waiting.push(*moved);
-                }
-            }
-        }
-        let pairs = links.values().flat_map(BTreeMap::values).flatten();
-        self.join(pairs.copied(), &mut uvs);
-        Some(uvs)
+        links
     }
 
     /// Puts corners that face each other at the same place, with all those that were already
     /// with them.
+    ///
+    /// # Arguments
+    ///
+    /// * `pairs` - The corners that face each other.
+    /// * `uvs` - The texture coordinates of every corner of the mesh.
     fn join(&self, pairs: impl Iterator<Item = [u32; 2]>, uvs: &mut [Vec2]) {
         let mut groups = Groups::new(self.places.len());
         for [a, b] in pairs {
@@ -355,6 +452,46 @@ impl UvPoints {
     }
 }
 
+/// Moves the islands that are linked next to each other, starting from the largest ones.
+///
+/// # Arguments
+///
+/// * `mesh` - The surface.
+/// * `islands` - The faces of each island, the largest first.
+/// * `links` - Where they touch.
+/// * `uvs` - The texture coordinates of every corner of the mesh.
+fn bring_islands(mesh: &EditMesh, islands: &[Vec<u32>], links: &Links, uvs: &mut [Vec2]) {
+    let mut is_placed = vec![false; islands.len()];
+    for start in links.keys() {
+        if std::mem::replace(&mut is_placed[*start], true) {
+            continue;
+        }
+        let mut waiting = vec![*start];
+        while let Some(still) = waiting.pop() {
+            for (moved, pairs) in &links[&still] {
+                let places = pairs.iter();
+                let places = places.map(|pair| pair.map(|corner| uvs[corner as usize]));
+                let bring = similarity(&places.collect::<Vec<_>>());
+                let Some(bring) = bring.filter(|_| !is_placed[*moved]) else {
+                    continue;
+                };
+                let faces = islands[*moved].iter();
+                let corners = faces.flat_map(|it| mesh.face(*it).indices());
+                corners.for_each(|corner| uvs[corner as usize] = bring(uvs[corner as usize]));
+                is_placed[*moved] = true;
+                waiting.push(*moved);
+            }
+        }
+    }
+}
+
+/// The closest item, if one is close enough.
+///
+/// # Arguments
+///
+/// * `items` - The points of each item.
+/// * `away` - How far an item is.
+/// * `limit` - How far it can be.
 fn closest(
     items: impl Iterator<Item = Vec<u32>>,
     away: impl Fn(&Vec<u32>) -> f32,
@@ -366,12 +503,24 @@ fn closest(
     best.map(|(_, item)| item)
 }
 
+/// How far a place is from the closest point of a line.
+///
+/// # Arguments
+///
+/// * `place` - In texture coordinates.
+/// * `a` - One end of the line.
+/// * `b` - The other end.
 fn distance_to_line(place: Vec2, a: Vec2, b: Vec2) -> f32 {
     let along = (place - a).dot(b - a) / (b - a).length_squared().max(f32::MIN_POSITIVE);
     place.distance(a + (b - a) * along.clamp(0.0, 1.0))
 }
 
 /// The move, turn and size that best bring the second point of each pair on the first one.
+/// `None` if the second points are all at the same place.
+///
+/// # Arguments
+///
+/// * `pairs` - Where each point has to go, then where it is.
 fn similarity(pairs: &[[Vec2; 2]]) -> Option<impl Fn(Vec2) -> Vec2 + use<>> {
     let count = pairs.len() as f32;
     let sum = |index: usize| pairs.iter().map(|pair| pair[index]).sum::<Vec2>();

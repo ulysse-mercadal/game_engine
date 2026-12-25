@@ -49,7 +49,12 @@ pub struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// Nothing if there is no new mesh.
+    /// Changes the mesh, in a way that can be undone. Does nothing without a new mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - The name of the change, in English.
+    /// * `mesh` - The new mesh.
     pub fn run(&mut self, label: &str, mesh: Option<EditMesh>) {
         if let Some(mesh) = mesh {
             let change = ReplaceMesh::new(self.path, mesh);
@@ -103,6 +108,12 @@ impl Panel for UvPanel {
 
 impl UvPanel {
     /// Computes what is shown again if the mesh changed.
+    /// If something else than the gesture changed it, what the user was doing makes no sense
+    /// anymore, and stops.
+    ///
+    /// # Arguments
+    ///
+    /// * `edited` - The mesh to show, if there is one.
     fn follow(&mut self, edited: Option<&Edited>) {
         let Some(edited) = edited else {
             self.shape = None;
@@ -114,7 +125,6 @@ impl UvPanel {
             if gesture.path == edited.path && gesture.knows(&edited.mesh) {
                 return;
             }
-            // Something else changed it: what the user was doing makes no sense anymore.
             self.gesture = None;
         }
         let is_known = |shape: &Shape| Arc::ptr_eq(&shape.mesh, &edited.mesh);
@@ -124,6 +134,14 @@ impl UvPanel {
         }
     }
 
+    /// Draws the image, and returns where it is. `None` if there are no assets.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `response` - The place of the panel, that the user can drag to look elsewhere.
+    /// * `edited` - The mesh that is shown.
     fn image(
         &mut self,
         ui: &Ui,
@@ -140,7 +158,14 @@ impl UvPanel {
         Some(place)
     }
 
-    /// The mouse and the keyboard.
+    /// Does what the mouse and the keyboard ask for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `response` - The place of the image, that the user can click and drag.
+    /// * `place` - Where the image is on the screen.
+    /// * `work` - What changes the mesh.
     fn work(&mut self, ui: &Ui, response: &Response, place: &ImagePlace, work: &mut Work) {
         let Some(shape) = &self.shape else {
             return;
@@ -181,6 +206,14 @@ impl UvPanel {
         self.keys(ui, place, pointer, work);
     }
 
+    /// Does what a key that was just pressed asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `place` - Where the image is on the screen.
+    /// * `pointer` - Where the mouse is, on the screen.
+    /// * `work` - What changes the mesh.
     fn keys(&mut self, ui: &Ui, place: &ImagePlace, pointer: Pos2, work: &mut Work) {
         let Some(shape) = &self.shape else {
             return;
@@ -196,7 +229,6 @@ impl UvPanel {
                 return;
             }
         }
-        // The island under the mouse.
         for (modifiers, is_added) in [(Modifiers::NONE, true), (Modifiers::SHIFT, false)] {
             if is_pressed(ui, modifiers, Key::L) {
                 let mut selected = shape.selected.clone();
@@ -217,6 +249,13 @@ impl UvPanel {
     }
 
     /// The buttons at the top left of the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `area` - The place of the panel.
+    /// * `edited` - The mesh that is shown.
     fn controls(&mut self, ui: &mut Ui, ctx: &mut PanelContext, area: Rect, edited: &Edited) {
         let place = Rect::from_min_size(area.min + vec2(10.0, 10.0), vec2(area.width(), 28.0));
         let layout = Layout::left_to_right(Align::Center);
@@ -261,6 +300,13 @@ impl UvPanel {
     }
 
     /// What the plugins bring to the menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the panel is drawn.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `edited` - The mesh that is shown.
+    /// * `is_enabled` - Whether the mesh can be changed now.
     fn operations(
         &mut self,
         ui: &mut Ui,
@@ -297,6 +343,11 @@ impl UvPanel {
     }
 
     /// Uses what an operation gave, unless the mesh changed meanwhile.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `edited` - The mesh that is shown.
     fn take_result(&mut self, ctx: &mut PanelContext, edited: &Edited) {
         let Some(result) = self.running.as_ref().and_then(Running::result) else {
             return;
@@ -323,6 +374,16 @@ impl UvPanel {
 }
 
 /// Selects what is in a rectangle. Returns where it started until the button goes up.
+///
+/// # Arguments
+///
+/// * `ui` - Where the panel is drawn.
+/// * `shape` - What the panel shows of the mesh.
+/// * `place` - Where the image is on the screen.
+/// * `element` - What the user works on, from points to islands.
+/// * `corner` - Where the rectangle started, on the screen.
+/// * `pointer` - Where the mouse is, on the screen.
+/// * `work` - What changes the mesh.
 fn drag_box(
     ui: &Ui,
     shape: &Shape,
@@ -364,6 +425,14 @@ fn drag_box(
     None
 }
 
+/// The points of what is under the mouse, or close to it.
+///
+/// # Arguments
+///
+/// * `shape` - What the panel shows of the mesh.
+/// * `place` - Where the image is on the screen.
+/// * `element` - What the user works on, from points to islands.
+/// * `mouse` - Where it is, on the screen.
 fn pick(shape: &Shape, place: &ImagePlace, element: Element, mouse: Pos2) -> Vec<u32> {
     let size = place.size.as_vec2() * place.scale;
     let reach = REACH / size.min_element();
@@ -375,6 +444,12 @@ fn pick(shape: &Shape, place: &ImagePlace, element: Element, mouse: Pos2) -> Vec
 
 /// The new selection after a click on some points. Shift adds them, or takes them away if they
 /// all were there. `None` if nothing changes.
+///
+/// # Arguments
+///
+/// * `selected` - Whether each point is selected.
+/// * `picked` - The points under the mouse.
+/// * `modifiers` - The keys that are held.
 fn click(selected: &[bool], picked: &[u32], modifiers: Modifiers) -> Option<Vec<bool>> {
     let were_there = picked.iter().all(|point| selected[*point as usize]);
     let mut new = match modifiers.shift {
@@ -388,6 +463,12 @@ fn click(selected: &[bool], picked: &[u32], modifiers: Modifiers) -> Option<Vec<
 }
 
 /// Whether the user just pressed a key with exactly these modifiers, not while writing.
+///
+/// # Arguments
+///
+/// * `ui` - Where the panel is drawn.
+/// * `modifiers` - The keys to hold, and no others.
+/// * `key` - The key to press.
 fn is_pressed(ui: &Ui, modifiers: Modifiers, key: Key) -> bool {
     let is_busy = ui.ctx().text_edit_focused() || ui.memory(|it| it.top_modal_layer().is_some());
     !is_busy
@@ -398,10 +479,22 @@ fn is_pressed(ui: &Ui, modifiers: Modifiers, key: Key) -> bool {
         })
 }
 
+/// The shortcut of a key alone.
+///
+/// # Arguments
+///
+/// * `key` - The key to press.
 fn plain(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
 }
 
+/// The lines of a menu. Returns the one that was just clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where the panel is drawn.
+/// * `looks` - What the lines do.
+/// * `is_enabled` - Whether the mesh can be changed now.
 fn change_entries(
     ui: &mut Ui,
     looks: &'static [ChangeLook],

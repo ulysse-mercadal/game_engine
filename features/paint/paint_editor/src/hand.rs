@@ -95,7 +95,7 @@ pub trait Shown {
     ///
     /// # Arguments
     ///
-    /// * `place` - where the click is, on the screen.
+    /// * `place` - Where the click is, on the screen.
     fn selects_at(&self, place: Pos2) -> bool;
 }
 
@@ -149,7 +149,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - where the image is shown.
+    /// * `ui` - Where the image is shown.
     fn take_waiting(&mut self, ui: &Ui) -> Vec<Move> {
         let waiting = self.painting.waiting.take_if(|it| it.place == self.place);
         let is_current = |it: &Waiting| {
@@ -166,9 +166,9 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - where the image is shown.
-    /// * `shown` - what is under the mouse.
-    /// * `waiting` - what the last frame left.
+    /// * `ui` - Where the image is shown.
+    /// * `shown` - What is under the mouse.
+    /// * `waiting` - What the last frame left.
     fn moves(&self, ui: &Ui, shown: &impl Shown, waiting: Vec<Move>) -> (Vec<Move>, bool) {
         let mut all = waiting;
         let mut is_click_elsewhere = false;
@@ -190,8 +190,8 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - where the image is shown.
-    /// * `place` - where the button went down, on the screen.
+    /// * `ui` - Where the image is shown.
+    /// * `place` - Where the button went down, on the screen.
     fn is_ours(&self, ui: &Ui, place: Pos2) -> bool {
         let Response { id, layer_id, .. } = *self.response;
         if !self.response.rect.contains(place) || ui.ctx().layer_id_at(place) != Some(layer_id) {
@@ -216,8 +216,8 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - where the image is shown.
-    /// * `moves` - what the user did, all of it for the brush.
+    /// * `ui` - Where the image is shown.
+    /// * `moves` - What the user did, all of it for the brush.
     fn wait(&mut self, ui: &Ui, moves: Vec<Move>) {
         let moves = from_press(moves);
         let Some(image) = self
@@ -243,9 +243,9 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - where the image is shown.
-    /// * `shown` - what is under the mouse.
-    /// * `moves` - what the user did.
+    /// * `ui` - Where the image is shown.
+    /// * `shown` - What is under the mouse.
+    /// * `moves` - What the user did.
     fn press(&mut self, ui: &Ui, shown: &impl Shown, moves: Vec<Move>) -> bool {
         let moves = from_press(moves);
         let Some(Move::Press(place, modifiers)) = moves.first().copied() else {

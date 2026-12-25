@@ -16,10 +16,16 @@ pub struct Chart {
 }
 
 impl Chart {
-    /// `faces` are together, see [`islands_of_seams`](crate::islands_of_seams).
+    /// Cuts a part of a surface out. It has its own numbers for corners, for a small part of a
+    /// large mesh to stay cheap.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The surface.
+    /// * `topology` - How the faces and the edges of the mesh touch.
+    /// * `faces` - Faces that are together, see [`islands_of_seams`](crate::islands_of_seams).
     pub fn new(mesh: &EditMesh, topology: &Topology, faces: &[u32]) -> Self {
         let mut chart = Self::default();
-        // Corners have positions in the chart, for a small part of a large mesh to stay cheap.
         let corners = faces.iter().flat_map(|face| mesh.face(*face).indices());
         let corners: Vec<u32> = corners.collect();
         let places = corners.iter().zip(0..);
