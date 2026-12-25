@@ -1,7 +1,7 @@
 use crate::{Clip, Pose};
 use glam::{Quat, Vec3};
 use scene_types::Transform;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Where a bone goes. The parts that nothing moves have no value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -53,6 +53,19 @@ impl PartialPlace {
         place.translation = self.translation.unwrap_or(place.translation);
         place.rotation = self.rotation.unwrap_or(place.rotation);
         place.scale = self.scale.unwrap_or(place.scale);
+    }
+
+    /// Takes the parts of another place that this one does not have.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - where to take them
+    pub fn or(self, other: Self) -> Self {
+        Self {
+            translation: self.translation.or(other.translation),
+            rotation: self.rotation.or(other.rotation),
+            scale: self.scale.or(other.scale),
+        }
     }
 
     /// Goes to another place.
@@ -135,6 +148,7 @@ impl BlendedPose {
     ) {
         let weight = sample.weight.clamp(0.0, 1.0);
         let is_whole = sample.mix == Mix::Replace;
+        let has_others = is_whole && !self.bones.is_empty();
         for track in &clip.tracks {
             let Some(rest) = rest(&track.bone) else {
                 continue;
@@ -146,11 +160,12 @@ impl BlendedPose {
                 Mix::Cover | Mix::Replace => place.cover(&now, &rest, weight, is_whole),
             }
         }
-        if !is_whole {
+        if !has_others {
             return;
         }
+        let moved: HashSet<_> = clip.tracks.iter().map(|it| it.bone.as_str()).collect();
         for (name, place) in &mut self.bones {
-            let is_moved = clip.tracks.iter().any(|track| track.bone == *name);
+            let is_moved = moved.contains(name.as_str());
             if let Some(rest) = rest(name).filter(|_| !is_moved) {
                 place.cover(&PartialPlace::default(), &rest, weight, true);
             }

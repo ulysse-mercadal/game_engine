@@ -9,8 +9,8 @@ use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, Hidden, Material, Mesh, MeshInstance, Transform};
 use skeleton_types::{
-    Bone, Clip, ClipLayer, ClipPlayer, Influence, Influences, Moves, Skeleton, SkeletonBone, Skin,
-    Track, Values,
+    Bone, Clip, ClipLayer, ClipPlayer, Influence, Influences, Moves, Rest, Skeleton, SkeletonBone,
+    Skin, Track, Values,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -302,6 +302,9 @@ fn clips_are_mixed_and_leave_bones_at_rest() {
     }
     assert!((heights[1] - 1.5).abs() < 1e-3, "{heights:?}");
     assert_eq!([heights[0], heights[2], heights[3]], [3.0, 0.0, 0.0]);
+    // Nothing moves the hand since the layer is gone.
+    assert_eq!(y(&studio, hand), 1.0);
+    assert!(!studio.engine.world().has::<Rest>(hand));
 }
 
 /// Holds a bone 3 meters above its parent.
