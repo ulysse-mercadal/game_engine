@@ -26,7 +26,7 @@ use editor_api::{
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
+use engine_api::{Assets, Command, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
 use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
@@ -40,6 +40,8 @@ pub struct Editor {
     pub(crate) engine: Engine,
     pub(crate) panels: Panels,
     pub(crate) history: History,
+    /// What takes back the changes that are only shown, see [`Commands::hold`].
+    held: Vec<Box<dyn Command>>,
     /// See [`crate::game`].
     pub(crate) game: Option<Game>,
     /// `None` if they cannot be read.
@@ -94,6 +96,7 @@ impl Default for Editor {
             engine,
             panels,
             history: History::default(),
+            held: Vec::new(),
             game: None,
             gamepads: None,
             captured: None,
@@ -211,16 +214,19 @@ impl Editor {
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
+        self.release();
         for preview in commands.take_previews() {
-            if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
-                self.report("scene", error.to_string());
-            }
+            _ = self.show(preview);
             ui.request_repaint();
         }
         let requests = commands.take();
         let has_requests = !requests.is_empty();
         for request in requests {
             self.run(request);
+        }
+        for command in commands.take_held() {
+            let inverse = self.show(command);
+            self.held.extend(inverse);
         }
         if let Some(scene) = commands.take_scene() {
             self.leave_scene(ui.ctx(), Next::OpenFile(scene));
@@ -255,18 +261,36 @@ impl Editor {
         }
     }
 
+    /// Makes a change that the user does not know about. Returns what takes it back.
+    fn show(&mut self, command: Box<dyn Command>) -> Option<Box<dyn Command>> {
+        let result = apply_safely(command, self.engine.world_mut());
+        result
+            .inspect_err(|error| self.report("scene", error.to_string()))
+            .ok()
+    }
+
+    /// Goes back to the scene without what is only shown.
+    pub(crate) fn release(&mut self) {
+        while let Some(inverse) = self.held.pop() {
+            _ = self.show(inverse);
+        }
+    }
+
     /// Makes a change that can be undone.
     pub fn run(&mut self, request: Request) {
+        self.release();
         let result = self.history.run(self.engine.world_mut(), request);
         self.finish_change(result);
     }
 
     pub fn undo(&mut self) {
+        self.release();
         let result = self.history.undo(self.engine.world_mut());
         self.finish_change(result);
     }
 
     pub fn redo(&mut self) {
+        self.release();
         let result = self.history.redo(self.engine.world_mut());
         self.finish_change(result);
     }

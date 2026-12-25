@@ -91,6 +91,7 @@ impl Editor {
             gesture: None,
             command: Box::new(command),
         };
+        self.release();
         let result = self.history.run(self.engine.world_mut(), request);
         let shown = result.map_err(|error| error.to_string())?;
         self.finish_change(Ok(shown));
