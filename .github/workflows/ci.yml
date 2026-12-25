@@ -132,9 +132,11 @@ jobs:
     needs: [lint, linux, linux-release, windows, macos, macos-check, miri]
     runs-on: ubuntu-latest
     steps:
-      - name: Check that no job failed
+      # GitHub has more words for a job that did not run than `failure` and `cancelled`. One that
+      # never got a machine is `abandoned`.
+      - name: Check that every job passed, or had nothing to do
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          ! grep -qE 'failure|cancelled' <<< "$RESULTS"
+          [[ "$RESULTS" =~ ^((success|skipped)( |$))+$ ]]
