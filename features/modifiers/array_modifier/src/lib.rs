@@ -1,7 +1,7 @@
 //! Repeats a mesh in a line.
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, NearPoints};
+use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix, NearPoints};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::{Affine3A, Vec3};
@@ -49,9 +49,6 @@ impl Default for Array {
     }
 }
 
-/// More would fill the memory before the user can change their mind.
-const MAX_VERTICES: usize = 20_000_000;
-
 impl Modifier for Array {
     fn objects(&self) -> Vec<Entity> {
         self.object.into_iter().collect()
@@ -59,8 +56,12 @@ impl Modifier for Array {
 
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
         let count = mesh.count(Domain::Vertex);
-        if count.saturating_mul(self.count as usize) > MAX_VERTICES {
-            return Err(ModifierError::new("there would be too many vertices"));
+        if count
+            .max(mesh.count(Domain::Face))
+            .saturating_mul(self.count as usize)
+            > LARGEST
+        {
+            return Err(ModifierError::too_large());
         }
         let step = self.step(mesh, places);
         let mut place = Affine3A::IDENTITY;
