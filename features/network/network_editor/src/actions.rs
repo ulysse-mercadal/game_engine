@@ -29,6 +29,7 @@ pub struct CreateGame {}
 
 impl Action for CreateGame {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
+        ctx.check_stopped()?;
         match SceneScript::is_in(ctx.world) {
             true => Err(ActionError::new(tr("The scene already has a protocol"))),
             false => Ok(()),
@@ -76,6 +77,7 @@ pub struct WriteProtocol {
 
 impl Action for WriteProtocol {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
+        ctx.check_stopped()?;
         let path = path_of(ctx.world, self.script.as_deref())?;
         let there = read(ctx.world, &path)?.unwrap_or_default();
         match self.expected.as_ref().is_none_or(|text| *text == there) {
