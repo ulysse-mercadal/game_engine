@@ -7,7 +7,7 @@ use engine_api::ecs::Entity;
 use glam::{Affine3A, Vec3};
 use scene_editor_types::MeshShape;
 use scene_types::{GlobalTransform, Mesh};
-use skeleton_types::{Influences, Skeleton, Skin, find_around};
+use skeleton_types::{Binding, Influences, Skeleton, Skin, find_around};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -68,9 +68,10 @@ fn with_moves<R>(
     let skin = world.get::<Skin>(entity)?;
     let place = world.get::<GlobalTransform>(entity)?;
     let assets = world.resource::<Assets>()?;
-    let skeleton = assets.get::<Skeleton>(&skin.skeleton)?;
     let (_, mesh_revision) = assets.get_with_revision::<Mesh>(name)?;
     let (influences, revision) = assets.get_with_revision::<Influences>(name)?;
+    let binding = world.get::<Binding>(entity);
+    let skeleton = Skeleton::of(&assets, &skin, binding.as_deref(), influences)?;
     let names = skeleton.bones.iter().map(|bone| bone.name.as_str());
     let bones = find_around(&View(world), entity, names).into_iter();
     let places = bones.map(|bone| Some(world.get::<GlobalTransform>(bone?)?.affine));

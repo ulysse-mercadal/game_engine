@@ -13,4 +13,4 @@ pub use bones::{Bone, Links, Rest, all_below, find_around, find_below};
 pub use clip::{Clip, Moves, Pose, Track, Values};
 pub use player::{ClipLayer, ClipPlayer, Fading};
 pub use pose::{BlendedPose, ClipSample, Mix, PartialPlace};
-pub use skin::{Influence, Influences, InfluencesError, Skeleton, SkeletonBone, Skin};
+pub use skin::{Binding, Influence, Influences, InfluencesError, Skeleton, SkeletonBone, Skin};

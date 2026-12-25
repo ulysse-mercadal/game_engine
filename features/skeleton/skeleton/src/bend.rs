@@ -7,7 +7,7 @@ use glam::Affine3A;
 use render_api::{ExtractContext, RenderError};
 use scene_render_types::{DeformedMeshes, MeshDeformer};
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
-use skeleton_types::{Influences, Skeleton, Skin, find_around};
+use skeleton_types::{Binding, Influences, Skeleton, Skin, find_around};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -45,10 +45,12 @@ impl MeshDeformer for BendMeshes {
             meshes.map(move |mesh| (entity, skin, mesh, place))
         });
         for (entity, skin, instance, place) in one.iter().chain(several) {
-            let Some(content) = Content::find(&assets, skin, instance) else {
+            let Some(content) =
+                Content::find(&assets, skin, world.get(entity).as_deref(), instance)
+            else {
                 continue;
             };
-            let Some(moves) = moves(world, entity, content.skeleton, place) else {
+            let Some(moves) = moves(world, entity, &content.skeleton, place) else {
                 continue;
             };
             if new.bender.is_none() {
@@ -86,17 +88,30 @@ pub struct Content<'a> {
     pub name: &'a str,
     pub mesh: &'a Mesh,
     pub influences: &'a Influences,
-    pub skeleton: &'a Skeleton,
+    pub skeleton: Skeleton,
     /// Of the mesh and of the influences.
     pub revisions: [u64; 2],
 }
 
 impl<'a> Content<'a> {
-    fn find(assets: &'a Assets, skin: &Skin, instance: &'a MeshInstance) -> Option<Self> {
+    /// What bends a mesh, or `None` if something is missing.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - where to look
+    /// * `skin` - the one of the object
+    /// * `binding` - the one of the object, if it has one
+    /// * `instance` - the mesh
+    fn find(
+        assets: &'a Assets,
+        skin: &Skin,
+        binding: Option<&Binding>,
+        instance: &'a MeshInstance,
+    ) -> Option<Self> {
         let name = &instance.mesh;
         let (mesh, mesh_revision) = assets.get_with_revision::<Mesh>(name)?;
         let (influences, revision) = assets.get_with_revision::<Influences>(name)?;
-        let skeleton = assets.get::<Skeleton>(&skin.skeleton)?;
+        let skeleton = Skeleton::of(assets, skin, binding, influences)?;
         // An empty buffer cannot be bound.
         let is_empty = skeleton.bones.is_empty() || mesh.indices().is_empty();
         (!is_empty && influences.fits(mesh)).then_some(Self {
