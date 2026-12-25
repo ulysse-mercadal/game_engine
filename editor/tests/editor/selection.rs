@@ -113,6 +113,19 @@ fn an_angle_changes_without_the_others() {
 }
 
 #[test]
+fn an_infinite_angle_is_refused() {
+    let (mut window, [lamp, _]) = open_with_lamps();
+    click(&mut window, "A");
+    let before = *window.state().world().get::<Transform>(lamp).unwrap();
+    for text in ["inf", "1/0", "0/0"] {
+        write_number(&mut window, "Rotation X", text);
+        no_message(&window);
+        let after = *window.state().world().get::<Transform>(lamp).unwrap();
+        assert_eq!(after, before, "{text}");
+    }
+}
+
+#[test]
 fn a_mixed_box_stays_when_something_else_changes() {
     let mut window = open_with(TestPlugin, TestPanels::default());
     let world = window.state_mut().world_mut();
@@ -234,14 +247,14 @@ fn objects_are_turned_off_from_their_properties() {
 fn values_go_from_an_object_to_another() {
     let (mut window, lamps) = open_with_lamps();
     click(&mut window, "A");
-    click(&mut window, "Options de PointLight");
+    click(&mut window, "Options de Lumière ponctuelle");
     click(&mut window, "Copier les valeurs");
     click(&mut window, "B");
-    click(&mut window, "Options de Transform");
+    click(&mut window, "Options de Placement");
     let paste = window.get_by_role_and_label(Role::Button, "Coller les valeurs");
     assert!(paste.accesskit_node().is_disabled());
     press(&mut window, Modifiers::NONE, Key::Escape);
-    click(&mut window, "Options de PointLight");
+    click(&mut window, "Options de Lumière ponctuelle");
     click(&mut window, "Coller les valeurs");
     let world = window.state().world();
     let ranges = lamps.map(|lamp| world.get::<PointLight>(lamp).unwrap().range);

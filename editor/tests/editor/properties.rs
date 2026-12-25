@@ -3,9 +3,9 @@ use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, Vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::Entity;
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use light_types::PointLight;
-use scene_types::{Layer, Transform};
+use scene_types::{Layer, Name, Transform};
 
 /// A window with one selected object for each of these lists.
 fn open_with_lists<const N: usize>(all: [&[f32]; N]) -> (Window, [Entity; N]) {
@@ -142,6 +142,7 @@ fn a_temperature_starts_at_the_light_of_the_day() {
     let mut window = open();
     let lamp = find(window.state().world(), "Lamp");
     click(&mut window, "Lamp");
+    click(&mut window, "Source");
     click_box(&mut window, "Température");
     let world = window.state().world();
     let light = world.get::<PointLight>(lamp).unwrap();
@@ -192,5 +193,84 @@ fn a_light_is_limited_to_a_layer() {
     click(&mut window, "Décor");
     let world = window.state().world();
     assert_eq!(world.get::<PointLight>(lamp).unwrap().layers, ["Décor"]);
+    no_message(&window);
+}
+
+#[test]
+fn a_group_stays_open_for_the_next_object() {
+    let mut window = open();
+    let light = PointLight::default();
+    let name = Name("Other".to_owned());
+    let world = window.state_mut().world_mut();
+    let other = world.spawn((name, Transform::default(), light)).unwrap();
+    click(&mut window, "Lamp");
+    let radius = |window: &Window| {
+        let field = window.query_by_role_and_label(Role::SpinButton, "Rayon");
+        field.is_some()
+    };
+    assert!(!radius(&window), "it starts closed");
+    click(&mut window, "Source");
+    write_number(&mut window, "Rayon", "0.5");
+    window.state_mut().selection().select(other);
+    window.run_steps(3);
+    assert!(radius(&window));
+    click(&mut window, "Source");
+    click(&mut window, "Lamp");
+    assert!(!radius(&window));
+    let lamp = find(window.state().world(), "Lamp");
+    assert_eq!(light_of(&window, lamp).radius, 0.5);
+    no_message(&window);
+}
+
+#[test]
+fn components_have_a_name_in_the_language_of_the_user() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    for name in ["Placement", "Lumière ponctuelle"] {
+        assert!(is_shown(&window, name), "{name}");
+    }
+    assert!(!is_shown(&window, "PointLight"));
+    no_message(&window);
+}
+
+/// What the title of the fields of [`Grouped`] says while it is closed.
+fn together(window: &Window) -> Option<String> {
+    let title = window.get_by_role_and_label(Role::Button, "Together");
+    title.value()
+}
+
+#[test]
+fn a_closed_group_tells_what_is_inside() {
+    let mut window = open_with(TestPlugin, TestPanels::default());
+    let grouped = [Paint::Mix(1, 2), Paint::None].map(|paint| Grouped {
+        paint,
+        place: Vec4::new(1.0, 2.0, 3.0, 4.0),
+        pick: "id_1".to_owned(),
+    });
+    let world = window.state_mut().world_mut();
+    let objects = grouped.map(|grouped| world.spawn(grouped).unwrap());
+    window.state_mut().selection().select(objects[0]);
+    window.run_steps(3);
+    let text = "Mix · 1.00, 2.00, 3.00, 4.00 · First";
+    assert_eq!(together(&window).as_deref(), Some(text));
+    window.state_mut().selection().select_all(objects);
+    window.run_steps(3);
+    let text = "— · 1.00, 2.00, 3.00, 4.00 · First";
+    assert_eq!(together(&window).as_deref(), Some(text));
+    no_message(&window);
+}
+
+#[test]
+fn two_values_of_the_same_type_open_one_by_one() {
+    let panels = TestPanels::default();
+    panels.0.lock().unwrap().values = 2;
+    let mut window = open_with(TestPlugin, panels);
+    open_tab(&mut window, "Test");
+    let title = window.get_all_by_role_and_label(Role::Button, "Together");
+    title.last().expect("there are two").click();
+    window.run_steps(3);
+    let titles = window.get_all_by_role_and_label(Role::Button, "Together");
+    let are_closed: Vec<_> = titles.map(|title| title.value().is_some()).collect();
+    assert_eq!(are_closed, [true, false]);
     no_message(&window);
 }

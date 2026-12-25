@@ -28,7 +28,7 @@ impl EditorPlugin for LightEditor {
         let color = FieldLook::new("color", "Color").kind(FieldKind::Color);
         let shadows = shadows();
         let layers = FieldLook::new("layers", "Lit layers").kind(FieldKind::Layer);
-        let layers = layers.absent("All layers");
+        let layers = layers.absent("All layers").closed();
         let temperature = FieldLook::new("temperature", "Temperature")
             .unit("K")
             .decimals(0)
@@ -37,6 +37,8 @@ impl EditorPlugin for LightEditor {
             .absent("From the color");
         registrar.component(
             ComponentLook::new("light.point", Icon::PointLight)
+                .named("Point light")
+                .group("Source", &["temperature", "radius", "mask"])
                 .field(color.clone())
                 .field(temperature.clone())
                 .field(
@@ -54,6 +56,7 @@ impl EditorPlugin for LightEditor {
         );
         registrar.component(
             ComponentLook::new("light.directional", Icon::Sun)
+                .named("Sun light")
                 .field(color)
                 .field(temperature)
                 .field(

@@ -79,6 +79,25 @@ fn ping(window: &Window, player: usize) -> Duration {
 }
 
 #[test]
+fn a_field_with_wrong_options_does_not_stop_the_plugin() {
+    for options in ["min = 200", "bits = 1000000000", "bits = 64"] {
+        let copy = Copy::new();
+        let mut window = open_network(&copy);
+        let field = format!("{{ \"x\", \"fixed\", {options} }}");
+        let text = format!("message(\"a\", {{ from = \"server\", fields = {{ {field} }} }})\n");
+        std::fs::write(copy.0.path().join(SCRIPT), text).unwrap();
+        click(&mut window, "Lancer les jeux");
+        window.run_steps(5);
+        let messages = window.state().messages();
+        let mut texts = messages.iter().map(|message| &message.text);
+        assert!(
+            !texts.any(|text| text.contains("network_library")),
+            "{options}"
+        );
+    }
+}
+
+#[test]
 fn each_player_moves_its_object_in_every_game() {
     let copy = Copy::new();
     let mut window = open_network(&copy);
@@ -120,6 +139,9 @@ fn each_player_moves_its_object_in_every_game() {
 fn a_player_can_have_a_bad_network() {
     let copy = Copy::new();
     let mut window = open_network(&copy);
+    let groups = window.get_all_by_role_and_label(Role::Button, "Défauts simulés");
+    let place = groups.map(|it| it.rect().center()).next().unwrap();
+    click_at(&mut window, place);
     // The first one, of the first player.
     let field = |window: &Window| {
         let mut fields = window.get_all_by_role_and_label(Role::SpinButton, "Délai");

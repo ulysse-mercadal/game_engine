@@ -12,11 +12,14 @@
   "Low": "Basse",
   "Mask": "Masque",
   "Medium": "Moyenne",
+  "Point light": "Lumière ponctuelle",
   "Quality": "Qualité",
   "Radius": "Rayon",
   "Range": "Portée",
   "Range of the shadows": "Portée des ombres",
   "Shadows": "Ombres",
   "Softness": "Adoucir",
+  "Source": "Source",
+  "Sun light": "Soleil",
   "Temperature": "Température"
 }

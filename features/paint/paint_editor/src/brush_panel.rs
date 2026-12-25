@@ -1,16 +1,19 @@
-use crate::settings::PaintSettings;
+use crate::settings::{BrushValues, PaintSettings};
 use crate::surface::has_uvs;
 use crate::target::{Missing, Target};
 use editor_api::egui::{ScrollArea, Ui};
 use editor_api::ui_kit::{
-    Button, ButtonKind, Icon, Number, Property, caption, check_row, choice, color, icon_button,
-    number, section, tr, tr_with,
+    Block, Button, ButtonKind, ColorPair, Fold, Icon, Number, PairChange, Property, SEPARATOR,
+    axis_toggles, beside, caption, check_row, choice, icon_button, number, size, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::{Assets, Extensions};
 use material_editor_types::{ChosenPart, part_names, parts_of, slots};
-use paint_editor_types::{RADIUS, Reach, blend_modes, falloffs};
+use paint_editor_types::{BrushKind, RADIUS, Reach, blend_modes, falloffs};
 use scene_types::Mesh;
+
+/// The id and the name of something to choose.
+type Named = (&'static str, &'static str);
 
 /// Sides that a new image can have.
 const SIZES: [u32; 5] = [256, 512, 1024, 2048, 4096];
@@ -38,14 +41,16 @@ impl Panel for BrushPanel {
                 &settings,
                 ctx.extensions,
             );
-            section(ui, id.with("texture"), tr("Texture"), 0.0, |ui| {
-                texture_fields(ui, ctx, &mut settings, target.as_ref());
-            });
+            texture_fields(ui, ctx, &mut settings, target.as_ref());
+            ui.add_space(6.0);
             let is_color = target.as_ref().is_ok_and(|it| it.part.is_color) || target.is_err();
-            section(ui, id.with("brush"), tr("Brush"), 0.0, |ui| {
+            let brush = Block::new(id.with("brush"), Icon::Brush, tr("Brush"));
+            brush.show(ui, |ui| {
                 brush_fields(ui, ctx.extensions, &mut settings, is_color);
             });
-            section(ui, id.with("surface"), tr("On the model"), 0.0, |ui| {
+            ui.add_space(6.0);
+            let surface = Block::new(id.with("surface"), Icon::Mesh, tr("On the model"));
+            surface.show(ui, |ui| {
                 surface_fields(ui, &mut settings);
             });
         });
@@ -210,33 +215,12 @@ fn brush_fields(
     if kind.reach == Reach::Area {
         number_field(ui, tr("Tolerance"), &mut settings.tolerance, &level);
     }
-    if kind.has_color {
-        let modes = blend_modes(extensions).into_iter();
-        let modes = modes.map(|mode| (mode.id, mode.label));
-        choose(
-            ui,
-            tr("Blending"),
-            &modes.collect::<Vec<_>>(),
-            &mut values.blend,
-        );
-    }
-    if kind.reach == Reach::Circle {
-        let shapes = falloffs(extensions).into_iter();
-        let shapes = shapes.map(|shape| (shape.id, shape.label));
-        choose(
-            ui,
-            tr("Falloff"),
-            &shapes.collect::<Vec<_>>(),
-            &mut values.falloff,
-        );
-        let spacing = Number {
-            range: 0.01..=5.0,
-            ..Number::default()
-        };
-        number_field(ui, tr("Spacing"), &mut values.spacing, &spacing);
-        if kind.builds_up.is_none() {
-            check_field(ui, tr("Accumulate"), &mut values.builds_up);
-        }
+    let summary = stroke_summary(extensions, &kind, &values);
+    let stroke = Fold::new(ui.scope_id().with("stroke"), tr("Stroke"));
+    if !summary.is_empty() {
+        stroke.closed(&summary).show(ui, |ui| {
+            stroke_fields(ui, extensions, &kind, &mut values);
+        });
     }
     if values != settings.values(&kind) {
         *settings.values_mut(&kind) = values;
@@ -246,6 +230,84 @@ fn brush_fields(
     }
 }
 
+/// How the marks of a stroke mix with the image and follow each other.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `kind` - The current brush.
+/// * `values` - What the user chose for it.
+fn stroke_fields(ui: &mut Ui, extensions: &Extensions, kind: &BrushKind, values: &mut BrushValues) {
+    if kind.has_color {
+        let modes = blend_names(extensions);
+        choose(ui, tr("Blending"), &modes, &mut values.blend);
+    }
+    if kind.reach == Reach::Circle {
+        let shapes = falloff_names(extensions);
+        choose(ui, tr("Falloff"), &shapes, &mut values.falloff);
+        let spacing = Number {
+            range: 0.01..=5.0,
+            ..Number::default()
+        };
+        number_field(ui, tr("Spacing"), &mut values.spacing, &spacing);
+        if kind.builds_up.is_none() {
+            check_field(ui, tr("Accumulate"), &mut values.builds_up);
+        }
+    }
+}
+
+/// What these settings are, for when they are not shown. Empty for a brush that has none.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+/// * `kind` - The current brush.
+/// * `values` - What the user chose for it.
+fn stroke_summary(extensions: &Extensions, kind: &BrushKind, values: &BrushValues) -> String {
+    let name = |all: Vec<Named>, id: &str| {
+        let chosen = all.iter().find(|(known, _)| *known == id).or(all.first());
+        chosen.map(|(_, label)| tr(label).to_owned())
+    };
+    let is_circle = kind.reach == Reach::Circle;
+    let texts = [
+        kind.has_color
+            .then(|| name(blend_names(extensions), &values.blend))
+            .flatten(),
+        is_circle
+            .then(|| name(falloff_names(extensions), &values.falloff))
+            .flatten(),
+        is_circle.then(|| format!("{:.2}", values.spacing)),
+        (is_circle && values.builds_up && kind.builds_up.is_none())
+            .then(|| tr("Accumulate").to_owned()),
+    ];
+    texts
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(SEPARATOR)
+}
+
+/// The id and the name of each way to mix two colors.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+fn blend_names(extensions: &Extensions) -> Vec<Named> {
+    let modes = blend_modes(extensions).into_iter();
+    modes.map(|mode| (mode.id, mode.label)).collect()
+}
+
+/// The id and the name of each shape of the edge of a brush.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+fn falloff_names(extensions: &Extensions) -> Vec<Named> {
+    let shapes = falloffs(extensions).into_iter();
+    shapes.map(|shape| (shape.id, shape.label)).collect()
+}
+
 /// The two colors, and the button to swap them.
 ///
 /// # Arguments
@@ -253,17 +315,16 @@ fn brush_fields(
 /// * `ui` - Where it is drawn.
 /// * `settings` - What the user chose to paint with.
 fn color_fields(ui: &mut Ui, settings: &mut PaintSettings) {
-    let labels = [tr("Color"), tr("Other color")];
-    for (label, value) in labels.into_iter().zip(&mut settings.colors) {
-        let edited = Property::new(label)
-            .show(ui, |ui| color(ui, label, *value))
-            .0;
-        if let Some(edited) = edited {
-            *value = edited.value;
-        }
-    }
-    if swap_button(ui) {
-        settings.colors.reverse();
+    let label = tr("Color");
+    let pair = ColorPair {
+        names: [label, tr("Other color")],
+        swap: tr("Swap"),
+        values: settings.colors,
+    };
+    match Property::new(label).show(ui, |ui| pair.show(ui)).0 {
+        Some(PairChange::Color(index, edited)) => settings.colors[index] = edited.value,
+        Some(PairChange::Swap) => settings.colors.reverse(),
+        None => {}
     }
 }
 
@@ -279,24 +340,30 @@ fn level_fields(ui: &mut Ui, settings: &mut PaintSettings) {
         has_gauge: true,
         ..Number::default()
     };
-    let labels = [tr("Value"), tr("Other value")];
-    for (label, value) in labels.into_iter().zip(&mut settings.levels) {
-        number_field(ui, label, value, &level);
+    let [value, other] = settings.levels.map(f64::from);
+    let label = tr("Value");
+    let other_label = tr("Other value");
+    let half = (ui.available_width() - size::LABEL) / 2.0;
+    let field = |ui: &mut Ui| {
+        beside(
+            ui,
+            half,
+            |ui| number(ui, label, value, &level),
+            |ui| {
+                let is_swapped = icon_button(ui, Icon::Swap, tr("Swap")).clicked();
+                (is_swapped, number(ui, other_label, other, &level))
+            },
+        )
+    };
+    let (first, (is_swapped, second)) = Property::new(label).show(ui, field).0;
+    for (level, edited) in settings.levels.iter_mut().zip([first, second]) {
+        if let Some(edited) = edited {
+            *level = edited.value as f32;
+        }
     }
-    if swap_button(ui) {
+    if is_swapped {
         settings.levels.reverse();
     }
-}
-
-/// Whether the user just swapped the two colors.
-///
-/// # Arguments
-///
-/// * `ui` - Where it is drawn.
-fn swap_button(ui: &mut Ui) -> bool {
-    let name = tr("Swap");
-    let field = |ui: &mut Ui| icon_button(ui, Icon::Swap, name).clicked();
-    Property::new(name).show(ui, field).0
 }
 
 /// How the brush follows the model.
@@ -306,11 +373,45 @@ fn swap_button(ui: &mut Ui) -> bool {
 /// * `ui` - Where it is drawn.
 /// * `settings` - What the user chose to paint with.
 fn surface_fields(ui: &mut Ui, settings: &mut PaintSettings) {
-    for (axis, is_on) in ["X", "Y", "Z"].into_iter().zip(&mut settings.symmetry) {
-        check_field(ui, &tr_with("Symmetry {axis}", &[("axis", &axis)]), is_on);
+    let label = tr("Symmetry");
+    let field = |ui: &mut Ui| axis_toggles(ui, label, settings.symmetry);
+    if let Some(axis) = Property::new(label).show(ui, field).0 {
+        settings.symmetry[axis] = !settings.symmetry[axis];
     }
-    check_field(ui, tr("Occlusion"), &mut settings.skips_hidden);
-    check_field(ui, tr("Front only"), &mut settings.skips_back);
+    let hidden = [
+        (tr("What is hidden"), &mut settings.skips_hidden),
+        (tr("The back"), &mut settings.skips_back),
+    ];
+    let texts = hidden.iter().filter(|(_, is_on)| **is_on);
+    let texts: Vec<_> = texts.map(|(label, _)| *label).collect();
+    let summary = match texts.is_empty() {
+        true => tr("Nothing").to_owned(),
+        false => texts.join(SEPARATOR),
+    };
+    let group = Fold::new(ui.scope_id().with("skipped"), tr("Do not paint"));
+    group.closed(&summary).show(ui, |ui| {
+        for (label, is_on) in hidden {
+            check_field(ui, label, is_on);
+        }
+    });
+    let margin = format!("{} px", settings.margin);
+    let summary = match settings.fades_sides {
+        true => format!("{}{SEPARATOR}{margin}", tr("Soft")),
+        false => margin,
+    };
+    let group = Fold::new(ui.scope_id().with("edges"), tr("Edges of the paint"));
+    group
+        .closed(&summary)
+        .show(ui, |ui| edge_fields(ui, settings));
+}
+
+/// How the paint ends at the edges of what the model shows.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `settings` - What the user chose to paint with.
+fn edge_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     check_field(ui, tr("Soft sides"), &mut settings.fades_sides);
     let mut margin = settings.margin as f32;
     let options = Number {
@@ -363,7 +464,7 @@ fn check_field(ui: &mut Ui, label: &str, value: &mut bool) {
 /// * `label` - Its name, in the language of the user.
 /// * `all` - The id and the name of each one.
 /// * `id` - The one that is chosen. The user can change it.
-fn choose(ui: &mut Ui, label: &str, all: &[(&'static str, &'static str)], id: &mut String) {
+fn choose(ui: &mut Ui, label: &str, all: &[Named], id: &mut String) {
     let names: Vec<_> = all.iter().map(|(_, label)| tr(label)).collect();
     let current = all.iter().position(|(known, _)| known == id).unwrap_or(0);
     let field = |ui: &mut Ui| choice(ui, label, names.get(current).copied(), &names);

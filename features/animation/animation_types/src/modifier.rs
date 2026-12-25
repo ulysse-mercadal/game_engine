@@ -37,6 +37,8 @@ pub struct Parameter {
     pub label: &'static str,
     pub default: f32,
     pub kind: ParameterKind,
+    /// Rarely changed: it is in a group that starts closed.
+    pub is_detail: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

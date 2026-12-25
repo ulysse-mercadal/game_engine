@@ -305,6 +305,9 @@ fn field(module: &Module, member: &StructMember) -> Result<Field, RenderError> {
     }
 }
 
+/// More than any graphics card has. The card tells its own limit.
+const MAX_OUTPUTS: u32 = 32;
+
 /// What the shader gives. A shader that returns a color alone has one output, named
 /// `color`.
 ///
@@ -326,14 +329,18 @@ fn outputs(module: &Module, entry: &EntryPoint) -> Result<Vec<Output>, RenderErr
     outputs.collect()
 }
 
-/// One of the colors that the shader gives.
+/// Reads one of the colors that a shader returns.
 ///
 /// # Arguments
 ///
 /// * `module` - The shader.
-/// * `name` - Its name.
-/// * `ty` - Its type.
-/// * `binding` - Where the shader puts it.
+/// * `name` - The one of the output, for the pipeline and the errors.
+/// * `ty` - What the shader gives.
+/// * `binding` - Where it gives it.
+///
+/// # Errors
+///
+/// Fails without a `@location`, or if no graphics card has so many.
 fn output(
     module: &Module,
     name: &str,
@@ -344,6 +351,10 @@ fn output(
         let message = format!("the output `{name}` must have a `@location`");
         return Err(RenderError::new(message));
     };
+    if *location >= MAX_OUTPUTS {
+        let message = format!("`{name}` has a `@location` that is too large");
+        return Err(RenderError::new(message));
+    }
     let kind = module.types[ty].inner.scalar_kind();
     Ok(Output {
         name: name.to_owned(),
