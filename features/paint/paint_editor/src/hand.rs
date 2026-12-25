@@ -12,7 +12,7 @@ use glam::{Vec2, Vec4};
 use material_types::ReplacePixels;
 use paint_editor_types::{
     Adjusted, Adjusting, Move, Reach, brushes, by_press, draw_circles, from_press, has_release,
-    is_drag, is_pressed, moves, resized,
+    is_drag, is_pressed, is_pressed_on, moves, resized,
 };
 use paint_types::{Brush, Canvas, Pixels, Stroke};
 use scene_types::Image;
@@ -195,39 +195,13 @@ impl Hand<'_> {
             if let Some(Move::Press(place, _)) = part.first().copied() {
                 let is_click = has_release(&part) && !is_drag(&part);
                 is_click_elsewhere = is_click && shown.selects_at(place);
-                is_for_brush = !is_click_elsewhere && self.is_ours(ui, place);
+                is_for_brush = !is_click_elsewhere && is_pressed_on(ui, self.response, place);
             }
             if is_for_brush {
                 all.extend(part);
             }
         }
         (all, is_click_elsewhere)
-    }
-
-    /// Whether the button went down on what shows the image, and nothing over it.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - Where the image is shown.
-    /// * `place` - Where the button went down, on the screen.
-    fn is_ours(&self, ui: &Ui, place: Pos2) -> bool {
-        let Response { id, layer_id, .. } = *self.response;
-        if !self.response.rect.contains(place) || ui.ctx().layer_id_at(place) != Some(layer_id) {
-            return false;
-        }
-        let is_over = |margin: f32| {
-            ui.ctx().viewport(|viewport| {
-                let widgets = viewport.prev_pass.widgets.get_layer(layer_id);
-                let mut above = widgets.skip_while(|it| it.id != id).skip(1);
-                above.any(|it| {
-                    let is_interactive = it.sense.senses_click() || it.sense.senses_drag();
-                    is_interactive && it.interact_rect.expand(margin).contains(place)
-                })
-            })
-        };
-        let is_given = self.response.is_pointer_button_down_on() || self.response.clicked();
-        let reach = ui.style().interaction.interact_radius;
-        !is_over(0.0) && (is_given || !is_over(reach))
     }
 
     /// Keeps what starts with a press for the next frame.

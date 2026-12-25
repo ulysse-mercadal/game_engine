@@ -474,7 +474,8 @@ what is left of each vertex.
 | Escape while painting | Give up the stroke |
 
 With `Symmetry`, `Hand.R` gets on its side what is painted for `Hand.L`. The mesh must
-have the same vertices on both sides of its X axis. A plugin adds a brush with the extension point
+have the same vertices on both sides of its X axis. The brush changes the mesh as it is before its
+modifiers: what they add takes its weights from there. A plugin adds a brush with the extension point
 `rig.weight_brushes` of `rig_editor_types`.
 
 ## Tests

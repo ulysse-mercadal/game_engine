@@ -383,7 +383,7 @@ fn button(pos: Pos2, pressed: bool) -> Event {
 ///
 /// * `window` - The editor.
 /// * `strokes` - The places of the mouse, for each stroke.
-fn draw_in_a_frame(window: &mut Window, strokes: &[&[Pos2]]) {
+pub fn draw_in_a_frame(window: &mut Window, strokes: &[&[Pos2]]) {
     let events = &mut window.input_mut().events;
     for stroke in strokes {
         events.push(Event::PointerMoved(stroke[0]));

@@ -19,7 +19,9 @@ impl EditorPlugin for RigEditor {
     fn manifest(&self) -> Manifest {
         Manifest::new("rig_editor", env!("CARGO_PKG_VERSION"))
             .depends_on("rig")
+            .depends_on("rig_view")
             .depends_on("modeling")
+            .depends_on("overlay")
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {

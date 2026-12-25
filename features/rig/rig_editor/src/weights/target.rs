@@ -1,14 +1,19 @@
 use super::settings::WeightSettings;
 use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use editor_api::WorldView;
+use editor_api::egui::Pos2;
 use editor_api::ui_kit::tr;
 use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity};
 use glam::Affine3A;
+use scene_editor_types::Projection;
 use scene_types::GlobalTransform;
-use skeleton_types::{Binding, Bone, Links, Skeleton, SkeletonBone, Skin, find_around};
+use skeleton_types::{Binding, Bone, Links, Skeleton, SkeletonBone, Skin, bone_ends, find_around};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// How far from a bone a click can be, in points.
+const REACH: f32 = 10.0;
 
 /// The mesh that the user paints, and the bone that gets the weights.
 pub struct Target {
@@ -114,6 +119,51 @@ impl Target {
         let found = find_around(&View(world), self.object, std::iter::once(name));
         found.into_iter().next().flatten()
     }
+
+    /// The bone of the mesh that is drawn at a place of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - the scene
+    /// * `projection` - where points are on the screen
+    /// * `place` - where the mouse is
+    pub fn bone_at(
+        &self,
+        world: WorldView,
+        projection: &Projection,
+        place: Pos2,
+    ) -> Option<Entity> {
+        let links = View(world);
+        let position = |entity| Some(world.get::<GlobalTransform>(entity)?.position());
+        let names = self.bones.iter().map(|bone| bone.name.as_str());
+        let bones = find_around(&links, self.object, names)
+            .into_iter()
+            .flatten();
+        let near = bones.filter_map(|bone| {
+            let start = position(bone)?;
+            let ends = bone_ends(&links, position, bone).into_iter();
+            let lines = ends.filter_map(|end| projection.line([start, end]));
+            let closest = lines
+                .map(|line| distance(line, place))
+                .min_by(f32::total_cmp)?;
+            (closest <= REACH).then_some((closest, bone))
+        });
+        let closest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
+        closest.map(|(_, bone)| bone)
+    }
+}
+
+/// How far a point is from a line that has two ends.
+///
+/// # Arguments
+///
+/// * `line` - its two ends
+/// * `point` - where to measure from
+fn distance(line: [Pos2; 2], point: Pos2) -> f32 {
+    let [a, b] = line;
+    let side = b - a;
+    let along = (point - a).dot(side) / side.length_sq().max(f32::MIN_POSITIVE);
+    a.lerp(b, along.clamp(0.0, 1.0)).distance(point)
 }
 
 /// The object with a mesh that something selected is about.

@@ -4,12 +4,12 @@ use super::target::Target;
 use edit_mesh_types::{EditMesh, ReplaceMesh, StoredMesh};
 use editor_api::egui::{CursorIcon, Key, Modifiers, Pos2, Response, Ui};
 use editor_api::ui_kit::tr;
-use editor_api::{Commands, WorldView};
+use editor_api::{Commands, Selection, WorldView};
 use engine_api::ecs::Resource;
 use engine_api::{Assets, Extensions};
 use glam::Vec2;
 use paint_editor_types::{
-    Adjusted, Adjusting, Move, by_press, draw_circles, is_pressed, moves, resized,
+    Adjusted, Adjusting, Move, by_press, draw_circles, is_pressed, is_pressed_on, moves, resized,
 };
 use paint_types::BrushPath;
 use rig_editor_types::{WeightBrushKind, weight_brushes};
@@ -31,6 +31,18 @@ pub struct Painting {
     stroke: Option<Active>,
     /// The button that is down is for the brush.
     is_held: bool,
+    /// The last frame where a stroke changed the mesh for good.
+    changed: Option<u64>,
+    waiting: Option<Waiting>,
+}
+
+/// What the mouse did after the end of a stroke in the same frame. The next stroke has to start
+/// from what the first one made, which the scene only has in the next frame.
+struct Waiting {
+    moves: Vec<Move>,
+    /// The one of the mesh.
+    path: String,
+    frame: u64,
 }
 
 /// A stroke that goes on.
@@ -113,6 +125,7 @@ pub struct Hand<'a> {
     pub world: WorldView<'a>,
     pub commands: &'a mut Commands,
     pub extensions: &'a Extensions,
+    pub selection: &'a mut Selection,
     pub settings: &'a mut WeightSettings,
     pub painting: &'a mut Painting,
     pub target: &'a Target,
@@ -133,14 +146,12 @@ impl Hand<'_> {
         }
         self.check_stroke(ui);
         let was_held = self.painting.is_held;
-        let mut is_click_elsewhere = false;
-        for part in by_press(moves(ui)) {
-            is_click_elsewhere = self.follow(ui, &part);
-        }
+        let moves = self.take_moves(ui);
+        let is_click_elsewhere = self.follow(ui, &moves);
         self.show();
         let is_down = ui.input(|input| input.pointer.primary_down());
         if !is_down {
-            self.end_stroke();
+            self.end_stroke(ui);
         }
         let is_taken = was_held || self.painting.is_held;
         self.painting.is_held &= is_down;
@@ -184,6 +195,7 @@ impl Hand<'_> {
         };
         let frame = ui.ctx().cumulative_frame_nr();
         if active.frame + 1 < frame || active.path != self.target.path {
+            self.painting.changed = Some(frame);
             return active.finish(self.commands);
         }
         if ui.input(|input| input.key_pressed(Key::Escape)) {
@@ -194,44 +206,101 @@ impl Hand<'_> {
         self.painting.stroke = Some(active);
     }
 
-    /// Does what the mouse did from one press to the next. Returns whether it was a click where
-    /// there is nothing to paint.
+    /// What the mouse did for the brush: what the last frame left, then what is new. What starts on
+    /// something over the view is left out.
     ///
     /// # Arguments
     ///
     /// * `ui` - what has the mouse
-    /// * `part` - what the mouse did, in order
-    fn follow(&mut self, ui: &Ui, part: &[Move]) -> bool {
+    fn take_moves(&mut self, ui: &Ui) -> Vec<Move> {
+        let frame = ui.ctx().cumulative_frame_nr();
+        let waiting = self.painting.waiting.take();
+        let waiting = waiting.filter(|it| it.frame + 1 >= frame && it.path == self.target.path);
+        let is_ours = |part: &Vec<Move>| match part.first() {
+            Some(Move::Press(place, _)) => is_pressed_on(ui, self.view, *place),
+            _ => true,
+        };
+        let new = by_press(moves(ui)).into_iter().filter(is_ours).flatten();
+        waiting
+            .into_iter()
+            .flat_map(|it| it.moves)
+            .chain(new)
+            .collect()
+    }
+
+    /// Does what the mouse did, until a stroke has to wait for the next frame. Returns whether the
+    /// last thing was a click where there is nothing to paint.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - what has the mouse
+    /// * `moves` - what the mouse did, in order
+    fn follow(&mut self, ui: &Ui, moves: &[Move]) -> bool {
         let mut is_click_elsewhere = false;
-        for step in part {
+        for (index, step) in moves.iter().enumerate() {
             if let Move::Press(place, modifiers) = step {
-                self.end_stroke();
-                self.start_stroke(ui, *place, *modifiers);
+                self.end_stroke(ui);
+                if self.painting.changed == Some(ui.ctx().cumulative_frame_nr()) {
+                    self.wait(ui, &moves[index..]);
+                    return false;
+                }
+                self.press(ui, *place, *modifiers);
             }
             self.paint(step.place());
             if matches!(step, Move::Release(_)) {
                 self.show();
-                is_click_elsewhere = self.end_stroke();
+                is_click_elsewhere = self.end_stroke(ui);
             }
         }
         is_click_elsewhere
     }
 
-    /// Starts a stroke, unless the press is for something else: Alt turns around the object, and
-    /// Ctrl selects.
+    /// Keeps moves for the next frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - what has the mouse
+    /// * `moves` - what the mouse did, from a press
+    fn wait(&mut self, ui: &Ui, moves: &[Move]) {
+        self.painting.is_held = true;
+        self.painting.waiting = Some(Waiting {
+            moves: moves.to_vec(),
+            path: self.target.path.clone(),
+            frame: ui.ctx().cumulative_frame_nr(),
+        });
+        ui.ctx().request_repaint();
+    }
+
+    /// Starts a stroke. With Ctrl, selects the bone that is there instead, if there is one. Alt is
+    /// for turning around the object.
     ///
     /// # Arguments
     ///
     /// * `ui` - what has the mouse
     /// * `place` - where the button went down
     /// * `modifiers` - the keys that were held
-    fn start_stroke(&mut self, ui: &Ui, place: Pos2, modifiers: Modifiers) {
-        let is_ours = self.view.is_pointer_button_down_on() || self.view.clicked();
-        let is_ours = is_ours && self.view.rect.contains(place);
-        if !is_ours || modifiers.alt || modifiers.command {
+    fn press(&mut self, ui: &Ui, place: Pos2, modifiers: Modifiers) {
+        if modifiers.alt {
             return;
         }
-        let Some(kind) = self.kind(modifiers.shift) else {
+        if !modifiers.command {
+            return self.start_stroke(ui, place, modifiers.shift);
+        }
+        if let Some(bone) = self.target.bone_at(self.world, self.projection, place) {
+            self.selection.select_all([self.target.object, bone]);
+            self.painting.is_held = true;
+        }
+    }
+
+    /// Starts a stroke, that does nothing until the brush goes somewhere.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - what has the mouse
+    /// * `place` - where the button went down
+    /// * `is_quick` - whether Shift was held
+    fn start_stroke(&mut self, ui: &Ui, place: Pos2, is_quick: bool) {
+        let Some(kind) = self.kind(is_quick) else {
             return;
         };
         let skips_hidden = self.settings.skips_hidden;
@@ -319,11 +388,18 @@ impl Hand<'_> {
     }
 
     /// Ends the stroke, if there is one. Returns whether it was only a click that touched nothing.
-    fn end_stroke(&mut self) -> bool {
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - tells which frame it is
+    fn end_stroke(&mut self, ui: &Ui) -> bool {
         let Some(active) = self.painting.stroke.take() else {
             return false;
         };
         let is_click_elsewhere = !active.has_touched && !active.is_drag;
+        if !Arc::ptr_eq(&active.before, &active.now) {
+            self.painting.changed = Some(ui.ctx().cumulative_frame_nr());
+        }
         active.finish(self.commands);
         is_click_elsewhere
     }

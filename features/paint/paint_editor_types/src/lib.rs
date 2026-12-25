@@ -6,7 +6,7 @@ mod moves;
 
 pub use adjust::{Adjusted, Adjusting, Adjustment, RADIUS, is_pressed, resized};
 pub use circle::draw_circles;
-pub use moves::{Move, by_press, from_press, has_release, is_drag, moves};
+pub use moves::{Move, by_press, from_press, has_release, is_drag, is_pressed_on, moves};
 
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
