@@ -76,6 +76,8 @@ impl Test {
     }
 
     /// Returns the entity spawned for the shape that the child plugin brings.
+    ///
+    /// One of them is loaded before it is built, and starts once it is.
     fn loads_plugins_in_any_order(&mut self) -> Entity {
         self.build.deliver(&[CIRCLE, SHAPES]);
         for name in [CIRCLE, SHAPES] {
@@ -83,7 +85,6 @@ impl Test {
         }
         self.assert_active(&["fixture.shapes", "fixture.circle"]);
 
-        // This one is loaded before it is built.
         assert!(matches!(self.load(RENAMED), Err(HostError::Io { .. })));
         self.build.deliver(&[RENAMED]);
         self.assert_reloads(&[RENAMED]);
@@ -101,6 +102,10 @@ impl Test {
 
     /// The parent is rebuilt but not its child, which shares a component and a
     /// trait with it.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` - The entity of the shape.
     fn keeps_running_after_a_partial_build(&mut self, shape: Entity) {
         self.build.deliver(&[SHAPES]);
         let errors = self.reload().errors;
@@ -121,6 +126,10 @@ impl Test {
     }
 
     /// The second version changes the layout of `Shape`.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` - The entity of the shape.
     fn swaps_rebuilt_plugins(&mut self, shape: Entity) {
         self.build.deliver(&[CIRCLE, RENAMED]);
         let start = Instant::now();
@@ -135,6 +144,10 @@ impl Test {
     }
 
     /// The second version of the child panics, from its own library.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` - The entity of the shape.
     fn stops_a_broken_plugin(&mut self, shape: Entity) {
         self.run_frames(1);
         self.assert_active(&["fixture.shapes"]);
@@ -146,6 +159,11 @@ impl Test {
         assert_eq!(self.read(shape, "frames"), 5);
     }
 
+    /// The first version comes back, and the shape goes on.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` - The entity of the shape.
     fn recovers_from_a_broken_plugin(&mut self, shape: Entity) {
         self.build.deliver(&[CIRCLE, SHAPES]);
         self.assert_reloads(&[CIRCLE, SHAPES]);
@@ -178,6 +196,8 @@ impl Test {
     }
 
     /// They use more libraries than the ones made for this test.
+    ///
+    /// The camera, the meshes and the lights bring what they have to draw.
     fn loads_the_plugins_of_the_engine(&mut self) {
         for name in ENGINE_PLUGINS {
             self.build.deliver(&[name]);
@@ -186,11 +206,15 @@ impl Test {
         self.assert_active(ENGINE_PLUGINS);
         let extensions = self.engine.world().resource::<Extensions>();
         let extensions = extensions.expect("the engine has extensions");
-        // The camera, the meshes and the lights.
         assert_eq!(extensions.get::<Extractors>().count(), 3);
         assert_eq!(extensions.get::<RenderNodes>().count(), 2);
     }
 
+    /// Loads a plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of its crate.
     fn load(&mut self, name: &str) -> Result<(), HostError> {
         self.host.load(&mut self.engine, name)
     }
@@ -199,12 +223,22 @@ impl Test {
         self.host.reload_changed(&mut self.engine)
     }
 
+    /// Checks that these plugins are the ones that reload, without any error.
+    ///
+    /// # Arguments
+    ///
+    /// * `names` - The names of their crates.
     fn assert_reloads(&mut self, names: &[&str]) {
         let reload = self.reload();
         assert!(reload.errors.is_empty(), "{:?}", reload.errors);
         assert_eq!(reload.reloaded, names);
     }
 
+    /// Runs frames, that must not fail.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - How many of them.
     fn run_frames(&mut self, count: usize) {
         for _ in 0..count {
             let failures = self.engine.update(FRAME);
@@ -212,6 +246,11 @@ impl Test {
         }
     }
 
+    /// Checks that plugins are running.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugins` - The ids of the plugins.
     fn assert_active(&self, plugins: &[&str]) {
         for plugin in plugins {
             let state = self.engine.plugin_state(plugin);
@@ -219,7 +258,13 @@ impl Test {
         }
     }
 
-    /// The host does not know the type of the component, only its id.
+    /// A field of the shape. The host does not know the type of the component, only its
+    /// id.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` - The entity of the shape.
+    /// * `field` - The name of the field.
     fn read(&self, shape: Entity, field: &str) -> Value {
         let value = self.engine.world().value(shape, "fixture.shape");
         let value = value.expect("the shape still exists");

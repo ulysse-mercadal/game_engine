@@ -21,6 +21,11 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// What is in a folder, sorted. Nothing if there is no such folder.
+///
+/// # Arguments
+///
+/// * `folder` - The folder.
 fn entries(folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
@@ -40,6 +45,10 @@ fn shown() -> Vec<Shown> {
 }
 
 /// The crates of the same feature that have no texts themselves.
+///
+/// # Arguments
+///
+/// * `folder` - The folder of a crate.
 fn others_of(folder: &Path) -> Vec<PathBuf> {
     let feature = folder.parent().filter(|it| {
         let above = it.parent().and_then(Path::file_name);
@@ -52,6 +61,11 @@ fn others_of(folder: &Path) -> Vec<PathBuf> {
 }
 
 impl Shown {
+    /// Reads the code and the texts of a crate.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder of the crate.
     fn read(folder: PathBuf) -> Self {
         let mut sources = Vec::new();
         read_sources(&folder.join("src"), &mut sources);
@@ -107,9 +121,15 @@ impl Shown {
     }
 }
 
+/// Reads the code of a folder and of those inside, without the tests. The folder of the
+/// assistant is left out: what is said to an AI is always in English.
+///
+/// # Arguments
+///
+/// * `folder` - The folder.
+/// * `sources` - Where to add the code.
 fn read_sources(folder: &Path, sources: &mut Vec<TokenStream>) {
     for path in entries(folder) {
-        // What is said to an AI is always in English.
         if path.ends_with("src/assistant") {
             continue;
         }
@@ -124,6 +144,11 @@ fn read_sources(folder: &Path, sources: &mut Vec<TokenStream>) {
 }
 
 /// Calls `see` with the tokens that follow each other at every level.
+///
+/// # Arguments
+///
+/// * `tokens` - The code.
+/// * `see` - What to do with the tokens of each level.
 fn visit(tokens: &TokenStream, see: &mut impl FnMut(&[TokenTree])) {
     let tokens: Vec<_> = tokens.clone().into_iter().collect();
     see(&tokens);
@@ -134,6 +159,11 @@ fn visit(tokens: &TokenStream, see: &mut impl FnMut(&[TokenTree])) {
     }
 }
 
+/// The text of a token, if it is one.
+///
+/// # Arguments
+///
+/// * `token` - The token.
 fn text_of(token: &TokenTree) -> Option<String> {
     let TokenTree::Literal(literal) = token else {
         return None;
@@ -142,11 +172,23 @@ fn text_of(token: &TokenTree) -> Option<String> {
     Some(text.value())
 }
 
+/// Whether a token is this name.
+///
+/// # Arguments
+///
+/// * `token` - The token.
+/// * `name` - The name.
 fn is_name(token: &TokenTree, name: &str) -> bool {
     matches!(token, TokenTree::Ident(ident) if ident == name)
 }
 
-/// The text that a call or a field starting there translates.
+/// The text that a call or a field translates, if one starts there. The second argument
+/// of `FieldLook::new` is such a text.
+///
+/// # Arguments
+///
+/// * `tokens` - The code.
+/// * `at` - The position where it starts.
 fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     let after = |distance: usize| tokens.get(at + distance);
     let argument = |distance: usize, position: usize| match after(distance)? {
@@ -166,7 +208,6 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     if is_name(token, "label") {
         return text_of(after(2)?);
     }
-    // `FieldLook::new("name", "Label")`
     if is_name(token, "FieldLook") {
         return argument(4, 2);
     }
@@ -174,6 +215,11 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
 }
 
 /// The first of two texts in parentheses, unless they are for a function.
+///
+/// # Arguments
+///
+/// * `tokens` - The code.
+/// * `at` - The position of the parentheses.
 fn variant_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     let is_call = at > 0 && !matches!(tokens[at - 1], TokenTree::Punct(_));
     let TokenTree::Group(group) = &tokens[at] else {
@@ -189,28 +235,28 @@ fn variant_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     }
 }
 
-/// Names, which are the same in every language, and what is not for the user.
+/// Names, which are the same in every language, and what is not for the user: code, the name
+/// that egui gives to a key, what is said to an AI, and the names of objects and materials
+/// without one, that are saved in files.
 const NOT_TRANSLATED: [&str; 11] = [
     "English",
     "Français",
     "Figtree",
     "Inter",
     "JetBrains Mono",
-    // A variant of `Option`.
     "Some",
-    // How egui calls the key.
     "Delete",
-    // The name of an object without one, saved in its scene.
     "Part {}",
-    // The file of a material without a name.
     "Untitled",
-    // For serde.
     "Option::is_none",
-    // For an AI.
     "New problems in the editor:\n{}",
 ];
 
 /// Whether a text of the code is for the user, from how it is written.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 fn is_for_users(text: &str) -> bool {
     let mut letters = text.chars();
     let starts = letters.next().is_some_and(char::is_uppercase);
@@ -225,6 +271,11 @@ const FRENCH_WORDS: [&str; 16] = [
     "la", "le", "les", "objet", "objets",
 ];
 
+/// Whether a text looks like French.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 fn is_french(text: &str) -> bool {
     let mut words = text.split(|letter: char| !letter.is_alphabetic());
     text != "Français"
@@ -233,6 +284,10 @@ fn is_french(text: &str) -> bool {
 }
 
 /// The names between braces.
+///
+/// # Arguments
+///
+/// * `text` - The text.
 fn values(text: &str) -> BTreeSet<&str> {
     let parts = text.split('{').skip(1);
     parts

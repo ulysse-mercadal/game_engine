@@ -23,6 +23,13 @@ fn main() -> ExitCode {
     }
 }
 
+/// Draws a model, and saves the image. Tells the graphics card that is used, and the
+/// warnings.
+///
+/// # Arguments
+///
+/// * `model` - The path of the model.
+/// * `image` - The path of the image.
 fn run(model: &Path, image: &Path) -> Result<(), Box<dyn Error>> {
     let gpu = Gpu::headless(Backends::PRIMARY).or_else(|_| Gpu::headless(Backends::GL))?;
     let info = gpu.info();
