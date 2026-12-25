@@ -6,6 +6,23 @@ use std::io::Cursor;
 /// The largest side that most graphics cards accept.
 const MAX_SIDE: u32 = 16384;
 
+/// Width and height of an image file, without reading its pixels.
+///
+/// # Arguments
+///
+/// * `content` - The whole file.
+///
+/// # Errors
+///
+/// Fails if the format is unknown, or if the start of the file is damaged.
+pub fn image_size(content: &[u8]) -> Result<[u32; 2], ImportError> {
+    let failed = |error: &dyn std::fmt::Display| ImportError::new(error.to_string());
+    let reader = ImageReader::new(Cursor::new(content)).with_guessed_format();
+    let reader = reader.map_err(|error| failed(&error))?;
+    let size = reader.into_dimensions().map_err(|error| failed(&error))?;
+    Ok(size.into())
+}
+
 /// Reads the content of an image file.
 pub fn decode_image(content: &[u8]) -> Result<Image, ImportError> {
     let failed = |error: &dyn std::fmt::Display| ImportError::new(error.to_string());

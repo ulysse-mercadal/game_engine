@@ -1,4 +1,4 @@
-use crate::validate::check_primitive;
+use crate::validate::{check_primitive, check_vertices};
 use crate::{FileContent, skins};
 use glam::Vec3;
 use gltf::mesh::Mode;
@@ -8,6 +8,9 @@ use scene_types::{Mesh, Vertex};
 
 /// Each primitive becomes a mesh, because it has its own material.
 pub fn import(model: &mut ImportedModel, content: &FileContent) {
+    if let Err(error) = check_vertices(&content.document) {
+        return model.warn(error.to_string());
+    }
     for mesh in content.document.meshes() {
         for primitive in mesh.primitives() {
             warn_about_ignored(model, &primitive);

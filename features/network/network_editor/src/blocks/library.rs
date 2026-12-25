@@ -224,11 +224,20 @@ impl Library {
         }
     }
 
-    /// How many bits a field takes. `None` if it depends on its value.
+    /// How many bits a field takes. `None` if it depends on its value, or if its options are
+    /// wrong: its kind then cannot write anything.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - One of a message, as it is in the script.
     pub fn bits(&self, field: &Field) -> Option<usize> {
         let kind = &self.kind(&field.kind)?.shared;
-        let sizes = kind.call(|kind| sizes(kind, field).map(|(size, _)| size).collect::<Vec<_>>());
-        let sizes = sizes?;
+        let sizes = kind.call(|kind| {
+            kind.check(field).ok()?;
+            let sizes = sizes(kind, field).map(|(size, _)| size);
+            Some(sizes.collect::<Vec<_>>())
+        });
+        let sizes = sizes.flatten()?;
         let first = sizes.first().copied();
         first.filter(|first| sizes.iter().all(|size| size == first))
     }
