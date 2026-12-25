@@ -136,29 +136,11 @@ fn cut_edges(
     for vertex in 0..mesh.count(Domain::Vertex) as u32 {
         builder.copy_vertex(vertex);
     }
-    let mut pieces = Vec::new();
-    let mut lines: Vec<Vec<u32>> = Vec::with_capacity(edges.len());
-    let mut parts: Vec<Vec<f32>> = Vec::with_capacity(edges.len());
-    for (edge, [a, b]) in (0..).zip(mesh.edges()) {
-        let mut line = vec![*a];
-        let mut on_line = vec![0.0];
-        if edges[edge as usize] {
-            for cut in 0..cuts {
-                let part = part(edge, cut);
-                let place = mesh.position(*a).lerp(mesh.position(*b), part);
-                line.push(builder.vertex(place, Mix::between(*a, *b, part)));
-                on_line.push(part);
-            }
-        }
-        line.push(*b);
-        on_line.push(1.0);
-        for ends in line.windows(2) {
-            let piece = builder.edge([ends[0], ends[1]], Mix::copy(edge));
-            pieces.extend(piece.filter(|_| edges[edge as usize]));
-        }
-        lines.push(line);
-        parts.push(on_line);
-    }
+    let CutLines {
+        lines,
+        parts,
+        pieces,
+    } = cut_lines(mesh, &mut builder, edges, cuts, part);
     let mut cutter = Cutter {
         mesh,
         topology: &topology,
@@ -183,6 +165,62 @@ fn cut_edges(
         mesh: cutter.builder.finish(),
         pieces,
     })
+}
+
+/// The edges of a mesh once some are cut.
+struct CutLines {
+    /// The vertices of each edge, from one end to the other.
+    lines: Vec<Vec<u32>>,
+    /// Where each of these vertices is on the edge, from 0 to 1.
+    parts: Vec<Vec<f32>>,
+    /// The new edges that the cut ones became.
+    pieces: Vec<u32>,
+}
+
+/// Adds the edges of a mesh to a new one, in several pieces for those that are cut.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `builder` - The new mesh, which already has the vertices.
+/// * `edges` - Whether to cut each edge.
+/// * `cuts` - How many times to cut each of them.
+/// * `part` - Gives where each cut is on an edge, from 0 to 1.
+fn cut_lines(
+    mesh: &EditMesh,
+    builder: &mut MeshBuilder,
+    edges: &[bool],
+    cuts: u32,
+    part: impl Fn(u32, u32) -> f32,
+) -> CutLines {
+    let mut pieces = Vec::new();
+    let mut lines: Vec<Vec<u32>> = Vec::with_capacity(edges.len());
+    let mut parts: Vec<Vec<f32>> = Vec::with_capacity(edges.len());
+    for (edge, [a, b]) in (0..).zip(mesh.edges()) {
+        let mut line = vec![*a];
+        let mut on_line = vec![0.0];
+        if edges[edge as usize] {
+            for cut in 0..cuts {
+                let part = part(edge, cut);
+                let place = mesh.position(*a).lerp(mesh.position(*b), part);
+                line.push(builder.vertex(place, Mix::between(*a, *b, part)));
+                on_line.push(part);
+            }
+        }
+        line.push(*b);
+        on_line.push(1.0);
+        for ends in line.windows(2) {
+            let piece = builder.edge([ends[0], ends[1]], Mix::copy(edge));
+            pieces.extend(piece.filter(|_| edges[edge as usize]));
+        }
+        lines.push(line);
+        parts.push(on_line);
+    }
+    CutLines {
+        lines,
+        parts,
+        pieces,
+    }
 }
 
 /// About how many edges or faces there will be, whichever are more.
@@ -263,6 +301,33 @@ impl Cutter<'_> {
     /// * `first` - The side, from 0 to 3, where the lines start.
     /// * `rows` - How many lines go across them.
     fn grid(&mut self, face: u32, first: u32, rows: usize) {
+        let columns = self.grid_points(face, first, rows);
+        let last = columns.len() - 1;
+        for (index, pair) in columns.windows(2).enumerate() {
+            let [left, right] = pair else { continue };
+            for row in 0..=rows {
+                let corners = [&left[row], &right[row], &right[row + 1], &left[row + 1]];
+                self.builder
+                    .face(corners.map(Clone::clone), Mix::copy(face));
+                if index + 1 < last {
+                    self.add_line(right[row].0, right[row + 1].0);
+                }
+                if row < rows {
+                    self.add_line(left[row + 1].0, right[row + 1].0);
+                }
+            }
+        }
+    }
+
+    /// The vertices of the grid that a face is cut into, column by column. Those inside the face
+    /// are made.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    /// * `first` - The side, from 0 to 3, where the columns start.
+    /// * `rows` - How many lines go across them.
+    fn grid_points(&mut self, face: u32, first: u32, rows: usize) -> Vec<Vec<(u32, Mix)>> {
         let start = self.mesh.face(face).indices().start;
         let corners = [0, 1, 2, 3].map(|side| start + (first + side) % 4);
         let near = self.side(corners[0]);
@@ -309,21 +374,7 @@ impl Cutter<'_> {
                 });
                 points.collect::<Vec<_>>()
             });
-        let columns: Vec<_> = columns.collect();
-        for (index, pair) in columns.windows(2).enumerate() {
-            let [left, right] = pair else { continue };
-            for row in 0..=rows {
-                let corners = [&left[row], &right[row], &right[row + 1], &left[row + 1]];
-                self.builder
-                    .face(corners.map(Clone::clone), Mix::copy(face));
-                if index + 1 < last {
-                    self.add_line(right[row].0, right[row + 1].0);
-                }
-                if row < rows {
-                    self.add_line(left[row + 1].0, right[row + 1].0);
-                }
-            }
-        }
+        columns.collect()
     }
 
     /// Cuts a triangle in smaller ones. They are between lines that start from its last

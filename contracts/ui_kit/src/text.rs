@@ -206,22 +206,7 @@ pub fn text<'a>(
     let font = FontId::proportional(12.0);
     let value = value.into();
     if !is_written(ui, id) {
-        let value = value.unwrap_or(tr(SEVERAL));
-        let response = ui.interact(area, id, Sense::click());
-        let enabled = ui.is_enabled();
-        response.widget_info(|| {
-            let mut info = WidgetInfo::text_edit(enabled, value, value, "");
-            info.label = Some(name.to_owned());
-            info
-        });
-        field(ui, area, &response);
-        let shown = line_text(ui, inside, value, font, ink(ui), Align2::LEFT_CENTER);
-        if response.clicked() {
-            response.request_focus();
-        }
-        if shown.is_cut {
-            response.on_hover_text(value);
-        }
+        at_rest(ui, id, area, name, value.unwrap_or(tr(SEVERAL)));
         return None;
     }
     let draft = Draft::load(ui, id);
@@ -242,6 +227,35 @@ pub fn text<'a>(
     match written {
         Written::Done(text) if text != value.unwrap_or_default() => Some(text),
         _ => None,
+    }
+}
+
+/// Draws the text while nobody writes it. A click starts to.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - The field.
+/// * `name` - What the text is.
+/// * `value` - What to show.
+fn at_rest(ui: &Ui, id: Id, area: Rect, name: &str, value: &str) {
+    let inside = area.shrink2(vec2(12.0, 0.0));
+    let font = FontId::proportional(12.0);
+    let response = ui.interact(area, id, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| {
+        let mut info = WidgetInfo::text_edit(enabled, value, value, "");
+        info.label = Some(name.to_owned());
+        info
+    });
+    field(ui, area, &response);
+    let shown = line_text(ui, inside, value, font, ink(ui), Align2::LEFT_CENTER);
+    if response.clicked() {
+        response.request_focus();
+    }
+    if shown.is_cut {
+        response.on_hover_text(value);
     }
 }
 

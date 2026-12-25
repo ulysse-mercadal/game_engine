@@ -2,7 +2,7 @@ use crate::menu::{Entry, menu};
 use crate::paint::{ink, outline, pill, strong, text_width};
 use crate::tr;
 use crate::{CHEVRON, Icon, SEVERAL, SMALL, Theme, semibold, size};
-use egui::{Popup, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, vec2};
+use egui::{Popup, Rect, Response, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, vec2};
 
 /// A longer list scrolls.
 const HIGHEST: f32 = 400.0;
@@ -74,7 +74,6 @@ fn show(
     current: Option<&str>,
     all: &[&str],
 ) -> Option<usize> {
-    let theme = Theme::of(ui);
     let (area, response) = ui.allocate_exact_size(space, Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| {
@@ -82,7 +81,35 @@ fn show(
         info.current_text_value = Some(current.unwrap_or(tr(SEVERAL)).to_owned());
         info
     });
-    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
+    closed(ui, area, &response, icon, current);
+    let mut chosen = None;
+    menu(&response, |ui| {
+        ScrollArea::vertical().max_height(HIGHEST).show(ui, |ui| {
+            for (index, option) in all.iter().enumerate() {
+                let is_current = Some(*option) == current;
+                let entry = Entry::new(option).checked(is_current).show(ui);
+                if entry.clicked() && !is_current {
+                    chosen = Some(index);
+                }
+            }
+        });
+    });
+    chosen
+}
+
+/// Draws the list as it is while it is closed: the name that is chosen, and a chevron.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The list.
+/// * `response` - What the user does on it.
+/// * `icon` - The icon before the text, if any.
+/// * `current` - The name that is chosen now. `None` if several things differ.
+fn closed(ui: &Ui, area: Rect, response: &Response, icon: Option<Icon>, current: Option<&str>) {
+    let theme = Theme::of(ui);
+    let enabled = ui.is_enabled();
+    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(response));
     let fill = match (enabled, response.hovered() || is_open) {
         (false, _) => theme.disabled_fill,
         (true, false) => theme.button,
@@ -107,17 +134,4 @@ fn show(
         theme.disabled
     };
     Icon::ChevronDown.paint(ui, chevron, CHEVRON, color);
-    let mut chosen = None;
-    menu(&response, |ui| {
-        ScrollArea::vertical().max_height(HIGHEST).show(ui, |ui| {
-            for (index, option) in all.iter().enumerate() {
-                let is_current = Some(*option) == current;
-                let entry = Entry::new(option).checked(is_current).show(ui);
-                if entry.clicked() && !is_current {
-                    chosen = Some(index);
-                }
-            }
-        });
-    });
-    chosen
 }

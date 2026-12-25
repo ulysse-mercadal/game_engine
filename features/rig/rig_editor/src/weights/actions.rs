@@ -145,26 +145,18 @@ impl Action for PaintWeights {
         let place = place.map_or_else(Default::default, |place| place.affine);
         let positions = target.mesh.positions().iter();
         let positions: Vec<_> = positions.map(|it| place.transform_point3(*it)).collect();
-        let touch = |amount: &dyn Fn(Vec3) -> f32| -> Vec<Touch> {
-            let all = (0..).zip(&positions);
-            let all = all.map(|(vertex, position)| Touch {
-                vertex,
-                amount: amount(*position) * self.strength,
-            });
-            all.filter(|touch| touch.amount > 0.0).collect()
-        };
         if self.points.is_empty() {
-            stroke.mark(&touch(&|_| 1.0), &brush);
+            stroke.mark(&touched(&positions, |_| self.strength), &brush);
         }
         for point in &self.points {
             let amount = |position: Vec3| {
                 let distance = position.distance(*point) / self.radius.max(f32::MIN_POSITIVE);
                 match distance <= 1.0 {
-                    true => falloff(distance).clamp(0.0, 1.0),
+                    true => falloff(distance).clamp(0.0, 1.0) * self.strength,
                     false => 0.0,
                 }
             };
-            stroke.mark(&touch(&amount), &brush);
+            stroke.mark(&touched(&positions, amount), &brush);
         }
         let nothing = || ActionError::new(tr("The brush touches nothing there"));
         let mesh = stroke.take_result().ok_or_else(nothing)?;
@@ -188,4 +180,19 @@ fn unknown(given: &str, known: &[&str]) -> ActionError {
         "`{given}` does not exist. Choices: {known}",
         &[("given", &given), ("known", &known.join(", "))],
     ))
+}
+
+/// The vertices that a brush touches.
+///
+/// # Arguments
+///
+/// * `positions` - The position of each vertex.
+/// * `amount` - How much the brush acts at a position.
+fn touched(positions: &[Vec3], amount: impl Fn(Vec3) -> f32) -> Vec<Touch> {
+    let all = (0..).zip(positions);
+    let all = all.map(|(vertex, position)| Touch {
+        vertex,
+        amount: amount(*position),
+    });
+    all.filter(|touch| touch.amount > 0.0).collect()
 }
