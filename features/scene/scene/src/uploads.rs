@@ -26,7 +26,8 @@ pub struct Uploader<'a> {
     old: Uploads,
     used: Uploads,
     layout: BindGroupLayout,
-    mipmapper: Option<Mipmapper>,
+    /// Made once, when the first image is sent.
+    mipmapper: &'a mut Option<Mipmapper>,
 }
 
 impl<'a> Uploader<'a> {
@@ -38,7 +39,14 @@ impl<'a> Uploader<'a> {
     /// * `queue` - Where to send what goes to the card.
     /// * `sending` - How much can be sent in this frame.
     /// * `old` - What the frame before used.
-    pub fn new(device: &'a Device, queue: &'a Queue, sending: Sending, old: Uploads) -> Self {
+    /// * `mipmapper` - Kept from one frame to the next. It is made when it is first needed.
+    pub fn new(
+        device: &'a Device,
+        queue: &'a Queue,
+        sending: Sending,
+        old: Uploads,
+        mipmapper: &'a mut Option<Mipmapper>,
+    ) -> Self {
         Self {
             device,
             queue,
@@ -46,7 +54,7 @@ impl<'a> Uploader<'a> {
             old,
             used: Uploads::default(),
             layout: material_layout(device),
-            mipmapper: None,
+            mipmapper,
         }
     }
 
@@ -164,7 +172,7 @@ impl<'a> Uploader<'a> {
     /// * `slot` - The image.
     fn image(&mut self, slot: Slot) -> Option<Arc<GpuImage>> {
         let (device, queue) = (self.device, self.queue);
-        let mipmapper = &mut self.mipmapper;
+        let mipmapper = &mut *self.mipmapper;
         let create_mipmapper = || Mipmapper::new(device);
         let (used, old) = (&mut self.used.images, &mut self.old.images);
         let sent = share(used, old, slot.key, || {

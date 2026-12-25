@@ -306,3 +306,30 @@ fn a_batch_is_undone_as_one() {
     ]);
     check_round_trip(&mut world, batch);
 }
+
+#[test]
+fn entities_that_depend_on_each_other_are_removed_together() {
+    let mut world = world();
+    let root = world.spawn(lamp(1.0)).unwrap();
+    let child = world.spawn((lamp(2.0), ChildOf(root))).unwrap();
+    let grandchild = world.spawn((lamp(3.0), ChildOf(child))).unwrap();
+    let other = world.spawn(lamp(4.0)).unwrap();
+    let owner = world.spawn(OwnedBy(other)).unwrap();
+    world.insert(other, ChildOf(owner)).unwrap();
+    let all = vec![grandchild, other, root, owner, child, root];
+    check_round_trip(&mut world, DespawnAll(all.clone()));
+    apply(&mut world, DespawnAll(all));
+    assert_eq!(world.entity_count(), 0);
+}
+
+#[test]
+fn what_undo_keeps_is_counted() {
+    let mut world = world();
+    let color = "red".repeat(1000);
+    let entity = world.spawn(Lamp { power: 1.0, color }).unwrap();
+    let undo = apply(&mut world, set(entity, json!({ "power": 2.0 })));
+    assert!((3000..4000).contains(&undo.bytes()), "{}", undo.bytes());
+    undo.apply(&mut world).unwrap();
+    let undo = apply(&mut world, Batch(vec![Box::new(Despawn(entity))]));
+    assert!((3000..4000).contains(&undo.bytes()), "{}", undo.bytes());
+}
