@@ -34,11 +34,15 @@ impl SavesFiles for SavedMeshes {
 
     /// They are read again.
     fn forget_changes(&self, world: &mut World) {
-        let changed = changed(WorldView::new(world));
-        if let Some(mut assets) = world.resource_mut::<Assets>() {
-            for path in changed.keys() {
-                assets.remove::<StoredMesh>(path);
-            }
+        let resources = (
+            world.resource::<MeshFiles>(),
+            world.resource_mut::<Assets>(),
+        );
+        let (Some(files), Some(mut assets)) = resources else {
+            return;
+        };
+        for path in files.all_changed(&assets) {
+            assets.remove::<StoredMesh>(&path);
         }
     }
 }
@@ -82,5 +86,29 @@ impl AssetKind for MeshKind {
             path: path.to_owned(),
         };
         Some(Spawn::default().with(&Name(name.to_owned())).with(&mesh))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_are_forgotten_even_without_their_object() {
+        let mut world = World::new();
+        let mut files = MeshFiles::default();
+        let mut assets = Assets::default();
+        for path in ["same.mesh", "changed.mesh"] {
+            let mesh = Arc::new(mesh_testing::cube());
+            files.saved(path, mesh.clone());
+            assets.insert(path, StoredMesh(mesh));
+        }
+        assets.insert("changed.mesh", StoredMesh(Arc::default()));
+        world.insert_resource(files);
+        world.insert_resource(assets);
+        SavedMeshes.forget_changes(&mut world);
+        let assets = world.resource::<Assets>().unwrap();
+        assert!(assets.get::<StoredMesh>("same.mesh").is_some());
+        assert!(assets.get::<StoredMesh>("changed.mesh").is_none());
     }
 }

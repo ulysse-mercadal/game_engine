@@ -2,7 +2,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
 use engine::Engine;
 use engine_api::ecs::{ChildOf, Component, Entity, World};
-use engine_api::{Assets, Command, LogicPlugin, LogicRegistrar, Manifest, Tasks};
+use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::Vec3;
 use modeling_types::{
     ApplyModifier, MeshFile, MeshFiles, Modified, ModifiedMeshes, Modifier, ModifierError, Places,
@@ -161,6 +161,24 @@ fn a_file_is_read_and_drawn() {
     assert!(it.engine.world().get::<DrawnMeshes>(objects[0]).is_none());
     let assets = it.engine.world().resource::<Assets>().unwrap();
     assert!(assets.get::<Mesh>(&drawn[0]).is_none());
+}
+
+#[test]
+fn removing_an_object_keeps_the_others_drawn() {
+    let mut it = Fixture::new();
+    let objects = [(); 4].map(|_| it.object());
+    it.update();
+    let undo = Box::new(Despawn(objects[0])).apply(it.world()).unwrap();
+    let is_drawn = |it: &Fixture, object: Entity| {
+        let drawn = it.engine.world().get::<DrawnMeshes>(object);
+        drawn.is_some_and(|drawn| drawn.0.len() == 1)
+    };
+    it.update();
+    it.update();
+    assert!(objects[1..].iter().all(|object| is_drawn(&it, *object)));
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert!(objects.iter().all(|object| is_drawn(&it, *object)));
 }
 
 #[test]

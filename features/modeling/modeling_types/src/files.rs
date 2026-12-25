@@ -29,13 +29,25 @@ impl MeshFiles {
     ) -> BTreeMap<String, Arc<EditMesh>> {
         let changed = objects.iter().filter_map(|object| {
             let mesh = &assets.get::<StoredMesh>(&object.path)?.0;
-            let is_saved = match self.0.get(&object.path) {
-                Some(MeshFile::Known(saved)) => Arc::ptr_eq(saved, mesh),
-                _ => false,
-            };
+            let is_saved = self.is_saved(&object.path, mesh);
             (!is_saved).then(|| (object.path.clone(), mesh.clone()))
         });
         changed.collect()
+    }
+
+    /// The paths of all the meshes in memory that are not on the disk as they are, even those
+    /// that no object uses anymore.
+    pub fn all_changed(&self, assets: &Assets) -> Vec<String> {
+        let meshes = assets.all::<StoredMesh>();
+        let changed = meshes.filter(|(path, mesh)| !self.is_saved(path, &mesh.0));
+        changed.map(|(path, _)| path.to_owned()).collect()
+    }
+
+    fn is_saved(&self, path: &str, mesh: &Arc<EditMesh>) -> bool {
+        match self.0.get(path) {
+            Some(MeshFile::Known(saved)) => Arc::ptr_eq(saved, mesh),
+            _ => false,
+        }
     }
 
     /// The mesh is now on the disk.

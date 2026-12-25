@@ -6,7 +6,7 @@ use modeling_types::{
     Modified, ModifiedMeshes, ModifierStep, Modifiers, StackedModifier, modifiers_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// What is drawn for the meshes that can be edited.
@@ -178,11 +178,9 @@ impl Shapes {
         }
         let before = world.resource_mut::<ModifiedMeshes>();
         let before = before.map(|mut it| std::mem::replace(&mut it.0, modified));
+        let with_mesh: HashSet<_> = objects.iter().map(|(object, _)| *object).collect();
         for object in before.into_iter().flat_map(HashMap::into_keys) {
-            if objects
-                .binary_search_by_key(&object, |(object, _)| *object)
-                .is_err()
-            {
+            if !with_mesh.contains(&object) {
                 _ = world.remove::<DrawnMeshes>(object);
             }
         }
