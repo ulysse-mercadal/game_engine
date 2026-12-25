@@ -16,6 +16,14 @@ pub trait NodeKind: Send + Sync {
 
     /// Creates a node with the settings of the pipeline file. Called once for each
     /// iteration of a repeated node.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Settings of the node, and the files of the project.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the settings are not valid.
     fn create(&self, ctx: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError>;
 }
 
@@ -27,12 +35,24 @@ pub trait RenderNode: Send + Sync {
 
     /// Creates the GPU pipelines. Called before the first frame, then again only if
     /// what is behind a port changes. A resize does not call it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The device, and what is behind each port.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the node cannot work with what is behind its ports.
     fn prepare(&mut self, ctx: &PrepareContext) -> Result<(), RenderError>;
 
     /// Records the commands of one frame.
     ///
     /// It is also called once when the pipeline is loaded, to check that it works.
     /// These commands are never run.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where to record, and what is behind each port in this frame.
     fn record(&self, ctx: &mut PassContext);
 }
 
@@ -50,14 +70,29 @@ pub struct NodeDesc {
 }
 
 impl NodeDesc {
+    /// Finds an input.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the port.
     pub fn input(&self, name: &str) -> Option<&InputPort> {
         self.inputs.iter().find(|port| port.name == name)
     }
 
+    /// Finds an output.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the port.
     pub fn output(&self, name: &str) -> Option<&OutputPort> {
         self.outputs.iter().find(|port| port.name == name)
     }
 
+    /// Finds a value.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the port.
     pub fn value(&self, name: &str) -> Option<&ValuePort> {
         self.values.iter().find(|port| port.name == name)
     }

@@ -99,6 +99,12 @@ pub struct Link {
 }
 
 impl Link {
+    /// Links to what a node writes in this frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - Name of the node.
+    /// * `output` - Name of its output.
     pub fn new(node: impl Into<String>, output: impl Into<String>) -> Self {
         Self {
             node: node.into(),
@@ -146,12 +152,23 @@ impl fmt::Display for Link {
 }
 
 impl Pipeline {
+    /// Reads a pipeline file.
+    ///
+    /// The version is read before the rest, because a newer file may not even have the
+    /// same fields.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - Content of a pipeline file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the text is not a pipeline, or if it is in another version.
     pub fn from_text(text: &str) -> Result<Self, PipelineError> {
         #[derive(Deserialize)]
         struct Versioned {
             version: u32,
         }
-        // Read first, because a newer file may not even have the same fields.
         let Versioned { version } = serde_json::from_str(text)?;
         if version != PIPELINE_VERSION {
             return Err(PipelineError::Version(version));
@@ -165,10 +182,19 @@ impl Pipeline {
     }
 
     /// Draws another pipeline over the image of this one, which its nodes read as
-    /// `below.color`. They get `name` in front of their names, as do its parameters.
+    /// `below.color`. The name of the overlay goes in front of theirs, and of its parameters.
     ///
     /// The nodes must not change that image in place: the one of the previous frame may be
     /// in use.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the overlay, which no other one of this pipeline has.
+    /// * `overlay` - The pipeline to draw over this one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the overlay reads anything else than `below.color` from below.
     pub fn add_overlay(&mut self, name: &str, overlay: &Self) -> Result<(), PipelineError> {
         overlay.check_below()?;
         let inside = |other: &str| format!("{name}/{other}");
@@ -200,7 +226,7 @@ impl Pipeline {
         Ok(())
     }
 
-    /// There is a single image below.
+    /// Refuses an overlay that asks for more than the single image below.
     fn check_below(&self) -> Result<(), PipelineError> {
         let inputs = self.nodes.values().flat_map(|node| node.inputs.values());
         let mut links = inputs.chain([&self.output]);
@@ -213,6 +239,10 @@ impl Pipeline {
 
     /// Always gives the same text for the same pipeline, so that differences are
     /// easy to read.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a setting cannot be written as JSON.
     pub fn to_text(&self) -> Result<String, PipelineError> {
         Ok(serde_json::to_string_pretty(self)? + "\n")
     }
@@ -277,7 +307,12 @@ impl<'de> Visitor<'de> for UniqueKeys {
     }
 }
 
-/// Names are part of links, so they cannot contain their separators.
+/// Whether a node or an output can have this name. Names are part of links, so they
+/// cannot contain their separators.
+///
+/// # Arguments
+///
+/// * `name` - The name to check.
 fn is_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['.', '@'])
 }
