@@ -10,6 +10,8 @@ core/render
 editor/tests/editor/bones.rs
 editor/tests/editor/weights.rs
 features/debug_view
+features/edit_mesh/edit_mesh_types
+features/edit_mesh/mesh_tools_types
 features/forward
 features/gltf_import
 features/import/import

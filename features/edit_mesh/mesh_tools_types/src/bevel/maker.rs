@@ -27,6 +27,11 @@ pub(super) struct Maker<'a> {
 }
 
 impl<'a> Maker<'a> {
+    /// Starts without any vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - What to cut and by how much.
     pub fn new(plan: &'a Plan<'a>) -> Self {
         Self {
             plan,
@@ -38,6 +43,8 @@ impl<'a> Maker<'a> {
         }
     }
 
+    /// Makes the new mesh. The faces that replace edges and vertices come after the
+    /// others.
     pub fn make(mut self) -> Beveled {
         self.add_vertices();
         self.add_edges();
@@ -59,10 +66,10 @@ impl<'a> Maker<'a> {
         }
     }
 
+    /// A vertex that is cut goes away, unless it has no face: its edges still need it.
     fn add_vertices(&mut self) {
         let plan = self.plan;
         for vertex in 0..plan.is_cut.len() as u32 {
-            // What has no face still needs it.
             let has_wire = |edge: &u32| plan.topology.edge_corners(*edge).is_empty();
             let edges = plan.topology.vertex_edges(vertex);
             let is_kept = !plan.is_cut[vertex as usize] || edges.iter().all(has_wire);
@@ -76,6 +83,13 @@ impl<'a> Maker<'a> {
         }
     }
 
+    /// Adds the vertices that replace a corner of a face. There are two when neither of
+    /// its sides is cut and its vertex is, one otherwise.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner of the old mesh.
+    /// * `slid` - The vertices that were already added on edges that stay, by old vertex and edge, for both faces to use the same.
     fn points_of(&mut self, corner: u32, slid: &mut HashMap<(u32, u32), u32>) -> Vec<Point> {
         let plan = self.plan;
         let vertex = plan.mesh.corner_vertex(corner);
@@ -177,7 +191,14 @@ impl<'a> Maker<'a> {
         }
     }
 
-    /// The vertices from one point to another, on a curve that goes towards `corner`.
+    /// The vertices from one point to another, on a curve that goes towards a corner.
+    /// Both ends are included, and the same curve is only made once.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - The new vertex where it starts.
+    /// * `end` - The new vertex where it ends.
+    /// * `corner` - Where the curve goes towards.
     fn arc(&mut self, [start, end]: [u32; 2], corner: Vec3) -> Arc {
         if start == end {
             return vec![start; self.segments + 1];
@@ -204,12 +225,24 @@ impl<'a> Maker<'a> {
 
     /// Weights and other values of vertices change little on such a distance, so those between
     /// two others take the ones of the closest.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - The new vertex at one end.
+    /// * `end` - The new vertex at the other end.
+    /// * `part` - How far from the start it is, from 0 to 1.
     fn vertex_mix(&self, [start, end]: [u32; 2], part: f32) -> Mix {
         let closest = if part < 0.5 { start } else { end };
         self.builder.vertex_source(closest).clone()
     }
 
     /// The arc from the first face of an edge to the other one, at one of its ends.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge of the old mesh.
+    /// * `points` - The new vertices on the first face and on the other one.
+    /// * `vertex` - The vertex of the old mesh at this end.
     fn edge_side(&mut self, edge: u32, points: [u32; 2], vertex: u32) -> Side {
         let ends = self.plan.mesh.edges()[edge as usize];
         let [a, b] = ends.map(|end| self.plan.mesh.position(end));
@@ -224,6 +257,11 @@ impl<'a> Maker<'a> {
     }
 
     /// The point of a corner that is on the side of an edge.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner of the old mesh.
+    /// * `is_after` - Whether the edge is the one that leaves the corner, not the one that comes to it.
     fn point(&self, corner: u32, is_after: bool) -> &Point {
         let points = &self.points[corner as usize];
         let point = if is_after {
@@ -234,7 +272,13 @@ impl<'a> Maker<'a> {
         point.expect("each corner has one")
     }
 
-    /// The faces that replace an edge.
+    /// Adds the faces that replace an edge. Where both sides have different texture
+    /// coordinates, each new face takes those of one side: it cannot go from one part
+    /// of a texture to another.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge of the old mesh.
     fn cut_edge(&mut self, edge: u32) {
         let topology = &self.plan.topology;
         let &[left, right] = topology.edge_corners(edge) else {
@@ -242,7 +286,6 @@ impl<'a> Maker<'a> {
         };
         let faces = [left, right].map(|corner| topology.corner_face(corner));
         let (left_end, right_end) = (topology.next(left), topology.next(right));
-        // The left face goes from `start` to `end`, and the right one back.
         let mesh = self.plan.mesh;
         let (start, end) = (mesh.corner_vertex(left), mesh.corner_vertex(right));
         let start_points = [self.point(left, true), self.point(right_end, false)].map(Point::clone);
@@ -258,7 +301,6 @@ impl<'a> Maker<'a> {
             let is_left = step * 2 < self.segments;
             let face = faces[usize::from(!is_left)];
             let mix = |[left, right]: &[Point; 2], step: usize| {
-                // A new face cannot go from one part of a texture to another.
                 let part = match is_split {
                     true => f32::from(!is_left),
                     false => step as f32 / self.segments as f32,
@@ -275,7 +317,11 @@ impl<'a> Maker<'a> {
         }
     }
 
-    /// The faces that replace a vertex, once for each fan of faces around it.
+    /// Adds the faces that replace a vertex, once for each fan of faces around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex of the old mesh.
     fn close(&mut self, vertex: u32) {
         let mut waiting = self.plan.topology.vertex_corners(vertex).to_vec();
         while let Some(corner) = waiting.last().copied() {
@@ -286,10 +332,13 @@ impl<'a> Maker<'a> {
     }
 
     /// The corners around a vertex, each one after the edge where the one before it starts.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - One of the corners of the fan.
     fn fan(&self, corner: u32) -> Vec<u32> {
         let topology = &self.plan.topology;
         let vertex = self.plan.mesh.corner_vertex(corner);
-        // The corner of the face on the other side of an edge.
         let across = |edge: u32, own: u32| match topology.edge_corners(edge) {
             [a, b] => {
                 let other = if topology.corner_face(*a) == topology.corner_face(own) {
@@ -321,10 +370,16 @@ impl<'a> Maker<'a> {
         fan
     }
 
+    /// Fills the hole that a fan of faces leaves around its vertex. Nothing is needed
+    /// if less than two sides are left: the border of the mesh follows the curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex of the old mesh.
+    /// * `fan` - The corners of the fan, in order.
     fn close_fan(&mut self, vertex: u32, fan: &[u32]) {
         let sides = self.ring(vertex, fan);
         if sides.len() < 2 {
-            // The border of the mesh follows the curve.
             return;
         }
         let first = fan[0];
@@ -343,6 +398,11 @@ impl<'a> Maker<'a> {
     }
 
     /// What surrounds a cut vertex, in the order of a face.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex of the old mesh.
+    /// * `fan` - The corners around it, in order.
     fn ring(&mut self, vertex: u32, fan: &[u32]) -> Vec<Side> {
         let at = self.plan.mesh.position(vertex);
         let mut sides = Vec::new();
@@ -373,31 +433,37 @@ impl<'a> Maker<'a> {
     }
 
     /// Fills a ring of curves with a round surface, made of one grid for each of them.
+    /// Grids that touch each other share a line, and all of them the center.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex of the old mesh that the surface replaces.
+    /// * `sides` - The curves, in order.
+    /// * `face` - What the new faces are made from.
+    /// * `corner` - What the corners of the new faces are made from.
     fn patch(&mut self, vertex: u32, sides: &[Side], face: &Mix, corner: &Mix) {
         let dome = Dome::new(self, vertex, sides);
         let half = self.segments / 2;
         let is_even = self.segments.is_multiple_of(2);
         let count = sides.len();
-        // The vertices of each grid, by distance along its side then along the one before.
         let mut grids: Vec<Vec<Vec<u32>>> = Vec::with_capacity(count);
         let mut center = None;
         for index in 0..count {
             let before = &sides[(index + count - 1) % count];
             let mut grid = vec![vec![0; half + 1]; half + 1];
-            for (along, column) in grid.iter_mut().enumerate() {
-                for (away, place) in column.iter_mut().enumerate() {
-                    *place = match (along, away) {
-                        (_, 0) => sides[index].arc[along],
-                        (0, _) => before.arc[self.segments - away],
-                        // Grids that touch each other share a line, and all of them the center.
-                        _ if is_even && along == half && away == half => {
-                            *center.get_or_insert_with(|| self.add(dome.center, vertex))
-                        }
-                        _ if is_even && away == half && index > 0 => grids[index - 1][half][along],
-                        _ if is_even && along == half && index + 1 == count => grids[0][away][half],
-                        _ => self.add(dome.place(self, index, along, away), vertex),
-                    };
-                }
+            for (along, away) in
+                (0..=half).flat_map(|along| (0..=half).map(move |away| (along, away)))
+            {
+                grid[along][away] = match (along, away) {
+                    (_, 0) => sides[index].arc[along],
+                    (0, _) => before.arc[self.segments - away],
+                    _ if is_even && along == half && away == half => {
+                        *center.get_or_insert_with(|| self.add(dome.center, vertex))
+                    }
+                    _ if is_even && away == half && index > 0 => grids[index - 1][half][along],
+                    _ if is_even && along == half && index + 1 == count => grids[0][away][half],
+                    _ => self.add(dome.place(self, index, along, away), vertex),
+                };
             }
             grids.push(grid);
         }
@@ -431,13 +497,24 @@ impl<'a> Maker<'a> {
         }
     }
 
+    /// Adds a vertex and returns its number.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is.
+    /// * `from` - The vertex of the old mesh that it is made from.
     fn add(&mut self, place: Vec3, from: u32) -> u32 {
         self.builder.vertex(place, Mix::copy(from))
     }
 }
 
-/// Whether two faces have different texture coordinates on their common edge. Each pair has the
-/// corners at one of its ends.
+/// Whether two faces have different texture coordinates on their common edge.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `start` - The corner of each face at one end of the edge.
+/// * `end` - The corner of each face at the other end.
 fn is_split(mesh: &EditMesh, start: [u32; 2], end: [u32; 2]) -> bool {
     mesh.uv_maps().any(|name| {
         let uv = |corner| mesh.value::<Vec2>(Domain::Corner, name, corner);

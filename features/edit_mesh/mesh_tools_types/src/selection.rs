@@ -13,6 +13,11 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// What is selected in a mesh. Hidden elements are not.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     pub fn of(mesh: &EditMesh) -> Self {
         let list = |domain| {
             let selected = mesh.values::<bool>(domain, names::SELECTED);
@@ -33,7 +38,13 @@ impl Selection {
         }
     }
 
-    /// These vertices, with the edges and the faces that only have such ones.
+    /// These vertices, with the edges and the faces that only have such ones. Hidden
+    /// elements are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `is_selected` - Tells whether to select each vertex.
     pub fn of_vertices(mesh: &EditMesh, is_selected: impl Fn(u32) -> bool) -> Self {
         let mut vertices = picked(mesh, Domain::Vertex, is_selected);
         remove_hidden(mesh, Domain::Vertex, &mut vertices);
@@ -54,6 +65,12 @@ impl Selection {
     }
 
     /// These edges, with their vertices, and the faces that only have such edges.
+    /// Hidden edges and faces are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `is_selected` - Tells whether to select each edge.
     pub fn of_edges(mesh: &EditMesh, is_selected: impl Fn(u32) -> bool) -> Self {
         let mut edges = picked(mesh, Domain::Edge, is_selected);
         remove_hidden(mesh, Domain::Edge, &mut edges);
@@ -72,7 +89,12 @@ impl Selection {
         }
     }
 
-    /// These faces, with their edges and vertices.
+    /// These faces, with their edges and vertices. Hidden faces are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `is_selected` - Tells whether to select each face.
     pub fn of_faces(mesh: &EditMesh, is_selected: impl Fn(u32) -> bool) -> Self {
         let mut faces = picked(mesh, Domain::Face, is_selected);
         remove_hidden(mesh, Domain::Face, &mut faces);
@@ -91,7 +113,14 @@ impl Selection {
         }
     }
 
-    /// Selects these elements only, and what goes with them. Corners cannot be selected.
+    /// These elements only, and what goes with them. Corners cannot be selected, and
+    /// count as faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `domain` - The kind of element.
+    /// * `is_selected` - Tells whether to select each element.
     pub fn of_elements(mesh: &EditMesh, domain: Domain, is_selected: impl Fn(u32) -> bool) -> Self {
         match domain {
             Domain::Vertex => Self::of_vertices(mesh, is_selected),
@@ -100,6 +129,11 @@ impl Selection {
         }
     }
 
+    /// Whether each element is selected. Corners cannot be, and give the faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element.
     pub fn list(&self, domain: Domain) -> &[bool] {
         match domain {
             Domain::Vertex => &self.vertices,
@@ -109,21 +143,34 @@ impl Selection {
     }
 
     /// The numbers of the elements that are selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of element.
     pub fn elements(&self, domain: Domain) -> impl Iterator<Item = u32> + '_ {
         let list = (0..).zip(self.list(domain));
         list.filter_map(|(index, is_selected)| is_selected.then_some(index))
     }
 
+    /// Whether no vertex is selected.
     pub fn is_empty(&self) -> bool {
         !self.vertices.contains(&true)
     }
 
-    /// Makes it the selection of the mesh.
+    /// Makes it the selection of a mesh. What does not change is not written, because
+    /// copies of the mesh share it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh to change. It has the same elements.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh has another number of elements.
     pub fn write(&self, mesh: &mut EditMesh) {
         for domain in [Domain::Vertex, Domain::Edge, Domain::Face] {
             let new = self.list(domain);
             let old = mesh.values::<bool>(domain, names::SELECTED);
-            // A copy of the mesh shares what does not change.
             if old != Some(new) {
                 mesh.values_mut(domain, names::SELECTED)
                     .copy_from_slice(new);
@@ -131,7 +178,11 @@ impl Selection {
         }
     }
 
-    /// The middle of the selected vertices.
+    /// The middle of the selected vertices, or the origin if there are none.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh that the selection is for.
     pub fn center(&self, mesh: &EditMesh) -> Vec3 {
         let vertices = self.elements(Domain::Vertex);
         let (sum, count) = vertices.fold((Vec3::ZERO, 0.0_f32), |(sum, count), vertex| {
@@ -140,7 +191,12 @@ impl Selection {
         sum / count.max(1.0)
     }
 
-    /// Where the selected faces look on average, or those around the vertices without any.
+    /// Where the selected faces look on average, or the faces around the selected
+    /// vertices if there are none. Up if there is no such direction.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh that the selection is for.
     pub fn normal(&self, mesh: &EditMesh) -> Vec3 {
         let faces = self.elements(Domain::Face);
         let sum: Vec3 = faces.map(|face| mesh.face_normal(face)).sum();
@@ -156,10 +212,24 @@ impl Selection {
     }
 }
 
+/// Whether each element is picked.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `domain` - The kind of element.
+/// * `is_picked` - Tells it for each element.
 fn picked(mesh: &EditMesh, domain: Domain, is_picked: impl Fn(u32) -> bool) -> Vec<bool> {
     (0..mesh.count(domain) as u32).map(is_picked).collect()
 }
 
+/// Takes the hidden elements out of a list.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `domain` - The kind of element.
+/// * `list` - Whether each element is selected.
 fn remove_hidden(mesh: &EditMesh, domain: Domain, list: &mut [bool]) {
     let hidden = mesh
         .values::<bool>(domain, names::HIDDEN)
@@ -171,6 +241,16 @@ fn remove_hidden(mesh: &EditMesh, domain: Domain, list: &mut [bool]) {
 
 /// The line of edges that goes on straight from this one. It crosses vertices that have four
 /// edges, or follows the border of the mesh.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `edge` - The edge to start from. It comes first.
+///
+/// # Panics
+///
+/// Panics if the mesh does not have this edge.
 pub fn edge_loop(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<u32> {
     let is_border = |edge: u32| topology.edge_corners(edge).len() == 1;
     let next = |edge: u32, vertex: u32| {
@@ -218,8 +298,19 @@ pub fn edge_loop(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<u32> {
     found
 }
 
-/// The edges on the other side of faces with four sides, one after the other. Each one comes
-/// with whether it goes the other way than the first.
+/// The edges on the other side of faces with four sides, one after the other. Each one
+/// comes with whether it goes the other way than the first. Both sides of an edge go
+/// around their faces, so opposite edges that start the same way go opposite ways.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `edge` - The edge to start from. It comes first.
+///
+/// # Panics
+///
+/// Panics if the mesh does not have this edge.
 pub fn edge_ring(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<(u32, bool)> {
     let mut is_known = vec![false; mesh.count(Domain::Edge)];
     is_known[edge as usize] = true;
@@ -235,7 +326,6 @@ pub fn edge_ring(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<(u32, b
             if std::mem::replace(&mut is_known[other as usize], true) {
                 continue;
             }
-            // Both sides go around the face, so they go opposite ways.
             let starts = |corner| {
                 mesh.edges()[mesh.corner_edge(corner) as usize][0] == mesh.corner_vertex(corner)
             };
@@ -247,6 +337,11 @@ pub fn edge_ring(mesh: &EditMesh, topology: &Topology, edge: u32) -> Vec<(u32, b
     found
 }
 
+/// The item, if there is exactly one.
+///
+/// # Arguments
+///
+/// * `items` - The items.
 fn only(mut items: impl Iterator<Item = u32>) -> Option<u32> {
     let first = items.next()?;
     items.next().is_none().then_some(first)
