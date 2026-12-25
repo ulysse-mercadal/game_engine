@@ -1,12 +1,13 @@
-use crate::stack::{Stack, StepResult, hidden_faces, last, run};
-use edit_mesh_types::{EditableMesh, StoredMesh};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
 use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, World, catch_panic};
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
-    MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, StackedModifier, modifiers_of,
+    MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, ReadyFile, ReadyKey, ReadyMesh,
+    Recipe, StackedModifier, StepResult, describe, ready_path, steps_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What is drawn for the meshes that can be edited.
@@ -23,6 +24,22 @@ pub(crate) struct Shapes {
     seen: Moment,
     /// See [`Extensions::revision`].
     kinds: u64,
+    /// What was computed ahead of time, when a game runs.
+    ready: Option<Ready>,
+}
+
+/// See [`Assets::scene`].
+struct Ready {
+    scene: PathBuf,
+    file: Arc<ReadyFile>,
+}
+
+/// A recipe and how it is shown.
+#[derive(Clone, Default)]
+struct Stack {
+    recipe: Recipe,
+    /// What the user hid is not drawn while they edit the mesh.
+    is_edited: bool,
 }
 
 #[derive(Default)]
@@ -35,7 +52,9 @@ struct Shape {
 
 /// A stack once its modifiers are applied.
 struct Done {
-    result: (Stack, Vec<StepResult>),
+    stack: Stack,
+    /// What came out of its modifiers. Empty when the mesh was ready ahead of time.
+    results: Vec<StepResult>,
     /// Until they are given to the renderer.
     meshes: Vec<Mesh>,
     /// One for each of these meshes.
@@ -53,6 +72,7 @@ pub(crate) fn follow(world: &mut World) {
     };
     shapes.read_steps(world);
     let objects = shapes.objects(world);
+    shapes.find_ready(world);
     shapes.compute(world);
     shapes.show(world, &objects);
     if let Some(mut place) = world.resource_mut::<Shapes>() {
@@ -82,10 +102,7 @@ impl Shapes {
         self.kinds = kinds;
         let objects = world.query::<(Entity, &EditableMesh)>();
         let steps = objects.iter().filter_map(|(object, _)| {
-            let modifiers = modifiers_of(world, object).into_iter();
-            let steps =
-                modifiers.filter_map(|it| ModifierStep::read(world, &extensions, object, it));
-            let steps: Vec<_> = steps.collect();
+            let steps = steps_of(world, &extensions, object);
             (!steps.is_empty()).then(|| (object, Arc::new(steps)))
         });
         self.steps = steps.collect();
@@ -118,8 +135,10 @@ impl Shapes {
             let shape = self.shapes.entry(name.clone());
             let shape = shape.or_insert_with(|| before.remove(&name).unwrap_or_default());
             shape.wanted = Stack {
-                source: source.0.clone(),
-                steps: steps.unwrap_or_default(),
+                recipe: Recipe {
+                    source: source.0.clone(),
+                    steps: steps.unwrap_or_default(),
+                },
                 is_edited: edited.as_ref() == Some(&mesh.path),
             };
             objects.push((object, name));
@@ -136,6 +155,25 @@ impl Shapes {
         objects
     }
 
+    /// Follows the scene that a game runs.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The one of the game or of the editor.
+    fn find_ready(&mut self, world: &World) {
+        let Some(assets) = world.resource::<Assets>() else {
+            return;
+        };
+        if self.ready.as_ref().map(|ready| &ready.scene) == assets.scene.as_ref() {
+            return;
+        }
+        self.ready = assets.scene.clone().map(|scene| {
+            let path = assets.folder.join(ready_path(&scene));
+            let file = Arc::new(ReadyFile::new(path));
+            Ready { scene, file }
+        });
+    }
+
     fn compute(&mut self, world: &World) {
         let resources = (world.resource_mut::<Assets>(), world.resource::<Tasks>());
         let (Some(mut assets), Some(tasks)) = resources else {
@@ -145,13 +183,18 @@ impl Shapes {
             if let Some(result) = shape.running.as_ref().and_then(Task::take) {
                 shape.running = None;
                 if let Ok(done) = result {
-                    shape.finish(done, &mut assets);
+                    shape.replace(done, &mut assets);
                 }
             }
             if shape.running.is_none() && !shape.is_up_to_date() {
                 let (name, wanted) = (name.clone(), shape.wanted.clone());
                 let before = shape.done.clone();
-                let compute = move || Done::new(&name, wanted, before.as_deref());
+                let ready = self.ready.as_ref().map(|ready| ready.file.clone());
+                let ready = ready.and_then(|file| Some((file, describe(world, &wanted.recipe)?)));
+                let compute = move || match read_ready(ready, &wanted.recipe) {
+                    Some(ready) => Done::from_ready(&name, wanted, ready),
+                    None => Done::new(&name, wanted, before.as_deref()),
+                };
                 shape.running = Some(tasks.start(compute));
             }
         }
@@ -193,11 +236,11 @@ impl Shapes {
 impl Shape {
     fn is_up_to_date(&self) -> bool {
         let done = self.done.as_ref();
-        done.is_some_and(|done| done.result.0.looks_like(&self.wanted))
+        done.is_some_and(|done| done.stack.looks_like(&self.wanted))
     }
 
     /// Gives the new meshes to the renderer, and takes back those that are not used anymore.
-    fn finish(&mut self, mut done: Done, assets: &mut Assets) {
+    fn replace(&mut self, mut done: Done, assets: &mut Assets) {
         for (instance, mesh) in done.instances.iter().zip(done.meshes.drain(..)) {
             assets.insert(instance.mesh.as_str(), mesh);
         }
@@ -208,43 +251,121 @@ impl Shape {
     }
 }
 
+impl Stack {
+    /// Whether it gives the same image. Choosing vertices does not change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The one to compare with.
+    fn looks_like(&self, other: &Self) -> bool {
+        let has_same_source = Arc::ptr_eq(&self.recipe.source, &other.recipe.source);
+        self.recipe.looks_like(&other.recipe) && self.has_same_hidden(other, has_same_source)
+    }
+
+    /// Whether the same faces are hidden.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The one to compare with.
+    /// * `has_same_source` - Whether both edit the same mesh.
+    fn has_same_hidden(&self, other: &Self, has_same_source: bool) -> bool {
+        self.is_edited == other.is_edited && (has_same_source || !self.is_edited)
+            || hidden_faces(&self.recipe.source, self.is_edited)
+                == hidden_faces(&other.recipe.source, other.is_edited)
+    }
+}
+
+/// The faces that are not drawn. `None` if all of them are.
+///
+/// # Arguments
+///
+/// * `mesh` - The one to draw.
+/// * `is_edited` - Whether the user edits it.
+fn hidden_faces(mesh: &EditMesh, is_edited: bool) -> Option<&[bool]> {
+    let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
+    hidden.filter(|hidden| is_edited && hidden.contains(&true))
+}
+
+/// Looks for a mesh that was computed ahead of time.
+///
+/// # Arguments
+///
+/// * `ready` - The file of the scene, and the description of the modifiers.
+/// * `recipe` - What the mesh has to come from.
+fn read_ready(ready: Option<(Arc<ReadyFile>, String)>, recipe: &Recipe) -> Option<ReadyMesh> {
+    let (file, steps) = ready?;
+    let key = ReadyKey::new(&recipe.source).with_steps(&steps);
+    file.read(key, &recipe.source)
+}
+
 impl Done {
+    /// Applies the modifiers, then makes the triangles.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The start of the name of the meshes.
+    /// * `stack` - What to compute.
+    /// * `before` - The last result, to keep what did not change.
     fn new(name: &str, stack: Stack, before: Option<&Self>) -> Self {
-        let results = run(&stack, before.map(|before| &before.result));
-        let mesh = last(&stack, &results).clone();
-        let errors = stack.steps.iter().zip(&results);
+        let before = before.map(|before| (&before.stack.recipe, &before.results[..]));
+        let results = stack.recipe.run(before);
+        let mesh = stack.recipe.last(&results).clone();
+        let hidden = hidden_faces(&mesh, stack.is_edited);
+        let is_drawn = |face: u32| hidden.is_none_or(|hidden| !hidden[face as usize]);
+        let parts = catch_panic(|| mesh.parts_of(is_drawn)).unwrap_or_default();
+        Self::finish(name, stack, results, ReadyMesh { mesh, parts })
+    }
+
+    /// Takes a mesh that is already computed.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The start of the name of the meshes.
+    /// * `stack` - What it was computed from.
+    /// * `ready` - The result.
+    fn from_ready(name: &str, stack: Stack, ready: ReadyMesh) -> Self {
+        Self::finish(name, stack, Vec::new(), ready)
+    }
+
+    /// Names what goes to the renderer. A mesh that cannot be drawn has no parts, and counts as
+    /// done so that it is not tried again at each frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The start of the name of the meshes.
+    /// * `stack` - What they were computed from.
+    /// * `results` - What came out of each modifier, if they were applied here.
+    /// * `ready` - The final mesh and its triangles.
+    fn finish(name: &str, stack: Stack, results: Vec<StepResult>, ready: ReadyMesh) -> Self {
+        let errors = stack.recipe.steps.iter().zip(&results);
         let errors = errors.filter_map(|(step, result)| {
             let error = result.as_ref().err()?;
             Some((step.modifier, error.clone()))
         });
-        let errors = errors.collect();
-        // A mesh that cannot be drawn must not be tried again at each frame.
-        let hidden = hidden_faces(&mesh, stack.is_edited);
-        let is_drawn = |face: u32| hidden.is_none_or(|hidden| !hidden[face as usize]);
-        let parts = catch_panic(|| mesh.parts_of(is_drawn)).unwrap_or_default();
-        let mut instances = Vec::with_capacity(parts.len());
-        let mut meshes = Vec::with_capacity(parts.len());
-        let mut sources = BTreeMap::new();
-        for part in parts {
+        let mut modified = Modified {
+            recipe: stack.recipe.clone(),
+            errors: errors.collect(),
+            mesh: ready.mesh,
+            sources: BTreeMap::new(),
+        };
+        let mut instances = Vec::with_capacity(ready.parts.len());
+        let mut meshes = Vec::with_capacity(ready.parts.len());
+        for part in ready.parts {
             let name = format!("{name}#{}", part.material);
-            let material = mesh.materials().get(part.material);
-            sources.insert(name.clone(), part.vertices);
+            let material = modified.mesh.materials().get(part.material);
+            modified.sources.insert(name.clone(), part.vertices);
             meshes.push(part.mesh);
             instances.push(MeshInstance {
                 mesh: name,
                 material: material.cloned().unwrap_or_default(),
             });
         }
-        let modified = Modified {
-            mesh,
-            sources,
-            errors,
-        };
         Self {
-            instances,
+            stack,
+            results,
             meshes,
+            instances,
             modified: Arc::new(modified),
-            result: (stack, results),
         }
     }
 
