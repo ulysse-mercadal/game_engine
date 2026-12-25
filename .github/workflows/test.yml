@@ -1,0 +1,75 @@
+name: Test
+
+# Builds the engine and runs its tests on one system. See ci.yml.
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The machine of GitHub
+        type: string
+        required: true
+      preset:
+        description: The preset of CMake
+        type: string
+        default: dev
+      backends:
+        description: What the tests draw with, separated by commas
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  test:
+    name: ${{ inputs.preset }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    env:
+      FOLDER: build/${{ inputs.preset }}/cargo
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        id: setup
+        with:
+          name: ${{ inputs.os }}-${{ inputs.preset }}
+          folder: ${{ env.FOLDER }}
+
+      - name: Configure
+        run: cmake --preset ${{ inputs.preset }} -DENGINE_LOCKED=ON
+      - name: Build the programs
+        run: cmake --build --preset ${{ inputs.preset }}
+      - name: Build the tests
+        run: cmake --build --preset ${{ inputs.preset }} --target engine_tests
+      # See cmake/Cargo.cmake. This fails when a dependency of the tests changes the features of
+      # the others.
+      - name: Check that the tests use the same libraries as the programs
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cmake --build --preset ${{ inputs.preset }} 2>&1 | tee "$RUNNER_TEMP/build.log"
+          ! grep Compiling "$RUNNER_TEMP/build.log"
+      # Before the tests, so that one that fails does not slow down the next runs.
+      - uses: ./.github/actions/save-build
+        with:
+          key: ${{ steps.setup.outputs.key }}
+          folder: ${{ env.FOLDER }}
+
+      - name: Keep the memory of what crashes
+        if: runner.os == 'Windows'
+        run: .github/scripts/windows_crashes.ps1 keep
+      - name: Test
+        id: test
+        env:
+          ENGINE_KEEP_CRASHES: 1
+          ENGINE_TEST_BACKENDS: ${{ inputs.backends }}
+          # With threads, the software OpenGL of Mesa sometimes gives pixels before they are drawn.
+          LP_NUM_THREADS: 0
+          RUST_BACKTRACE: 1
+        run: ctest --preset ${{ inputs.preset }}
+      - name: Show where it crashed
+        if: runner.os == 'Windows' && failure() && steps.test.outcome == 'failure'
+        run: .github/scripts/windows_crashes.ps1 show

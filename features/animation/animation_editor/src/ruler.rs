@@ -42,36 +42,47 @@ pub fn ruler(ui: &mut Ui, area: Rect, time: &Axis, timeline: &Timeline, session:
     inside.set_clip_rect(area.intersect(ui.clip_rect()));
     inside.painter().rect_filled(area, 0.0, theme.header);
     shade_outside(inside.painter(), area, time, timeline, theme);
+    frame_numbers(&inside, area, time, theme);
+    current_frame(&inside, area, time, session, theme);
+    response.on_hover_cursor(CursorIcon::ResizeHorizontal);
+}
+
+/// The number of some frames.
+///
+/// # Arguments
+///
+/// * `ui` - Where they are drawn.
+/// * `area` - Where the ruler is.
+/// * `time` - The frames that the area shows.
+/// * `theme` - The colors of the editor.
+fn frame_numbers(ui: &Ui, area: Rect, time: &Axis, theme: &Theme) {
     let (marks, _) = time.marks(area.width(), GAP, 1.0);
     for frame in marks {
         let x = area.left() + time.place(frame);
         let place = Rect::from_center_size(pos2(x, area.center().y), vec2(GAP, area.height()));
         let font = FontId::monospace(10.0);
         let text = format!("{frame:.0}");
-        line_text(
-            &inside,
-            place,
-            &text,
-            font,
-            theme.muted,
-            Align2::CENTER_CENTER,
-        );
+        line_text(ui, place, &text, font, theme.muted, Align2::CENTER_CENTER);
     }
+}
+
+/// The number of the current frame, over the others.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - Where the ruler is.
+/// * `time` - The frames that the area shows.
+/// * `session` - What the panels remember.
+/// * `theme` - The colors of the editor.
+fn current_frame(ui: &Ui, area: Rect, time: &Axis, session: &Session, theme: &Theme) {
     let text = format!("{:.0}", session.frame.floor());
     let width = 16.0 + 7.0 * text.len() as f32;
     let center = pos2(area.left() + time.place(session.frame), area.center().y);
     let mark = Rect::from_center_size(center, vec2(width, 18.0));
-    inside.painter().rect_filled(mark, 9.0, theme.green);
+    ui.painter().rect_filled(mark, 9.0, theme.green);
     let font = semibold(11.0);
-    line_text(
-        &inside,
-        mark,
-        &text,
-        font,
-        theme.on_green,
-        Align2::CENTER_CENTER,
-    );
-    response.on_hover_cursor(CursorIcon::ResizeHorizontal);
+    line_text(ui, mark, &text, font, theme.on_green, Align2::CENTER_CENTER);
 }
 
 /// Lines below the ruler, behind the keys.

@@ -50,24 +50,7 @@ pub fn edit(
     let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &choices);
     if is_over {
         hold_shortcuts(ctx.commands, &choices);
-        for (key, domain) in DOMAINS {
-            if is_key_pressed(ui, key) {
-                ctx.commands.act(&SetMode {
-                    parts: Some(Parts::of(domain)),
-                    ..SetMode::default()
-                });
-            }
-        }
-        if is_key_pressed(ui, Key::B) {
-            let (start, mode) = (None, Mode::Add);
-            state.area = Some(Area::Box { start, mode });
-        }
-        if is_key_pressed(ui, Key::C) {
-            state.area = Some(Area::BRUSH);
-        }
-        let by_key = choices.iter();
-        let mut by_key = by_key.filter(|choice| is_pressed(ui, &choice.entry.shortcuts));
-        chosen = chosen.or(by_key.next().cloned());
+        chosen = chosen.or(keys(ui, ctx, state, &choices));
     }
     for menu in menus(&choices) {
         let opens = is_over && is_pressed(ui, menu.shortcuts);
@@ -92,6 +75,58 @@ pub fn edit(
             None => click(ctx, state, edited, pointer, modifiers),
         }
     }
+    start_area(ui, ctx, state, modifiers);
+    if let Some(choice) = chosen {
+        leave_controls(ui);
+        start(ui, ctx, state, edited, choice);
+    }
+}
+
+/// Follows the keys that choose what is selected, or start an area. Returns the operation of the
+/// key that is pressed, if there is one.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `choices` - The operations that can be done.
+fn keys(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    choices: &[Choice],
+) -> Option<Choice> {
+    for (key, domain) in DOMAINS {
+        if is_key_pressed(ui, key) {
+            ctx.commands.act(&SetMode {
+                parts: Some(Parts::of(domain)),
+                ..SetMode::default()
+            });
+        }
+    }
+    if is_key_pressed(ui, Key::B) {
+        let (start, mode) = (None, Mode::Add);
+        state.area = Some(Area::Box { start, mode });
+    }
+    if is_key_pressed(ui, Key::C) {
+        state.area = Some(Area::BRUSH);
+    }
+    let by_key = choices.iter();
+    let mut by_key = by_key.filter(|choice| is_pressed(ui, &choice.entry.shortcuts));
+    by_key.next().cloned()
+}
+
+/// Starts to select a part of the view when the mouse is dragged: a box, or a lasso with the
+/// right button and the command key.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `modifiers` - The keys that are held.
+fn start_area(ui: &Ui, ctx: &ToolContext, state: &mut Modeling, modifiers: Modifiers) {
     if ctx.view.drag_started_by(PointerButton::Primary) && !modifiers.alt {
         let start = ui.input(|input| input.pointer.press_origin());
         let mode = ui.input(Mode::of_box);
@@ -103,10 +138,6 @@ pub fn edit(
         let ends = ui.input(|input| [input.pointer.press_origin(), input.pointer.latest_pos()]);
         let line = ends.into_iter().flatten().collect();
         state.area = Some(Area::Lasso { line, mode });
-    }
-    if let Some(choice) = chosen {
-        leave_controls(ui);
-        start(ui, ctx, state, edited, choice);
     }
 }
 

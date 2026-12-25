@@ -1,19 +1,19 @@
 struct Light {
-    // Position of a point, or direction in which the light goes.
+    /// Position of a point, or direction in which the light goes.
     place: vec3f,
-    // 0 for a directional light.
+    /// 0 for a directional light.
     range: f32,
     color: vec3f,
-    // Of the ball that shines.
+    /// Of the ball that shines.
     radius: f32,
-    // Bits of the layers that it lights.
+    /// Bits of the layers that it lights.
     layers: u32,
-    // Of its shadows.
+    /// Of its shadows.
     first_map: u32,
     map_count: u32,
-    // Layer of its mask, from 1. 0 without a mask.
+    /// Layer of its mask, from 1. 0 without a mask.
     mask: u32,
-    // Quaternion from the scene to the light.
+    /// Quaternion from the scene to the light.
     turn: vec4f,
 }
 
@@ -28,22 +28,27 @@ struct Lights {
 @group(0) @binding(6) var mask_sampler: sampler;
 
 struct Incoming {
-    // Towards the light.
+    /// Towards the light.
     direction: vec3f,
     color: vec3f,
-    // Radius of the light as seen from a distance of 1.
+    /// Radius of the light as seen from a distance of 1.
     size: f32,
 }
 
+/// The light that comes to a point, without shadows. It falls smoothly to 0 at the end of the
+/// range, and nothing is closer than the surface of the light.
+///
+/// # Arguments
+///
+/// * `light` - The light.
+/// * `position` - The point, in the world.
 fn incoming(light: Light, position: vec3f) -> Incoming {
     if light.range == 0.0 {
         return Incoming(-light.place, light.color, 0.0);
     }
     let offset = light.place - position;
-    // Nothing is closer than the surface of the light.
     let closest = max(light.radius * light.radius, 0.0001);
     let distance_squared = max(dot(offset, offset), closest);
-    // Falls smoothly to 0 at the end of the range.
     let ratio = distance_squared / (light.range * light.range);
     let window = saturate(1.0 - ratio * ratio);
     let fading = window * window / distance_squared;
@@ -51,8 +56,14 @@ fn incoming(light: Light, position: vec3f) -> Incoming {
     return Incoming(offset / max(length(offset), 0.0001), light.color * fading, light.radius / distance);
 }
 
-// The part of the light that goes through its mask. `width` is how far a pixel of the screen
-// goes on the surface.
+/// The part of a light that goes through its mask. Right above and right below the light, any
+/// angle of the mask will do.
+///
+/// # Arguments
+///
+/// * `light` - The light.
+/// * `position` - The point that it lights, in the world.
+/// * `width` - How far a pixel of the screen goes on the surface, in meters.
 fn through_mask(light: Light, position: vec3f, width: f32) -> vec3f {
     if light.mask == 0u {
         return vec3f(1.0);
@@ -63,7 +74,6 @@ fn through_mask(light: Light, position: vec3f, width: f32) -> vec3f {
     let half_turned = cross(turn, offset) + light.turn.w * offset;
     let seen = (offset + 2.0 * cross(turn, half_turned)) / distance;
     let half_circle = 3.14159265;
-    // The angle has no meaning right above and right below.
     let ahead = select(-seen.z, 1.0, seen.x == 0.0 && seen.z == 0.0);
     let place = vec2f(
         atan2(seen.x, ahead) / (2.0 * half_circle) + 0.5,

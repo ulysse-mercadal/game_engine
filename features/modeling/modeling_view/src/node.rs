@@ -222,36 +222,11 @@ impl Pipelines {
     /// * `device` - The card.
     /// * `format` - The format of the texture to draw in.
     fn new(device: &Device, format: TextureFormat) -> Self {
-        let shader = |source: String| {
-            device.create_shader_module(ShaderModuleDescriptor {
-                label: Some("cage"),
-                source: ShaderSource::Wgsl(source.into()),
-            })
-        };
-        let layout = |entries: &[BindGroupLayoutEntry]| {
-            let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-                label: Some("cage"),
-                entries,
-            });
-            let pipeline = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-                label: Some("cage"),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            (layout, pipeline)
-        };
-        let cage = BindGroupLayoutEntry {
-            binding: 1,
-            visibility: ShaderStages::VERTEX_FRAGMENT,
-            ty: BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let shader = shader([VIEW_SHADER, include_str!("cage.wgsl")].concat());
-        let (layout, layout_of_cage) = layout(&[SceneView::entry(0), cage, texture_entry(2)]);
+        let shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("cage"),
+            source: ShaderSource::Wgsl([VIEW_SHADER, include_str!("cage.wgsl")].concat().into()),
+        });
+        let (layout, layout_of_cage) = layouts(device);
         let over = |vertex, fragment, buffer: VertexBufferLayout| {
             let drawing = Drawing {
                 shader: &shader,
@@ -337,4 +312,32 @@ impl Drawing<'_> {
             cache: None,
         })
     }
+}
+
+/// What the shader of the cage reads, then the layout of its pipelines.
+///
+/// # Arguments
+///
+/// * `device` - The card.
+fn layouts(device: &Device) -> (BindGroupLayout, PipelineLayout) {
+    let cage = BindGroupLayoutEntry {
+        binding: 1,
+        visibility: ShaderStages::VERTEX_FRAGMENT,
+        ty: BindingType::Buffer {
+            ty: BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+        label: Some("cage"),
+        entries: &[SceneView::entry(0), cage, texture_entry(2)],
+    });
+    let pipeline = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+        label: Some("cage"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    (layout, pipeline)
 }

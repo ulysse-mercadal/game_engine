@@ -68,14 +68,15 @@ impl Draft {
 
 impl CodeEditor {
     /// Shows the text of a file, that the user can change. Returns what to write once
-    /// they leave it.
+    /// they leave it. Nothing is written while it is disabled, and the text waits.
     ///
     /// # Arguments
     ///
     /// * `ui` - Where to draw it.
     /// * `file` - The file.
     pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<WriteProtocol> {
-        let left = self.show(file);
+        let can_write = ui.is_enabled();
+        let left = self.show(file, can_write);
         let is_saved = Some(&self.draft.text) == file.text.as_ref();
         if is_saved || !self.draft.is_changed() {
             self.draft.take(file);
@@ -94,7 +95,7 @@ impl CodeEditor {
         let area = ScrollArea::both().auto_shrink(false);
         self.is_written = area.show(ui, |ui| self.edit(ui)).inner;
         let is_left = !self.is_written && self.draft.is_changed() && !self.draft.is_sent;
-        left.or_else(|| (is_left || wants_again).then(|| self.draft.send()))
+        left.or_else(|| (can_write && (is_left || wants_again)).then(|| self.draft.send()))
     }
 
     /// Goes to the text of a file. Returns what to write in the one that was shown.
@@ -105,7 +106,8 @@ impl CodeEditor {
     /// # Arguments
     ///
     /// * `file` - The file.
-    fn show(&mut self, file: &SceneScript) -> Option<WriteProtocol> {
+    /// * `can_write` - Whether something can be written now.
+    fn show(&mut self, file: &SceneScript, can_write: bool) -> Option<WriteProtocol> {
         let place = (file.folder.clone(), file.path.clone());
         if self.draft.place == place {
             return None;
@@ -120,7 +122,7 @@ impl CodeEditor {
             return None;
         }
         let is_near = left.place.0 == place.0;
-        let write = (is_near && !left.is_sent).then(|| left.send());
+        let write = (can_write && is_near && !left.is_sent).then(|| left.send());
         self.others.insert(left.place.clone(), left);
         write
     }

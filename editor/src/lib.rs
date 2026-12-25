@@ -5,6 +5,7 @@ mod actions;
 mod assistant;
 mod bars;
 mod dialogs;
+mod disk;
 mod dock;
 mod editor;
 mod file_picker;
@@ -17,6 +18,7 @@ mod menus;
 mod messages;
 #[cfg(target_os = "macos")]
 mod native_menu;
+mod panel_frame;
 mod panels;
 mod party;
 mod preferences;

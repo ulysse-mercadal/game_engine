@@ -2,14 +2,14 @@
 
 use crate::hand::{Painting, brush_of, new_stroke};
 use crate::settings::{Held, PaintSettings};
-use crate::surface::as_canvases;
+use crate::surface::{Scene, as_canvases};
 use crate::target::{Missing, Target};
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 use editor_api::egui::{Rect, pos2, vec2};
 use editor_api::ui_kit::{tr, tr_with};
 use editor_api::{
     Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldKind, FieldLook, Lens,
-    Viewpoint,
+    Viewpoint, WorldView,
 };
 use engine_api::ecs::{Component, Entity};
 use engine_api::{Assets, Extensions};
@@ -312,11 +312,7 @@ impl PaintStroke {
     ) -> Result<ReplacePixels, ActionError> {
         let missing = || ActionError::new(tr("The texture is not read."));
         let image = target.image.clone().map_err(|_| missing())?;
-        let size = ctx.world.resource::<Assets>().and_then(|assets| {
-            let image = assets.get::<Image>(&image)?;
-            Some(UVec2::from(image.size()))
-        });
-        let size = size.ok_or_else(missing)?;
+        let size = size_of(ctx.world, &image).ok_or_else(missing)?;
         self.check_length(held, settings.radius, size)?;
         let seams = self.eye.map(|_| {
             let surfaces = &mut painting.surfaces;
@@ -338,7 +334,11 @@ impl PaintStroke {
                 let nowhere = || ActionError::new(tr("The eye looks at its own place"));
                 let projection = projection.ok_or_else(nowhere)?;
                 let surfaces = &mut painting.surfaces;
-                as_canvases(surfaces.model(ctx.world, &projection, target, settings))
+                let scene = Scene {
+                    world: ctx.world,
+                    extensions: ctx.extensions,
+                };
+                as_canvases(surfaces.model(scene, &projection, target, settings))
             }
             None => vec![&flat],
         };
@@ -422,4 +422,16 @@ fn target_of(
     let object = ctx.object(object)?;
     let target = Target::of(ctx.world, object, ctx.session, settings, ctx.extensions);
     target.map_err(ActionError::new)
+}
+
+/// The size of an image, in pixels. `None` if it is not read.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `image` - The path of the image.
+fn size_of(world: WorldView, image: &str) -> Option<UVec2> {
+    let assets = world.resource::<Assets>()?;
+    let image = assets.get::<Image>(image)?;
+    Some(UVec2::from(image.size()))
 }

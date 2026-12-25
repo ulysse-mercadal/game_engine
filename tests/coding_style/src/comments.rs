@@ -5,7 +5,8 @@ use std::ops::Range;
 /// Start of the only comment allowed in the code, which Clippy asks for.
 const SAFETY: &str = "// SAFETY:";
 
-const MESSAGE: &str = "comment in the code: name things better, or move it to the documentation";
+pub const MESSAGE: &str =
+    "comment in the code: name things better, or move it to the documentation";
 
 /// Finds the comments that are not documentation.
 ///

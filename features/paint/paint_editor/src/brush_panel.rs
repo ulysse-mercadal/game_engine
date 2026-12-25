@@ -7,7 +7,7 @@ use editor_api::ui_kit::{
     Block, Button, ButtonKind, ColorPair, Fold, Icon, Number, PairChange, Property, SEPARATOR,
     axis_toggles, beside, caption, check_row, choice, icon_button, number, size, tr,
 };
-use editor_api::{GameState, Panel, PanelContext};
+use editor_api::{GameState, Panel, PanelContext, WorldView};
 use engine_api::{Assets, Extensions};
 use material_editor_types::{ChosenPart, part_names, parts_of, slots};
 use paint_editor_types::{BrushKind, RADIUS, Reach, blend_modes, falloffs};
@@ -80,17 +80,7 @@ fn texture_fields(
         Ok(target) => target,
         Err(hint) => return caption(ui, hint),
     };
-    let assets = ctx.world.resource::<Assets>();
-    let lacks_uvs = assets.is_some_and(|assets| {
-        let mut meshes = target
-            .meshes
-            .iter()
-            .filter_map(|name| assets.get::<Mesh>(name));
-        meshes
-            .next()
-            .is_some_and(|first| !has_uvs(first) && !meshes.any(has_uvs))
-    });
-    if lacks_uvs {
+    if lacks_uvs(ctx.world, target) {
         return caption(
             ui,
             tr("This mesh does not say where its texture goes: it has no UV map."),
@@ -104,6 +94,34 @@ fn texture_fields(
     if ctx.game != GameState::Stopped {
         return caption(ui, tr("Stop the game to paint."));
     }
+    creation_fields(ui, ctx, settings);
+}
+
+/// Whether no mesh of the target says where its texture goes. A mesh that is not read yet does
+/// not count. `false` if none is read.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `target` - What is painted.
+fn lacks_uvs(world: WorldView, target: &Target) -> bool {
+    let Some(assets) = world.resource::<Assets>() else {
+        return false;
+    };
+    let names = target.meshes.iter();
+    let mut meshes = names.filter_map(|name| assets.get::<Mesh>(name));
+    let first = meshes.next();
+    first.is_some_and(|first| !has_uvs(first) && !meshes.any(has_uvs))
+}
+
+/// The fields to create the texture of a part that has none.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `settings` - What the user chose to paint with.
+fn creation_fields(ui: &mut Ui, ctx: &mut PanelContext, settings: &mut PaintSettings) {
     let names = SIZES.map(|size| size.to_string());
     let names = names.each_ref().map(String::as_str);
     let current = SIZES.iter().position(|size| *size == settings.size);

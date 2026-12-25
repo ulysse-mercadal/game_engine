@@ -2,6 +2,7 @@
 
 use crate::Editor;
 use crate::dialogs::Dialog;
+use crate::disk::{Stamp, stamp};
 use crate::menus::Choice;
 use crate::project_files::{self, write_whole};
 use editor_api::Level;
@@ -24,6 +25,8 @@ pub struct SceneFile {
     pub folder: PathBuf,
     /// From the folder of the project. `None` for a scene that was never saved.
     pub path: Option<PathBuf>,
+    /// The one that the file had when the scene was last read or written.
+    stamp: Option<Stamp>,
     /// Where the next new scene goes, from the folder of the project.
     scenes: PathBuf,
 }
@@ -39,8 +42,15 @@ impl SceneFile {
         Self {
             folder: project.folder.clone(),
             path: None,
+            stamp: None,
             scenes: scenes.unwrap_or(Path::new("")).to_owned(),
         }
+    }
+
+    /// Whether nobody else wrote the file since it was last read or written.
+    pub fn is_as_known(&self) -> bool {
+        let path = self.path.as_ref().map(|path| self.folder.join(path));
+        self.stamp == path.and_then(|path| stamp(&path))
     }
 
     /// Where a scene with this name would be saved, from the folder of the project: next to
@@ -125,11 +135,13 @@ impl Editor {
         self.check_stopped(path)?;
         self.cancel_actions();
         let full = self.file.folder.join(path);
+        let stamp = stamp(&full);
         let scene = read_scene(&full)?;
         let old: Vec<_> = self.world().entities().collect();
         let loaded = self.world_mut().load_scene(&scene);
         loaded.map_err(|error| ProjectError::new(&full, error))?;
         self.start_scene(old, Some(path.to_owned()));
+        self.file.stamp = stamp;
         Ok(())
     }
 
@@ -298,8 +310,10 @@ impl Editor {
         let scene = scene.map_err(|error| ProjectError::new(&full, error))?;
         let text = serde_json::to_string_pretty(&scene);
         let text = text.map_err(|error| ProjectError::new(&full, error))?;
-        write_whole(&full, (text + "\n").as_bytes())
-            .map_err(|error| ProjectError::new(&full, error))
+        let written = write_whole(&full, (text + "\n").as_bytes());
+        written.map_err(|error| ProjectError::new(&full, error))?;
+        self.file.stamp = stamp(&full);
+        Ok(())
     }
 
     /// Stops the game, then asks what to do with the changes if there are some.

@@ -290,6 +290,24 @@ impl Editor {
         reply
     }
 
+    /// Starts to use the mouse or the keyboard as a call asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `call` - The call.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the editor waits for the end of a text, or if the call cannot be done.
+    fn use_hands(&self, ctx: &Context, call: &Call) -> Result<Outcome, String> {
+        if let Some(text) = self.waiting_text() {
+            return Err(text);
+        }
+        ctx.plugin_or_default::<Hands>().lock().start(call)?;
+        Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
+    }
+
     /// Does what a call asks for, or its first part.
     ///
     /// # Arguments
@@ -341,13 +359,7 @@ impl Editor {
             | Call::Drag { .. }
             | Call::Scroll { .. }
             | Call::TypeText { .. }
-            | Call::PressKeys { .. } => {
-                if let Some(text) = self.waiting_text() {
-                    return Err(text);
-                }
-                ctx.plugin_or_default::<Hands>().lock().start(&call)?;
-                Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
-            }
+            | Call::PressKeys { .. } => self.use_hands(ctx, &call),
             Call::ReadMessages {} => Ok(self.read_messages().into()),
             Call::ListFiles { search } => Ok(self.list_files(search.as_deref()).into()),
             Call::ReadFile { path } => self.read_file(&path).map(Outcome::Now),

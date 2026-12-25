@@ -4,12 +4,13 @@ use super::library::Library;
 use super::value::Slot;
 use super::{Dragged, Item, Places};
 use editor_api::egui::{
-    Color32, Frame, Id, Label, Margin, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui,
-    UiBuilder, pos2, vec2,
+    Color32, Frame, Id, Label, Margin, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind,
+    Ui, UiBuilder, pos2, vec2,
 };
 use editor_api::ui_kit::{Category, Entry, Icon, Theme, context_menu, tr};
 use network_script_types::{Block, BlockKind, Body, Call, Edit, Expression, Path, Script};
 use network_types::{Moment, ParameterKind};
+use std::ops::Range;
 
 /// Of the bar on the left of what a block holds.
 const BAR: f32 = 10.0;
@@ -166,7 +167,18 @@ impl<'a> Canvas<'a> {
         if response.double_clicked() && block.kind == BlockKind::Code {
             self.result.wants_code = true;
         }
-        context_menu(&response, |ui| {
+        self.block_menu(&response, block, path);
+    }
+
+    /// The menu of a block, to copy it or to remove it.
+    ///
+    /// # Arguments
+    ///
+    /// * `response` - The block, with what the mouse does on it.
+    /// * `block` - The block.
+    /// * `path` - The place of the block in the script.
+    fn block_menu(&mut self, response: &Response, block: &Block, path: &Path) {
+        context_menu(response, |ui| {
             let duplicate = Entry::new(tr("Duplicate")).icon(Icon::Duplicate).show(ui);
             if duplicate.clicked() {
                 let text = self.script.copy_of(block);
@@ -247,52 +259,20 @@ impl<'a> Canvas<'a> {
                 self.name(ui, name, tr("Variable to change"));
                 self.value(ui, value, Slot::of(ParameterKind::Any, "value"));
             })],
-            BlockKind::If { branches, other } => {
-                let mut lines = Vec::new();
-                for (index, (condition, body)) in branches.iter().enumerate() {
-                    let start = match index {
-                        0 => tr("if"),
-                        _ => tr("or else if"),
-                    };
-                    lines.push(row(ui, |ui| {
-                        word(ui, start);
-                        let slot = Slot::of(ParameterKind::Any, "condition");
-                        ui.push_id(index, |ui| self.value(ui, condition, slot));
-                    }));
-                    self.inside(ui, body, &path.inside(index, 0));
-                }
-                if let Some(body) = other {
-                    lines.push(row(ui, |ui| word(ui, tr("or else"))));
-                    self.inside(ui, body, &path.inside(branches.len(), 0));
-                }
-                lines.push(end(ui));
-                lines
-            }
+            BlockKind::If { branches, other } => self.branches(ui, branches, other.as_ref(), path),
             BlockKind::Count {
                 name,
                 from,
                 to,
                 body,
             } => {
-                let first = row(ui, |ui| {
-                    word(ui, tr("for"));
-                    self.name(ui, name, tr("Name of the variable"));
-                    word(ui, tr("from"));
-                    self.value(ui, from, Slot::of(ParameterKind::Number, "from"));
-                    word(ui, tr("to"));
-                    self.value(ui, to, Slot::of(ParameterKind::Number, "to"));
-                });
+                let first = row(ui, |ui| self.count(ui, name, [from, to]));
                 self.names.push(script.part(name).to_owned());
                 self.inside(ui, body, &path.inside(0, 0));
                 vec![first, end(ui)]
             }
             BlockKind::Each { names, list, body } => {
-                let first = row(ui, |ui| {
-                    word(ui, tr("for each"));
-                    self.name(ui, names, tr("Names of the variables"));
-                    word(ui, tr("in"));
-                    self.value(ui, list, Slot::of(ParameterKind::Any, "list"));
-                });
+                let first = row(ui, |ui| self.each(ui, names, list));
                 let all = script.part(names).split(',').map(str::trim);
                 let used = all.filter(|name| *name != "_").map(str::to_owned);
                 self.names.extend(used);
@@ -304,6 +284,74 @@ impl<'a> Canvas<'a> {
                 ui.add(Label::new(text).selectable(false).extend());
             })],
         }
+    }
+
+    /// Draws the conditions of a block, each with the blocks that it holds. Returns where the lines
+    /// of the block are.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `branches` - The conditions, with what is done for the first one that is true.
+    /// * `other` - What is done if none is true.
+    /// * `path` - The place of the block in the script.
+    fn branches(
+        &mut self,
+        ui: &mut Ui,
+        branches: &[(Expression, Body)],
+        other: Option<&Body>,
+        path: &Path,
+    ) -> Vec<Rect> {
+        let mut lines = Vec::new();
+        for (index, (condition, body)) in branches.iter().enumerate() {
+            let start = match index {
+                0 => tr("if"),
+                _ => tr("or else if"),
+            };
+            lines.push(row(ui, |ui| {
+                word(ui, start);
+                let slot = Slot::of(ParameterKind::Any, "condition");
+                ui.push_id(index, |ui| self.value(ui, condition, slot));
+            }));
+            self.inside(ui, body, &path.inside(index, 0));
+        }
+        if let Some(body) = other {
+            lines.push(row(ui, |ui| word(ui, tr("or else"))));
+            self.inside(ui, body, &path.inside(branches.len(), 0));
+        }
+        lines.push(end(ui));
+        lines
+    }
+
+    /// The line of a block that counts from a number to another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `name` - Where the name of the variable is in the text.
+    /// * `ends` - The first number, then the last one.
+    fn count(&mut self, ui: &mut Ui, name: &Range<usize>, ends: [&Expression; 2]) {
+        let [from, to] = ends;
+        word(ui, tr("for"));
+        self.name(ui, name, tr("Name of the variable"));
+        word(ui, tr("from"));
+        self.value(ui, from, Slot::of(ParameterKind::Number, "from"));
+        word(ui, tr("to"));
+        self.value(ui, to, Slot::of(ParameterKind::Number, "to"));
+    }
+
+    /// The line of a block that goes through a list.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `names` - Where the names of the variables are in the text.
+    /// * `list` - The list.
+    fn each(&mut self, ui: &mut Ui, names: &Range<usize>, list: &Expression) {
+        word(ui, tr("for each"));
+        self.name(ui, names, tr("Names of the variables"));
+        word(ui, tr("in"));
+        self.value(ui, list, Slot::of(ParameterKind::Any, "list"));
     }
 
     /// Draws the blocks that another one holds, right of its bar.
@@ -386,7 +434,7 @@ impl<'a> Canvas<'a> {
     /// * `ui` - Where to draw it.
     /// * `call` - The call.
     /// * `span` - Where it is in the text.
-    fn call(&mut self, ui: &mut Ui, call: &Call, span: &std::ops::Range<usize>) {
+    fn call(&mut self, ui: &mut Ui, call: &Call, span: &Range<usize>) {
         match self.library.called(call) {
             Some(function) => self.phrase(ui, function, call, span),
             None => {

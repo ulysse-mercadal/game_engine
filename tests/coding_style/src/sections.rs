@@ -57,7 +57,7 @@ fn documentation(attributes: &[Attribute]) -> Vec<String> {
 ///
 /// * `documentation` - Lines to search in.
 /// * `title` - The whole line of the title, such as `# Errors`.
-fn section<'a>(documentation: &'a [String], title: &str) -> &'a [String] {
+pub fn section<'a>(documentation: &'a [String], title: &str) -> &'a [String] {
     let Some(start) = documentation.iter().position(|line| line == title) else {
         return &[];
     };
@@ -85,7 +85,7 @@ fn next_title(lines: &[String]) -> usize {
 /// # Arguments
 ///
 /// * `documentation` - Lines of the documentation.
-fn has_summary(documentation: &[String]) -> bool {
+pub fn has_summary(documentation: &[String]) -> bool {
     let summary = &documentation[..next_title(documentation)];
     summary.iter().any(|line| !line.is_empty())
 }
@@ -96,7 +96,7 @@ fn has_summary(documentation: &[String]) -> bool {
 ///
 /// * `declared` - Names in the declaration.
 /// * `documented` - Names in the section.
-fn difference(declared: &[String], documented: &[String]) -> String {
+pub fn difference(declared: &[String], documented: &[String]) -> String {
     let absent = without(declared, documented);
     let unknown = without(documented, declared);
     match (absent.is_empty(), unknown.is_empty()) {

@@ -238,6 +238,42 @@ fn a_bump_keeps_its_angles_or_its_size() {
     assert!(same_sizes < same_angles * 0.7, "{same_sizes} {same_angles}");
 }
 
+/// A ball with a small hole at the top. Its sides cannot keep their lengths in the image.
+#[test]
+fn a_bag_is_not_folded() {
+    let (rings, sides) = (16, 24);
+    let mut positions = Vec::new();
+    for ring in 0..rings {
+        let down = 0.15 + (std::f32::consts::PI - 0.15) * ring as f32 / rings as f32;
+        for side in 0..sides {
+            let turn = std::f32::consts::TAU * side as f32 / sides as f32;
+            let around = Vec2::from_angle(turn) * down.sin();
+            positions.push(around.extend(down.cos()));
+        }
+    }
+    let bottom = positions.len() as u32;
+    positions.push(Vec3::NEG_Z);
+    let mut faces = Vec::new();
+    for side in 0..sides {
+        let next = (side + 1) % sides;
+        for ring in 0..rings - 1 {
+            let [high, low] = [ring * sides, (ring + 1) * sides];
+            faces.push(vec![high + side, low + side, low + next, high + next]);
+        }
+        let last = (rings - 1) * sides;
+        faces.push(vec![last + side, bottom, last + next]);
+    }
+    let mesh = EditMesh::new(positions, &faces, &[]).unwrap();
+    let chart = Chart::new(&mesh, &Topology::new(&mesh), &all(&mesh));
+    for places in [conformal(&chart, &Pins::new()), even(&chart, &Pins::new())] {
+        let is_turned = |triangle: &&[u32; 3]| {
+            let [a, b, c] = triangle.map(|point| places[point as usize]);
+            (b - a).perp_dot(c - a) > 0.0
+        };
+        assert_eq!(chart.triangles.iter().filter(is_turned).count(), 0);
+    }
+}
+
 /// The square is turned by a quarter, and half as large.
 #[test]
 fn pins_stay_where_they_are() {

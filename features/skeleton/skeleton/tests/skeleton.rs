@@ -339,6 +339,36 @@ fn clips_are_mixed_and_leave_bones_at_rest() {
     assert!(!studio.engine.world().has::<Rest>(hand));
 }
 
+/// A rider stays as it is while the horse under it goes on.
+#[test]
+fn a_player_that_waits_keeps_its_bones_under_another_one() {
+    let mut studio = studio(render_testing::any());
+    let world = studio.engine.world_mut();
+    let model = world.get::<ChildOf>(studio.bone).unwrap().0;
+    let horse = world.spawn((Transform::default(), ClipPlayer::default()));
+    world.insert(model, ChildOf(horse.unwrap())).unwrap();
+    let mut rider = ClipPlayer {
+        clip: "slide".to_owned(),
+        fade: 0.0,
+        ..ClipPlayer::default()
+    };
+    world.insert(model, rider.clone()).unwrap();
+    (0..4).for_each(|_| studio.update(0.5));
+    let place = |studio: &Studio| {
+        let place = studio.engine.world().get::<Transform>(studio.bone);
+        place.unwrap().translation
+    };
+    let before = place(&studio);
+    assert_ne!(before, Vec3::ZERO);
+
+    let world = studio.engine.world_mut();
+    rider.is_playing = false;
+    world.insert(model, rider).unwrap();
+    studio.update(0.5);
+    studio.update(0.5);
+    assert_eq!(place(&studio), before);
+}
+
 /// Holds a bone 3 meters above its parent.
 ///
 /// # Arguments

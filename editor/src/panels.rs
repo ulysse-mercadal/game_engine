@@ -3,11 +3,11 @@ use editor_api::egui::{Context, KeyboardShortcut, Order, Rect, Ui};
 use editor_api::ui_kit::{Icon, add_texts};
 use editor_api::{
     ActionLine, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
-    PlacedPanel, RegisteredAction, View, Workspace,
+    PlacedPanel, RegisteredAction, SavedFiles, SavesFiles, View, Workspace,
 };
 use engine::{Engine, PluginError, PluginState};
 use engine_api::ecs::{Definition, catch_panic, drop_safely};
-use engine_api::{Extensions, Manifest};
+use engine_api::{Extensions, Manifest, SharedExtension};
 use plugin_host::Target;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -33,7 +33,43 @@ struct Installed {
     actions: Vec<Arc<dyn RegisteredAction>>,
     definitions: Vec<Definition>,
     extensions: ExtensionState,
+    /// What saves its files, even once its extensions are gone.
+    savers: Vec<Arc<SharedExtension<dyn SavesFiles>>>,
     plugin: Box<dyn EditorPlugin>,
+}
+
+/// The ids of what the plugins add, such as their panels, each with its plugin.
+#[derive(Default)]
+struct Owners(Vec<(&'static str, &'static str)>);
+
+impl Owners {
+    /// Notes who adds an item.
+    ///
+    /// # Arguments
+    ///
+    /// * `resource` - The id of the item.
+    /// * `plugin` - The id of the plugin that adds it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a plugin already adds an item with this id.
+    fn add(&mut self, resource: &'static str, plugin: &'static str) -> Result<(), PluginError> {
+        if let Some((_, owner)) = self.0.iter().find(|(id, _)| *id == resource) {
+            return Err(PluginError::ResourceConflict { resource, owner });
+        }
+        self.0.push((resource, plugin));
+        Ok(())
+    }
+}
+
+/// What saves the files of a plugin.
+pub struct Saver {
+    /// The id of the plugin.
+    pub plugin: &'static str,
+    /// Whether the plugin no longer runs. What fails must then not prevent the user from saving
+    /// the rest, since nothing can be done about it.
+    pub is_stopped: bool,
+    pub item: Arc<SharedExtension<dyn SavesFiles>>,
 }
 
 /// An action, to use it now.
@@ -215,6 +251,21 @@ impl Panels {
         &self.extensions
     }
 
+    /// What saves the files of the plugins, sorted by plugin. A plugin that stopped may have
+    /// changes that the user did not save yet, so its files are still saved.
+    pub fn savers(&self) -> Vec<Saver> {
+        let mut plugins: Vec<_> = self.plugins.iter().collect();
+        plugins.sort_by_key(|plugin| plugin.manifest.id);
+        let savers = plugins.into_iter().flat_map(|plugin| {
+            plugin.savers.iter().map(|item| Saver {
+                plugin: plugin.manifest.id,
+                is_stopped: plugin.extensions != ExtensionState::Present,
+                item: item.clone(),
+            })
+        });
+        savers.collect()
+    }
+
     /// Adds and removes extensions, as the plugins of the engine start and stop. Returns
     /// why some of them stopped, by plugin.
     ///
@@ -370,10 +421,10 @@ impl Panels {
             removed.contains(&id) || added.iter().any(|new| new.manifest.id == id)
         };
         let kept = self.plugins.iter().filter(|plugin| !is_replaced(plugin));
-        let mut owners: Vec<(&str, &'static str)> = Vec::new();
-        let mut workspaces: Vec<(&str, &'static str)> = Vec::new();
-        let mut actions: Vec<(&str, &'static str)> = Vec::new();
         let mut definitions: Vec<(Definition, &'static str)> = Vec::new();
+        let mut panels = Owners::default();
+        let mut actions = Owners::default();
+        let mut workspaces = Owners::default();
         for plugin in kept.chain(added) {
             let id = plugin.manifest.id;
             for new in &plugin.definitions {
@@ -387,25 +438,13 @@ impl Panels {
                 definitions.push((*new, id));
             }
             for panel in &plugin.panels {
-                if let Some((_, owner)) = owners.iter().find(|(id, _)| *id == panel.id) {
-                    let resource = panel.id;
-                    return Err(PluginError::ResourceConflict { resource, owner });
-                }
-                owners.push((panel.id, id));
+                panels.add(panel.id, id)?;
             }
             for action in &plugin.actions {
-                let resource = action.look().id;
-                if let Some((_, owner)) = actions.iter().find(|(id, _)| *id == resource) {
-                    return Err(PluginError::ResourceConflict { resource, owner });
-                }
-                actions.push((resource, id));
+                actions.add(action.look().id, id)?;
             }
             for workspace in &plugin.workspaces {
-                let resource = workspace.id;
-                if let Some((_, owner)) = workspaces.iter().find(|(id, _)| *id == resource) {
-                    return Err(PluginError::ResourceConflict { resource, owner });
-                }
-                workspaces.push((resource, id));
+                workspaces.add(workspace.id, id)?;
             }
         }
         Ok(())
@@ -485,6 +524,7 @@ impl Installed {
             actions,
             definitions,
             extensions: ExtensionState::Absent,
+            savers: Vec::new(),
             plugin,
         })
     }
@@ -509,12 +549,16 @@ impl Installed {
         if result.is_err() {
             extensions.remove_plugin(id);
         }
+        let savers = extensions.get::<SavedFiles>();
+        let savers = savers.filter(|saver| saver.plugin() == id);
+        self.savers = savers.map(|saver| Arc::new(saver.share())).collect();
         result
     }
 
     /// Stops the plugin, whose destructors may panic.
     fn remove(self) {
         self.panels.into_iter().for_each(drop_safely);
+        self.savers.into_iter().for_each(drop_safely);
         drop_safely(self.plugin);
     }
 }

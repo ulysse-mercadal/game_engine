@@ -15,7 +15,7 @@ use scene_types::{Image, Material, MeshInstance};
 /// # Arguments
 ///
 /// * `window` - The editor.
-fn select_crate(window: &mut Window) -> Entity {
+pub fn select_crate(window: &mut Window) -> Entity {
     let object = {
         let objects = window.state().world().query::<(Entity, &MeshInstance)>();
         objects.iter().next().expect("the model has objects").0
@@ -32,7 +32,7 @@ fn select_crate(window: &mut Window) -> Entity {
 ///
 /// * `window` - The editor.
 /// * `object` - The object to look at.
-fn material_of(window: &Window, object: Entity) -> (String, Material) {
+pub fn material_of(window: &Window, object: Entity) -> (String, Material) {
     let world = window.state().world();
     let path = world.get::<MeshInstance>(object).unwrap().material.clone();
     let assets = world.resource::<Assets>().unwrap();

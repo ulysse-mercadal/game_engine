@@ -20,7 +20,7 @@ ctest --preset dev
 ```
 
 Use the `release` preset for an optimized build. Once `dev` is configured,
-`cmake --build --preset lint` checks format and lints.
+`cmake --build --preset lint` checks the format, the lints and the documentation.
 
 The rules for the code are in [CODING_STYLE.md](CODING_STYLE.md), and `cargo run -p coding_style -- .`
 lists what does not follow them.
@@ -30,6 +30,23 @@ lists what does not follow them.
 - `main`: stable releases
 - `dev`: next release, every feature lands here first
 - `feature/*`: one branch per feature, merged into `dev` through a pull request
+
+## Checks
+
+GitHub runs every check on each pull request, so nothing has to be run by hand before a merge.
+`CI passed` is green once all the others are.
+
+| Check | What it does |
+| --- | --- |
+| Lint | Format, Clippy, and the links of the documentation |
+| Linux, Windows | Builds the engine and runs all the tests, which include the coding style and who depends on whom |
+| macOS (compile only) | Compiles for macOS. The tests run there once in `dev`, and before `main` |
+| Miri | Looks for undefined behavior in the ECS, when it changes |
+
+GitHub sometimes has no macOS machine left and gives up after 15 minutes. "Re-run failed jobs" on
+the page of the run asks for another one.
+
+Each push to `dev` saves what it builds, and the next runs only build what changed since.
 
 ## Layout
 

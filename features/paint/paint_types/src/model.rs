@@ -388,6 +388,24 @@ impl ModelCanvas {
         is_known.then(|| self.front.at(inside)).flatten()
     }
 
+    /// The pixel at a place of the screen. A small brush may not reach its center.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The middle of the brush, on the screen.
+    fn under(&self, center: Vec2) -> Option<Touched> {
+        let (index, weights) = self.hit(center)?;
+        let place = self.surface(center)?;
+        let visibility = self.visibility(index, place, center, weights);
+        let pixel = self.at(center)?.as_uvec2().min(self.cover.size - 1);
+        (visibility > 0.0).then_some(Touched {
+            index: pixel.y * self.cover.size.x + pixel.x,
+            place: center,
+            distance: 0.0,
+            visibility,
+        })
+    }
+
     /// How much the user sees of a point of a triangle.
     ///
     /// # Arguments
@@ -447,6 +465,7 @@ impl Canvas for ModelCanvas {
         let (low, high) = (dab.center - dab.radius, dab.center + dab.radius);
         let pixels = u64::from(self.cover.size.x) * u64::from(self.cover.size.y);
         let mut visited = 0;
+        let mut under = self.under(dab.center);
         for index in self.near(low, high) {
             if visited > pixels * MAX_PASSES {
                 return;
@@ -473,6 +492,7 @@ impl Canvas for ModelCanvas {
                 };
                 let visibility = self.visibility(index, place, on_screen, weights);
                 if visibility > 0.0 {
+                    under.take_if(|under| under.index == pixel);
                     found(Touched {
                         index: pixel,
                         place: on_screen,
@@ -482,6 +502,9 @@ impl Canvas for ModelCanvas {
                 }
             };
             self.cover.visit_part(&uvs, &corners[..points.len()], touch);
+        }
+        if let Some(under) = under {
+            found(under);
         }
     }
 
@@ -746,6 +769,19 @@ mod tests {
                 surface.distance(Vec3::new(-0.5, 0.5, -1.0)) < 1e-4,
                 "{surface}"
             );
+        }
+    }
+
+    /// A pixel takes more than 3 points, so the brush is between the centers of 4 of them.
+    #[test]
+    fn a_brush_smaller_than_a_pixel_paints_the_one_under_it() {
+        for rules in [CAREFUL, ALL] {
+            let canvas = ModelCanvas::new(square(1.0, [0.0, 1.0]).to_vec(), LOOK, COVER, rules);
+            let center = LOOK.min + 50.0 + 0.1;
+            let found = touched(&canvas, center, 1.0);
+            assert_eq!(found.keys().collect::<Vec<_>>(), [&(16 * 64 + 16)]);
+            assert_eq!(found[&(16 * 64 + 16)].distance, 0.0);
+            assert!(touched(&canvas, LOOK.min - 5.0, 1.0).is_empty());
         }
     }
 
