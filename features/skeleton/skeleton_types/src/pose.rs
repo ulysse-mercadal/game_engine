@@ -77,6 +77,15 @@ impl PartialPlace {
     /// * `weight` - 0 to stay, 1 to go all the way
     /// * `is_whole` - whether what `other` does not move goes back to `rest`
     fn cover(&mut self, other: &Self, rest: &Transform, weight: f32, is_whole: bool) {
+        /// Mixes one part of the place of a bone.
+        ///
+        /// # Arguments
+        ///
+        /// * `old` - The part until now, if something moved it.
+        /// * `new` - The part in the new clip, if it moves it.
+        /// * `rest` - The part when nothing moves the bone.
+        /// * `weight` - How much the new clip counts, from 0 to 1.
+        /// * `whole` - Whether what the new clip does not move goes back to its rest.
         fn part<T: Pose>(old: &mut Option<T>, new: Option<T>, rest: T, weight: f32, whole: bool) {
             let new = new.or(old.filter(|_| whole).map(|_| rest));
             if let Some(new) = new {
@@ -179,6 +188,12 @@ mod tests {
     use crate::{Moves, Track, Values};
 
     /// Moves a bone along X, between two places in one second.
+    ///
+    /// # Arguments
+    ///
+    /// * `bone` - The name of the bone.
+    /// * `from` - Where it starts.
+    /// * `to` - Where it ends.
     fn slide(bone: &str, from: f32, to: f32) -> Clip {
         let moves = Moves::Linear(vec![Vec3::X * from, Vec3::X * to]);
         let track = Track {
@@ -192,6 +207,12 @@ mod tests {
         }
     }
 
+    /// A clip that is played, at one second.
+    ///
+    /// # Arguments
+    ///
+    /// * `mix` - How it mixes with the others.
+    /// * `weight` - How much it counts, from 0 to 1.
     fn sample(mix: Mix, weight: f32) -> ClipSample {
         ClipSample {
             clip: String::new(),
@@ -202,10 +223,18 @@ mod tests {
         }
     }
 
+    /// Where a bone is along X.
+    ///
+    /// # Arguments
+    ///
+    /// * `pose` - The places of the bones.
+    /// * `bone` - The name of the bone.
     fn x(pose: &BlendedPose, bone: &str) -> f32 {
         pose.bones[bone].translation.unwrap().x
     }
 
+    /// A bone that only the new clip moves starts from its rest. What a clip that
+    /// replaces does not move goes back to it.
     #[test]
     fn a_clip_replaces_covers_or_adds() {
         let rest = |_: &str| Some(Transform::at(Vec3::X));
@@ -220,10 +249,8 @@ mod tests {
         };
         assert_eq!(x(&mixed(slide("arm", 6.0, 8.0), Mix::Cover), "arm"), 6.0);
         assert_eq!(x(&mixed(slide("arm", 6.0, 8.0), Mix::Add), "arm"), 5.0);
-        // Another bone starts from its rest.
         let covered = mixed(slide("leg", 0.0, 3.0), Mix::Cover);
         assert_eq!([x(&covered, "arm"), x(&covered, "leg")], [4.0, 2.0]);
-        // What is not moved anymore goes back to it.
         let replaced = mixed(slide("leg", 0.0, 3.0), Mix::Replace);
         assert_eq!([x(&replaced, "arm"), x(&replaced, "leg")], [2.5, 2.0]);
         assert_eq!(replaced.bones["arm"].rotation, None);

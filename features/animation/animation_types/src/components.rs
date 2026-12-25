@@ -9,15 +9,29 @@ use engine_api::{Command, CommandError};
 pub struct Curves(pub Vec<Curve>);
 
 impl Curves {
+    /// The curve that drives a number, if there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The number.
     pub fn get(&self, target: &Target) -> Option<&Curve> {
         self.0.iter().find(|curve| curve.target == *target)
     }
 
+    /// The curve that drives a number, if there is one, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The number.
     pub fn get_mut(&mut self, target: &Target) -> Option<&mut Curve> {
         self.0.iter_mut().find(|curve| curve.target == *target)
     }
 
-    /// Adds an empty curve if there is none.
+    /// The curve that drives a number. Adds an empty one if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The number.
     pub fn get_or_add(&mut self, target: &Target) -> &mut Curve {
         let known = self.0.iter().position(|curve| curve.target == *target);
         let index = known.unwrap_or_else(|| {
@@ -79,13 +93,17 @@ impl Timeline {
         (self.end - self.start + 1).max(1) as f32
     }
 
-    /// The moment that the curves of an entity are at.
+    /// The frame that the curves of an entity are at. Backwards, it starts from the
+    /// end.
+    ///
+    /// # Arguments
+    ///
+    /// * `playback` - How the entity plays its curves.
     pub fn frame_at(&self, playback: &Playback) -> f32 {
         let frames = playback.seconds * self.frames_per_second;
         let last = self.length() - 1.0;
         let since_start = match playback.repeats {
             true => frames.rem_euclid(self.length()),
-            // Backwards, it starts from the end.
             false if playback.speed < 0.0 => (last + frames).clamp(0.0, last),
             false => frames.clamp(0.0, last),
         };

@@ -63,6 +63,12 @@ impl Default for Key {
 }
 
 impl Key {
+    /// A smooth key whose handles place themselves.
+    ///
+    /// # Arguments
+    ///
+    /// * `frame` - When it is.
+    /// * `value` - The value at this moment.
     pub fn new(frame: f32, value: f32) -> Self {
         Self {
             frame,
@@ -74,11 +80,18 @@ impl Key {
         }
     }
 
+    /// The frame and the value.
     pub fn point(&self) -> Vec2 {
         Vec2::new(self.frame, self.value)
     }
 
-    /// Moves a handle as the user does: the other one may follow. `offset` is from the key.
+    /// Moves a handle as the user does. The other one may follow. If it placed itself
+    /// until now, it becomes aligned, or it would undo the change.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_right` - Whether it is the handle on the right.
+    /// * `offset` - Where it goes, from the key. It stays on its side.
     pub fn move_handle(&mut self, is_right: bool, offset: Vec2) {
         let (moved, other) = match is_right {
             true => (&mut self.right, &mut self.left),
@@ -89,7 +102,6 @@ impl Key {
             true => offset.with_x(offset.x.max(0.0)),
             false => offset.with_x(offset.x.min(0.0)),
         };
-        // The other one would undo the change.
         other.kind = match other.kind {
             HandleKind::Auto | HandleKind::AutoClamped => HandleKind::Aligned,
             kind => kind,
@@ -104,6 +116,11 @@ impl Key {
 const SAME_FRAME: f32 = 0.01;
 
 impl Curve {
+    /// A curve without keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The number that it drives.
     pub fn new(target: Target) -> Self {
         Self {
             target,
@@ -111,7 +128,11 @@ impl Curve {
         }
     }
 
-    /// The position of the key at a frame.
+    /// The position of the key at a frame, if there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `frame` - The frame.
     pub fn key_at(&self, frame: f32) -> Option<usize> {
         let is_there = |key: &Key| (key.frame - frame).abs() < SAME_FRAME;
         self.keys.iter().position(is_there)
@@ -119,6 +140,11 @@ impl Curve {
 
     /// Adds a key, or changes the value of the one that is there. A new one goes on like the
     /// one before. Returns its position.
+    ///
+    /// # Arguments
+    ///
+    /// * `frame` - When the key is.
+    /// * `value` - The value at this moment.
     pub fn insert(&mut self, frame: f32, value: f32) -> usize {
         let index = self.key_at(frame).unwrap_or_else(|| {
             let index = self.keys.partition_point(|key| key.frame < frame);
@@ -139,6 +165,10 @@ impl Curve {
     }
 
     /// Removes the keys at these positions.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys` - The positions of the keys.
     pub fn remove(&mut self, keys: &BTreeSet<usize>) {
         let mut index = 0;
         self.keys.retain(|_| {
@@ -148,8 +178,14 @@ impl Curve {
         self.update();
     }
 
-    /// Changes keys, which can go anywhere: past others, or over them, which removes those that
-    /// did not move. Returns the new positions.
+    /// Changes keys, which can go anywhere: past others, or over them, which removes
+    /// those that did not move. One that gets a frame or a value that is not finite is
+    /// removed. Returns the new positions.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys` - The positions of the keys to change.
+    /// * `change` - Changes a key. It also gets its old position.
     pub fn change(
         &mut self,
         keys: &BTreeSet<usize>,
@@ -166,14 +202,23 @@ impl Curve {
     }
 
     /// Adds keys over those that are there. Returns their positions.
+    ///
+    /// # Arguments
+    ///
+    /// * `added` - The keys to add.
     pub fn merge(&mut self, added: impl IntoIterator<Item = Key>) -> BTreeSet<usize> {
         let old = std::mem::take(&mut self.keys).into_iter();
         let added = added.into_iter().map(|key| (key, true));
         self.arrange(old.map(|key| (key, false)).chain(added).collect())
     }
 
-    /// Sorts the keys, with a single one for each frame: the last chosen one, if there is one.
-    /// Returns the positions of the chosen ones.
+    /// Sorts the keys, with a single one for each frame: the last chosen one, if there
+    /// is one. Those whose frame or value is not finite are removed. Returns the
+    /// positions of the chosen ones.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys` - The keys, each with whether it is chosen.
     fn arrange(&mut self, mut keys: Vec<(Key, bool)>) -> BTreeSet<usize> {
         keys.retain(|(key, _)| key.frame.is_finite() && key.value.is_finite());
         keys.sort_by(|(a, _), (b, _)| a.frame.total_cmp(&b.frame));
@@ -207,6 +252,11 @@ impl Curve {
         Some([self.keys.first()?.point(), self.keys.last()?.point()])
     }
 
+    /// Adds a modifier after the others, with its default settings.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The id of its kind.
     pub fn add_modifier(&mut self, kind: &str) {
         self.modifiers.push(AppliedModifier {
             kind: kind.to_owned(),

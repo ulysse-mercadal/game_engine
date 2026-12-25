@@ -35,6 +35,7 @@ impl CurveModifier for Function {
         }
     }
 
+    /// Functions give 0 where they have no value.
     fn value(&self, curve: &ModifiedCurve, frame: f32) -> f32 {
         let x = frame * curve.setting("speed") + curve.setting("phase");
         let result = match curve.setting("function") as u32 {
@@ -42,7 +43,6 @@ impl CurveModifier for Function {
             1 => x.cos(),
             2 => x.tan(),
             3 => x.max(0.0).sqrt(),
-            // Where they have no value.
             4 if x <= 0.0 => 0.0,
             4 => x.ln(),
             _ if x == 0.0 => 1.0,
