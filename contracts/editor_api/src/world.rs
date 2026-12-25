@@ -1,3 +1,4 @@
+use bevy_reflect::PartialReflect;
 use engine_api::ecs::{
     Component, ComponentDescriptor, Entity, Query, ReadOnlyQueryData, Relation, Resource, Value,
     World,
@@ -54,7 +55,7 @@ impl<'a> WorldView<'a> {
     }
 
     /// Reads a component, enabled or not.
-    pub fn get<T: Component>(&self, entity: Entity) -> Option<impl Deref<Target = T> + 'a> {
+    pub fn get<T: Component>(&self, entity: Entity) -> Option<impl Deref<Target = T> + use<'a, T>> {
         self.world.get::<T>(entity)
     }
 
@@ -63,7 +64,7 @@ impl<'a> WorldView<'a> {
         self.world.sources::<R>(target)
     }
 
-    pub fn resource<R: Resource>(&self) -> Option<impl Deref<Target = R> + 'a> {
+    pub fn resource<R: Resource>(&self) -> Option<impl Deref<Target = R> + use<'a, R>> {
         self.world.resource::<R>()
     }
 
@@ -85,6 +86,16 @@ impl<'a> WorldView<'a> {
     /// Reads a component whose type is unknown.
     pub fn value(&self, entity: Entity, component: &str) -> Option<Result<Value, String>> {
         self.world.value(entity, component)
+    }
+
+    /// The same, faster. See [`World::inspect_by_id`].
+    pub fn inspect(
+        &self,
+        entity: Entity,
+        component: &str,
+        look: impl FnMut(&dyn PartialReflect),
+    ) -> bool {
+        self.world.inspect_by_id(entity, component, look)
     }
 
     pub fn is_enabled(&self, entity: Entity, component: &str) -> Option<bool> {

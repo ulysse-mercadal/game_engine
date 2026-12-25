@@ -39,8 +39,13 @@ thiserror.workspace = true
 muda.workspace = true
 
 [dev-dependencies]
+animation.workspace = true
+animation_editor.workspace = true
+animation_types.workspace = true
 asset_editor.workspace = true
 asset_editor_types.workspace = true
+curve_modifiers.workspace = true
+easing.workspace = true
 egui_kittest.workspace = true
 forward.workspace = true
 gltf_import.workspace = true
