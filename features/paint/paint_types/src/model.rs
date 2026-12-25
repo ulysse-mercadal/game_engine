@@ -235,6 +235,26 @@ impl ModelCanvas {
         found
     }
 
+    /// The point of the surface that is seen at a place of the screen, from the eye.
+    pub fn surface(&self, place: Vec2) -> Option<Vec3> {
+        let (index, weights) = self.hit(place)?;
+        let [a, b, c] = self.triangles[index as usize].map(|corner| corner.place);
+        Some(a * weights.x + b * weights.y + c * weights.z)
+    }
+
+    /// The first triangle at a place of the screen, and how close it is to each corner.
+    fn hit(&self, place: Vec2) -> Option<(u32, Vec3)> {
+        let sight = self.look.sight(place);
+        let hits = self.near(place, place).into_iter().filter_map(|index| {
+            let depth = self.planes[index as usize].depth(&sight)?;
+            let point = sight.origin + sight.direction * depth;
+            let weights = weights(&self.triangles[index as usize], point)?;
+            (depth >= self.look.near).then_some((depth, index, weights))
+        });
+        let (_, index, weights) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        Some((index, weights))
+    }
+
     /// How much the user sees of a point of a triangle.
     fn visibility(&self, index: u32, place: Vec3, on_screen: Vec2, weights: Vec3) -> f32 {
         let inside = on_screen - self.look.min;
@@ -313,14 +333,7 @@ impl Canvas for ModelCanvas {
     }
 
     fn at(&self, place: Vec2) -> Option<Vec2> {
-        let sight = self.look.sight(place);
-        let hits = self.near(place, place).into_iter().filter_map(|index| {
-            let depth = self.planes[index as usize].depth(&sight)?;
-            let point = sight.origin + sight.direction * depth;
-            let weights = weights(&self.triangles[index as usize], point)?;
-            (depth >= self.look.near).then_some((depth, index, weights))
-        });
-        let (_, index, weights) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let (index, weights) = self.hit(place)?;
         let [a, b, c] = self.triangles[index as usize].map(|corner| corner.uv);
         let uv = a * weights.x + b * weights.y + c * weights.z;
         Some(self.cover.point(uv))
@@ -501,6 +514,11 @@ mod tests {
             let at = canvas.at(center).unwrap();
             assert!(at.distance(Vec2::splat(16.0)) < 0.01, "{at}");
             assert_eq!(canvas.at(LOOK.min - 1.0), None);
+            let surface = canvas.surface(center).unwrap();
+            assert!(
+                surface.distance(Vec3::new(-0.5, 0.5, -1.0)) < 1e-4,
+                "{surface}"
+            );
         }
     }
 

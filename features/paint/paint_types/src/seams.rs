@@ -23,7 +23,8 @@ impl Seams {
             }
             cover.visit(&triangle, |index, _| sources[index as usize] = index);
         }
-        let mut waiting: VecDeque<_> = shown(&sources).map(|index| (index, 0)).collect();
+        let border = border(&sources, cover.size.x as usize);
+        let mut waiting: VecDeque<_> = border.map(|index| (index, 0)).collect();
         let mut followers = Vec::new();
         while let Some((index, distance)) = waiting.pop_front() {
             let source = sources[index as usize];
@@ -54,11 +55,23 @@ impl Seams {
     }
 }
 
-fn shown(sources: &[u32]) -> impl Iterator<Item = u32> {
-    let sources = (0..).zip(sources);
-    sources
-        .filter(|(index, source)| index == *source)
-        .map(|(index, _)| index)
+/// The pixels that are shown, except those that are far from the others.
+fn border(sources: &[u32], width: usize) -> impl Iterator<Item = u32> {
+    let is_free = |index: usize| sources.get(index) == Some(&u32::MAX);
+    let is_shown = move |index: &usize| !is_free(*index);
+    let is_beside = move |index: &usize| {
+        // The first pixel of a row is taken for a neighbor of the last one of the row above,
+        // which only adds some that are not needed.
+        let near = [
+            index.wrapping_sub(width),
+            index.wrapping_sub(1),
+            index + 1,
+            index + width,
+        ];
+        near.into_iter().any(is_free)
+    };
+    let border = (0..sources.len()).filter(is_shown).filter(is_beside);
+    border.map(|index| index as u32)
 }
 
 /// The sides first, which are closer than the corners.
