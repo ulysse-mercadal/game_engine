@@ -1,4 +1,5 @@
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use std::cell::Cell;
 
 /// Makes larger faces from those that are next to each other, one edge at a time. The faces stay
 /// simple: none gets a hole, or touches itself.
@@ -9,13 +10,12 @@ pub struct FaceMerger<'a> {
     next: Vec<u32>,
     previous: Vec<u32>,
     /// For each face, another one that it is a part of now, or itself.
-    owners: Vec<u32>,
+    owners: Vec<Cell<u32>>,
     /// A corner of each face, only right for those that own themselves.
     starts: Vec<u32>,
+    /// How many sides each face has, only right for those that own themselves.
+    sizes: Vec<usize>,
     removed: Vec<bool>,
-    /// The last face that was looked at with each vertex.
-    seen: Vec<u32>,
-    look: u32,
 }
 
 /// Edges next to each other between the same two faces.
@@ -42,24 +42,31 @@ impl<'a> FaceMerger<'a> {
             topology,
             next: corners.clone().map(|it| topology.next(it)).collect(),
             previous: corners.map(|it| topology.previous(it)).collect(),
-            owners: (0..mesh.count(Domain::Face) as u32).collect(),
+            owners: (0..mesh.count(Domain::Face) as u32)
+                .map(Cell::new)
+                .collect(),
+            sizes: mesh.faces().map(|face| face.len()).collect(),
             starts: starts.collect(),
             removed: vec![false; mesh.count(Domain::Edge)],
-            seen: vec![0; mesh.count(Domain::Vertex)],
-            look: 0,
         }
     }
 
-    /// The face that a face is a part of now. It has the number of one of its parts.
+    /// The face that a face is a part of now. It has the number of one of its parts. The way to
+    /// it gets shorter each time.
     ///
     /// # Arguments
     ///
     /// * `face` - A face of the mesh.
     pub fn owner(&self, mut face: u32) -> u32 {
-        while self.owners[face as usize] != face {
-            face = self.owners[face as usize];
+        loop {
+            let owner = self.owners[face as usize].get();
+            if owner == face {
+                return face;
+            }
+            let next = self.owners[owner as usize].get();
+            self.owners[face as usize].set(next);
+            face = next;
         }
-        face
     }
 
     /// Removes an edge, and all those between the same two faces that follow it. Returns the
@@ -83,7 +90,8 @@ impl<'a> FaceMerger<'a> {
             return None;
         }
         let border = self.border([one, other], &may_go)?;
-        self.is_simple(&border).then(|| self.join(&border, faces))
+        self.is_simple(&border, faces)
+            .then(|| self.join(&border, faces))
     }
 
     /// Finds the whole border around an edge. `None` if one of its edges has to stay, or if it
@@ -134,24 +142,22 @@ impl<'a> FaceMerger<'a> {
     /// # Arguments
     ///
     /// * `border` - What is between them.
-    fn is_simple(&mut self, border: &Border) -> bool {
-        self.look += 1;
-        let (mut sides, mut shared) = (0, 0);
-        let mut corner = border.first[0];
-        loop {
-            self.seen[self.mesh.corner_vertex(corner) as usize] = self.look;
-            sides += 1;
-            corner = self.next(corner);
-            if corner == border.first[0] {
-                break;
-            }
-        }
-        for corner in self.walk(border.second[0]) {
-            let vertex = self.mesh.corner_vertex(corner) as usize;
-            shared += usize::from(self.seen[vertex] == self.look);
-            sides += 1;
-        }
-        shared == border.length + 1 && sides >= 2 * border.length + 3
+    /// * `faces` - Both faces.
+    fn is_simple(&self, border: &Border, faces: [u32; 2]) -> bool {
+        let sizes = faces.map(|face| self.sizes[face as usize]);
+        let (start, larger) = match sizes[0] < sizes[1] {
+            true => (border.first[0], faces[1]),
+            false => (border.second[0], faces[0]),
+        };
+        let shared = self.walk(start).filter(|corner| {
+            let vertex = self.mesh.corner_vertex(*corner);
+            let mut corners = self.topology.vertex_corners(vertex).iter();
+            corners.any(|corner| {
+                !self.removed[self.edge(*corner) as usize]
+                    && self.owner(self.topology.corner_face(*corner)) == larger
+            })
+        });
+        sizes[0] + sizes[1] >= 2 * border.length + 3 && shared.count() == border.length + 1
     }
 
     /// Makes one face of two, and returns them, the one that stays first.
@@ -172,7 +178,8 @@ impl<'a> FaceMerger<'a> {
             self.previous[after as usize] = before;
         }
         let [stays, goes] = [faces[0].min(faces[1]), faces[0].max(faces[1])];
-        self.owners[goes as usize] = stays;
+        self.owners[goes as usize].set(stays);
+        self.sizes[stays as usize] += self.sizes[goes as usize] - 2 * border.length;
         self.starts[stays as usize] = after[0];
         [stays, goes]
     }
@@ -203,7 +210,7 @@ impl<'a> FaceMerger<'a> {
             }
         }
         for face in 0..self.owners.len() as u32 {
-            if self.owners[face as usize] != face {
+            if self.owner(face) != face {
                 continue;
             }
             let corners = self.walk(self.starts[face as usize]).filter_map(|corner| {
@@ -221,10 +228,7 @@ impl<'a> FaceMerger<'a> {
     ///
     /// * `may_go` - See [`FaceMerger::finish`].
     fn straightened(&self, may_go: impl Fn(u32, [u32; 2]) -> bool) -> Vec<bool> {
-        let mut sizes = vec![0; self.owners.len()];
-        for face in (0..self.owners.len() as u32).filter(|it| self.owners[*it as usize] == *it) {
-            sizes[face as usize] = self.walk(self.starts[face as usize]).count();
-        }
+        let mut sizes = self.sizes.clone();
         let mut gone = vec![false; self.mesh.count(Domain::Vertex)];
         for vertex in 0..gone.len() as u32 {
             let mut edges = self.edges_left(vertex);

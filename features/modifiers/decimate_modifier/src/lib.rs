@@ -1,12 +1,13 @@
 //! Makes a mesh lighter, with a shape that stays as close as it can.
 
+mod borders;
 mod collapse;
 mod planar;
 mod quadric;
 
 use bevy_reflect::Reflect;
 use collapse::collapse;
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
@@ -26,6 +27,9 @@ impl LogicPlugin for DecimatePlugin {
         provide_modifier::<Decimate>(registrar);
     }
 }
+
+/// [`Method::Collapse`] refuses meshes with fewer faces: almost nothing would be left.
+const FEWEST_FACES: usize = 4;
 
 /// Removes faces where they are the least useful.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -62,6 +66,10 @@ impl Default for Decimate {
 
 impl Modifier for Decimate {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
+        let is_small = mesh.count(Domain::Face) < FEWEST_FACES;
+        if self.method == Method::Collapse && is_small && self.ratio < 1.0 {
+            return Err(ModifierError::new("the mesh needs more than three faces"));
+        }
         Ok(match self.method {
             Method::Collapse => collapse(mesh, self.ratio.clamp(0.0, 1.0), self.triangulate),
             Method::Planar => flatten(mesh, self.angle),

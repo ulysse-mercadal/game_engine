@@ -1,7 +1,6 @@
+use crate::borders::{borders, shared_corners};
 use crate::quadric::Quadric;
-use edit_mesh_types::{
-    Attribute, Domain, EditMesh, MeshBuilder, Mix, Topology, names, triangulate,
-};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, triangulate};
 use glam::DVec3;
 use mesh_tools_types::FaceMerger;
 use std::cmp::Ordering;
@@ -241,9 +240,29 @@ impl<'a> Surface<'a> {
             && self.is_on_open_border(gone);
         touches_only_there
             && !joins_borders
+            && self.leaves_no_vertex_alone(kept, gone)
             && !self.has_same_triangle(kept, gone)
             && self.keeps_its_side(kept, gone, candidate.place)
             && self.keeps_its_side(gone, kept, candidate.place)
+    }
+
+    /// Whether each vertex around an edge keeps a triangle. Without it, a surface that is not
+    /// closed could be gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `kept` - An end of the edge.
+    /// * `gone` - The other end.
+    fn leaves_no_vertex_alone(&self, kept: u32, gone: u32) -> bool {
+        let has_both = |index: &u32| {
+            let vertices = self.triangles[*index as usize].vertices;
+            vertices.contains(&kept) && vertices.contains(&gone)
+        };
+        let has_others = |vertex: u32| !self.around[vertex as usize].iter().all(has_both);
+        let shared = self.around[kept as usize].iter().filter(|it| has_both(it));
+        let mut vertices = shared.flat_map(|it| self.triangles[*it as usize].vertices);
+        (has_others(kept) || has_others(gone))
+            && vertices.all(|vertex| vertex == kept || vertex == gone || has_others(vertex))
     }
 
     /// Whether two triangles would become the same one, as in a pyramid with four faces.
@@ -536,68 +555,6 @@ fn triangles(mesh: &EditMesh, corner_of: &[u32]) -> Vec<Triangle> {
         })
     });
     triangles.collect()
-}
-
-/// Finds the corners of each vertex that have the same attributes. Returns what each group is
-/// made from, and the group of each corner.
-///
-/// # Arguments
-///
-/// * `mesh` - The one with the corners.
-/// * `topology` - The one of this mesh.
-fn shared_corners(mesh: &EditMesh, topology: &Topology) -> (Vec<Mix>, Vec<u32>) {
-    let attributes = mesh.attributes().iter();
-    let attributes = attributes.filter(|attribute| attribute.domain == Domain::Corner);
-    let attributes: Vec<&Attribute> = attributes.collect();
-    let is_same = |one: u32, other: u32| {
-        let mut attributes = attributes.iter();
-        attributes.all(|attribute| attribute.values.is_same(one, other))
-    };
-    let mut groups = Vec::new();
-    let mut group_of = vec![0; mesh.count(Domain::Corner)];
-    for vertex in 0..mesh.count(Domain::Vertex) as u32 {
-        let first = groups.len();
-        for corner in topology.vertex_corners(vertex) {
-            let mut known = groups[first..].iter();
-            let known = known.position(|other| is_same(*corner, *other));
-            let group = first + known.unwrap_or(groups.len() - first);
-            if group == groups.len() {
-                groups.push(*corner);
-            }
-            group_of[*corner as usize] = group as u32;
-        }
-    }
-    (groups.into_iter().map(Mix::copy).collect(), group_of)
-}
-
-/// Whether each edge can be seen on the surface: it is where the surface stops, where the user
-/// marked it, or where the attributes or the material change.
-///
-/// # Arguments
-///
-/// * `mesh` - The one with the edges.
-/// * `topology` - The one of this mesh.
-/// * `corner_of` - Where the attributes of each corner are.
-fn borders(mesh: &EditMesh, topology: &Topology, corner_of: &[u32]) -> Vec<bool> {
-    let marks = [names::SEAM, names::SHARP];
-    let marks = marks.map(|name| mesh.values::<bool>(Domain::Edge, name));
-    let is_border = |edge: u32| {
-        let [one, other] = *topology.edge_corners(edge) else {
-            return true;
-        };
-        let ends = |corner: u32, is_turned: bool| {
-            let ends = [corner, topology.next(corner)].map(|it| corner_of[it as usize]);
-            if is_turned { [ends[1], ends[0]] } else { ends }
-        };
-        let is_turned = mesh.corner_vertex(one) != mesh.corner_vertex(other);
-        let materials = [one, other].map(|it| mesh.face_material(topology.corner_face(it)));
-        materials[0] != materials[1]
-            || ends(one, false) != ends(other, is_turned)
-            || marks.iter().flatten().any(|marks| marks[edge as usize])
-    };
-    (0..mesh.count(Domain::Edge) as u32)
-        .map(is_border)
-        .collect()
 }
 
 /// The edges of a triangle.

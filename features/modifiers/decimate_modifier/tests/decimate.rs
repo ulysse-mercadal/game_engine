@@ -97,7 +97,15 @@ fn what_did_not_change_keeps_its_faces() {
         }
     }
     let result = apply(&to_ratio(0.9), &mesh);
-    assert!(result.faces().any(|face| face.len() == 4));
+    assert!(triangles(&result) < triangles(&mesh));
+    let is_flat = |mesh: &EditMesh, face: u32| {
+        let face = mesh.face(face);
+        let mut vertices = face.vertices();
+        vertices.all(|vertex| mesh.position(vertex).x < 4.0)
+    };
+    let flat = (0..result.count(Domain::Face) as u32).filter(|face| is_flat(&result, *face));
+    let flat: Vec<_> = flat.map(|face| result.face(face).len()).collect();
+    assert_eq!(flat, [4; 24]);
 }
 
 #[test]
@@ -149,15 +157,51 @@ fn marked_edges_and_materials_stay() {
     assert_eq!(result.count(Domain::Face), 4);
     let seams = result.values::<bool>(Domain::Edge, names::SEAM).unwrap();
     assert_eq!(seams.iter().filter(|it| **it).count(), 2);
-    let collapsed = apply(&to_ratio(0.0), &mesh);
+    let collapsed = apply(&to_ratio(0.3), &mesh);
     let seam = collapsed.values::<bool>(Domain::Edge, names::SEAM).unwrap();
     let mut seams = collapsed
         .edges()
         .iter()
         .zip(seam)
         .filter(|(_, is_seam)| **is_seam);
+    assert!(collapsed.count(Domain::Face) >= 4);
+    assert!(seams.clone().count() > 0);
     assert!(seams.all(|(ends, _)| {
         ends.iter()
             .all(|end| (collapsed.position(*end).x - 2.0).abs() < 1e-3)
     }));
+}
+
+#[test]
+fn an_open_mesh_never_disappears() {
+    let result = apply(&to_ratio(0.0), &grid(4));
+    assert!(result.count(Domain::Face) > 0);
+    let quad = to_ratio(0.5).apply(&grid(1), &Places::default());
+    assert!(quad.is_err());
+    let planar = Decimate {
+        method: Method::Planar,
+        ..Decimate::default()
+    };
+    assert_eq!(apply(&planar, &grid(1)), grid(1));
+}
+
+#[test]
+fn faces_with_another_texture_stay_apart() {
+    let mut mesh = grid(2);
+    let far = |face: u32| mesh.face_center(face).x > 1.0;
+    let islands: Vec<_> = (0..4)
+        .map(|face| if far(face) { 10.0 } else { 0.0 })
+        .collect();
+    let faces: Vec<_> = mesh.faces().map(|face| face.indices()).collect();
+    let uv = mesh.values_mut::<Vec2>(Domain::Corner, names::UV);
+    for (corners, offset) in faces.into_iter().zip(islands) {
+        for corner in corners {
+            uv[corner as usize].x += offset;
+        }
+    }
+    let planar = Decimate {
+        method: Method::Planar,
+        ..Decimate::default()
+    };
+    assert_eq!(apply(&planar, &mesh).count(Domain::Face), 2);
 }
