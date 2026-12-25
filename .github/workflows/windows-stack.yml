@@ -1,14 +1,14 @@
-name: Windows stack
+name: Windows lock
 
 on:
   push:
-    branches: [test/windows-stack]
+    branches: [test/windows-lock]
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-stack
+  group: windows-lock
   cancel-in-progress: true
 
 env:
@@ -45,7 +45,7 @@ jobs:
           & $test
           "FIRST: $LASTEXITCODE"
           $results = 1..${{ matrix.together }} | ForEach-Object -Parallel {
-            $end = (Get-Date).AddMinutes(18); $runs = 0; $crashes = 0
+            $end = (Get-Date).AddMinutes(25); $runs = 0; $crashes = 0
             while ((Get-Date) -lt $end -and $crashes -lt 2) {
               $runs++
               $output = & $using:test 2>&1
