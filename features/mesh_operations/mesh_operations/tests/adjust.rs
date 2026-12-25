@@ -1,0 +1,317 @@
+//! Operations that put vertices on a shape, a point or a grid.
+
+use edit_mesh_types::{Domain, EditMesh};
+use glam::{Affine3A, Mat3, Quat, Vec3};
+use mesh_operations::*;
+use mesh_testing::{all, assert_ball, ball, cube, grid, mesh, select};
+use mesh_tools_types::pick;
+use modeling_types::{ObjectSpace, Operation};
+use std::f32::consts::{PI, TAU};
+
+/// Checks that two points are at the same place, or almost.
+///
+/// # Arguments
+///
+/// * `a` - A point.
+/// * `b` - The other one.
+fn assert_near(a: Vec3, b: Vec3) {
+    assert!(a.distance(b) < 1e-3, "{a} is not {b}");
+}
+
+/// A line of edges without faces.
+///
+/// # Arguments
+///
+/// * `points` - The points of the line.
+/// * `is_closed` - Whether it comes back to the first point.
+fn line(points: &[Vec3], is_closed: bool) -> EditMesh {
+    let count = points.len() as u32;
+    let edges = (0..count - u32::from(!is_closed)).map(|index| [index, (index + 1) % count]);
+    let points: Vec<_> = points.iter().map(|point| point.to_array()).collect();
+    all(mesh(&points, &[], &edges.collect::<Vec<_>>()))
+}
+
+/// How far each vertex of a line is from the next one.
+///
+/// # Arguments
+///
+/// * `mesh` - The line.
+fn steps(mesh: &EditMesh) -> Vec<f32> {
+    let ends = mesh.edges().iter();
+    let ends = ends.map(|ends| ends.map(|end| mesh.position(end)));
+    ends.map(|[a, b]| a.distance(b)).collect()
+}
+
+/// The grid of 5 squares with its inside moved up and down.
+fn waves() -> EditMesh {
+    let mut waves = grid(5);
+    for place in waves.positions_mut() {
+        place.y = (place.x * 1.7).sin() * (place.z * 1.3).cos();
+    }
+    waves
+}
+
+#[test]
+fn a_border_of_faces_becomes_a_circle_and_the_inside_follows() {
+    let inside = |vertex: u32| (1..=3).contains(&(vertex % 5)) && (5..20).contains(&vertex);
+    let square = select(grid(4), Domain::Vertex, inside);
+    let round = ToCircle::default().apply(&square).unwrap();
+    let center = Vec3::new(2.0, 0.0, 2.0);
+    let border = [6, 7, 8, 11, 13, 16, 17, 18];
+    let distances = border.map(|vertex| round.position(vertex).distance(center));
+    let radius = (4.0 + 4.0 * 2.0_f32.sqrt()) / 8.0;
+    assert!(distances.iter().all(|it| (it - radius).abs() < 1e-3));
+    let side = round.position(6).distance(round.position(7));
+    let other = round.position(7).distance(round.position(8));
+    assert!((side - other).abs() < 1e-3);
+    assert_near(round.position(12), center);
+    assert_eq!(round.position(0), Vec3::ZERO);
+    let large = ToCircle {
+        radius: 1.5,
+        is_even: false,
+        ..ToCircle::default()
+    };
+    let large = large.apply(&square).unwrap();
+    assert!((large.position(7).distance(center) - 1.5).abs() < 1e-3);
+}
+
+#[test]
+fn a_circle_stays_on_its_side_of_the_plane_and_can_be_halfway() {
+    let ball = ball(8);
+    let whole = ToCircle::default().apply(&all(ball.clone()));
+    assert!(whole.is_err());
+    let points = [
+        Vec3::new(2.0, 0.1, 0.0),
+        Vec3::new(0.0, -0.1, 1.0),
+        Vec3::new(-2.0, 0.1, 0.0),
+        Vec3::new(0.0, -0.1, -1.0),
+    ];
+    let bent = line(&points, true);
+    let circle = |is_flat, strength| ToCircle {
+        is_flat,
+        strength,
+        ..ToCircle::default()
+    };
+    let kept = circle(false, 1.0).apply(&bent).unwrap();
+    assert_near(kept.position(0), Vec3::new(1.5, 0.1, 0.0));
+    let flat = circle(true, 1.0).apply(&bent).unwrap();
+    assert_near(flat.position(1), Vec3::new(0.0, 0.0, 1.5));
+    let halfway = circle(true, 0.5).apply(&bent).unwrap();
+    assert_near(halfway.position(0), Vec3::new(1.75, 0.05, 0.0));
+    assert!(ToCircle::default().apply(&line(&points, false)).is_err());
+}
+
+#[test]
+fn vertices_go_on_a_plane() {
+    let turn = Quat::from_rotation_x(0.6);
+    let mut tilted = grid(4);
+    for (index, place) in (0..).zip(tilted.positions_mut()) {
+        let height = if index % 2 == 0 { 0.01 } else { -0.01 };
+        *place = turn * (*place + Vec3::Y * height);
+    }
+    let flat = Flatten::default().apply(&all(tilted.clone())).unwrap();
+    let normal = turn * Vec3::Y;
+    let heights = flat.positions().iter().map(|place| place.dot(normal));
+    let heights: Vec<_> = heights.collect();
+    assert!(heights.iter().all(|it| (it - heights[0]).abs() < 1e-3));
+    let towards = Flatten {
+        along: FlattenAlong::View,
+        view: Mat3::from_cols(Vec3::X, Vec3::NEG_Z, Vec3::Y),
+        ..Flatten::default()
+    };
+    let seen = towards.apply(&all(tilted.clone())).unwrap();
+    for (new, old) in seen.positions().iter().zip(tilted.positions()) {
+        assert_near(*new, Vec3::new(old.x, new.y, old.z));
+        assert!((new.y - seen.position(0).y).abs() < 1e-4);
+    }
+    let faces = Flatten {
+        along: FlattenAlong::Normal,
+        ..Flatten::default()
+    };
+    let level = faces.apply(&all(waves())).unwrap();
+    assert!(level.positions().iter().all(|place| place.is_finite()));
+    let twice = grid(2).joined(&grid(2), Affine3A::from_translation(Vec3::Y * 3.0));
+    let apart = Flatten {
+        each_part: true,
+        ..Flatten::default()
+    };
+    let same = apart.apply(&all(twice.clone())).unwrap();
+    for (new, old) in same.positions().iter().zip(twice.positions()) {
+        assert_near(*new, *old);
+    }
+}
+
+#[test]
+fn vertices_of_a_line_get_the_same_distance() {
+    let corner = [
+        Vec3::ZERO,
+        Vec3::X * 0.5,
+        Vec3::X * 3.0,
+        Vec3::new(3.0, 0.0, 1.0),
+    ];
+    let straight = SpaceLoops {
+        is_round: false,
+        ..SpaceLoops::default()
+    };
+    let even = straight.apply(&line(&corner, false)).unwrap();
+    assert_near(even.position(0), corner[0]);
+    assert_near(even.position(1), Vec3::X * 4.0 / 3.0);
+    assert_near(even.position(3), corner[3]);
+    let angles = [0.0, 0.3, 1.5, 2.0, 3.5, 4.0, 5.0, 5.9];
+    let points = angles.map(|angle: f32| Vec3::new(angle.cos(), 0.0, angle.sin()));
+    let round = SpaceLoops::default().apply(&line(&points, true)).unwrap();
+    let steps = steps(&round);
+    let mean = steps.iter().sum::<f32>() / 8.0;
+    assert!(steps.iter().all(|step| (step - mean).abs() < 0.03 * mean));
+    let distances = round.positions().iter().map(|place| place.length());
+    assert!({ distances }.all(|it| (it - 1.0).abs() < 0.05));
+    let same = [Vec3::ONE; 3];
+    let nothing = SpaceLoops::default().apply(&line(&same, true)).unwrap();
+    assert!(nothing.positions().iter().all(|place| *place == Vec3::ONE));
+}
+
+#[test]
+fn a_relaxed_line_is_smoother_and_keeps_its_ends() {
+    let points = (0_u8..9).map(|index| {
+        let height = if index % 2 == 0 { 0.2 } else { -0.2 };
+        Vec3::new(f32::from(index), height, 0.0)
+    });
+    let points: Vec<_> = points.collect();
+    let rough = |mesh: &EditMesh| {
+        let places = mesh.positions().windows(3);
+        let bends = places.map(|it| (it[0] + it[2] - it[1] * 2.0).length());
+        bends.sum::<f32>()
+    };
+    for is_round in [false, true] {
+        for is_even in [false, true] {
+            let relax = RelaxLoops {
+                repeat: 5,
+                is_round,
+                is_even,
+            };
+            let zigzag = line(&points, false);
+            let smooth = relax.apply(&zigzag).unwrap();
+            assert!(rough(&smooth) < rough(&zigzag) / 4.0);
+            assert_near(smooth.position(0), points[0]);
+            assert_near(smooth.position(8), points[8]);
+        }
+    }
+    let vertices = select(grid(3), Domain::Vertex, |vertex| vertex == 5);
+    assert!(RelaxLoops::default().apply(&vertices).is_err());
+    let whole = RelaxLoops::default().apply(&all(ball(8))).unwrap();
+    assert_ball(&whole);
+}
+
+#[test]
+fn lines_bend_between_selected_vertices() {
+    let mut arch = grid(6);
+    for vertex in 21..28 {
+        arch.positions_mut()[vertex].y = 2.0;
+    }
+    let known = [1, 3, 5].map(|row| row * 7..row * 7 + 7);
+    let rows = select(arch, Domain::Vertex, |vertex| {
+        known.iter().any(|row| row.contains(&vertex))
+    });
+    let bent = CurveLoops::default().apply(&rows).unwrap();
+    assert_eq!(bent.position(23), rows.position(23));
+    assert_eq!(bent.position(9), rows.position(9));
+    let [before, after] = [16, 30].map(|vertex| bent.position(vertex));
+    assert!(before.y > 0.9 && before.y < 2.0, "{before}");
+    assert!((before.y - after.y).abs() < 1e-4);
+    assert_eq!(bent.position(2), rows.position(2));
+    let points = (0_u8..8).map(|index| {
+        let angle = f32::from(index) * TAU / 8.0;
+        Vec3::new(angle.cos(), 0.0, angle.sin())
+    });
+    let ring = line(&points.collect::<Vec<_>>(), true);
+    let two = select(ring.clone(), Domain::Vertex, |vertex| {
+        [7, 2].contains(&vertex)
+    });
+    let shorter = CurveLoops::default().apply(&two).unwrap();
+    for vertex in [2, 3, 4, 5, 6, 7] {
+        assert_eq!(shorter.position(vertex), ring.position(vertex));
+    }
+    assert_ne!(shorter.position(0), ring.position(0));
+    let three = select(ring.clone(), Domain::Vertex, |vertex| {
+        [0, 3, 5].contains(&vertex)
+    });
+    let round = CurveLoops::default().apply(&three).unwrap();
+    assert!((1..8).all(|vertex| round.position(vertex).distance(ring.position(vertex)) < 0.35));
+    let one = select(ring, Domain::Vertex, |vertex| vertex == 1);
+    assert!(CurveLoops::default().apply(&one).is_err());
+}
+
+#[test]
+fn a_selection_goes_to_a_point_or_to_the_active_element() {
+    let half = select(cube(), Domain::Vertex, |vertex| vertex < 4);
+    let to = |to, keeps_shape| SnapTo {
+        to,
+        point: Vec3::new(1.0, 2.0, 3.0),
+        keeps_shape,
+    };
+    let gathered = to(SnapPoint::Point, false).apply(&half).unwrap();
+    assert!((0..4).all(|vertex| gathered.position(vertex) == Vec3::new(1.0, 2.0, 3.0)));
+    assert_eq!(gathered.position(5), cube().position(5));
+    let moved = to(SnapPoint::Point, true).apply(&half).unwrap();
+    let sum: Vec3 = (0..4).map(|vertex| moved.position(vertex)).sum();
+    assert_near(sum / 4.0, Vec3::new(1.0, 2.0, 3.0));
+    assert!(to(SnapPoint::Active, false).apply(&half).is_err());
+    let mut picked = half;
+    pick(&mut picked, Domain::Vertex, &[2]);
+    let active = to(SnapPoint::Active, false).apply(&picked).unwrap();
+    assert_eq!(active.position(0), cube().position(2));
+    let merged = Merge {
+        place: MergeAt::Point,
+        point: Vec3::ONE * 2.0,
+    };
+    let merged = merged.apply(&picked).unwrap();
+    assert!(merged.positions().contains(&(Vec3::ONE * 2.0)));
+}
+
+#[test]
+fn a_selection_goes_on_the_grid_of_the_world() {
+    let place = Affine3A::from_scale_rotation_translation(
+        Vec3::new(1.3, 0.7, 2.0),
+        Quat::from_rotation_y(0.4),
+        Vec3::new(0.3, 0.2, 0.1),
+    );
+    let grid = SnapToGrid {
+        step: 0.5,
+        object: ObjectSpace::new(&place),
+    };
+    let snapped = grid.apply(&all(cube())).unwrap();
+    for (new, old) in snapped.positions().iter().zip(cube().positions()) {
+        let [new, old] = [new, old].map(|it| place.transform_point3(*it));
+        assert_near((new * 2.0).round(), new * 2.0);
+        assert!((new - old).abs().max_element() <= 0.2501);
+    }
+    let flat = SnapToGrid {
+        object: ObjectSpace::new(&Affine3A::from_scale(Vec3::new(1.0, 0.0, 1.0))),
+        ..SnapToGrid::default()
+    };
+    assert!(flat.apply(&all(cube())).is_err());
+}
+
+#[test]
+fn a_selection_bends_around_a_point() {
+    let points = (0_u8..5).map(|index| Vec3::new(f32::from(index), 2.0, 0.5));
+    let bar = line(&points.collect::<Vec<_>>(), false);
+    let warp = Warp {
+        angle: PI,
+        ..Warp::default()
+    };
+    let bent = warp.apply(&bar).unwrap();
+    assert_near(bent.position(0), Vec3::new(-2.0, 0.0, 0.5));
+    assert_near(bent.position(2), Vec3::new(0.0, 2.0, 0.5));
+    assert_near(bent.position(4), Vec3::new(2.0, 0.0, 0.5));
+    let above = Warp {
+        view: Mat3::from_cols(Vec3::X, Vec3::NEG_Z, Vec3::Y),
+        ..warp
+    };
+    let points = [Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 0.0, -1.0)];
+    let bent = above.apply(&line(&points, false)).unwrap();
+    assert_near(bent.position(0), Vec3::NEG_X);
+    assert_near(bent.position(1), Vec3::X);
+    let upright = line(&[Vec3::ZERO, Vec3::Y], false);
+    assert!(Warp::default().apply(&upright).is_err());
+}

@@ -4,7 +4,7 @@ use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
-use modeling_editor_types::{OperationEntry, OperationLook, Target, menus};
+use modeling_editor_types::{Given, OperationEntry, OperationLook, Target, menus};
 
 /// The setting that changes what is around the selection.
 pub const SPREAD: &str = "spread";
@@ -163,12 +163,17 @@ fn merge() -> OperationLook {
         ("EachPart", "Each part"),
         ("First", "At the first one"),
         ("Last", "At the last one"),
+        ("Point", "At a point"),
     ];
+    let at_cursor = entry("At the cursor").with("place", "Point");
+    let at_cursor = at_cursor.given("point", Given::Cursor);
     OperationLook::new("mesh.merge")
         .field(FieldLook::new("place", "Place").variants(places))
+        .field(length("point", "Point"))
         .entry(entry("At the center"))
         .entry(entry("At the first one").with("place", "First"))
         .entry(entry("At the last one").with("place", "Last"))
+        .entry(at_cursor)
         .entry(entry("Each part").with("place", "EachPart"))
         .entry(OperationEntry::new("Collapse the edges", &menus::DELETE).with("place", "EachPart"))
 }

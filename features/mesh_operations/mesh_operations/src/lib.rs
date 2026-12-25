@@ -1,6 +1,7 @@
 //! What the user can do to a mesh: move, extrude, cut, fill, remove, and choose what to work on.
 
 mod add;
+mod align;
 mod bevel;
 mod clean;
 mod common;
@@ -15,6 +16,7 @@ mod faces;
 mod fill;
 mod inset;
 mod intersect;
+mod loops;
 mod marks;
 mod merge;
 mod patchwork;
@@ -29,6 +31,7 @@ mod vertex_groups;
 pub use add::{
     AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddPlane, AddRoundCube, AddSphere, AddTorus,
 };
+pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
 pub use bevel::{BevelEdges, BevelVertices};
 pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
@@ -49,6 +52,7 @@ pub use faces::{
 pub use fill::{Bridge, Fill};
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};
+pub use loops::{CurveLoops, Flatten, FlattenAlong, RelaxLoops, SpaceLoops, ToCircle};
 pub use marks::{
     BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
 };
@@ -113,6 +117,7 @@ impl LogicPlugin for MeshOperations {
             ConnectPath,
             Crease,
             CreaseVertices,
+            CurveLoops,
             DecimateSelected,
             Delete,
             DeleteLoose,
@@ -125,6 +130,7 @@ impl LogicPlugin for MeshOperations {
             ExtrudeRepeat,
             Fill,
             FillHoles,
+            Flatten,
             Flip,
             GridFill,
             Grow,
@@ -144,6 +150,7 @@ impl LogicPlugin for MeshOperations {
             Move,
             Poke,
             PushAlongNormals,
+            RelaxLoops,
             Resize,
             ReverseUvs,
             Rip,
@@ -181,7 +188,10 @@ impl LogicPlugin for MeshOperations {
             Shrink,
             SmoothInPlace,
             SmoothVertices,
+            SnapTo,
+            SnapToGrid,
             SolidifyFaces,
+            SpaceLoops,
             Spin,
             Split,
             SplitByEdges,
@@ -189,9 +199,11 @@ impl LogicPlugin for MeshOperations {
             SplitNonPlanar,
             Subdivide,
             SubdivideRing,
+            ToCircle,
             TrianglesToQuads,
             Triangulate,
             Unsubdivide,
+            Warp,
             WireframeFaces,
         );
     }
