@@ -287,6 +287,19 @@ fn a_part_of_the_material_without_an_image_gets_one() {
     );
 }
 
+/// Both crates have the material that gets a texture.
+#[test]
+fn a_new_texture_keeps_the_selection() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    window.run_steps(2);
+    assert_eq!(window.state_mut().selection().entities(), [object]);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    window.run_steps(2);
+    assert_eq!(window.state_mut().selection().entities(), [object]);
+    no_message(&window);
+}
+
 /// One crate is in the middle, and the other one at the bottom left.
 #[test]
 fn a_click_on_another_object_selects_it() {
