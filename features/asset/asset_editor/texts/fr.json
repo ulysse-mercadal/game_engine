@@ -20,6 +20,8 @@
   "The import stopped. {error}": "L'import s'est arrêté. {error}",
   "These files are already in the project.": "Ces fichiers sont déjà dans le projet.",
   "They are already in the project, with different content.": "Ils sont déjà dans le projet, avec un autre contenu.",
+  "This file cannot be an object": "Ce fichier ne peut pas devenir un objet",
+  "This file cannot be opened": "Ce fichier ne peut pas être ouvert",
   "This folder is empty": "Ce dossier est vide",
   "Type of asset": "Type d'asset",
   "{count} files imported": "{count} fichiers importés",

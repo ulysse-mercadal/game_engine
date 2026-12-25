@@ -15,7 +15,7 @@ use skeleton_types::{Bone, Clip, ClipLayer, ClipPlayer, Moves, Track, Values};
 const WORKSPACE: &str = "Espace de travail Animation";
 
 /// The animation of a selected object.
-fn open_animation() -> (Window, Entity) {
+pub fn open_animation() -> (Window, Entity) {
     let mut window = open();
     open_tab(&mut window, WORKSPACE);
     let lamp = find(window.state().world(), "Lamp");
@@ -53,7 +53,7 @@ fn key_at(window: &Window, line: &str, frame: f32) -> Pos2 {
     Pos2::new(x_of(ruler(window), frame), row.rect().center().y)
 }
 
-fn frames(window: &Window, entity: Entity, property: &str, channel: u32) -> Vec<f32> {
+pub fn frames(window: &Window, entity: Entity, property: &str, channel: u32) -> Vec<f32> {
     let target = Target {
         component: "scene.transform".to_owned(),
         property: property.to_owned(),

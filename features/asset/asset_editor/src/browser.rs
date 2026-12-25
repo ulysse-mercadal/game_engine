@@ -1,8 +1,8 @@
 use crate::folders::{self, ROOT};
 use crate::import::{self, Import};
 use asset_editor_types::{
-    AssetFiles, KindInfo, Listing, can_open, kind_of, kinds, name_of, open, parent_of, picture,
-    spawn,
+    AddAsset, AssetFiles, KindInfo, Listing, OpenAsset, can_open, kind_of, kinds, name_of,
+    parent_of, picture, spawn,
 };
 use editor_api::egui::{
     Align, Align2, FontId, Id, Key, LayerId, Layout, Order, Rect, Response, RichText, ScrollArea,
@@ -10,11 +10,10 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{
     Button, Entry, Icon, SMALL, Theme, Tile, choice, context_menu, empty_state, icon_button,
-    line_text, search, size, tr, tr_with,
+    line_text, search, size, tr,
 };
 use editor_api::{DraggedFile, Panel, PanelContext};
 use engine_api::Assets;
-use scene_types::Transform;
 use std::sync::Arc;
 
 /// Below this width, the folders are a list above the files.
@@ -317,12 +316,13 @@ fn menu(ui: &mut Ui, ctx: &PanelContext, path: &str) -> Option<Choice> {
 /// Adds the file to the scene in the middle of the world, or opens it.
 fn use_file(ctx: &mut PanelContext, path: &str) {
     match spawn(ctx.extensions, ctx.world, path) {
-        Some(object) => {
-            let object = object.with(&Transform::default());
-            let label = tr_with("Add {name}", &[("name", &name_of(path))]);
-            ctx.commands.run(label, object);
-        }
-        None => open(ctx.extensions, ctx.world, path, ctx.commands),
+        Some(_) => ctx.commands.act(&AddAsset {
+            path: path.to_owned(),
+            ..AddAsset::default()
+        }),
+        None => ctx.commands.act(&OpenAsset {
+            path: path.to_owned(),
+        }),
     }
 }
 

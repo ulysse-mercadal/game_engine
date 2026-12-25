@@ -1,4 +1,4 @@
-use crate::host::{ANSWER_TIME, has_ended, lock, to_hex};
+use crate::host::{LONGEST_TIME, has_ended, lock, to_hex};
 use crate::listened::Listened;
 use crate::wire::{Greeting, Hello, Proof, is_proof, receive, send};
 use crate::{Place, Reply};
@@ -168,7 +168,7 @@ impl Connection {
             name: name.to_owned(),
         };
         send(&mut stream, &hello)?;
-        reader.get_mut().trust(Some(ANSWER_TIME + GREETING_TIME))?;
+        reader.get_mut().trust(Some(LONGEST_TIME + GREETING_TIME))?;
         Ok(Self { reader, place })
     }
 

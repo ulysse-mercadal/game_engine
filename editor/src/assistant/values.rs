@@ -46,7 +46,11 @@ pub fn describe_settings(
     let default = (settings.default_value)().unwrap_or_default();
     let mut fields = Map::new();
     let looks = look.map_or(&[][..], |look| &look.fields);
-    add_fields(world, info, looks, &default, "", MAX_DEPTH, &mut fields);
+    let source = Source {
+        world,
+        whole: &default,
+    };
+    add_fields(source, info, looks, &default, "", MAX_DEPTH, &mut fields);
     let mut choices = Map::new();
     find_choices(info, "", MAX_DEPTH, &mut choices);
     for (path, choices) in choices {
@@ -58,11 +62,19 @@ pub fn describe_settings(
     fields.into()
 }
 
+/// What the choices of a field come from.
+#[derive(Clone, Copy)]
+struct Source<'a> {
+    world: WorldView<'a>,
+    /// All the settings, with their usual values.
+    whole: &'a Value,
+}
+
 /// Describes the fields of a type, and those of the types inside.
 ///
 /// # Arguments
 ///
-/// * `world` - Where the choices come from.
+/// * `source` - Where the choices come from.
 /// * `info` - The type.
 /// * `looks` - How the user sees its fields.
 /// * `default` - Its usual value.
@@ -70,7 +82,7 @@ pub fn describe_settings(
 /// * `depth` - How many types inside types can still be described.
 /// * `described` - Where to add them, by path.
 fn add_fields(
-    world: WorldView,
+    source: Source,
     info: &'static TypeInfo,
     looks: &[FieldLook],
     default: &Value,
@@ -89,11 +101,11 @@ fn add_fields(
             "" => name.to_owned(),
             path => format!("{path}.{name}"),
         };
-        described.insert(path.clone(), describe_field(world, field, look, default));
+        described.insert(path.clone(), describe_field(source, field, look, default));
         let is_vector = field.type_path_table().module_path() == Some("glam");
         if let Some(inside) = field.type_info().filter(|_| !is_vector) {
             let looks = look.map_or(&[][..], |look| &look.fields);
-            add_fields(world, inside, looks, default, &path, depth, described);
+            add_fields(source, inside, looks, default, &path, depth, described);
         }
     }
 }
@@ -102,12 +114,12 @@ fn add_fields(
 ///
 /// # Arguments
 ///
-/// * `world` - Where the choices come from.
+/// * `source` - Where the choices come from.
 /// * `field` - The field.
 /// * `look` - How the user sees it.
 /// * `default` - Its usual value.
 fn describe_field(
-    world: WorldView,
+    source: Source,
     field: &NamedField,
     look: Option<&FieldLook>,
     default: &Value,
@@ -135,7 +147,7 @@ fn describe_field(
         description["limits"] = json!([lowest, highest]);
     }
     if let Some(choices) = look.choices {
-        let choices = catch_panic(|| choices(world)).unwrap_or_default();
+        let choices = catch_panic(|| choices(source.world, source.whole)).unwrap_or_default();
         let choices = choices.into_iter().map(|(choice, _)| choice);
         description["choices"] = choices.take(MOST_CHOICES).collect();
     }
