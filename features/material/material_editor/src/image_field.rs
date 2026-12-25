@@ -1,5 +1,6 @@
 //! The images that a material uses.
 
+use crate::actions::{Borders, ChangeImage, ChooseImage, CreateImage};
 use asset_editor_types::{Listing, name_of, picture};
 use editor_api::egui::{Id, Response, ScrollArea, Ui};
 use editor_api::ui_kit::{
@@ -7,9 +8,9 @@ use editor_api::ui_kit::{
     tr, tr_with,
 };
 use editor_api::{DraggedFile, PanelContext};
-use engine_api::{Assets, Batch, Command};
-use material_editor_types::{MaterialSlot, add_image};
-use material_types::{FileState, MaterialFiles, PutImage, PutMaterial, image_paths, is_image_file};
+use engine_api::Assets;
+use material_editor_types::MaterialSlot;
+use material_types::{FileState, MaterialFiles, is_image_file};
 use scene_types::{Filter, Image, Material, Wrap};
 
 /// Sides that a new image can have.
@@ -250,37 +251,23 @@ fn image_menu(ui: &mut Ui, current: Option<&str>, edited: &Edited) -> Option<Wis
 /// * `slot` - Which image of the material it is.
 /// * `wish` - What the user asked for.
 fn fulfil(ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot, wish: Wish) {
+    let material = Some(edited.path.to_owned());
     match wish {
-        Wish::Create => {
-            let Some(assets) = ctx.world.resource::<Assets>() else {
-                return;
-            };
-            let new = add_image(
-                &assets,
-                edited.path,
-                edited.material,
-                slot,
-                [edited.size; 2],
-            );
-            if let Some((_, change)) = new {
-                ctx.commands.run(tr("New image"), change);
-            }
-        }
-        Wish::Use(image) => {
-            let mut material = edited.material.clone();
-            *(slot.image)(&mut material.images) = image;
-            let change = PutMaterial {
-                path: edited.path.to_owned(),
-                material: Some(material),
-            };
-            ctx.commands.run(tr("Image of a material"), change);
-        }
+        Wish::Create => ctx.commands.act(&CreateImage {
+            material,
+            slot: slot.id.to_owned(),
+            size: edited.size,
+        }),
+        Wish::Use(image) => ctx.commands.act(&ChooseImage {
+            material,
+            slot: slot.id.to_owned(),
+            image,
+        }),
     }
 }
 
 /// How the image goes on out of its borders, and between its pixels. Nothing is chosen if the axes
-/// are not the same. The materials that use the image are put back too, because this is written in
-/// their files.
+/// are not the same.
 ///
 /// # Arguments
 ///
@@ -303,7 +290,10 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
     Property::new(label)
         .indent(12.0)
         .show(ui, |ui| caption(ui, &size));
-    let mut new = None;
+    let mut change = ChangeImage {
+        image: path.to_owned(),
+        ..ChangeImage::default()
+    };
     let wraps = [Wrap::Repeat, Wrap::Mirror, Wrap::Clamp];
     let names = wraps.map(wrap_name);
     let position = |wrap| wraps.iter().position(|it| *it == wrap);
@@ -313,7 +303,11 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
     let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);
     let chosen = Property::new(label).indent(12.0).show(ui, field).0;
     if let Some(chosen) = chosen {
-        new.get_or_insert_with(|| image.clone()).wrap = [wraps[chosen]; 2];
+        change.borders = Some(match wraps[chosen] {
+            Wrap::Repeat => Borders::Repeated,
+            Wrap::Mirror => Borders::Mirrored,
+            Wrap::Clamp => Borders::Stretched,
+        });
     }
     let filters = [Filter::Smooth, Filter::Pixelated];
     let names = filters.map(filter_name);
@@ -322,38 +316,9 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
     let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);
     let chosen = Property::new(label).indent(12.0).show(ui, field).0;
     if let Some(chosen) = chosen {
-        new.get_or_insert_with(|| image.clone()).filter = filters[chosen];
+        change.is_smooth = Some(filters[chosen] == Filter::Smooth);
     }
-    if let Some(image) = new {
-        let mut changes: Vec<Box<dyn Command>> = vec![Box::new(PutImage {
-            path: path.to_owned(),
-            image: Some(image),
-        })];
-        changes.extend(materials_with(ctx, &assets, path));
-        ctx.commands.run(tr("Image of a material"), Batch(changes));
+    if change.borders.is_some() || change.is_smooth.is_some() {
+        ctx.commands.act(&change);
     }
-}
-
-/// Puts back each material that uses an image, for it to be saved.
-///
-/// # Arguments
-///
-/// * `ctx` - What the editor gives to the panel.
-/// * `assets` - The files of the project that are loaded.
-/// * `image` - The file of the image.
-fn materials_with(ctx: &PanelContext, assets: &Assets, image: &str) -> Vec<Box<dyn Command>> {
-    let Some(files) = ctx.world.resource::<MaterialFiles>() else {
-        return Vec::new();
-    };
-    let materials = files.paths().filter_map(|path| {
-        let material = assets.get::<Material>(path)?;
-        image_paths(&material.images).contains(&image).then(|| {
-            let change = PutMaterial {
-                path: path.to_owned(),
-                material: Some(material.clone()),
-            };
-            Box::new(change) as Box<dyn Command>
-        })
-    });
-    materials.collect()
 }

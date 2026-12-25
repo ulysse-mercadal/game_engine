@@ -1,4 +1,4 @@
-use crate::{Commands, ComponentLook, Looks, Selection, Workspace, WorldView};
+use crate::{Commands, ComponentLook, GameState, Looks, Selection, Workspace, WorldView};
 use bevy_reflect::std_traits::ReflectDefault;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use engine_api::ecs::{Component, ComponentDescriptor, Entity, Value};
@@ -95,6 +95,8 @@ pub struct ActionContext<'a> {
     pub session: &'a mut ResourceMap,
     /// The current one.
     pub workspace: &'a Workspace,
+    /// What the game does. Some changes would not be undone when it stops.
+    pub game: GameState,
     /// How components are shown, with the names that the user knows.
     pub looks: &'a Looks,
     /// What an action that measures or looks for something found, for whoever asked. `Null` for

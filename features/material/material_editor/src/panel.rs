@@ -1,3 +1,4 @@
+use crate::actions::{ChangeMaterial, ChooseMaterial, CopyMaterial, CreateMaterial};
 use crate::image_field::{
     Edited, SIZES, image_button, image_line, image_settings, settings_summary,
 };
@@ -11,12 +12,9 @@ use editor_api::ui_kit::{
     menu, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
-use engine_api::{Assets, Batch};
-use material_editor_types::{MaterialPart, MaterialSlot, assign, parts_of, parts_with, slots};
-use material_types::{
-    FileState, MaterialFiles, PutMaterial, is_editable, is_material_file, make_editable,
-    new_material,
-};
+use engine_api::Assets;
+use material_editor_types::{MaterialPart, MaterialSlot, parts_of, slots};
+use material_types::{FileState, MaterialFiles, is_editable, is_material_file};
 use scene_types::Material;
 use std::sync::Arc;
 
@@ -128,13 +126,10 @@ impl MaterialPanel {
             image_settings(ui, ctx, &material, &slots);
         });
         if let Some((material, gesture)) = form.change() {
-            let change = PutMaterial {
-                path: path.clone(),
-                material: Some(material),
-            };
+            let change = ChangeMaterial::whole(path, &material);
             match gesture {
-                Some(gesture) => ctx.commands.drag(gesture, tr("Change a material"), change),
-                None => ctx.commands.run(tr("Change a material"), change),
+                Some(gesture) => ctx.commands.act_during(gesture, &change),
+                None => ctx.commands.act(&change),
             }
         }
     }
@@ -285,11 +280,14 @@ fn choose_material(
         });
     });
     if is_new {
-        create_material(ctx, part);
+        ctx.commands.act(&CreateMaterial::default());
     }
     if let Some(material) = chosen {
-        let change = Batch(assign(std::slice::from_ref(part), &material));
-        ctx.commands.run(tr("Choose a material"), change);
+        ctx.commands.act(&ChooseMaterial {
+            object: None,
+            part: None,
+            material,
+        });
     }
 }
 
@@ -306,7 +304,7 @@ fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, part: &MaterialPart) {
     if part.material.is_empty() {
         let button = Button::new(tr("New material")).icon(Icon::Add);
         if button.kind(ButtonKind::Main).wide().show(ui).clicked() {
-            create_material(ctx, part);
+            ctx.commands.act(&CreateMaterial::default());
         }
         return;
     }
@@ -319,25 +317,6 @@ fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, part: &MaterialPart) {
     ui.add_space(6.0);
     let button = Button::new(tr("Make it editable")).icon(Icon::Duplicate);
     if button.kind(ButtonKind::Main).wide().show(ui).clicked() {
-        let Some(assets) = ctx.world.resource::<Assets>() else {
-            return;
-        };
-        let users = parts_with(ctx.world, &part.material);
-        let new = make_editable(&assets, &part.material, |path| assign(&users, path));
-        ctx.commands
-            .run(tr("Make a material editable"), new.changes);
-    }
-}
-
-/// Gives a new material to a part.
-///
-/// # Arguments
-///
-/// * `ctx` - What the editor gives to the panel.
-/// * `part` - The part of the object that has the material.
-fn create_material(ctx: &mut PanelContext, part: &MaterialPart) {
-    if let Some(assets) = ctx.world.resource::<Assets>() {
-        let new = new_material(&assets, |path| assign(std::slice::from_ref(part), path));
-        ctx.commands.run(tr("New material"), new.changes);
+        ctx.commands.act(&CopyMaterial::default());
     }
 }

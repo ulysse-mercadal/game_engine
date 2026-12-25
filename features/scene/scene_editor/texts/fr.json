@@ -1,7 +1,6 @@
 {
   "A gizmo of the 3D view stopped: {error}": "Un repère de la vue 3D s'est arrêté : {error}",
   "Add a Camera component to an object to see the scene as in the game.": "Ajoutez un composant Caméra à un objet pour voir la scène comme dans le jeu.",
-  "Add {name}": "Ajouter {name}",
   "Align": "Aligner",
   "Align on X": "Aligner en X",
   "Align on Y": "Aligner en Y",

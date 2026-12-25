@@ -3338,6 +3338,7 @@ name = "material_editor"
 version = "0.1.0"
 dependencies = [
  "asset_editor_types",
+ "bevy_reflect",
  "edit_mesh_types",
  "editor_api",
  "engine_api",
