@@ -1,10 +1,9 @@
 use crate::operations::{apply, descriptor, replace};
-use crate::state::Modeling;
 use editor_api::egui::{Id, RichText, ScrollArea, Ui};
 use editor_api::ui_kit::{Icon, Theme, empty_state, semibold, tr};
 use editor_api::{Panel, PanelContext};
 use inspector_editor_types::{About, edit_value};
-use modeling_editor_types::KeptSettings;
+use modeling_editor_types::{KeptSettings, LastOperation};
 
 /// The settings of what was just done to a mesh. Changing one does it again from the start.
 pub struct OperationPanel;
@@ -20,14 +19,16 @@ impl Panel for OperationPanel {
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         // It is put back at the end, so that the context can be used with it.
-        let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
-        settings(ui, ctx, &mut state);
-        ctx.session.insert(state);
+        let mut last = ctx.session.remove::<LastOperation>();
+        settings(ui, ctx, last.as_mut());
+        if let Some(last) = last {
+            ctx.session.insert(last);
+        }
     }
 }
 
-fn settings(ui: &mut Ui, ctx: &mut PanelContext, state: &mut Modeling) {
-    let last = state.last.as_mut().filter(|it| it.is_current(ctx.world));
+fn settings(ui: &mut Ui, ctx: &mut PanelContext, last: Option<&mut LastOperation>) {
+    let last = last.filter(|it| it.is_current(ctx.world));
     let found = last.and_then(|last| Some((descriptor(ctx.world, last.look.id())?, last)));
     let Some((descriptor, last)) = found else {
         let help = tr("After an operation on a mesh, its settings are here.");

@@ -83,6 +83,9 @@ impl ViewTool for ModelingTool {
         }
         let edited = state.edited(ctx.world, ctx.selection.main());
         show_as_edited(ctx, edited.map(|edited| edited.path));
+        if let Some(last) = state.last.take() {
+            ctx.session.insert(last);
+        }
         ctx.session.insert(state);
         is_taken
     }

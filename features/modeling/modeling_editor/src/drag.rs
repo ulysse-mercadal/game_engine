@@ -1,7 +1,7 @@
 //! An operation whose settings follow the mouse until the user accepts them.
 
 use crate::motion::{End, Motion, in_mesh};
-use crate::operations::{Choice, LastOperation, apply, commit, follow, refuse, replace, set};
+use crate::operations::{Choice, apply, commit, follow, refuse, replace, set};
 use crate::pick::{Cage, Picker};
 use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh};
@@ -9,7 +9,7 @@ use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::Affine3A;
 use mesh_tools_types::Selection;
-use modeling_editor_types::{KeptSettings, Target};
+use modeling_editor_types::{KeptSettings, LastOperation, Target};
 use modeling_types::Gesture;
 use scene_editor_types::{Snap, ToolContext};
 use std::sync::Arc;

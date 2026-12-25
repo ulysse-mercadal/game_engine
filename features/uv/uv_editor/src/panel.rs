@@ -278,15 +278,15 @@ impl UvPanel {
         }
         let mut chosen = None;
         menu(&button, |ui| {
-            for (id, entry) in operations::entries(ctx.extensions, &MENU) {
+            for (look, entry) in operations::entries(ctx.extensions, &MENU) {
                 let line = Entry::new(tr(entry.label)).enabled(is_enabled);
                 if line.show(ui).clicked() {
-                    chosen = Some((id, entry));
+                    chosen = Some((look, entry));
                 }
             }
         });
-        if let Some((id, entry)) = chosen {
-            match Running::start(ctx.world, edited, id, &entry) {
+        if let Some((look, entry)) = chosen {
+            match Running::start(ctx.world, edited, look, &entry) {
                 Ok(running) => self.running = Some(running),
                 Err(error) => ctx.messages.add(Level::Error, tr(entry.label), error),
             }
@@ -305,9 +305,13 @@ impl UvPanel {
             return;
         };
         match result {
-            Ok(mesh) if running.is_for(edited) => {
-                let change = ReplaceMesh::new(edited.path.as_str(), mesh);
+            Ok(done) if running.is_for(edited) => {
+                let change = ReplaceMesh {
+                    path: edited.path.clone(),
+                    mesh: Some(done.mesh.clone()),
+                };
                 ctx.commands.run(tr(running.label), change);
+                ctx.session.insert(running.into_last(done));
             }
             Ok(_) => {
                 let text = tr("The mesh changed meanwhile, so nothing was done.");

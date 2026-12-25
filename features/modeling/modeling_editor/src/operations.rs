@@ -1,13 +1,13 @@
 //! The operations that plugins bring, and what the last one did.
 
-use crate::state::{Edited, stored};
+use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh, ReplaceMesh};
 use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{ComponentDescriptor, Value, World};
 use engine_api::{Command, CommandError, Extension, Extensions};
 use modeling_editor_types::{
-    KeptSettings, OperationEntry, OperationLook, OperationLooks, OperationMenu,
+    KeptSettings, LastOperation, OperationEntry, OperationLook, OperationLooks, OperationMenu,
 };
 use modeling_types::{Gesture, OperationKind, Operations};
 use std::collections::HashSet;
@@ -121,25 +121,6 @@ pub fn apply(
     match mesh.positions().iter().all(|place| place.is_finite()) {
         true => Ok(Arc::new(mesh)),
         false => Err(tr("The mesh would be too large").to_owned()),
-    }
-}
-
-/// What was just done, for the user to change its settings.
-pub struct LastOperation {
-    pub look: OperationLook,
-    pub label: &'static str,
-    pub settings: Value,
-    /// The mesh before it, and after.
-    pub base: Arc<EditMesh>,
-    pub result: Arc<EditMesh>,
-    pub path: String,
-}
-
-impl LastOperation {
-    /// Whether nothing else changed the mesh since then.
-    pub fn is_current(&self, world: WorldView) -> bool {
-        let current = stored(world, &self.path);
-        current.is_some_and(|current| Arc::ptr_eq(&current, &self.result))
     }
 }
 
