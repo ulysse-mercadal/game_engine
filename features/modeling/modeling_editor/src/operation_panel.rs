@@ -5,7 +5,9 @@ use editor_api::ui_kit::{Icon, Theme, caption, empty_state, semibold, tr};
 use editor_api::{ActionSettings, GameState, Level, Panel, PanelContext};
 use engine_api::ecs::{ComponentDescriptor, Value};
 use inspector_editor_types::{About, edit_value};
-use modeling_editor_types::{ChangeLast, LastOperation, Operate, ReadyOperation, RunningOperation};
+use modeling_editor_types::{
+    ChangeLast, KeptSettings, LastOperation, Operate, ReadyOperation, RunningOperation,
+};
 use std::sync::Arc;
 
 /// The settings of what was just done to a mesh. Changing one does it again from the start, in the
@@ -120,6 +122,8 @@ impl OperationPanel {
         let is_over = !is_held && self.wanted.is_none();
         match self.shown.take() {
             Some((settings, result)) if is_over => {
+                let kept = ctx.session.get_or_default::<KeptSettings>();
+                kept.keep(&settings, &last.look.kept);
                 let settings = ActionSettings(settings);
                 ctx.session.insert(ReadyOperation {
                     action: Operate {
