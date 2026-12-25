@@ -2,14 +2,13 @@
 
 use crate::Editor;
 use crate::project_files::{inside, write_whole};
-use editor_api::{SavedFile, SavedFiles, SavesFiles, WorldView};
-use engine_api::SharedExtension;
+use editor_api::{SavedFile, WorldView};
 use project::ProjectError;
 use std::path::Path;
 
 impl Editor {
     pub(crate) fn save_files(&mut self) -> Result<(), ProjectError> {
-        for saver in self.savers() {
+        for saver in self.panels.savers() {
             let files = saver.try_call(|saver| saver.files(WorldView::new(self.world())));
             let files = files.flatten();
             let files = files.map_err(|error| ProjectError::new(&self.file.folder, error))?;
@@ -27,7 +26,7 @@ impl Editor {
     ///
     /// * `scene` - The file of the scene, from the folder of the project.
     pub(crate) fn save_computed(&mut self, scene: &Path) -> Result<(), ProjectError> {
-        for saver in self.savers() {
+        for saver in self.panels.savers() {
             let files = saver.try_call(|saver| saver.computed(self.world(), scene));
             let files = files.flatten();
             let files = files.map_err(|error| ProjectError::new(&self.file.folder, error))?;
@@ -55,14 +54,8 @@ impl Editor {
 
     /// The changes that were not saved are lost.
     pub(crate) fn forget_files(&mut self) {
-        for saver in self.savers() {
+        for saver in self.panels.savers() {
             saver.call(|saver| saver.forget_changes(self.world_mut()));
         }
-    }
-
-    /// What plugins save.
-    pub(crate) fn savers(&self) -> Vec<SharedExtension<dyn SavesFiles>> {
-        let savers = self.panels.extensions().get::<SavedFiles>();
-        savers.map(|saver| saver.share()).collect()
     }
 }

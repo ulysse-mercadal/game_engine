@@ -9,6 +9,7 @@ use editor_api::{
 use engine::{Engine, PluginState};
 use engine_api::ecs::Scene;
 use engine_api::{SharedExtension, apply_safely};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The games that run.
@@ -103,7 +104,7 @@ impl RunningGame {
         member: PartyMember,
         editor: &Engine,
         scene: &Scene,
-        savers: &[SharedExtension<dyn SavesFiles>],
+        savers: &[Arc<SharedExtension<dyn SavesFiles>>],
     ) -> Result<Self, String> {
         let mut engine = editor.twin().map_err(|error| error.to_string())?;
         let world = engine.world_mut();
@@ -182,7 +183,7 @@ impl Editor {
         self.stop_party();
         let scene = self.engine.world_mut().save_scene();
         let scene = scene.map_err(|error| error.to_string());
-        let savers = self.savers();
+        let savers = self.panels.savers();
         let games = scene.and_then(|scene| {
             let start = |member| RunningGame::start(member, &self.engine, &scene, &savers);
             let games = members.into_iter().map(start);
