@@ -47,30 +47,36 @@ pub fn draw(gpu: &Gpu, model: &Path, size: [u32; 2]) -> Result<Snapshot, Box<dyn
     drawn.map_err(|errors| join(&errors))?;
     let image = renderer.image().ok_or("the image is empty")?;
     let pixels = gpu.read(&image.texture)?;
-    let again = gpu.read(&image.texture)?;
-    let stats = renderer.stats().clone();
+    let show = |name: &str, pixels: &[u8]| {
+        let mut colors = std::collections::BTreeMap::new();
+        for color in pixels.chunks_exact(4) {
+            *colors.entry(color.to_vec()).or_insert(0) += 1;
+        }
+        let kinds = colors.len();
+        let mut colors: Vec<_> = colors.into_iter().collect();
+        colors.sort_by_key(|it| std::cmp::Reverse(it.1));
+        colors.truncate(4);
+        eprintln!("WRONG {name}: {kinds} colors, {colors:?}");
+    };
+    eprintln!("WRONG {:?} {:?}", gpu.info().backend, renderer.stats());
+    show("first", &pixels);
+    show("again", &gpu.read(&image.texture)?);
     let drawn = renderer.render(engine.world(), size);
     drawn.map_err(|errors| join(&errors))?;
-    let image = renderer.image().ok_or("the image is empty")?;
-    let next = gpu.read(&image.texture)?;
-    let differ = |a: &[u8], b: &[u8]| {
-        let pairs = a.chunks_exact(4).zip(b.chunks_exact(4));
-        pairs.filter(|(a, b)| a != b).count()
-    };
-    if differ(&pixels, &next) > 0 || differ(&pixels, &again) > 0 {
-        eprintln!("WRONG {:?} {:?}", gpu.info().backend, stats);
-        eprintln!("WRONG first and again {}", differ(&pixels, &again));
-        eprintln!("WRONG first and next {}", differ(&pixels, &next));
-        eprintln!("WRONG again and next {}", differ(&again, &next));
-        let mut colors = std::collections::BTreeMap::new();
-        for (a, b) in pixels.chunks_exact(4).zip(next.chunks_exact(4)) {
-            *colors.entry((a.to_vec(), b.to_vec())).or_insert(0) += 1;
-        }
-        let mut colors: Vec<_> = colors.into_iter().filter(|it| it.1 > 50).collect();
-        colors.sort_by_key(|it| std::cmp::Reverse(it.1));
-        colors.truncate(12);
-        eprintln!("WRONG colors {colors:?}");
-    }
+    show("next", &gpu.read(&renderer.image().ok_or("empty")?.texture)?);
+    let drawn = renderer.render(engine.world(), [size[0], size[1] + 1]);
+    drawn.map_err(|errors| join(&errors))?;
+    show("other size", &gpu.read(&renderer.image().ok_or("empty")?.texture)?);
+    let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
+    let pipeline = Pipeline::from_text(&text)?;
+    let drawn = renderer.load(pipeline, engine.world(), &shaders, size);
+    let drawn = drawn.and_then(|()| renderer.render(engine.world(), size));
+    drawn.map_err(|errors| join(&errors))?;
+    show("new renderer", &gpu.read(&renderer.image().ok_or("empty")?.texture)?);
+    let places = engine.world().query::<(&Camera, &GlobalTransform)>();
+    places.iter().for_each(|it| eprintln!("WRONG {it:?}"));
+    let places = engine.world().query::<(&MeshInstance, &GlobalTransform)>();
+    places.iter().for_each(|it| eprintln!("WRONG {it:?}"));
     Ok(Snapshot { pixels, warnings })
 }
 

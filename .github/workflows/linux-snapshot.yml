@@ -20,7 +20,7 @@ jobs:
         threads: [default]
         together: [1]
         backends: ["vulkan,gl"]
-        copy: [1, 2, 3, 4]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev mesa-vulkan-drivers libegl1-mesa-dev libgl1-mesa-dri
@@ -38,7 +38,7 @@ jobs:
           $test
           export test
           one() {
-            end=$((SECONDS + 600)); runs=0; bad=0
+            end=$((SECONDS + 900)); runs=0; bad=0
             while [ $SECONDS -lt $end ] && [ $bad -lt 5 ]; do
               runs=$((runs + 1))
               if ! $test > /tmp/out.$1 2>&1; then bad=$((bad + 1)); echo "RUN $runs"; grep "WRONG\|different\|panicked" /tmp/out.$1; fi
