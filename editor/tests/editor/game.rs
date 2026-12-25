@@ -49,6 +49,12 @@ impl LogicPlugin for TestGame {
     }
 }
 
+/// Counts the frames, moves the lamp, removes the ground, and creates an object at each
+/// frame.
+///
+/// # Arguments
+///
+/// * `ctx` - What a system can use.
 fn play(ctx: &mut SystemContext<'_>) {
     ctx.resource_mut::<Frames>().expect("it is declared").0 += 1;
     let mut objects = ctx.query::<(Entity, &Name, &mut Transform)>();
@@ -62,6 +68,11 @@ fn play(ctx: &mut SystemContext<'_>) {
     ctx.deferred().spawn(Name("Spark".to_owned()));
 }
 
+/// Keeps what the player does, and hides the cursor when they press C.
+///
+/// # Arguments
+///
+/// * `ctx` - What a system can use.
 fn follow_player(ctx: &mut SystemContext<'_>) {
     let input = ctx.resource::<Input>().expect("it is always there");
     let mut played = ctx.resource_mut::<Played>().expect("it is declared");
@@ -76,6 +87,11 @@ fn follow_player(ctx: &mut SystemContext<'_>) {
     }
 }
 
+/// What the game got from the player.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn played(window: &Window) -> Played {
     let played = window.state().world().resource::<Played>();
     played.expect("the plugin runs").clone()
@@ -88,21 +104,43 @@ fn open_game() -> Window {
     window(editor)
 }
 
+/// How high the lamp is.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn height(window: &Window) -> f32 {
     let world = window.state().world();
     let lamp = world.get::<Transform>(find(world, "Lamp"));
     lamp.expect("it has a place").translation.y
 }
 
+/// How many frames the game ran.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn frames(window: &Window) -> u32 {
     window.state().world().resource::<Frames>().unwrap().0
 }
 
+/// Whether there is an object with a name.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - The name.
 fn has(window: &Window, name: &str) -> bool {
     let names = window.state().world().query::<&Name>();
     names.iter().any(|other| other.0 == name)
 }
 
+/// Whether a button can be used.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `button` - What it says.
 fn is_enabled(window: &Window, button: &str) -> bool {
     let button = window.get_by_role_and_label(Role::Button, button);
     !button.accesskit_node().is_disabled()
@@ -138,12 +176,12 @@ fn a_paused_game_runs_one_frame_at_a_time() {
     assert!(frames(&window) > paused + 1);
 }
 
+/// A name that is still being written is kept when the game starts.
 #[test]
 fn changes_made_during_the_game_are_not_kept() {
     let mut window = open_game();
     click(&mut window, "Lamp");
     write(&mut window, "Nom", "Moon");
-    // The name is still being written.
     click(&mut window, "Lancer");
     click(&mut window, "Pause");
     assert!(has(&window, "Moon"));
@@ -191,6 +229,9 @@ fn the_game_stops_before_its_scene_is_left() {
     window.get_by_role_and_label(Role::Button, "Lancer");
 }
 
+/// W is also the key of a tool, which does not get it.
+///
+/// A click in the view gives the keys back to the game.
 #[test]
 fn keys_are_for_the_game_until_escape() {
     let mut window = open_game();
@@ -200,7 +241,6 @@ fn keys_are_for_the_game_until_escape() {
     window.run_steps(3);
     assert!(played(&window).is_walking);
     assert_eq!(played(&window).jumps, 1);
-    // W is also the key of a tool.
     let tool = window.get_by_role_and_label(Role::Button, "Déplacer");
     assert_eq!(tool.accesskit_node().toggled(), Some(Toggled::False));
 
@@ -208,7 +248,6 @@ fn keys_are_for_the_game_until_escape() {
     assert!(!played(&window).is_walking);
     press(&mut window, Modifiers::NONE, egui::Key::Space);
     assert_eq!(played(&window).jumps, 1);
-    // In the middle of the view.
     click_at(&mut window, pos2(695.0, 400.0));
     press(&mut window, Modifiers::NONE, egui::Key::Space);
     assert_eq!(played(&window).jumps, 2);

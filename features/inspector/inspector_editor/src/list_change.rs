@@ -14,7 +14,11 @@ pub enum ListChange {
 }
 
 impl ListChange {
-    /// Does nothing to a list that is too short.
+    /// Makes the change. Does nothing to a list that is too short.
+    ///
+    /// # Arguments
+    ///
+    /// * `items` - The items of the list.
     pub fn apply(&self, items: &mut Vec<Value>) {
         match *self {
             Self::Add(ref item) => items.push(item.clone()),

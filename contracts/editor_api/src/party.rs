@@ -37,6 +37,7 @@ pub enum PartyRequest {
 }
 
 impl<'a> Party<'a> {
+    /// Whether the games are stopped, running or paused.
     pub fn state(&self) -> GameState {
         self.state
     }
@@ -49,14 +50,24 @@ impl<'a> Party<'a> {
 
     /// Starts a game for each member, in this order, from the scene as it is now. Those that
     /// run are stopped.
+    ///
+    /// # Arguments
+    ///
+    /// * `members` - Who plays in each game, and how.
     pub fn start(&mut self, members: Vec<PartyMember>) {
         self.requests.push(PartyRequest::Start(members));
     }
 
+    /// Stops every game.
     pub fn stop(&mut self) {
         self.requests.push(PartyRequest::Stop);
     }
 
+    /// Pauses every game, or lets them go on.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_paused` - Whether they are paused.
     pub fn pause(&mut self, is_paused: bool) {
         self.requests.push(PartyRequest::Pause(is_paused));
     }
@@ -67,6 +78,11 @@ impl<'a> Party<'a> {
     }
 
     /// Changes something in one of the games, until it stops. It is not undone.
+    ///
+    /// # Arguments
+    ///
+    /// * `game` - The position of the game.
+    /// * `command` - The change.
     pub fn change(&mut self, game: usize, command: impl Command + 'static) {
         let command = Box::new(command);
         self.requests.push(PartyRequest::Change(game, command));
@@ -75,6 +91,12 @@ impl<'a> Party<'a> {
 
 /// For the editor.
 impl<'a> Party<'a> {
+    /// What the panels see of the games. For the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Whether they run.
+    /// * `games` - The games.
     pub fn new(state: GameState, games: Vec<PartyGame<'a>>) -> Self {
         Self {
             state,
@@ -83,6 +105,7 @@ impl<'a> Party<'a> {
         }
     }
 
+    /// What the panels asked for, once. For the editor.
     pub fn take_requests(&mut self) -> Vec<PartyRequest> {
         std::mem::take(&mut self.requests)
     }

@@ -21,11 +21,19 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// The project that comes with the engine.
 pub fn project() -> Project {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
     Project::open(folder).expect("the project is valid")
 }
 
+/// The editor with the plugins that most tests need, in French, with the start scene open.
+///
+/// What is prepared in the background is done at once, however slow the computer is.
+///
+/// # Arguments
+///
+/// * `project` - The project.
 pub fn editor(project: &Project) -> Editor {
     let logic = [
         &scene::ENGINE_PLUGIN,
@@ -103,7 +111,6 @@ pub fn editor(project: &Project) -> Editor {
         &paint_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
-    // What is prepared in the background is done at once, however slow the computer is.
     editor.set_patience(Duration::from_secs(60));
     editor.set_language(Language::French);
     let logic = logic.map(|plugin| (plugin.create)()).into();
@@ -229,6 +236,12 @@ impl Panel for TestPanels {
     }
 }
 
+/// The window with one more plugin, and its panels.
+///
+/// # Arguments
+///
+/// * `plugin` - The plugin.
+/// * `panels` - The plugin of its panels.
 pub fn open_with(plugin: TestPlugin, panels: TestPanels) -> Window {
     let mut editor = editor(&project());
     let installed = editor.install(vec![Box::new(plugin)], vec![Box::new(panels)]);
@@ -236,12 +249,23 @@ pub fn open_with(plugin: TestPlugin, panels: TestPanels) -> Window {
     window(editor)
 }
 
+/// The window of an editor, once the models are read.
+///
+/// # Arguments
+///
+/// * `editor` - The editor.
 pub fn window(editor: Editor) -> Window {
     let mut window = window_without_models(editor);
     show_models(&mut window);
     window
 }
 
+/// The window of an editor, after its first frames, without waiting for the models that are
+/// read in the background.
+///
+/// # Arguments
+///
+/// * `editor` - The editor.
 pub fn window_without_models(editor: Editor) -> Window {
     Harness::builder()
         .with_size(SIZE)
@@ -249,33 +273,62 @@ pub fn window_without_models(editor: Editor) -> Window {
 }
 
 /// Runs the first frames, with the models that are read in the background.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 pub fn show_models(window: &mut Window) {
     window.run_steps(1);
     window.state().world().resource::<Tasks>().unwrap().wait();
     window.run_steps(4);
 }
 
+/// The window of the project that comes with the engine.
 pub fn open() -> Window {
     window(editor(&project()))
 }
 
+/// The object that has a name.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `name` - The name.
 pub fn find(world: &World, name: &str) -> Entity {
     let names = world.query::<(Entity, &Name)>();
     let found = names.iter().find(|(_, other)| other.0 == name);
     found.expect("the entity exists").0
 }
 
+/// The light of a lamp.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `lamp` - The lamp.
 pub fn light_of(window: &Window, lamp: Entity) -> PointLight {
     let light = window.state().world().get::<PointLight>(lamp);
     light.expect("it is a lamp").clone()
 }
 
+/// Clicks on a button.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `label` - What it says.
 pub fn click(window: &mut Window, label: &str) {
     window.get_by_role_and_label(Role::Button, label).click();
     window.run_steps(3);
 }
 
 /// Clicks on a field that opens a list, then on a line of the list.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `field` - What the field is called.
+/// * `entry` - What the line says.
 pub fn choose_in(window: &mut Window, field: &str, entry: &str) {
     let field = window.get_by_role_and_label(Role::ComboBox, field);
     field.click();
@@ -283,16 +336,28 @@ pub fn choose_in(window: &mut Window, field: &str, entry: &str) {
     click(window, entry);
 }
 
+/// Clicks twice on a button.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `label` - What it says.
 pub fn double_click(window: &mut Window, label: &str) {
     let button = window.get_by_role_and_label(Role::Button, label);
     let position = button.rect().center();
     double_click_at(window, position);
 }
 
+/// Clicks twice somewhere, in a single frame, since the time of a test goes too fast
+/// for two clicks.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `position` - Where to click.
 pub fn double_click_at(window: &mut Window, position: Pos2) {
     window.hover_at(position);
     window.run_steps(1);
-    // In a single frame, since the time of a test goes too fast for two clicks.
     let events = [true, false, true, false].map(|pressed| Event::PointerButton {
         pos: position,
         button: PointerButton::Primary,
@@ -303,11 +368,23 @@ pub fn double_click_at(window: &mut Window, position: Pos2) {
     window.run_steps(4);
 }
 
+/// Whether there is a button.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `button` - What it says.
 pub fn is_shown(window: &Window, button: &str) -> bool {
     let button = window.query_by_role_and_label(Role::Button, button);
     button.is_some()
 }
 
+/// Clicks on a button with the right button of the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `label` - What it says.
 pub fn right_click(window: &mut Window, label: &str) {
     window
         .get_by_role_and_label(Role::Button, label)
@@ -315,29 +392,64 @@ pub fn right_click(window: &mut Window, label: &str) {
     window.run_steps(3);
 }
 
+/// Clicks on a check box.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `label` - What it says.
 pub fn click_box(window: &mut Window, label: &str) {
     window.get_by_role_and_label(Role::CheckBox, label).click();
     window.run_steps(3);
 }
 
+/// Clicks on a tab.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `title` - What it says.
 pub fn open_tab(window: &mut Window, title: &str) {
     window.get_by_role_and_label(Role::Tab, title).click();
     window.run_steps(3);
 }
 
+/// Presses keys, and releases them.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `modifiers` - The keys that are held meanwhile.
+/// * `key` - The key.
 pub fn press(window: &mut Window, modifiers: Modifiers, key: Key) {
     window.key_press_modifiers(modifiers, key);
     window.run_steps(3);
 }
 
+/// Undoes the last change, with the keyboard.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 pub fn undo(window: &mut Window) {
     press(window, Modifiers::COMMAND, Key::Z);
 }
 
+/// Does again what was undone, with the keyboard.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 pub fn redo(window: &mut Window) {
     press(window, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
 }
 
+/// Clicks somewhere.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `position` - Where to click.
 pub fn click_at(window: &mut Window, position: Pos2) {
     window.hover_at(position);
     window.drag_at(position);
@@ -345,12 +457,24 @@ pub fn click_at(window: &mut Window, position: Pos2) {
     window.run_steps(3);
 }
 
+/// Types a text, for the field that has the keyboard or for what follows the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `text` - What to write.
 pub fn type_text(window: &mut Window, text: &str) {
     window.event(Event::Text(text.to_owned()));
     window.run_steps(1);
 }
 
 /// Replaces the text of a field, without leaving it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `field` - What the field is called.
+/// * `text` - The new text.
 pub fn write(window: &mut Window, field: &str, text: &str) {
     let field = window.get_by_role_and_label(Role::TextInput, field);
     let position = field.rect().center();
@@ -360,6 +484,12 @@ pub fn write(window: &mut Window, field: &str, text: &str) {
 }
 
 /// Gives a number to a field, and leaves it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `field` - What the field is called.
+/// * `text` - The number.
 pub fn write_number(window: &mut Window, field: &str, text: &str) {
     let field = window.get_by_role_and_label(Role::SpinButton, field);
     field.focus();
@@ -387,6 +517,11 @@ pub fn finish_tasks(window: &mut Window) {
 }
 
 /// Drags the last number that starts with this text to the right.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `text` - How the number starts.
 pub fn drag_number(window: &mut Window, text: &str) {
     let start = {
         let numbers = window.get_all_by_role(Role::SpinButton);
@@ -406,6 +541,11 @@ pub fn drag_number(window: &mut Window, text: &str) {
     window.run_steps(2);
 }
 
+/// Checks that there is no message for the user.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 pub fn no_message(window: &Window) {
     let messages = window.state().messages();
     let messages: Vec<_> = messages.iter().map(|message| &message.text).collect();

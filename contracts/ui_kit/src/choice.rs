@@ -8,18 +8,42 @@ use egui::{Popup, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, vec2};
 const HIGHEST: f32 = 400.0;
 
 /// A list where one name is chosen. Returns the position of another one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What is chosen.
+/// * `current` - The name that is chosen now. `None` if several things differ.
+/// * `all` - The names to choose from.
 pub fn choice(ui: &mut Ui, name: &str, current: Option<&str>, all: &[&str]) -> Option<usize> {
     let space = vec2(ui.available_width(), size::FIELD);
     show(ui, space, None, name, current, all)
 }
 
-/// The same, as wide as its text. For what is in a line with other things.
+/// A list where one name is chosen, as wide as its text. For what is in a line with
+/// other things. Returns the position of another one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What is chosen.
+/// * `current` - The name that is chosen now.
+/// * `all` - The names to choose from.
 pub fn small_choice(ui: &mut Ui, name: &str, current: &str, all: &[&str]) -> Option<usize> {
     let space = vec2(text_width(ui, current, semibold(12.0)) + 40.0, size::ROW);
     show(ui, space, None, name, Some(current), all)
 }
 
-/// The same with an icon, as wide as its text. For a toolbar.
+/// A list where one name is chosen, with an icon and as wide as its text. For a
+/// toolbar. Returns the position of another one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `icon` - The icon before the text.
+/// * `name` - What is chosen.
+/// * `current` - The name that is chosen now.
+/// * `all` - The names to choose from.
 pub fn tool_choice(
     ui: &mut Ui,
     icon: Icon,
@@ -31,6 +55,17 @@ pub fn tool_choice(
     show(ui, space, Some(icon), name, Some(current), all)
 }
 
+/// Draws the list, and opens it when it is clicked. Returns the position of another
+/// name that the user chose.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `space` - The size of the closed list.
+/// * `icon` - The icon before the text, if any.
+/// * `name` - What is chosen.
+/// * `current` - The name that is chosen now. `None` if several things differ.
+/// * `all` - The names to choose from.
 fn show(
     ui: &mut Ui,
     space: Vec2,

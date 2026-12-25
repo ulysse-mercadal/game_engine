@@ -171,6 +171,8 @@ fn described<'a>(
 /// A whole value from the fields that were given. The others are those that the object has, or the
 /// usual ones.
 ///
+/// If a component has no usual value, the command tells what is wrong.
+///
 /// # Arguments
 ///
 /// * `ctx` - Where the object is.
@@ -189,7 +191,6 @@ pub fn completed(
 ) -> Result<Value, ActionError> {
     let before = match ctx.world.value(object, component.id) {
         Some(before) => before.map_err(ActionError::new)?,
-        // Without a usual value, the command tells what is wrong.
         None => (component.default_value)().unwrap_or_default(),
     };
     let looks = ctx.looks.get(component.id);

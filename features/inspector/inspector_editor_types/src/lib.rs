@@ -34,6 +34,13 @@ pub trait ObjectTitle: Send + Sync {
 /// Controls for a value whose type is only known by its description.
 pub trait ValueEditor: Send + Sync {
     /// Shows every field, and returns how the user changed the value, if they did.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the panel can read and change.
+    /// * `value` - The value to show, and to change.
+    /// * `about` - What is known about the value.
     fn edit(
         &self,
         ui: &mut Ui,
@@ -70,6 +77,13 @@ pub struct ValueChange {
 }
 
 /// Shows a value with what provides [`ValueEditors`]. Nothing if no plugin does.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `ctx` - What the panel can read and change.
+/// * `value` - The value to show, and to change.
+/// * `about` - What is known about the value.
 pub fn edit_value(
     ui: &mut Ui,
     ctx: &mut PanelContext,

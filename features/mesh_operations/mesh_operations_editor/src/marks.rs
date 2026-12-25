@@ -4,6 +4,7 @@ use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
 use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
+/// How to show the operations that mark edges and faces.
 pub fn looks() -> Vec<OperationLook> {
     let edge = |label| OperationEntry::new(label, &menus::EDGE);
     let face = |label| OperationEntry::new(label, &menus::FACE);

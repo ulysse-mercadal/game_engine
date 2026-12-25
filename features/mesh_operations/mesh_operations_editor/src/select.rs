@@ -6,6 +6,7 @@ use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
 use modeling_editor_types::{OperationEntry, OperationLook, Target, menus};
 
+/// How to show the operations that change what is selected.
 pub fn looks() -> Vec<OperationLook> {
     vec![
         OperationLook::new("mesh.select_all")
@@ -33,6 +34,11 @@ pub fn looks() -> Vec<OperationLook> {
     ]
 }
 
+/// An entry of the menu of the selection.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
 fn entry(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::SELECT)
 }

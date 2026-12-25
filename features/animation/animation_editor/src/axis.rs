@@ -17,29 +17,52 @@ const SCALES: [f32; 2] = [1e-5, 1e5];
 const MARGIN: f32 = 0.06;
 
 impl Axis {
-    /// In points, from the start of the area.
+    /// The place of a number, in points from the start of the area.
+    ///
+    /// # Arguments
+    ///
+    /// * `number` - The number.
     pub fn place(&self, number: f32) -> f32 {
         (number - self.start) * self.scale
     }
 
+    /// The number at a place.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place, in points from the start of the area.
     pub fn number(&self, place: f32) -> f32 {
         self.start + place / self.scale
     }
 
-    /// Follows what is held at a place, once it moved by so many points.
+    /// Follows what is held at a place, once it moved.
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - How far it moved, in points.
     pub fn pan(&mut self, moved: f32) {
         self.start -= moved / self.scale;
     }
 
-    /// Gets closer to what is at a place.
+    /// Gets closer to what is at a place, or farther. This place does not move.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place, in points from the start of the area.
+    /// * `factor` - How many times closer. Below 1, it gets farther.
     pub fn zoom(&mut self, place: f32, factor: f32) {
         let fixed = self.number(place);
         self.scale = (self.scale * factor).clamp(SCALES[0], SCALES[1]);
         self.start = fixed - place / self.scale;
     }
 
-    /// Shows a whole range in an area of this length. A range that is too small is shown with
-    /// `smallest` units around it.
+    /// Shows a whole range in an area, with some room around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `range` - The numbers to show.
+    /// * `smallest` - The least that is shown. A smaller range has more room around it.
+    /// * `length` - The length of the area, in points.
     pub fn fit(range: RangeInclusive<f32>, smallest: f32, length: f32) -> Self {
         let middle = (range.start() + range.end()) / 2.0;
         let shown = (range.end() - range.start()).max(smallest);
@@ -50,8 +73,13 @@ impl Axis {
         }
     }
 
-    /// Round numbers to write along an area of this length, at least `gap` points apart, and
-    /// how far each is from the next one.
+    /// Round numbers to write along an area, and how far each is from the next one.
+    ///
+    /// # Arguments
+    ///
+    /// * `length` - The length of the area, in points.
+    /// * `gap` - How far apart they are at least, in points.
+    /// * `smallest` - The smallest difference between two of them.
     pub fn marks(&self, length: f32, gap: f32, smallest: f32) -> (impl Iterator<Item = f32>, f32) {
         let step = round_step(gap / self.scale).max(smallest);
         let first = (self.start / step).ceil();
@@ -62,6 +90,10 @@ impl Axis {
 }
 
 /// The first of 1, 2, 5, 10, 20 and so on that is large enough.
+///
+/// # Arguments
+///
+/// * `wanted` - The number to reach.
 fn round_step(wanted: f32) -> f32 {
     let power = 10_f32.powf(wanted.max(f32::MIN_POSITIVE).log10().floor());
     let steps = [1.0, 2.0, 5.0, 10.0].map(|step| step * power);
@@ -94,6 +126,7 @@ mod tests {
         assert!((single.place(3.0) - 50.0).abs() < 1e-3);
     }
 
+    /// Even when they are far apart, a frame is not cut into parts.
     #[test]
     fn marks_are_round_and_do_not_touch() {
         let axis = Axis {
@@ -103,7 +136,6 @@ mod tests {
         let (marks, step) = axis.marks(100.0, 30.0, 1.0);
         assert_eq!(step, 5.0);
         assert_eq!(marks.take(3).collect::<Vec<_>>(), [0.0, 5.0, 10.0]);
-        // A frame is not cut into parts.
         let near = Axis {
             start: 0.0,
             scale: 400.0,

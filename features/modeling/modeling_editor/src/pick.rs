@@ -19,9 +19,14 @@ const ON_SURFACE: f32 = 1e-3;
 pub struct Cage(Option<(Arc<EditMesh>, MeshRays)>);
 
 impl Cage {
+    /// What the mouse can touch in a mesh. It is only made again when the surface
+    /// changes, and not the selection.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     fn of(&mut self, mesh: &Arc<EditMesh>) -> &MeshRays {
         let known = match self.0.take() {
-            // What is selected changes nothing.
             Some((known, rays)) if has_same_surface(&known, mesh) => (mesh.clone(), rays),
             _ => (mesh.clone(), MeshRays::new(mesh)),
         };
@@ -29,6 +34,13 @@ impl Cage {
     }
 }
 
+/// Whether the mouse touches the same thing in two meshes: their shape and what is
+/// hidden.
+///
+/// # Arguments
+///
+/// * `one` - A mesh.
+/// * `other` - The other one.
 fn has_same_surface(one: &Arc<EditMesh>, other: &Arc<EditMesh>) -> bool {
     let hidden = |mesh: &EditMesh| {
         let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
@@ -58,6 +70,11 @@ impl Zone<'_> {
         }
     }
 
+    /// Whether a point is in the zone.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point, on the screen.
     fn contains(self, point: Pos2) -> bool {
         match self {
             Self::Box(area) => area.contains(point),
@@ -66,6 +83,11 @@ impl Zone<'_> {
         }
     }
 
+    /// Whether a line has a part in the zone.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The ends of the line, on the screen.
     fn crosses(self, ends: [Pos2; 2]) -> bool {
         match self {
             Self::Box(area) => area.intersects_segment(ends),
@@ -119,6 +141,11 @@ fn do_cross(one: [Pos2; 2], other: [Pos2; 2]) -> bool {
 }
 
 trait Crossed {
+    /// Whether a line has a part in the rectangle.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The ends of the line.
     fn intersects_segment(&self, ends: [Pos2; 2]) -> bool;
 }
 
@@ -152,6 +179,14 @@ pub struct Picker<'a> {
 }
 
 impl<'a> Picker<'a> {
+    /// What finds the elements of a mesh in a view.
+    ///
+    /// # Arguments
+    ///
+    /// * `cage` - What the mouse can touch, kept from one frame to the next.
+    /// * `edited` - The mesh.
+    /// * `projection` - How the view shows the world.
+    /// * `sees_through` - Whether what is behind the mesh can be found.
     pub fn new(
         cage: &'a mut Cage,
         edited: &'a Edited,
@@ -168,7 +203,13 @@ impl<'a> Picker<'a> {
         }
     }
 
-    /// The vertex, the edge or the face that the user means.
+    /// The vertex, the edge or the face that the user means. `None` if nothing is near
+    /// the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of the elements.
+    /// * `pointer` - Where the mouse is.
     pub fn at(&self, domain: Domain, pointer: Pos2) -> Option<u32> {
         match domain {
             Domain::Vertex => self.nearest(domain, |vertex| {
@@ -194,6 +235,11 @@ impl<'a> Picker<'a> {
         }
     }
 
+    /// The first face under the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `pointer` - Where the mouse is.
     fn face_under(&self, pointer: Pos2) -> Option<u32> {
         let (ray, length) = self.ray(pointer);
         let start = ray.start * length;
@@ -203,8 +249,14 @@ impl<'a> Picker<'a> {
         hit.map(|hit| hit.face)
     }
 
-    /// `distance` gives how far from the mouse an element is on the screen, with the place to
-    /// look at.
+    /// The element that is the closest to the mouse, among those that can be seen.
+    /// `None` if they are all too far.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of the elements.
+    /// * `distance` - Gives how far from the mouse an element is on the screen, with the
+    ///   place to look at.
     fn nearest(
         &self,
         domain: Domain,
@@ -222,6 +274,11 @@ impl<'a> Picker<'a> {
     }
 
     /// Everything of this kind that is in a zone of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of the elements.
+    /// * `zone` - The zone.
     pub fn inside(&self, domain: Domain, zone: Zone) -> Vec<u32> {
         let place = |element: u32| match domain {
             Domain::Vertex => self.mesh.position(element),
@@ -275,7 +332,13 @@ impl<'a> Picker<'a> {
         crossing.collect()
     }
 
-    /// Edges that are only a part inside are for a zone that has no whole one.
+    /// Keeps the edges that are whole in a zone. If there is none, those that only have
+    /// a part in it stay.
+    ///
+    /// # Arguments
+    ///
+    /// * `edges` - The edges that have a part in the zone.
+    /// * `zone` - The zone.
     fn prefer_whole(&self, edges: &mut Vec<u32>, zone: Zone) {
         let is_whole = |edge: &u32| {
             let mut ends = self.ends(*edge).into_iter();
@@ -287,29 +350,54 @@ impl<'a> Picker<'a> {
     }
 
     /// The elements that the user did not hide.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of the elements.
     fn shown(&self, domain: Domain) -> impl Iterator<Item = u32> + '_ {
         let hidden = self.mesh.values::<bool>(domain, names::HIDDEN);
         let all = 0..self.mesh.count(domain) as u32;
         all.filter(move |it| !hidden.is_some_and(|hidden| hidden[*it as usize]))
     }
 
+    /// The ends of an edge, in the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
     fn ends(&self, edge: u32) -> [Vec3; 2] {
         self.mesh.edges()[edge as usize].map(|end| self.mesh.position(end))
     }
 
+    /// Where the view shows a point. `None` if it is behind the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The point, in the mesh.
     fn on_screen(&self, place: Vec3) -> Option<Pos2> {
         self.projection.point(self.place.transform_point3(place))
     }
 
+    /// Where the view shows a line. `None` if it is behind the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The ends of the line, in the mesh.
     fn line(&self, ends: [Vec3; 2]) -> Option<[Pos2; 2]> {
         let ends = ends.map(|end| self.place.transform_point3(end));
         self.projection.line(ends)
     }
 
-    /// The point of a line that is drawn there.
+    /// The point of a line that the view shows at a place. It is where the line is the
+    /// closest to the ray that goes through this place.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - An end of the line.
+    /// * `b` - An end of the line.
+    /// * `point` - The place on the screen.
     fn on_line(&self, [a, b]: [Vec3; 2], point: Pos2) -> Vec3 {
         let (ray, _) = self.ray(point);
-        // Where two lines are the closest.
         let (side, between) = (b - a, a - ray.origin);
         let across = side.dot(ray.direction);
         let room = side.length_squared() - across * across;
@@ -320,8 +408,12 @@ impl<'a> Picker<'a> {
         a.lerp(b, along.clamp(0.0, 1.0))
     }
 
-    /// From the eye, in the mesh, with a direction of length 1. Also gives the length there of
-    /// what is 1 in the world.
+    /// The ray from the eye through a point of the screen, in the mesh, with a
+    /// direction of length 1. Also gives the length there of what is 1 in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point of the screen.
     fn ray(&self, point: Pos2) -> (Ray, f32) {
         let ray = self.projection.ray(point);
         let direction = self.to_mesh.transform_vector3(ray.direction);
@@ -335,6 +427,10 @@ impl<'a> Picker<'a> {
     }
 
     /// Whether nothing is in front of a place of the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place, in the mesh.
     fn is_seen(&self, place: Vec3) -> bool {
         if self.sees_through {
             return true;
@@ -350,6 +446,12 @@ impl<'a> Picker<'a> {
 }
 
 /// Where the closest point of a line is, from 0 to 1.
+///
+/// # Arguments
+///
+/// * `a` - An end of the line.
+/// * `b` - An end of the line.
+/// * `point` - The point.
 fn closest([a, b]: [Pos2; 2], point: Pos2) -> f32 {
     let side = b - a;
     let along = (point - a).dot(side) / side.length_sq().max(f32::MIN_POSITIVE);
@@ -364,8 +466,13 @@ mod tests {
     use engine_api::ecs::World;
     use mesh_testing::cube;
 
-    /// A cube of two meters, from the front. Its face is from 100 to 300, and the one behind it
-    /// is a little smaller.
+    /// Looks at a cube of two meters, from the front. Its face is from 100 to 300, and
+    /// the one behind it is a little smaller.
+    ///
+    /// # Arguments
+    ///
+    /// * `sees_through` - Whether what is behind can be found.
+    /// * `look` - What to check.
     fn check(sees_through: bool, look: impl FnOnce(&Picker)) {
         let eye = Viewpoint {
             place: Affine3A::from_translation(Vec3::Z * 11.0),

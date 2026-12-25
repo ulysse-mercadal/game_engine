@@ -26,11 +26,23 @@ pub fn bar(ui: &mut Ui, view: Rect) -> Ui {
     bar
 }
 
+/// A button of the bar.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `label` - What it says, in English.
 pub fn button(ui: &mut Ui, label: &str) -> Response {
     Button::new(tr(label)).show(ui)
 }
 
-/// A button for each menu of these operations. Returns the operation that the user clicks.
+/// A button for each menu of some operations. Returns the operation that the user
+/// clicks.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `choices` - The operations.
 pub fn buttons(ui: &mut Ui, choices: &[Choice]) -> Option<Choice> {
     let mut chosen = None;
     for shown in menus_of(choices) {
@@ -42,6 +54,12 @@ pub fn buttons(ui: &mut Ui, choices: &[Choice]) -> Option<Choice> {
 }
 
 /// Shows the lines of a menu, and returns the one that the user clicks.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `choices` - The operations.
+/// * `menu` - The id of the menu.
 pub fn entries(ui: &mut Ui, choices: &[Choice], menu: &str) -> Option<Choice> {
     let mut chosen = None;
     let is_inside = |choice: &&Choice| choice.entry.menu.is_some_and(|it| it.id == menu);
@@ -59,6 +77,10 @@ pub fn entries(ui: &mut Ui, choices: &[Choice], menu: &str) -> Option<Choice> {
 }
 
 /// The menu of the right button of the mouse, for what the user selects.
+///
+/// # Arguments
+///
+/// * `selects` - The kind of the elements that they select.
 pub fn context_menu_id(selects: Domain) -> &'static str {
     match selects {
         Domain::Vertex => menus::VERTEX.id,

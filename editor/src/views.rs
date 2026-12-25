@@ -75,6 +75,13 @@ struct Shown {
 }
 
 impl Views {
+    /// Views that nothing was drawn in yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The graphics card.
+    /// * `pipeline` - The pipeline of the project.
+    /// * `shaders` - Where its shaders are.
     pub fn new(gpu: RenderState, pipeline: Pipeline, shaders: ShaderFolder) -> Self {
         Self {
             presenter: Presenter::new(&gpu.device, FORMAT),
@@ -89,8 +96,16 @@ impl Views {
         }
     }
 
-    /// Draws what the panels asked for. Must be called before egui draws the window.
-    /// Returns the errors that were not there the last time.
+    /// Draws what the panels asked for. To call before egui draws the window. Returns
+    /// the errors that were not there the last time.
+    ///
+    /// A panel that is too small to show anything is not drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `party` - The games of the players.
+    /// * `panels` - The panels.
     pub fn draw(
         &mut self,
         world: &World,
@@ -103,7 +118,6 @@ impl Views {
         let mut new = Vec::new();
         for panel in panels.iter_mut() {
             let request = panel.view.take_request();
-            // As for a panel that is too small to show anything.
             let request = request.filter(|request| !request.size.contains(&0));
             let shown = request.and_then(|request| {
                 let world = match request.game {
@@ -129,10 +143,15 @@ impl Views {
         self.is_waiting
     }
 
+    /// Keeps what the last image of a panel took, if one was drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
+    /// * `title` - The title of the panel.
     fn add_stats(&mut self, panel: &str, title: &str) {
         let drawn = self.drawn.get(panel);
         let frame = drawn.map(|drawn| drawn.renderer.stats().clone());
-        // Nothing was drawn if there is no pass.
         let frame = frame.filter(|frame| !frame.passes.is_empty());
         self.stats.extend(frame.map(|frame| ViewStats {
             title: title.to_owned(),
@@ -158,13 +177,23 @@ impl Views {
         self.memory.used
     }
 
+    /// Draws the image of a panel.
+    ///
+    /// What draws has things of a single world. For another one, it starts again, but
+    /// the panel keeps the same texture.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the panel.
+    /// * `request` - What it asked for.
+    /// * `world` - The scene to draw.
+    /// * `view` - What the panel shows.
     fn draw_one(&mut self, id: &'static str, request: ViewRequest, world: &World, view: &mut View) {
         let drawn = self
             .drawn
             .entry(id)
             .or_insert_with(|| DrawnView::for_panel(&self.gpu));
         if drawn.source.is_some_and(|source| !world.knows(source)) {
-            // It has things of the other world. The texture stays the same for the panel.
             let shown = drawn.shown.take();
             *drawn = DrawnView::for_panel(&self.gpu);
             drawn.shown = shown;
@@ -190,12 +219,27 @@ impl Views {
     }
 
     /// The pipeline of the project, as it is used.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be written as a text.
     pub fn pipeline_text(&self) -> Result<String, PipelineError> {
         self.pipeline.to_text()
     }
 
-    /// Draws a world that has nothing but what `fill` puts there, in a square of `side`
-    /// pixels. `world` is the one of the engine, for its plugins that draw.
+    /// Draws a world that has nothing but what is put there for it.
+    ///
+    /// What fails with a world is not refused for the next ones.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene, for its plugins that draw.
+    /// * `fill` - Puts what to show in the empty world.
+    /// * `side` - The width and the height of the picture, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the pipeline is refused, if there is a panic, or if nothing is drawn.
     pub fn draw_apart(
         &mut self,
         world: &World,
@@ -204,7 +248,6 @@ impl Views {
     ) -> Result<Readback, String> {
         let result = self.try_draw_apart(world, fill, side);
         if result.is_err() {
-            // What fails with a world must not be refused for the next ones.
             self.free_apart();
         }
         result
@@ -215,6 +258,13 @@ impl Views {
         self.apart = None;
     }
 
+    /// The same, but what was loaded stays after a failure.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene, for its plugins that draw.
+    /// * `fill` - Puts what to show in the empty world.
+    /// * `side` - The width and the height of the picture, in pixels.
     fn try_draw_apart(
         &mut self,
         world: &World,
@@ -243,6 +293,11 @@ impl Views {
         Readback::start(device, queue, &target).map_err(|error| error.to_string())
     }
 
+    /// Forgets the images of the panels that are gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `panels` - The panels.
     fn forget_missing(&mut self, panels: &Panels) {
         let is_gone = |id: &&str| !panels.iter().any(|panel| panel.id == *id);
         let gone = self.drawn.extract_if(|id, _| is_gone(id));
@@ -253,6 +308,11 @@ impl Views {
 }
 
 impl DrawnView {
+    /// What draws, without anything yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The graphics card.
     fn of(gpu: &RenderState) -> Self {
         let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
         Self {
@@ -265,6 +325,10 @@ impl DrawnView {
     }
 
     /// For a panel, whose image must stay smooth. It measures the time of its passes.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The graphics card.
     fn for_panel(gpu: &RenderState) -> Self {
         let mut drawn = Self::of(gpu);
         drawn.renderer.sending_limit = Some(SMOOTH_SENDING);
@@ -274,6 +338,14 @@ impl DrawnView {
 
     /// Loads the pipelines when they change, and each time a plugin that draws is
     /// reloaded or files change. If they were refused, another size may be fine.
+    ///
+    /// # Arguments
+    ///
+    /// * `pipelines` - The pipeline, then those that draw over it.
+    /// * `world` - The scene to draw.
+    /// * `files` - What changes with the files.
+    /// * `shaders` - Where the shaders are.
+    /// * `size` - The width and the height, in pixels.
     fn load(
         &mut self,
         pipelines: Vec<Arc<Pipeline>>,
@@ -309,6 +381,11 @@ impl DrawnView {
     }
 
     /// Copies the last image to a texture for egui.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The graphics card.
+    /// * `presenter` - What copies images.
     fn show(&mut self, gpu: &RenderState, presenter: &Presenter) {
         let Some(image) = self.renderer.image() else {
             return;
@@ -328,18 +405,31 @@ impl DrawnView {
     }
 }
 
-/// See [`Assets::files_revision`].
+/// What changes with the files. See [`Assets::files_revision`].
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 fn files_of(world: &World) -> Option<u64> {
     let assets = world.resource::<Assets>();
     assets.map(|assets| assets.files_revision())
 }
 
+/// Errors as a text, one on each line.
+///
+/// # Arguments
+///
+/// * `errors` - The errors.
 fn join(errors: &[GraphError]) -> String {
     let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
     errors.join("\n")
 }
 
 /// A single pipeline that draws the others over the first one.
+///
+/// # Arguments
+///
+/// * `pipelines` - The pipelines. There is at least one.
 fn stack(pipelines: &[Arc<Pipeline>]) -> Result<Pipeline, Vec<GraphError>> {
     let mut all = Pipeline::clone(&pipelines[0]);
     for (index, overlay) in pipelines.iter().enumerate().skip(1) {
@@ -355,6 +445,12 @@ fn stack(pipelines: &[Arc<Pipeline>]) -> Result<Pipeline, Vec<GraphError>> {
     Ok(all)
 }
 
+/// A texture that egui can show.
+///
+/// # Arguments
+///
+/// * `device` - The graphics card.
+/// * `size` - The width and the height, in pixels.
 fn create_target(device: &Device, size: Extent3d) -> Texture {
     device.create_texture(&TextureDescriptor {
         label: Some("view"),
@@ -370,8 +466,14 @@ fn create_target(device: &Device, size: Extent3d) -> Texture {
     })
 }
 
-/// Keeps the same id if there is one, so that a panel that was already drawn shows the
-/// new texture.
+/// Gives a texture to egui. The id stays the same if there is one, so that a panel that
+/// was already drawn shows the new texture.
+///
+/// # Arguments
+///
+/// * `gpu` - The graphics card.
+/// * `texture` - The texture.
+/// * `id` - The id of the texture that it replaces.
 fn register(gpu: &RenderState, texture: &Texture, id: Option<TextureId>) -> TextureId {
     let view = texture.create_view(&TextureViewDescriptor::default());
     let mut renderer = gpu.renderer.write();

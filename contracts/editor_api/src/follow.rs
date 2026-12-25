@@ -11,6 +11,10 @@ engine_api::extension_point! {
 /// is undone with them.
 pub trait ChangeFollower: Send + Sync {
     /// Called just before a change. What it returns is called just after.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - The change.
     fn watch(&self, change: &UserChange) -> Option<Follow>;
 }
 
@@ -34,6 +38,10 @@ engine_api::extension_point! {
 /// a system. The editor does it before it saves the scene or starts the game.
 pub trait Previewer: Send + Sync {
     /// The commands that leave the scene as it really is.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene as it is now.
     fn take_back(&self, world: WorldView) -> Vec<Box<dyn Command>>;
 }
 

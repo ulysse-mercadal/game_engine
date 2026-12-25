@@ -10,6 +10,12 @@ pub struct Copied {
 }
 
 impl Copied {
+    /// Keeps the values of a component.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - The component they come from.
+    /// * `value` - Its values, as they are saved.
     pub fn new(component: &ComponentDescriptor, value: Value) -> Self {
         Self {
             component: component.id,
@@ -18,7 +24,12 @@ impl Copied {
         }
     }
 
-    /// `None` if it comes from another component, or from what it was before a reload.
+    /// The values, if they can go to a component. `None` if they come from another one,
+    /// or from what it was before a reload.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - The component that would get them.
     pub fn value_for(&self, component: &ComponentDescriptor) -> Option<&Value> {
         let is_same = self.component == component.id && self.version == component.version;
         is_same.then_some(&self.value)

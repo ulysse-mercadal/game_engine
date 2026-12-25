@@ -12,7 +12,12 @@ use scene_types::Name;
 /// The longest time that a frame of the editor counts for, in seconds.
 const LONGEST: f32 = 0.1;
 
-/// The one of the scene, and the entity that has it.
+/// The entity that has the timeline of the scene, and this timeline. Without any, it is
+/// the usual one.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 pub fn of(world: WorldView) -> (Option<Entity>, Timeline) {
     let timelines = world.query::<(Entity, &Timeline)>();
     let found = timelines.iter().next().map(|(it, value)| (it, *value));
@@ -50,13 +55,21 @@ impl Command for Quiet {
 
 /// Makes time go by, and shows the current frame in the scene. Every panel calls it, and the
 /// first one of each frame does the work. Returns whether it is this one.
+///
+/// A game has its own time, and nobody looks at the animation while no panel is drawn:
+/// both stop it.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
 pub fn update(ui: &Ui, ctx: &mut PanelContext, session: &mut Session) -> bool {
     let pass = ui.ctx().cumulative_pass_nr();
     let last = std::mem::replace(&mut session.pass, pass);
     if last == pass {
         return false;
     }
-    // A game has its own time. Nobody looks at the animation while no panel is drawn.
     if ctx.game != GameState::Stopped || last + 1 != pass {
         session.stop();
     }
@@ -76,6 +89,12 @@ pub fn update(ui: &Ui, ctx: &mut PanelContext, session: &mut Session) -> bool {
 }
 
 /// The frame to show some seconds later. It starts again after the last one.
+///
+/// # Arguments
+///
+/// * `timeline` - The length and the speed of the animation.
+/// * `frame` - The frame before.
+/// * `seconds` - The time that went by.
 fn advance(timeline: &Timeline, frame: f32, seconds: f32) -> f32 {
     let start = timeline.start as f32;
     let since_start = frame - start + seconds * timeline.frames_per_second;
@@ -86,6 +105,7 @@ fn advance(timeline: &Timeline, frame: f32, seconds: f32) -> f32 {
 mod tests {
     use super::*;
 
+    /// After the end, it comes back in the animation.
     #[test]
     fn it_starts_again_after_the_last_frame() {
         let timeline = Timeline {
@@ -95,7 +115,6 @@ mod tests {
         };
         assert_eq!(advance(&timeline, 1.0, 0.5), 6.0);
         assert_eq!(advance(&timeline, 10.0, 0.2), 2.0);
-        // Out of the animation, it comes back.
         assert_eq!(advance(&timeline, 24.0, 0.1), 5.0);
     }
 }

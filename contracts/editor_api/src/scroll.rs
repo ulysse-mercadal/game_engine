@@ -22,6 +22,15 @@ pub struct Scrolled {
 }
 
 impl Scroll {
+    /// What the user scrolled in this frame.
+    ///
+    /// A wheel counts notches, and a trackpad counts points. With the command key, a
+    /// trackpad zooms instead, for those that cannot pinch. The scroll of a wheel is
+    /// spread over several frames, unlike its events.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - What the user does.
     pub fn read(&mut self, input: &InputState) -> Scrolled {
         let mut fingers = Vec2::ZERO;
         for event in &input.events {
@@ -34,16 +43,13 @@ impl Scroll {
             else {
                 continue;
             };
-            // A wheel counts notches, and not points.
             self.is_trackpad = *unit == MouseWheelUnit::Point;
-            // With this key it is a zoom, for the trackpads that cannot pinch.
             if self.is_trackpad && !modifiers.command {
                 fingers += *delta;
             }
         }
         let wheel = match self.is_trackpad {
             true => 0.0,
-            // Spread over several frames, unlike the events.
             false => input.smooth_scroll_delta().y * WHEEL_SPEED,
         };
         Scrolled {

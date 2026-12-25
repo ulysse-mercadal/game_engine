@@ -16,6 +16,7 @@ pub const BY_ELEMENTS: [(&str, Domain); 3] = [
     ("Faces", Domain::Face),
 ];
 
+/// The choice of the elements that an operation is for.
 pub fn what() -> FieldLook {
     FieldLook::new("what", "Elements").variants(ELEMENTS)
 }
