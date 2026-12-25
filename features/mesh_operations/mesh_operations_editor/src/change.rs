@@ -9,6 +9,7 @@ use modeling_editor_types::{OperationEntry, OperationLook, Target, menus};
 /// The setting that changes what is around the selection.
 pub const SPREAD: &str = "spread";
 
+/// How to show the operations that change the shape of a mesh.
 pub fn looks() -> Vec<OperationLook> {
     let transforms = [move_selected(), rotate(), resize()];
     let transforms = transforms.map(|look| look.field(spread()).keep(SPREAD));
@@ -37,18 +38,39 @@ pub fn looks() -> Vec<OperationLook> {
     looks
 }
 
+/// An entry of the menu of the whole mesh.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
 fn mesh(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::MESH)
 }
 
+/// An entry of the menu of the edges.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
 fn edge(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::EDGE)
 }
 
+/// An entry of the menu of the faces.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
 fn face(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::FACE)
 }
 
+/// A length, in meters.
+///
+/// # Arguments
+///
+/// * `name` - The name of the setting.
+/// * `label` - What the user reads.
 fn length(name: &'static str, label: &'static str) -> FieldLook {
     FieldLook::new(name, label).unit("m").decimals(3)
 }
@@ -134,6 +156,11 @@ fn fill() -> OperationLook {
         .entry(face("Fill"))
 }
 
+/// Adds the settings that every bevel has.
+///
+/// # Arguments
+///
+/// * `look` - The operation.
 fn bevel_fields(look: OperationLook) -> OperationLook {
     look.field(length("width", "Width").at_least(0.0))
         .field(FieldLook::new("segments", "Segments").limits(1.0, 100.0))
@@ -143,6 +170,7 @@ fn bevel_fields(look: OperationLook) -> OperationLook {
                 .decimals(2),
         )
         .field(FieldLook::new("clamps", "Avoid overlaps"))
+        .group("Precision", &["clamps"])
 }
 
 fn bevel_vertices() -> OperationLook {

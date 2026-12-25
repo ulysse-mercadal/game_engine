@@ -1,7 +1,15 @@
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 
-/// The mesh with some vertices replaced: `vertex` gives the new one for each vertex, or `None`
-/// to remove it with what it touches. Faces and edges that become flat are gone.
+/// Adds the edges and the faces of the source on other vertices, and returns the
+/// builder. Edges and faces that lose a vertex are gone, and so are edges whose ends
+/// became the same, and faces that have less than three vertices left or touch
+/// themselves.
+///
+/// # Arguments
+///
+/// * `builder` - Where to add them. It already has the new vertices.
+/// * `vertex` - Gives the new vertex for each one of the source, or `None` if it is removed.
+/// * `keeps_face` - Tells whether to keep each face.
 pub fn rebuild<'a>(
     mut builder: MeshBuilder<'a>,
     vertex: impl Fn(u32) -> Option<u32>,
@@ -28,6 +36,11 @@ pub fn rebuild<'a>(
 
 /// Only some of the faces, with the edges and the vertices that they need, and the edges and the
 /// vertices that had no face.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `keeps` - Tells whether to keep each face.
 pub fn keep_faces(mesh: &EditMesh, keeps: impl Fn(u32) -> bool) -> EditMesh {
     let mut is_used = vec![true; mesh.count(Domain::Vertex)];
     let linked = mesh.edges().iter().flatten();

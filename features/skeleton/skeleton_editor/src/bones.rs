@@ -27,6 +27,11 @@ impl ViewMark for BoneMarks {
 }
 
 /// The bones of the model that an object belongs to.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The object.
 fn bones_of(world: WorldView, entity: Entity) -> Vec<Entity> {
     let links = View(world);
     let mut bones = whole_skeleton(&links, entity);
@@ -40,8 +45,8 @@ fn bones_of(world: WorldView, entity: Entity) -> Vec<Entity> {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `entity` - the object
+/// * `world` - Where to look.
+/// * `entity` - The object.
 fn bone_names(world: WorldView, entity: Entity) -> Vec<String> {
     let names = |bones: &[SkeletonBone]| bones.iter().map(|bone| bone.name.clone()).collect();
     if let Some(binding) = world.get::<Binding>(entity) {
@@ -55,6 +60,12 @@ fn bone_names(world: WorldView, entity: Entity) -> Vec<String> {
     skeleton.unwrap_or_default()
 }
 
+/// The lines that show a bone, one group for each of its ends.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The bone.
 fn lines(world: WorldView, entity: Entity) -> Vec<[Vec3; 2]> {
     let links = View(world);
     let place = |entity| world.get::<GlobalTransform>(entity).map(|it| it.position());
@@ -67,7 +78,13 @@ fn lines(world: WorldView, entity: Entity) -> Vec<[Vec3; 2]> {
         .collect()
 }
 
-/// Wide near the start and sharp at the end, so that its direction is clear.
+/// The lines from the start of a bone to one of its ends. They are wide near the start
+/// and sharp at the end, so that the direction is clear.
+///
+/// # Arguments
+///
+/// * `start` - The start.
+/// * `end` - The end.
 fn spindle(start: Vec3, end: Vec3) -> Vec<[Vec3; 2]> {
     /// Where it is the widest, and how wide, compared to its length.
     const WIDEST: f32 = 0.1;
@@ -92,6 +109,7 @@ mod tests {
     use glam::Affine3A;
     use skeleton_types::Bone;
 
+    /// Selecting one bone shows both.
     #[test]
     fn a_bone_goes_to_the_next_one() {
         let mut world = World::new();
@@ -103,7 +121,6 @@ mod tests {
         let hip = world.spawn(bone(0.0)).unwrap();
         let leg = world.spawn(bone(2.0)).unwrap();
         world.insert(leg, ChildOf(hip)).unwrap();
-        // Selecting one shows both.
         let marks = BoneMarks.marks(WorldView::new(&world), &[leg]);
         assert_eq!(marks.len(), 2);
         let end = |entity| {

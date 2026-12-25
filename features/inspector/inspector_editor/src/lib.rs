@@ -21,19 +21,23 @@ use editor_api::ui_kit::{
     icon_button, menu, semibold, size, text, tr, tr_with,
 };
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Panel, PanelContext, Place,
-    WorldView, export_editor_plugin,
+    ActionLook, ActionSettings, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook,
+    Panel, PanelContext, Place, WorldView, export_editor_plugin,
 };
+use engine_api::Manifest;
 use engine_api::ecs::{ComponentDescriptor, Entity, Value};
-use engine_api::{
-    Batch, Command, DespawnAll, Duplicate, EnableComponent, Manifest, RemoveComponent, SetComponent,
-};
 use fields::{Change, Edit, Options, differences};
-use inspector_editor_types::ValueEditors;
+use inspector_editor_types::{
+    AddComponent, EnableComponents, ObjectTitle, ObjectTitles, RemoveComponents, SetComponents,
+    ValueEditors,
+};
 use layer::layer_field;
 use proportions::Proportions;
-use scene_editor_types::{ToolSettings, is_inactive, set_active};
+use scene_editor_types::{
+    ActivateObjects, DeleteObjects, DuplicateObjects, RenameObject, ToolSettings, is_inactive,
+};
 use scene_types::Name;
+use serde_json::Map;
 use values::ValueFields;
 
 #[derive(Default)]
@@ -51,6 +55,13 @@ impl EditorPlugin for InspectorEditor {
         registrar.panel("inspector.entity", Place::Right, Inspector);
         registrar.extension_point::<AssetKinds>();
         registrar.provide::<ValueEditors>(Box::new(ValueFields));
+        registrar.provide::<ObjectTitles>(Box::new(TitleLine));
+        registrar.action(ActionLook::<SetComponents>::new("Change a component"));
+        registrar.action(ActionLook::<AddComponent>::new("Add a component"));
+        registrar.action(ActionLook::<RemoveComponents>::new("Remove a component"));
+        registrar.action(ActionLook::<EnableComponents>::new(
+            "Enable or disable a component",
+        ));
     }
 }
 
@@ -70,6 +81,8 @@ impl Panel for Inspector {
         Icon::Transform
     }
 
+    /// Each entity has its own controls: a text being written for one must not go to
+    /// another.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let entities = ctx.selection.entities().to_vec();
         let Some(main) = ctx.selection.main() else {
@@ -85,15 +98,28 @@ impl Panel for Inspector {
             return;
         }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // Each entity has its own controls: a text being written for one must not
-            // go to another.
             ui.push_id(main, |ui| entities_ui(ui, ctx, &entities));
         });
     }
 }
 
+/// The first line of the panel, for the others too.
+struct TitleLine;
+
+impl ObjectTitle for TitleLine {
+    fn show(&self, ui: &mut Ui, ctx: &mut PanelContext, objects: &[Entity]) {
+        title(ui, ctx, objects);
+    }
+}
+
 /// Shows the values of the last entity, the main one. What the user changes is changed
 /// for all of them.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
 fn entities_ui(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     title(ui, ctx, entities);
     ui.add_space(8.0);
@@ -117,6 +143,11 @@ fn entities_ui(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
 }
 
 /// The components that every entity has.
+///
+/// # Arguments
+///
+/// * `world` - Where the entities are.
+/// * `entities` - The entities.
 fn shared_components(world: WorldView, entities: &[Entity]) -> Vec<&'static str> {
     let mut entities = entities.iter().map(|entity| world.components_of(*entity));
     let mut shared = entities.next_back().unwrap_or_default();
@@ -126,12 +157,22 @@ fn shared_components(world: WorldView, entities: &[Entity]) -> Vec<&'static str>
     shared
 }
 
+/// Whether the user can see a component.
+///
+/// # Arguments
+///
+/// * `look` - The component, with how to show it.
 fn is_visible((_, look): &(&ComponentDescriptor, Option<&ComponentLook>)) -> bool {
     look.is_none_or(|look| !look.is_hidden)
 }
 
 /// Whether the entities themselves are active, rather than their parents. `None` if some
 /// are and others are not.
+///
+/// # Arguments
+///
+/// * `world` - Where the entities are.
+/// * `entities` - The entities.
 fn activity(world: WorldView, entities: &[Entity]) -> Option<bool> {
     let active = entities.iter().filter(|it| !is_inactive(world, **it));
     let active = active.count();
@@ -143,6 +184,12 @@ fn activity(world: WorldView, entities: &[Entity]) -> Option<bool> {
 }
 
 /// Turns the entities on or off, with everything below them.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
 fn activity_box(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let is_active = activity(ctx.world, entities);
     let activates = is_active != Some(true);
@@ -152,11 +199,20 @@ fn activity_box(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
         tr("Disable the object")
     };
     if check_box(ui, label, is_active) {
-        set_active(ctx.world, ctx.commands, entities, activates);
+        ctx.commands.act(&ActivateObjects {
+            objects: entities.to_vec(),
+            is_active: activates,
+        });
     }
 }
 
 /// The icon, the name and the layer of what is selected, and what can be done with it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
 fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let space = vec2(ui.available_width(), size::SEARCH);
     let (area, _) = ui.allocate_exact_size(space, Sense::hover());
@@ -193,17 +249,24 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     menu(&button, |ui| {
         let duplicate = Entry::new(tr("Duplicate")).icon(Icon::Duplicate);
         if duplicate.show(ui).clicked() {
-            let duplicate = Duplicate(entities.to_vec());
-            ctx.commands.run(tr("Duplicate"), duplicate);
+            let objects = entities.to_vec();
+            ctx.commands.act(&DuplicateObjects { objects });
         }
         let delete = Entry::new(tr("Delete")).icon(Icon::Delete);
         if delete.show(ui).clicked() {
-            let delete = DespawnAll(entities.to_vec());
-            ctx.commands.run(tr("Delete"), delete);
+            let objects = entities.to_vec();
+            ctx.commands.act(&DeleteObjects { objects });
         }
     });
 }
 
+/// A field for the name of an entity, which cannot be empty.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entity` - The entity.
 fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
     let name = ctx.world.get::<Name>(entity).map(|name| name.0.clone());
     let name = name.unwrap_or_default();
@@ -213,25 +276,35 @@ fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
             .then_some(tr("Give the object a name."))
     };
     if let Some(name) = text(ui, tr("Name"), &*name, problem) {
-        let command = SetComponent::new(entity, &Name(name));
-        ctx.commands.run(tr("Rename"), command);
+        ctx.commands.act(&RenameObject {
+            object: Some(entity),
+            name,
+        });
     }
 }
 
+/// A part of the interface, where the controls go from left to right.
+///
+/// # Arguments
+///
+/// * `ui` - What it is a part of.
+/// * `area` - The place that it takes.
 fn part(ui: &mut Ui, area: Rect) -> Ui {
     let layout = Layout::left_to_right(Align::Center);
     ui.new_child(UiBuilder::new().max_rect(area).layout(layout))
 }
 
-/// Makes the same change to several entities. The user sees it as one.
-fn run_all<C: Command + 'static>(
-    ctx: &mut PanelContext,
-    label: impl Into<String>,
-    changes: impl Iterator<Item = C>,
-) {
-    ctx.commands.run(label, Batch::of(changes));
-}
-
+/// The title of a component, with its menu, then its values.
+///
+/// What the user closes stays closed for the other entities.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `component` - The component.
+/// * `look` - How to show the component.
 fn component_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -243,7 +316,6 @@ fn component_ui(
     let is_enabled = entities.iter().any(is_enabled);
     let can_change = !is_enabled || look.is_none_or(|look| !look.is_always_on);
     let icon = look.map_or(Icon::Plugin, |look| look.icon);
-    // The same for every entity, so that what is closed stays so.
     let id = Id::unique(("inspector", component.id));
     let title = header(
         ui,
@@ -253,17 +325,11 @@ fn component_ui(
         can_change.then_some(is_enabled),
     );
     if title.is_toggled {
-        let action = if is_enabled {
-            tr("Disable")
-        } else {
-            tr("Enable")
-        };
-        let changes = entities.iter().map(|entity| EnableComponent {
-            entity: *entity,
+        ctx.commands.act(&EnableComponents {
+            objects: entities.to_vec(),
             component: component.id.to_owned(),
-            enabled: !is_enabled,
+            is_enabled: !is_enabled,
         });
-        run_all(ctx, label(ctx, action, component), changes);
     }
     menu(&title.options, |ui| {
         component_menu(ui, ctx, entities, component);
@@ -276,6 +342,16 @@ fn component_ui(
     }
 }
 
+/// The menu of a component: its original values, copy, paste and remove.
+///
+/// A link has no original values: it needs another entity.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `component` - The component.
 fn component_menu(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -284,11 +360,10 @@ fn component_menu(
 ) {
     let default = (component.default_value)().ok();
     let reset = Entry::new(tr("Original values")).icon(Icon::Reset);
-    // A link has none: it needs another entity.
     let reset = reset.enabled(default.is_some() && !component.is_relation());
     if reset.show(ui).clicked() {
         let value = default.unwrap_or_default();
-        set_all(ctx, entities, component, tr("Reset"), &value);
+        set_all(ctx, entities, component, "Reset {name}", value);
     }
     let copy = Entry::new(tr("Copy the values")).icon(Icon::Duplicate);
     let main = entities.last();
@@ -304,33 +379,52 @@ fn component_menu(
     let paste = Entry::new(tr("Paste the values")).enabled(copied.is_some());
     if paste.show(ui).clicked() {
         let value = copied.unwrap_or_default();
-        set_all(ctx, entities, component, tr("Paste"), &value);
+        set_all(ctx, entities, component, "Paste {name}", value);
     }
     let remove = Entry::new(tr("Remove")).icon(Icon::Delete);
     if remove.show(ui).clicked() {
-        let changes = entities.iter().map(|entity| RemoveComponent {
-            entity: *entity,
+        ctx.commands.act(&RemoveComponents {
+            objects: entities.to_vec(),
             component: component.id.to_owned(),
         });
-        run_all(ctx, label(ctx, tr("Remove"), component), changes);
     }
 }
 
+/// Gives the same values to several objects.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `entities` - Those to change.
+/// * `component` - The one to change.
+/// * `label` - What it does to the component, in English, for the list of changes.
+/// * `value` - All of its values.
 fn set_all(
     ctx: &mut PanelContext,
     entities: &[Entity],
     component: &ComponentDescriptor,
-    action: &str,
-    value: &Value,
+    label: &str,
+    value: Value,
 ) {
-    let changes = entities.iter().map(|entity| SetComponent {
-        entity: *entity,
+    let label = tr_with(label, &[("name", &ctx.looks.title(component))]);
+    let change = SetComponents {
+        objects: entities.to_vec(),
         component: component.id.to_owned(),
-        value: value.clone(),
-    });
-    run_all(ctx, label(ctx, action, component), changes);
+        values: vec![ActionSettings(value)],
+    };
+    ctx.commands.act_as(label, &change);
 }
 
+/// The fields of a component. What the user changes in the main entity is changed in
+/// the others too.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `component` - The component.
+/// * `look` - How to show the component.
 fn value_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -365,21 +459,25 @@ fn value_ui(
     if links_scale && let Some((path, axis)) = changed_axis(&edit, look) {
         keep_proportions(ctx, entities, &before, &mut values, &path, axis);
     }
-    let changes = entities.iter().zip(values);
-    let changes = Batch::of(changes.map(|(entity, value)| SetComponent {
-        entity: *entity,
+    let change = SetComponents {
+        objects: entities.to_vec(),
         component: component.id.to_owned(),
-        value,
-    }));
-    let label = label(ctx, tr("Change"), component);
+        values: values.into_iter().map(ActionSettings).collect(),
+    };
     match edit.gesture {
-        None => ctx.commands.run(label, changes),
-        Some(gesture) => ctx.commands.drag(gesture, label, changes),
+        None => ctx.commands.act(&change),
+        Some(gesture) => ctx.commands.act_during(gesture, &change),
     }
 }
 
 /// Gives to the others the part of a value that changed, and leaves the rest. Those that
 /// do not have this part stay as they are.
+///
+/// # Arguments
+///
+/// * `changed` - The value that the user changed.
+/// * `others` - The values that get the change.
+/// * `edit` - What the user changed in it.
 fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     let Some(new) = changed.pointer(&edit.path) else {
         return;
@@ -390,6 +488,10 @@ fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     match &edit.change {
         Change::Value => parts.for_each(|part| part.clone_from(new)),
         Change::Angle(angle) => parts.for_each(|part| angle.set(part)),
+        Change::Fields(names) => {
+            let fields = parts.filter_map(Value::as_object_mut);
+            fields.for_each(|fields| copy_fields(new, fields, names));
+        }
         Change::List(change) => {
             let lists = parts.filter_map(Value::as_array_mut);
             lists.for_each(|items| change.apply(items));
@@ -397,7 +499,27 @@ fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
     }
 }
 
+/// Copies some of the fields of a structure.
+///
+/// # Arguments
+///
+/// * `from` - The structure that has the new values.
+/// * `to` - The fields of the other one.
+/// * `names` - The fields to copy.
+fn copy_fields(from: &Value, to: &mut Map<String, Value>, names: &[String]) {
+    for name in names {
+        if let (Some(new), Some(old)) = (from.get(name), to.get_mut(name)) {
+            old.clone_from(new);
+        }
+    }
+}
+
 /// Where the scale that changed is in the component, and which of its axes did.
+///
+/// # Arguments
+///
+/// * `edit` - What the user changed.
+/// * `look` - How the component is shown.
 fn changed_axis(edit: &Edit, look: Option<&ComponentLook>) -> Option<(String, usize)> {
     let (path, axis) = edit.path.rsplit_once('/')?;
     let is_scale = |field: &&FieldLook| {
@@ -408,6 +530,15 @@ fn changed_axis(edit: &Edit, look: Option<&ComponentLook>) -> Option<(String, us
 }
 
 /// The other axes of the scale at `path` change as much as the one that did.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `before` - The components before the change.
+/// * `values` - The components after the change.
+/// * `path` - Where the scale is in the component.
+/// * `axis` - The axis that changed.
 fn keep_proportions(
     ctx: &mut PanelContext,
     entities: &[Entity],
@@ -427,6 +558,15 @@ fn keep_proportions(
     }
 }
 
+/// A button with the components that can be added. Links are left out: they need another
+/// entity, so they cannot be made from nothing.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The selected entities. The last one is the main one.
+/// * `present` - The components that all of them already have.
 fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &[&str]) {
     let button = Button::new(tr("Add a component")).icon(Icon::Add);
     ui.add_space(4.0);
@@ -435,7 +575,6 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &
         .wide()
         .show(&mut part(ui, area.shrink2(vec2(4.0, 0.0))));
     menu(&button, |ui| {
-        // A link needs another entity, so it cannot be made from nothing.
         let missing = |it: &&ComponentDescriptor| !present.contains(&it.id) && !it.is_relation();
         let looks = ctx.looks;
         let missing = ctx.world.components().filter(missing);
@@ -452,29 +591,13 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &
                     .show(ui)
                     .clicked()
                 {
-                    add(ctx, entities, component);
+                    ctx.commands.act(&AddComponent {
+                        objects: entities.to_vec(),
+                        component: component.id.to_owned(),
+                        ..AddComponent::default()
+                    });
                 }
             }
         });
     });
-}
-
-/// Those that already have the component keep its value.
-fn add(ctx: &mut PanelContext, entities: &[Entity], component: &ComponentDescriptor) {
-    let is_missing = |entity: &Entity| !ctx.world.components_of(*entity).contains(&component.id);
-    let entities: Vec<_> = entities.iter().copied().filter(is_missing).collect();
-    // Without a default value, applying the command tells what is wrong.
-    let value = (component.default_value)().unwrap_or_default();
-    set_all(ctx, &entities, component, tr("Add"), &value);
-}
-
-/// What the user did, for the list of changes.
-///
-/// # Arguments
-///
-/// * `ctx` - What the editor gives to the panel.
-/// * `action` - In the language of the user.
-/// * `component` - The one that changed.
-fn label(ctx: &PanelContext, action: &str, component: &ComponentDescriptor) -> String {
-    format!("{action} {}", ctx.looks.title(component))
 }

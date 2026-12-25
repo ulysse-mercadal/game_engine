@@ -55,7 +55,11 @@ struct Pull {
 }
 
 impl Bender {
-    /// `None` if the card only draws.
+    /// What bends meshes on the graphics card. `None` if it can only draw.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The graphics card.
     pub fn new(device: &Device) -> Option<Self> {
         let limits = device.limits();
         let can_compute = limits.max_storage_buffers_per_shader_stage >= BUFFERS
@@ -75,7 +79,13 @@ impl Bender {
         })
     }
 
-    /// `None` if the mesh is too large for the card, or has to wait.
+    /// Sends a mesh and what pulls it. `None` if it is too large for the card, or has
+    /// to wait.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What decides how much can be sent in a frame.
+    /// * `content` - The mesh and what pulls it.
     pub fn send(&self, ctx: &mut ExtractContext, content: &Content) -> Option<Source> {
         let (mesh, influences) = (content.mesh, content.influences);
         let pulls = influences.all().iter().map(|influence| Pull {
@@ -117,6 +127,12 @@ impl Bender {
     }
 
     /// Room for the mesh of an object. It is not bent yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The graphics card.
+    /// * `source` - The mesh, as it was sent.
+    /// * `moves` - How each bone moves the vertices. Only their number counts here.
     pub fn shape(&self, device: &Device, source: Arc<Source>, moves: &[Affine3A]) -> Shape {
         let buffer = |size, usage| {
             device.create_buffer(&BufferDescriptor {
@@ -157,6 +173,13 @@ impl Bender {
     }
 
     /// Bends the mesh again, if something moved.
+    ///
+    /// # Arguments
+    ///
+    /// * `queue` - Where to send the moves.
+    /// * `encoder` - Where to add the work of the card.
+    /// * `shape` - The mesh of the object.
+    /// * `moves` - How each bone moves the vertices.
     pub fn bend(
         &self,
         queue: &Queue,
@@ -188,8 +211,9 @@ impl Bender {
 }
 
 impl Shape {
+    /// The bent mesh to draw. Bones that disagree on which side is out fold the mesh,
+    /// which has no good side then, so most of them decide.
     pub fn deformed(&self) -> DeformedMesh {
-        // Bones that disagree fold the mesh, which has no good side then.
         let turned = self
             .moves
             .iter()
@@ -201,16 +225,31 @@ impl Shape {
     }
 
     /// Whether it can still be used for an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - The mesh, as it was sent.
+    /// * `moves` - How each bone moves the vertices.
     pub fn fits(&self, source: &Arc<Source>, moves: &[Affine3A]) -> bool {
         Arc::ptr_eq(&self.source, source) && self.buffer.size() == moves_size(moves)
     }
 }
 
-/// In the buffer of the moves.
+/// The size in bytes of the buffer of the moves.
+///
+/// # Arguments
+///
+/// * `moves` - How each bone moves the vertices.
 fn moves_size(moves: &[Affine3A]) -> u64 {
     (moves.len() * size_of::<Mat4>()) as u64
 }
 
+/// A sphere around the bent mesh.
+///
+/// # Arguments
+///
+/// * `boxes` - The corners around the vertices that each bone pulls.
+/// * `moves` - How each bone moves the vertices.
 fn around(boxes: &[Option<[Vec3; 2]>], moves: &[Affine3A]) -> Sphere {
     let [low, high] = Influences::bounds(boxes, moves).unwrap_or_default();
     Sphere {

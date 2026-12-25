@@ -25,7 +25,6 @@ impl EditorPlugin for DecimateEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Decimate",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -34,6 +33,7 @@ impl EditorPlugin for DecimateEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Mesh)
+        .named("Decimate")
         .added_elsewhere()
         .field(
             FieldLook::new("method", "Method")
@@ -48,6 +48,9 @@ fn look() -> ComponentLook {
         .field(
             FieldLook::new("angle", "Largest angle of flat faces")
                 .kind(FieldKind::Angle)
-                .limits(0.0, std::f64::consts::PI),
+                .limits(0.0, 180.0)
+                .unit("°")
+                .decimals(1),
         )
+        .main(&["method"])
 }

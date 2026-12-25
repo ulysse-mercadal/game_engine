@@ -20,12 +20,22 @@ pub struct Tile<'a> {
 }
 
 impl Tile<'_> {
-    /// Space that a tile takes.
+    /// The space that a tile takes.
+    ///
+    /// # Arguments
+    ///
+    /// * `width` - The width of the tile.
     pub fn space(width: f32) -> Vec2 {
         vec2(width, width + LABEL_HEIGHT)
     }
 
-    /// It can be clicked and dragged.
+    /// Draws the tile, which can be clicked and dragged.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `id` - The id of the tile.
+    /// * `width` - Its width.
     pub fn show(&self, ui: &mut Ui, id: Id, width: f32) -> Response {
         let theme = Theme::of(ui);
         let (_, area) = ui.allocate_space(Self::space(width));

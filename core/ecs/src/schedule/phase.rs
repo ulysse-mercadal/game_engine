@@ -19,6 +19,11 @@ pub(super) struct PhaseSystems {
 impl PhaseSystems {
     /// Swaps systems. A new system takes the rank of the last one that had its
     /// name. On error, call [`PhaseSystems::undo`] with the change.
+    ///
+    /// # Arguments
+    ///
+    /// * `removed` - The systems to remove. Those of other phases are ignored.
+    /// * `added` - The systems to add.
     pub fn swap(
         &mut self,
         removed: &[SystemId],
@@ -40,6 +45,11 @@ impl PhaseSystems {
         (change, result)
     }
 
+    /// Cancels a swap.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - What the swap returned.
     pub fn undo(&mut self, change: Change) {
         let (added, kept): (Vec<_>, _) = std::mem::take(&mut self.systems)
             .into_iter()
@@ -51,10 +61,17 @@ impl PhaseSystems {
             .expect("the systems were in a valid order before the change");
     }
 
+    /// Whether there is no system.
     pub fn is_empty(&self) -> bool {
         self.systems.is_empty()
     }
 
+    /// Runs every system once, then applies the changes that they asked for.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the systems.
+    /// * `time` - The time that they see.
     pub fn run(&mut self, world: &mut World, time: Time) {
         world.flush();
         executor::run(&mut self.systems, &self.graph, world, time);
@@ -64,10 +81,16 @@ impl PhaseSystems {
         world.flush();
     }
 
+    /// The systems that failed since the last call.
     pub fn take_failures(&mut self) -> impl Iterator<Item = SystemFailure> + '_ {
         self.systems.iter_mut().filter_map(SystemSlot::take_failure)
     }
 
+    /// How long each system takes.
+    ///
+    /// # Arguments
+    ///
+    /// * `phase` - The phase of these systems.
     pub fn stats(&self, phase: Phase) -> impl Iterator<Item = SystemStats> + '_ {
         self.systems.iter().map(move |system| system.stats(phase))
     }

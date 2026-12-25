@@ -21,7 +21,17 @@ const PREFERENCES: &str = "preferences";
 /// How often to look for plugins that were built again.
 const RELOAD_PERIOD: Duration = Duration::from_millis(500);
 
-/// Opens the window and returns when it is closed. `libraries` is where the plugins are.
+/// Opens the window, and returns when it is closed.
+///
+/// # Arguments
+///
+/// * `project` - The project.
+/// * `libraries` - Where its plugins are.
+/// * `backends` - What can be used to talk to the graphics card.
+///
+/// # Errors
+///
+/// Fails if the window cannot be opened, or if the editor cannot start.
 pub fn run(project: Project, libraries: &Path, backends: Backends) -> eframe::Result {
     let options = NativeOptions {
         viewport: ViewportBuilder::default()
@@ -41,6 +51,11 @@ pub fn run(project: Project, libraries: &Path, backends: Backends) -> eframe::Re
     eframe::run_native(NAME, options, Box::new(create))
 }
 
+/// How to open the graphics card.
+///
+/// # Arguments
+///
+/// * `backends` - What can be used to talk to the graphics card.
 fn setup(backends: Backends) -> WgpuSetup {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = backends;
@@ -76,6 +91,14 @@ struct Window {
 }
 
 impl Window {
+    /// Starts the editor. The language comes first, before anything can fail with a
+    /// message.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - The project.
+    /// * `libraries` - Where its plugins are.
+    /// * `context` - What the system gives to the window.
     fn new(
         project: &Project,
         libraries: &Path,
@@ -85,7 +108,6 @@ impl Window {
         let preferences =
             preferences.and_then(|it| eframe::get_value::<Preferences>(it, PREFERENCES));
         let preferences = preferences.unwrap_or_default();
-        // Before anything can fail with a message.
         set_language(preferences.language());
         let mut editor = Editor::new(project);
         editor.preferences = preferences;

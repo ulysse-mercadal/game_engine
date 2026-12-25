@@ -32,14 +32,22 @@ pub struct FileQuestion {
 
 impl FilePicker {
     /// Opens the window, unless there is one already.
+    ///
+    /// # Arguments
+    ///
+    /// * `question` - What to ask.
     pub fn ask(&mut self, question: FileQuestion) {
         if !self.is_open() {
             self.question = Some(question);
         }
     }
 
-    /// The files that the user chose for the question with this id, once. There are none if
-    /// the user gave up.
+    /// The files that the user chose for a question, once. There are none if the user
+    /// gave up.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the question.
     pub fn take_answer(&mut self, id: &str) -> Option<Vec<PathBuf>> {
         let answer = self.answer.take_if(|(question, _)| *question == id);
         answer.map(|(_, files)| files)
@@ -51,6 +59,7 @@ impl FilePicker {
         std::mem::take(&mut self.dropped)
     }
 
+    /// Whether the window that asks for files is open, or about to be.
     pub fn is_open(&self) -> bool {
         self.is_open || self.question.is_some()
     }
@@ -65,11 +74,22 @@ impl FilePicker {
         Some(question)
     }
 
+    /// Tells what the user chose. For the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The one of the question.
+    /// * `files` - The files, or none if the user gave up.
     pub fn answer(&mut self, id: &'static str, files: Vec<PathBuf>) {
         self.is_open = false;
         self.answer = Some((id, files));
     }
 
+    /// Tells that the user dropped files on the window. For the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `files` - Where they are on the disk.
     pub fn drop_files(&mut self, files: impl IntoIterator<Item = PathBuf>) {
         self.dropped.extend(files);
     }

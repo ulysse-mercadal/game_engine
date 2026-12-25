@@ -5,8 +5,12 @@ use network_types::Moment;
 use std::ops::Range;
 
 impl Script {
-    /// Where the blocks name a message, apart from its declaration. `argument` tells which
-    /// argument of a call is the name of a message.
+    /// Where the blocks name a message, apart from its declaration.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the message.
+    /// * `argument` - Tells which argument of a call is the name of a message, counted from 0. `None` if there is none.
     pub fn uses_of_message(
         &self,
         name: &str,
@@ -29,6 +33,11 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    /// Looks in a block, and in those inside.
+    ///
+    /// # Arguments
+    ///
+    /// * `block` - The block.
     fn block(&mut self, block: &Block) {
         match &block.kind {
             BlockKind::Event {
@@ -56,6 +65,11 @@ impl Search<'_> {
         }
     }
 
+    /// Looks in a call.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - The call.
     fn call(&mut self, call: &Call) {
         if let Some(argument) = (self.argument)(call).and_then(|it| call.arguments.get(it)) {
             self.compare(argument);
@@ -63,6 +77,11 @@ impl Search<'_> {
         call.arguments.iter().for_each(|it| self.value(it));
     }
 
+    /// Looks in a value.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The value.
     fn value(&mut self, value: &Expression) {
         match &value.kind {
             ExpressionKind::Call(call) => self.call(call),
@@ -78,6 +97,11 @@ impl Search<'_> {
         }
     }
 
+    /// Adds a value if it is the name of the message.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The value.
     fn compare(&mut self, value: &Expression) {
         if value.kind == ExpressionKind::Text(self.name.to_owned()) {
             self.found.push(value.span.clone());

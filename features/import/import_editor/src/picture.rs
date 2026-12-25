@@ -21,10 +21,11 @@ pub struct ModelPicture {
 }
 
 impl Thumbnail for ModelPicture {
+    /// If the files that it needs are not known, the model is not complete, which shows
+    /// in its picture.
     fn files(&self) -> Vec<PathBuf> {
         let file = self.folder.join(&self.path);
         let related = self.importer.try_call(|importer| importer.related(&file));
-        // Without them the model is not complete, which shows in its picture.
         let related = related.ok().and_then(Result::ok).unwrap_or_default();
         let folder = file.parent().unwrap_or(Path::new("")).to_owned();
         let related = related.into_iter().map(|path| folder.join(path));
@@ -47,6 +48,10 @@ impl Thumbnail for ModelPicture {
 type Object = (MeshInstance, Affine3A);
 
 /// Every mesh, with its final place.
+///
+/// # Arguments
+///
+/// * `model` - The model.
 fn objects(model: &ImportedModel) -> Vec<Object> {
     let mut places: Vec<Affine3A> = Vec::with_capacity(model.nodes.len());
     let mut objects = Vec::new();
@@ -61,6 +66,11 @@ fn objects(model: &ImportedModel) -> Vec<Object> {
 }
 
 /// Center and radius of a sphere around the model.
+///
+/// # Arguments
+///
+/// * `model` - The model.
+/// * `objects` - Its meshes, with their places.
 fn bounds(model: &ImportedModel, objects: &[Object]) -> Option<(Vec3, f32)> {
     let meshes: HashMap<_, _> = model.meshes.iter().map(|(name, it)| (name, it)).collect();
     let corners = objects.iter().flat_map(|(object, place)| {
@@ -80,6 +90,16 @@ fn bounds(model: &ImportedModel, objects: &[Object]) -> Option<(Vec3, f32)> {
     (radius > 0.0 && radius.is_finite()).then(|| (low.midpoint(high), radius))
 }
 
+/// Puts the model in an empty world, with a camera and a light. The errors of `spawn` are
+/// ignored, since an empty world has room for a few objects.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `model` - The model.
+/// * `objects` - Its meshes, with their places.
+/// * `camera` - The camera.
+/// * `place` - Where the camera is.
 fn fill(
     world: &mut World,
     model: ImportedModel,
@@ -96,7 +116,6 @@ fn fill(
     }
     let placed = |affine| GlobalTransform { affine };
     let sun = Transform::default().looking_at(SUN).affine();
-    // An empty world has room for a few objects.
     _ = world.spawn((camera, placed(place.affine())));
     _ = world.spawn((DirectionalLight::default(), placed(sun)));
     for (mesh, place) in objects {

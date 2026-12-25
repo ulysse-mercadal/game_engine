@@ -3,7 +3,8 @@
 use crate::operations::replace;
 use crate::pick::{Picker, Zone};
 use crate::state::Edited;
-use edit_mesh_types::Domain;
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::Commands;
 use editor_api::egui::{
     Color32, Event, Id, InputState, Key, Modifiers, Pos2, Rect, Shape, Stroke, StrokeKind, Ui,
@@ -27,18 +28,26 @@ pub enum Area {
 }
 
 /// What happens to the elements that are found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     /// They are the only ones selected.
+    #[default]
     Replace,
+    /// The others stay selected.
     Add,
+    /// They are not selected anymore.
     Remove,
     /// The opposite of what they were.
     Toggle,
 }
 
 impl Mode {
-    /// For a box that the user draws with these keys.
+    /// What a box does to the selection, from the keys that the user holds when they
+    /// draw it.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - What the user does.
     pub fn of_box(input: &InputState) -> Self {
         match (input.modifiers.command, input.modifiers.shift) {
             (true, _) => Self::Remove,
@@ -68,6 +77,15 @@ impl Area {
     };
 
     /// Follows the mouse. Returns what is left to do, or `None` once it ended.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is in the window.
+    /// * `picker` - What finds the elements in the view.
+    /// * `edited` - The mesh that the user changes.
+    /// * `domain` - The kind of the elements to select.
+    /// * `commands` - What changes the selection.
     pub fn follow(
         self,
         ui: &Ui,
@@ -104,7 +122,7 @@ impl Area {
                     return Some(Self::Box { start, mode });
                 }
                 let found = picker.inside(domain, Zone::Box(shape));
-                if let Some(selection) = selected(edited, domain, &found, mode) {
+                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
                     write(commands, edited, &selection, None);
                 }
                 None
@@ -119,7 +137,7 @@ impl Area {
                     return Some(Self::Lasso { line, mode });
                 }
                 let found = picker.inside(domain, Zone::Lasso(&line));
-                if let Some(selection) = selected(edited, domain, &found, mode) {
+                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
                     write(commands, edited, &selection, None);
                 }
                 None
@@ -142,7 +160,7 @@ impl Area {
                 let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
                 let mode = if removes { Mode::Remove } else { Mode::Add };
                 let found = picker.inside(domain, Zone::Circle(pointer, radius));
-                if let Some(selection) = selected(edited, domain, &found, mode) {
+                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
                     write(commands, edited, &selection, Some(stroke));
                 }
                 let stroke = Some(stroke);
@@ -152,6 +170,11 @@ impl Area {
     }
 }
 
+/// How much the user turned the wheel of the mouse, at most one step at a time.
+///
+/// # Arguments
+///
+/// * `event` - What the user did.
 fn wheel(event: &Event) -> f32 {
     match event {
         Event::MouseWheel { delta, .. } => delta.y.clamp(-1.0, 1.0),
@@ -163,6 +186,13 @@ fn line() -> Stroke {
     Stroke::new(1.0, view::SELECTION)
 }
 
+/// Draws a line across the view each way, to see where a box would start.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `pointer` - Where the mouse is.
 fn draw_cross(ui: &Ui, area: Rect, pointer: Pos2) {
     let painter = ui.painter_at(area);
     let line = Stroke::new(1.0, Color32::GRAY);
@@ -183,8 +213,14 @@ fn draw_loop(ui: &Ui, area: Rect, points: &[Pos2]) {
 }
 
 /// The selection once these elements are found. `None` if it stays the same.
-pub fn selected(edited: &Edited, domain: Domain, found: &[u32], mode: Mode) -> Option<Selection> {
-    let mesh = &edited.mesh;
+///
+/// # Arguments
+///
+/// * `mesh` - Where they are, with what is selected now.
+/// * `domain` - What they are.
+/// * `found` - Their numbers.
+/// * `mode` - What to do with them.
+pub fn selected(mesh: &EditMesh, domain: Domain, found: &[u32], mode: Mode) -> Option<Selection> {
     let old = Selection::of(mesh);
     let mut list = match mode {
         Mode::Replace => vec![false; mesh.count(domain)],
@@ -202,8 +238,15 @@ pub fn selected(edited: &Edited, domain: Domain, found: &[u32], mode: Mode) -> O
     (new != old).then_some(new)
 }
 
-/// Those with the same `stroke` are undone together.
-pub fn write(commands: &mut Commands, edited: &Edited, selection: &Selection, stroke: Option<Id>) {
+/// Changes the selection of the mesh.
+///
+/// # Arguments
+///
+/// * `commands` - What makes the change.
+/// * `edited` - The mesh.
+/// * `selection` - The new selection.
+/// * `stroke` - The gesture that this is a part of. What has the same one is undone together.
+fn write(commands: &mut Commands, edited: &Edited, selection: &Selection, stroke: Option<Id>) {
     let mut mesh = (*edited.mesh).clone();
     selection.write(&mut mesh);
     let change = replace(&edited.path, Arc::new(mesh));

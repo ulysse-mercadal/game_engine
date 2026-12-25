@@ -8,12 +8,20 @@ use glam::Vec2;
 pub struct Gamepads(Gilrs);
 
 impl Gamepads {
+    /// Opens the gamepads of the computer.
+    ///
+    /// # Errors
+    ///
     /// Fails on a system where they cannot be read.
     pub fn new() -> Result<Self, String> {
         Gilrs::new().map(Self).map_err(|error| error.to_string())
     }
 
     /// Puts what happened since the last call in the input of the game.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - The input of the game.
     pub fn read(&mut self, input: &mut Input) {
         while let Some(Event { id, event, .. }) = self.0.next_event() {
             let gamepad = input.gamepads.entry(number(id)).or_default();
@@ -41,11 +49,22 @@ impl Gamepads {
     }
 }
 
+/// What identifies a gamepad for the game.
+///
+/// # Arguments
+///
+/// * `id` - The gamepad.
 fn number(id: gilrs::GamepadId) -> u32 {
     usize::from(id) as u32
 }
 
-/// What has a position, rather than being up or down.
+/// Copies the sticks and the triggers, which have a position rather than being up or
+/// down.
+///
+/// # Arguments
+///
+/// * `state` - The gamepad.
+/// * `gamepad` - What the game sees of it.
 fn follow(state: &gilrs::Gamepad, gamepad: &mut Gamepad) {
     let stick = |x, y| Vec2::new(state.value(x), state.value(y));
     let trigger = |button| state.button_data(button).map_or(0.0, |data| data.value());
@@ -55,7 +74,12 @@ fn follow(state: &gilrs::Gamepad, gamepad: &mut Gamepad) {
     gamepad.right_trigger = trigger(Button::RightTrigger2);
 }
 
-/// Does nothing for a button that games cannot use.
+/// Changes a button of the game. Does nothing for one that games cannot use.
+///
+/// # Arguments
+///
+/// * `button` - The button of the gamepad.
+/// * `change` - What to do with the button of the game.
 fn change(button: Button, change: impl FnOnce(GamepadButton)) {
     let button = match button {
         Button::South => GamepadButton::South,

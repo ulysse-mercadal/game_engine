@@ -28,8 +28,11 @@ impl LogicPlugin for MirrorPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.mirror")]
 pub struct Mirror {
+    /// Reflects along X, to the other side of the middle.
     pub x: bool,
+    /// Reflects along Y.
     pub y: bool,
+    /// Reflects along Z.
     pub z: bool,
     /// The middle is this object instead of the center of the mesh.
     pub object: Option<Entity>,
@@ -80,10 +83,14 @@ impl Modifier for Mirror {
 impl Mirror {
     /// The mesh with its reflection.
     ///
+    /// A face whose vertices all become one with their reflection is in the plane. It
+    /// is not copied, or it would be there twice. Without `merge_distance`, every face
+    /// is copied.
+    ///
     /// # Arguments
     ///
-    /// * `mesh` - the first half
-    /// * `reflection` - puts a point on the other side
+    /// * `mesh` - The first half.
+    /// * `reflection` - Puts a point on the other side.
     fn reflect(&self, mesh: &EditMesh, reflection: Affine3A) -> EditMesh {
         let reflected = |vertex| reflection.transform_point3(mesh.position(vertex));
         let is_merged = |vertex| {
@@ -110,7 +117,6 @@ impl Mirror {
         }
         for (index, face) in (0..).zip(mesh.faces()) {
             builder.copy_face(index, |vertex| vertex);
-            // One that is in the plane would be there twice.
             if face.vertices().all(is_merged) {
                 continue;
             }

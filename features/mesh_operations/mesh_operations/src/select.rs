@@ -12,6 +12,7 @@ use modeling_types::{Operation, OperationError};
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "mesh.select_all")]
 pub struct SelectAll {
+    /// Whether to select everything, or nothing.
     pub is_selected: bool,
 }
 
@@ -32,6 +33,7 @@ impl Operation for SelectAll {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.invert_selection")]
 pub struct InvertSelection {
+    /// What to look at to tell what was selected.
     pub what: Elements,
 }
 
@@ -131,6 +133,7 @@ impl Operation for SelectLinked {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.select_loop")]
 pub struct SelectLoop {
+    /// The number of the edge to start from.
     pub edge: u32,
     /// The edges beside each other instead of one after the other.
     pub is_ring: bool,
@@ -178,13 +181,17 @@ impl Operation for SelectLoop {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.hide")]
 pub struct HideSelected {
+    /// What is put away with what needs it.
     pub what: Elements,
+    /// Puts away what is not selected, instead of what is.
     pub others: bool,
 }
 
 const DOMAINS: [Domain; 3] = [Domain::Vertex, Domain::Edge, Domain::Face];
 
 impl Operation for HideSelected {
+    /// When the rest is hidden, this also takes the vertices and the edges that nothing
+    /// uses.
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
@@ -194,7 +201,6 @@ impl Operation for HideSelected {
             let selected = selection.list(domain).iter();
             let is_wanted = domain == self.what.domain();
             let hidden = hidden.into_iter().zip(selected);
-            // The rest also has what the wanted elements never use.
             let is_alone = |element: u32| match domain {
                 Domain::Vertex => topology.vertex_edges(element).is_empty(),
                 Domain::Edge => topology.edge_corners(element).is_empty(),

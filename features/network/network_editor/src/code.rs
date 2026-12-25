@@ -1,6 +1,7 @@
 //! The script as text.
 
-use crate::file::{SceneScript, WriteScript};
+use crate::actions::WriteProtocol;
+use crate::file::SceneScript;
 use editor_api::egui::text::{LayoutJob, TextFormat};
 use editor_api::egui::{
     Align2, Color32, FontId, Frame, Galley, Margin, Rect, ScrollArea, TextBuffer, TextEdit, Ui,
@@ -45,22 +46,35 @@ impl Draft {
     }
 
     /// Takes what is in the file.
+    ///
+    /// # Arguments
+    ///
+    /// * `file` - The file.
     fn take(&mut self, file: &SceneScript) {
         self.source.clone_from(&file.text);
         self.text = file.text.clone().unwrap_or_default();
         self.is_sent = false;
     }
 
-    fn send(&mut self) -> WriteScript {
+    fn send(&mut self) -> WriteProtocol {
         self.is_sent = true;
-        let path = self.place.1.clone();
-        WriteScript::new(path, self.source.clone(), self.text.clone())
+        WriteProtocol {
+            script: Some(self.place.1.clone()),
+            text: self.text.clone(),
+            expected: Some(self.source.clone().unwrap_or_default()),
+        }
     }
 }
 
 impl CodeEditor {
-    /// Returns what to write once the user leaves the text.
-    pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<WriteScript> {
+    /// Shows the text of a file, that the user can change. Returns what to write once
+    /// they leave it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `file` - The file.
+    pub fn ui(&mut self, ui: &mut Ui, file: &SceneScript) -> Option<WriteProtocol> {
         let left = self.show(file);
         let is_saved = Some(&self.draft.text) == file.text.as_ref();
         if is_saved || !self.draft.is_changed() {
@@ -83,8 +97,15 @@ impl CodeEditor {
         left.or_else(|| (is_left || wants_again).then(|| self.draft.send()))
     }
 
-    /// Goes to the text of this file. Returns what to write in the one that was shown.
-    fn show(&mut self, file: &SceneScript) -> Option<WriteScript> {
+    /// Goes to the text of a file. Returns what to write in the one that was shown.
+    ///
+    /// The file of another project cannot be written from here: its text is kept until
+    /// the user comes back to it.
+    ///
+    /// # Arguments
+    ///
+    /// * `file` - The file.
+    fn show(&mut self, file: &SceneScript) -> Option<WriteProtocol> {
         let place = (file.folder.clone(), file.path.clone());
         if self.draft.place == place {
             return None;
@@ -98,15 +119,19 @@ impl CodeEditor {
         if !left.is_changed() {
             return None;
         }
-        // The file of another project cannot be written from here.
         let is_near = left.place.0 == place.0;
         let write = (is_near && !left.is_sent).then(|| left.send());
         self.others.insert(left.place.clone(), left);
         write
     }
 
-    /// The text could not be written, for example since another program changed the file.
-    /// Returns whether to write it in place of what is there.
+    /// Tells that the text could not be written, for example since another program
+    /// changed the file. Returns whether to write it in place of what is there.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `file` - The file.
     fn ask(&mut self, ui: &mut Ui, file: &SceneScript) -> bool {
         let text = tr("The file does not have what you wrote here.");
         ui.colored_label(Theme::of(ui).warning, text);
@@ -125,7 +150,13 @@ impl CodeEditor {
         keep
     }
 
-    /// Returns whether the user is still writing.
+    /// The field that holds the text. Returns whether the user is still writing.
+    ///
+    /// Each file has its own undo.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
     fn edit(&mut self, ui: &mut Ui) -> bool {
         let theme = Theme::of(ui);
         let mut layouter = |ui: &Ui, text: &dyn TextBuffer, _: f32| {
@@ -138,7 +169,6 @@ impl CodeEditor {
         };
         let space = ui.available_size();
         let edit = TextEdit::multiline(&mut self.draft.text)
-            // Each file has its own undo.
             .id_salt(("network.code", &self.draft.place))
             .code_editor()
             .desired_width(f32::INFINITY)
@@ -152,6 +182,12 @@ impl CodeEditor {
     }
 }
 
+/// The text with a color for each kind of word.
+///
+/// # Arguments
+///
+/// * `text` - The text, in Lua.
+/// * `theme` - The colors of the editor.
 fn color(text: &str, theme: &Theme) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
@@ -169,10 +205,22 @@ fn color(text: &str, theme: &Theme) -> LayoutJob {
     job
 }
 
+/// A text of the size of the code.
+///
+/// # Arguments
+///
+/// * `color` - Its color.
 fn format(color: Color32) -> TextFormat {
     TextFormat::simple(FontId::monospace(12.0), color)
 }
 
+/// Writes the number of each line, on the left.
+///
+/// # Arguments
+///
+/// * `ui` - Where the text is.
+/// * `top` - Where the text starts on the screen.
+/// * `galley` - The text, once it is laid out.
 fn number_lines(ui: &Ui, top: f32, galley: &Arc<Galley>) {
     let theme = Theme::of(ui);
     let left = ui.min_rect().left();

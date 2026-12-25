@@ -33,6 +33,12 @@ impl Workspaces {
         }
     }
 
+    /// Where the panels of a workspace are. It is empty the first time, until
+    /// `Layout::add_missing` fills it.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - The workspace.
     pub fn layout(&mut self, workspace: &Workspace) -> &mut Layout {
         self.layouts.entry(workspace.id.to_owned()).or_default()
     }
@@ -47,7 +53,11 @@ impl Editor {
         known[position.unwrap_or_default()].clone()
     }
 
-    /// Nothing changes if no plugin has this workspace.
+    /// Opens a workspace. Nothing changes if no plugin has it.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the workspace.
     pub(crate) fn open_workspace(&mut self, id: &str) {
         let known = self.panels.workspaces();
         if known.iter().any(|workspace| workspace.id == id) {
@@ -55,7 +65,12 @@ impl Editor {
         }
     }
 
-    /// The one that is `step` tabs further, back to the first one after the last one.
+    /// The id of the workspace that is some tabs further, back to the first one after
+    /// the last one.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - How many tabs. Below 0, it goes back.
     pub(crate) fn workspace_after(&self, step: isize) -> &'static str {
         let known = self.panels.workspaces();
         let current = self.workspace().id;
@@ -64,12 +79,21 @@ impl Editor {
         known[next.rem_euclid(known.len().cast_signed()).cast_unsigned()].id
     }
 
+    /// Whether a panel has a place in the workspace, even behind others.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     pub(crate) fn is_panel_open(&self, panel: &str) -> bool {
         let layout = self.workspaces.layouts.get(self.workspace().id);
         layout.is_some_and(|layout| layout.is_open(panel))
     }
 
     /// Shows a panel that may be behind others, closed, or made for another workspace.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     pub(crate) fn show_panel(&mut self, panel: &str) {
         let workspace = self.workspace();
         if let Some(panel) = self.panels.placed(panel, &workspace) {
@@ -78,6 +102,11 @@ impl Editor {
         }
     }
 
+    /// Removes a panel from the workspace, until the user opens it again.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     pub(crate) fn close_panel(&mut self, panel: &str) {
         let workspace = self.workspace();
         self.workspaces.layout(&workspace).close(panel);
@@ -91,6 +120,12 @@ impl Editor {
 
 /// The tabs at the top of the window.
 impl Editor {
+    /// The tabs of the workspaces. Those that do not fit are in a menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `area` - Where they go.
     pub(crate) fn workspace_tabs(&mut self, ui: &mut Ui, area: Rect) {
         let known = self.panels.workspaces().to_vec();
         let current = self.workspace().id;
@@ -123,6 +158,11 @@ impl Editor {
     }
 }
 
+/// What the tab of a workspace shows.
+///
+/// # Arguments
+///
+/// * `workspace` - The workspace.
 fn tab(workspace: &Workspace) -> Tab {
     Tab {
         title: tr(workspace.label).to_owned(),
@@ -133,12 +173,22 @@ fn tab(workspace: &Workspace) -> Tab {
     }
 }
 
-/// Returns whether it was clicked.
+/// Draws the tab of a workspace. Returns whether it was clicked.
+///
+/// Screen readers get a longer name, since a panel can have the same title as a
+/// workspace.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `area` - Where it goes.
+/// * `workspace` - The workspace.
+/// * `tab` - What it shows.
+/// * `is_active` - Whether the workspace is open.
 fn show_tab(ui: &Ui, area: Rect, workspace: &Workspace, tab: &Tab, is_active: bool) -> bool {
     let theme = Theme::of(ui);
     let id = Id::unique(("workspace", workspace.id));
     let response = ui.interact(area, id, Sense::click());
-    // A panel can have the same title.
     let name = tr_with("{name} workspace", &[("name", &tab.title)]);
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_active, &name));
     let (fill, ink) = match (is_active, response.hovered()) {

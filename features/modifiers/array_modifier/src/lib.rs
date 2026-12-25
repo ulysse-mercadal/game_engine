@@ -30,6 +30,7 @@ pub struct Array {
     pub count: u32,
     /// In sizes of the mesh.
     pub relative_offset: Option<Vec3>,
+    /// In meters.
     pub constant_offset: Option<Vec3>,
     /// Its place, rotation and scale make each copy follow the one before.
     pub object: Option<Entity>,
@@ -94,7 +95,13 @@ impl Modifier for Array {
 }
 
 impl Array {
-    /// From a copy to the next one.
+    /// The transform that places a copy from the one before. An object that is not
+    /// found counts for nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh. Its size counts for the relative offset.
+    /// * `places` - Where the other objects are.
     fn step(&self, mesh: &EditMesh, places: &Places) -> Affine3A {
         let positions = mesh.positions().iter().copied();
         let low = positions.clone().reduce(Vec3::min).unwrap_or_default();

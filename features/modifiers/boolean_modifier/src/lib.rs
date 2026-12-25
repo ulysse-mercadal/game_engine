@@ -32,6 +32,7 @@ impl LogicPlugin for BooleanPlugin {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "modifier.boolean")]
 pub struct Boolean {
+    /// What stays of the two volumes.
     pub operation: Volumes,
     /// The object with the other volume. Nothing changes without one.
     pub object: Option<Entity>,

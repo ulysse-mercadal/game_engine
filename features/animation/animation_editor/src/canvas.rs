@@ -1,26 +1,28 @@
 //! The area where keys are: what the mouse and the keyboard do there, for every panel that
 //! shows some.
 
+use crate::actions::InsertKeys;
 use crate::axis::Axis;
-use crate::edit::{Edit, copy};
+use crate::curve_actions::{ChangeCurves, CurveOf};
+use crate::edit::{Edit, copy, paste};
+use crate::key_actions::{ChangeKeys, CurveKeys, DeleteKeys, NewKey, NewKeys, SetKeys};
 use crate::keyboard::{Do, KeyMenu};
-use crate::keying::{Wanted, insert};
+use crate::keying::Wanted;
 use crate::menus;
 use crate::session::{CurveSet, KeySet, Session};
 use crate::shown::{Channel, Shown};
 use crate::timeline;
 use crate::transform::{Direction, Kind, Pull, Transform};
-use animation_types::{Extrapolation, Target, Timeline};
+use animation_types::{Target, Timeline};
 use editor_api::egui::{
     Align2, CursorIcon, Event, FontId, Id, Key, PointerButton, Pos2, Rect, Response, StrokeKind,
     Ui, pos2,
 };
-use editor_api::ui_kit::{Theme, line_text, tr};
+use editor_api::ui_kit::{Theme, line_text};
 use editor_api::{GameState, PanelContext, Scroll};
 use engine_api::ecs::Entity;
 use glam::{Vec2, vec2};
 use scene_types::Transform as Place;
-use std::collections::BTreeSet;
 
 /// How close to a key the mouse takes it, in points.
 const REACH: f32 = 9.0;
@@ -35,8 +37,8 @@ pub struct Canvas {
     /// Where the user started to drag a box around keys.
     corner: Option<Pos2>,
     menu: Option<(KeyMenu, Pos2)>,
-    /// The selected keys of hidden curves, which stay as they are.
-    hidden: KeySet,
+    /// The selected keys when the user started to move them.
+    before: KeySet,
     /// The button that ended a move is still held: it is not a click.
     is_released: bool,
     scroll: Scroll,
@@ -63,12 +65,23 @@ pub struct KeyRef<'a> {
 }
 
 impl KeyRef<'_> {
+    /// Whether the key is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - What the panels remember.
     pub fn is_selected(&self, session: &Session) -> bool {
         session.keys.contains(self.entity, self.target, self.index)
     }
 }
 
 impl Canvas {
+    /// An area without any key, that starts at the frame 0.
+    ///
+    /// # Arguments
+    ///
+    /// * `has_values` - Whether keys are as high as their value, as in the graph. Otherwise
+    ///   each curve has a line, and only the time of the keys changes.
     pub fn new(has_values: bool) -> Self {
         Self {
             time: Axis {
@@ -84,7 +97,7 @@ impl Canvas {
             transform: None,
             corner: None,
             menu: None,
-            hidden: KeySet::default(),
+            before: KeySet::default(),
             is_released: true,
             scroll: Scroll::default(),
         }
@@ -96,12 +109,20 @@ impl Canvas {
     }
 
     /// Where a frame and a value are on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The frame and the value.
     pub fn place(&self, point: Vec2) -> Pos2 {
         let x = self.area.left() + self.time.place(point.x);
         pos2(x, self.area.bottom() - self.value.place(point.y))
     }
 
     /// The frame and the value at a place of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - The place on the screen.
     pub fn point(&self, place: Pos2) -> Vec2 {
         vec2(
             self.time.number(place.x - self.area.left()),
@@ -109,7 +130,12 @@ impl Canvas {
         )
     }
 
-    /// The channels whose keys are there.
+    /// The channels whose keys are there: in the graph, the user can hide some.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - What the panel lists.
+    /// * `session` - What the panels remember.
     pub fn visible<'b, 'a>(&self, shown: &'b Shown<'a>, session: &Session) -> Vec<&'b Channel<'a>> {
         let channels = shown.channels.iter();
         let is_hidden = |it: &Channel| session.hidden.contains(it.entity, &it.curve.target);
@@ -119,12 +145,22 @@ impl Canvas {
     }
 
     /// Shows every frame of the animation.
+    ///
+    /// # Arguments
+    ///
+    /// * `timeline` - The length of the animation.
     pub fn show_length(&mut self, timeline: &Timeline) {
         let [start, end] = [timeline.start, timeline.end].map(|frame| frame as f32);
         self.time = Axis::fit(start..=end, 10.0, self.area.width());
     }
 
     /// Shows every key, or the selected ones.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - What the panel lists.
+    /// * `session` - What the panels remember.
+    /// * `only_selected` - Whether to only show the selected ones.
     pub fn fit(&mut self, shown: &Shown, session: &Session, only_selected: bool) {
         let mut points: Vec<Vec2> = Vec::new();
         for channel in self.visible(shown, session) {
@@ -154,6 +190,10 @@ impl Canvas {
     }
 
     /// The selected keys that are there: those of a hidden curve do not change.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - What the panels remember.
     fn chosen_keys(&self, session: &Session) -> KeySet {
         let mut chosen = session.keys.clone();
         if self.has_values {
@@ -162,30 +202,34 @@ impl Canvas {
         chosen
     }
 
-    /// The others.
-    fn hidden_keys(&self, session: &Session) -> KeySet {
-        let mut hidden = session.keys.clone();
-        hidden.retain(|entity, target| self.has_values && session.hidden.contains(entity, target));
-        hidden
+    /// The same without those of locked curves, for a change.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - The curves of the list.
+    /// * `session` - What is selected.
+    fn free_keys(&self, shown: &Shown, session: &Session) -> KeySet {
+        let mut keys = self.chosen_keys(session);
+        keys.retain(|entity, target| {
+            let mut channels = shown.channels.iter();
+            channels
+                .any(|it| it.entity == entity && it.curve.target == *target && !it.curve.is_locked)
+        });
+        keys
     }
 
-    /// Changes the selected keys that are there.
-    fn change_keys(
-        &self,
-        ctx: &mut PanelContext,
-        session: &mut Session,
-        label: &str,
-        change: impl FnOnce(&mut Edit),
-    ) {
-        let hidden = self.hidden_keys(session);
-        let mut edit = Edit::of_keys(ctx.world, &self.chosen_keys(session));
-        change(&mut edit);
-        edit.run(ctx.world, ctx.commands, session, label);
-        session.keys.merge(&hidden);
-    }
-
-    /// Everything that the user does over the area. `dots` are what is drawn there, the last
-    /// one on top.
+    /// Everything that the user does over the area.
+    ///
+    /// When the game starts, what was being done is lost, along with its scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
+    /// * `response` - The area, with what the mouse does in it.
+    /// * `dots` - What is drawn there, the last one on top.
     pub fn respond(
         &mut self,
         ui: &mut Ui,
@@ -196,7 +240,6 @@ impl Canvas {
         dots: &[Dot],
     ) {
         if ctx.game != GameState::Stopped {
-            // What was being done is lost with the scene of the game.
             self.transform = None;
         }
         self.navigate(ui, response);
@@ -216,7 +259,16 @@ impl Canvas {
         }
     }
 
-    /// Moves the view.
+    /// Moves the view with two fingers, or with the button in the middle of the mouse. The
+    /// wheel, or this button with the command key, gets closer to the keys or farther.
+    ///
+    /// Without values, the lines are in a list that scrolls, and moving up and down is for
+    /// it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `response` - The area, with what the mouse does in it.
     fn navigate(&mut self, ui: &Ui, response: &Response) {
         let mouse = ui.ctx().pointer_latest_pos().unwrap_or_default();
         let local = mouse - self.area.left_bottom();
@@ -229,7 +281,6 @@ impl Canvas {
                 self.value.pan(-scrolled.fingers.y);
                 self.value.zoom(-local.y, factor);
             } else {
-                // The lines are in a list that scrolls.
                 ui.scroll_with_delta(editor_api::egui::vec2(0.0, scrolled.fingers.y));
             }
         }
@@ -252,6 +303,12 @@ impl Canvas {
         }
     }
 
+    /// The menu that the user opened. Returns what they click in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `ctx` - What the panel can read and change.
     fn show_menu(&mut self, ui: &Ui, ctx: &PanelContext) -> Option<Do> {
         let (menu, place) = self.menu?;
         let mut chosen = None;
@@ -263,6 +320,17 @@ impl Canvas {
         chosen
     }
 
+    /// What the mouse does to the keys and the handles: it selects them, starts to move
+    /// them, draws a box around them, adds a key, or opens the menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
+    /// * `response` - The area, with what the mouse does in it.
+    /// * `dots` - What is drawn there, the last one on top.
     fn point_at(
         &mut self,
         ui: &mut Ui,
@@ -320,6 +388,16 @@ impl Canvas {
     }
 
     /// Selects what is in the box that the user drags.
+    ///
+    /// In the graph, the curves of these keys become the selected ones too, so that new
+    /// keys go to them. A box without any key leaves the selected curves as they are.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `session` - What the panels remember.
+    /// * `dots` - What is drawn there, the last one on top.
+    /// * `is_added` - Whether what was selected stays so.
     fn select_box(&mut self, ui: &Ui, session: &mut Session, dots: &[Dot], is_added: bool) {
         let (Some(corner), Some(mouse)) = (self.corner, ui.ctx().pointer_latest_pos()) else {
             return;
@@ -336,7 +414,6 @@ impl Canvas {
             if !is_added {
                 session.keys.clear();
             }
-            // New keys go to the curves of those that are chosen, if there are.
             let mut is_added = is_added;
             for dot in dots.iter().filter(|dot| place.contains(dot.place)) {
                 if let Grip::Keys(keys) = &dot.grip {
@@ -350,6 +427,12 @@ impl Canvas {
 
     /// In the graph, the curves of the clicked keys become the selected ones. Elsewhere no curve
     /// is, so that new keys go to all of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - What the panels remember.
+    /// * `grip` - What was clicked. Nothing changes if it is not a key.
+    /// * `is_added` - Whether the other curves stay selected.
     fn choose_curves(&self, session: &mut Session, grip: Option<&Grip>, is_added: bool) {
         let keys = match grip {
             Some(Grip::Keys(keys)) => keys.as_slice(),
@@ -363,7 +446,16 @@ impl Canvas {
         }
     }
 
-    /// The user drags a key, or a handle.
+    /// The user drags a key, or a handle. A key that is not selected becomes the only
+    /// one that is.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
+    /// * `grip` - What they drag.
+    /// * `origin` - Where the mouse started, on the screen.
     fn pull(
         &mut self,
         ctx: &PanelContext,
@@ -390,6 +482,16 @@ impl Canvas {
         }
     }
 
+    /// Starts to change the selected keys, until the user accepts it or not. Nothing
+    /// starts during the game, or without keys that can change.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
+    /// * `kind` - What the mouse does to them.
+    /// * `origin` - Where the mouse starts, on the screen.
     fn start(
         &mut self,
         ctx: &PanelContext,
@@ -401,7 +503,7 @@ impl Canvas {
         if ctx.game != GameState::Stopped {
             return;
         }
-        let original = Edit::of_keys(ctx.world, &self.chosen_keys(session));
+        let original = Edit::of_keys(ctx.world, &self.free_keys(shown, session));
         let factors = shown.channels.iter();
         let factors = factors.map(|it| ((it.entity, it.curve.target.clone()), it.factor));
         let mut transform = Transform::new(kind, original, factors.collect(), self.point(origin));
@@ -409,13 +511,19 @@ impl Canvas {
             transform.only = Some(Direction::Time);
         }
         if transform.is_possible(ctx.world) {
-            self.hidden = self.hidden_keys(session);
+            self.before.clone_from(&session.keys);
             session.moves(true);
             self.transform = Some(transform);
         }
     }
 
     /// Shows what is being moved, until the user accepts it or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
     fn go_on(&mut self, ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
         let taken = self.transform.take();
         let Some(mut transform) = taken.filter(|it| it.is_possible(ctx.world)) else {
@@ -436,29 +544,11 @@ impl Canvas {
             units: vec2(1.0 / self.time.scale, 1.0 / self.value.scale),
             snaps: !ui.input(|input| input.modifiers.command),
         };
-        let edit = match is_cancelled {
-            true => transform.original.clone(),
-            false => transform.apply(pull),
-        };
         self.describe(ui, &transform, pull);
-        if is_cancelled || is_accepted {
-            // The change starts from what the scene was, for the user to undo it.
-            transform.original.restore(ctx.world, ctx.commands);
+        match is_cancelled {
+            true => session.select(self.before.clone()),
+            false => transform.act(pull, ctx, is_accepted),
         }
-        if is_accepted && !is_cancelled {
-            let label = match transform.kind {
-                Kind::Move => tr("Move keys"),
-                Kind::Duplicate => tr("Duplicate keys"),
-                Kind::Scale(_) => tr("Scale keys"),
-                Kind::Handle(..) => tr("Move a handle"),
-            };
-            edit.run_from(&transform.original, ctx.commands, label, None);
-        } else if !is_cancelled {
-            edit.preview(ctx.world, ctx.commands);
-        }
-        let mut keys = edit.keys;
-        keys.merge(&self.hidden);
-        session.select(keys);
         session.moves(!is_cancelled && !is_accepted);
         match is_cancelled || is_accepted {
             true => self.is_released = false,
@@ -468,6 +558,12 @@ impl Canvas {
     }
 
     /// Writes how far keys are moved, in a corner.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `transform` - What is being done.
+    /// * `pull` - What the mouse and the keyboard say.
     fn describe(&self, ui: &Ui, transform: &Transform, pull: Pull) {
         let text = transform.describe(pull);
         let theme = Theme::of(ui);
@@ -477,6 +573,18 @@ impl Canvas {
         line_text(ui, place, &text, font, theme.text, Align2::LEFT_CENTER);
     }
 
+    /// Does what the user asks for. Nothing is done while keys are moved.
+    ///
+    /// Copied keys also give a text to the clipboard: without one, the system does not
+    /// tell when the user pastes.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the area is drawn.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
+    /// * `action` - What to do.
     pub fn act(
         &mut self,
         ui: &Ui,
@@ -492,56 +600,62 @@ impl Canvas {
         let mouse = mouse.unwrap_or(self.area.center());
         let timeline = timeline::of(ctx.world).1;
         match action {
-            Do::SelectAll | Do::SelectNone | Do::Invert => {
-                let old = std::mem::take(&mut session.keys);
-                session.curves = CurveSet::default();
-                for channel in self.visible(shown, session) {
-                    let target = &channel.curve.target;
-                    for index in 0..channel.curve.keys.len() {
-                        let was_in = old.contains(channel.entity, target, index);
-                        if action == Do::SelectAll || (action == Do::Invert && !was_in) {
-                            session.keys.add(channel.entity, target, index);
-                        }
-                    }
-                }
-            }
+            Do::SelectAll => self.select_each(session, shown, |_| true),
+            Do::SelectNone => self.select_each(session, shown, |_| false),
+            Do::Invert => self.select_each(session, shown, |was_in| !was_in),
             Do::Move => self.start(ctx, session, shown, Kind::Move, mouse),
             Do::Duplicate => self.start(ctx, session, shown, Kind::Duplicate, mouse),
             Do::Scale => {
                 let pivot = self.pivot(shown, session);
                 self.start(ctx, session, shown, Kind::Scale(pivot), mouse);
             }
-            Do::Delete => {
-                self.change_keys(ctx, session, tr("Delete keys"), Edit::delete_keys);
-            }
-            Do::Change(change) => {
-                let label = tr("Change keys");
-                self.change_keys(ctx, session, label, |edit| edit.change_keys(&change));
+            Do::Delete | Do::Change(_) => {
+                let keys = CurveKeys::list(&self.free_keys(shown, session));
+                if keys.is_empty() {
+                    return;
+                }
+                match action {
+                    Do::Change(change) => {
+                        let new = ChangeKeys::default().with(change);
+                        ctx.commands.act(&ChangeKeys { keys, ..new });
+                    }
+                    _ => ctx.commands.act(&DeleteKeys { keys }),
+                }
             }
             Do::Copy => {
                 session.copied = copy(ctx.world, &self.chosen_keys(session));
                 if !session.copied.is_empty() {
-                    // Without a text there, the system does not tell when the user pastes.
                     let keys = session.copied.iter();
                     let lines = keys.map(|it| format!("{}\t{}", it.key.frame, it.key.value));
                     ui.copy_text(lines.collect::<Vec<_>>().join("\n"));
                 }
             }
-            Do::Paste if !session.copied.is_empty() => {
-                let mut edit = Edit::default();
+            Do::Paste => {
                 let goals = ctx.selection.entities();
-                edit.paste(ctx.world, &session.copied, goals, session.frame);
-                edit.run(ctx.world, ctx.commands, session, tr("Paste keys"));
+                let curves = paste(ctx.world, &session.copied, goals, session.frame);
+                if !curves.is_empty() {
+                    ctx.commands.act(&SetKeys { curves });
+                }
             }
-            Do::Paste => {}
             Do::Insert => {
-                let wanted = self.wanted(ctx, session, shown);
-                let edit = insert(ctx.world, session.frame, &wanted);
-                edit.run(ctx.world, ctx.commands, session, tr("Insert keys"));
+                let properties = self.wanted(ctx, session, shown);
+                if !properties.is_empty() {
+                    ctx.commands.act(&InsertKeys {
+                        properties,
+                        frame: Some(session.frame),
+                        ..InsertKeys::default()
+                    });
+                }
             }
             Do::Extrapolate(extrapolation) => {
-                let curves = self.chosen_curves(shown, session);
-                extrapolate(ctx, session, &curves, extrapolation);
+                let curves = CurveOf::list(&self.chosen_curves(shown, session));
+                if !curves.is_empty() {
+                    ctx.commands.act(&ChangeCurves {
+                        curves,
+                        extrapolation: Some(extrapolation),
+                        ..ChangeCurves::default()
+                    });
+                }
             }
             Do::ViewAll => self.fit(shown, session, false),
             Do::ViewSelected => self.fit(shown, session, true),
@@ -560,7 +674,33 @@ impl Canvas {
         }
     }
 
-    /// The point that does not move while keys are scaled.
+    /// Selects some of the keys that are there, and no curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
+    /// * `is_chosen` - Whether to select a key, from whether it was selected.
+    fn select_each(&self, session: &mut Session, shown: &Shown, is_chosen: fn(bool) -> bool) {
+        let old = std::mem::take(&mut session.keys);
+        session.curves = CurveSet::default();
+        for channel in self.visible(shown, session) {
+            let target = &channel.curve.target;
+            for index in 0..channel.curve.keys.len() {
+                if is_chosen(old.contains(channel.entity, target, index)) {
+                    session.keys.add(channel.entity, target, index);
+                }
+            }
+        }
+    }
+
+    /// The point that does not move while keys are scaled: the current frame, or the
+    /// middle of the selected keys in the graph.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - What the panel lists.
+    /// * `session` - What the panels remember.
     fn pivot(&self, shown: &Shown, session: &Session) -> Vec2 {
         if !self.has_values {
             return vec2(session.frame, 0.0);
@@ -578,6 +718,11 @@ impl Canvas {
     }
 
     /// The selected curves, or those of the selected keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - What the panel lists.
+    /// * `session` - What the panels remember.
     fn chosen_curves(&self, shown: &Shown, session: &Session) -> CurveSet {
         if !session.curves.is_empty() {
             return session.curves.clone();
@@ -593,6 +738,12 @@ impl Canvas {
     }
 
     /// What gets a key: the selected curves, or all of them, or else where objects are.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
     fn wanted(&self, ctx: &PanelContext, session: &Session, shown: &Shown) -> Vec<Wanted> {
         if !session.curves.is_empty() {
             let curves = session.curves.iter();
@@ -610,6 +761,12 @@ impl Canvas {
     }
 
     /// The closest frame that has a key, on a side of the current one.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - What the panel lists.
+    /// * `session` - What the panels remember.
+    /// * `is_next` - Whether to look after the current frame, and not before.
     fn neighbor(&self, shown: &Shown, session: &Session, is_next: bool) -> Option<f32> {
         /// Keys closer than that are on the current frame.
         const SAME: f32 = 0.01;
@@ -623,6 +780,13 @@ impl Canvas {
     }
 
     /// Adds a key where the mouse is, on the only selected or visible curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
+    /// * `mouse` - Where the mouse is.
     fn add_key(
         &mut self,
         ctx: &mut PanelContext,
@@ -640,18 +804,26 @@ impl Canvas {
             return;
         };
         let point = self.point(mouse) / vec2(1.0, channel.factor);
-        let (entity, target) = (channel.entity, channel.curve.target.clone());
-        let mut edit = Edit::default();
-        edit.load(ctx.world, entity);
-        if let Some(curves) = edit.curves.get_mut(&entity) {
-            let key = curves.get_or_add(&target).insert(point.x.round(), point.y);
-            edit.keys.set(entity, &target, BTreeSet::from([key]));
-        }
-        edit.run(ctx.world, ctx.commands, session, tr("Insert keys"));
+        let key = NewKey {
+            frame: point.x.round(),
+            value: point.y,
+            ..NewKey::default()
+        };
+        ctx.commands.act(&SetKeys {
+            curves: vec![NewKeys {
+                object: channel.entity,
+                curve: channel.curve.target.clone(),
+                keys: vec![key],
+            }],
+        });
     }
 }
 
-/// Where objects are, for the first keys.
+/// The place, the rotation and the scale of objects, to add keys for them.
+///
+/// # Arguments
+///
+/// * `entities` - The objects.
 pub fn placement(entities: &[Entity]) -> Vec<Wanted> {
     use engine_api::ecs::Component;
     let properties = ["translation", "rotation", "scale"];
@@ -661,29 +833,26 @@ pub fn placement(entities: &[Entity]) -> Vec<Wanted> {
         .collect()
 }
 
-fn extrapolate(
-    ctx: &mut PanelContext,
-    session: &mut Session,
-    curves: &CurveSet,
-    extrapolation: Extrapolation,
-) {
-    let mut edit = Edit::of_curves(ctx.world, curves, &session.keys);
-    edit.change_curves(curves, |curve| {
-        if !curve.is_locked {
-            curve.extrapolation = extrapolation;
-            curve.update();
-        }
-    });
-    edit.run(ctx.world, ctx.commands, session, tr("Change curves"));
-}
-
+/// Selects keys, and leaves the others as they are.
+///
+/// # Arguments
+///
+/// * `selected` - The keys that are selected.
+/// * `keys` - Those to add.
 fn add_all(selected: &mut KeySet, keys: &[KeyRef]) {
     for key in keys {
         selected.add(key.entity, key.target, key.index);
     }
 }
 
-/// Selects what was clicked, or nothing.
+/// Selects what was clicked, or nothing. If the others stay and all of it was selected,
+/// it is not anymore.
+///
+/// # Arguments
+///
+/// * `session` - What the panels remember.
+/// * `grip` - What was clicked.
+/// * `is_added` - Whether the others stay selected.
 fn select(session: &mut Session, grip: Option<&Grip>, is_added: bool) {
     let single;
     let keys = match grip {
@@ -706,6 +875,12 @@ fn select(session: &mut Session, grip: Option<&Grip>, is_added: bool) {
 }
 
 /// Selects every key at the frame of those.
+///
+/// # Arguments
+///
+/// * `session` - What the panels remember.
+/// * `shown` - What the panel lists.
+/// * `keys` - The keys. Only the first one counts, since they have the same frame.
 fn select_column(session: &mut Session, shown: &Shown, keys: &[KeyRef]) {
     let same = |key: &KeyRef, channel: &Channel| {
         channel.entity == key.entity && channel.curve.target == *key.target
@@ -724,7 +899,14 @@ fn select_column(session: &mut Session, shown: &Shown, keys: &[KeyRef]) {
     }
 }
 
-/// The keyboard, while keys are moved.
+/// Follows the keyboard while keys are moved: X and Y keep a single direction, and
+/// digits write a number.
+///
+/// # Arguments
+///
+/// * `ui` - Where the area is drawn.
+/// * `transform` - What is being done.
+/// * `has_values` - Whether values can change too.
 fn listen(ui: &Ui, transform: &mut Transform, has_values: bool) {
     let is_pressed = |key| ui.input(|input| input.key_pressed(key));
     if has_values && !matches!(transform.kind, Kind::Handle(..)) {
@@ -752,6 +934,10 @@ fn listen(ui: &Ui, transform: &mut Transform, has_values: bool) {
 }
 
 /// Where the area remembers what the mouse does.
+///
+/// # Arguments
+///
+/// * `ui` - Where the area is drawn.
 pub fn id(ui: &Ui) -> Id {
     ui.scope_id().with("canvas")
 }

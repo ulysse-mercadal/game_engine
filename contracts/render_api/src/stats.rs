@@ -12,15 +12,21 @@ pub struct DrawCounts {
 
 impl DrawCounts {
     /// Adds one draw call. Lines have no triangles.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangles` - How many triangles the call draws, in all of its instances.
     pub fn add(&self, triangles: u64) {
         self.calls.set(self.calls.get() + 1);
         self.triangles.set(self.triangles.get() + triangles);
     }
 
+    /// Number of draw calls.
     pub fn calls(&self) -> u64 {
         self.calls.get()
     }
 
+    /// Number of triangles.
     pub fn triangles(&self) -> u64 {
         self.triangles.get()
     }
@@ -49,10 +55,12 @@ impl FrameStats {
         })
     }
 
+    /// Number of draw calls, in all the passes.
     pub fn calls(&self) -> u64 {
         self.passes.iter().map(|pass| pass.calls).sum()
     }
 
+    /// Number of triangles, in all the passes.
     pub fn triangles(&self) -> u64 {
         self.passes.iter().map(|pass| pass.triangles).sum()
     }

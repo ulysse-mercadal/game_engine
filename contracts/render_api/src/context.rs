@@ -8,6 +8,15 @@ use wgpu::{
 
 /// Gives the text of shaders from the path written in a pipeline.
 pub trait ShaderSource {
+    /// The text of a shader file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Path of the file, as a pipeline writes it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read.
     fn read(&self, path: &str) -> Result<String, RenderError>;
 }
 
@@ -20,6 +29,10 @@ pub struct CreateContext<'a> {
 impl CreateContext<'_> {
     /// Reads the settings as a type of the plugin. A node without settings gives an
     /// empty object, so that `#[serde(default)]` fields work.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the settings do not have the shape of the type.
     pub fn settings<T: DeserializeOwned>(&self) -> Result<T, RenderError> {
         let settings = match self.settings {
             serde_json::Value::Null => serde_json::Value::Object(serde_json::Map::new()),
@@ -52,6 +65,7 @@ pub enum PortFormat {
 }
 
 impl PortFormat {
+    /// Format of a texture. `None` for a buffer.
     pub fn texture(self) -> Option<TextureFormat> {
         match self {
             Self::Texture(format) => Some(format),
@@ -69,11 +83,20 @@ pub struct PrepareContext<'a> {
 }
 
 impl PrepareContext<'_> {
-    /// `None` if nothing is linked to the input.
+    /// What is linked to an input. `None` if nothing is.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the input.
     pub fn input(&self, name: &str) -> Option<PortFormat> {
         find(self.inputs, name)
     }
 
+    /// What the node makes in an output. `None` if it has no output with this name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the output.
     pub fn output(&self, name: &str) -> Option<PortFormat> {
         find(self.outputs, name)
     }
@@ -99,14 +122,30 @@ pub struct PassContext<'a> {
 }
 
 impl<'a> PassContext<'a> {
+    /// What the pass reads in an input. `None` if nothing is linked to it.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the input.
     pub fn input(&self, name: &str) -> Option<PortResource<'a>> {
         find(self.inputs, name)
     }
 
+    /// What the pass draws in or fills. `None` if the node has no output with this
+    /// name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the output.
     pub fn output(&self, name: &str) -> Option<PortResource<'a>> {
         find(self.outputs, name)
     }
 
+    /// A value of the node, for this frame. `None` if the node declares no such value.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the value.
     pub fn value(&self, name: &str) -> Option<&'a Value> {
         find(self.values, name)
     }
@@ -118,11 +157,22 @@ impl<'a> PassContext<'a> {
     }
 
     /// Whether an input reads a previous frame that was never drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - Name of the input.
     pub fn is_empty(&self, input: &str) -> bool {
         self.empty_inputs.contains(&input)
     }
 
     /// Attachment that clears an output, then keeps what the pass draws.
+    ///
+    /// # Arguments
+    ///
+    /// * `output` - Name of the output.
+    /// * `color` - What the texture is full of at first.
+    ///
+    /// # Panics
     ///
     /// Panics if the node has no such texture.
     pub fn cleared(&self, output: &str, color: Color) -> RenderPassColorAttachment<'a> {
@@ -132,6 +182,12 @@ impl<'a> PassContext<'a> {
     /// Attachment that draws over an output declared as
     /// [`Output::Updated`](crate::Output::Updated).
     ///
+    /// # Arguments
+    ///
+    /// * `output` - Name of the output.
+    ///
+    /// # Panics
+    ///
     /// Panics if the node has no such texture.
     pub fn updated(&self, output: &str) -> RenderPassColorAttachment<'a> {
         self.color_attachment(output, LoadOp::Load)
@@ -139,6 +195,13 @@ impl<'a> PassContext<'a> {
 
     /// Depth attachment, cleared to a value or kept from the previous pass. If the
     /// format has a stencil, it is cleared to 0 or kept in the same way.
+    ///
+    /// # Arguments
+    ///
+    /// * `output` - Name of the output.
+    /// * `clear` - The depth that is everywhere at first. `None` keeps what is there.
+    ///
+    /// # Panics
     ///
     /// Panics if the node has no such texture.
     pub fn depth(&self, output: &str, clear: Option<f32>) -> RenderPassDepthStencilAttachment<'a> {
@@ -157,6 +220,16 @@ impl<'a> PassContext<'a> {
         }
     }
 
+    /// Attachment for an output.
+    ///
+    /// # Arguments
+    ///
+    /// * `output` - Name of the output.
+    /// * `load` - What to do with what is already in the texture.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has no such texture.
     fn color_attachment(&self, output: &str, load: LoadOp<Color>) -> RenderPassColorAttachment<'a> {
         RenderPassColorAttachment {
             view: self.output_texture(output).0,
@@ -169,6 +242,15 @@ impl<'a> PassContext<'a> {
         }
     }
 
+    /// View and format of a texture that the pass draws in.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the output.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has no such texture.
     fn output_texture(&self, name: &str) -> (&'a TextureView, TextureFormat) {
         match self.output(name) {
             Some(PortResource::Texture { view, format, .. }) => (view, format),
@@ -177,6 +259,12 @@ impl<'a> PassContext<'a> {
     }
 }
 
+/// The port that has a name. `None` if there is none.
+///
+/// # Arguments
+///
+/// * `ports` - The ports, with their names.
+/// * `name` - The name.
 fn find<T: Copy>(ports: &[(&str, T)], name: &str) -> Option<T> {
     let port = ports.iter().find(|(port, _)| *port == name);
     port.map(|(_, value)| *value)

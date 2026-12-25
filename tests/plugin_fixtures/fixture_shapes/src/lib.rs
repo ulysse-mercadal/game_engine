@@ -63,6 +63,11 @@ impl LogicPlugin for ShapesPlugin {
     }
 }
 
+/// Counts the frames of the shapes, and adds those that the plugins bring.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn update_shapes(ctx: &mut SystemContext<'_>) {
     update_cache(ctx);
     let mut shapes = ctx.query::<&mut Shape>();
@@ -86,7 +91,12 @@ fn update_shapes(ctx: &mut SystemContext<'_>) {
     }
 }
 
-/// Reading a value left by the other version would crash.
+/// Reads what the last frame left. A value left by the other version of the plugin
+/// would crash.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
 fn update_cache(ctx: &mut SystemContext<'_>) {
     if let Some(cache) = ctx.resource_mut::<Cache>() {
         let text: String = cache

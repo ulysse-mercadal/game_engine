@@ -25,6 +25,11 @@ pub struct Modified {
 }
 
 /// The modifiers of an object, the first one to apply first.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `object` - The object.
 pub fn modifiers_of(world: &World, object: Entity) -> Vec<Entity> {
     let children = world.sources::<ChildOf>(object).iter();
     let modifiers = children.filter_map(|child| {
@@ -56,7 +61,12 @@ impl Command for ApplyModifier {
     }
 }
 
-/// The mesh that has the modifier, if no other object has the same.
+/// The path of the mesh that has a modifier, if no other object uses the same one.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `modifier` - The modifier.
 fn path_to_change(world: &World, modifier: Entity) -> Result<String, CommandError> {
     let object = object_of(world, modifier)?;
     let mesh = world.get::<EditableMesh>(object);
@@ -69,11 +79,24 @@ fn path_to_change(world: &World, modifier: Entity) -> Result<String, CommandErro
     }
 }
 
+/// The object that has a modifier.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `modifier` - The modifier.
 fn object_of(world: &World, modifier: Entity) -> Result<Entity, CommandError> {
     let parent = world.get::<ChildOf>(modifier).map(|parent| parent.0);
     parent.ok_or_else(|| CommandError::new("the modifier has no object"))
 }
 
+/// What a modifier makes of a mesh. The others are not applied.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `modifier` - The modifier.
+/// * `path` - The path of the mesh.
 fn result(world: &World, modifier: Entity, path: &str) -> Result<EditMesh, CommandError> {
     let object = object_of(world, modifier)?;
     let assets = world.resource::<Assets>();

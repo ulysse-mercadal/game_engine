@@ -12,6 +12,13 @@ pub struct Build {
 }
 
 impl Build {
+    /// Reads the arguments of the test: the folder of the libraries, then the command
+    /// that builds them.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the folder of the libraries is not given, or if no folder can be
+    /// created in it.
     pub fn from_arguments() -> Self {
         let mut arguments = std::env::args().skip(1);
         let output = PathBuf::from(arguments.next().expect("missing library directory"));
@@ -27,6 +34,15 @@ impl Build {
         self.delivered.path()
     }
 
+    /// Builds the plugins again.
+    ///
+    /// # Arguments
+    ///
+    /// * `second_version` - Whether to build their second version, instead of the first one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no build command, if it cannot run, or if the build fails.
     pub fn run(&self, second_version: bool) {
         let mut command = Command::new(&self.command[0]);
         command.args(&self.command[1..]);
@@ -39,6 +55,15 @@ impl Build {
         assert!(status.success(), "the build failed");
     }
 
+    /// Gives libraries that were built to the engine.
+    ///
+    /// # Arguments
+    ///
+    /// * `crates` - The names of their crates.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a library was not built, or cannot be copied.
     pub fn deliver(&self, crates: &[&str]) {
         for name in crates {
             let file = library_filename(name);
@@ -47,6 +72,15 @@ impl Build {
         }
     }
 
+    /// Gives the engine a file that is not a library.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the crate that it is given for.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the file cannot be written.
     pub fn deliver_garbage(&self, name: &str) {
         let path = self.delivered().join(library_filename(name));
         fs::write(path, "not a library").expect("the library can be replaced");

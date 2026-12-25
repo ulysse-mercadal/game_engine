@@ -11,7 +11,16 @@ pub const HEIGHT: f32 = 24.0;
 /// Between the numbers.
 const GAP: f32 = 48.0;
 
-/// Drag it to look at another moment.
+/// The numbers of the frames. The user drags it to look at another moment. The command
+/// key goes between two frames.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - Where the ruler is.
+/// * `time` - The frames that the area shows.
+/// * `timeline` - The length of the animation.
+/// * `session` - What the panels remember.
 pub fn ruler(ui: &mut Ui, area: Rect, time: &Axis, timeline: &Timeline, session: &mut Session) {
     let theme = Theme::of(ui);
     let id = ui.scope_id().with("ruler");
@@ -66,6 +75,14 @@ pub fn ruler(ui: &mut Ui, area: Rect, time: &Axis, timeline: &Timeline, session:
 }
 
 /// Lines below the ruler, behind the keys.
+///
+/// # Arguments
+///
+/// * `painter` - What draws it.
+/// * `area` - Where the keys are.
+/// * `time` - The frames that the area shows.
+/// * `timeline` - The length of the animation.
+/// * `theme` - The colors of the editor.
 pub fn columns(painter: &Painter, area: Rect, time: &Axis, timeline: &Timeline, theme: &Theme) {
     let (marks, _) = time.marks(area.width(), GAP, 1.0);
     for frame in marks {
@@ -76,12 +93,28 @@ pub fn columns(painter: &Painter, area: Rect, time: &Axis, timeline: &Timeline, 
 }
 
 /// The current moment, over the keys.
+///
+/// # Arguments
+///
+/// * `painter` - What draws it.
+/// * `area` - Where the keys are.
+/// * `time` - The frames that the area shows.
+/// * `session` - What the panels remember.
+/// * `theme` - The colors of the editor.
 pub fn playhead(painter: &Painter, area: Rect, time: &Axis, session: &Session, theme: &Theme) {
     let x = area.left() + time.place(session.frame);
     painter.vline(x, area.y_range(), (1.5, theme.green));
 }
 
-/// Where the animation does not go.
+/// Darkens the frames out of the animation.
+///
+/// # Arguments
+///
+/// * `painter` - What draws it.
+/// * `area` - Where to draw.
+/// * `time` - The frames that the area shows.
+/// * `timeline` - The length of the animation.
+/// * `theme` - The colors of the editor.
 fn shade_outside(painter: &Painter, area: Rect, time: &Axis, timeline: &Timeline, theme: &Theme) {
     let [start, end] = [timeline.start, timeline.end];
     let place = |frame: i32| area.left() + time.place(frame as f32);

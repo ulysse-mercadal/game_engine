@@ -189,7 +189,8 @@ pub struct ActionCall {
     pub action: String,
     /// See `describe_actions`. Those that are missing have their default value. The text `$1`
     /// stands for the object that the first action of this call made or changed, `$2` for the one
-    /// of the second.
+    /// of the second. `$1.answer` stands for what the first one answered, and `$1.faces` for a
+    /// part of it.
     #[serde(default)]
     pub settings: Map<String, Value>,
 }
@@ -317,6 +318,12 @@ pub fn tools() -> Vec<Tool> {
     calls.into_iter().flatten().filter_map(tool).collect()
 }
 
+/// Describes one of the calls to the AI, or gives `None` if its schema has no name or
+/// no description.
+///
+/// # Arguments
+///
+/// * `call` - The schema of one of the calls.
 fn tool(call: &Value) -> Option<Tool> {
     Some(Tool {
         name: call["properties"]["name"]["const"].as_str()?.to_owned(),

@@ -3,6 +3,7 @@
 use editor_api::FieldLook;
 use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
+/// How to show the operations that add a shape.
 pub fn looks() -> Vec<OperationLook> {
     vec![
         shape("mesh.add_plane", "Plane").field(size()),
@@ -39,6 +40,12 @@ pub fn looks() -> Vec<OperationLook> {
     ]
 }
 
+/// An operation that adds a shape.
+///
+/// # Arguments
+///
+/// * `operation` - The id of its settings.
+/// * `label` - What the user reads.
 fn shape(operation: &'static str, label: &'static str) -> OperationLook {
     OperationLook::new(operation).entry(OperationEntry::new(label, &menus::ADD))
 }
@@ -52,11 +59,23 @@ fn height() -> FieldLook {
     FieldLook::new("height", "Height").unit("m").decimals(3)
 }
 
+/// A radius, in meters.
+///
+/// # Arguments
+///
+/// * `name` - The name of the setting.
+/// * `label` - What the user reads.
 fn radius(name: &'static str, label: &'static str) -> FieldLook {
     let radius = FieldLook::new(name, label).unit("m");
     radius.at_least(0.0).decimals(3)
 }
 
+/// How many sides something round has.
+///
+/// # Arguments
+///
+/// * `name` - The name of the setting.
+/// * `label` - What the user reads.
 fn sides(name: &'static str, label: &'static str) -> FieldLook {
     FieldLook::new(name, label).limits(3.0, 1000.0)
 }

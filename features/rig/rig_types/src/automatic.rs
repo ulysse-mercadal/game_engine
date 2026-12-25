@@ -39,9 +39,9 @@ const SHORTEST: f32 = 1e-3;
 ///
 /// # Arguments
 ///
-/// * `mesh` - the mesh to attach
-/// * `place` - puts it in the same space as the bones
-/// * `bones` - all of them
+/// * `mesh` - The mesh to attach.
+/// * `place` - Puts it in the same space as the bones.
+/// * `bones` - All of them.
 ///
 /// # Errors
 ///
@@ -94,8 +94,8 @@ pub fn automatic_weights(
 ///
 /// # Arguments
 ///
-/// * `count` - how many bones there are
-/// * `spread` - gives the heat of every vertex for a bone
+/// * `count` - How many bones there are.
+/// * `spread` - Gives the heat of every vertex for a bone.
 fn spread_all(count: usize, spread: impl Fn(usize) -> Vec<f64> + Sync) -> Vec<Vec<f64>> {
     let mut heat = vec![Vec::new(); count];
     let threads = thread::available_parallelism().map_or(1, NonZero::get);
@@ -117,9 +117,9 @@ fn spread_all(count: usize, spread: impl Fn(usize) -> Vec<f64> + Sync) -> Vec<Ve
 ///
 /// # Arguments
 ///
-/// * `mesh` - what has the other groups
-/// * `bones` - those with new weights
-/// * `heat` - for each bone, the one of every vertex
+/// * `mesh` - What has the other groups.
+/// * `bones` - Those with new weights.
+/// * `heat` - For each bone, the one of every vertex.
 fn merge(
     mesh: &EditMesh,
     bones: &[BoneShape],
@@ -163,9 +163,9 @@ fn merge(
 ///
 /// # Arguments
 ///
-/// * `position` - where the vertex is
-/// * `normal` - towards the outside of the mesh
-/// * `bones` - all of them
+/// * `position` - Where the vertex is.
+/// * `normal` - Towards the outside of the mesh.
+/// * `bones` - All of them.
 fn nearest(position: Vec3, normal: Vec3, bones: &[BoneShape]) -> Vec<Near> {
     let near = bones.iter().enumerate().filter_map(|(bone, shape)| {
         let points = shape
@@ -197,8 +197,8 @@ fn nearest(position: Vec3, normal: Vec3, bones: &[BoneShape]) -> Vec<Near> {
 ///
 /// # Arguments
 ///
-/// * `surface` - tells which vertices are together
-/// * `closest` - the bones of each vertex
+/// * `surface` - Tells which vertices are together.
+/// * `closest` - The bones of each vertex.
 fn warm_every_part(surface: &Surface, closest: &mut [Vec<Near>]) {
     for part in surface.parts() {
         let mut near = part.iter().flat_map(|vertex| &closest[*vertex]);
@@ -217,9 +217,9 @@ fn warm_every_part(surface: &Surface, closest: &mut [Vec<Near>]) {
 ///
 /// # Arguments
 ///
-/// * `point` - the other one
-/// * `start` - where the line starts
-/// * `end` - where it ends
+/// * `point` - The other one.
+/// * `start` - Where the line starts.
+/// * `end` - Where it ends.
 fn closest(point: Vec3, start: Vec3, end: Vec3) -> Vec3 {
     let along = end - start;
     let ratio = (point - start).dot(along) / along.length_squared();
@@ -235,8 +235,8 @@ fn closest(point: Vec3, start: Vec3, end: Vec3) -> Vec3 {
 ///
 /// # Arguments
 ///
-/// * `mesh` - what gives the faces
-/// * `positions` - where its vertices are
+/// * `mesh` - What gives the faces.
+/// * `positions` - Where its vertices are.
 fn normals(mesh: &EditMesh, positions: &[Vec3]) -> Vec<Vec3> {
     let mut normals = vec![Vec3::ZERO; positions.len()];
     for face in mesh.faces() {
@@ -254,7 +254,7 @@ fn normals(mesh: &EditMesh, positions: &[Vec3]) -> Vec<Vec3> {
 ///
 /// # Arguments
 ///
-/// * `points` - in any order
+/// * `points` - In any order.
 fn size(points: &[Vec3]) -> f32 {
     let low = points.iter().copied().reduce(Vec3::min).unwrap_or_default();
     let high = points.iter().copied().reduce(Vec3::max).unwrap_or_default();
@@ -272,7 +272,7 @@ mod tests {
     ///
     /// # Arguments
     ///
-    /// * `offset` - where it is
+    /// * `offset` - Where it is.
     fn tube(offset: Vec3) -> (Vec<Vec3>, Vec<Vec<u32>>) {
         let sides = [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z];
         let rows = (0..=HEIGHT).map(|row| Vec3::Y * (row as f32 * 0.1) + offset);
@@ -298,7 +298,7 @@ mod tests {
     ///
     /// # Arguments
     ///
-    /// * `parts` - its vertices and its faces
+    /// * `parts` - Its vertices and its faces.
     fn mesh(parts: &(Vec<Vec3>, Vec<Vec<u32>>)) -> EditMesh {
         EditMesh::new(parts.0.clone(), &parts.1, &[]).unwrap()
     }
@@ -307,9 +307,9 @@ mod tests {
     ///
     /// # Arguments
     ///
-    /// * `name` - its name
-    /// * `start` - where it starts
-    /// * `end` - where it ends
+    /// * `name` - Its name.
+    /// * `start` - Where it starts.
+    /// * `end` - Where it ends.
     fn bone(name: &str, start: Vec3, end: Vec3) -> BoneShape {
         BoneShape {
             name: name.to_owned(),

@@ -46,8 +46,9 @@ impl Transport for Tcp {
         }))
     }
 
+    /// The system only gives control back once the server answered, so the search is on
+    /// another thread.
     fn connect(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
-        // The system only gives control back once the server answered.
         let open = |address: &str| {
             let mut addresses = resolve(address)?.into_iter();
             addresses.find_map(|it| TcpStream::connect_timeout(&it, CONNECTION_TIME).ok())
@@ -84,9 +85,13 @@ struct Link {
 }
 
 impl Link {
+    /// A link that was just opened. Small packets do not wait to be sent with others.
+    ///
+    /// # Arguments
+    ///
+    /// * `stream` - The stream.
     fn new(stream: TcpStream) -> std::io::Result<Self> {
         stream.set_nonblocking(true)?;
-        // Small packets do not wait to be sent with others.
         stream.set_nodelay(true)?;
         Ok(Self {
             stream,
@@ -98,6 +103,12 @@ impl Link {
         })
     }
 
+    /// Adds a packet to what goes to the other end. The link closes if too much is
+    /// waiting.
+    ///
+    /// # Arguments
+    ///
+    /// * `packet` - The packet.
     fn send(&mut self, packet: &[u8]) {
         self.waiting.extend((packet.len() as u32).to_le_bytes());
         self.waiting.extend(packet);
@@ -137,13 +148,13 @@ impl Link {
         self.split()
     }
 
+    /// A packet that is too large does not come from this engine, and closes the link.
     fn split(&mut self) -> Vec<Vec<u8>> {
         let mut packets = Vec::new();
         let mut start = 0;
         while let Some(header) = self.received[start..].first_chunk::<HEADER>() {
             let size = u32::from_le_bytes(*header) as usize;
             if size > LARGEST_PACKET {
-                // It does not speak the same language.
                 self.is_closed = true;
                 break;
             }
@@ -158,11 +169,16 @@ impl Link {
         packets
     }
 
-    /// Adds what arrived. Returns whether it is still open.
+    /// Adds what arrived. Returns whether it is still open. One that never speaks is
+    /// closed, because it takes the place of someone else.
+    ///
+    /// # Arguments
+    ///
+    /// * `peer` - Who is at the other end.
+    /// * `events` - Where to add what arrived.
     fn read_events(&mut self, peer: Peer, events: &mut Vec<TransportEvent>) -> bool {
         let packets = self.receive().into_iter();
         self.has_spoken |= packets.len() > 0;
-        // It takes the place of someone else.
         self.is_closed |= !self.has_spoken && self.since.elapsed() > CONNECTION_TIME;
         events.extend(packets.map(|packet| TransportEvent::Packet(peer, packet)));
         if self.is_closed {
@@ -264,6 +280,10 @@ pub mod tests {
     use std::thread;
 
     /// Waits for something to arrive.
+    ///
+    /// # Arguments
+    ///
+    /// * `endpoint` - Where it arrives.
     pub fn receive(endpoint: &mut dyn Endpoint) -> Vec<TransportEvent> {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(5) {
@@ -277,6 +297,10 @@ pub mod tests {
     }
 
     /// A client finds its server in the background.
+    ///
+    /// # Arguments
+    ///
+    /// * `client` - The endpoint of the client.
     pub fn wait_until_open(client: &mut dyn Endpoint) {
         let start = Instant::now();
         while client.address().is_empty() {
@@ -286,11 +310,16 @@ pub mod tests {
         }
     }
 
+    /// Two clients send a packet to a server, which answers them. They connect one
+    /// after the other, for the server to know them in this order.
+    ///
+    /// # Arguments
+    ///
+    /// * `transport` - The transport to test.
     pub fn exchange(transport: &dyn Transport) {
         let mut server = transport.listen("127.0.0.1:0").unwrap();
         let mut clients = Vec::new();
         for index in 0..2 {
-            // One after the other, for the server to know them in this order.
             clients.push(transport.connect(&server.address()).unwrap());
             let client = &mut clients[index];
             let packet = vec![index as u8; transport.largest_packet()];
@@ -315,11 +344,11 @@ pub mod tests {
         exchange(&Tcp);
     }
 
+    /// It leaves once there is a link.
     #[test]
     fn a_client_that_leaves_is_noticed() {
         let mut server = Tcp.listen("127.0.0.1:0").unwrap();
         let mut client = Tcp.connect(&server.address()).unwrap();
-        // It leaves once there is a link.
         client.send(Peer::SERVER, b"hello").unwrap();
         wait_until_open(&mut *client);
         assert_eq!(receive(&mut *server).len(), 1);

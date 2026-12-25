@@ -16,9 +16,9 @@ impl Thumbnail for ImagePicture {
         vec![self.0.clone()]
     }
 
+    /// The image is made smaller first, before it becomes even larger in memory.
     fn draw(&self) -> Result<Drawing, String> {
         let image = decode(&self.0).map_err(|error| error.to_string())?;
-        // Before it becomes even larger in memory.
         let image = match image.width().max(image.height()) > MOST_PIXELS {
             true => image.thumbnail(MOST_PIXELS, MOST_PIXELS),
             false => image,
@@ -30,7 +30,11 @@ impl Thumbnail for ImagePicture {
     }
 }
 
-/// Whatever its name says, since many images have the wrong one.
+/// Reads an image whatever its name says, since many images have the wrong one.
+///
+/// # Arguments
+///
+/// * `path` - The file.
 fn decode(path: &Path) -> ImageResult<DynamicImage> {
     let mut reader = ImageReader::open(path)?.with_guessed_format()?;
     let mut limits = Limits::default();

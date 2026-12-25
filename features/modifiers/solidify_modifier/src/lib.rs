@@ -26,9 +26,11 @@ impl LogicPlugin for SolidifyPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.solidify")]
 pub struct Solidify {
+    /// From one surface to the other, in meters.
     pub thickness: f32,
     /// -1 grows on the inside, 1 on the outside, and 0 on both.
     pub offset: f32,
+    /// Closes the space between the two surfaces along the borders.
     pub fills_rim: bool,
 }
 
@@ -43,6 +45,7 @@ impl Default for Solidify {
 }
 
 impl Modifier for Solidify {
+    /// A thickness below zero grows on the other side, but the surface stays outside.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         if mesh.count(Domain::Face) * 2 > LARGEST {
             return Err(ModifierError::too_large());
@@ -50,7 +53,6 @@ impl Modifier for Solidify {
         let topology = Topology::new(mesh);
         let directions = thickness_directions(mesh, &topology);
         let mut builder = MeshBuilder::new(mesh);
-        // A thickness below zero grows on the other side, but the surface stays outside.
         let [near, far] = [1.0, -1.0]
             .map(|side| self.thickness * (self.offset + side * self.thickness.signum()) / 2.0);
         let count = mesh.count(Domain::Vertex) as u32;

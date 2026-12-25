@@ -76,7 +76,11 @@ pub struct OperationMenu {
 }
 
 impl OperationLook {
-    /// `operation` is the id of its settings.
+    /// An operation without any setting nor entry.
+    ///
+    /// # Arguments
+    ///
+    /// * `operation` - The id of its settings.
     pub fn new(operation: &'static str) -> Self {
         Self {
             settings: ComponentLook::new(operation, Icon::Mesh),
@@ -85,16 +89,39 @@ impl OperationLook {
         }
     }
 
+    /// The id of the settings of the operation.
     pub fn id(&self) -> &'static str {
         self.settings.id
     }
 
+    /// Adds a setting.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - How to show it.
     #[must_use]
     pub fn field(mut self, field: FieldLook) -> Self {
         self.settings = self.settings.field(field);
         self
     }
 
+    /// Puts settings together below a title that starts closed.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - The title, in English.
+    /// * `fields` - The names of the settings, in the code.
+    #[must_use]
+    pub fn group(mut self, label: &'static str, fields: &'static [&'static str]) -> Self {
+        self.settings = self.settings.group(label, fields);
+        self
+    }
+
+    /// Adds a way to start the operation.
+    ///
+    /// # Arguments
+    ///
+    /// * `entry` - The way.
     #[must_use]
     pub fn entry(mut self, entry: OperationEntry) -> Self {
         self.entries.push(entry);
@@ -127,6 +154,10 @@ impl OperationLook {
     }
 
     /// The next operations that have a setting with this name start with the same value.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the setting.
     #[must_use]
     pub fn keep(mut self, name: &'static str) -> Self {
         self.kept.push(name);
@@ -135,6 +166,12 @@ impl OperationLook {
 }
 
 impl OperationEntry {
+    /// An entry of a menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads.
+    /// * `menu` - The menu.
     pub fn new(label: &'static str, menu: &'static OperationMenu) -> Self {
         Self {
             menu: Some(menu),
@@ -142,7 +179,11 @@ impl OperationEntry {
         }
     }
 
-    /// Only reached by its shortcut.
+    /// An entry that is only reached by its shortcut.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads.
     pub fn hidden(label: &'static str) -> Self {
         Self {
             label,
@@ -157,17 +198,33 @@ impl OperationEntry {
         }
     }
 
+    /// Adds an icon to the entry.
+    ///
+    /// # Arguments
+    ///
+    /// * `icon` - The icon.
     #[must_use]
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
 
+    /// Adds a shortcut of one key.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - The key.
     #[must_use]
     pub fn key(self, key: Key) -> Self {
         self.shortcut(Modifiers::NONE, key)
     }
 
+    /// Adds a shortcut.
+    ///
+    /// # Arguments
+    ///
+    /// * `modifiers` - The keys to hold with it.
+    /// * `key` - The key.
     #[must_use]
     pub fn shortcut(mut self, modifiers: Modifiers, key: Key) -> Self {
         self.shortcuts.push(KeyboardShortcut::new(modifiers, key));
@@ -175,6 +232,10 @@ impl OperationEntry {
     }
 
     /// See [`click`](Self::click).
+    ///
+    /// # Arguments
+    ///
+    /// * `modifiers` - The keys to hold during the click.
     #[must_use]
     pub fn clicked_with(mut self, modifiers: Modifiers) -> Self {
         self.click = Some(modifiers);
@@ -182,6 +243,10 @@ impl OperationEntry {
     }
 
     /// See [`selects`](Self::selects).
+    ///
+    /// # Arguments
+    ///
+    /// * `elements` - The elements.
     #[must_use]
     pub fn only_for(mut self, elements: Domain) -> Self {
         self.selects = Some(elements);
@@ -189,18 +254,30 @@ impl OperationEntry {
     }
 
     /// Starts with this value for a setting.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the setting.
+    /// * `value` - Its value.
     #[must_use]
     pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
         self.preset.push((name, value.into()));
         self
     }
 
+    /// Lets the user move the mouse to change the settings, right after the operation
+    /// starts.
     #[must_use]
     pub fn follows_mouse(mut self) -> Self {
         self.follows_mouse = true;
         self
     }
 
+    /// Gives what is under the mouse to a setting.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What to look for, and the setting.
     #[must_use]
     pub fn target(mut self, target: Target) -> Self {
         self.target = Some(target);

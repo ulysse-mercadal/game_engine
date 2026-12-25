@@ -27,12 +27,24 @@ fn open_with_lamps() -> (Window, [Entity; 2]) {
     (window, lamps)
 }
 
+/// Clicks on a button with keys held.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `keys` - The keys.
+/// * `label` - What the button says.
 fn click_with(window: &mut Window, keys: Modifiers, label: &str) {
     let row = window.get_by_role_and_label(Role::Button, label);
     row.click_modifiers(keys);
     window.run_steps(3);
 }
 
+/// The selected objects.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn selected(window: &mut Window) -> Vec<Entity> {
     window.state_mut().selection().entities().to_vec()
 }
@@ -54,12 +66,13 @@ fn rows_are_added_one_by_one_or_as_a_range() {
     assert!(range.contains(&a) && range.contains(&b));
 }
 
+/// The intensity is the same, so it moves for both. The ranges differ: a number that is
+/// written there replaces both.
 #[test]
 fn a_change_goes_to_every_selected_object_and_leaves_the_rest() {
     let (mut window, lamps) = open_with_lamps();
     click(&mut window, "A");
     click_with(&mut window, Modifiers::COMMAND, "B");
-    // The intensity is the same: it moves for both.
     drag_number(&mut window, "120");
     let read = |window: &Window| lamps.map(|lamp| light_of(window, lamp));
     let [first, second] = read(&window);
@@ -67,7 +80,6 @@ fn a_change_goes_to_every_selected_object_and_leaves_the_rest() {
     assert_eq!(first.intensity, second.intensity);
     assert_eq!([first.range, second.range], [11.0, 12.0]);
 
-    // The ranges differ: a number written there replaces both.
     let field = window.get_by_role_and_label(Role::SpinButton, "Portée");
     assert_eq!(field.value().as_deref(), Some("Plusieurs"));
     write_number(&mut window, "Portée", "5");
@@ -147,11 +159,22 @@ fn a_mixed_box_stays_when_something_else_changes() {
     }
 }
 
+/// Selects the objects A and B.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn select_both(window: &mut Window) {
     click(window, "A");
     click_with(window, Modifiers::COMMAND, "B");
 }
 
+/// Where an object is in the world.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `entity` - The object.
 fn position(window: &Window, entity: Entity) -> Vec3 {
     let world = window.state().world();
     world.get::<GlobalTransform>(entity).unwrap().position()
@@ -206,6 +229,7 @@ fn objects_are_aligned_with_the_last_one() {
     no_message(&window);
 }
 
+/// If something is still visible, the rest is hidden too.
 #[test]
 fn objects_are_hidden_and_shown_together() {
     let (mut window, lamps) = open_with_lamps();
@@ -217,7 +241,6 @@ fn objects_are_hidden_and_shown_together() {
     click(&mut window, "A");
     click(&mut window, "Afficher A");
     assert_eq!(hidden(&window), [false, true]);
-    // Something is still visible: the rest is hidden too.
     select_both(&mut window);
     press(&mut window, Modifiers::NONE, Key::H);
     assert_eq!(hidden(&window), [true, true]);
@@ -226,6 +249,7 @@ fn objects_are_hidden_and_shown_together() {
     no_message(&window);
 }
 
+/// One of them is on and the other is not: both are then on.
 #[test]
 fn objects_are_turned_off_from_their_properties() {
     let (mut window, [a, b]) = open_with_lamps();
@@ -233,7 +257,6 @@ fn objects_are_turned_off_from_their_properties() {
     world.insert(b, Inactive).unwrap();
     select_both(&mut window);
     let active = |window: &Window| [a, b].map(|it| window.state().world().is_active(it));
-    // One of them is on and the other is not.
     click_box(&mut window, "Activer l'objet");
     assert_eq!(active(&window), [true, true]);
     click_box(&mut window, "Désactiver l'objet");
@@ -259,5 +282,16 @@ fn values_go_from_an_object_to_another() {
     let world = window.state().world();
     let ranges = lamps.map(|lamp| world.get::<PointLight>(lamp).unwrap().range);
     assert_eq!(ranges, [11.0, 11.0]);
+    let undone = |window: &mut Window, label: &str| {
+        let button = window.get_by_role_and_label(Role::Button, "Annuler");
+        let place = button.rect().center();
+        window.hover_at(place);
+        window.run_steps(90);
+        assert!(window.query_by_label_contains(label).is_some(), "{label}");
+    };
+    undone(&mut window, "Coller Lumière ponctuelle");
+    click(&mut window, "Options de Lumière ponctuelle");
+    click(&mut window, "Valeurs d'origine");
+    undone(&mut window, "Rétablir Lumière ponctuelle");
     no_message(&window);
 }

@@ -12,6 +12,7 @@ use std::collections::HashMap;
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.inset")]
 pub struct Inset {
+    /// The width of the band, in meters.
     pub thickness: f32,
     /// How far the inside moves out of the surface.
     pub depth: f32,
@@ -43,9 +44,17 @@ impl Operation for Inset {
 }
 
 impl Inset {
+    /// Makes a border inside the selected faces, taken together. Vertices of the border
+    /// are then there twice, and those inside only move. Faces that only touch each
+    /// other at a vertex each have their own one inside.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `topology` - The topology of `mesh`.
+    /// * `selection` - What is selected.
     fn region(&self, mesh: &EditMesh, topology: &Topology, selection: &Selection) -> EditMesh {
         let border = region_border(topology, &selection.faces, mesh.count(Domain::Edge));
-        // Faces that only touch each other at a vertex each have their own one inside.
         let fan_of = fans(mesh, topology, &selection.faces);
         let mut inward: HashMap<u32, Vec<Vec3>> = HashMap::new();
         for corner in &border {
@@ -70,7 +79,6 @@ impl Inset {
         for vertex in 0..mesh.count(Domain::Vertex) as u32 {
             builder.copy_vertex(vertex);
         }
-        // Vertices of the border are there twice, and those inside only move.
         let mut inside: HashMap<u32, u32> = HashMap::new();
         for corner in &corners {
             let fan = fan_of[*corner as usize];
@@ -135,6 +143,12 @@ impl Inset {
 
 /// Gives a number to each corner, the same for those of a vertex whose faces are selected and
 /// linked by edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `faces` - Whether each face is selected.
 fn fans(mesh: &EditMesh, topology: &Topology, faces: &[bool]) -> Vec<u32> {
     let edges = 0..mesh.count(Domain::Edge) as u32;
     let links = edges.flat_map(|edge| {
@@ -154,9 +168,13 @@ fn fans(mesh: &EditMesh, topology: &Topology, faces: &[bool]) -> Vec<u32> {
     groups(mesh.count(Domain::Corner), links)
 }
 
-/// A move that goes one meter along each direction.
+/// A move that goes one meter along each direction. It is never longer than five
+/// meters: sides that almost touch each other would meet very far.
+///
+/// # Arguments
+///
+/// * `directions` - The directions, of length 1. There is at least one.
 fn meeting(directions: &[Vec3]) -> Vec3 {
-    // Sides that almost touch each other would meet very far.
     const LONGEST: f32 = 5.0;
     let sum: Vec3 = directions.iter().sum();
     let average = sum.normalize_or_zero();

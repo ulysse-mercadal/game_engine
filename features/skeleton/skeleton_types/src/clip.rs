@@ -43,8 +43,19 @@ pub enum Moves<T> {
 
 /// What tracks can hold.
 pub trait Pose: Copy {
+    /// A value between this one and another.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other value.
+    /// * `ratio` - How far to go, 0 for this value and 1 for the other.
     fn mix(self, other: Self, ratio: f32) -> Self;
+
     /// Adds values multiplied by numbers.
+    ///
+    /// # Arguments
+    ///
+    /// * `parts` - The values with their numbers.
     fn sum(parts: [(Self, f32); 4]) -> Self;
 }
 
@@ -78,8 +89,13 @@ impl Pose for Quat {
 }
 
 impl<T: Pose> Values<T> {
-    /// `None` without any key, with a different number of moments and values, or with moments
-    /// that are not sorted.
+    /// Values that change with time. `None` without any key, with a different number of
+    /// moments and values, or with moments that are not finite or not sorted.
+    ///
+    /// # Arguments
+    ///
+    /// * `seconds` - The moment of each key.
+    /// * `moves` - The value of each key, and how to go to the next one.
     pub fn new(seconds: Vec<f32>, moves: Moves<T>) -> Option<Self> {
         let count = match &moves {
             Moves::Step(values) | Moves::Linear(values) => values.len(),
@@ -95,7 +111,12 @@ impl<T: Pose> Values<T> {
         &self.seconds
     }
 
-    /// Before the first key and after the last one, it does not move.
+    /// The value at a moment. Before the first key and after the last one, it does not
+    /// move.
+    ///
+    /// # Arguments
+    ///
+    /// * `seconds` - The moment.
     pub fn at(&self, seconds: f32) -> T {
         let next = self.seconds.partition_point(|key| *key <= seconds);
         let last = self.seconds.len() - 1;
@@ -127,7 +148,7 @@ impl Track {
     ///
     /// # Arguments
     ///
-    /// * `seconds` - since the start of the clip
+    /// * `seconds` - Since the start of the clip.
     pub fn at(&self, seconds: f32) -> PartialPlace {
         PartialPlace {
             translation: self.translation.as_ref().map(|it| it.at(seconds)),
@@ -141,17 +162,22 @@ impl Track {
 mod tests {
     use super::*;
 
+    /// Goes 4 meters along X, from 1 to 3 seconds.
+    ///
+    /// # Arguments
+    ///
+    /// * `moves` - Tells how to go from a key to the next one.
     fn slide(moves: impl FnOnce(Vec<Vec3>) -> Moves<Vec3>) -> Values<Vec3> {
         let values = vec![Vec3::ZERO, Vec3::X * 4.0];
         Values::new(vec![1.0, 3.0], moves(values)).unwrap()
     }
 
+    /// The slopes of the smooth values are those of a straight line.
     #[test]
     fn values_go_from_a_key_to_the_next_one() {
         let at = |values: &Values<Vec3>| [0.0, 1.0, 1.5, 3.0, 9.0].map(|it| values.at(it).x);
         assert_eq!(at(&slide(Moves::Linear)), [0.0, 0.0, 1.0, 4.0, 4.0]);
         assert_eq!(at(&slide(Moves::Step)), [0.0, 0.0, 0.0, 4.0, 4.0]);
-        // These slopes are those of a straight line.
         let slope = Vec3::X * 2.0;
         let smooth = |values: Vec<Vec3>| {
             Moves::Smooth(values.into_iter().map(|it| [slope, it, slope]).collect())

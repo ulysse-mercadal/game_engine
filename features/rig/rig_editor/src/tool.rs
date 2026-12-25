@@ -35,9 +35,9 @@ struct NewBone {
 ///
 /// # Arguments
 ///
-/// * `world` - where the bones are
-/// * `selection` - what the user selected
-/// * `session` - remembers it until the user clicks
+/// * `world` - Where the bones are.
+/// * `selection` - What the user selected.
+/// * `session` - Remembers it until the user clicks.
 pub fn start(world: WorldView, selection: &Selection, session: &mut ResourceMap) {
     let main = selection.main();
     let place = main.and_then(|entity| world.get::<GlobalTransform>(entity));
@@ -106,9 +106,9 @@ impl ViewTool for BoneTool {
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `ctx` - where to add it
-/// * `new` - what the user started
+/// * `ui` - What draws it.
+/// * `ctx` - Where to add it.
+/// * `new` - What the user started.
 fn follow_mouse(ui: &mut Ui, ctx: &mut ToolContext, new: NewBone) {
     ctx.commands.hold_shortcuts();
     let is_gone = |parent: Entity| !ctx.world.is_alive(parent);
@@ -146,10 +146,10 @@ fn follow_mouse(ui: &mut Ui, ctx: &mut ToolContext, new: NewBone) {
 ///
 /// # Arguments
 ///
-/// * `projection` - where the points of the world are on the screen
-/// * `pointer` - the mouse
-/// * `other` - what gives the distance
-/// * `step` - puts it on a grid with this size, in meters
+/// * `projection` - Where the points of the world are on the screen.
+/// * `pointer` - The mouse.
+/// * `other` - What gives the distance.
+/// * `step` - Puts it on a grid with this size, in meters.
 fn place_at(projection: &Projection, pointer: Pos2, other: Vec3, step: Option<f32>) -> Vec3 {
     let ray = projection.ray(pointer);
     let depth = -projection.eye().to_eye().transform_point3(other).z;
@@ -161,10 +161,10 @@ fn place_at(projection: &Projection, pointer: Pos2, other: Vec3, step: Option<f3
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `ctx` - where the view is
-/// * `new` - what the user started
-/// * `place` - where the mouse puts it
+/// * `ui` - What draws it.
+/// * `ctx` - Where the view is.
+/// * `new` - What the user started.
+/// * `place` - Where the mouse puts it.
 fn draw(ui: &Ui, ctx: &ToolContext, new: &NewBone, place: Vec3) {
     const WIDTH: f32 = 2.0;
     const RADIUS: f32 = 4.0;

@@ -19,7 +19,13 @@ pub struct Spread {
 }
 
 impl Spread {
-    /// For each vertex, how much it follows the selected ones, from 0 to 1.
+    /// For each vertex, how much it follows the selected ones, from 0 to 1. Hidden
+    /// vertices do not follow.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `selected` - Whether each vertex is selected.
     fn weights(self, mesh: &EditMesh, selected: &[bool]) -> Vec<f32> {
         if self.radius <= 0.0 {
             return selected.iter().map(|it| f32::from(*it)).collect();
@@ -40,12 +46,23 @@ impl Spread {
     }
 
     /// The wheel changes the radius.
+    ///
+    /// # Arguments
+    ///
+    /// * `gesture` - What the user did.
     fn follow(self, gesture: &Gesture) -> Self {
         let radius = self.radius * 1.1_f32.powi(gesture.scrolled);
         Self { radius, ..self }
     }
 }
 
+/// How far each vertex is from the closest selected one, in a straight line.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selected` - Whether each vertex is selected.
+/// * `longest` - How far to look. Farther vertices get an infinite distance.
 fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     let positions = mesh.positions().iter().zip(selected);
     let sources = positions.clone().filter(|(_, is_selected)| **is_selected);
@@ -57,6 +74,13 @@ fn distances(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     distances.collect()
 }
 
+/// How far each vertex is from the closest selected one, along the edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selected` - Whether each vertex is selected.
+/// * `longest` - How far to look. The distance of farther vertices is not exact, and can be infinite.
 fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Vec<f32> {
     /// The closest one comes out of the heap first.
     #[derive(PartialEq)]
@@ -96,7 +120,13 @@ fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Ve
     distances
 }
 
-/// Moves the selected vertices with `change`, and those around them as much as they follow.
+/// Moves the selected vertices, and those around them as much as they follow.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `spread` - How the vertices around follow.
+/// * `change` - Gives the new position of a vertex from the old one.
 fn move_vertices(
     mesh: &EditMesh,
     spread: Spread,
@@ -113,10 +143,13 @@ fn move_vertices(
     Ok(mesh)
 }
 
+/// Moves what is selected.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.move")]
 pub struct Move {
+    /// How far along each axis of the mesh, in meters.
     pub offset: Vec3,
+    /// What else moves around the selection.
     pub spread: Spread,
 }
 
@@ -133,13 +166,17 @@ impl Operation for Move {
     }
 }
 
+/// Turns what is selected around a point.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.rotate")]
 pub struct Rotate {
     /// In radians.
     pub angle: f32,
+    /// What to turn around.
     pub axis: Vec3,
+    /// The point that does not move, in the mesh.
     pub center: Vec3,
+    /// What else moves around the selection.
     pub spread: Spread,
 }
 
@@ -174,12 +211,15 @@ impl Operation for Rotate {
     }
 }
 
+/// Makes what is selected larger or smaller, from a point.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.resize")]
 pub struct Resize {
     /// How much it grows along each axis: each line is where one of them goes.
     pub factors: Mat3,
+    /// The point that does not move, in the mesh.
     pub center: Vec3,
+    /// What else moves around the selection.
     pub spread: Spread,
 }
 
@@ -213,6 +253,7 @@ impl Operation for Resize {
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.push_along_normals")]
 pub struct PushAlongNormals {
+    /// How far they go, in meters. Below 0, they go inside.
     pub distance: f32,
 }
 
@@ -239,7 +280,9 @@ impl Operation for PushAlongNormals {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.smooth")]
 pub struct SmoothVertices {
+    /// How far they go: 0 does nothing, 1 goes all the way.
     pub factor: f32,
+    /// How many times it is done.
     pub repeat: u32,
 }
 

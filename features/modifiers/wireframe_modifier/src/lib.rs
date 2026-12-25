@@ -26,6 +26,7 @@ impl LogicPlugin for WireframePlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.wireframe")]
 pub struct Wireframe {
+    /// The width of the bars, in meters.
     pub thickness: f32,
     /// Leaves out the faces of the mesh, to see through.
     pub replaces: bool,
@@ -44,6 +45,8 @@ impl Default for Wireframe {
 const BAR_FACES: usize = 3;
 
 impl Modifier for Wireframe {
+    /// New vertices go above and below each vertex, then above and below each corner,
+    /// inside of its face.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         if mesh.count(Domain::Corner) * BAR_FACES > LARGEST {
             return Err(ModifierError::too_large());
@@ -58,7 +61,6 @@ impl Modifier for Wireframe {
         let mut both = |place, direction, from: &Mix| {
             [half, -half].map(|side| builder.vertex(place + direction * side, from.clone()))
         };
-        // Above and below each vertex, then above and below each corner, inside of its face.
         let outside = (0..)
             .zip(&directions)
             .map(|(vertex, direction)| both(mesh.position(vertex), *direction, &Mix::copy(vertex)));

@@ -93,6 +93,14 @@ const PACKET_HEADER: usize = 34;
 const MESSAGE_HEADER: usize = 15;
 
 impl Connection {
+    /// A connection that has just been made.
+    ///
+    /// # Arguments
+    ///
+    /// * `protocol` - The messages that can go through it.
+    /// * `is_stream` - Whether the transport already sends again what is lost, and keeps the order.
+    /// * `largest` - Size of the largest packet that the transport takes.
+    /// * `now` - Time since the game started.
     pub fn new(protocol: &Protocol, is_stream: bool, largest: usize, now: Duration) -> Self {
         let channels = protocol.messages.iter().map(|message| Channel {
             is_reliable: message.is_reliable,
@@ -119,15 +127,27 @@ impl Connection {
     }
 
     /// How large the fields of a message can be together.
+    ///
+    /// # Arguments
+    ///
+    /// * `largest_packet` - Size of the largest packet that the transport takes.
+    ///
+    /// # Panics
+    ///
+    /// Panics in debug builds if `largest_packet` is smaller than the headers, which
+    /// take 49 bytes.
     pub fn largest_message(largest_packet: usize) -> usize {
         largest_packet - PACKET_HEADER - MESSAGE_HEADER
     }
 
+    /// Time for a packet to go and for its answer to come back. `None` before the first
+    /// answer.
     pub fn ping(&self) -> Option<Duration> {
         self.ping
     }
 
-    /// Share of the latest packets that did not arrive.
+    /// Share of the latest packets that did not arrive, from 0 to 1. `None` if the
+    /// transport hides it, or if no packet has been judged yet.
     pub fn loss(&self) -> Option<f32> {
         if self.is_stream || self.arrivals.is_empty() {
             return None;
@@ -137,6 +157,10 @@ impl Connection {
     }
 
     /// Whether the other end does not speak, does not listen, or cannot follow.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the game started.
     pub fn is_gone(&self, now: Duration) -> bool {
         let is_silent = now.saturating_sub(self.last_heard) > TIMEOUT;
         let is_deaf = now.saturating_sub(self.last_answer) > 2 * TIMEOUT;
@@ -144,14 +168,31 @@ impl Connection {
     }
 
     /// The other end gave a sign of life.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the game started.
     pub fn hear(&mut self, now: Duration) {
         self.last_heard = now;
     }
 
-    /// It leaves with the next packets.
+    /// Adds a message to those that leave with the next packets.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - Place of the message in the protocol.
+    /// * `body` - Its content.
+    ///
+    /// # Errors
+    ///
+    /// Fails if too many messages are already waiting. If this one had to arrive, the
+    /// connection is then broken, because the other end would never see the hole.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no message at this place in the protocol.
     pub fn send(&mut self, message: usize, body: Vec<u8>) -> Result<(), NetworkError> {
         if self.waiting.len() >= MOST_WAITING {
-            // A hole in what must arrive would never be seen.
             self.is_broken |= self.channels[message].is_reliable;
             return Err(NetworkError::new("messages come faster than they can go"));
         }
@@ -171,11 +212,19 @@ impl Connection {
     }
 
     /// An answer to send at once, if there are many packets to tell about.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the game started.
     pub fn urgent_answer(&mut self, now: Duration) -> Option<Data> {
         (self.unanswered >= MOST_UNANSWERED).then(|| self.packet(Vec::new(), now))
     }
 
     /// The packets to send now.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the game started.
     pub fn packets(&mut self, now: Duration) -> Vec<Data> {
         let mut packets = Vec::new();
         let mut messages = Vec::new();
@@ -197,7 +246,14 @@ impl Connection {
         packets
     }
 
-    /// Messages that never left, or that should have been answered by now.
+    /// Messages that never left, or that should have been answered by now. Some of the
+    /// reliable ones have to wait, but not the others, which are only useful now. Those
+    /// that are not reliable leave for good. On a stream, which loses nothing, all of
+    /// them leave at once and for good.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the game started.
     fn take_due(&mut self, now: Duration) -> Vec<SentMessage> {
         let retry = self.ping.map_or(FIRST_RETRY, |ping| ping.mul_f64(1.5));
         let retry = retry.max(SHORTEST_RETRY);
@@ -209,7 +265,6 @@ impl Connection {
             let first = *firsts.entry(message.message).or_insert(message.number);
             let is_reliable = self.channels[message.message].is_reliable && !self.is_stream;
             let is_early = is_reliable && message.number - first >= WINDOW;
-            // Those that are not reliable are only useful now.
             let is_early = is_early || size > MOST_AT_ONCE && is_reliable;
             let retry = retry * 2_u32.pow(waiting.tries.saturating_sub(1).min(LONGER_RETRIES));
             let is_late = |sent| now.saturating_sub(sent) >= retry;
@@ -220,7 +275,6 @@ impl Connection {
                 due.push(message.clone());
             }
         }
-        // The others are on their way for good.
         let (channels, is_stream) = (&self.channels, self.is_stream);
         self.waiting.retain(|waiting| {
             let is_kept = channels[waiting.message.message].is_reliable && !is_stream;
@@ -229,6 +283,12 @@ impl Connection {
         due
     }
 
+    /// Puts messages in a packet, with the answer to what arrived.
+    ///
+    /// # Arguments
+    ///
+    /// * `messages` - The messages, which may be none.
+    /// * `now` - Time since the game started.
     fn packet(&mut self, messages: Vec<SentMessage>, now: Duration) -> Data {
         let number = self.next_packet;
         self.next_packet += 1;
@@ -256,6 +316,15 @@ impl Connection {
     }
 
     /// Gives the messages that can be used now, as their kind and their content.
+    ///
+    /// # Arguments
+    ///
+    /// * `packet` - What arrived.
+    /// * `now` - Time since the game started.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the packet makes no sense. The connection cannot go on after that.
     pub fn receive(
         &mut self,
         packet: Data,
@@ -285,7 +354,14 @@ impl Connection {
         Ok(ready)
     }
 
-    /// Remembers a packet. It is not new if it arrived twice, or too late to tell.
+    /// Remembers a packet. It is not new if it arrived twice, or too late to tell. The
+    /// packets before the last one are kept as bits, which move when another one
+    /// becomes the last.
+    ///
+    /// # Arguments
+    ///
+    /// * `number` - Number of the packet.
+    /// * `now` - Time since the game started.
     fn is_new(&mut self, number: u32, now: Duration) -> bool {
         let Some(received) = &mut self.received else {
             self.received = Some(Received {
@@ -297,7 +373,6 @@ impl Connection {
         };
         if number > received.last {
             let gap = number - received.last;
-            // The bits move, and the packet that was the last one becomes one of them.
             let moved = received.before.checked_shl(gap).unwrap_or(0);
             received.before = moved | 1_u64.checked_shl(gap - 1).unwrap_or(0);
             received.last = number;
@@ -314,6 +389,12 @@ impl Connection {
         is_new
     }
 
+    /// Forgets what arrived at the other end, and measures the link.
+    ///
+    /// # Arguments
+    ///
+    /// * `answer` - What the other end tells about the packets that it got.
+    /// * `now` - Time since the game started.
     fn read_answer(&mut self, answer: Answer, now: Duration) -> Result<(), NetworkError> {
         if answer.last >= self.next_packet {
             return Err(NetworkError::new("an answer comes before its packet"));
@@ -351,6 +432,10 @@ impl Connection {
     }
 
     /// These messages arrived.
+    ///
+    /// # Arguments
+    ///
+    /// * `reliable` - The messages, as their kind and their number.
     fn forget(&mut self, reliable: &[(usize, u32)]) {
         if !reliable.is_empty() {
             self.waiting
@@ -358,6 +443,12 @@ impl Connection {
         }
     }
 
+    /// Takes a new measure into account. The ping is an average, in which the latest
+    /// measures count more.
+    ///
+    /// # Arguments
+    ///
+    /// * `ping` - The measure.
     fn measure(&mut self, ping: Duration) {
         self.ping = Some(self.ping.map_or(ping, |known| {
             known.mul_f64(1.0 - PING_WEIGHT) + ping.mul_f64(PING_WEIGHT)
@@ -366,6 +457,13 @@ impl Connection {
 }
 
 impl Channel {
+    /// Adds the messages that can be used now. Those that are not reliable are never
+    /// there twice, because packets that arrive twice were left out before.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What arrived.
+    /// * `ready` - Where to add the messages, as their kind and their content.
     fn receive(
         &mut self,
         message: SentMessage,
@@ -377,7 +475,6 @@ impl Channel {
             body,
         } = message;
         if !self.is_reliable {
-            // Packets that arrive twice were left out before.
             if !self.is_ordered || number >= self.next_received {
                 self.next_received = number.saturating_add(1);
                 ready.push((kind, body));
@@ -418,6 +515,12 @@ mod tests {
     const TICK: Duration = Duration::from_millis(20);
     const LARGEST: usize = 300;
 
+    /// A protocol with one message.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_reliable` - Whether the message always arrives.
+    /// * `is_ordered` - Whether it arrives in order.
     fn protocol(is_reliable: bool, is_ordered: bool) -> Protocol {
         Protocol {
             messages: vec![Message {
@@ -431,13 +534,62 @@ mod tests {
         }
     }
 
+    /// A copy of a packet that has not arrived yet.
+    struct Copy {
+        arrival: Duration,
+        /// Place of the end that gets it.
+        to: usize,
+        bytes: Vec<u8>,
+    }
+
+    /// Sends a packet through a link that delays, loses and copies packets.
+    ///
+    /// # Arguments
+    ///
+    /// * `packet` - The packet.
+    /// * `to` - Place of the end that gets it.
+    /// * `now` - When it leaves.
+    /// * `random` - Decides what the link does.
+    fn copies(packet: Data, to: usize, now: Duration, random: &mut Random) -> Vec<Copy> {
+        let bytes = Packet::Data(packet).write(0);
+        assert!(bytes.len() <= LARGEST);
+        let count = [0.7, 0.1].iter().filter(|it| random.draw() < **it).count();
+        let copies = (0..count).map(|_| Copy {
+            arrival: now + Duration::from_secs_f32(0.02 + random.draw() * 0.1),
+            to,
+            bytes: bytes.clone(),
+        });
+        copies.collect()
+    }
+
+    /// The numbers that an end can use once a packet arrives.
+    ///
+    /// # Arguments
+    ///
+    /// * `copy` - The packet.
+    /// * `end` - The one that gets it.
+    /// * `now` - When it arrives.
+    fn numbers_of(copy: &Copy, end: &mut Connection, now: Duration) -> Vec<u32> {
+        let Ok((_, Packet::Data(packet))) = Packet::read(&copy.bytes) else {
+            panic!("it is not what was sent");
+        };
+        let messages = end.receive(packet, now).unwrap().into_iter();
+        let numbers = messages.map(|(_, body)| u32::from_le_bytes(body.try_into().unwrap()));
+        numbers.collect()
+    }
+
     /// Sends 200 numbers through a link that delays, loses and copies packets. Gives those
     /// that arrive.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_reliable` - Whether the numbers must all arrive.
+    /// * `is_ordered` - Whether they must arrive in order.
     fn exchange(is_reliable: bool, is_ordered: bool) -> Vec<u32> {
         let protocol = protocol(is_reliable, is_ordered);
         let mut ends = [0, 1].map(|_| Connection::new(&protocol, false, LARGEST, Duration::ZERO));
         let mut random = Random::new(7);
-        let mut on_the_way: Vec<(Duration, usize, Vec<u8>)> = Vec::new();
+        let mut on_the_way = Vec::new();
         let mut arrived = Vec::new();
         for tick in 0..600_u32 {
             let now = TICK * tick;
@@ -448,27 +600,13 @@ mod tests {
             }
             for (from, end) in ends.iter_mut().enumerate() {
                 for packet in end.packets(now) {
-                    let bytes = Packet::Data(packet).write(0);
-                    assert!(bytes.len() <= LARGEST);
-                    let copies = [0.7, 0.1].iter().filter(|it| random.draw() < **it).count();
-                    for _ in 0..copies {
-                        let delay = Duration::from_secs_f32(0.02 + random.draw() * 0.1);
-                        on_the_way.push((now + delay, 1 - from, bytes.clone()));
-                    }
+                    on_the_way.extend(copies(packet, 1 - from, now, &mut random));
                 }
             }
-            on_the_way.sort_by_key(|(time, ..)| *time);
-            for (time, to, bytes) in std::mem::take(&mut on_the_way) {
-                if time > now {
-                    on_the_way.push((time, to, bytes));
-                    continue;
-                }
-                let Ok((_, Packet::Data(packet))) = Packet::read(&bytes) else {
-                    panic!("it is not what was sent");
-                };
-                for (_, body) in ends[to].receive(packet, now).unwrap() {
-                    arrived.push(u32::from_le_bytes(body.try_into().unwrap()));
-                }
+            on_the_way.sort_by_key(|copy| copy.arrival);
+            let later = on_the_way.split_off(on_the_way.partition_point(|it| it.arrival <= now));
+            for copy in std::mem::replace(&mut on_the_way, later) {
+                arrived.extend(numbers_of(&copy, &mut ends[copy.to], now));
             }
         }
         let loss = ends[0].loss().unwrap();
@@ -479,6 +617,11 @@ mod tests {
         arrived
     }
 
+    /// Whether each number is larger than the one before.
+    ///
+    /// # Arguments
+    ///
+    /// * `numbers` - The numbers.
     fn is_sorted(numbers: &[u32]) -> bool {
         numbers.is_sorted_by(|a, b| a < b)
     }
@@ -549,6 +692,7 @@ mod tests {
         assert_eq!(ends[0].loss(), Some(0.0));
     }
 
+    /// The second one speaks, but never tells what it got.
     #[test]
     fn an_end_that_cannot_follow_is_gone() {
         let mut end = Connection::new(&protocol(true, true), false, LARGEST, Duration::ZERO);
@@ -558,7 +702,6 @@ mod tests {
         assert!(!end.is_gone(Duration::ZERO));
         assert!(end.send(0, Vec::new()).is_err());
         assert!(end.is_gone(Duration::ZERO));
-        // It speaks, but never tells what it got.
         let mut end = Connection::new(&protocol(true, true), false, LARGEST, Duration::ZERO);
         end.receive(Data::default(), TIMEOUT * 2).unwrap();
         assert!(end.is_gone(TIMEOUT * 2 + TICK));

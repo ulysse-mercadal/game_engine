@@ -49,11 +49,12 @@ impl Plugin for Hands {
         "assistant hands"
     }
 
+    /// The window is told that it has the focus, since it may be behind the one of the
+    /// AI, and the moves of the real mouse are ignored.
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         let Some(beat) = self.left.pop_front() else {
             return;
         };
-        // The window may be behind the one of the AI, and the user may move the mouse.
         input.focused = true;
         input
             .events
@@ -67,6 +68,8 @@ impl Plugin for Hands {
         ctx.request_repaint();
     }
 
+    /// Of each element, only the part that is not hidden is kept: the edge of a list can
+    /// hide the rest, for instance.
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
         let window = ctx.content_rect();
         self.window = Some(window);
@@ -78,7 +81,6 @@ impl Plugin for Hands {
             let mut element = element(*id, node)?;
             element.area = element.area.intersect(window);
             if let Some((layer, area)) = seen.get(id) {
-                // The part that is not hidden by the edge of a list, for instance.
                 element.area = element.area.intersect(*area);
                 let top = ctx.layer_id_at(element.area.center());
                 if top.is_some_and(|top| top != *layer) {
@@ -93,6 +95,16 @@ impl Plugin for Hands {
 
 impl Hands {
     /// Does what a call asks during the next frames.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - What the AI asks for.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the place is out of the window, if the element is gone or out of sight, if
+    /// a key is unknown, or if the clicks, the lines or the seconds are out of their
+    /// limits.
     pub fn start(&mut self, call: &Call) -> Result<(), String> {
         let beats = match call {
             Call::Click {
@@ -128,13 +140,15 @@ impl Hands {
         Ok(())
     }
 
+    /// Whether everything that was asked for is done.
     pub fn is_done(&self) -> bool {
         self.left.is_empty()
     }
 
     /// Gives the mouse and the keyboard back to the user, with nothing held.
+    ///
+    /// What was pressed is released.
     pub fn stop(&mut self) {
-        // What was pressed is released at the end.
         let releases = self.left.drain(..).filter_map(|beat| match beat {
             Beat::Events(events) => Some(events),
             _ => None,
@@ -144,12 +158,21 @@ impl Hands {
     }
 
     /// What the window shows, one element on each line.
+    ///
+    /// # Arguments
+    ///
+    /// * `search` - A text that the elements must have. `None` for all of them.
     pub fn describe(&self, search: Option<&str>) -> String {
         let wanted = |it: &&Element| has(&it.name, search) || has(&it.value, search);
         let lines = self.elements.iter().filter(wanted).map(Element::describe);
         some_or(lines.collect(), "nothing in the window has this text")
     }
 
+    /// Where something is in the window.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What to find.
     fn place(&self, target: &Target) -> Result<Pos2, String> {
         match target {
             Target::Point { x, y } => {
@@ -196,6 +219,10 @@ impl Element {
 }
 
 /// Where each widget of the last frame reacts to the mouse, and on which layer.
+///
+/// # Arguments
+///
+/// * `ctx` - The window.
 fn seen_areas(ctx: &Context) -> HashMap<NodeId, (LayerId, Rect)> {
     ctx.viewport(|viewport| {
         let widgets = viewport.prev_pass.widgets.layers();
@@ -209,8 +236,13 @@ fn seen_areas(ctx: &Context) -> HashMap<NodeId, (LayerId, Rect)> {
     })
 }
 
-/// `None` for what says nothing, such as a frame around others, or the lines of a text, which
-/// the text gives already.
+/// What an AI reads about a part of the window. `None` for what says nothing, such as a
+/// frame around others, or the lines of a text, which the text gives already.
+///
+/// # Arguments
+///
+/// * `id` - The id of the part.
+/// * `node` - What the window tells about it to screen readers.
 fn element(id: NodeId, node: &Node) -> Option<Element> {
     if node.role() == Role::TextRun {
         return None;
@@ -241,6 +273,11 @@ fn element(id: NodeId, node: &Node) -> Option<Element> {
     })
 }
 
+/// Whether something comes from the mouse.
+///
+/// # Arguments
+///
+/// * `event` - What happened.
 fn is_from_mouse(event: &Event) -> bool {
     use Event::{MouseMoved, MouseWheel, PointerButton, PointerGone, PointerMoved};
     matches!(
@@ -249,6 +286,11 @@ fn is_from_mouse(event: &Event) -> bool {
     )
 }
 
+/// Whether something only releases a key or a button.
+///
+/// # Arguments
+///
+/// * `event` - What happened.
 fn is_release(event: &Event) -> bool {
     match event {
         Event::PointerButton { pressed, .. } | Event::Key { pressed, .. } => !pressed,
@@ -257,6 +299,12 @@ fn is_release(event: &Event) -> bool {
     }
 }
 
+/// The keys that the window knows for those that an AI holds. The control key is the
+/// command key on macOS.
+///
+/// # Arguments
+///
+/// * `modifiers` - The keys.
 fn held(modifiers: &[Modifier]) -> Modifiers {
     let modifiers = modifiers.iter().map(|modifier| match modifier {
         Modifier::Shift => Modifiers::SHIFT,
@@ -267,14 +315,32 @@ fn held(modifiers: &[Modifier]) -> Modifiers {
     modifiers.fold(Modifiers::NONE, |all, modifier| all | modifier)
 }
 
+/// The mouse goes somewhere.
+///
+/// # Arguments
+///
+/// * `place` - Where the mouse is, in the window.
 fn moved(place: Pos2) -> Beat {
     Beat::Events(vec![Event::PointerMoved(place)])
 }
 
+/// Keys are held from now on, and the others are not.
+///
+/// # Arguments
+///
+/// * `modifiers` - The keys.
 fn hold(modifiers: Modifiers) -> Beat {
     Beat::Events(vec![Event::ModifiersChanged(modifiers)])
 }
 
+/// A button of the mouse is pressed or released.
+///
+/// # Arguments
+///
+/// * `pos` - Where the mouse is.
+/// * `button` - The button.
+/// * `pressed` - Whether it is pressed.
+/// * `modifiers` - The keys that are held meanwhile.
 fn button_event(pos: Pos2, button: Button, pressed: bool, modifiers: Modifiers) -> Event {
     let button = match button {
         Button::Left => PointerButton::Primary,
@@ -289,6 +355,17 @@ fn button_event(pos: Pos2, button: Button, pressed: bool, modifiers: Modifiers) 
     }
 }
 
+/// Clicks somewhere.
+///
+/// The clicks are in the same frame, or a slow window would see them apart. A frame
+/// goes by before, for what is there to know that the mouse is over it.
+///
+/// # Arguments
+///
+/// * `place` - Where the mouse is, in the window.
+/// * `button` - The button.
+/// * `count` - How many times.
+/// * `modifiers` - The keys that are held meanwhile.
 fn click(
     place: Pos2,
     button: Button,
@@ -299,28 +376,42 @@ fn click(
         return Err(format!("`count` must be between 1 and {MOST_CLICKS}"));
     }
     let event = |pressed| button_event(place, button, pressed, modifiers);
-    // Several clicks are in the same frame, or a slow window would see them apart.
     let clicks = (0..count).flat_map(|_| [event(true), event(false)]);
     Ok(vec![
         hold(modifiers),
-        // What is there needs a frame to know that the mouse is over it.
         moved(place),
         Beat::Events(clicks.collect()),
         hold(Modifiers::NONE),
     ])
 }
 
+/// Drags something somewhere else.
+///
+/// A frame goes by before the end, for what is below to know that something is over it.
+///
+/// # Arguments
+///
+/// * `from` - Where it is.
+/// * `to` - Where it goes.
+/// * `button` - The button.
+/// * `modifiers` - The keys that are held meanwhile.
 fn drag([from, to]: [Pos2; 2], button: Button, modifiers: Modifiers) -> Vec<Beat> {
     let event =
         |place, pressed| Beat::Events(vec![button_event(place, button, pressed, modifiers)]);
     let steps = (1..=DRAG_STEPS).map(|step| from.lerp(to, step as f32 / DRAG_STEPS as f32));
     let mut beats = vec![hold(modifiers), moved(from), event(from, true)];
     beats.extend(steps.map(moved));
-    // What is below needs a frame to know that something is over it.
     beats.extend([moved(to), event(to, false), hold(Modifiers::NONE)]);
     beats
 }
 
+/// Turns the wheel of the mouse.
+///
+/// # Arguments
+///
+/// * `place` - Where the mouse is, in the window.
+/// * `lines` - How far, as lines of a text. Below 0, it goes down.
+/// * `modifiers` - The keys that are held meanwhile.
 fn scroll(place: Pos2, lines: f32, modifiers: Modifiers) -> Result<Vec<Beat>, String> {
     if !(-MOST_LINES..=MOST_LINES).contains(&lines) {
         return Err(format!(
@@ -342,6 +433,13 @@ fn scroll(place: Pos2, lines: f32, modifiers: Modifiers) -> Result<Vec<Beat>, St
     ])
 }
 
+/// Presses keys together, and releases them.
+///
+/// # Arguments
+///
+/// * `keys` - Their names.
+/// * `modifiers` - The keys that are held meanwhile.
+/// * `time` - How long they are held.
 fn press(keys: &[String], modifiers: Modifiers, time: Duration) -> Result<Vec<Beat>, String> {
     let keys = keys.iter().map(|name| {
         let key = Key::from_name(name);
@@ -359,7 +457,14 @@ fn press(keys: &[String], modifiers: Modifiers, time: Duration) -> Result<Vec<Be
     Ok(beats)
 }
 
-/// The system makes something else of the shortcuts to copy and cut.
+/// A key is pressed or released. The system makes something else of the shortcuts to
+/// copy and cut.
+///
+/// # Arguments
+///
+/// * `key` - The key.
+/// * `pressed` - Whether it is pressed.
+/// * `modifiers` - The keys that are held meanwhile.
 fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> Option<Event> {
     match key {
         Key::C if modifiers.command_only() => pressed.then_some(Event::Copy),

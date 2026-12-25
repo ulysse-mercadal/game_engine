@@ -1,9 +1,10 @@
 //! The buttons of the workspace, at the top of the window.
 
-use crate::edit_mode::{DOMAINS, select_elements};
+use crate::edit_mode::DOMAINS;
 use crate::keys;
+use crate::mesh_actions::{Parts, SetMode};
 use crate::objects;
-use crate::state::{Edited, Modeling};
+use crate::state::Modeling;
 use crate::tool::{TOGGLE, toggle_editing};
 use edit_mesh_types::Domain;
 use editor_api::egui::Ui;
@@ -26,18 +27,18 @@ impl ToolbarPart for EditModes {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let main = ctx.selection.main();
-        let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
+        let state = ctx.session.remove::<Modeling>().unwrap_or_default();
         let edited = state.edited(ctx.world, main);
         if let Some(main) = main.filter(|main| objects::can_edit(ctx.world, *main)) {
             let name = tr("Edit the mesh");
             let help = format!("{name} ({})", keys::name(ui, &[TOGGLE]));
             let button = tool_toggle(ui, Icon::Mesh, name, edited.is_some());
             if button.on_hover_text(help).clicked() && !state.is_busy() {
-                toggle_editing(&mut state, ctx.world, ctx.commands, main);
+                toggle_editing(&state, ctx.world, ctx.commands, main);
             }
         }
-        if let Some(edited) = edited {
-            elements(ui, ctx, &mut state, &edited);
+        if edited.is_some() {
+            elements(ui, ctx, &state);
         }
         ctx.session.insert(state);
         let settings = ctx.session.get_or_default::<ToolSettings>();
@@ -48,7 +49,15 @@ impl ToolbarPart for EditModes {
     }
 }
 
-fn elements(ui: &mut Ui, ctx: &mut ActionContext, state: &mut Modeling, edited: &Edited) {
+/// The buttons that choose what the user selects in a mesh, and whether they see
+/// through it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the toolbar can read and change.
+/// * `state` - What the user is doing.
+fn elements(ui: &mut Ui, ctx: &mut ActionContext, state: &Modeling) {
     for (key, domain) in DOMAINS {
         let (icon, name) = match domain {
             Domain::Vertex => (Icon::Vertex, tr("Select vertices")),
@@ -58,12 +67,18 @@ fn elements(ui: &mut Ui, ctx: &mut ActionContext, state: &mut Modeling, edited: 
         let help = format!("{name} ({})", key.symbol_or_name());
         let button = tool_toggle(ui, icon, name, state.selects == domain);
         if button.on_hover_text(help).clicked() && !state.is_busy() {
-            select_elements(ctx.commands, state, Some(edited), domain);
+            ctx.commands.act(&SetMode {
+                parts: Some(Parts::of(domain)),
+                ..SetMode::default()
+            });
         }
     }
     let name = tr("See through the mesh");
     let button = tool_toggle(ui, Icon::SeeThrough, name, state.sees_through);
     if button.on_hover_text(name).clicked() {
-        state.sees_through = !state.sees_through;
+        ctx.commands.act(&SetMode {
+            sees_through: Some(!state.sees_through),
+            ..SetMode::default()
+        });
     }
 }

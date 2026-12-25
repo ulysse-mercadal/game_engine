@@ -2,14 +2,15 @@ use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, Topology, tria
 use editor_api::{Selection, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::Entity;
-use glam::Vec2;
+use glam::{UVec2, Vec2};
 use mesh_tools_types::Selection as Selected;
-use scene_types::{Material, MeshInstance};
+use scene_types::{Image, Material, MeshInstance};
 use std::sync::Arc;
 use uv_types::{UvPoints, names};
 
 /// The mesh of the selected object, if it can be edited.
 pub struct Edited {
+    pub object: Entity,
     pub path: String,
     pub mesh: Arc<EditMesh>,
     /// Name of the image that its material shows.
@@ -24,12 +25,40 @@ impl Edited {
     /// * `world` - The scene.
     /// * `selection` - What the user selected.
     pub fn find(world: WorldView, selection: &Selection) -> Option<Self> {
-        let object = selection.main()?;
+        Self::of(world, selection.main()?)
+    }
+
+    /// The mesh of an object. `None` if it cannot be edited.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `object` - What has the mesh.
+    pub fn of(world: WorldView, object: Entity) -> Option<Self> {
         let path = world.get::<EditableMesh>(object)?.path.clone();
         let assets = world.resource::<Assets>()?;
         let mesh = assets.get::<StoredMesh>(&path)?.0.clone();
         let image = image_of(world, &assets, object, &mesh);
-        Some(Self { path, mesh, image })
+        Some(Self {
+            object,
+            path,
+            mesh,
+            image,
+        })
+    }
+
+    /// The size of its image in pixels, or of a square without any.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    pub fn size(&self, world: WorldView) -> Vec2 {
+        let assets = world.resource::<Assets>();
+        let image = self.image.as_deref();
+        let size = assets
+            .as_ref()
+            .and_then(|assets| Some(assets.get::<Image>(image?)?.size()));
+        size.map_or(Vec2::ONE, |size| UVec2::from(size).as_vec2())
     }
 }
 

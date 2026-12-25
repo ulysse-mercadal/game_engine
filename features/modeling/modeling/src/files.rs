@@ -147,6 +147,9 @@ impl FileReader<'_> {
 
     /// Follows what a file has now. What was changed here stays.
     ///
+    /// If the file has the same mesh, the one in memory stays, so that nothing is
+    /// computed again.
+    ///
     /// # Arguments
     ///
     /// * `path` - The file, from the folder of the project.
@@ -158,7 +161,6 @@ impl FileReader<'_> {
         let is_changed_here = current.is_some() && !is_same(known.as_ref(), current.as_ref());
         self.reading.lost.remove(path);
         let file = match (mesh, current) {
-            // The same one stays, so that nothing is computed again.
             (Ok(mesh), Some(current)) if *current == mesh => MeshFile::Known(current),
             (Ok(mesh), _) => {
                 let mesh = Arc::new(mesh);

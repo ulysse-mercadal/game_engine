@@ -1,6 +1,11 @@
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, triangulate};
 
-/// Cuts in triangles the faces that `takes` accepts.
+/// Cuts faces in triangles. The others stay as they are.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `takes` - Tells whether to cut each face.
 pub fn triangulate_faces(mesh: &EditMesh, takes: impl Fn(u32) -> bool) -> EditMesh {
     let mut builder = MeshBuilder::new(mesh);
     for vertex in 0..mesh.count(Domain::Vertex) as u32 {

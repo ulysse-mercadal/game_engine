@@ -15,7 +15,13 @@ const SEARCH: &str = "Rechercher un asset";
 /// In the view, over the ground and beside the crates.
 const GROUND: Pos2 = pos2(480.0, 560.0);
 
-/// Another thread reads the disk.
+/// Runs the window until a button is shown, such as the tile of a file. Another thread
+/// reads the disk.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the button says.
 fn wait_for(window: &mut Window, name: &str) {
     let start = Instant::now();
     while !is_shown(window, name) {
@@ -25,11 +31,23 @@ fn wait_for(window: &mut Window, name: &str) {
     }
 }
 
+/// Opens the folder of the models.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 pub fn open_models(window: &mut Window) {
     wait_for(window, "models");
     click(window, "models");
 }
 
+/// Drags a file somewhere in the window.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the tile of the file says.
+/// * `end` - Where to drop it.
 fn drag_to(window: &mut Window, name: &str, end: Pos2) {
     let tile = window.get_by_role_and_label(Role::Button, name);
     let start = tile.rect().center();
@@ -44,6 +62,11 @@ fn drag_to(window: &mut Window, name: &str, end: Pos2) {
     window.run_steps(4);
 }
 
+/// The path of the model that the selected object shows.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn selected_model(window: &mut Window) -> String {
     let main = window.state_mut().selection().main();
     let main = main.expect("the new object is selected");
@@ -55,6 +78,7 @@ fn selected_model(window: &mut Window) -> String {
         .clone()
 }
 
+/// A search starts from the current folder.
 #[test]
 fn files_are_found_by_folder_by_name_and_by_kind() {
     let mut window = open();
@@ -62,7 +86,6 @@ fn files_are_found_by_folder_by_name_and_by_kind() {
     assert!(is_shown(&window, "crates.gltf"));
     assert!(!is_shown(&window, "tonemap.wgsl"));
 
-    // A search starts from the current folder.
     write(&mut window, SEARCH, "TONE");
     assert!(!is_shown(&window, "tonemap.wgsl"));
     click(&mut window, "assets");
@@ -112,6 +135,7 @@ fn a_model_is_dropped_below_an_object() {
     no_message(&window);
 }
 
+/// A shader is not a model, so it changes nothing there.
 #[test]
 fn a_field_takes_files_of_its_kind() {
     let mut window = open();
@@ -135,7 +159,6 @@ fn a_field_takes_files_of_its_kind() {
     drag_to(&mut window, "crates.gltf", place);
     assert_eq!(path(&window), "models/crates.gltf");
 
-    // A shader is not a model.
     click(&mut window, "shaders");
     let place = field(&window).0;
     drag_to(&mut window, "tonemap.wgsl", place);
@@ -161,6 +184,7 @@ fn a_file_that_is_gone_is_shown() {
     assert_eq!(field.value().as_deref(), Some("Fichier introuvable"));
 }
 
+/// The scene has changes, so the editor first asks whether to save them.
 #[test]
 fn a_scene_is_opened_from_its_file() {
     let copy = Copy::new();
@@ -169,7 +193,6 @@ fn a_scene_is_opened_from_its_file() {
     let mut window = copy.open();
     wait_for(&mut window, "scenes");
     click(&mut window, "scenes");
-    // It is asked first, since there are changes.
     click(&mut window, "Nouvel objet");
     double_click(&mut window, "cave.scene");
     click(&mut window, "Ne pas enregistrer");
@@ -179,6 +202,8 @@ fn a_scene_is_opened_from_its_file() {
     no_message(&window);
 }
 
+/// A file with the same name is only replaced if the user agrees. Escape refuses, since the
+/// toolbar also has a button called "Annuler".
 #[test]
 fn files_are_brought_from_elsewhere() {
     let copy = Copy::new();
@@ -208,14 +233,12 @@ fn files_are_brought_from_elsewhere() {
     let models = copy.0.path().join("models");
     assert_eq!(std::fs::read(models.join("a.bin")).unwrap(), b"0");
 
-    // Another file with this name is only replaced if the user agrees.
     let other = file("tonemap.wgsl", "// mine");
     click(&mut window, "shaders");
     bring(&mut window, &other);
     let shader = copy.0.path().join("shaders/tonemap.wgsl");
     let before = std::fs::read_to_string(&shader).unwrap();
     wait_for(&mut window, "Remplacer");
-    // The other one is in the toolbar.
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert_eq!(std::fs::read_to_string(&shader).unwrap(), before);
     bring(&mut window, &other);

@@ -1,10 +1,8 @@
-use crate::run_all;
 use editor_api::PanelContext;
 use editor_api::egui::{Id, Rect, Sense, Ui, vec2};
 use editor_api::ui_kit::{Written, choice, size, tr, write_over};
 use engine_api::ecs::Entity;
-use engine_api::{RemoveComponent, SetComponent};
-use scene_editor_types::{layer_label, layer_names, layer_of, parent_of};
+use scene_editor_types::{ChangeLayer, layer_label, layer_names, layer_of, parent_of};
 use scene_types::Layer;
 
 /// The last lines of the list.
@@ -12,6 +10,12 @@ const NEW: &str = "New layer…";
 const INHERIT: &str = "Same as the parent";
 
 /// A list to choose the layer of the entities, or to write the name of a new one.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The entities.
 pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let writing = ui.scope_id().with("new layer");
     if ui.data(|data| data.get_temp(writing)).unwrap_or(false) {
@@ -36,8 +40,10 @@ pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     match names.get(chosen) {
         Some(name) => set_layer(ctx, entities, name),
         None if labels[chosen] == tr(INHERIT) => {
-            let changes = own.into_iter().map(RemoveComponent::new::<Layer>);
-            run_all(ctx, tr("Change the layer"), changes);
+            ctx.commands.act(&ChangeLayer {
+                objects: own,
+                layer: None,
+            });
         }
         None => {
             ui.data_mut(|data| data.insert_temp(writing, true));
@@ -46,17 +52,36 @@ pub fn layer_field(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
 }
 
 /// Whether the entity has a layer of its own instead of the one of its parent.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `entity` - The entity.
 fn can_inherit(ctx: &PanelContext, entity: Entity) -> bool {
     ctx.world.get::<Layer>(entity).is_some() && parent_of(ctx.world, entity).is_some()
 }
 
-/// `None` if they are not all in the same one.
+/// The layer of some entities. `None` if they are not all in the same one.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The entities.
 fn shared_layer(ctx: &PanelContext, entities: &[Entity]) -> Option<String> {
     let mut layers = entities.iter().map(|it| layer_of(ctx.world, *it));
     let first = layers.next()?;
     layers.all(|layer| layer == first).then_some(first)
 }
 
+/// A field to write the name of a new layer. The entities go in it once the user
+/// accepts.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The entities.
+/// * `writing` - Where the interface remembers that the user writes.
 fn new_layer(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], writing: Id) {
     let space = vec2(ui.available_width(), size::FIELD);
     let (area, _): (Rect, _) = ui.allocate_exact_size(space, Sense::hover());
@@ -72,8 +97,16 @@ fn new_layer(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], writing: 
     }
 }
 
+/// Puts the entities in a layer.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `entities` - The entities.
+/// * `name` - The name of the layer.
 fn set_layer(ctx: &mut PanelContext, entities: &[Entity], name: &str) {
-    let layer = Layer(name.to_owned());
-    let changes = entities.iter().map(|it| SetComponent::new(*it, &layer));
-    run_all(ctx, tr("Change the layer"), changes);
+    ctx.commands.act(&ChangeLayer {
+        objects: entities.to_vec(),
+        layer: Some(name.to_owned()),
+    });
 }

@@ -2,15 +2,15 @@
 
 use crate::keys::{self, is_pressed};
 use crate::menus::{bar, button, buttons, entries};
+use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
-use crate::objects::{self, CopyObjects};
 use crate::operations::choices;
 use crate::state::Modeling;
+use editor_api::ActionSettings;
 use editor_api::egui::{Id, Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Entry, Icon, menu, menu_at_pointer, tr};
-use engine_api::DespawnAll;
-use modeling_editor_types::menus;
-use scene_editor_types::ToolContext;
+use modeling_editor_types::{AddMesh, menus};
+use scene_editor_types::{DeleteObjects, ToolContext};
 
 /// What the user can do to objects without leaving the workspace.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +27,11 @@ pub struct ObjectEntry {
     pub action: ObjectAction,
 }
 
+/// A shortcut without modifiers.
+///
+/// # Arguments
+///
+/// * `key` - The key.
 const fn key(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
 }
@@ -64,7 +69,15 @@ pub const OBJECT_ENTRIES: [ObjectEntry; 5] = [
     },
 ];
 
-/// The view selects the objects by itself.
+/// Adds and changes objects, from the bar, the keys or a menu. The view selects them by
+/// itself.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `is_over` - Whether the mouse is over the view, and the keys are for it.
 pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, is_over: bool) {
     let mut choices = choices(ctx.world, ctx.extensions);
     let add = menus::ADD;
@@ -88,8 +101,12 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
         chosen = entries(ui, &choices, add.id).or(chosen.take());
     });
     if let Some(choice) = chosen {
-        let added = objects::add(ctx.world, ctx.commands, &choice);
-        state.last = added.or(state.last.take());
+        let settings = choice.settings(ctx.world, None);
+        ctx.commands.act(&AddMesh {
+            kind: choice.look.id().to_owned(),
+            settings: ActionSettings(settings.unwrap_or_default()),
+            ..AddMesh::default()
+        });
     }
     let by_key = OBJECT_ENTRIES.iter();
     let mut by_key = by_key.filter(|entry| is_over && is_pressed(ui, entry.shortcuts));
@@ -100,7 +117,15 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
     }
 }
 
-/// `label` is what the user reads for it.
+/// Does something to the selected objects.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `action` - What to do.
+/// * `label` - What the user reads for it, in English.
 pub fn run_on_objects(
     ui: &Ui,
     ctx: &mut ToolContext,
@@ -119,13 +144,13 @@ pub fn run_on_objects(
             state.object_drag = ObjectDrag::start(ctx, kind, label, pointer);
         }
         ObjectAction::Duplicate => {
-            let copies = CopyObjects(selected.to_vec());
-            ctx.commands.run(tr(label), copies);
+            let objects = selected.to_vec();
+            ctx.commands.act(&CopyMeshes { objects });
             state.moves_copies = true;
         }
         ObjectAction::Delete => {
-            let delete = DespawnAll(selected.to_vec());
-            ctx.commands.run(tr(label), delete);
+            let objects = selected.to_vec();
+            ctx.commands.act(&DeleteObjects { objects });
         }
     }
 }

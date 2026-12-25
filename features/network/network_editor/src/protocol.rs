@@ -1,8 +1,9 @@
 //! Edits the script of the scene, as blocks or as text. Both show the same file.
 
+use crate::actions::CreateGame;
 use crate::blocks::BlockEditor;
 use crate::code::CodeEditor;
-use crate::file::{SceneScript, new_game};
+use crate::file::SceneScript;
 use editor_api::egui::{Rect, RichText, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{Button, ButtonKind, Icon, Theme, empty_state, small_choice, tr, tr_with};
 use editor_api::{Panel, PanelContext};
@@ -48,38 +49,10 @@ impl Panel for ProtocolPanel {
         }
         self.header(ui);
         match self.mode {
-            Mode::Blocks => match &self.file.script {
-                Ok(script) => {
-                    let edited = self.blocks.ui(ui, script, ctx);
-                    if let Some(text) = edited.text {
-                        let command = self.file.write(text);
-                        let label = tr("Change the protocol");
-                        match edited.gesture {
-                            Some(gesture) => ctx.commands.drag(gesture, label, command),
-                            None => ctx.commands.run(label, command),
-                        }
-                    }
-                    if edited.wants_code {
-                        self.mode = Mode::Lua;
-                    }
-                }
-                Err(problem) => {
-                    let line = problem.split_once(": ");
-                    let text = match line {
-                        Some((line, problem)) if line.parse::<usize>().is_ok() => {
-                            let names = [("line", &line as _), ("problem", &problem as _)];
-                            tr_with("Line {line}: {problem}", &names)
-                        }
-                        _ => problem.clone(),
-                    };
-                    let help = tr("Blocks come back once the text is right.");
-                    ui.colored_label(Theme::of(ui).error, text);
-                    ui.label(RichText::new(help).color(Theme::of(ui).secondary));
-                }
-            },
+            Mode::Blocks => self.show_blocks(ui, ctx),
             Mode::Lua => {
-                if let Some(command) = self.code.ui(ui, &self.file) {
-                    ctx.commands.run(tr("Change the protocol"), command);
+                if let Some(written) = self.code.ui(ui, &self.file) {
+                    ctx.commands.act(&written);
                 }
             }
         }
@@ -87,6 +60,35 @@ impl Panel for ProtocolPanel {
 }
 
 impl ProtocolPanel {
+    /// Shows the script as blocks, or why it cannot be.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `ctx` - What the panel can read and change.
+    fn show_blocks(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let script = match &self.file.script {
+            Ok(script) => script,
+            Err(problem) => return show_problem(ui, problem),
+        };
+        let edited = self.blocks.ui(ui, script, ctx);
+        if let Some(text) = edited.text {
+            let written = self.file.write(text);
+            match edited.gesture {
+                Some(gesture) => ctx.commands.act_during(gesture, &written),
+                None => ctx.commands.act(&written),
+            }
+        }
+        if edited.wants_code {
+            self.mode = Mode::Lua;
+        }
+    }
+
+    /// Lets the user choose between blocks and text, and tells which file they change.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
     fn header(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let labels = Mode::ALL.map(Mode::label);
@@ -99,7 +101,31 @@ impl ProtocolPanel {
     }
 }
 
-/// For a scene without any protocol.
+/// Tells why the script cannot be shown as blocks.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `problem` - What is wrong with the text, which can start with the number of a line.
+fn show_problem(ui: &mut Ui, problem: &str) {
+    let text = match problem.split_once(": ") {
+        Some((line, problem)) if line.parse::<usize>().is_ok() => {
+            let names = [("line", &line as _), ("problem", &problem as _)];
+            tr_with("Line {line}: {problem}", &names)
+        }
+        _ => problem.to_owned(),
+    };
+    let help = tr("Blocks come back once the text is right.");
+    ui.colored_label(Theme::of(ui).error, text);
+    ui.label(RichText::new(help).color(Theme::of(ui).secondary));
+}
+
+/// Offers to create a protocol, for a scene without any.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
 fn propose_game(ui: &mut Ui, ctx: &mut PanelContext) {
     let area = ui.available_rect_before_wrap();
     let title = tr("This scene is played alone");
@@ -110,9 +136,7 @@ fn propose_game(ui: &mut Ui, ctx: &mut PanelContext) {
     let mut inside = ui.new_child(UiBuilder::new().max_rect(place));
     let create = Button::new(tr("Create a protocol")).icon(Icon::Add);
     let create = create.kind(ButtonKind::Main).wide().show(&mut inside);
-    if create.clicked()
-        && let Some(command) = new_game(ctx.world)
-    {
-        ctx.commands.run(tr("Create a protocol"), command);
+    if create.clicked() {
+        ctx.commands.act(&CreateGame {});
     }
 }

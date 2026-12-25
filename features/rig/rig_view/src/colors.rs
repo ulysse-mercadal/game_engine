@@ -34,7 +34,7 @@ impl Colors {
     ///
     /// # Arguments
     ///
-    /// * `revision` - the one of the mesh
+    /// * `revision` - The one of the mesh.
     pub fn of(&self, revision: u64) -> Option<&Buffer> {
         self.buffers.get(&revision)
     }
@@ -59,8 +59,8 @@ impl Extractor for ExtractColors {
 ///
 /// # Arguments
 ///
-/// * `ctx` - what the user wants to see, and the scene
-/// * `old` - those of the last frame
+/// * `ctx` - What the user wants to see, and the scene.
+/// * `old` - Those of the last frame.
 fn update(ctx: &ExtractContext, old: Option<Colors>) -> Option<Colors> {
     let painted = ctx.settings.get::<PaintedWeights>()?;
     let modified = ctx.world.resource::<ModifiedMeshes>()?;
@@ -99,8 +99,8 @@ fn update(ctx: &ExtractContext, old: Option<Colors>) -> Option<Colors> {
 ///
 /// # Arguments
 ///
-/// * `ctx` - what has the last frame
-/// * `buffers` - by revision of the mesh
+/// * `ctx` - What has the last frame.
+/// * `buffers` - By revision of the mesh.
 fn still_drawn(ctx: &ExtractContext, mut buffers: HashMap<u64, Buffer>) -> HashMap<u64, Buffer> {
     let meshes = ctx.inputs.get::<SceneMeshes>();
     let batches = meshes.into_iter().flat_map(|meshes| &meshes.batches);
@@ -113,9 +113,9 @@ fn still_drawn(ctx: &ExtractContext, mut buffers: HashMap<u64, Buffer>) -> HashM
 ///
 /// # Arguments
 ///
-/// * `modified` - what has the weights
-/// * `vertices` - for each vertex that is drawn, the one of the mesh that it comes from
-/// * `bone` - the name of the bone
+/// * `modified` - What has the weights.
+/// * `vertices` - For each vertex that is drawn, the one of the mesh that it comes from.
+/// * `bone` - The name of the bone.
 fn weights(modified: &Modified, vertices: &[u32], bone: &str) -> Vec<f32> {
     let weights = modified.mesh.weights();
     let group = weights.group(bone);
@@ -127,8 +127,8 @@ fn weights(modified: &Modified, vertices: &[u32], bone: &str) -> Vec<f32> {
 ///
 /// # Arguments
 ///
-/// * `device` - the card
-/// * `weights` - one for each vertex
+/// * `device` - The card.
+/// * `weights` - One for each vertex.
 fn send(device: &Device, weights: &[f32]) -> Option<Buffer> {
     let contents: &[u8] = bytemuck::cast_slice(weights);
     let is_sent = !contents.is_empty() && contents.len() as u64 <= device.limits().max_buffer_size;

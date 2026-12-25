@@ -22,7 +22,6 @@ impl EditorPlugin for WeldEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Weld",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -30,6 +29,7 @@ impl EditorPlugin for WeldEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Link)
+        .named("Weld")
         .added_elsewhere()
         .field(
             FieldLook::new("distance", "Merge closer than")
@@ -37,4 +37,5 @@ fn look() -> ComponentLook {
                 .at_least(0.0)
                 .decimals(4),
         )
+        .main(&["distance"])
 }

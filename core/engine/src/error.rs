@@ -37,6 +37,10 @@ pub enum PluginError {
 
 impl PluginError {
     /// Panic of a plugin that did not give its id yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What the plugin said.
     pub(crate) fn unknown(message: String) -> Self {
         Self::Panic {
             plugin: "unknown",

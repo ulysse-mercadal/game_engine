@@ -1,17 +1,24 @@
 //! An AI that uses the editor, from the program it speaks with.
 
+use crate::animation::{frames, open_animation};
 use crate::scenes::Copy;
 use crate::window::*;
 use ai_link::{Client, Content, Place, Reply};
-use editor_api::egui::{Key, Modifiers};
-use engine_api::Input;
+use animation_types::Curves;
+use edit_mesh_types::{EditableMesh, StoredMesh};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use engine_api::ecs::{ChildOf, Entity};
-use scene_types::MeshInstance;
+use engine_api::{Assets, Input};
+use glam::Vec3;
+use scene_types::{Filter, Image, Material, MeshInstance, Transform};
 use serde_json::{Value, json};
 use skeleton_types::Binding;
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
+
+/// What an AI waits for.
+pub type Asked = JoinHandle<(Client, Reply)>;
 
 /// An editor, and an AI that is connected to it.
 pub struct Session {
@@ -22,7 +29,8 @@ pub struct Session {
 }
 
 impl Session {
-    fn new() -> Self {
+    /// A session on a copy of the project.
+    pub fn new() -> Self {
         let project = Copy::new();
         let window = project.open();
         Self::of(project, window)
@@ -50,19 +58,40 @@ impl Session {
     }
 
     /// Asks for something, and draws the window until there is an answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the tool.
+    /// * `arguments` - What it needs.
     fn ask(&mut self, name: &str, arguments: Value) -> Reply {
+        let asked = self.begin(name, arguments);
+        self.finish(asked)
+    }
+
+    /// Asks for something, without waiting for the answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The tool.
+    /// * `arguments` - What it gets.
+    pub fn begin(&mut self, name: &str, arguments: Value) -> Asked {
         let mut client = self.client.take().expect("one call at a time");
         let call = json!({ "name": name, "arguments": arguments });
-        let asked = thread::spawn(move || {
+        thread::spawn(move || {
             let reply = client.call(&call);
             (client, reply)
-        });
+        })
+    }
+
+    /// Draws the window until there is an answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `asked` - What [`begin`](Self::begin) gave.
+    pub fn finish(&mut self, asked: Asked) -> Reply {
         let start = Instant::now();
         while !asked.is_finished() {
-            assert!(
-                start.elapsed() < Duration::from_secs(30),
-                "{name} has no end"
-            );
+            assert!(start.elapsed() < Duration::from_secs(30), "it has no end");
             self.window.run_steps(1);
             thread::sleep(Duration::from_millis(1));
         }
@@ -71,13 +100,24 @@ impl Session {
         reply
     }
 
-    /// The same, for what must work.
+    /// Asks for something that must work. Returns the text of the answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the tool.
+    /// * `arguments` - What it needs.
     pub fn get(&mut self, name: &str, arguments: Value) -> String {
         let reply = self.ask(name, arguments);
         assert!(!reply.is_error, "{name}: {}", text(&reply));
         text(&reply)
     }
 
+    /// Asks for something that must fail. Returns why it did.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the tool.
+    /// * `arguments` - What it needs.
     pub fn refused(&mut self, name: &str, arguments: Value) -> String {
         let reply = self.ask(name, arguments.clone());
         assert!(reply.is_error, "{name} {arguments}: {}", text(&reply));
@@ -85,6 +125,10 @@ impl Session {
     }
 
     /// Clicks on what has this name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     fn click(&mut self, name: &str) {
         let found = self.get("read_window", json!({ "search": name }));
         let line = found
@@ -96,7 +140,12 @@ impl Session {
     }
 }
 
-fn text(reply: &Reply) -> String {
+/// The text of an answer, with the type of the images.
+///
+/// # Arguments
+///
+/// * `reply` - The answer.
+pub fn text(reply: &Reply) -> String {
     let texts = reply.content.iter().map(|content| match content {
         Content::Text { text } => &**text,
         Content::Image { mime_type, .. } => mime_type,
@@ -190,6 +239,7 @@ fn an_ai_uses_the_window() {
     session.refused("click", json!({ "target": { "x": -5, "y": 400 } }));
 }
 
+/// The button is at the bottom of the properties.
 #[test]
 fn an_ai_does_not_click_on_what_is_out_of_sight() {
     let mut session = Session::new();
@@ -201,7 +251,6 @@ fn an_ai_does_not_click_on_what_is_out_of_sight() {
         }],
     }));
     let found = session.get("read_window", json!({}));
-    // The bottom of the properties.
     let line = found
         .lines()
         .find(|line| line.contains("Ajouter un composant"));
@@ -260,6 +309,7 @@ fn an_ai_plays_the_game() {
     assert!(!input.keys.is_held(engine_api::Key::W));
 }
 
+/// Changes are not lost without a word.
 #[test]
 fn files_and_scenes_stay_in_the_project() {
     let mut session = Session::new();
@@ -283,7 +333,6 @@ fn files_and_scenes_stay_in_the_project() {
     session.get("open_scene", open.clone());
     find(session.window.state().world(), "Torch");
 
-    // Changes are not lost without a word.
     let changed = json!({ "label": "Essai", "changes": [{ "do": "create", "name": "New" }] });
     session.get("change_scene", changed);
     session.refused("open_scene", open);
@@ -323,17 +372,17 @@ fn the_user_decides_who_connects() {
     assert!(why.contains("Connexion d'une IA"), "{why}");
 }
 
+/// The words can be in the language of the user too.
 #[test]
 fn an_ai_finds_an_action_and_learns_its_settings() {
     let mut session = Session::new();
     let found = session.get("search_actions", json!({ "words": "align some objects" }));
     let first = found.lines().next().unwrap();
     assert!(first.starts_with("scene.align \"Align\""), "{found}");
-    // In the language of the user too.
     let found = session.get("search_actions", json!({ "words": "dupliquer" }));
     assert!(found.starts_with("scene.duplicate"), "{found}");
     let all = session.get("search_actions", json!({}));
-    assert!(all.contains("scene.add_entity, scene.add_file"), "{all}");
+    assert!(all.contains("scene.add_entity, scene.duplicate"), "{all}");
     let none = session.get("search_actions", json!({ "words": "xylophone" }));
     assert!(none.starts_with("nothing"), "{none}");
 
@@ -348,6 +397,7 @@ fn an_ai_finds_an_action_and_learns_its_settings() {
     session.refused("describe_actions", names);
 }
 
+/// An action without objects is for what the last one selected.
 #[test]
 fn actions_go_one_after_the_other_and_are_undone_as_one() {
     let mut session = Session::new();
@@ -355,7 +405,6 @@ fn actions_go_one_after_the_other_and_are_undone_as_one() {
     let actions = json!([
         { "action": "scene.add_entity", "settings": { "name": "House" } },
         { "action": "scene.add_entity", "settings": { "name": "Door", "parent": "$1" } },
-        // What the last one selected.
         { "action": "scene.duplicate" },
         { "action": "scene.rename", "settings": { "name": "Window" } },
         { "action": "scene.set_parent", "settings": { "objects": ["$2"] } },
@@ -402,7 +451,7 @@ fn an_action_that_fails_takes_back_those_before() {
             "sous lui-même",
         ),
         (
-            "scene.add_file",
+            "asset.add",
             json!({ "path": "nowhere.txt" }),
             "ne peut pas devenir",
         ),
@@ -427,8 +476,52 @@ fn an_action_that_fails_takes_back_those_before() {
     assert!(described.contains("\"has unsaved changes\": false"));
 }
 
+#[test]
+fn an_ai_places_objects_and_changes_their_components() {
+    let mut session = Session::new();
+    let object = session.window.state().world();
+    let object = find(object, "Lamp");
+    let place = |session: &Session| {
+        *session
+            .window
+            .state()
+            .world()
+            .get::<Transform>(object)
+            .unwrap()
+    };
+    let before = place(&session);
+    let objects = json!([format!("{object:?}")]);
+    let values = json!([{ "scale": [1.0, 2.0, 3.0] }]);
+    let set = json!({ "objects": objects, "component": "scene.transform", "values": values });
+    let actions = json!([
+        { "action": "scene.select", "settings": { "objects": objects } },
+        { "action": "scene.move", "settings": { "by": [0.0, 1.0, 0.0] } },
+        { "action": "component.set", "settings": set },
+        { "action": "scene.scale", "settings": { "by": [2.0, 1.0, 1.0] } },
+    ]);
+    session.get(
+        "run_actions",
+        json!({ "label": "Plus haut", "actions": actions }),
+    );
+    let after = place(&session);
+    assert_eq!(after.scale, Vec3::new(2.0, 2.0, 3.0));
+    assert_eq!(after.rotation, before.rotation);
+    assert!((after.translation - before.translation - Vec3::Y).length() < 1e-4);
+
+    let set = json!({ "component": "no.such", "values": [{}] });
+    let actions = json!([{ "action": "component.set", "settings": set }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": actions }));
+    assert!(why.contains("no.such"), "{why}");
+    undo(&mut session.window);
+    assert_eq!(place(&session), before);
+}
+
 /// Any object of the scene that shows a mesh.
-fn object_with_mesh(window: &Window) -> Entity {
+///
+/// # Arguments
+///
+/// * `window` - The window.
+pub fn object_with_mesh(window: &Window) -> Entity {
     let meshes = window.state().world().query::<(Entity, &MeshInstance)>();
     meshes.iter().next().expect("the scene has a mesh").0
 }
@@ -481,9 +574,12 @@ fn every_action_is_described() {
     assert!(names.len() >= 10, "{all}");
     let read = session.get("describe_actions", json!({ "actions": names }));
     let read: Vec<Value> = serde_json::from_str(&read).unwrap();
+    let mut kinds = Vec::new();
     for action in read {
         let id = &action["action"];
         assert!(action["about"] != "", "{id} says nothing");
+        let of_action = action["kinds"].as_object().into_iter().flatten();
+        kinds.extend(of_action.map(|(kind, _)| json!({ "action": id, "kind": kind })));
         for (name, setting) in action["settings"].as_object().unwrap() {
             assert!(
                 setting["about"].is_string(),
@@ -491,4 +587,350 @@ fn every_action_is_described() {
             );
         }
     }
+    let read = session.get("describe_actions", json!({ "actions": kinds }));
+    let read: Vec<Value> = serde_json::from_str(&read).unwrap();
+    let silent = read.iter().flat_map(|action| {
+        let kind = &action["kind"];
+        let settings = kind["settings"].as_object().unwrap().iter();
+        let silent = settings.filter(|(_, setting)| !setting["about"].is_string());
+        let silent = silent.map(move |(name, _)| format!("{}.{name}", kind["kind"]));
+        silent.chain((kind["about"] == "").then(|| kind["kind"].to_string()))
+    });
+    let silent: Vec<_> = silent.collect();
+    assert!(silent.is_empty(), "nothing is said of {silent:#?}");
+}
+
+/// Runs actions together, and returns what they answered.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+/// * `actions` - Each one with its settings.
+pub fn run(session: &mut Session, actions: Value) -> String {
+    let settings = json!({ "label": "Essai", "actions": actions });
+    session.get("run_actions", settings)
+}
+
+#[test]
+fn an_ai_animates_an_object() {
+    let mut session = Session::new();
+    let lamp = find(session.window.state().world(), "Lamp");
+    let height = json!({ "component": "scene.transform", "property": "translation", "channel": 1 });
+    let curve = json!({ "object": format!("{lamp:?}"), "curve": height });
+    let with = |more: Value| {
+        let mut curve = curve.clone();
+        curve["keys"] = more;
+        json!([curve])
+    };
+    let keys = json!([
+        { "frame": 1.0, "value": 0.0, "interpolation": "linear" },
+        { "frame": 11.0, "value": 2.0 },
+    ]);
+    run(
+        &mut session,
+        json!([
+            { "action": "animation.set_keys", "settings": { "curves": with(keys) } },
+            { "action": "animation.move_keys", "settings": {
+                "keys": with(json!([1])), "frames": 10.0, "value": 1.0, "is_copy": true,
+            } },
+            { "action": "animation.add_curve_modifier", "settings": {
+                "curves": [curve], "kind": "cycles",
+            } },
+            { "action": "animation.set_length", "settings": { "end": 48 } },
+        ]),
+    );
+    let world = session.window.state().world();
+    let curves = world.get::<Curves>(lamp).unwrap().clone();
+    let points = curves.0[0].keys.iter().map(|key| (key.frame, key.value));
+    let points: Vec<_> = points.collect();
+    assert_eq!(points, [(1.0, 0.0), (11.0, 2.0), (21.0, 3.0)]);
+    assert_eq!(curves.0[0].keys[2].interpolation, "linear");
+    assert_eq!(curves.0[0].modifiers.len(), 1);
+
+    let wrong = json!([{ "action": "animation.change_curve_modifier", "settings": {
+        "curves": [curve], "modifier": 0, "settings": { "nothing": 1.0 },
+    } }]);
+    let wrong = json!({ "label": "Non", "actions": wrong });
+    let why = session.refused("run_actions", wrong);
+    assert!(why.contains("after"), "{why}");
+    let wrong = json!([{ "action": "animation.set_keys", "settings": {
+        "curves": [{ "curve": height, "keys": [] }],
+    } }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": wrong }));
+    assert!(why.contains("Il manque `curves[0].object`"), "{why}");
+    undo(&mut session.window);
+    assert!(session.window.state().world().get::<Curves>(lamp).is_none());
+}
+
+#[test]
+fn an_ai_makes_and_changes_a_material() {
+    let mut session = Session::new();
+    let object = {
+        let objects = session.window.state().world();
+        let objects = objects.query::<(Entity, &MeshInstance)>();
+        objects.iter().next().expect("the model has objects").0
+    };
+    let name = |session: &Session| {
+        let world = session.window.state().world();
+        world.get::<MeshInstance>(object).unwrap().material.clone()
+    };
+    let old = name(&session);
+    let slot = "material.color";
+    let actions = json!([
+        { "action": "material.make_editable", "settings": { "object": format!("{object:?}") } },
+        { "action": "material.change", "settings": { "material": "$1.answer", "metallic": 1.0 } },
+        { "action": "material.create_image", "settings": {
+            "material": "$1.answer", "slot": slot, "size": 16,
+        } },
+        { "action": "material.change_image", "settings": { "image": "$3.answer", "is_smooth": false } },
+    ]);
+    run(&mut session, actions);
+    let path = name(&session);
+    assert!(path.starts_with("materials/"), "{path}");
+    let material = {
+        let assets = session.window.state().world().resource::<Assets>().unwrap();
+        let material = assets.get::<Material>(&path).unwrap().clone();
+        let image = material.images.color.as_ref().unwrap();
+        let image = assets.get::<Image>(image).unwrap();
+        assert_eq!(image.size(), [16, 16]);
+        assert_eq!(image.filter, Filter::Pixelated);
+        material
+    };
+    assert_eq!(material.metallic, 1.0);
+
+    let wrong = json!([{ "action": "material.set_image", "settings": {
+        "material": path, "slot": "no.such",
+    } }]);
+    let wrong = json!({ "label": "Non", "actions": wrong });
+    let why = session.refused("run_actions", wrong);
+    assert!(why.contains("material.normal"), "{why}");
+    undo(&mut session.window);
+    assert_eq!(name(&session), old);
+}
+
+#[test]
+fn an_ai_writes_the_protocol_of_a_network_game() {
+    let mut session = Session::new();
+    let made = run(
+        &mut session,
+        json!([
+            { "action": "network.create" },
+            { "action": "network.write_script", "settings": { "text": "function (" } },
+            { "action": "network.read_script" },
+        ]),
+    );
+    assert!(made.contains("network/game.lua"), "{made}");
+    assert!(made.contains("\"problem\":\"1: "), "{made}");
+    assert!(made.contains("\"text\":\"function (\""), "{made}");
+    let changed = json!([{ "action": "network.write_script", "settings": {
+        "text": "", "expected": "something else",
+    } }]);
+    let changed = json!({ "label": "Non", "actions": changed });
+    let why = session.refused("run_actions", changed);
+    assert!(why.contains("autre programme"), "{why}");
+    undo(&mut session.window);
+    let none = json!([{ "action": "network.read_script" }]);
+    session.refused("run_actions", json!({ "label": "Lire", "actions": none }));
+}
+
+#[test]
+fn an_ai_paints_an_object() {
+    let mut session = Session::new();
+    let object = object_with_mesh(&session.window);
+    let object = json!(format!("{object:?}"));
+    let line = |more: Value| {
+        let mut settings = json!({ "object": object, "color": [1, 0, 0], "radius": 3 });
+        let all = settings.as_object_mut().unwrap();
+        all.extend(more.as_object().unwrap().clone());
+        json!({ "action": "paint.stroke", "settings": settings })
+    };
+    let texture = json!({ "object": object, "slot": "material.color", "size": 32 });
+    let made = run(
+        &mut session,
+        json!([
+            { "action": "paint.create_texture", "settings": texture },
+            line(json!({ "points": [[4, 16], [28, 16]] })),
+        ]),
+    );
+    let name = made.split_once(" \"").map(|(_, rest)| rest);
+    let name = name.and_then(|rest| rest.split('"').next());
+    let name = name.unwrap_or_else(|| panic!("{made}")).to_owned();
+    let color = |session: &Session, x: usize, y: usize| {
+        let assets = session.window.state().world().resource::<Assets>().unwrap();
+        let image = assets.get::<Image>(&name).unwrap();
+        image.pixels()[(y * 32 + x) * 4 + 1]
+    };
+    let before = color(&session, 16, 2);
+    assert!(color(&session, 16, 16) < before);
+
+    let nowhere = json!([line(json!({ "points": [[500, 500]] }))]);
+    let nowhere = json!({ "label": "Non", "actions": nowhere });
+    let why = session.refused("run_actions", nowhere);
+    assert!(why.contains("ne touche rien"), "{why}");
+    let wrong = json!([line(json!({ "points": [[4, 4]], "brush": "no.such" }))]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": wrong }));
+    assert!(why.contains("n’existe pas"), "{why}");
+}
+
+#[test]
+fn an_ai_paints_the_weights_of_a_bone() {
+    let mut session = Session::new();
+    let object = object_with_mesh(&session.window);
+    let name = json!(format!("{object:?}"));
+    let bone = |y| {
+        let settings = json!({ "place": [0.0, y, 0.0], "name": "Leg" });
+        json!({ "action": "rig.add_bone", "settings": settings })
+    };
+    let paint = |bone: &str, points: Value| {
+        let settings = json!({ "object": name, "bone": bone, "points": points });
+        json!({ "action": "rig.paint_weights", "settings": settings })
+    };
+    let alone = json!({ "label": "Non", "actions": [paint("Leg", json!([]))] });
+    session.refused("run_actions", alone);
+    let attach = json!({ "objects": [name], "bone": "$1" });
+    let actions = json!([
+        bone(0.0),
+        { "action": "rig.attach", "settings": attach },
+        { "action": "rig.paint_weights", "settings": {
+            "object": name, "bone": "Leg", "weight": 0.25, "keeps_sum": false,
+        } },
+    ]);
+    run(&mut session, actions);
+    let world = session.window.state().world();
+    let mesh = world.get::<EditableMesh>(object).unwrap().path.clone();
+    let assets = world.resource::<Assets>().unwrap();
+    let mesh = &assets.get::<StoredMesh>(&mesh).unwrap().0;
+    assert_eq!(mesh.weights().groups(), ["Leg"]);
+    let count = mesh.positions().len() as u32;
+    assert!((0..count).all(|vertex| (mesh.weights().value(vertex, 0) - 0.25).abs() < 1e-3));
+    drop(assets);
+
+    let far = paint("Leg", json!([[900.0, 0.0, 0.0]]));
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": [far] }));
+    assert!(why.contains("ne touche rien"), "{why}");
+    let wrong = paint("Arm", json!([]));
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": [wrong] }));
+    assert!(why.contains("Leg"), "{why}");
+}
+
+#[test]
+fn an_ai_waits_for_the_user_to_end_a_gesture() {
+    let mut session = Session::new();
+    let press = |pressed| Event::PointerButton {
+        pos: session_middle(),
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    session.window.event(Event::PointerMoved(session_middle()));
+    session.window.event(press(true));
+    let create = json!({ "label": "Non", "changes": [{ "do": "create" }] });
+    for (name, arguments) in [
+        ("save_scene", json!({ "path": "scenes/new.scene" })),
+        ("control_game", json!({ "action": "start" })),
+        ("use_menu", json!({ "item": "save_scene" })),
+        ("change_scene", create),
+        (
+            "write_file",
+            json!({ "path": "scenes/new.scene", "content": "" }),
+        ),
+        ("select_objects", json!({ "objects": [] })),
+    ] {
+        let why = session.refused(name, arguments);
+        assert!(why.contains("middle of a change"), "{name}: {why}");
+    }
+    session.window.event(press(false));
+    session.get("control_game", json!({ "action": "start" }));
+}
+
+/// A place of the window where nothing happens when the user presses there.
+fn session_middle() -> Pos2 {
+    pos2(2.0, 2.0)
+}
+
+#[test]
+fn a_game_does_not_start_behind_a_dialog() {
+    let mut session = Session::new();
+    session.get("use_menu", json!({ "item": "save_scene_as" }));
+    let why = session.refused("control_game", json!({ "action": "start" }));
+    assert!(why.contains("dialog"), "{why}");
+}
+
+#[test]
+fn a_component_without_a_value_stays_as_it_is() {
+    let mut session = Session::new();
+    let lamp = find(session.window.state().world(), "Lamp");
+    let old = light_of(&session.window, lamp);
+    let same = json!([{ "do": "set", "object": format!("{lamp:?}"), "component": "light.point" }]);
+    session.get("change_scene", json!({ "label": "Rien", "changes": same }));
+    assert_eq!(light_of(&session.window, lamp), old);
+}
+
+#[test]
+fn what_an_ai_changes_is_recorded_as_keys() {
+    let (window, lamp) = open_animation();
+    let mut session = Session::of(Copy::new(), window);
+    click(&mut session.window, "Enregistrer les changements en clés");
+    let place = json!({ "translation": [9.0, 0.0, 0.0] });
+    let settings = json!({
+        "do": "set", "object": format!("{lamp:?}"), "component": "scene.transform", "value": place,
+    });
+    let settings = json!({ "label": "Déplacer", "changes": [settings] });
+    session.get("change_scene", settings);
+    assert_eq!(frames(&session.window, lamp, "translation", 0).len(), 1);
+    undo(&mut session.window);
+    assert!(frames(&session.window, lamp, "translation", 0).is_empty());
+}
+
+/// The editor never waits for an operation in the same frame, so the test also checks
+/// actions that take several frames.
+#[test]
+fn an_ai_models_a_mesh() {
+    let mut session = Session::new();
+    session.window.state_mut().set_patience(Duration::ZERO);
+    let facing_up = json!({ "object": "$1", "parts": "Faces", "facing": [0, 1, 0] });
+    let extrude = json!({
+        "object": "$1", "kind": "mesh.extrude", "settings": { "offset": [0, 0.5, 0] },
+    });
+    let made = run(
+        &mut session,
+        json!([
+            { "action": "mesh.add", "settings": { "kind": "mesh.add_cube", "name": "Tower" } },
+            { "action": "mesh.select", "settings": facing_up },
+            { "action": "mesh.operate", "settings": extrude },
+            { "action": "mesh.read", "settings": { "object": "$1" } },
+            { "action": "modifier.add", "settings": {
+                "object": "$1", "kind": "modifier.subdivision",
+            } },
+        ]),
+    );
+    assert!(made.contains("\"faces\":10"), "{made}");
+    let world = session.window.state().world();
+    let tower = find(world, "Tower");
+    assert_eq!(world.sources::<ChildOf>(tower).len(), 1);
+    let tower_modifier = world.sources::<ChildOf>(tower)[0];
+
+    let old = json!({ "object": format!("{tower:?}"), "elements": [0], "version": "0" });
+    let old = json!([{ "action": "mesh.select", "settings": old }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": old }));
+    assert!(why.contains("relisez"), "{why}");
+    let again = json!({ "settings": { "offset": [0, 2.0, 0] } });
+    let modifier_id = format!("{tower_modifier:?}");
+    let modifier = json!({ "modifier": modifier_id, "settings": { "levels": 2 } });
+    let changed = run(
+        &mut session,
+        json!([
+            { "action": "modifier.set", "settings": modifier },
+            { "action": "mesh.change_last", "settings": again },
+            { "action": "mesh.read", "settings": { "object": format!("{tower:?}") } },
+            { "action": "modifier.apply", "settings": { "modifier": modifier_id } },
+        ]),
+    );
+    assert!(changed.contains("2.5"), "{changed}");
+    let world = session.window.state().world();
+    assert!(!world.is_alive(tower_modifier) && world.is_alive(tower));
+    undo(&mut session.window);
+    undo(&mut session.window);
+    let world = session.window.state().world();
+    assert!(!world.is_alive(tower));
 }

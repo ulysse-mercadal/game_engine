@@ -10,7 +10,12 @@ use serde_json::Map;
 /// Types inside types, further than any that is edited by hand.
 const MAX_DEPTH: usize = 16;
 
-/// As it is saved. `None` for the types that have no obvious value.
+/// The value that a type starts with, as it is saved. `None` for the types that have no
+/// obvious one.
+///
+/// # Arguments
+///
+/// * `info` - The type.
 pub fn first_value(info: &'static TypeInfo) -> Option<Value> {
     value_of(info, MAX_DEPTH)
 }
@@ -19,8 +24,8 @@ pub fn first_value(info: &'static TypeInfo) -> Option<Value> {
 ///
 /// # Arguments
 ///
-/// * `info` - the type of the item
-/// * `look` - how the list is shown, with the fields of its items
+/// * `info` - The type of the item.
+/// * `look` - How the list is shown, with the fields of its items.
 pub fn first_item(info: &'static TypeInfo, look: Option<&FieldLook>) -> Option<Value> {
     let mut item = first_value(info)?;
     for field in look.into_iter().flat_map(|look| &look.fields) {
@@ -40,11 +45,25 @@ pub fn first_item(info: &'static TypeInfo, look: Option<&FieldLook>) -> Option<V
     Some(item)
 }
 
-/// The same for a variant of an enum, with its name.
+/// The value that a variant of an enum starts with, with its name.
+///
+/// # Arguments
+///
+/// * `variant` - The type of the variant.
 pub fn first_variant(variant: &'static VariantInfo) -> Option<Value> {
     variant_of(variant, MAX_DEPTH)
 }
 
+/// The same as [`first_value`], down to a depth.
+///
+/// A type of glam only gets one if its parts are simple, numbers or booleans: a matrix full
+/// of zeros is of no use.
+///
+/// # Arguments
+///
+/// * `info` - The type.
+/// * `depth` - How many types can still be inside each other. It stops the types that
+///   contain themselves.
 fn value_of(info: &'static TypeInfo, depth: usize) -> Option<Value> {
     let depth = depth.checked_sub(1)?;
     if let Some(value) = known_value(info.type_path()) {
@@ -53,7 +72,6 @@ fn value_of(info: &'static TypeInfo, depth: usize) -> Option<Value> {
     match info {
         TypeInfo::Struct(info) if is_glam(info.type_path()) => {
             let parts = info.iter().map(|part| value_of(part.type_info()?, depth));
-            // A matrix full of zeros is of no use.
             let parts = parts.map(|part| part.filter(is_simple));
             parts.collect::<Option<Vec<_>>>().map(Value::from)
         }
@@ -74,6 +92,11 @@ fn value_of(info: &'static TypeInfo, depth: usize) -> Option<Value> {
     }
 }
 
+/// The first value of the types that have nothing inside, and of rotations.
+///
+/// # Arguments
+///
+/// * `path` - The path of the type.
 fn known_value(path: &str) -> Option<Value> {
     match path {
         "bool" => Some(false.into()),
@@ -86,18 +109,40 @@ fn known_value(path: &str) -> Option<Value> {
     }
 }
 
+/// Whether a type is a vector, a matrix or something else of glam.
+///
+/// # Arguments
+///
+/// * `path` - The path of the type.
 fn is_glam(path: &str) -> bool {
     path.starts_with("glam::")
 }
 
+/// Whether a value is a single number or a box to check.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn is_simple(value: &Value) -> bool {
     value.is_number() || value.is_boolean()
 }
 
+/// Whether an enum is `Option`.
+///
+/// # Arguments
+///
+/// * `module` - The module that it comes from.
 pub fn is_option(module: Option<&str>) -> bool {
     module == Some("core::option")
 }
 
+/// The same as [`first_variant`], down to a depth.
+///
+/// # Arguments
+///
+/// * `variant` - The type of the variant.
+/// * `depth` - How many types can still be inside each other. It stops the types that
+///   contain themselves.
 fn variant_of(variant: &'static VariantInfo, depth: usize) -> Option<Value> {
     let content = match variant {
         VariantInfo::Unit(info) => return Some(info.name().into()),
@@ -108,6 +153,13 @@ fn variant_of(variant: &'static VariantInfo, depth: usize) -> Option<Value> {
     Some(Value::Object(content.into_iter().collect()))
 }
 
+/// The first value of each field of a struct. `None` if one of them has none.
+///
+/// # Arguments
+///
+/// * `fields` - The fields.
+/// * `depth` - How many types can still be inside each other. It stops the types that
+///   contain themselves.
 fn fields_of(fields: impl Iterator<Item = &'static NamedField>, depth: usize) -> Option<Value> {
     let fields = fields.map(|field| {
         let value = value_of(field.type_info()?, depth)?;
@@ -116,7 +168,14 @@ fn fields_of(fields: impl Iterator<Item = &'static NamedField>, depth: usize) ->
     fields.collect::<Option<Map<_, _>>>().map(Value::Object)
 }
 
-/// A single item is saved without a list around it.
+/// The first value of each item of a tuple. `None` if one of them has none. A single
+/// item is saved without a list around it.
+///
+/// # Arguments
+///
+/// * `items` - The items.
+/// * `depth` - How many types can still be inside each other. It stops the types that
+///   contain themselves.
 fn items_of(items: impl Iterator<Item = &'static UnnamedField>, depth: usize) -> Option<Value> {
     let items = items.map(|item| value_of(item.type_info()?, depth));
     let mut items = items.collect::<Option<Vec<_>>>()?;

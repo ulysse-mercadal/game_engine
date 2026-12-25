@@ -25,7 +25,13 @@ struct Studio {
 }
 
 impl Studio {
-    /// A cube in front of the camera.
+    /// A cube in front of the camera. Its mesh to draw is computed in the background,
+    /// so a few frames pass first.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The card that draws.
+    /// * `mesh` - The mesh of the cube.
     fn new(gpu: &'static Gpu, mesh: EditMesh) -> Self {
         let mut engine = Engine::default();
         let plugins = [
@@ -58,7 +64,6 @@ impl Studio {
             renderer,
             object,
         };
-        // The mesh to draw is computed in the background.
         for _ in 0..4 {
             studio.engine.update(Duration::ZERO);
             studio.engine.world().resource::<Tasks>().unwrap().wait();
@@ -66,6 +71,11 @@ impl Studio {
         studio
     }
 
+    /// Draws a frame, and gives its pixels.
+    ///
+    /// # Arguments
+    ///
+    /// * `edited` - What is edited, if any.
     fn draw(&mut self, edited: Option<EditedMesh>) -> Vec<u8> {
         match edited {
             Some(edited) => self.renderer.settings.insert(edited),
@@ -76,6 +86,11 @@ impl Studio {
         self.gpu.read(&image.texture).unwrap()
     }
 
+    /// What tells the renderer that the cube is edited.
+    ///
+    /// # Arguments
+    ///
+    /// * `selects` - The kind of the elements that the user selects.
     fn edited(&self, selects: Domain) -> EditedMesh {
         EditedMesh {
             object: self.object,
@@ -86,45 +101,66 @@ impl Studio {
     }
 }
 
+/// How many pixels have a wanted color.
+///
+/// # Arguments
+///
+/// * `image` - The pixels.
+/// * `is_wanted` - Whether a color is wanted.
 fn count(image: &[u8], is_wanted: impl Fn([u8; 3]) -> bool) -> usize {
     let pixels = image.chunks_exact(4);
     pixels.filter(|it| is_wanted([it[0], it[1], it[2]])).count()
 }
 
+/// How many pixels have the color of the selection.
+///
+/// # Arguments
+///
+/// * `image` - The pixels.
 fn green(image: &[u8]) -> usize {
     count(image, |[r, g, b]| g > 150 && r < 100 && b < 150)
 }
 
+/// How many pixels have the color of what is not selected.
+///
+/// # Arguments
+///
+/// * `image` - The pixels.
 fn black(image: &[u8]) -> usize {
     count(image, |color| color.iter().all(|part| *part < 60))
 }
 
+/// A cube with something selected.
+///
+/// # Arguments
+///
+/// * `selection` - What to select in it.
 fn select(selection: impl Fn(&EditMesh) -> Selection) -> EditMesh {
     let mut mesh = cube();
     selection(&mesh).write(&mut mesh);
     mesh
 }
 
+/// The corner in front of the camera is selected. No edge has both of its ends
+/// selected.
 #[test]
 fn what_is_selected_stands_out() {
     for gpu in render_testing::all() {
-        // The corner in front of the camera.
         let mut studio = Studio::new(gpu, select(|it| Selection::of_vertices(it, |v| v == 7)));
         let without = studio.draw(None);
         let with = studio.draw(Some(studio.edited(Domain::Vertex)));
         assert!(green(&with) > 20, "{}", green(&with));
         assert!(black(&with) > black(&without) + 50);
-        // No edge has both of its ends selected.
         let edges = studio.draw(Some(studio.edited(Domain::Edge)));
         assert_eq!(green(&edges), 0);
         assert!(black(&edges) > black(&with));
     }
 }
 
+/// The selected corner is on the other side of the cube.
 #[test]
 fn what_is_behind_is_only_seen_through() {
     for gpu in render_testing::all() {
-        // The corner on the other side of the cube.
         let mut studio = Studio::new(gpu, select(|it| Selection::of_vertices(it, |v| v == 0)));
         let edited = studio.edited(Domain::Vertex);
         let hidden = studio.draw(Some(edited.clone()));

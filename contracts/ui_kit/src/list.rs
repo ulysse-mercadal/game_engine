@@ -30,6 +30,15 @@ pub struct ListItems<'a> {
 }
 
 impl<'a> ListItems<'a> {
+    /// Starts a list.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the list. With its position, it names each item for screen
+    ///   readers.
+    /// * `indent` - The one of the lines, see
+    ///   [`Property::indent`](crate::Property::indent).
+    /// * `count` - How many items there are.
     pub fn new(name: &'a str, indent: f32, count: usize) -> Self {
         Self {
             name,
@@ -41,7 +50,13 @@ impl<'a> ListItems<'a> {
         }
     }
 
-    /// `content` draws the item. Its first line is as tall as `height`.
+    /// Draws the next item, with its handle and the button that removes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `height` - The height of its first line.
+    /// * `content` - What draws the item.
     pub fn item<R>(&mut self, ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui) -> R) -> R {
         let index = self.areas.len();
         let line = next_line(ui, height);
@@ -59,7 +74,13 @@ impl<'a> ListItems<'a> {
         drawn.inner
     }
 
-    /// Once every item is drawn.
+    /// Ends the list, once every item is drawn. Returns what the user did.
+    ///
+    /// A drag also stops with the Escape key, and nothing moves then.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
     pub fn end(self, ui: &Ui) -> Option<ItemAction> {
         let Some((from, handle)) = &self.dragged else {
             return self.action;
@@ -73,11 +94,20 @@ impl<'a> ListItems<'a> {
             return None;
         }
         self.show_place(ui, place);
-        // A drag also stops with the Escape key.
         let is_dropped = handle.drag_stopped() && ui.input(|input| input.pointer.any_released());
         is_dropped.then_some(ItemAction::Move { from, to })
     }
 
+    /// Draws the handle of an item, and follows its drag.
+    ///
+    /// The focus follows an item that has just moved down to this place, which is not
+    /// moved again in the same frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `line` - The first line of the item.
+    /// * `index` - The position of the item.
     fn handle(&mut self, ui: &Ui, line: Rect, index: usize) {
         let theme = Theme::of(ui);
         let center = pos2(line.left() + MARGIN + self.indent - HANDLE, line.center().y);
@@ -96,7 +126,6 @@ impl<'a> ListItems<'a> {
             theme.muted
         };
         Icon::Handle.paint(ui, center, CHEVRON, color);
-        // The focus follows an item that has just moved down to this place.
         if response.has_focus() && self.action.is_none() {
             self.move_with_keys(ui, response.id, index);
         }
@@ -108,6 +137,12 @@ impl<'a> ListItems<'a> {
     }
 
     /// The arrows of the keyboard move the item that has the focus.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the list is.
+    /// * `id` - The id of the handle.
+    /// * `index` - The position of the item.
     fn move_with_keys(&mut self, ui: &Ui, id: Id, index: usize) {
         let filter = EventFilter {
             vertical_arrows: true,
@@ -127,11 +162,22 @@ impl<'a> ListItems<'a> {
         }
     }
 
+    /// The id of the handle of an item.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the list is.
+    /// * `index` - The position of the item.
     fn handle_id(&self, ui: &Ui, index: usize) -> Id {
         ui.scope_id().with(("handle", index))
     }
 
-    /// A line where the item would go.
+    /// Draws a line where the item would go.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `place` - How many items are above.
     fn show_place(&self, ui: &Ui, place: usize) {
         let y = match self.areas.get(place) {
             Some(area) => area.top(),
@@ -150,8 +196,16 @@ pub enum ListAction {
     Reset,
 }
 
-/// The buttons of a list, on the line of its title. `line` comes from [`next_line`].
-/// Those that cannot be used are not there.
+/// The buttons of a list, on the line of its title. Those that cannot be used are not
+/// there.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `line` - The one of the title. It comes from [`next_line`].
+/// * `name` - What the list has.
+/// * `can_add` - Whether an item can be added.
+/// * `is_changed` - Whether the list can be reset.
 pub fn list_buttons(
     ui: &Ui,
     line: Rect,
@@ -172,6 +226,11 @@ pub fn list_buttons(
 }
 
 /// Where the next line of a panel goes, before it is drawn.
+///
+/// # Arguments
+///
+/// * `ui` - The panel.
+/// * `height` - The height of the line.
 pub fn next_line(ui: &Ui, height: f32) -> Rect {
     let area = ui.available_rect_before_wrap();
     Rect::from_min_size(area.min, Vec2::new(area.width(), height))

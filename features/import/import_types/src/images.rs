@@ -24,6 +24,15 @@ pub fn image_size(content: &[u8]) -> Result<[u32; 2], ImportError> {
 }
 
 /// Reads the content of an image file.
+///
+/// # Arguments
+///
+/// * `content` - What is in the file.
+///
+/// # Errors
+///
+/// Fails if the format is not known, if the content is damaged, or if the image is too
+/// large.
 pub fn decode_image(content: &[u8]) -> Result<Image, ImportError> {
     let failed = |error: &dyn std::fmt::Display| ImportError::new(error.to_string());
     let reader = ImageReader::new(Cursor::new(content)).with_guessed_format();

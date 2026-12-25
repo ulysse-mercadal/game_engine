@@ -2,7 +2,6 @@
 
 mod actions;
 mod drop;
-mod edits;
 mod hierarchy;
 mod marks;
 mod orbit;
@@ -86,6 +85,11 @@ impl AssetKind for SceneFiles {
     }
 }
 
+/// How the panels show the components of the scene.
+///
+/// Those that are hidden are shown elsewhere, or are not for the user. The name is above the
+/// components, and the hierarchy shows the links. The hierarchy and the top of the properties
+/// show what is hidden or inactive, and the layer.
 fn looks() -> [ComponentLook; 11] {
     let layers = FieldLook::new("layers", "Visible layers")
         .kind(FieldKind::Layer)
@@ -114,11 +118,9 @@ fn looks() -> [ComponentLook; 11] {
             .field(FieldLook::new("near", "Near plane").unit("m"))
             .field(FieldLook::new("priority", "Priority"))
             .field(layers),
-        // The name is above the components, and the hierarchy shows the links.
         ComponentLook::hidden("scene.name"),
         ComponentLook::hidden("engine.child_of"),
         ComponentLook::hidden("scene.global_transform"),
-        // The hierarchy and the top of the properties show these.
         ComponentLook::hidden("scene.hidden"),
         ComponentLook::hidden("scene.layer"),
         ComponentLook::hidden("scene.drawn_meshes"),

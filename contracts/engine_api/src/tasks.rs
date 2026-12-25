@@ -2,6 +2,7 @@ use ecs::{Resource, catch_panic};
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 /// More threads would mostly wait for the disk, and take the memory of large files.
 const MOST_THREADS: usize = 4;
@@ -37,29 +38,47 @@ type Job = Box<dyn FnOnce() + Send>;
 
 /// The result of what [`Tasks::start`] started. Without it, what did not begin never will.
 #[derive(Debug)]
-pub struct Task<T>(Arc<Mutex<Option<Result<T, String>>>>);
+pub struct Task<T>(Arc<Outcome<T>>);
+
+#[derive(Debug)]
+struct Outcome<T> {
+    result: Mutex<Option<Result<T, String>>>,
+    /// Told when the result is there.
+    is_done: Condvar,
+}
 
 impl Default for Tasks {
     fn default() -> Self {
         let cores = thread::available_parallelism().map_or(1, usize::from);
-        // One stays free for the frames.
-        let threads = cores.saturating_sub(1).clamp(1, MOST_THREADS);
+        let free_for_the_frames = 1;
+        let threads = cores
+            .saturating_sub(free_for_the_frames)
+            .clamp(1, MOST_THREADS);
         Self(Arc::new(Pool::new(threads)))
     }
 }
 
 impl Tasks {
-    /// Runs `run` on another thread, once those that came before leave one.
+    /// Runs `run` on another thread, once those that came before leave one. If the
+    /// system refuses a thread, it runs before this returns.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - The work to do.
     pub fn start<T: Send + 'static>(&self, run: impl FnOnce() -> T + Send + 'static) -> Task<T> {
-        let result = Arc::new(Mutex::new(None));
-        let wanted = Arc::downgrade(&result);
+        let outcome = Arc::new(Outcome {
+            result: Mutex::new(None),
+            is_done: Condvar::new(),
+        });
+        let wanted = Arc::downgrade(&outcome);
         self.0.add(Box::new(move || {
-            if let Some(result) = wanted.upgrade() {
+            if let Some(outcome) = wanted.upgrade() {
                 let done = catch_panic(run);
-                *lock(&result) = Some(done);
+                *lock(&outcome.result) = Some(done);
+                outcome.is_done.notify_all();
             }
         }));
-        Task(result)
+        Task(outcome)
     }
 
     /// How many were started since the beginning.
@@ -87,6 +106,11 @@ impl State {
 }
 
 impl Pool {
+    /// Makes a pool that has no thread yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `threads` - How many tasks run at the same time, at most.
     fn new(threads: usize) -> Self {
         Self {
             state: Mutex::default(),
@@ -95,6 +119,12 @@ impl Pool {
         }
     }
 
+    /// Adds a task, and starts a thread for it if there is room. If the system refuses
+    /// the thread, every task that waits runs right away, and the frame has to wait.
+    ///
+    /// # Arguments
+    ///
+    /// * `job` - The task.
     fn add(self: &Arc<Self>, job: Job) {
         let mut state = lock(&self.state);
         state.waiting.push_back(job);
@@ -107,15 +137,14 @@ impl Pool {
         let pool = self.clone();
         let thread = thread::Builder::new().name("engine task".to_owned());
         if thread.spawn(move || pool.work()).is_err() {
-            // The system has no room for a thread, so the frame has to wait.
             self.work();
         }
     }
 
-    /// Does what waits, until nothing does.
+    /// Does what waits, until nothing does. What a task captured or gives can also
+    /// panic when nobody wants it anymore, so such a panic is ignored.
     fn work(&self) {
         while let Some(job) = self.next() {
-            // What a job captured or gives can also panic when nobody wants it anymore.
             _ = catch_panic(job);
         }
     }
@@ -137,10 +166,27 @@ impl Pool {
 impl<T> Task<T> {
     /// The result, once it is done, or why it panicked. It is only given once.
     pub fn take(&self) -> Option<Result<T, String>> {
-        lock(&self.0).take()
+        lock(&self.0.result).take()
+    }
+
+    /// The same, but waits a little for it. What is fast is then done at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `longest` - How long to wait at most.
+    pub fn take_within(&self, longest: Duration) -> Option<Result<T, String>> {
+        let result = lock(&self.0.result);
+        let is_done = &self.0.is_done;
+        let waited = is_done.wait_timeout_while(result, longest, |result| result.is_none());
+        waited.unwrap_or_else(PoisonError::into_inner).0.take()
     }
 }
 
+/// Takes a mutex, even after a panic.
+///
+/// # Arguments
+///
+/// * `mutex` - The mutex.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -150,6 +196,11 @@ mod tests {
     use super::*;
     use std::sync::mpsc::channel;
 
+    /// Tasks with their own threads.
+    ///
+    /// # Arguments
+    ///
+    /// * `threads` - How many tasks run at the same time, at most.
     fn tasks(threads: usize) -> Tasks {
         Tasks(Arc::new(Pool::new(threads)))
     }
@@ -164,6 +215,16 @@ mod tests {
             assert_eq!(task.take(), Some(Ok(index * 2)));
             assert_eq!(task.take(), None);
         }
+    }
+
+    #[test]
+    fn a_result_is_waited_for_a_little() {
+        let tasks = tasks(1);
+        let (end, is_over) = channel();
+        let task = tasks.start(move || is_over.recv().is_ok());
+        assert_eq!(task.take_within(Duration::from_millis(1)), None);
+        end.send(()).unwrap();
+        assert_eq!(task.take_within(Duration::from_secs(60)), Some(Ok(true)));
     }
 
     #[test]

@@ -27,6 +27,12 @@ pub struct ReplaceMesh {
 }
 
 impl ReplaceMesh {
+    /// A mesh that comes from a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The path of the file.
+    /// * `mesh` - The mesh.
     pub fn new(path: impl Into<String>, mesh: EditMesh) -> Self {
         Self {
             path: path.into(),

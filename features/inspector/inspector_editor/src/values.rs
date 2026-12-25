@@ -1,4 +1,5 @@
-use crate::fields::{self, Options};
+use crate::fields::{self, Field, Options};
+use crate::summary::main_values;
 use editor_api::PanelContext;
 use editor_api::egui::Ui;
 use engine_api::ecs::Value;
@@ -27,5 +28,22 @@ impl ValueEditor for ValueFields {
         edit.map(|edit| ValueChange {
             gesture: edit.gesture,
         })
+    }
+
+    fn summary(
+        &self,
+        ui: &Ui,
+        ctx: &mut PanelContext,
+        value: &Value,
+        About { component, look }: About,
+    ) -> String {
+        let Some(shown) = look.filter(|look| !look.main.is_empty()) else {
+            return String::new();
+        };
+        let id = ui.scope_id().with(("inspector.value", component.id));
+        let options = Options::read(ui, ctx, id, look, value);
+        let info = Some((component.type_info)());
+        let owner = Field::whole(info, None, &Value::Null, &options);
+        main_values(value, owner, shown)
     }
 }
