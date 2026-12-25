@@ -1,10 +1,11 @@
 //! The influence of bones, painted in the workspace "Weights".
 
 use crate::bones::{CRATE, add_bone, open_with_tool};
+use crate::painting::draw_in_a_frame;
 use crate::window::*;
 use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Key, Modifiers, Pos2, pos2, vec2};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
@@ -80,6 +81,27 @@ fn paint(window: &mut Window, from: Pos2) {
     window.run_steps(3);
 }
 
+/// Clicks while Ctrl is held.
+///
+/// # Arguments
+///
+/// * `window` - the window of the editor
+/// * `place` - where to click
+fn click_with_control(window: &mut Window, place: Pos2) {
+    window.hover_at(place);
+    window.run_steps(1);
+    for pressed in [true, false] {
+        window.input_mut().events.push(Event::PointerButton {
+            pos: place,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::COMMAND,
+        });
+        window.run_steps(1);
+    }
+    window.run_steps(2);
+}
+
 #[test]
 fn a_stroke_gives_weight_to_the_selected_bone_and_is_undone_at_once() {
     let (mut window, object, _) = open_weights();
@@ -141,6 +163,47 @@ fn a_click_beside_the_mesh_selects_and_paints_nothing() {
     let before = mesh(&window, object);
     click_at(&mut window, pos2(120.0, 700.0));
     assert!(Arc::ptr_eq(&mesh(&window, object), &before));
-    assert_ne!(window.state_mut().selection().main(), Some(object));
+    assert_eq!(window.state_mut().selection().main(), None);
     no_message(&window);
+}
+
+#[test]
+fn two_strokes_of_a_frame_are_undone_one_after_the_other() {
+    let (mut window, object, _) = open_weights();
+    write_number(&mut window, "Rayon", "300");
+    write_number(&mut window, "Force", "0.5");
+    let before = mesh(&window, object);
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let first = mesh(&window, object);
+    assert_ne!(*first, *before);
+    undo(&mut window);
+    draw_in_a_frame(
+        &mut window,
+        &[&[CENTER], &[CENTER, CENTER + vec2(40.0, 0.0)]],
+    );
+    assert_ne!(*mesh(&window, object), *first);
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *first);
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *before);
+}
+
+#[test]
+fn a_long_stroke_can_be_in_a_single_frame() {
+    let (mut window, object, _) = open_weights();
+    write_number(&mut window, "Rayon", "300");
+    let before = mesh(&window, object);
+    draw_in_a_frame(&mut window, &[&[CENTER, CENTER + vec2(60.0, 0.0)]]);
+    assert_ne!(*mesh(&window, object), *before);
+}
+
+#[test]
+fn a_click_with_control_paints_the_bone_that_is_there() {
+    let (mut window, object, [first, second]) = open_weights();
+    let before = mesh(&window, object);
+    for (y, bone) in [(520.0, first), (400.0, second), (520.0, first)] {
+        click_with_control(&mut window, pos2(565.0, y));
+        assert_eq!(window.state_mut().selection().main(), Some(bone));
+    }
+    assert_eq!(*mesh(&window, object), *before);
 }

@@ -68,6 +68,7 @@ impl ViewTool for WeightTool {
                     world: ctx.world,
                     commands: ctx.commands,
                     extensions: ctx.extensions,
+                    selection: ctx.selection,
                     settings: &mut settings,
                     painting: &mut painting,
                     target: &target,

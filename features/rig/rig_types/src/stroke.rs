@@ -41,9 +41,11 @@ pub struct StrokeTarget<'a> {
     pub bone: &'a str,
     /// All those that pull the mesh. The other groups of vertices never change.
     pub bones: &'a HashSet<String>,
-    /// Paints the other side of the mesh along X too, for the bone of the other side.
+    /// Paints the other side of the mesh along X too, for the bone of the other side. A bone in the
+    /// middle gets both sides, and nothing more happens if the mesh does not follow the other bone.
     pub is_symmetric: bool,
-    /// Keeps the sum of the weights of each vertex, by changing those of the other bones.
+    /// Makes the weights of the bones of each vertex add up to 1, by changing those of the other
+    /// bones. A vertex that follows no other one keeps what the brush gave.
     pub keeps_sum: bool,
 }
 
@@ -60,8 +62,8 @@ pub struct WeightStroke {
     mesh: EditMesh,
     /// The bone, then the one of the other side if it is not the same.
     painted: Vec<Painted>,
-    /// The vertex on the other side for each vertex. Empty without symmetry.
-    twins: Vec<Option<u32>>,
+    /// The vertices on the other side for each vertex. Empty without symmetry.
+    twins: Vec<Vec<u32>>,
     around: Vec<Vec<u32>>,
     /// Whether each group is one of the bones.
     is_bone: Vec<bool>,
@@ -89,14 +91,16 @@ impl WeightStroke {
     pub fn new(mesh: &EditMesh, target: &StrokeTarget) -> Self {
         let old = mesh.weights();
         let mut groups = old.groups().to_vec();
-        let other = opposite_side(target.bone).filter(|name| target.bones.contains(name));
-        let other = other.filter(|_| target.is_symmetric);
+        let other = opposite_side(target.bone).filter(|_| target.is_symmetric);
+        let is_followed = |name: &String| target.bones.contains(name);
+        let is_symmetric = target.is_symmetric && other.as_ref().is_none_or(is_followed);
+        let other = other.filter(is_followed);
         let painted = std::iter::once(target.bone.to_owned()).chain(other);
         let painted = painted.map(|name| Painted::new(mesh, group_of(&mut groups, name)));
         let painted = painted.collect();
         Self {
             painted,
-            twins: match target.is_symmetric {
+            twins: match is_symmetric {
                 true => twins(mesh.positions()),
                 false => Vec::new(),
             },
@@ -118,16 +122,24 @@ impl WeightStroke {
     /// * `touched` - the vertices below the brush, each one once
     /// * `brush` - what the user holds
     pub fn mark(&mut self, touched: &[Touch], brush: &WeightBrush) {
-        let twins = touched.iter().filter_map(|touch| {
-            let vertex = (*self.twins.get(touch.vertex as usize)?)?;
-            Some(Touch { vertex, ..*touch })
+        let twins = touched.iter().flat_map(|touch| {
+            let twins = self.twins.get(touch.vertex as usize);
+            let twins = twins.into_iter().flatten();
+            twins.map(|vertex| Touch {
+                vertex: *vertex,
+                ..*touch
+            })
         });
-        let twins: Vec<_> = twins.collect();
+        let twins = strongest(twins);
         self.has_changed |= match self.painted.as_mut_slice() {
             [one, other] => {
                 one.mark(touched, brush, &self.around) | other.mark(&twins, brush, &self.around)
             }
-            [one] => one.mark(&strongest(touched, &twins), brush, &self.around),
+            [one] => one.mark(
+                &strongest(touched.iter().chain(&twins).copied()),
+                brush,
+                &self.around,
+            ),
             _ => false,
         };
     }
@@ -274,15 +286,14 @@ fn average(weights: &[f32], vertices: impl Iterator<Item = (u32, f32)>) -> Optio
     (total > 0.0).then(|| sum / total)
 }
 
-/// The vertices of two lists, with the strongest amount for those that are in both.
+/// Each vertex once, with its strongest amount.
 ///
 /// # Arguments
 ///
-/// * `one` - vertices that the brush touches
-/// * `other` - those of the other side
-fn strongest(one: &[Touch], other: &[Touch]) -> Vec<Touch> {
+/// * `touched` - vertices, that can be there several times
+fn strongest(touched: impl Iterator<Item = Touch>) -> Vec<Touch> {
     let mut all: BTreeMap<u32, f32> = BTreeMap::new();
-    for touch in one.iter().chain(other) {
+    for touch in touched {
         let amount = all.entry(touch.vertex).or_default();
         *amount = amount.max(touch.amount);
     }
@@ -322,19 +333,28 @@ fn with_groups(mesh: &EditMesh, groups: Vec<String>) -> EditMesh {
     mesh
 }
 
-/// The vertex on the other side along X for each vertex. One in the middle is its own.
+/// The vertices on the other side along X for each vertex. There are several where the mesh has
+/// some at the same place, and one in the middle is its own.
 ///
 /// # Arguments
 ///
 /// * `points` - where the vertices are
-fn twins(points: &[Vec3]) -> Vec<Option<u32>> {
+fn twins(points: &[Vec3]) -> Vec<Vec<u32>> {
     let largest = points.iter().map(|point| point.abs().max_element());
     let mut near = NearPoints::new(largest.fold(0.0, f32::max) * SAME_PLACE);
+    let mut together: Vec<Vec<u32>> = vec![Vec::new(); points.len()];
     for (index, point) in (0..).zip(points) {
-        near.insert(*point, index);
+        let first = near.find(*point).unwrap_or_else(|| {
+            near.insert(*point, index);
+            index
+        });
+        together[first as usize].push(index);
     }
     let others = points.iter().map(|point| point * Vec3::new(-1.0, 1.0, 1.0));
-    others.map(|point| near.find(point)).collect()
+    let others = others.map(|point| near.find(point));
+    others
+        .map(|first| first.map_or_else(Vec::new, |first| together[first as usize].clone()))
+        .collect()
 }
 
 /// The vertices that share an edge with each vertex.
@@ -461,6 +481,33 @@ mod tests {
         };
         let mesh = paint("hip", true, &[&[(0, 1.0)]], &remove);
         assert_eq!([0, twin].map(|it| weight(&mesh, it, "hip")), [0.0; 2]);
+    }
+
+    #[test]
+    fn nothing_spills_when_the_other_bone_is_not_there() {
+        let bones = ["hip", "Leg.L"].map(str::to_owned).into();
+        let target = StrokeTarget {
+            bone: "Leg.L",
+            bones: &bones,
+            is_symmetric: true,
+            keeps_sum: true,
+        };
+        let mut stroke = WeightStroke::new(&body(), &target);
+        let touch = Touch {
+            vertex: 0,
+            amount: 1.0,
+        };
+        stroke.mark(&[touch], &DRAW);
+        let mesh = stroke.result().unwrap();
+        let painted = (0..8).filter(|vertex| weight(&mesh, *vertex, "Leg.L") > 0.0);
+        assert_eq!(painted.collect::<Vec<_>>(), [0]);
+    }
+
+    #[test]
+    fn vertices_at_the_same_place_are_painted_together_on_the_other_side() {
+        let points = [Vec3::X, Vec3::NEG_X, Vec3::X, Vec3::NEG_X, Vec3::Y];
+        let expected = [vec![1, 3], vec![0, 2], vec![1, 3], vec![0, 2], vec![4]];
+        assert_eq!(twins(&points), expected);
     }
 
     #[test]
