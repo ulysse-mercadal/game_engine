@@ -20,6 +20,11 @@ pub struct Property<'a> {
 }
 
 impl<'a> Property<'a> {
+    /// A line of a panel, with a label and a field.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the field changes.
     pub fn new(label: &'a str) -> Self {
         Self {
             label,
@@ -29,13 +34,22 @@ impl<'a> Property<'a> {
         }
     }
 
-    /// The value is not the one of a new component: an arrow brings it back.
+    /// Shows an arrow that brings the value back, and the label in the color of the
+    /// text.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_changed` - Whether the value is not the one of a new component.
     pub fn changed(mut self, is_changed: bool) -> Self {
         self.is_changed = is_changed;
         self
     }
 
-    /// Distance from the labels that are not in a group. The fields stay aligned.
+    /// Moves the label. The fields stay aligned.
+    ///
+    /// # Arguments
+    ///
+    /// * `indent` - Distance from the labels that are not in a group.
     pub fn indent(mut self, indent: f32) -> Self {
         self.indent = indent;
         self
@@ -47,7 +61,12 @@ impl<'a> Property<'a> {
         self
     }
 
-    /// `field` draws the control. Also returns whether the arrow was clicked.
+    /// Draws the line. Also returns whether the arrow was clicked.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `field` - What draws the control.
     pub fn show<R>(self, ui: &mut Ui, field: impl FnOnce(&mut Ui) -> R) -> (R, bool) {
         let is_stacked = self.needs_room && ui.available_width() < NARROW;
         let width = ui.available_width();
@@ -71,6 +90,12 @@ impl<'a> Property<'a> {
         (field(&mut inside), is_reset)
     }
 
+    /// Writes the label. It is also in a tooltip if there is no room for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `area` - Where to write.
     fn draw_label(&self, ui: &Ui, area: Rect) {
         let theme = Theme::of(ui);
         let color = match (ui.is_enabled(), self.is_changed) {
@@ -87,6 +112,12 @@ impl<'a> Property<'a> {
         }
     }
 
+    /// Draws the arrow. Returns whether it was clicked.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `area` - Where to draw it.
     fn reset_button(&self, ui: &mut Ui, area: Rect) -> bool {
         let id = ui.scope_id().with(("reset", self.label));
         let name = tr_with("Reset {name}", &[("name", &self.label)]);
@@ -120,12 +151,25 @@ pub fn beside<A, B>(
 }
 
 /// The place of a small button after a line.
+///
+/// # Arguments
+///
+/// * `line` - The line.
 pub(crate) fn gutter(line: Rect) -> Rect {
     let center = line.right_center() - vec2(size::GUTTER / 2.0 - 2.0, 0.0);
     Rect::from_center_size(center, Vec2::splat(size::GUTTER))
 }
 
 /// A small button beside a field. Returns whether it was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the button.
+/// * `area` - Where it is.
+/// * `icon` - What it shows.
+/// * `name` - What it does, for screen readers.
+/// * `tooltip` - What it does, for the user.
 pub(crate) fn side_button(
     ui: &Ui,
     id: Id,
@@ -149,8 +193,15 @@ pub(crate) fn side_button(
     response.on_hover_text(tooltip).clicked()
 }
 
-/// At the end of the label of numbers that can keep their proportions. `line` comes from
-/// [`next_line`](crate::next_line). Returns whether it was clicked.
+/// A small button at the end of the label of numbers that can keep their proportions.
+/// Returns whether it was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `line` - The one of the label. It comes from [`next_line`](crate::next_line).
+/// * `name` - What the button does.
+/// * `is_on` - Whether the numbers keep their proportions.
 pub fn link_toggle(ui: &Ui, line: Rect, name: &str, is_on: bool) -> bool {
     let theme = Theme::of(ui);
     let center = line.left_center() + vec2(MARGIN + size::LABEL - size::GUTTER / 2.0, 0.0);

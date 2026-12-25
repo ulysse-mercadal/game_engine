@@ -25,30 +25,58 @@ struct Draft {
 }
 
 impl Draft {
+    /// Where the draft of a field is kept.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the field.
     fn id(id: Id) -> Id {
         id.with("draft")
     }
 
-    /// `None` if the field was away since, such as in a closed panel: the user does not
-    /// expect the text to come back.
+    /// The draft of a field. `None` if the field was away since, such as in a closed
+    /// panel: the user does not expect the text to come back.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the field is.
+    /// * `id` - The id of the field.
     fn load(ui: &Ui, id: Id) -> Option<Self> {
         let draft = ui.data(|data| data.get_temp::<Self>(Self::id(id)))?;
         let is_recent = draft.frame + 1 >= ui.ctx().cumulative_frame_nr();
         is_recent.then_some(draft)
     }
 
+    /// Keeps what the user has written so far.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the field is.
+    /// * `id` - The id of the field.
+    /// * `text` - The text.
     fn store(ui: &Ui, id: Id, text: String) {
         let frame = ui.ctx().cumulative_frame_nr();
         ui.data_mut(|data| data.insert_temp(Self::id(id), Self { text, frame }));
     }
 
+    /// Forgets the draft, once the user has left.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the field is.
+    /// * `id` - The id of the field.
     fn remove(ui: &Ui, id: Id) {
         ui.data_mut(|data| data.remove::<Self>(Self::id(id)));
     }
 }
 
-/// Whether the user is writing in this widget, or has just left it. It has to be asked at
+/// Whether the user is writing in a widget, or has just left it. It has to be asked at
 /// each frame.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `id` - The id of the widget.
 pub fn is_written(ui: &Ui, id: Id) -> bool {
     let has_focus = ui.memory_mut(|memory| {
         memory.interested_in_focus(id, ui.layer_id());
@@ -60,6 +88,17 @@ pub fn is_written(ui: &Ui, id: Id) -> bool {
 /// Lets the user write in an area, starting from a text that is selected. Only for the
 /// frames where [`is_written`]. Returns the response, the text so far and what became of
 /// it.
+///
+/// The keys that leave a field take the focus away before it is drawn: the text then
+/// comes from the draft.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - Where the text is.
+/// * `initial` - The text to start from.
+/// * `font` - The font of the text.
 pub fn write(
     ui: &mut Ui,
     id: Id,
@@ -72,7 +111,6 @@ pub fn write(
         select_all(ui, id, initial);
     }
     let mut text = draft.map_or_else(|| initial.to_owned(), |draft| draft.text);
-    // The keys that leave a field take the focus away before it is drawn.
     let has_focus = ui.memory(|memory| memory.has_focus(id));
     let response = match has_focus {
         true => edit(ui, id, area, &mut text, font),
@@ -91,6 +129,15 @@ pub fn write(
     (response, text, written)
 }
 
+/// Draws the text that has the focus.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - Where the text is.
+/// * `text` - What the user writes.
+/// * `font` - The font of the text.
 fn edit(ui: &mut Ui, id: Id, area: Rect, text: &mut String, font: FontId) -> Response {
     let area = on_line(ui, area, &font);
     let edit = TextEdit::singleline(text)
@@ -107,6 +154,12 @@ fn edit(ui: &mut Ui, id: Id, area: Rect, text: &mut String, font: FontId) -> Res
 }
 
 /// Moves the area of a field, for its text to be where [`line_text`] would draw it.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `area` - The field.
+/// * `font` - The font of the text.
 fn on_line(ui: &Ui, area: Rect, font: &FontId) -> Rect {
     let painter = ui.painter();
     let line = painter.layout_no_wrap("0".to_owned(), font.clone(), Color32::WHITE);
@@ -115,6 +168,13 @@ fn on_line(ui: &Ui, area: Rect, font: &FontId) -> Rect {
     area.translate(vec2(0.0, line_top(ui, &line, middle) - centered))
 }
 
+/// Selects a whole text, for what the user writes to replace it.
+///
+/// # Arguments
+///
+/// * `ui` - Where the field is.
+/// * `id` - The id of the field.
+/// * `text` - The text.
 fn select_all(ui: &Ui, id: Id, text: &str) {
     let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
     let end = CCursor::new(text.chars().count());
@@ -123,8 +183,16 @@ fn select_all(ui: &Ui, id: Id, text: &str) {
     state.store(ui.ctx(), id);
 }
 
-/// A text that is changed once it is complete. Escape gives it up. `problem` tells what
-/// is wrong with a text, which is then refused.
+/// A text that is changed once it is complete. Escape gives it up.
+///
+/// If several things differ, an empty text changes nothing.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What the text is.
+/// * `value` - The text now. `None` if several things differ.
+/// * `problem` - Tells what is wrong with a text, which is then refused.
 pub fn text<'a>(
     ui: &mut Ui,
     name: &str,
@@ -172,7 +240,6 @@ pub fn text<'a>(
         return None;
     }
     match written {
-        // Nothing was written over several texts.
         Written::Done(text) if text != value.unwrap_or_default() => Some(text),
         _ => None,
     }
@@ -180,8 +247,16 @@ pub fn text<'a>(
 
 /// Lets the user write in place of something else, such as the name of a row, until they
 /// leave or press Enter.
+///
+/// It asks for the focus only once, because the user may leave later.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `id` - The id of the field.
+/// * `area` - What to write over.
+/// * `value` - The text to start from.
 pub fn write_over(ui: &mut Ui, id: Id, area: Rect, value: &str) -> Written {
-    // Only once: later, the user may leave.
     if !is_written(ui, id) {
         ui.memory_mut(|memory| memory.request_focus(id));
     }
@@ -191,6 +266,12 @@ pub fn write_over(ui: &mut Ui, id: Id, area: Rect, value: &str) -> Written {
 }
 
 /// A field that filters a list as the user writes.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `hint` - What the empty field shows.
+/// * `wanted` - What the user looks for.
 pub fn search(ui: &mut Ui, hint: &str, wanted: &mut String) -> Response {
     let theme = Theme::of(ui);
     let space = vec2(ui.available_width(), size::SEARCH);
@@ -254,6 +335,11 @@ mod tests {
             self.press(Key::Tab);
         }
 
+        /// Draws the form.
+        ///
+        /// # Arguments
+        ///
+        /// * `events` - What the user does.
         fn frame(&mut self, events: Vec<Event>) {
             let input = RawInput {
                 events,
@@ -269,6 +355,11 @@ mod tests {
             output.textures_delta.clear();
         }
 
+        /// Presses a key, then releases it.
+        ///
+        /// # Arguments
+        ///
+        /// * `key` - The key.
         fn press(&mut self, key: Key) {
             let event = |pressed| Event::Key {
                 key,
@@ -281,6 +372,11 @@ mod tests {
             self.frame(vec![event(false)]);
         }
 
+        /// Writes a text where the focus is.
+        ///
+        /// # Arguments
+        ///
+        /// * `text` - The text.
         fn write(&mut self, text: &str) {
             self.frame(vec![Event::Text(text.to_owned())]);
         }
