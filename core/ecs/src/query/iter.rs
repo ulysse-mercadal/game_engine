@@ -12,20 +12,35 @@ pub struct QueryIter<'q, D: QueryData> {
 }
 
 impl<'q, D: QueryData> QueryIter<'q, D> {
+    /// Visits every candidate.
+    ///
     /// # Safety
     /// The guard behind `cursor` must be held for `'q`, and no other live iterator
     /// or item may alias these candidates unless `D` is read-only. Candidates must
     /// be unique, and the first `aligned` ones must be the aligned rows of the
     /// layout.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursor` - Where the storages are.
+    /// * `candidates` - The entities to look at.
+    /// * `aligned` - How many of the first ones need no lookup.
     pub(super) unsafe fn new(cursor: D::Cursor, candidates: &'q [Entity], aligned: usize) -> Self {
         // SAFETY: guaranteed by the caller.
         unsafe { Self::with_rows(cursor, candidates, aligned, 0..candidates.len()) }
     }
 
-    /// Only visits `rows`.
+    /// Only visits some of the candidates.
     ///
     /// # Safety
     /// See `new`, but only these rows must not be aliased.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursor` - Where the storages are.
+    /// * `candidates` - The entities to look at.
+    /// * `aligned` - How many of the first ones need no lookup.
+    /// * `rows` - Rows of the candidates to visit.
     pub(super) unsafe fn with_rows(
         cursor: D::Cursor,
         candidates: &'q [Entity],
@@ -44,7 +59,7 @@ impl<'q, D: QueryData> QueryIter<'q, D> {
 impl<'q, D: QueryData> Iterator for QueryIter<'q, D> {
     type Item = D::Item<'q>;
 
-    // Left to itself, the compiler calls it for each entity, which is much slower.
+    /// Always inlined. Left to itself, the compiler calls it for each entity, which is much slower.
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
         for row in self.rows.by_ref() {
