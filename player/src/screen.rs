@@ -108,9 +108,10 @@ impl Screen {
     }
 
     /// Draws a frame. Returns why the image could not be drawn, in which case the
-    /// window shows the one before. `None` if the window cannot show anything now, for
-    /// example because nobody can see it. The first image waits for everything, then
-    /// the game must not stop: what is new is sent little by little.
+    /// window shows the one before, or an empty list if all went well. `None` if the
+    /// window cannot show anything now, for example because nobody can see it. The
+    /// first image waits for everything, then the game must not stop: what is new is
+    /// sent little by little.
     ///
     /// # Arguments
     ///

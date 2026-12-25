@@ -19,8 +19,10 @@ pub struct Game {
 }
 
 impl Game {
-    /// Starts the engine with the plugins and the scene of a project. The game starts
-    /// with everything that it needs.
+    /// Starts the engine with the plugins and the scene of a project. The files that
+    /// the scene uses are read before it returns, for the game to start with everything
+    /// that it needs. What goes wrong while they are read is not an error: the first
+    /// call to `update` tells it.
     ///
     /// # Arguments
     ///
@@ -29,8 +31,9 @@ impl Game {
     ///
     /// # Errors
     ///
-    /// Fails if a plugin does not load or does not start, or if the scene cannot be
-    /// read.
+    /// Fails if the folder of the plugins cannot be written, if a plugin does not load,
+    /// does not start or waits for another one that is missing, or if the scene cannot
+    /// be read.
     pub fn load(project: Project, libraries: &Path) -> Result<Self, Box<dyn Error>> {
         let mut engine = Engine::default();
         engine.share(render::definitions());
@@ -68,7 +71,8 @@ impl Game {
         Ok(())
     }
 
-    /// Runs one frame. Returns what went wrong, once for each problem.
+    /// Runs one frame. Returns what went wrong, once for each plugin that stops. The
+    /// first call also tells what went wrong while the game was loading.
     ///
     /// # Arguments
     ///

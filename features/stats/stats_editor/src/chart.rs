@@ -35,7 +35,7 @@ impl Chart {
     ///
     /// * `now` - When it was drawn, in seconds.
     /// * `cost` - The time that it took on the processor.
-    /// * `gpu` - The time that it took on the graphics card, if it is known.
+    /// * `gpu` - The last time that the graphics card measured, if it is known. It is for a slightly older frame.
     pub fn add(&mut self, now: f64, cost: Duration, gpu: Option<Duration>) {
         let milliseconds = |time: Duration| time.as_secs_f32() * 1000.0;
         self.frames.push_back(Frame {
@@ -69,7 +69,7 @@ impl Chart {
     /// # Arguments
     ///
     /// * `ui` - Where to show it.
-    /// * `height` - The height of the chart. It is never less than 40.
+    /// * `height` - The height of the chart, without the legend above it. It is never less than 40.
     pub fn ui(&self, ui: &mut Ui, height: f32) {
         self.legend(ui);
         let theme = Theme::of(ui);

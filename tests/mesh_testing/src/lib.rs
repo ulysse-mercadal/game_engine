@@ -25,6 +25,10 @@ pub fn cube() -> EditMesh {
 /// # Arguments
 ///
 /// * `rows` - How many rows of faces go from one end to the other, at least 2.
+///
+/// # Panics
+///
+/// Panics if there is a single row, because its faces would have only two vertices.
 pub fn ball(rows: u32) -> EditMesh {
     let columns = rows * 2;
     let turn = std::f32::consts::PI / rows as f32;
@@ -134,8 +138,9 @@ pub fn assert_closed(mesh: &EditMesh) {
     }
 }
 
-/// Checks that a mesh is closed, in a single part without holes through it, like a
-/// ball.
+/// Checks that a mesh is closed, and that its vertices, edges and faces are as many as
+/// in a ball. A mesh in several parts can pass too, if one of them has a hole through
+/// it.
 ///
 /// # Arguments
 ///

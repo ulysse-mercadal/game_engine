@@ -75,9 +75,11 @@ impl Test {
         }
     }
 
-    /// Returns the entity spawned for the shape that the child plugin brings.
+    /// Loads the plugins, the child before its parent. Returns the entity spawned for
+    /// the shape that the child brings.
     ///
-    /// One of them is loaded before it is built, and starts once it is.
+    ///
+    /// A third plugin is loaded before its library is delivered, and starts once it is.
     fn loads_plugins_in_any_order(&mut self) -> Entity {
         self.build.deliver(&[CIRCLE, SHAPES]);
         for name in [CIRCLE, SHAPES] {

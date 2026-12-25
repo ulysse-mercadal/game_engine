@@ -122,8 +122,9 @@ fn kind(folder: &str, name: &str) -> Kind {
     }
 }
 
-/// Whether a crate may depend on another one of the repository. Games do without the
-/// editor, and their code must not need the renderer.
+/// Whether a crate may depend on another one of the repository. The programs other than
+/// the editor do without what is only for editing. The types that features share must
+/// not need the renderer, because the code of a game uses them.
 ///
 /// # Arguments
 ///
