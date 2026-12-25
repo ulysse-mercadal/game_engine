@@ -17,6 +17,7 @@ editor/src/actions.rs
 editor/src/assistant/actions.rs
 editor/tests/editor/actions.rs
 editor/tests/editor/bones.rs
+editor/tests/editor/eyedropper.rs
 editor/tests/editor/weights.rs
 features/animation/animation
 features/animation/animation_editor/src/actions.rs
@@ -55,6 +56,7 @@ features/modifiers/triangulate_modifier
 features/modifiers/weld_modifier
 features/modifiers/wireframe_modifier
 features/network/network
+features/network/network_editor/src/ports.rs
 features/network/network_effects
 features/network/network_library
 features/network/network_script_types

@@ -28,6 +28,7 @@ mod resource;
 mod scene;
 mod schedule;
 mod schema;
+mod shorten;
 mod snapshot;
 mod storage;
 mod system;

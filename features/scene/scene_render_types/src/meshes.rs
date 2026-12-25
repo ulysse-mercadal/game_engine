@@ -47,6 +47,8 @@ pub struct Batch {
     pub material: Arc<GpuMaterial>,
     /// Which part of [`SceneMeshes::instances`].
     pub instances: Range<u32>,
+    /// Those that the eye may see. The others can still have a shadow.
+    pub visible: Vec<Range<u32>>,
     /// A negative scale turned them inside out, so the front of their triangles is on
     /// the other side.
     pub mirrored: bool,
