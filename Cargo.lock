@@ -1265,6 +1265,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "decimate_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "decimate_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "deform_modifier"
 version = "0.1.0"
 dependencies = [
@@ -1336,6 +1358,28 @@ dependencies = [
  "block2 0.6.2",
  "libc",
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "displace_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "displace_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -1455,8 +1499,12 @@ dependencies = [
  "chrono",
  "debug_view",
  "debug_view_editor",
+ "decimate_modifier",
+ "decimate_modifier_editor",
  "deform_modifier",
  "deform_modifier_editor",
+ "displace_modifier",
+ "displace_modifier_editor",
  "ecs",
  "edit_mesh_types",
  "editor_api",
