@@ -2,6 +2,7 @@ use crate::Mix;
 use glam::{Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
+use std::sync::Arc;
 
 /// Attributes that have a meaning for the engine. Tools can add others.
 pub mod names {
@@ -17,6 +18,10 @@ pub mod names {
     pub const SMOOTH: &str = "smooth";
     /// Faces, `i32`: position in [`EditMesh::materials`](crate::EditMesh::materials).
     pub const MATERIAL: &str = "material";
+    /// Vertices, edges and faces, `bool`: what tools work on.
+    pub const SELECTED: &str = "selected";
+    /// Vertices, edges and faces, `bool`: what the user put away to work on the rest.
+    pub const HIDDEN: &str = "hidden";
     /// The usual name for the first texture coordinates: corners, `Vec2`.
     pub const UV: &str = "uv";
 }
@@ -49,7 +54,7 @@ impl Display for Domain {
 pub struct Attribute {
     pub name: String,
     pub domain: Domain,
-    pub values: Values,
+    pub values: Arc<Values>,
 }
 
 /// A type that attributes can have.

@@ -2,22 +2,25 @@ use crate::{Attribute, AttributeValue, Domain, EditMeshError, MeshBuilder, Mix, 
 use glam::{Vec2, Vec3};
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// A mesh that can be edited: vertices, edges between them, and faces with three sides or more.
 ///
 /// It is always coherent: every side of a face is an edge, two vertices have at most one edge,
 /// and a face has a vertex at most once. To change more than positions and attributes, make
 /// another one with a [`MeshBuilder`].
+///
+/// Copies share what they do not change, so a copy that only changes one attribute is cheap.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EditMesh {
-    pub(crate) positions: Vec<Vec3>,
+    pub(crate) positions: Arc<Vec<Vec3>>,
     /// The lowest vertex comes first.
-    pub(crate) edges: Vec<[u32; 2]>,
+    pub(crate) edges: Arc<Vec<[u32; 2]>>,
     /// Where the corners of each face end. They start where those of the face before end.
-    pub(crate) face_ends: Vec<u32>,
-    pub(crate) corners: Vec<Corner>,
+    pub(crate) face_ends: Arc<Vec<u32>>,
+    pub(crate) corners: Arc<Vec<Corner>>,
     pub(crate) attributes: Vec<Attribute>,
-    pub(crate) weights: Weights,
+    pub(crate) weights: Arc<Weights>,
     pub(crate) materials: Vec<String>,
     pub(crate) drawn_uv: String,
 }
@@ -86,6 +89,41 @@ impl EditMesh {
         Ok(builder.finish())
     }
 
+    /// Whether nobody could see the difference: only what the user selected or hid to edit it
+    /// may not be the same.
+    pub fn looks_like(&self, other: &Self) -> bool {
+        let seen = |mesh: &Self| {
+            let attributes = mesh.attributes.iter();
+            let is_seen = |it: &&Attribute| ![names::SELECTED, names::HIDDEN].contains(&&*it.name);
+            attributes.filter(is_seen).cloned().collect()
+        };
+        let bare = |mesh: &Self| Self {
+            attributes: seen(mesh),
+            ..mesh.clone()
+        };
+        bare(self).is_same(&bare(other))
+    }
+
+    /// Looks first at what both share, which is faster than comparing it.
+    fn is_same(&self, other: &Self) -> bool {
+        fn is_same<T: PartialEq>(one: &Arc<T>, other: &Arc<T>) -> bool {
+            Arc::ptr_eq(one, other) || one == other
+        }
+        let mut attributes = self.attributes.iter().zip(&other.attributes);
+        self.attributes.len() == other.attributes.len()
+            && attributes.all(|(one, other)| {
+                (&one.name, one.domain) == (&other.name, other.domain)
+                    && is_same(&one.values, &other.values)
+            })
+            && is_same(&self.positions, &other.positions)
+            && is_same(&self.edges, &other.edges)
+            && is_same(&self.face_ends, &other.face_ends)
+            && is_same(&self.corners, &other.corners)
+            && is_same(&self.weights, &other.weights)
+            && self.materials == other.materials
+            && self.drawn_uv == other.drawn_uv
+    }
+
     /// How many elements of this kind it has.
     pub fn count(&self, domain: Domain) -> usize {
         match domain {
@@ -101,7 +139,7 @@ impl EditMesh {
     }
 
     pub fn positions_mut(&mut self) -> &mut [Vec3] {
-        &mut self.positions
+        Arc::make_mut(&mut self.positions).as_mut_slice()
     }
 
     pub fn position(&self, vertex: u32) -> Vec3 {
@@ -157,7 +195,7 @@ impl EditMesh {
         if !weights.vertices.is_empty() {
             self.check_count("weights", Domain::Vertex, weights.vertices.len())?;
         }
-        self.weights = weights;
+        self.weights = Arc::new(weights);
         Ok(())
     }
 
@@ -202,7 +240,7 @@ impl EditMesh {
         }
         let mut attributes = self.attributes.iter_mut();
         let attribute = attributes.find(|it| it.domain == domain && it.name == name);
-        let values = attribute.and_then(|it| T::write(&mut it.values));
+        let values = attribute.and_then(|it| T::write(Arc::make_mut(&mut it.values)));
         values.expect("they were just added")
     }
 
@@ -219,7 +257,7 @@ impl EditMesh {
     }
 
     pub(crate) fn store<T: AttributeValue>(&mut self, domain: Domain, name: &str, values: Vec<T>) {
-        let values = T::store(values);
+        let values = Arc::new(T::store(values));
         let mut attributes = self.attributes.iter_mut();
         match attributes.find(|it| it.domain == domain && it.name == name) {
             Some(attribute) => attribute.values = values,
