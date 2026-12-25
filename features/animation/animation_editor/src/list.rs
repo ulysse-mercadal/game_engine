@@ -11,6 +11,11 @@ use editor_api::ui_kit::{Entry, Icon, Theme, TreeRow, context_menu, icon_button,
 const BUTTON: f32 = size::ROW;
 
 /// Color of a curve, and of its line.
+///
+/// # Arguments
+///
+/// * `theme` - The colors of the editor.
+/// * `channel` - The curve.
 pub fn color(theme: &Theme, channel: &Channel) -> Color32 {
     let axis = theme.axes.get(channel.curve.target.channel as usize);
     match channel.is_alone {
@@ -20,6 +25,19 @@ pub fn color(theme: &Theme, channel: &Channel) -> Color32 {
 }
 
 /// Draws a line. In the graph, an eye hides its curves.
+///
+/// Its parts have ids of their own in each panel, since another one can show the same
+/// line.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - Where the line is.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
+/// * `shown` - What the panel lists.
+/// * `row` - The line.
+/// * `has_eyes` - Whether an eye hides its curves, as in the graph.
 pub fn row(
     ui: &mut Ui,
     area: Rect,
@@ -38,7 +56,6 @@ pub fn row(
         let mut channels = channels.iter();
         channels.all(|it| set.contains(it.entity, &it.curve.target))
     };
-    // Another panel can show the same line.
     let id = ui.scope_id().with(row.id);
     let mut inside = ui.new_child(UiBuilder::new().max_rect(area).id_salt(row.id));
     let buttons = area.with_min_x(area.right() - 2.0 * BUTTON);
@@ -102,6 +119,15 @@ pub fn row(
     row_menu(ctx, session, channels, &set, &response.row);
 }
 
+/// The menu of a line. A double click selects its keys too.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
+/// * `channels` - The curves of the line.
+/// * `set` - The same curves.
+/// * `row` - The line, with what the mouse does on it.
 fn row_menu(
     ctx: &mut PanelContext,
     session: &mut Session,
@@ -126,6 +152,13 @@ fn row_menu(
 
 /// Removes the selected curves, when the mouse is over the list. Returns whether the key was
 /// for it.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `area` - Where the list is.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
 pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &Session) -> bool {
     if session.curves.is_empty() || !ui.rect_contains_pointer(area) || ui.ctx().text_edit_focused()
     {
@@ -145,12 +178,24 @@ pub fn delete_key(ui: &Ui, area: Rect, ctx: &mut PanelContext, session: &Session
     is_pressed
 }
 
+/// The curves of some channels.
+///
+/// # Arguments
+///
+/// * `channels` - The channels.
 fn curve_set(channels: &[Channel]) -> CurveSet {
     let mut set = CurveSet::default();
     set_all(&mut set, channels, true);
     set
 }
 
+/// Adds the curves of some channels, or removes them.
+///
+/// # Arguments
+///
+/// * `set` - The curves that change.
+/// * `channels` - The channels.
+/// * `is_in` - Whether to add them.
 fn set_all(set: &mut CurveSet, channels: &[Channel], is_in: bool) {
     for channel in channels {
         set.set(channel.entity, &channel.curve.target, is_in);
@@ -158,17 +203,32 @@ fn set_all(set: &mut CurveSet, channels: &[Channel], is_in: bool) {
 }
 
 /// Selects the curves of a line. Shift or the command key keeps the others.
+///
+/// The line of the whole list selects no curve in particular, which means the same.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `session` - What the panels remember.
+/// * `channels` - The curves of the line.
+/// * `was_in` - Whether all its curves were selected.
+/// * `kind` - What the line is for.
 fn choose(ui: &Ui, session: &mut Session, channels: &[Channel], was_in: bool, kind: RowKind) {
     let is_added = ui.input(|input| input.modifiers.shift || input.modifiers.command);
     if !is_added {
         session.curves = CurveSet::default();
     }
-    // The whole list is the same as no curve in particular.
     if kind != RowKind::Summary || is_added {
         set_all(&mut session.curves, channels, !(is_added && was_in));
     }
 }
 
+/// Selects every key of some curves, and only those.
+///
+/// # Arguments
+///
+/// * `session` - What the panels remember.
+/// * `channels` - The curves.
 fn select_keys(session: &mut Session, channels: &[Channel]) {
     session.keys.clear();
     for channel in channels {

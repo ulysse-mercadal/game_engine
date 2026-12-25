@@ -18,7 +18,13 @@ use editor_api::{GameState, PanelContext};
 /// Of the list of properties, in points.
 const LIST_HEIGHT: f32 = 420.0;
 
-/// Returns what was clicked.
+/// The buttons and the numbers above the keys. Returns what was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
 pub fn transport(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) -> Option<Do> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
@@ -50,6 +56,13 @@ pub fn transport(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) -> 
     action
 }
 
+/// The buttons that go through the animation, with the one that adds keys. Returns what
+/// was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `session` - What the panels remember.
 fn buttons(ui: &mut Ui, session: &Session) -> Option<Do> {
     let play = match session.is_playing {
         true => (Icon::Pause, tr("Stop the animation")),
@@ -75,6 +88,15 @@ fn buttons(ui: &mut Ui, session: &Session) -> Option<Do> {
     action
 }
 
+/// The current frame, and the length and the speed of the animation.
+///
+/// A frame of the timeline is always whole, even if the user types decimals.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
 fn numbers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
     let frames = Number {
         decimals: 0,
@@ -87,7 +109,6 @@ fn numbers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
         session.go_to(edited.value as f32);
     }
     let (_, old) = timeline::of(ctx.world);
-    // Typed, a frame can have decimals.
     let whole = |edited: Edited<f64>| edited.value.round() as i32;
     let rate = Number {
         range: 1.0..=1000.0,
@@ -129,12 +150,25 @@ fn numbers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
 }
 
 /// Goes to the next line when there is not enough room left on this one.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `width` - The room that is needed.
 fn make_room(ui: &mut Ui, width: f32) {
     if ui.available_size_before_wrap().x < width {
         ui.end_row();
     }
 }
 
+/// A number with its name before it. Returns the new one.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `label` - What the user reads.
+/// * `value` - The number.
+/// * `options` - How it changes.
 fn field(ui: &mut Ui, label: &str, value: f64, options: &Number) -> Option<Edited<f64>> {
     /// Enough for five digits, beside the arrows.
     const WIDTH: f32 = 72.0;
@@ -157,6 +191,12 @@ fn field(ui: &mut Ui, label: &str, value: f64, options: &Number) -> Option<Edite
 }
 
 /// Every property of the main selected object, to add the first key of its curves.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
 fn property_menu(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
     let Some(entity) = ctx.selection.main() else {
         return;
