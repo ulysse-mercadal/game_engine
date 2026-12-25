@@ -7,13 +7,14 @@ use crate::menus::{bar, buttons, context_menu_id, entries};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, choices, menus, set};
 use crate::pick::Picker;
-use crate::state::{Edited, Modeling};
+use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::Domain;
 
 use editor_api::egui::{Id, Key, Modifiers, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::{context_menu, menu_at_pointer};
 use editor_api::{ActionSettings, Commands};
-use modeling_editor_types::{KeptSettings, Operate, Target};
+use mesh_tools_types::active;
+use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target};
 use scene_editor_types::ToolContext;
 
 /// What each key selects.
@@ -40,6 +41,7 @@ pub fn edit(
     edited: &Edited,
     is_over: bool,
 ) {
+    state.follow_result(&edited.mesh, ctx.session.get::<LastOperation>());
     let choices = choices(ctx.world, ctx.extensions);
     let choices: Vec<_> = choices
         .into_iter()
@@ -154,8 +156,8 @@ fn hold_shortcuts(commands: &mut Commands, choices: &[Choice]) {
     }
 }
 
-/// Selects what is under the mouse, instead of the rest. With Shift or Ctrl, the rest stays
-/// as it is, and what is under the mouse is selected, or not anymore if it was.
+/// Selects what is under the mouse, instead of the rest. With Shift, the rest stays as it is,
+/// and what is under the mouse is selected, or not anymore if it was.
 ///
 /// # Arguments
 ///
@@ -174,12 +176,13 @@ fn click(
     let cage = &mut state.cage;
     let picker = Picker::new(cage, edited, ctx.projection, state.sees_through);
     let found = picker.at(state.selects, pointer);
-    let mode = match modifiers.shift || modifiers.command {
+    let mode = match modifiers.shift {
         true => Mode::Toggle,
         false => Mode::Replace,
     };
     let found: Vec<_> = found.into_iter().collect();
-    if selected(&edited.mesh, state.selects, &found, mode).is_some() {
+    let is_new = selected(&edited.mesh, state.selects, &found, mode).is_some();
+    if is_new || active(&edited.mesh, state.selects) != found.last().copied() {
         ctx.commands.act(&SelectElements {
             object: Some(edited.object),
             parts: Parts::of(state.selects),
@@ -214,6 +217,7 @@ fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, 
         let (domain, name) = match target {
             Target::Edge(name) => (Domain::Edge, name),
             Target::Vertex(name) => (Domain::Vertex, name),
+            Target::Face(name) => (Domain::Face, name),
         };
         let cage = &mut state.cage;
         let picker = Picker::new(cage, edited, ctx.projection, state.sees_through);
@@ -229,5 +233,10 @@ fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, 
         kind: choice.look.id().to_owned(),
         settings: ActionSettings(settings),
         ..Operate::default()
+    });
+    state.awaited = choice.entry.result.map(|result| Awaited {
+        mesh: edited.mesh.clone(),
+        operation: choice.look.id(),
+        result,
     });
 }

@@ -1,9 +1,9 @@
 //! What to work on.
 
-use crate::elements::{BY_ELEMENTS, what};
+use crate::elements::{BY_ELEMENTS, for_each, what};
 use edit_mesh_types::Domain;
-use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
+use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{OperationEntry, OperationLook, Target, menus};
 
 /// How to show the operations that change what is selected.
@@ -22,6 +22,8 @@ pub fn looks() -> Vec<OperationLook> {
             .entry(entry("More").shortcut(Modifiers::COMMAND, Key::Plus)),
         OperationLook::new("mesh.shrink")
             .entry(entry("Less").shortcut(Modifiers::COMMAND, Key::Minus)),
+        next("mesh.select_next", "Next", Key::Plus),
+        next("mesh.select_previous", "Previous", Key::Minus),
         OperationLook::new("mesh.select_linked")
             .field(FieldLook::new("from", "From the vertex"))
             .entry(entry("Linked").shortcut(Modifiers::COMMAND, Key::L))
@@ -30,8 +32,119 @@ pub fn looks() -> Vec<OperationLook> {
                     .key(Key::L)
                     .target(Target::Vertex("from")),
             ),
+        path(),
         loops(),
+        OperationLook::new("mesh.select_holes")
+            .field(adds())
+            .entry(entry("Edges of the holes").leaves(Domain::Edge)),
+        OperationLook::new("mesh.select_border")
+            .entry(entry("Edge of the selection").leaves(Domain::Edge)),
+        OperationLook::new("mesh.select_inside")
+            .field(FieldLook::new("larger", "Larger side"))
+            .entry(entry("Inside of the loop")),
+        OperationLook::new("mesh.select_flat")
+            .field(angle())
+            .entry(entry("Flat faces around")),
+        mirrored(),
+        random(),
+        alternate(),
+        side(),
     ]
+}
+
+/// The choice to keep what is selected already.
+pub fn adds() -> FieldLook {
+    FieldLook::new("adds", "Add to the selection")
+}
+
+/// How much a surface turns.
+pub fn angle() -> FieldLook {
+    let angle = FieldLook::new("angle", "Angle").kind(FieldKind::Angle);
+    angle.limits(0.0, 180.0)
+}
+
+/// How gaps come again and again in a selection.
+///
+/// # Arguments
+///
+/// * `look` - The operation to add them to.
+fn gaps(look: OperationLook) -> OperationLook {
+    look.field(FieldLook::new("skipped", "Skipped").at_least(0.0))
+        .field(FieldLook::new("kept", "Kept").at_least(1.0))
+        .field(FieldLook::new("offset", "Offset"))
+}
+
+/// Goes one element further, or back.
+///
+/// # Arguments
+///
+/// * `operation` - The id of the operation.
+/// * `label` - What the user reads.
+/// * `key` - The key, with Shift and Ctrl.
+fn next(operation: &'static str, label: &'static str, key: Key) -> OperationLook {
+    let keys = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+    let look = OperationLook::new(operation).field(what());
+    for_each(look, &entry(label).shortcut(keys, key))
+}
+
+/// The way to what is under the mouse, or between two elements.
+fn path() -> OperationLook {
+    let look = OperationLook::new("mesh.select_path")
+        .field(what())
+        .field(FieldLook::new("to", "To the element").absent("Selected"))
+        .field(FieldLook::new("by_steps", "Fewest elements"))
+        .field(FieldLook::new("diagonals", "Across the faces"))
+        .field(FieldLook::new("fills", "Fill the region"));
+    let look = for_each(gaps(look), &entry("Shortest path"));
+    let targets = [Target::Vertex("to"), Target::Edge("to"), Target::Face("to")];
+    let clicks = BY_ELEMENTS.into_iter().zip(targets);
+    clicks.fold(look, |look, ((what, selects), target)| {
+        let click = OperationEntry::hidden("Shortest path").with("what", what);
+        let click = click.only_for(selects).target(target);
+        let fills = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+        look.entry(click.clone().clicked_with(Modifiers::COMMAND))
+            .entry(click.clicked_with(fills).with("fills", true))
+    })
+}
+
+fn mirrored() -> OperationLook {
+    let look = OperationLook::new("mesh.select_mirrored")
+        .field(what())
+        .field(FieldLook::new("x", "X"))
+        .field(FieldLook::new("y", "Y"))
+        .field(FieldLook::new("z", "Z"))
+        .field(adds());
+    for_each(look, &entry("Mirrored"))
+}
+
+fn random() -> OperationLook {
+    let amount = FieldLook::new("amount", "Proportion").limits(0.0, 1.0);
+    let look = OperationLook::new("mesh.select_random")
+        .field(what())
+        .field(amount.decimals(2))
+        .field(FieldLook::new("seed", "Seed").at_least(0.0))
+        .field(FieldLook::new("removes", "Remove from the selection"));
+    for_each(look, &entry("At random"))
+}
+
+fn alternate() -> OperationLook {
+    let look = OperationLook::new("mesh.select_alternate").field(what());
+    for_each(gaps(look), &entry("One out of two"))
+}
+
+fn side() -> OperationLook {
+    let axes = &[("X", "X"), ("Y", "Y"), ("Z", "Z")];
+    let sides = &[
+        ("Above", "Larger numbers"),
+        ("Below", "Smaller numbers"),
+        ("Level", "Same level"),
+    ];
+    let look = OperationLook::new("mesh.select_side")
+        .field(what())
+        .field(FieldLook::new("axis", "Axis").variants(axes))
+        .field(FieldLook::new("side", "Side").variants(sides))
+        .field(FieldLook::new("reach", "Tolerance").at_least(0.0).unit("m"));
+    for_each(look, &entry("On one side of the last one"))
 }
 
 /// An entry of the menu of the selection.
@@ -45,11 +158,7 @@ fn entry(label: &'static str) -> OperationEntry {
 
 fn invert() -> OperationLook {
     let look = OperationLook::new("mesh.invert_selection").field(what());
-    let entries = BY_ELEMENTS.into_iter().map(|(what, selects)| {
-        let entry = entry("Invert").shortcut(Modifiers::COMMAND, Key::I);
-        entry.with("what", what).only_for(selects)
-    });
-    entries.fold(look, OperationLook::entry)
+    for_each(look, &entry("Invert").shortcut(Modifiers::COMMAND, Key::I))
 }
 
 /// Lines of edges, and of faces while the user selects these.
@@ -61,10 +170,17 @@ fn loops() -> OperationLook {
     };
     let ring = Modifiers::ALT.plus(Modifiers::COMMAND);
     let mut look = OperationLook::new("mesh.select_loop")
-        .field(FieldLook::new("edge", "Edge"))
+        .field(FieldLook::new("edge", "Edge").absent("Selected"))
         .field(FieldLook::new("is_ring", "Side by side"))
         .field(FieldLook::new("faces", "Faces"))
-        .field(FieldLook::new("adds", "Add to the selection"));
+        .field(adds())
+        .entry(entry("Edge loops").with("adds", true).leaves(Domain::Edge))
+        .entry(
+            entry("Edge rings")
+                .with("adds", true)
+                .with("is_ring", true)
+                .leaves(Domain::Edge),
+        );
     for (modifiers, adds) in [(Modifiers::NONE, false), (Modifiers::SHIFT, true)] {
         let line = click(Modifiers::ALT.plus(modifiers)).with("adds", adds);
         let ring = click(ring.plus(modifiers)).with("adds", adds);
