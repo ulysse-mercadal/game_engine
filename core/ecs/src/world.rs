@@ -388,6 +388,30 @@ impl World {
         }))
     }
 
+    /// The same as [`World::save_component`], with others in place of the entities that the
+    /// component holds.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The one that has the component.
+    /// * `id` - The component.
+    /// * `replace` - Gives what to write for each entity.
+    pub fn save_component_with(
+        &self,
+        entity: Entity,
+        id: &str,
+        replace: &dyn Fn(Entity) -> Entity,
+    ) -> Option<Result<SavedComponent, EcsError>> {
+        let saved = self.save_component(entity, id)?;
+        Some(saved.and_then(|saved| {
+            let converted = self.convert(id, saved.value, saved.version, replace)?;
+            Ok(SavedComponent {
+                value: converted.value,
+                ..saved
+            })
+        }))
+    }
+
     /// Puts a saved component on an entity, or replaces the one it has. The value is
     /// migrated if the component changed since.
     pub fn restore_component(

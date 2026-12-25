@@ -5,6 +5,7 @@ use crate::project_files::write_whole;
 use editor_api::{SavedFile, SavedFiles, SavesFiles, WorldView};
 use engine_api::SharedExtension;
 use project::ProjectError;
+use std::path::Path;
 
 impl Editor {
     pub(crate) fn save_files(&mut self) -> Result<(), ProjectError> {
@@ -16,6 +17,21 @@ impl Editor {
                 self.save_file(file)?;
             }
             saver.call(|saver| saver.saved(self.world_mut(), &files));
+        }
+        Ok(())
+    }
+
+    /// Writes what the game does not have to compute.
+    ///
+    /// # Arguments
+    ///
+    /// * `scene` - The file of the scene, from the folder of the project.
+    pub(crate) fn save_computed(&mut self, scene: &Path) -> Result<(), ProjectError> {
+        for saver in self.savers() {
+            let files = saver.try_call(|saver| saver.computed(self.world(), scene));
+            let files = files.flatten();
+            let files = files.map_err(|error| ProjectError::new(&self.file.folder, error))?;
+            files.iter().try_for_each(|file| self.save_file(file))?;
         }
         Ok(())
     }

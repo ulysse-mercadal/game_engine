@@ -171,6 +171,7 @@ impl Editor {
         // First, since the scene may use them.
         self.save_files()?;
         self.write_scene(&path)?;
+        self.save_computed(&path)?;
         self.set_path(Some(path));
         self.history.mark_saved();
         Ok(())
