@@ -1,9 +1,11 @@
 //! Plays the animations of a scene: in a game as time goes by, and in the editor at the frame
 //! that the user looks at.
 
+mod angles;
 mod interpolations;
 mod play;
 
+use angles::Angles;
 use animation_types::{CurveModifiers, Curves, Interpolations, Playback, Playhead, Timeline};
 use engine_api::ecs::{Phase, SystemConfig};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
@@ -24,6 +26,7 @@ impl LogicPlugin for AnimationPlugin {
         registrar.component::<Playback>();
         registrar.component::<Timeline>();
         registrar.game_resource(Playhead::default());
+        registrar.game_resource(Angles::default());
         registrar.extension_point::<Interpolations>();
         registrar.extension_point::<CurveModifiers>();
         registrar.provide::<Interpolations>(Box::new(Constant));

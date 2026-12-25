@@ -1,4 +1,5 @@
-use animation_types::{Curves, Evaluator, Playback, Playhead, Target, Timeline, write};
+use crate::angles::Angles;
+use animation_types::{Curves, Evaluator, Playback, Playhead, Target, Timeline};
 use engine_api::Extensions;
 use engine_api::ecs::{Access, Changed, Entity, FnSystem, SystemContext};
 use std::collections::BTreeMap;
@@ -71,16 +72,24 @@ fn show<'a>(
         return;
     }
     ctx.deferred().run(move |world| {
+        let kept = world.resource_mut::<Angles>();
+        let mut angles = kept
+            .map(|mut kept| std::mem::take(&mut *kept))
+            .unwrap_or_default();
         for (entity, components) in &values {
             for (component, fields) in components {
-                world.edit_by_id(*entity, component, |component| {
+                world.edit_by_id(*entity, component, |value| {
                     let mut is_changed = false;
                     for (path, numbers) in fields {
-                        is_changed |= write(component, path, numbers);
+                        let place = (*entity, component.as_str(), path.as_str());
+                        is_changed |= angles.write(place, value, numbers);
                     }
                     is_changed
                 });
             }
+        }
+        if let Some(mut kept) = world.resource_mut::<Angles>() {
+            *kept = angles;
         }
     });
 }

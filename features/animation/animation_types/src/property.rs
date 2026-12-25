@@ -60,22 +60,40 @@ pub fn write(component: &mut dyn PartialReflect, path: &str, values: &[(u32, f32
     new != old && set(value, &new.values)
 }
 
-/// The same rotation, written with the angles that are the closest to others. A curve can then
-/// go around several times, and does not jump from a half turn to the opposite one.
-pub fn nearest_angles(angles: [f32; 3], reference: [f32; 3]) -> [f32; 3] {
+/// The same rotation, written with the angles that are the closest to those that are known. A
+/// curve can then go around several times, and does not jump from a half turn to the opposite one.
+pub fn nearest_angles(angles: [f32; 3], known: [Option<f32>; 3]) -> [f32; 3] {
     let near = |angles: [f32; 3]| {
         let turn = |angle: f32, goal: f32| angle + ((goal - angle) / TAU).round() * TAU;
-        [0, 1, 2].map(|axis| turn(angles[axis], reference[axis]))
+        [0, 1, 2].map(|axis| turn(angles[axis], known[axis].unwrap_or(0.0)))
     };
     let distance = |angles: &[f32; 3]| {
-        let axes = angles.iter().zip(reference);
-        axes.map(|(angle, goal)| (angle - goal).abs()).sum::<f32>()
+        let axes = angles.iter().zip(known);
+        let distances = axes.filter_map(|(angle, goal)| Some((angle - goal?).abs()));
+        distances.sum::<f32>()
     };
     let [x, y, z] = angles;
     let (first, second) = (near(angles), near([PI - x, y + PI, z + PI]));
     match distance(&second) < distance(&first) {
         true => second,
         false => first,
+    }
+}
+
+/// Of both ways to write a rotation, the one that turns the least around the axes that no curve
+/// drives. They then stay the same while the others turn.
+pub fn simplest_angles(angles: [f32; 3], driven: [bool; 3]) -> [f32; 3] {
+    let [x, y, z] = angles;
+    let short = |angle: f32| angle - (angle / TAU).round() * TAU;
+    let other = [PI - x, y + PI, z + PI].map(short);
+    let turned = |angles: &[f32; 3]| {
+        let axes = angles.iter().zip(driven);
+        let free = axes.filter(|(_, is_driven)| !is_driven);
+        free.map(|(angle, _)| angle.abs()).sum::<f32>()
+    };
+    match turned(&other) < turned(&angles) {
+        true => other,
+        false => angles,
     }
 }
 
@@ -225,4 +243,22 @@ fn set(place: &mut dyn PartialReflect, values: &[f32]) -> bool {
     }
     for_whole_numbers!(store_whole);
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn angles_stay_close_to_those_that_are_known() {
+        let degrees = |angles: [f32; 3]| angles.map(|it| it.to_degrees().round() as i32);
+        let read = [60.0_f32, 180.0, 180.0].map(f32::to_radians);
+        let x = |angle: f32| [Some(angle.to_radians()), None, None];
+        assert_eq!(degrees(nearest_angles(read, x(120.0))), [120, 0, 0]);
+        assert_eq!(degrees(nearest_angles(read, x(480.0))), [480, 0, 0]);
+        assert_eq!(
+            degrees(simplest_angles(read, [true, false, false])),
+            [120, 0, 0]
+        );
+    }
 }

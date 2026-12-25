@@ -20,4 +20,4 @@ pub use interpolation::{BEZIER, CONSTANT, Easing, Interpolation, Interpolations,
 pub use modifier::{
     AppliedModifier, CurveModifier, CurveModifiers, ModifiedCurve, Parameter, ParameterKind,
 };
-pub use property::{Channels, ValueKind, nearest_angles, properties, read, write};
+pub use property::{Channels, ValueKind, nearest_angles, properties, read, simplest_angles, write};

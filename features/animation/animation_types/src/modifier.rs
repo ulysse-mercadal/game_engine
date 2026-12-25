@@ -39,6 +39,8 @@ pub enum ParameterKind {
         lowest: f32,
         highest: f32,
     },
+    /// Compared or added to what the curve moves: the user reads degrees if it is an angle.
+    Value,
     /// Without decimals.
     Count {
         lowest: f32,

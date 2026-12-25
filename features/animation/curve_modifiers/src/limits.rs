@@ -1,4 +1,4 @@
-use crate::{number, toggle};
+use crate::{number, toggle, value};
 use animation_types::{CurveModifier, ModifiedCurve, Parameter};
 
 /// Keeps the curve between two values, and between two frames.
@@ -17,9 +17,9 @@ impl CurveModifier for Limits {
         const {
             &[
                 toggle("has_lowest", "Limit the lowest value"),
-                number("lowest", "Lowest value", 0.0),
+                value("lowest", "Lowest value", 0.0),
                 toggle("has_highest", "Limit the highest value"),
-                number("highest", "Highest value", 0.0),
+                value("highest", "Highest value", 0.0),
                 toggle("has_first", "Limit the first frame"),
                 number("first", "First frame", 0.0),
                 toggle("has_last", "Limit the last frame"),
