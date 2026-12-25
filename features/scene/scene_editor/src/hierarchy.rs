@@ -248,15 +248,18 @@ impl Tree<'_> {
             self.start_renaming(entity);
         }
         // What the user does with a selected row is for all of them.
-        let concerned = match is_selected {
+        let concerned = |ctx: &PanelContext| match is_selected {
             true => ctx.selection.entities().to_vec(),
             false => vec![entity],
         };
         if response.is_eye_clicked {
             let hides = !is_hidden(ctx.world, entity);
-            show(ctx, &concerned, !hides);
+            let objects = concerned(ctx);
+            show(ctx, &objects, !hides);
         }
-        row.dnd_set_drag_payload::<Dragged>(concerned.clone());
+        if row.drag_started() {
+            row.dnd_set_drag_payload::<Dragged>(concerned(ctx));
+        }
         let dragged = row.dnd_hover_payload::<Dragged>();
         let is_target =
             dragged.is_some_and(|dragged| !dragged.contains(&entity)) || drop::is_target(row, ctx);
@@ -267,31 +270,31 @@ impl Tree<'_> {
         }
         let mut choice = None;
         context_menu(row, |ui| {
-            choice = menu(ui, ctx.world, &concerned);
+            choice = menu(ui, ctx.world, &concerned(ctx));
         });
+        let Some(choice) = choice else {
+            return;
+        };
+        let objects = concerned(ctx);
         match choice {
-            Some(Choice::AddChild) => ctx.commands.act(&AddObject {
+            Choice::AddChild => ctx.commands.act(&AddObject {
                 parent: Some(entity),
                 ..AddObject::default()
             }),
-            Some(Choice::Rename) => self.start_renaming(entity),
-            Some(Choice::MoveToRoot) => move_to(ctx, &concerned, None),
-            Some(Choice::Duplicate) => {
-                let objects = concerned;
+            Choice::Rename => self.start_renaming(entity),
+            Choice::MoveToRoot => move_to(ctx, &objects, None),
+            Choice::Duplicate => {
                 ctx.commands.act(&DuplicateObjects { objects });
             }
-            Some(Choice::Group) => ctx.commands.act(&MakeGroup { objects: concerned }),
-            Some(Choice::Align(axis)) => {
-                let objects = concerned;
+            Choice::Group => ctx.commands.act(&MakeGroup { objects }),
+            Choice::Align(axis) => {
                 ctx.commands.act(&AlignObjects { objects, axis });
             }
-            Some(Choice::Hide(hides)) => show(ctx, &concerned, !hides),
-            Some(Choice::Activate(is_active)) => {
-                let objects = concerned;
+            Choice::Hide(hides) => show(ctx, &objects, !hides),
+            Choice::Activate(is_active) => {
                 ctx.commands.act(&ActivateObjects { objects, is_active });
             }
-            Some(Choice::Delete) => ctx.commands.act(&DeleteObjects { objects: concerned }),
-            None => {}
+            Choice::Delete => ctx.commands.act(&DeleteObjects { objects }),
         }
     }
 

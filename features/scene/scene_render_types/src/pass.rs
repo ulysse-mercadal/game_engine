@@ -90,7 +90,8 @@ impl MeshPipelines {
         }
     }
 
-    /// Draws everything that the eye may see. The pass must have the layout of the materials at the group 1.
+    /// Draws everything that the eye may see. The pass must have the layout of the materials at the
+    /// group 1.
     ///
     /// # Arguments
     ///

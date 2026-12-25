@@ -291,7 +291,7 @@ impl Editor {
             ui.request_repaint();
         }
         if !ui.input(|input| input.pointer.any_down()) {
-            self.history.end_gesture();
+            self.history.end_gesture(self.engine.world());
         }
         self.guard_scene(ui.ctx());
         if self.is_running_actions() {

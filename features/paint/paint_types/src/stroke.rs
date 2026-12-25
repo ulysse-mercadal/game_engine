@@ -43,6 +43,8 @@ pub struct Stroke {
     path: BrushPath,
     /// Squares that changed since [`take_changes`](Self::take_changes), and since the start.
     recent: BTreeSet<[u32; 2]>,
+    /// The last one of them. Pixels that follow each other are often in the same.
+    last_tile: Option<[u32; 2]>,
     changed: BTreeSet<[u32; 2]>,
 }
 
@@ -70,6 +72,7 @@ impl Stroke {
             positions: vec![0; count],
             path: BrushPath::default(),
             recent: BTreeSet::new(),
+            last_tile: None,
             changed: BTreeSet::new(),
         }
     }
@@ -104,6 +107,9 @@ impl Stroke {
             canvas.touch(&Dab { center, radius }, &mut |it| {
                 let falloff = (brush.falloff)(it.distance).clamp(0.0, 1.0);
                 let amount = brush.strength * falloff * it.visibility;
+                if !self.is_stronger(amount, it.index, brush) {
+                    return;
+                }
                 let position = &mut self.positions[it.index as usize];
                 match touched.get_mut((*position as usize).wrapping_sub(1)) {
                     Some(known) if known.1 >= amount => {}
@@ -139,6 +145,21 @@ impl Stroke {
         }
     }
 
+    /// Whether the brush is strong enough to change a pixel.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - How much of the new color it would put, from 0 to 1.
+    /// * `index` - The number of the pixel, row by row from the top.
+    /// * `brush` - What the user paints with.
+    fn is_stronger(&self, amount: f32, index: u32, brush: &Brush) -> bool {
+        let least = match brush.builds_up {
+            true => 0.0,
+            false => self.strongest[index as usize],
+        };
+        amount > least
+    }
+
     /// Paints everything that goes with what is at a place.
     ///
     /// # Arguments
@@ -165,24 +186,23 @@ impl Stroke {
     /// * `color` - Red, green and blue.
     /// * `brush` - What the user paints with.
     fn mix(&mut self, index: u32, amount: f32, color: Vec4, brush: &Brush) {
-        let strongest = &mut self.strongest[index as usize];
-        let under = if brush.builds_up {
-            self.pixels.get(index)
-        } else if amount > *strongest {
-            *strongest = amount;
-            self.before.get(index)
-        } else {
-            return;
-        };
-        if amount <= 0.0 {
+        if !self.is_stronger(amount, index, brush) {
             return;
         }
+        let under = if brush.builds_up {
+            self.pixels.get(index)
+        } else {
+            self.strongest[index as usize] = amount;
+            self.before.get(index)
+        };
         let new = (brush.blend)(under, color, amount);
         self.pixels.set(index, new, brush.channels);
         let size = self.pixels.size();
         let mut mark = |index: u32| {
             let tile = [index % size.x / TILE, index / size.x / TILE];
-            self.recent.insert(tile);
+            if self.last_tile.replace(tile) != Some(tile) {
+                self.recent.insert(tile);
+            }
         };
         mark(index);
         self.seams.spread(&mut self.pixels, index, mark);
@@ -191,6 +211,7 @@ impl Stroke {
     /// The parts of the image that changed since the last call.
     pub fn take_changes(&mut self) -> Vec<Patch> {
         let recent = std::mem::take(&mut self.recent);
+        self.last_tile = None;
         let patches = patches(&self.pixels, &recent);
         self.changed.extend(recent);
         patches

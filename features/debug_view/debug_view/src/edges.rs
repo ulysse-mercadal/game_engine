@@ -4,7 +4,7 @@ use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
 use render_api::wgpu::{Buffer, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, RenderError};
 use scene_types::{DrawnMeshes, Mesh, MeshInstance};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 /// The sides of the triangles of each mesh, by revision of the asset.
 ///
@@ -83,7 +83,10 @@ fn edges(triangles: &[u32]) -> Vec<[u32; 2]> {
         .chunks_exact(3)
         .flat_map(|corners| [(0, 1), (1, 2), (2, 0)].map(|(a, b)| [corners[a], corners[b]]));
     let sorted = sides.map(|[a, b]| [a.min(b), a.max(b)]);
-    sorted.collect::<BTreeSet<_>>().into_iter().collect()
+    let mut sorted: Vec<_> = sorted.collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    sorted
 }
 
 #[cfg(test)]
