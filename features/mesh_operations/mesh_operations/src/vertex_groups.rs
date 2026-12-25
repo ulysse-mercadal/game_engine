@@ -7,7 +7,7 @@ use engine_api::ecs::Component;
 use modeling_types::{Operation, OperationError};
 
 /// The name of a new group, before a number.
-const NEW: &str = "Group";
+const NEW: &str = "group";
 
 /// Puts the selected vertices in a group.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
