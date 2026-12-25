@@ -10,7 +10,7 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
 use editor_api::{
-    GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, is_shortcut_pressed,
+    GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, WorldView, is_shortcut_pressed,
 };
 use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
@@ -19,6 +19,7 @@ use scene_editor_types::{
     Projection, ToolContext, ToolSettings, ToolView, ViewModes, ViewOverlays,
 };
 use scene_render_types::{Highlight, camera_viewpoint};
+use scene_types::Camera as SceneCamera;
 use std::collections::HashSet;
 
 /// The way to draw of the project.
@@ -452,6 +453,7 @@ impl SceneView {
         let area = response.rect;
         let projection = Projection::new(eye, area);
         let (world, extensions) = (ctx.world, ctx.extensions);
+        let layers = self.layers(world);
         let mut tool_context = ToolContext {
             world,
             commands: ctx.commands,
@@ -460,7 +462,7 @@ impl SceneView {
             extensions: ctx.extensions,
             projection: &projection,
             view: response,
-            pick: &|place| pick(world, extensions, projection.ray(place)),
+            pick: &|place| pick(world, extensions, &layers, projection.ray(place)),
         };
         let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
         let is_taken = is_taken.unwrap_or(false);
@@ -505,7 +507,7 @@ impl SceneView {
         }
         let steps = ctx.session.get_or_default::<ToolSettings>().steps();
         let step = steps.map(|steps| steps.distance);
-        let distance = |ray| hit(world, extensions, ray).map(|(_, distance)| distance);
+        let distance = |ray| hit(world, extensions, &layers, ray).map(|(_, distance)| distance);
         let ahead = self.orbit.distance;
         drop_in_view(ui, response, &projection, ctx, step, ahead, distance);
         let is_new =
@@ -517,6 +519,20 @@ impl SceneView {
 }
 
 impl SceneView {
+    /// The names of the layers that the view shows, or nothing for all of them. Only the camera
+    /// of the scene leaves some out.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    fn layers(&self, world: WorldView) -> Vec<String> {
+        let camera = self.uses_scene_camera.then(|| {
+            let (camera, _) = SceneCamera::active(&world.query())?;
+            Some(camera.layers)
+        });
+        camera.flatten().unwrap_or_default()
+    }
+
     /// What is under the mouse. It is only looked for when the mouse or the eye moved.
     ///
     /// # Arguments
@@ -536,7 +552,9 @@ impl SceneView {
         if let Some(known) = known.filter(|it| it.pointer == pointer && it.eye == *eye) {
             return known.entity.filter(|entity| ctx.world.is_alive(*entity));
         }
-        let entity = pick(ctx.world, ctx.extensions, projection.ray(pointer));
+        let layers = self.layers(ctx.world);
+        let ray = projection.ray(pointer);
+        let entity = pick(ctx.world, ctx.extensions, &layers, ray);
         self.under = Some(Under {
             pointer,
             eye: *eye,
