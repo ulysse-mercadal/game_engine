@@ -35,6 +35,7 @@ pub fn editor(project: &Project) -> Editor {
         &animation::ENGINE_PLUGIN,
         &easing::ENGINE_PLUGIN,
         &curve_modifiers::ENGINE_PLUGIN,
+        &skeleton::ENGINE_PLUGIN,
     ];
     let panels = [
         &scene_editor::EDITOR_PLUGIN,
@@ -47,6 +48,7 @@ pub fn editor(project: &Project) -> Editor {
         &stats_editor::EDITOR_PLUGIN,
         &import_editor::EDITOR_PLUGIN,
         &animation_editor::EDITOR_PLUGIN,
+        &skeleton_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
     editor.set_language(Language::French);
