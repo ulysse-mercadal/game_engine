@@ -82,7 +82,7 @@ impl Project {
         Ok(Self { folder, settings })
     }
 
-    /// Name of the folder.
+    /// Name of the folder, without its extension.
     pub fn name(&self) -> String {
         let folder = self.folder.canonicalize();
         let folder = folder.unwrap_or_else(|_| self.folder.clone());

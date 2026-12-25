@@ -51,7 +51,8 @@ impl Default for Tasks {
 }
 
 impl Tasks {
-    /// Runs `run` on another thread, once those that came before leave one.
+    /// Runs `run` on another thread, once those that came before leave one. If the
+    /// system refuses a thread, it runs before this returns.
     ///
     /// # Arguments
     ///
@@ -107,7 +108,7 @@ impl Pool {
     }
 
     /// Adds a task, and starts a thread for it if there is room. If the system refuses
-    /// the thread, the task runs right away and the frame has to wait.
+    /// the thread, every task that waits runs right away, and the frame has to wait.
     ///
     /// # Arguments
     ///

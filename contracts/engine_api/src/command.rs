@@ -68,7 +68,8 @@ pub fn apply_safely(
     catch_panic(|| command.apply(world)).unwrap_or_else(|panic| Err(CommandError(panic)))
 }
 
-/// Several changes made as one, in order.
+/// Several changes made as one, in order. If one fails, those before it are undone, which
+/// only fails if a command is wrong.
 pub struct Batch(pub Vec<Box<dyn Command>>);
 
 impl Batch {
@@ -122,13 +123,18 @@ impl Spawn {
     /// # Arguments
     ///
     /// * `component` - The component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a value inside the component refuses to be saved.
     pub fn with<T: Component>(mut self, component: &T) -> Self {
         self.0.push((T::ID.to_owned(), saved_value(component)));
         self
     }
 }
 
-/// Whether the type can be is already checked when the component is declared.
+/// The value of a component, as it is saved. Whether its type can be saved at all is
+/// already checked when the component is declared.
 ///
 /// # Arguments
 ///
@@ -318,7 +324,8 @@ impl Respawn {
         })
     }
 
-    /// Puts back everything that was copied.
+    /// Puts back everything that was copied, except the links of entities that are gone
+    /// since.
     ///
     /// # Arguments
     ///
@@ -405,6 +412,10 @@ impl SetComponent {
     ///
     /// * `entity` - The entity.
     /// * `component` - The component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a value inside the component refuses to be saved.
     pub fn new<T: Component>(entity: Entity, component: &T) -> Self {
         Self {
             entity,

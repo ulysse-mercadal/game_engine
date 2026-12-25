@@ -94,6 +94,11 @@ impl Engine {
     }
 
     /// What the player does, to fill before each frame.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the input is already borrowed, for example by what an earlier call
+    /// returned.
     pub fn input(&self) -> impl DerefMut<Target = Input> + '_ {
         self.world.resource_mut().expect("it is always there")
     }
@@ -107,8 +112,10 @@ impl Engine {
         self.plugins.restart(&mut self.world, &mut self.schedule);
     }
 
-    /// Runs frames in which time stands still, until one starts nothing in the background: the
-    /// files that the scene uses are read. Returns the failures of all these frames.
+    /// Waits for the tasks in the background, then runs a frame in which time stands
+    /// still, which takes their results and may start others. Goes on until a frame
+    /// starts none: the files that the scene uses are read. Returns the failures of all
+    /// these frames.
     pub fn settle(&mut self) -> Vec<Failure> {
         let mut failures = Vec::new();
         loop {
