@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 /// An editor, and an AI that is connected to it.
-struct Session {
-    window: Window,
+pub struct Session {
+    pub window: Window,
     client: Option<Client>,
     _place: TempDir,
     project: Copy,
@@ -24,7 +24,17 @@ struct Session {
 impl Session {
     fn new() -> Self {
         let project = Copy::new();
-        let mut window = project.open();
+        let window = project.open();
+        Self::of(project, window)
+    }
+
+    /// The same for an editor that is already open.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - Its project.
+    /// * `window` - Its window.
+    pub fn of(project: Copy, mut window: Window) -> Self {
         let place = tempfile::tempdir().unwrap();
         let ctx = window.ctx.clone();
         let opened = window.state_mut().allow_ai(&ctx, place.path());
@@ -62,15 +72,15 @@ impl Session {
     }
 
     /// The same, for what must work.
-    fn get(&mut self, name: &str, arguments: Value) -> String {
+    pub fn get(&mut self, name: &str, arguments: Value) -> String {
         let reply = self.ask(name, arguments);
         assert!(!reply.is_error, "{name}: {}", text(&reply));
         text(&reply)
     }
 
-    fn refused(&mut self, name: &str, arguments: Value) -> String {
-        let reply = self.ask(name, arguments);
-        assert!(reply.is_error, "{name}: {}", text(&reply));
+    pub fn refused(&mut self, name: &str, arguments: Value) -> String {
+        let reply = self.ask(name, arguments.clone());
+        assert!(reply.is_error, "{name} {arguments}: {}", text(&reply));
         text(&reply)
     }
 
