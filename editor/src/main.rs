@@ -1,6 +1,7 @@
 //! Opens the editor: `editor [--backend vulkan] [--check] [project folder]`.
 
 use editor::{Editor, Libraries};
+use engine_api::Launch;
 use project::{Arguments, Project};
 use std::error::Error;
 use std::path::Path;
@@ -19,6 +20,9 @@ fn main() -> ExitCode {
 
 fn start() -> Result<(), Box<dyn Error>> {
     let arguments = Arguments::parse(std::env::args())?;
+    if arguments.launch != Launch::Alone {
+        return Err("use `player` to play with others, or the workspace `Network`".into());
+    }
     let project = Project::open(arguments.project)?;
     let program = std::env::current_exe()?;
     let libraries = program.parent().ok_or("the program is not in a folder")?;

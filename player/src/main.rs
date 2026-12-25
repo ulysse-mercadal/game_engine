@@ -1,4 +1,5 @@
-//! Runs a game without the editor: `player [--backend vulkan] [--check] [project folder]`.
+//! Runs a game without the editor: `player [--backend vulkan] [--check]
+//! [--host address | --join address] [project folder]`.
 
 mod game;
 mod keys;
@@ -29,7 +30,8 @@ fn start() -> Result<(), Box<dyn Error>> {
     let project = Project::open(arguments.project)?;
     let program = std::env::current_exe()?;
     let libraries = program.parent().ok_or("the program is not in a folder")?;
-    let game = Game::load(project, libraries)?;
+    let mut game = Game::load(project, libraries)?;
+    game.engine.world_mut().insert_resource(arguments.launch);
     match arguments.check {
         true => check(game),
         false => window::run(game, arguments.backends),
