@@ -11,6 +11,7 @@ pub struct Commands {
     scene: Option<PathBuf>,
     changed_files: Vec<String>,
     workspace: Option<&'static str>,
+    holds_shortcuts: bool,
 }
 
 pub struct Request {
@@ -45,6 +46,17 @@ impl Commands {
     /// Takes the previews, for the editor.
     pub fn take_previews(&mut self) -> Vec<Box<dyn Command>> {
         std::mem::take(&mut self.previews)
+    }
+
+    /// Keeps the shortcuts of the editor for the panel until the next frame, such as the one of
+    /// Undo: what the user is doing would be left half done.
+    pub fn hold_shortcuts(&mut self) {
+        self.holds_shortcuts = true;
+    }
+
+    /// Whether a panel needs the shortcuts, for the editor.
+    pub fn holds_shortcuts(&self) -> bool {
+        self.holds_shortcuts
     }
 
     /// Opens another scene, once the user decided what to do with the changes of this one.
