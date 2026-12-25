@@ -277,7 +277,8 @@ one needs nothing else.
 The bones and the animations of a glTF file come with its model. A bone is an object like any
 other, that a mesh with a `Skin` follows. Add a `ClipPlayer` to the model to choose which
 animation it plays: the Animation workspace shows it at the current frame, without changing the
-scene. While Record is on, whatever changes in the scene gets a key at that frame.
+scene. When a game changes its clip, the new one comes little by little. Layers play over it,
+for the whole model or from one bone. While Record is on, whatever changes in the scene gets a key at that frame.
 
 ## Tests
 
