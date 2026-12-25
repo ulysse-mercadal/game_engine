@@ -2890,6 +2890,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "modeling"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine",
+ "engine_api",
+ "glam",
+ "import_types",
+ "modeling_types",
+ "scene",
+ "scene_types",
+ "tempfile",
+]
+
+[[package]]
+name = "modeling_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "scene_types",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

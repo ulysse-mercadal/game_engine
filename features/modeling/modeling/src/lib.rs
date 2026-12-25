@@ -1,0 +1,49 @@
+//! Reads the meshes that can be edited, applies the modifiers of the objects that have them, and
+//! gives the result to the renderer. Other plugins bring the modifiers.
+
+mod files;
+mod shapes;
+mod stack;
+
+use edit_mesh_types::EditableMesh;
+use engine_api::ecs::{Access, ChildOf, FnSystem, Phase};
+use engine_api::{Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, Tasks, export_plugin};
+use files::Reading;
+use modeling_types::{MeshFiles, ModifiedMeshes, Modifiers, StackedModifier};
+use scene_types::{DrawnMeshes, GlobalTransform};
+use shapes::Shapes;
+
+#[derive(Default)]
+struct ModelingPlugin;
+
+export_plugin!(ModelingPlugin);
+
+impl LogicPlugin for ModelingPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("modeling", env!("CARGO_PKG_VERSION")).depends_on("scene")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        registrar.component::<EditableMesh>();
+        registrar.component::<StackedModifier>();
+        registrar.component::<DrawnMeshes>();
+        registrar.component::<GlobalTransform>();
+        registrar.component::<ChildOf>();
+        registrar.extension_point::<Modifiers>();
+        registrar.resource(MeshFiles::default());
+        registrar.resource(ModifiedMeshes::default());
+        registrar.resource(Reading::default());
+        registrar.resource(Shapes::default());
+        registrar.shared_resource::<Assets>();
+        registrar.shared_resource::<Tasks>();
+        registrar.shared_resource::<Extensions>();
+        // The components that modifiers read are not known here, so it needs the whole world.
+        let system = FnSystem::new("modeling.shapes", Access::new(), |ctx| {
+            ctx.deferred().run(|world| {
+                files::follow(world);
+                shapes::follow(world);
+            });
+        });
+        registrar.system(Phase::Update, system);
+    }
+}
