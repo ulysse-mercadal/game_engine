@@ -47,8 +47,10 @@ struct Reader<'a> {
 
 /// Without the spaces and the comments around.
 pub fn span(node: &impl Node) -> Range<usize> {
+    // The last token is not always the farthest: the one of `a[b]` is `b`.
+    let ends = node.tokens().filter_map(Node::end_position);
     let start = node.start_position().map_or(0, |it| it.bytes());
-    let end = node.end_position().map_or(start, |it| it.bytes());
+    let end = ends.map(|it| it.bytes()).max().unwrap_or(start);
     start..end
 }
 

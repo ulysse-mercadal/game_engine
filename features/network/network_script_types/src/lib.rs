@@ -7,6 +7,7 @@
 mod edit;
 mod message;
 mod parse;
+mod uses;
 mod words;
 
 pub use edit::Edit;
@@ -125,7 +126,7 @@ pub enum ExpressionKind {
 
 /// Leads to a block: its position, then for each level the position of the body in the block
 /// above and its own.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Path {
     /// Position of the body in its block, and of the block that has it.
     parents: Vec<(usize, usize)>,
