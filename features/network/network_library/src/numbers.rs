@@ -37,7 +37,8 @@ pub fn number(value: &Value) -> Result<f64, NetworkError> {
     number.ok_or_else(|| NetworkError::new(format!("{value} is not a number")))
 }
 
-/// A number without decimals, between these two.
+/// A value rounded to a whole number. Fails if it is not a number, or if the result is
+/// not between these two, which are included.
 ///
 /// # Arguments
 ///
@@ -105,7 +106,8 @@ impl FieldKind for Signed {
     }
 }
 
-/// JSON cannot hold the others, and no game wants them.
+/// A number as a value. Fails if it is infinite or not a number, because JSON cannot
+/// hold those, and no game wants them.
 ///
 /// # Arguments
 ///
@@ -259,8 +261,9 @@ impl FieldKind for Fixed {
     }
 }
 
-/// How many steps some bits can tell. There is an even number of them, for the middle to be
-/// exact: it is often 0, and what does not move must stay in place.
+/// How many steps some bits can tell. From 2 bits, there is an even number of them, for
+/// the middle to be exact: it is often 0, and what does not move must stay in place.
+/// Fewer bits tell a single step.
 ///
 /// # Arguments
 ///

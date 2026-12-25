@@ -10,7 +10,7 @@ impl Script {
     /// # Arguments
     ///
     /// * `name` - Name of the message.
-    /// * `argument` - Which argument of a call is the name of a message.
+    /// * `argument` - Tells which argument of a call is the name of a message, counted from 0. `None` if there is none.
     pub fn uses_of_message(
         &self,
         name: &str,
@@ -33,7 +33,7 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// Looks in a block, but not in those inside.
+    /// Looks in a block, and in those inside.
     ///
     /// # Arguments
     ///

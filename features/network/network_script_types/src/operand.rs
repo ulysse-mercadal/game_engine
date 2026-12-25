@@ -74,7 +74,7 @@ pub fn structure(script: &Script, hidden: &[Range<usize>]) -> String {
 /// # Arguments
 ///
 /// * `value` - The value.
-/// * `hidden` - Where these values are.
+/// * `hidden` - Where the values are whose inside is not told. Each one is written as `?`.
 /// * `structure` - Where to write.
 fn describe(value: &Expression, hidden: &[Range<usize>], structure: &mut String) {
     if hidden.contains(&value.span) {

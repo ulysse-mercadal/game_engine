@@ -43,7 +43,8 @@ impl Part {
 }
 
 /// Writes parts in a text. Also gives where the values are then. What is added at a
-/// place comes before what is replaced there.
+/// place comes before what is replaced there. A space is added beside a sign or a value
+/// that would otherwise join what is next to it.
 ///
 /// # Arguments
 ///

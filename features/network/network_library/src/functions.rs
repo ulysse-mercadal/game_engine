@@ -330,7 +330,8 @@ fn mix(from: &Value, to: &Value, part: f64) -> Result {
     Ok((from + (to - from) * part).into())
 }
 
-/// Square of the distance between two numbers, or between two lists of numbers.
+/// Square of the distance between two numbers, or between two lists of numbers. If a
+/// list is longer, the rest of it is left out.
 ///
 /// # Arguments
 ///
