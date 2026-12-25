@@ -4,10 +4,10 @@
 mod influences;
 mod source;
 
-use engine_api::ecs::{Access, FnSystem, Phase, SystemConfig};
-use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use engine_api::ecs::{FnSystem, Phase, SystemConfig};
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use influences::Known;
-use modeling_types::{ModifiedMeshes, WeightSources};
+use modeling_types::WeightSources;
 
 #[derive(Default)]
 struct RigPlugin;
@@ -23,16 +23,9 @@ impl LogicPlugin for RigPlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.provide::<WeightSources>(Box::new(source::BoneWeights));
-        let access = Access::new()
-            .read_resource::<ModifiedMeshes>()
-            .write_resource::<Assets>();
         let mut known = Known::default();
-        let system = FnSystem::new("rig.influences", access, move |ctx| {
-            let modified = ctx.resource::<ModifiedMeshes>();
-            let assets = ctx.resource_mut::<Assets>();
-            if let (Some(modified), Some(mut assets)) = (modified, assets) {
-                known.follow(&modified, &mut assets);
-            }
+        let system = FnSystem::new("rig.influences", influences::access(), move |ctx| {
+            known.follow(ctx);
         });
         registrar.system(
             Phase::Update,

@@ -22,7 +22,7 @@ pub fn all() -> [Action; 5] {
             icon: Some(Icon::Bone),
             shortcut: shortcut(Modifiers::SHIFT, Key::B),
             workspace: None,
-            is_enabled: |_| true,
+            is_enabled: |ctx| ctx.workspace.uses(None),
             run: |ctx| {
                 let settings = ctx.session.get_or_default::<ToolSettings>();
                 settings.tool = tool::ID.to_owned();
@@ -96,14 +96,17 @@ fn run<C: Command + 'static>(
     ctx.commands.run(tr(label), Batch::of(changes));
 }
 
-/// The last bone that was selected.
+/// The last bone that was selected. One that has a mesh comes after the others: the user more
+/// likely wants to attach it.
 ///
 /// # Arguments
 ///
 /// * `ctx` - what has the selection
 fn bone(ctx: &ActionContext) -> Option<Entity> {
-    let mut selected = ctx.selection.entities().iter().rev().copied();
-    selected.find(|entity| ctx.world.get::<Bone>(*entity).is_some())
+    let selected = ctx.selection.entities().iter().rev().copied();
+    let mut bones = selected.filter(|entity| ctx.world.get::<Bone>(*entity).is_some());
+    let mut without_mesh = bones.clone().filter(|bone| !has_mesh(ctx.world, *bone));
+    without_mesh.next().or_else(|| bones.next())
 }
 
 /// Some of the selected objects.

@@ -1,8 +1,11 @@
+use crate::attach::stored;
+use crate::place::real_transform;
+use edit_mesh_types::{EditMesh, ReplaceMesh};
 use engine_api::ecs::{ChildOf, Entity, World};
-use engine_api::{Batch, Command, CommandError, Despawn, SetComponent, Spawn};
+use engine_api::{Batch, Command, CommandError, Despawn, RemoveComponent, SetComponent, Spawn};
 use glam::{Affine3A, Vec3};
 use scene_types::{GlobalTransform, Name, Transform};
-use skeleton_types::Bone;
+use skeleton_types::{Binding, Bone, find_around};
 use std::collections::HashSet;
 
 /// Adds a bone, at the end of another one or of a new skeleton. Its name is not the one of any
@@ -18,7 +21,8 @@ pub struct AddBone {
     pub skeleton: String,
 }
 
-/// Removes a bone, but not those after it: they go on from the one before.
+/// Removes a bone, but not those after it: they go on from the one before, which the meshes that
+/// followed the bone now follow.
 pub struct RemoveBone(pub Entity);
 
 impl Command for AddBone {
@@ -92,15 +96,16 @@ impl Command for RemoveBone {
             return Err(CommandError::new("it is not a bone"));
         }
         let parent = world.get::<ChildOf>(self.0).map(|link| link.0);
-        let holder = parent.map_or(Affine3A::IDENTITY, |parent| place(world, parent));
-        let mut changes: Vec<Box<dyn Command>> = Vec::new();
+        let place = real_transform(world, self.0);
+        let mut changes = self.give_weights(world);
         for child in world.sources::<ChildOf>(self.0) {
-            let Some(parent) = parent else {
-                return Err(CommandError::new("nothing holds what is below this bone"));
+            let link: Box<dyn Command> = match parent {
+                Some(parent) => Box::new(SetComponent::new(*child, &ChildOf(parent))),
+                None => Box::new(RemoveComponent::new::<ChildOf>(*child)),
             };
-            changes.push(Box::new(SetComponent::new(*child, &ChildOf(parent))));
-            let from_holder = holder.inverse() * place(world, *child);
-            if let Some(transform) = Transform::from_affine(&from_holder) {
+            changes.push(link);
+            let from_parent = place * real_transform(world, *child);
+            if let Some(transform) = Transform::from_affine(&from_parent) {
                 changes.push(Box::new(SetComponent::new(*child, &transform)));
             }
         }
@@ -111,6 +116,68 @@ impl Command for RemoveBone {
     fn targets(&self) -> Vec<Entity> {
         vec![self.0]
     }
+}
+
+impl RemoveBone {
+    /// Makes the meshes that follow the bone follow the one before.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - where the meshes are
+    fn give_weights(&self, world: &World) -> Vec<Box<dyn Command>> {
+        let name = |bone| world.get::<Bone>(bone).map(|bone| bone.name.clone());
+        let Some(gone) = name(self.0) else {
+            return Vec::new();
+        };
+        let parent = world.get::<ChildOf>(self.0);
+        let next = parent.and_then(|parent| name(parent.0));
+        let mut changes: Vec<Box<dyn Command>> = Vec::new();
+        let mut done = HashSet::new();
+        for (object, binding) in world.query::<(Entity, &Binding)>().iter() {
+            let found = find_around(world, object, [gone.as_str()].into_iter());
+            let is_bent = binding.bones.iter().any(|bone| bone.name == gone);
+            if !is_bent || found != [Some(self.0)] {
+                continue;
+            }
+            let mut binding = binding.clone();
+            binding.bones.retain(|bone| bone.name != gone);
+            changes.push(Box::new(SetComponent::new(object, &binding)));
+            let Ok((path, mesh)) = stored(world, object) else {
+                continue;
+            };
+            if done.insert(path.clone()) {
+                changes.push(Box::new(ReplaceMesh::new(
+                    path,
+                    merged(&mesh, &gone, next.as_deref()),
+                )));
+            }
+        }
+        changes
+    }
+}
+
+/// A mesh where the weights of a bone go to another one.
+///
+/// # Arguments
+///
+/// * `mesh` - the one to change
+/// * `gone` - the bone that has them
+/// * `next` - the one that gets them. They are lost without it
+fn merged(mesh: &EditMesh, gone: &str, next: Option<&str>) -> EditMesh {
+    let weights = mesh.weights();
+    let mut groups = weights.groups().to_vec();
+    groups.retain(|group| group != gone);
+    if let Some(next) = next.filter(|next| groups.iter().all(|group| group != next)) {
+        groups.push(next.to_owned());
+    }
+    let weights = weights.moved_to(groups, |group| match group == gone {
+        true => next.map(str::to_owned),
+        false => Some(group.to_owned()),
+    });
+    let mut mesh = mesh.clone();
+    let result = mesh.set_weights(weights);
+    result.expect("there is still one list for each vertex");
+    mesh
 }
 
 /// Creates an entity. Returns it with what removes it.

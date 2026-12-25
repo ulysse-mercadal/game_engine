@@ -1,13 +1,12 @@
 //! Objects that get a mesh to edit.
 
 use crate::operations::{Choice, LastOperation, apply, refuse, replace};
-use crate::state::stored;
 use edit_mesh_types::{EditMesh, EditableMesh};
 use editor_api::ui_kit::tr;
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, Batch, Command, CommandError, Duplicate, SetComponent, Spawn};
-use modeling_types::{MakeEditable, free_path};
+use engine_api::{Assets, Batch, Command, CommandError, Duplicate, Spawn};
+use modeling_types::{MakeEditable, OwnMeshes, free_path};
 use scene_types::{Mesh, MeshInstance, Name, Transform};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -69,44 +68,14 @@ pub fn add(world: WorldView, commands: &mut Commands, choice: &Choice) -> Option
 }
 
 /// Whether another object draws the same mesh, and changes with it.
+///
+/// # Arguments
+///
+/// * `world` - where the objects are
+/// * `object` - the one to look at
 pub fn is_shared(world: WorldView, object: Entity) -> bool {
-    let Some(mesh) = world.get::<EditableMesh>(object) else {
-        return false;
-    };
-    let users = world.query::<&EditableMesh>();
-    users.iter().filter(|user| user.path == mesh.path).count() > 1
-}
-
-/// Gives objects a copy of their mesh, that nothing else changes. Those whose mesh is not read
-/// stay as they are.
-pub struct OwnMeshes(pub Vec<Entity>);
-
-impl Command for OwnMeshes {
-    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        let mut taken: Vec<String> = Vec::new();
-        let mut changes: Vec<Box<dyn Command>> = Vec::new();
-        let view = WorldView::new(world);
-        for object in self.0 {
-            let old = view.get::<EditableMesh>(object);
-            let Some(mesh) = old.and_then(|old| stored(view, &old.path)) else {
-                continue;
-            };
-            let name = view.get::<Name>(object).map(|name| name.0.clone());
-            let path = free_path(
-                view.resource::<Assets>().as_deref(),
-                &name.unwrap_or_default(),
-                &taken,
-            );
-            taken.push(path.clone());
-            changes.push(Box::new(replace(&path, mesh)));
-            changes.push(Box::new(SetComponent::new(object, &EditableMesh { path })));
-        }
-        Box::new(Batch(changes)).apply(world)
-    }
-
-    fn targets(&self) -> Vec<Entity> {
-        self.0.clone()
-    }
+    let mesh = world.get::<EditableMesh>(object);
+    mesh.is_some_and(|mesh| modeling_types::is_shared(&world.query(), &mesh.path))
 }
 
 /// Keeps objects selected, instead of everything that changes with them.
@@ -150,6 +119,7 @@ impl Command for CopyObjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::stored;
     use engine_api::ecs::ChildOf;
 
     #[test]

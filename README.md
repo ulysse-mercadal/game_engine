@@ -357,7 +357,9 @@ for the whole model or from one bone. While Record is on, whatever changes in th
 
 The tool `Bones` (B) makes skeletons in the view. E starts a bone after the selected one, that
 follows the mouse until a click. Select a mesh and a bone, then `Attach to the bones` (Ctrl+P):
-each vertex follows the bones around it. A mesh can be attached again once its bones moved,
+each vertex follows the bones around it. The object goes below what holds the bones, so that a copy of
+both has its own. The modifier `Mirror` exchanges bones such as `Hand.L` and `Hand.R`.
+A mesh can be attached again once its bones moved,
 and it keeps its weights with `Attach again in this pose`. A bone needs a name that no other one
 of its skeleton has.
 
