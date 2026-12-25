@@ -36,6 +36,17 @@ pub trait SavesFiles: Send + Sync {
         _ = (world, files);
     }
 
+    /// Gives what is not on the disk yet to a game that starts with a copy of the scene, since it
+    /// reads the files of the project.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `game` - The world of the game, which has the scene but did not read any file.
+    fn lend(&self, world: WorldView, game: &mut World) {
+        _ = (world, game);
+    }
+
     /// Goes back to what is on the disk, when the user leaves the scene without saving.
     fn forget_changes(&self, world: &mut World) {
         _ = world;
