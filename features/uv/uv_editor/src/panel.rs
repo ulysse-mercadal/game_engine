@@ -7,8 +7,8 @@ use crate::motion::MotionKind;
 use crate::operations::{self, Running};
 use crate::shape::{Edited, Shape};
 use editor_api::egui::{
-    Align, Key, KeyboardShortcut, Layout, Modifiers, PointerButton, Popup, Pos2, Rect, Response,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
+    Align, Event, Key, KeyboardShortcut, Layout, Modifiers, PointerButton, Popup, Pos2, Rect,
+    Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Button, Entry, Icon, Theme, empty_state, menu, tool_button, tr};
 use editor_api::{GameState, Level, Panel, PanelContext};
@@ -57,7 +57,7 @@ impl Panel for UvPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let is_changed = self.take_result(ctx);
+        let is_changed = !is_used(ui) && self.take_result(ctx);
         let edited = Edited::find(ctx.world, ctx.selection);
         self.follow(edited.as_ref());
         let Some(edited) = edited else {
@@ -334,9 +334,8 @@ impl UvPanel {
     }
 
     /// Uses what an operation gave, unless the mesh changed meanwhile, and returns whether it
-    /// changes the mesh. It waits for the end of the
-    /// game, since it would not be undone with the rest when the game stops, and for the end of a
-    /// gesture, which has its own mesh.
+    /// changes the mesh. It waits for the end of the game, since it would not be undone with the
+    /// rest when the game stops, and for the end of a gesture, which has its own mesh.
     ///
     /// # Arguments
     ///
@@ -548,6 +547,20 @@ fn change_entries(
         }
     }
     picked
+}
+
+/// Whether the user presses or releases something, or holds the mouse. The mesh cannot change in this
+/// frame, since what the user asks for is about the one that is shown.
+///
+/// # Arguments
+///
+/// * `ui` - Where the panel is drawn.
+fn is_used(ui: &Ui) -> bool {
+    ui.input(|input| {
+        let is_use =
+            |event: &Event| matches!(event, Event::Key { .. } | Event::PointerButton { .. });
+        input.pointer.any_down() || input.events.iter().any(is_use)
+    })
 }
 
 #[cfg(test)]
