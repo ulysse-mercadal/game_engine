@@ -45,6 +45,11 @@ render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }
 ui_kit = { path = "contracts/ui_kit" }
 
+animation = { path = "features/animation/animation" }
+animation_editor = { path = "features/animation/animation_editor" }
+animation_types = { path = "features/animation/animation_types" }
+curve_modifiers = { path = "features/animation/curve_modifiers" }
+easing = { path = "features/animation/easing" }
 asset_editor = { path = "features/asset/asset_editor" }
 asset_editor_types = { path = "features/asset/asset_editor_types" }
 forward = { path = "features/forward/forward" }
