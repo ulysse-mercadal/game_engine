@@ -5,7 +5,7 @@ use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls};
 use crate::menus::{Line, bar, buttons, context_menu_id, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
-use crate::operations::{Choice, choices, given, set};
+use crate::operations::{Choice, apply, choices, given, set};
 use crate::pick::Picker;
 use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::Domain;
@@ -194,6 +194,36 @@ fn click(
             mode,
             ..SelectElements::default()
         });
+    }
+}
+
+/// Starts the first of some operations that can be done, or the last one, which says why it cannot.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+/// * `operations` - The ids of the operations.
+pub fn start_first(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    operations: &[&str],
+) {
+    let choices = choices(ctx.world, ctx.extensions);
+    let known = operations.iter();
+    let known = known.filter_map(|id| choices.iter().find(|choice| choice.look.id() == *id));
+    let known: Vec<_> = known.collect();
+    let can_be_done = |choice: &&&Choice| {
+        let settings = choice.settings(ctx.world, None);
+        let result = settings.map(|it| apply(ctx.world, choice.look.id(), &it, &edited.mesh));
+        result.is_some_and(|result| result.is_ok())
+    };
+    if let Some(choice) = known.iter().find(can_be_done).or(known.last()) {
+        start(ui, ctx, state, edited, (*choice).clone());
     }
 }
 

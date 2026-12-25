@@ -56,6 +56,9 @@ pub struct OperationEntry {
     /// The largest elements that the operation leaves selected. If the user selects larger ones, such
     /// as faces for a result made of edges, they select these from then on, to see it.
     pub result: Option<Domain>,
+    /// The operations to try in place of this one when its key is pressed again while the mouse moves.
+    /// The first one that can be done starts.
+    pub again: &'static [&'static str],
 }
 
 /// What an operation works on, apart from the selection.
@@ -262,6 +265,7 @@ impl OperationEntry {
             target: None,
             given: Vec::new(),
             result: None,
+            again: &[],
         }
     }
 
@@ -360,6 +364,17 @@ impl OperationEntry {
     #[must_use]
     pub fn target(mut self, target: Target) -> Self {
         self.target = Some(target);
+        self
+    }
+
+    /// See [`again`](Self::again).
+    ///
+    /// # Arguments
+    ///
+    /// * `operations` - The ids of the operations.
+    #[must_use]
+    pub fn again(mut self, operations: &'static [&'static str]) -> Self {
+        self.again = operations;
         self
     }
 

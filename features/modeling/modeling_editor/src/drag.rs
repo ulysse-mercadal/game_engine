@@ -6,7 +6,7 @@ use crate::pick::{Cage, Picker};
 use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
-use editor_api::egui::{Pos2, Ui};
+use editor_api::egui::{KeyboardShortcut, Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::Affine3A;
 use mesh_tools_types::Selection;
@@ -283,6 +283,24 @@ impl Drag {
     /// * `ctx` - Where the user works.
     fn act(&self, ctx: &mut ToolContext) {
         ctx.commands.act(&self.action());
+    }
+
+    /// The keys that start another operation in place of this one, if there is one.
+    pub fn again(&self) -> &[KeyboardShortcut] {
+        match self.choice.entry.again.is_empty() {
+            true => &[],
+            false => &self.choice.entry.shortcuts,
+        }
+    }
+
+    /// Puts the mesh back as it was. Returns it, with the operations to try in place of this one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    pub fn give_up(mut self, ctx: &mut ToolContext) -> (Edited, &'static [&'static str]) {
+        self.take_back(ctx);
+        (self.edited, self.choice.entry.again)
     }
 
     /// What the user reads for the operation.

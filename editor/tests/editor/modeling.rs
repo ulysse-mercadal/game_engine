@@ -1076,3 +1076,37 @@ fn a_normal_is_copied_to_other_faces() {
     undo(&mut window);
     assert!(!is_lit_from_above(&mut window));
 }
+
+/// Edges go along those that they meet once the key that moves them is pressed again.
+#[test]
+fn edges_slide_when_the_key_is_pressed_twice() {
+    let mut window = edit_cube();
+    let before = counts(&mut window);
+    let old = mesh(&mut window);
+    let object = main_object(&mut window);
+    let world = window.state().world();
+    let path = world.get::<EditableMesh>(object).unwrap().path.clone();
+    let mut one = old.as_ref().clone();
+    Selection::of_edges(&one, |edge| edge == 0).write(&mut one);
+    let world = window.state_mut().world_mut();
+    Box::new(ReplaceMesh::new(&path, one)).apply(world).unwrap();
+    window.run_steps(2);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Num2);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(30.0, 10.0));
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(60.0, 40.0));
+    window.hover_at(OVER + vec2(90.0, 70.0));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let last = window.state_mut().session().get::<LastOperation>();
+    assert_eq!(last.unwrap().look.id(), "mesh.slide_edges");
+    assert_eq!(counts(&mut window), before);
+    let [a, b] = old.edges()[0];
+    let new = mesh(&mut window);
+    for end in [a, b] {
+        let moved = new.position(end) - old.position(end);
+        let axes = moved.abs().to_array().into_iter();
+        assert_eq!(axes.filter(|along| *along > 1e-4).count(), 1, "{moved}");
+    }
+}
