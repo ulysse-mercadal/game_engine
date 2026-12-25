@@ -1,12 +1,14 @@
 //! Textures painted in the workspace "Texture".
 
 use crate::scenes::Copy;
+use crate::texture_coordinates::{editor_of, mesh, squares};
 use crate::window::*;
+use edit_mesh_types::{Domain, names};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::Queryable;
-use engine_api::Assets;
 use engine_api::ecs::Entity;
+use engine_api::{Assets, Tasks};
 use scene_types::{Image, Material, MeshInstance};
 
 const TEXTURE: &str = "Espace de travail Texture";
@@ -265,4 +267,59 @@ fn a_material_that_cannot_be_read_is_left_alone() {
     open_tab(&mut window, TEXTURE);
     let create = window.query_by_role_and_label(Role::Button, "Créer la texture");
     assert!(create.is_none());
+}
+
+/// Waits for what is computed in the background.
+fn settle(window: &mut Window) {
+    window.run_steps(2);
+    window.state().world().resource::<Tasks>().unwrap().wait();
+    window.run_steps(3);
+}
+
+#[test]
+fn a_mesh_that_can_be_edited_is_painted_one_material_at_a_time() {
+    let copy = Copy::new();
+    // The first two squares have one material, and the others another.
+    let mut squares = squares();
+    squares.set_materials(vec![String::new(), String::new()]);
+    squares
+        .values_mut(Domain::Face, names::MATERIAL)
+        .copy_from_slice(&[0, 0, 1, 1]);
+    let (editor, _) = editor_of(&copy.project(), squares);
+    let mut window = window(editor);
+    settle(&mut window);
+    window.hover_at(pos2(700.0, 400.0));
+    press(&mut window, Modifiers::NONE, Key::F);
+    open_tab(&mut window, TEXTURE);
+    let materials = |window: &Window| mesh(window).materials().to_vec();
+    click(&mut window, "Créer la texture");
+    settle(&mut window);
+    assert_eq!(materials(&window), ["materials/Material.material", ""]);
+    choose_in(&mut window, "Matériau", "2.");
+    click(&mut window, "Créer la texture");
+    settle(&mut window);
+    let expected = [
+        "materials/Material.material",
+        "materials/Material 2.material",
+    ];
+    assert_eq!(materials(&window), expected);
+
+    let images = |window: &Window| {
+        let assets = window.state().world().resource::<Assets>().unwrap();
+        expected.map(|name| {
+            let image = assets.get::<Material>(name).unwrap().images.color.clone();
+            assets
+                .get::<Image>(&image.unwrap())
+                .unwrap()
+                .pixels()
+                .to_vec()
+        })
+    };
+    let before = images(&window);
+    // In front of the crates, over both materials.
+    drag(&mut window, pos2(760.0, 480.0), pos2(780.0, 640.0));
+    let after = images(&window);
+    assert_eq!(changed(&before[0], &after[0]), 0);
+    assert!(changed(&before[1], &after[1]) > 10);
+    no_message(&window);
 }

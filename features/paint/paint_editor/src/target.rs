@@ -4,16 +4,24 @@ use crate::settings::PaintSettings;
 use editor_api::ui_kit::tr;
 use editor_api::{Selection, WorldView};
 use engine_api::ecs::Entity;
-use engine_api::{Assets, Batch, Extensions};
-use material_editor_types::{MaterialSlot, SlotPart, add_image, slots};
-use material_types::{is_editable, make_editable, new_material, users_of};
+use engine_api::{Assets, Batch, Extensions, ResourceMap};
+use material_editor_types::{
+    ChosenPart, MaterialPart, MaterialSlot, SlotPart, add_image, assign, drawn, parts_of,
+    parts_with, slots,
+};
+use material_types::{is_editable, make_editable, new_material};
 use scene_types::{Image, Material, MeshInstance};
 
 /// The object that the user paints, and the slot of its material.
 #[derive(Clone)]
 pub struct Target {
     pub object: Entity,
-    pub instance: MeshInstance,
+    /// What has the material that is painted.
+    pub user: MaterialPart,
+    /// The meshes that show it, by name.
+    pub meshes: Vec<String>,
+    /// The other meshes of the object.
+    pub others: Vec<String>,
     pub material: Material,
     pub slot: MaterialSlot,
     pub part: SlotPart,
@@ -34,22 +42,30 @@ impl Target {
     pub fn find(
         world: WorldView,
         selection: &Selection,
+        session: &ResourceMap,
         settings: &PaintSettings,
         extensions: &Extensions,
     ) -> Result<Self, &'static str> {
-        let object = selection.main();
-        let instance = object.and_then(|it| Some((it, world.get::<MeshInstance>(it)?.clone())));
-        let (object, instance) = instance.ok_or(tr("Select an object to paint."))?;
+        let hint = tr("Select an object to paint.");
+        let object = selection.main().ok_or(hint)?;
+        let mut parts = parts_of(world, object);
+        let chosen = session.get::<ChosenPart>();
+        let chosen = chosen.map_or(0, |chosen| chosen.of(object, parts.len()));
+        let user = parts.drain(..).nth(chosen).ok_or(hint)?;
+        let drawn = drawn(world, object).into_iter();
+        let (meshes, others): (Vec<_>, Vec<_>) =
+            drawn.partition(|mesh| mesh.material == user.material);
+        let names = |meshes: Vec<MeshInstance>| meshes.into_iter().map(|it| it.mesh).collect();
         let (slot, part) =
             chosen_slot(settings, extensions).ok_or(tr("There is nothing to paint."))?;
         let assets = world.resource::<Assets>();
         let assets = assets.ok_or(tr("There is nothing to paint."))?;
-        let material = assets.get::<Material>(&instance.material).cloned();
+        let material = assets.get::<Material>(&user.material).cloned();
         // A new image would replace the file of a material that cannot be read.
-        let is_lost = material.is_none() && !instance.material.is_empty();
+        let is_lost = material.is_none() && !user.material.is_empty();
         let material = material.unwrap_or_default();
         let image = slot.image_of(&material);
-        let image = image.filter(|_| is_editable(&instance.material));
+        let image = image.filter(|_| is_editable(&user.material));
         let image = match image {
             _ if is_lost => Err(Missing::Pixels),
             None => Err(Missing::Image),
@@ -58,7 +74,9 @@ impl Target {
         };
         Ok(Self {
             object,
-            instance,
+            user,
+            meshes: names(meshes),
+            others: names(others),
             material,
             slot,
             part,
@@ -69,16 +87,17 @@ impl Target {
     /// Gives the object an image to paint, in a material that can be changed.
     pub fn create_image(&self, world: WorldView, size: u32) -> Option<Batch> {
         let assets = world.resource::<Assets>()?;
-        let name = &self.instance.material;
+        let name = &self.user.material;
         if is_editable(name) {
             let image = add_image(&assets, name, &self.material, &self.slot, [size; 2])?;
             return Some(image.1);
         }
         let new = if name.is_empty() {
-            new_material(&assets, self.object, &self.instance)
+            new_material(&assets, |path| {
+                assign(std::slice::from_ref(&self.user), path)
+            })
         } else {
-            let objects = world.query::<(Entity, &MeshInstance)>();
-            make_editable(&assets, &users_of(objects.iter(), name), name)
+            make_editable(&assets, name, |path| assign(&parts_with(world, name), path))
         };
         // A material of a model may already have the image, which is only copied then.
         if self.slot.image_of(&new.material).is_some() {

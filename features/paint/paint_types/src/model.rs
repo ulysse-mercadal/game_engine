@@ -50,6 +50,8 @@ const MAX_PASSES: u64 = 4;
 /// An image shown by the surface of a model.
 pub struct ModelCanvas {
     triangles: Vec<Triangle>,
+    /// The triangles after these ones only hide what is behind them.
+    painted: usize,
     planes: Vec<Plane>,
     look: Look,
     cover: Cover,
@@ -171,6 +173,7 @@ impl ModelCanvas {
         let columns = (look.size.x / CELL).ceil().max(1.0) as usize;
         let rows = (look.size.y / CELL).ceil().max(1.0) as usize;
         let mut canvas = Self {
+            painted: triangles.len(),
             front: Front::new(look.size),
             cells: vec![Vec::new(); columns * rows],
             triangles,
@@ -184,6 +187,18 @@ impl ModelCanvas {
             canvas.place(index);
         }
         canvas
+    }
+
+    /// Adds triangles that show another image.
+    pub fn with_others(mut self, others: impl IntoIterator<Item = Triangle>) -> Self {
+        if self.rules.skips_hidden {
+            for triangle in others {
+                self.planes.push(Plane::of(&triangle));
+                self.triangles.push(triangle);
+                self.place(self.triangles.len() - 1);
+            }
+        }
+        self
     }
 
     /// Finds where a triangle is in the picture.
@@ -206,7 +221,8 @@ impl ModelCanvas {
         };
         let last = self.cells.len() / self.columns - 1;
         let cell = |place: f32, last: usize| ((place / CELL) as usize).min(last);
-        for row in cell(low.y, last)..=cell(high.y, last) {
+        let rows = cell(low.y, last)..=cell(high.y, last);
+        for row in rows.filter(|_| index < self.painted) {
             for column in cell(low.x, self.columns - 1)..=cell(high.x, self.columns - 1) {
                 self.cells[row * self.columns + column].push(index as u32);
             }
@@ -249,6 +265,9 @@ impl ModelCanvas {
     fn hit(&self, place: Vec2) -> Option<(u32, Vec3)> {
         let sight = self.look.sight(place);
         if let Some(index) = self.known_front(place) {
+            if index as usize >= self.painted {
+                return None;
+            }
             let point =
                 sight.origin + sight.direction * self.planes[index as usize].depth(&sight)?;
             // Its border may be a bit before the place, in the same pixel.
@@ -380,7 +399,7 @@ impl Canvas for ModelCanvas {
         let count = self.cover.size.x * self.cover.size.y;
         let mut is_shown = vec![false; count as usize];
         let mut left = count;
-        for triangle in &self.triangles {
+        for triangle in &self.triangles[..self.painted] {
             let uvs = UvTriangle(triangle.map(|corner| corner.uv));
             if left == 0 || self.cover.is_whole(&uvs) {
                 return (0..count).collect();
@@ -528,6 +547,34 @@ mod tests {
             _ = found.insert(it.index, it)
         });
         found
+    }
+
+    #[test]
+    fn what_shows_another_image_only_hides() {
+        let wall = square(1.0, [0.0, 1.0]);
+        let screen = wall.map(|triangle| {
+            triangle.map(|corner| Corner {
+                place: Vec3::new(
+                    corner.place.x / 4.0,
+                    corner.place.y / 4.0,
+                    corner.place.z / 2.0,
+                ),
+                ..corner
+            })
+        });
+        let canvas = ModelCanvas::new(wall.to_vec(), LOOK, COVER, CAREFUL);
+        let middle = LOOK.center();
+        let corner = LOOK.on_screen(wall[0][0].place * Vec3::new(0.9, 0.9, 1.0));
+        assert!(canvas.at(middle).is_some());
+        let blank = Pixels::new([64; 2], vec![0; 64 * 64 * 4]);
+        let all = canvas.area(middle, &blank, 0.0);
+        let canvas = canvas.with_others(screen);
+        assert!(canvas.at(middle).is_none(), "the other one is in front");
+        assert!(canvas.at(corner).is_some());
+        assert_eq!(canvas.area(middle, &blank, 0.0), all);
+        // Without the rule, the brush goes through.
+        let canvas = ModelCanvas::new(wall.to_vec(), LOOK, COVER, ALL).with_others(screen);
+        assert!(canvas.at(middle).is_some());
     }
 
     #[test]

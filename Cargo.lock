@@ -2982,11 +2982,14 @@ name = "material_editor"
 version = "0.1.0"
 dependencies = [
  "asset_editor_types",
+ "edit_mesh_types",
  "editor_api",
  "engine_api",
  "glam",
  "material_editor_types",
  "material_types",
+ "mesh_testing",
+ "mesh_tools_types",
  "scene_types",
 ]
 
@@ -2994,10 +2997,12 @@ dependencies = [
 name = "material_editor_types"
 version = "0.1.0"
 dependencies = [
+ "edit_mesh_types",
  "editor_api",
  "engine_api",
  "glam",
  "material_types",
+ "mesh_testing",
  "scene_types",
  "tempfile",
 ]

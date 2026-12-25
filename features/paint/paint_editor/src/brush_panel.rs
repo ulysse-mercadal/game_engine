@@ -8,7 +8,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::{Assets, Extensions};
-use material_editor_types::slots;
+use material_editor_types::{ChosenPart, part_names, parts_of, slots};
 use paint_editor_types::{Reach, blend_modes, falloffs};
 use scene_types::Mesh;
 
@@ -31,7 +31,13 @@ impl Panel for BrushPanel {
         let mut settings = ctx.session.remove::<PaintSettings>().unwrap_or_default();
         ScrollArea::vertical().show(ui, |ui| {
             let id = ui.scope_id();
-            let target = Target::find(ctx.world, ctx.selection, &settings, ctx.extensions);
+            let target = Target::find(
+                ctx.world,
+                ctx.selection,
+                ctx.session,
+                &settings,
+                ctx.extensions,
+            );
             section(ui, id.with("texture"), tr("Texture"), 0.0, |ui| {
                 texture_fields(ui, ctx, &mut settings, target.as_ref());
             });
@@ -53,16 +59,23 @@ fn texture_fields(
     settings: &mut PaintSettings,
     target: Result<&Target, &&'static str>,
 ) {
+    choose_material(ui, ctx);
     choose_part(ui, ctx.extensions, settings);
     let target = match target {
         Ok(target) => target,
         Err(hint) => return caption(ui, hint),
     };
-    let mesh = &target.instance.mesh;
     let assets = ctx.world.resource::<Assets>();
-    let is_flat =
-        assets.is_some_and(|assets| assets.get::<Mesh>(mesh).is_some_and(|it| !has_uvs(it)));
-    if is_flat {
+    let lacks_uvs = assets.is_some_and(|assets| {
+        let mut meshes = target
+            .meshes
+            .iter()
+            .filter_map(|name| assets.get::<Mesh>(name));
+        meshes
+            .next()
+            .is_some_and(|first| !has_uvs(first) && !meshes.any(has_uvs))
+    });
+    if lacks_uvs {
         return caption(
             ui,
             tr("This mesh does not say where its texture goes: it has no UV map."),
@@ -91,6 +104,26 @@ fn texture_fields(
         && let Some(change) = target.create_image(ctx.world, settings.size)
     {
         ctx.commands.run(tr("Create the texture"), change);
+    }
+}
+
+/// For an object that has several.
+fn choose_material(ui: &mut Ui, ctx: &mut PanelContext) {
+    let Some(object) = ctx.selection.main() else {
+        return;
+    };
+    let parts = parts_of(ctx.world, object);
+    if parts.len() < 2 {
+        return;
+    }
+    let names = part_names(&parts);
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let chosen = ctx.session.get_or_default::<ChosenPart>();
+    let current = names[chosen.of(object, names.len())];
+    let label = tr("Material");
+    let field = |ui: &mut Ui| choice(ui, label, Some(current), &names);
+    if let Some(index) = Property::new(label).show(ui, field).0 {
+        chosen.choose(object, index);
     }
 }
 

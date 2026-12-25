@@ -2,29 +2,31 @@
 
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
-use editor::Editor;
+use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
+use engine_api::ecs::Entity;
 use glam::Vec2;
 use mesh_tools_types::Selection;
+use scene_types::Transform;
 use std::sync::Arc;
 
 const WORKSPACE: &str = "Espace de travail UV";
 const PATH: &str = "models/square.mesh";
 
 /// Four squares that fill the image, with its middle at a corner of each.
-fn squares() -> EditMesh {
+pub fn squares() -> EditMesh {
     let mut mesh = mesh_testing::grid(2);
     let places = mesh.values_mut::<Vec2>(Domain::Corner, names::UV);
     places.iter_mut().for_each(|place| *place /= 2.0);
     mesh
 }
 
-/// The workspace, with an object that has this mesh.
-fn editor_of(mesh: EditMesh) -> Editor {
-    let mut editor = editor(&project());
+/// An object that has this mesh is selected.
+pub fn editor_of(project: &Project, mesh: EditMesh) -> (Editor, Entity) {
+    let mut editor = editor(project);
     let logic = [&modeling::ENGINE_PLUGIN, &uv::ENGINE_PLUGIN];
     let logic = logic.map(|plugin| (plugin.create)()).into();
     let panels = vec![(uv_editor::EDITOR_PLUGIN.create)()];
@@ -34,17 +36,19 @@ fn editor_of(mesh: EditMesh) -> Editor {
     assets.insert(PATH, StoredMesh(Arc::new(mesh)));
     drop(assets);
     let path = PATH.to_owned();
-    let object = world.spawn(EditableMesh { path }).unwrap();
+    let object = world
+        .spawn((EditableMesh { path }, Transform::default()))
+        .unwrap();
     editor.selection().select(object);
-    editor
+    (editor, object)
 }
 
+/// The workspace, with this mesh.
 fn open_mesh(mesh: EditMesh) -> Window {
-    let mut window = window(editor_of(mesh));
+    let mut window = window(editor_of(&project(), mesh).0);
     open_tab(&mut window, WORKSPACE);
     window
 }
-
 
 /// Where the whole image is, in a window of this size.
 const IMAGE: Rect = Rect::from_min_max(pos2(30.0, 247.0), pos2(548.0, 765.0));
@@ -53,7 +57,7 @@ fn on_screen(uv: [f32; 2]) -> Pos2 {
     IMAGE.lerp_inside(vec2(uv[0], uv[1]))
 }
 
-fn mesh(window: &Window) -> Arc<EditMesh> {
+pub fn mesh(window: &Window) -> Arc<EditMesh> {
     let assets = window.state().world().resource::<Assets>().unwrap();
     assets.get::<StoredMesh>(PATH).unwrap().0.clone()
 }
@@ -201,6 +205,9 @@ fn the_menu_has_what_plugins_do_to_the_faces() {
         assert!(corners.iter().all(|it| face.contains(&Vec2::from(*it))));
     }
     // The faces that are selected on the model stay as they were.
-    assert_eq!(Selection::of(&mesh(&window)).elements(Domain::Face).count(), 0);
+    assert_eq!(
+        Selection::of(&mesh(&window)).elements(Domain::Face).count(),
+        0
+    );
     no_message(&window);
 }

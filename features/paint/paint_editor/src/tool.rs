@@ -45,7 +45,13 @@ impl ViewTool for PaintTool {
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
         let mut settings = ctx.session.remove::<PaintSettings>().unwrap_or_default();
         let mut painting = ctx.session.remove::<Painting>().unwrap_or_default();
-        let target = Target::find(ctx.world, ctx.selection, &settings, ctx.extensions);
+        let target = Target::find(
+            ctx.world,
+            ctx.selection,
+            ctx.session,
+            &settings,
+            ctx.extensions,
+        );
         let is_taken = match target {
             Ok(target) if target.image.is_ok() => {
                 // A click on another object selects it.
