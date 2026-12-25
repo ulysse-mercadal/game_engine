@@ -30,3 +30,9 @@ fn the_thickness_is_the_same_around_corners() {
     let inside = hollow.position(15);
     assert!(inside.distance(Vec3::splat(0.75)) < 1e-4, "{inside}");
 }
+
+#[test]
+fn a_surface_that_would_be_too_large_is_refused() {
+    let result = Solidify::default().apply(&grid(1420), &Places::default());
+    assert!(result.is_err());
+}

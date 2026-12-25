@@ -31,3 +31,10 @@ fn the_faces_can_stay() {
     let both = wireframe.apply(&cube(), &Places::default()).unwrap();
     assert_eq!(both.count(Domain::Face), 6 + 24 * 3);
 }
+
+/// Three faces for each corner are a lot more than what comes in.
+#[test]
+fn a_frame_that_would_be_too_large_is_refused() {
+    let result = Wireframe::default().apply(&grid(600), &Places::default());
+    assert!(result.is_err());
+}
