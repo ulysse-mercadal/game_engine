@@ -220,6 +220,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
 
 [[package]]
+name = "animation"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "curve_modifiers",
+ "easing",
+ "engine",
+ "engine_api",
+ "glam",
+ "light_types",
+ "scene_types",
+]
+
+[[package]]
+name = "animation_editor"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "scene_types",
+]
+
+[[package]]
+name = "animation_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "engine_api",
+ "glam",
+]
+
+[[package]]
 name = "anstyle"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1168,6 +1202,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "curve_modifiers"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "engine_api",
+]
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1300,6 +1342,14 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "easing"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "engine_api",
+]
 
 [[package]]
 name = "ecolor"

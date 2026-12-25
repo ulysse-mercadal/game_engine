@@ -1,0 +1,16 @@
+[package]
+name = "easing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+animation_types.workspace = true
+engine_api.workspace = true
