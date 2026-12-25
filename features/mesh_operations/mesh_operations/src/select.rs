@@ -1,6 +1,26 @@
 //! What to work on. The mesh stays the same.
 
-use crate::common::{Elements, selected, with_selection, without_selection};
+mod border;
+mod path;
+mod pattern;
+mod regions;
+mod similar;
+mod traits;
+
+pub use border::{SelectBorder, SelectHoles, SelectInside};
+pub use path::{SelectNext, SelectPath, SelectPrevious};
+pub use pattern::{Alternate, SelectFlat, SelectMirrored, SelectRandom};
+pub use regions::SelectSimilarRegions;
+pub use similar::{
+    EdgeTrait, FaceTrait, SelectSimilarEdges, SelectSimilarFaces, SelectSimilarVertices,
+    VertexTrait,
+};
+pub use traits::{
+    Axis, SelectByAttribute, SelectByEdges, SelectBySides, SelectInterior, SelectLoose,
+    SelectNonManifold, SelectSharp, SelectSide, SelectUngrouped, Side,
+};
+
+use crate::common::{Elements, selected, with_found, with_selection, without_selection};
 use crate::faces::parts;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
@@ -129,12 +149,12 @@ impl Operation for SelectLinked {
     }
 }
 
-/// Selects the line of edges that goes on from one of them.
+/// Selects the lines of edges that go on from one of them, or from the selected ones.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.select_loop")]
 pub struct SelectLoop {
-    /// The number of the edge to start from.
-    pub edge: u32,
+    /// The number of the edge to start from, or none for every selected edge.
+    pub edge: Option<u32>,
     /// The edges beside each other instead of one after the other.
     pub is_ring: bool,
     /// Selects the faces between the edges of the ring.
@@ -145,34 +165,39 @@ pub struct SelectLoop {
 
 impl Operation for SelectLoop {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        if self.edge as usize >= mesh.count(Domain::Edge) {
-            return Err(OperationError::new("there is nothing there"));
+        let old = Selection::of(mesh);
+        let starts: Vec<_> = match self.edge {
+            Some(edge) if (edge as usize) < mesh.count(Domain::Edge) => vec![edge],
+            Some(_) => return Err(OperationError::new("there is nothing there")),
+            None => old.elements(Domain::Edge).collect(),
+        };
+        if starts.is_empty() {
+            return Err(OperationError::new("no edge is selected"));
         }
         let topology = Topology::new(mesh);
-        let mut is_wanted = match self.adds {
-            true => Selection::of(mesh),
-            false => Selection::of_vertices(mesh, |_| false),
-        };
-        let selection = if self.faces || self.is_ring {
-            let ring = edge_ring(mesh, &topology, self.edge);
-            let ring: Vec<_> = ring.into_iter().map(|(edge, _)| edge).collect();
-            if self.faces {
-                let faces = ring.iter().flat_map(|edge| topology.edge_faces(*edge));
-                let faces = faces.filter(|face| mesh.face(*face).len() == 4);
-                faces.for_each(|face| is_wanted.faces[face as usize] = true);
-                Selection::of_faces(mesh, |face| is_wanted.faces[face as usize])
-            } else {
-                ring.iter()
-                    .for_each(|edge| is_wanted.edges[*edge as usize] = true);
-                Selection::of_edges(mesh, |edge| is_wanted.edges[edge as usize])
+        let mut found = vec![false; mesh.count(Domain::Edge)];
+        for edge in starts {
+            if found[edge as usize] {
+                continue;
             }
-        } else {
-            let line = edge_loop(mesh, &topology, self.edge);
-            line.iter()
-                .for_each(|edge| is_wanted.edges[*edge as usize] = true);
-            Selection::of_edges(mesh, |edge| is_wanted.edges[edge as usize])
+            let line = match self.faces || self.is_ring {
+                true => {
+                    let ring = edge_ring(mesh, &topology, edge).into_iter();
+                    ring.map(|(edge, _)| edge).collect()
+                }
+                false => edge_loop(mesh, &topology, edge),
+            };
+            line.iter().for_each(|edge| found[*edge as usize] = true);
+        }
+        if !self.faces {
+            let is_found = |edge: u32| found[edge as usize];
+            return Ok(with_found(mesh, Elements::Edges, self.adds, is_found));
+        }
+        let is_between = |face: u32| {
+            let face = mesh.face(face);
+            face.len() == 4 && face.edges().any(|edge| found[edge as usize])
         };
-        Ok(with_selection(mesh.clone(), &selection))
+        Ok(with_found(mesh, Elements::Faces, self.adds, is_between))
     }
 }
 

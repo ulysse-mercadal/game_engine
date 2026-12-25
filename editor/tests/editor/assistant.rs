@@ -598,6 +598,25 @@ fn every_action_is_described() {
     });
     let silent: Vec<_> = silent.collect();
     assert!(silent.is_empty(), "nothing is said of {silent:#?}");
+    let refused = read.iter().flat_map(|action| {
+        let settings = action["kind"]["settings"].as_object().unwrap().iter();
+        let refused = settings.filter(|(_, setting)| !is_in_limits(setting));
+        refused.map(|(name, _)| format!("{}.{name}", action["kind"]["kind"]))
+    });
+    let refused: Vec<_> = refused.collect();
+    assert!(refused.is_empty(), "out of their own limits: {refused:#?}");
+}
+
+/// Whether the usual value of a setting is one that the user could give.
+///
+/// # Arguments
+///
+/// * `setting` - What an AI reads of it.
+fn is_in_limits(setting: &Value) -> bool {
+    let limit = |index: usize| setting["limits"][index].as_f64();
+    setting["default"].as_f64().is_none_or(|usual| {
+        limit(0).is_none_or(|low| usual >= low) && limit(1).is_none_or(|high| usual <= high)
+    })
 }
 
 /// Runs actions together, and returns what they answered.

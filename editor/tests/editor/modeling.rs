@@ -10,7 +10,7 @@ use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Tasks};
 use glam::Vec3;
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Selection, active};
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
@@ -126,6 +126,30 @@ fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
     window.run_steps(3);
 }
 
+/// Clicks while some keys are held.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `position` - Where to click.
+/// * `modifiers` - The keys.
+fn click_with(window: &mut Window, position: Pos2, modifiers: Modifiers) {
+    window.event(editor_api::egui::Event::ModifiersChanged(modifiers));
+    window.hover_at(position);
+    window.run_steps(1);
+    for pressed in [true, false] {
+        window.event(editor_api::egui::Event::PointerButton {
+            pos: position,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        });
+    }
+    window.run_steps(1);
+    window.event(editor_api::egui::Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(3);
+}
+
 /// Lets what is computed in the background end.
 ///
 /// # Arguments
@@ -225,6 +249,41 @@ fn faces_are_clicked_then_extruded() {
     assert!(window.query_by_label("Extruder").is_some());
     click_at(&mut window, pos2(1080.0, 780.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
+    no_message(&window);
+}
+
+/// The three faces that are seen touch each other at the closest corner.
+#[test]
+fn the_selection_goes_on_from_the_last_element() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click_at(&mut window, CORNER + vec2(-60.0, 40.0));
+    let above = CORNER - vec2(0.0, 30.0);
+    click_with(&mut window, above, Modifiers::COMMAND);
+    wait(&mut window);
+    assert_eq!(selected(&mut window, Domain::Face), 2);
+    let last = active(&mesh(&mut window), Domain::Face).unwrap();
+    assert_eq!(mesh(&mut window).face_normal(last), Vec3::Y);
+    let keys = Modifiers::COMMAND | Modifiers::SHIFT;
+    press(&mut window, keys, Key::Minus);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::SHIFT, Key::G);
+    click(&mut window, "Aire");
+    assert_eq!(selected(&mut window, Domain::Face), 6);
+    press(&mut window, Modifiers::ALT, Key::A);
+    click(&mut window, "Sélectionner");
+    click(&mut window, "Sélectionner par nature");
+    click(&mut window, "Arêtes vives");
+    assert_eq!(selected(&mut window, Domain::Edge), 12);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::ALT, Key::A);
+    click_at(&mut window, CORNER + vec2(0.0, 40.0));
+    assert_eq!(
+        selected(&mut window, Domain::Edge),
+        1,
+        "edges are selected now"
+    );
     no_message(&window);
 }
 
