@@ -35,6 +35,13 @@ struct Lane {
 const SEED: u64 = 42;
 
 impl Link {
+    /// A link whose defects are the effects of the plugins.
+    ///
+    /// # Arguments
+    ///
+    /// * `endpoint` - What the transport opened.
+    /// * `is_stream` - Whether every packet arrives, in order.
+    /// * `extensions` - Where the effects are.
     pub fn new(endpoint: Box<dyn Endpoint>, is_stream: bool, extensions: &Extensions) -> Self {
         let effects = extensions.get::<LinkEffects>().filter_map(|effect| {
             let (order, id) = effect.call(|it| (it.order(), it.id()))?;
@@ -53,19 +60,38 @@ impl Link {
         }
     }
 
+    /// Where the link is, as the transport writes it.
     pub fn address(&self) -> String {
         self.endpoint.address()
     }
 
+    /// Forgets someone.
+    ///
+    /// # Arguments
+    ///
+    /// * `peer` - The other end.
     pub fn close(&mut self, peer: Peer) {
         self.endpoint.close(peer);
     }
 
-    /// Without the defects, for the last words.
+    /// Sends a packet at once and without the defects, for the last words.
+    ///
+    /// # Arguments
+    ///
+    /// * `peer` - The other end.
+    /// * `packet` - The packet.
     pub fn send_now(&mut self, peer: Peer, packet: &[u8]) {
         _ = self.endpoint.send(peer, packet);
     }
 
+    /// Prepares a packet, which leaves with [`Self::flush`] once its delay is over.
+    ///
+    /// # Arguments
+    ///
+    /// * `peer` - The other end.
+    /// * `packet` - The packet.
+    /// * `now` - Time since the start of the session.
+    /// * `conditions` - The defects of the link.
     pub fn send(
         &mut self,
         peer: Peer,
@@ -79,6 +105,10 @@ impl Link {
     }
 
     /// Gives to the transport what had to wait until now. Returns who cannot be reached.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the start of the session.
     pub fn flush(&mut self, now: Duration) -> Vec<(Peer, NetworkError)> {
         let mut unreachable = Vec::new();
         for event in self.going.take(now) {
@@ -90,13 +120,19 @@ impl Link {
         unreachable
     }
 
+    /// What arrived, once its delay is over. The end of a link comes after everything
+    /// that was sent before.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the start of the session.
+    /// * `conditions` - The defects of the link.
     pub fn receive(&mut self, now: Duration, conditions: &LinkConditions) -> Vec<TransportEvent> {
         for event in self.endpoint.receive() {
             let copies = match &event {
                 TransportEvent::Packet(_, packet) => {
                     self.fates(false, packet.len(), now, conditions)
                 }
-                // After everything that was sent before.
                 TransportEvent::Closed(_) => vec![self.coming.last.max(now)],
             };
             self.coming.add(event, &copies, self.is_stream);
@@ -104,7 +140,15 @@ impl Link {
         self.coming.take(now)
     }
 
-    /// When each copy of a packet arrives.
+    /// When each copy of a packet arrives. An effect that panics is stopped by the
+    /// engine, and changes nothing more.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_going` - Whether the packet leaves. If not, it comes.
+    /// * `size` - Size of the packet, in bytes.
+    /// * `now` - Time since the start of the session.
+    /// * `conditions` - The defects of the link.
     fn fates(
         &mut self,
         is_going: bool,
@@ -125,7 +169,6 @@ impl Link {
         for (id, effect) in &self.effects {
             let amount = conditions.amounts.get(*id).copied().unwrap_or(0.0);
             if amount > 0.0 {
-                // One that panics is stopped by the engine, and changes nothing more.
                 effect.call(|effect| effect.apply(amount, &mut fate, &mut self.random));
             }
         }
@@ -135,6 +178,13 @@ impl Link {
 }
 
 impl Lane {
+    /// Adds an event once for each copy.
+    ///
+    /// # Arguments
+    ///
+    /// * `event` - The event.
+    /// * `times` - When each copy arrives.
+    /// * `is_stream` - Whether a copy cannot arrive before those that were added earlier.
     fn add(&mut self, event: TransportEvent, times: &[Duration], is_stream: bool) {
         for time in times {
             let time = match is_stream {
@@ -147,6 +197,11 @@ impl Lane {
         }
     }
 
+    /// Takes out what arrives until now, in the order of the times.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - Time since the start of the session.
     fn take(&mut self, now: Duration) -> Vec<TransportEvent> {
         let later = self.waiting.split_off(&(now + Duration::from_nanos(1), 0));
         let ready = std::mem::replace(&mut self.waiting, later);

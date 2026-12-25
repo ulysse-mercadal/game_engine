@@ -43,7 +43,9 @@ features/modeling/modeling_editor/src/operation_panel.rs
 features/modeling/modeling_editor_types/src/last.rs
 features/modeling/modeling_editor_types/src/running.rs
 features/modeling/modeling_types/src/own.rs
-features/network/network_types/src/wanted.rs
+features/network/network
+features/network/network_sockets
+features/network/network_types
 features/paint
 features/rig
 features/scene/scene_editor_types/src/hint.rs
