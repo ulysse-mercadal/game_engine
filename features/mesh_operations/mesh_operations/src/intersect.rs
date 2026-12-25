@@ -12,6 +12,7 @@ use glam::Affine3A;
 use mesh_tools_types::{Selection, angle_between, keep_faces, triangulate_faces};
 use mesh_volumes_types::{Volumes, combined};
 use modeling_types::{Operation, OperationError};
+use std::collections::HashSet;
 
 /// How much a face can bend and still be seen as flat, in radians.
 const FLAT: f32 = 1e-3;
@@ -23,16 +24,18 @@ pub struct Intersect;
 
 impl Operation for Intersect {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        let selection = selected_faces(mesh)?;
-        let topology = Topology::new(mesh);
-        let crossings = Crossings::new(mesh, &topology, &selection);
-        let is_bent = |face: u32| crossings.has(face) && !is_flat(mesh, face);
-        let flat = triangulate_faces(mesh, is_bent);
+        selected_faces(mesh)?;
+        let flat = flattened(mesh);
         let topology = Topology::new(&flat);
-        let selection = Selection::of(&flat);
-        let crossings = Crossings::new(&flat, &topology, &selection);
+        let mut crossings = Crossings::new(&flat, &topology, &Selection::of(&flat));
+        crossings.retain(|face| is_flat(&flat, face));
         let mut drawing = Drawing::new(&flat, &topology);
-        crossings.draw(&mut drawing);
+        for (faces, ends) in crossings.found(drawing.near()) {
+            for face in faces {
+                let ends = ends.map(|place| drawing.on_face(face, place));
+                drawing.line(face, ends);
+            }
+        }
         let drawn = drawing.finish();
         match drawn.lines.is_empty() {
             true => Err(OperationError::new(
@@ -41,6 +44,37 @@ impl Operation for Intersect {
             false => Ok(drawn.with_lines()),
         }
     }
+}
+
+/// The mesh with the bent faces that go through others cut in triangles.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn flattened(mesh: &EditMesh) -> EditMesh {
+    let topology = Topology::new(mesh);
+    let mut bent = Crossings::new(mesh, &topology, &Selection::of(mesh)).faces();
+    bent.retain(|face| !is_flat(mesh, *face));
+    if bent.is_empty() {
+        return mesh.clone();
+    }
+    let triangles = triangulate_faces(mesh, |face| bent.contains(&face));
+    let faces = (0..mesh.count(Domain::Face) as u32).flat_map(|face| {
+        let is_cut = bent.contains(&face);
+        let count = if is_cut {
+            mesh.face_triangles(face).len()
+        } else {
+            1
+        };
+        std::iter::repeat_n(face, count)
+    });
+    let faces: Vec<_> = faces.collect();
+    let topology = Topology::new(&triangles);
+    let crossings = Crossings::new(&triangles, &topology, &Selection::of(&triangles));
+    let found = crossings.found(Drawing::new(&triangles, &topology).near());
+    let crossed = found.into_iter().flat_map(|(pair, _)| pair);
+    let crossed: HashSet<_> = crossed.map(|triangle| faces[triangle as usize]).collect();
+    triangulate_faces(mesh, |face| bent.contains(&face) && crossed.contains(&face))
 }
 
 /// Whether all the triangles of a face look to the same side.

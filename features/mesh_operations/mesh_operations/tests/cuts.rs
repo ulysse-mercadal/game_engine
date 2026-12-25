@@ -68,6 +68,77 @@ fn area(mesh: &EditMesh) -> f32 {
         .sum()
 }
 
+/// A flat square of 10 meters.
+fn floor() -> EditMesh {
+    mesh(
+        &[
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0],
+            [10.0, 0.0, 10.0],
+            [10.0, 0.0, 0.0],
+        ],
+        &[&[0, 1, 2, 3]],
+        &[],
+    )
+}
+
+/// Walls that go through the floor, one after the other.
+///
+/// # Arguments
+///
+/// * `line` - The places of the walls on the floor.
+fn walls(line: &[[f32; 2]]) -> EditMesh {
+    let points = line
+        .iter()
+        .flat_map(|[x, z]| [[*x, -1.0, *z], [*x, 1.0, *z]]);
+    let first = (0..line.len() as u32 - 1).map(|wall| wall * 2);
+    let faces: Vec<_> = first.map(|it| [it, it + 1, it + 3, it + 2]).collect();
+    let faces: Vec<_> = faces.iter().map(|face| &face[..]).collect();
+    mesh(&points.collect::<Vec<_>>(), &faces, &[])
+}
+
+/// Cuts the floor with walls. Gives how many parts it has then, and how long its cuts are.
+///
+/// # Arguments
+///
+/// * `lines` - The places of the walls on the floor.
+fn cut_floor(lines: &[&[[f32; 2]]]) -> (usize, f32) {
+    let none = Affine3A::IDENTITY;
+    let mut lines = lines.iter().map(|line| walls(line));
+    let first = lines.next().unwrap();
+    let all = lines.fold(first, |all, line| all.joined(&line, none));
+    let walls = area(&all);
+    let cut = Intersect
+        .apply(&with_selected(floor(), &all, Vec3::ZERO))
+        .unwrap();
+    assert!((area(&cut) - walls - 100.0).abs() < 1e-2);
+    let is_floor = |face: u32| {
+        let face = cut.face(face);
+        let mut vertices = face.vertices();
+        vertices.all(|vertex| cut.position(vertex).y.abs() < 1e-4)
+    };
+    let faces = 0..cut.count(Domain::Face) as u32;
+    let floor = select(cut.clone(), Domain::Face, is_floor);
+    let floor = Selection::of(&floor);
+    let topology = Topology::new(&cut);
+    let long = select(cut.clone(), Domain::Edge, |edge| {
+        let mut faces = topology.edge_faces(edge);
+        Selection::of(&cut).edges[edge as usize] && faces.any(|face| floor.faces[face as usize])
+    });
+    (faces.filter(|face| is_floor(*face)).count(), length(&long))
+}
+
+/// Checks that no edge has more than two faces.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn assert_surface(mesh: &EditMesh) {
+    let topology = Topology::new(mesh);
+    let mut edges = 0..mesh.count(Domain::Edge) as u32;
+    assert!(edges.all(|edge| topology.edge_corners(edge).len() <= 2));
+}
+
 #[test]
 fn a_path_goes_across_faces() {
     let flat = picked(grid(3), &[0, 11]);
@@ -269,4 +340,148 @@ fn selected_volumes_are_combined() {
     assert!(CombineVolumes::default().apply(&all(cube())).is_err());
     let open = with_selected(grid(2), &cube(), place);
     assert!(CombineVolumes::default().apply(&open).is_err());
+}
+
+#[test]
+fn lines_of_a_face_are_cut_where_they_meet() {
+    let across: &[[f32; 2]] = &[[-1.0, 4.0], [11.0, 4.0]];
+    let (parts, long) = cut_floor(&[across, &[[6.0, -1.0], [6.0, 11.0]]]);
+    assert_eq!(parts, 4);
+    assert!((long - 20.0).abs() < 1e-2);
+    let (parts, long) = cut_floor(&[across, &[[6.0, 4.0], [6.0, 11.0]]]);
+    assert_eq!(parts, 3);
+    assert!((long - 16.0).abs() < 1e-2);
+    let square = |x: f32, z: f32, size: f32| {
+        let [right, top] = [x + size, z + size];
+        [[x, z], [right, z], [right, top], [x, top], [x, z]]
+    };
+    let (parts, long) = cut_floor(&[&square(2.0, 2.0, 4.0), &square(4.0, 4.0, 4.0)]);
+    assert_eq!(parts, 5);
+    assert!((long - 32.0).abs() < 1e-2);
+    let (parts, long) = cut_floor(&[&square(2.0, 2.0, 3.0), &square(5.0, 2.0, 3.0)]);
+    assert_eq!(parts, 4);
+    assert!((long - 21.0).abs() < 1e-2);
+    let (parts, long) = cut_floor(&[&square(1.0, 1.0, 8.0), &square(3.0, 3.0, 4.0)]);
+    assert_eq!(parts, 5);
+    assert!((long - 48.0).abs() < 1e-2);
+}
+
+#[test]
+fn closed_lines_that_touch_at_a_vertex_cut_a_face() {
+    let diamond = |x: f32, z: f32| {
+        let [low, high] = [z, z + 4.0];
+        let middle = z + 2.0;
+        [
+            [x, low],
+            [x + 2.0, middle],
+            [x, high],
+            [x - 2.0, middle],
+            [x, low],
+        ]
+    };
+    let around = 8.0 * 2.0_f32.sqrt();
+    let (parts, long) = cut_floor(&[&diamond(5.0, 0.0)]);
+    assert_eq!(parts, 3);
+    assert!((long - around).abs() < 1e-2);
+    let (parts, long) = cut_floor(&[&diamond(5.0, 1.0), &diamond(5.0, 5.0)]);
+    assert_eq!(parts, 4);
+    assert!((long - 2.0 * around).abs() < 1e-2);
+}
+
+#[test]
+fn a_path_does_not_leave_a_face() {
+    let notched = |shift: f32| {
+        let points = [
+            [0.0, 0.0],
+            [3.0, 0.0],
+            [3.0, 2.0],
+            [2.0, 2.0 + shift],
+            [2.0, 1.0],
+            [1.0, 1.0],
+            [1.0, 2.0 + shift],
+            [0.0, 2.0],
+        ];
+        let points = points.map(|[x, z]| [x, 0.0, z]);
+        mesh(&points, &[&[0, 1, 2, 3, 4, 5, 6, 7]], &[])
+    };
+    for shift in [0.0, 0.5] {
+        assert!(ConnectPath.apply(&picked(notched(shift), &[2, 7])).is_err());
+    }
+    let inside = ConnectPath.apply(&picked(notched(0.0), &[0, 4])).unwrap();
+    assert_eq!(counts(&inside), [8, 9, 2]);
+}
+
+#[test]
+fn a_vertex_far_from_the_center_is_extended() {
+    let mut far = cube();
+    for place in far.positions_mut() {
+        *place += Vec3::X * 5000.0;
+    }
+    let one = select(far.clone(), Domain::Vertex, |vertex| vertex == 0);
+    let extend = RipExtend {
+        offset: Vec3::X * 0.5,
+    };
+    let longer = extend.apply(&one).unwrap();
+    assert_eq!(counts(&longer), [9, 13, 6]);
+    assert_eq!(longer.position(0), far.position(0));
+}
+
+#[test]
+fn each_part_of_a_selection_is_ripped() {
+    let apart = select(grid(4), Domain::Vertex, |vertex| [6, 18].contains(&vertex));
+    let rip = Rip {
+        offset: Vec3::new(0.2, 0.0, 0.2),
+        fills: false,
+    };
+    assert_eq!(rip.apply(&apart).unwrap().count(Domain::Vertex), 27);
+    let lines = select(grid(5), Domain::Vertex, |vertex| {
+        [1, 4].contains(&(vertex % 6))
+    });
+    assert_eq!(rip.apply(&lines).unwrap().count(Domain::Vertex), 48);
+}
+
+#[test]
+fn a_filled_rip_stays_a_surface() {
+    for seed in 1..400_u32 {
+        let takes =
+            |vertex: u32| (vertex + 1).wrapping_mul(seed.wrapping_mul(2654435761)) >> 30 == 0;
+        for fills in [false, true] {
+            let offset = Vec3::new(0.1, 0.05, 0.02);
+            let rip = Rip { offset, fills };
+            let flat = rip.apply(&select(grid(5), Domain::Vertex, takes));
+            flat.iter().for_each(assert_surface);
+            let round = rip.apply(&select(ball(6), Domain::Vertex, takes));
+            round.iter().for_each(assert_surface);
+            if fills {
+                round.iter().for_each(assert_closed);
+            }
+        }
+    }
+}
+
+#[test]
+fn bent_faces_that_only_come_close_stay_whole() {
+    let bent = mesh(
+        &[
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0],
+            [10.0, 4.0, 10.0],
+            [10.0, 0.0, 0.0],
+        ],
+        &[&[0, 1, 2, 3]],
+        &[],
+    );
+    let both = bent.joined(&floor(), Affine3A::from_translation(Vec3::X * 20.0));
+    let mut walls = walls(&[[1.0, 1.0], [2.0, 1.0]]);
+    for place in walls.positions_mut() {
+        place.y += 3.0;
+    }
+    let near = walls.joined(
+        &self::walls(&[[19.0, 5.0], [31.0, 5.0]]),
+        Affine3A::IDENTITY,
+    );
+    let cut = Intersect
+        .apply(&with_selected(both, &near, Vec3::ZERO))
+        .unwrap();
+    assert_eq!(sides(&cut).iter().filter(|sides| **sides == 3).count(), 0);
 }

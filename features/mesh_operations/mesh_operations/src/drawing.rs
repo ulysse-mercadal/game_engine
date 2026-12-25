@@ -79,7 +79,19 @@ impl<'a> Drawing<'a> {
         if let Some(vertex) = known.find(is_there) {
             return vertex;
         }
-        let vertex = self.add(place, Mix::between(ends[0], ends[1], part));
+        self.new_on_edge(edge, part)
+    }
+
+    /// A new vertex at a point of an edge, even if there is one there.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
+    /// * `part` - Where the point is on it, from 0 to 1.
+    pub fn new_on_edge(&mut self, edge: u32, part: f32) -> u32 {
+        let [a, b] = self.mesh.edges()[edge as usize];
+        let place = self.mesh.position(a).lerp(self.mesh.position(b), part);
+        let vertex = self.add(place, Mix::between(a, b, part));
         self.on_edges.entry(edge).or_default().push((part, vertex));
         vertex
     }
@@ -137,6 +149,7 @@ impl<'a> Drawing<'a> {
     /// Cuts the mesh. Lines that stop inside of a face are left out.
     pub fn finish(mut self) -> Drawn {
         let mut faces: BTreeSet<_> = self.lines.keys().copied().collect();
+        faces.iter().for_each(|face| self.cross(*face));
         let on_edges = std::mem::take(&mut self.on_edges);
         let mut is_used = HashSet::new();
         let mut sides: BTreeMap<u32, Vec<(f32, u32)>> = BTreeMap::new();
@@ -183,6 +196,45 @@ impl<'a> Drawing<'a> {
             lines: lines.collect(),
             mesh,
         }
+    }
+
+    /// Cuts the lines of a face where they meet each other.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    fn cross(&mut self, face: u32) {
+        let lines = self.lines.remove(&face).unwrap_or_default();
+        let flat = self.flat(self.mesh.face(face).vertices());
+        let mut edges: Vec<_> = lines.edges().collect();
+        let place = |vertex: u32| self.places[vertex as usize];
+        let low = |ends: &[u32; 2]| place(ends[0]).x.min(place(ends[1]).x);
+        let high = |ends: &[u32; 2]| place(ends[0]).x.max(place(ends[1]).x);
+        edges.sort_by(|a, b| low(a).total_cmp(&low(b)));
+        let mut cuts: Vec<Vec<Vec3>> = vec![Vec::new(); edges.len()];
+        for (index, one) in edges.iter().enumerate() {
+            let end = high(one) + self.near;
+            let nexts = index + 1..edges.len();
+            for other in nexts.take_while(|next| low(&edges[*next]) <= end) {
+                let lines = [*one, edges[other]].map(|ends| ends.map(place));
+                let [on_one, on_other] = meetings(&flat, lines, self.near);
+                cuts[index].extend(on_one);
+                cuts[other].extend(on_other);
+            }
+        }
+        let mut lines = Lines::default();
+        for (ends, cuts) in edges.into_iter().zip(cuts) {
+            let mut vertices = ends.to_vec();
+            vertices.extend(cuts.into_iter().map(|place| self.on_face(face, place)));
+            let start = self.places[ends[0] as usize];
+            let distance = |vertex: &u32| self.places[*vertex as usize].distance(start);
+            vertices.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+            vertices.dedup();
+            vertices
+                .windows(2)
+                .for_each(|ends| lines.add([ends[0], ends[1]]));
+        }
+        self.lines.insert(face, lines);
     }
 
     /// Adds a vertex.
@@ -244,5 +296,39 @@ impl Drawn {
             .collect();
         let selection = Selection::of_edges(&self.mesh, |edge| is_line[edge as usize]);
         with_selection(self.mesh, &selection)
+    }
+}
+
+/// Where each of two lines of a face has to be cut for them to only meet at their ends.
+///
+/// # Arguments
+///
+/// * `flat` - The face.
+/// * `lines` - The ends of both lines.
+/// * `near` - How far from each other two points are the same.
+fn meetings(flat: &FlatFace, lines: [[Vec3; 2]; 2], near: f32) -> [Vec<Vec3>; 2] {
+    let ends_on = |line: [Vec3; 2], other: [Vec3; 2]| -> Vec<Vec3> {
+        let [a, b] = line;
+        let length = a.distance_squared(b).max(f32::MIN_POSITIVE);
+        let is_inside = |place: &Vec3| {
+            let along = ((place - a).dot(b - a) / length).clamp(0.0, 1.0);
+            let is_end = place.distance(a) <= near || place.distance(b) <= near;
+            !is_end && a.lerp(b, along).distance(*place) <= near
+        };
+        other.into_iter().filter(is_inside).collect()
+    };
+    let found = [ends_on(lines[0], lines[1]), ends_on(lines[1], lines[0])];
+    if found.iter().any(|places| !places.is_empty()) {
+        return found;
+    }
+    let [[a, b], [c, d]] = lines.map(|line| line.map(|end| flat.flatten(end)));
+    let [from, to] = [(b - a).perp_dot(c - a), (b - a).perp_dot(d - a)];
+    let [first, last] = [(d - c).perp_dot(a - c), (d - c).perp_dot(b - c)];
+    let crosses = from * to < 0.0 && first * last < 0.0;
+    let place = lines[0][0].lerp(lines[0][1], first / (first - last));
+    let mut ends = lines.as_flattened().iter();
+    match crosses && ends.all(|end| end.distance(place) > near) {
+        true => [vec![place], vec![place]],
+        false => found,
     }
 }

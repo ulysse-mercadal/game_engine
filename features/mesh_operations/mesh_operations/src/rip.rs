@@ -8,7 +8,7 @@ use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Operation, OperationError};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Opens the mesh along the selected edges, or at the selected vertices, and moves one side: the one
 /// that is where it goes.
@@ -37,9 +37,10 @@ impl Operation for Rip {
             topology: &topology,
             selection: &selection,
         };
-        let moved = wound.along_edges(self.offset);
-        let moved = moved.or_else(|| wound.around_face(self.offset));
-        let moved = moved.ok_or_else(|| OperationError::new("nothing can be opened there"))?;
+        let moved = wound.moved(self.offset);
+        if moved.is_empty() {
+            return Err(OperationError::new("nothing can be opened there"));
+        }
         Ok(self.opened(mesh, &topology, &moved))
     }
 }
@@ -51,25 +52,25 @@ impl Rip {
     ///
     /// * `mesh` - The mesh.
     /// * `topology` - The topology of `mesh`.
-    /// * `moved` - The corners.
-    fn opened(&self, mesh: &EditMesh, topology: &Topology, moved: &BTreeSet<u32>) -> EditMesh {
+    /// * `moved` - The corners, each with the number of its new vertex among those of its old one.
+    fn opened(&self, mesh: &EditMesh, topology: &Topology, moved: &BTreeMap<u32, u32>) -> EditMesh {
         let mut builder = MeshBuilder::new(mesh);
         for vertex in 0..mesh.count(Domain::Vertex) as u32 {
             builder.copy_vertex(vertex);
         }
         let first = builder.vertex_count() as u32;
-        let mut new: HashMap<u32, u32> = HashMap::new();
-        for corner in moved {
+        let mut new: HashMap<[u32; 2], u32> = HashMap::new();
+        for (corner, fan) in moved {
             let vertex = mesh.corner_vertex(*corner);
             let place = mesh.position(vertex) + self.offset;
             let add = || builder.vertex(place, Mix::copy(vertex));
-            new.entry(vertex).or_insert_with(add);
+            new.entry([vertex, *fan]).or_insert_with(add);
         }
         let vertex = |corner: u32| {
             let vertex = mesh.corner_vertex(corner);
-            match moved.contains(&corner) {
-                true => new[&vertex],
-                false => vertex,
+            match moved.get(&corner) {
+                Some(fan) => new[&[vertex, *fan]],
+                None => vertex,
             }
         };
         for (edge, ends) in (0..).zip(mesh.edges()) {
@@ -89,25 +90,25 @@ impl Rip {
             builder.face(corners, Mix::copy(index));
         }
         let sides = moved
-            .iter()
+            .keys()
             .flat_map(|corner| [*corner, topology.previous(*corner)]);
         let sides: BTreeSet<_> = sides.filter(|_| self.fills).collect();
         for side in sides {
             let ends = [side, topology.next(side)];
-            let is_moved = |vertex: u32| {
-                let mut corners = ends.iter().filter(|it| mesh.corner_vertex(**it) == vertex);
-                corners.any(|corner| moved.contains(corner))
-            };
             let others = topology.edge_corners(mesh.corner_edge(side)).iter();
-            let is_open = others.filter(|other| **other != side).any(|other| {
-                let mut ends = [*other, topology.next(*other)].into_iter();
-                ends.any(|it| moved.contains(&it) != is_moved(mesh.corner_vertex(it)))
-            });
-            if is_open {
-                let [a, b] = ends.map(|corner| (mesh.corner_vertex(corner), Mix::copy(corner)));
-                let [c, d] = ends.map(|corner| (vertex(corner), Mix::copy(corner)));
-                builder.face([a, b, d, c], Mix::copy(topology.corner_face(side)));
+            let others = others.filter(|other| **other != side);
+            let others = others.flat_map(|other| [*other, topology.next(*other)]);
+            let others: Vec<_> = others.map(vertex).collect();
+            if others.is_empty() {
+                continue;
             }
+            let start = |corner: u32| match others.contains(&vertex(corner)) {
+                true => vertex(corner),
+                false => mesh.corner_vertex(corner),
+            };
+            let [a, b] = ends.map(|corner| (start(corner), Mix::copy(corner)));
+            let [c, d] = ends.map(|corner| (vertex(corner), Mix::copy(corner)));
+            builder.face([a, b, d, c], Mix::copy(topology.corner_face(side)));
         }
         let mesh = builder.finish();
         let is_new = |vertex: u32| (first..first + new.len() as u32).contains(&vertex);
@@ -124,24 +125,45 @@ struct Wound<'a> {
 }
 
 impl Wound<'_> {
-    /// The corners on one side of the selected edges. `None` if these do not cut the surface.
+    /// The corners that move, each with the number of its new vertex among those of its old one.
     ///
     /// # Arguments
     ///
     /// * `offset` - Where they go.
-    fn along_edges(&self, offset: Vec3) -> Option<BTreeSet<u32>> {
+    fn moved(&self, offset: Vec3) -> BTreeMap<u32, u32> {
+        let count = self.mesh.count(Domain::Vertex);
+        let edges = self.selection.elements(Domain::Edge);
+        let part = groups(count, edges.map(|edge| self.mesh.edges()[edge as usize]));
+        let mut choices: BTreeMap<u32, [Vec<BTreeMap<u32, u32>>; 2]> = BTreeMap::new();
+        let sides = [self.along_edges(), self.around_faces(&part)];
+        for (kind, sides) in sides.into_iter().enumerate() {
+            for side in sides {
+                let Some((corner, _)) = side.first_key_value() else {
+                    continue;
+                };
+                let part = part[self.mesh.corner_vertex(*corner) as usize];
+                choices.entry(part).or_default()[kind].push(side);
+            }
+        }
+        let best = choices.into_values().filter_map(|[along, around]| {
+            let best = self.towards(offset, along);
+            best.or_else(|| self.towards(offset, around))
+        });
+        best.flatten().collect()
+    }
+
+    /// The corners on each side of the selected edges, where these cut the surface. Each corner has
+    /// the number of its fan: the faces that stay together around its vertex.
+    fn along_edges(&self) -> Vec<BTreeMap<u32, u32>> {
         let vertices: Vec<_> = self.selection.elements(Domain::Vertex).collect();
-        let corners = vertices
-            .iter()
-            .flat_map(|it| self.topology.vertex_corners(*it));
+        let corners = vertices.iter();
+        let corners = corners.flat_map(|it| self.topology.vertex_corners(*it));
         let corners: Vec<_> = corners.copied().collect();
         let position: HashMap<_, _> = corners.iter().copied().zip(0..).collect();
         let is_cut = |corner: u32| self.selection.edges[self.mesh.corner_edge(corner) as usize];
-        let around = corners.iter().flat_map(|corner| self.across(*corner));
-        let around = around.filter(|(side, _)| !is_cut(*side));
-        let around: Vec<_> = around
-            .map(|(_, pair)| pair.map(|it| position[&it]))
-            .collect();
+        let around = corners.iter().filter(|corner| !is_cut(**corner));
+        let around = around.flat_map(|corner| self.across(*corner));
+        let around: Vec<_> = around.map(|pair| pair.map(|it| position[&it])).collect();
         let fans = groups(corners.len(), around.iter().copied());
         let mut parts: HashMap<u32, BTreeSet<u32>> = HashMap::new();
         for (corner, fan) in corners.iter().zip(&fans) {
@@ -156,47 +178,43 @@ impl Wound<'_> {
         let along =
             along.map(|corner| [corner, self.topology.next(corner)].map(|it| position[&it]));
         let sides = groups(corners.len(), around.iter().copied().chain(along));
-        let mut choices: HashMap<u32, BTreeSet<u32>> = HashMap::new();
-        for (corner, side) in corners.iter().zip(sides) {
+        let mut choices: BTreeMap<u32, BTreeMap<u32, u32>> = BTreeMap::new();
+        for ((corner, side), fan) in corners.iter().zip(sides).zip(fans) {
             if is_split(corner) {
-                choices.entry(side).or_default().insert(*corner);
+                choices.entry(side).or_default().insert(*corner, fan);
             }
         }
-        let choices = choices.into_values().collect();
-        self.towards(offset, choices)
+        choices.into_values().collect()
     }
 
-    /// The corners of the face around the selected vertices that is the most where they go.
+    /// The selected corners of each face in each part of the selection, where other faces share their
+    /// vertex.
     ///
     /// # Arguments
     ///
-    /// * `offset` - Where they go.
-    fn around_face(&self, offset: Vec3) -> Option<BTreeSet<u32>> {
+    /// * `part` - The part of the selection of each vertex.
+    fn around_faces(&self, part: &[u32]) -> Vec<BTreeMap<u32, u32>> {
         let vertices = self.selection.elements(Domain::Vertex);
-        let faces = vertices.flat_map(|vertex| self.topology.vertex_faces(vertex));
-        let faces: BTreeSet<_> = faces.collect();
-        let choices = faces.into_iter().map(|face| {
-            let corners = self.mesh.face(face).indices();
-            let is_taken = |corner: &u32| {
-                let vertex = self.mesh.corner_vertex(*corner);
-                let is_shared = self.topology.vertex_corners(vertex).len() > 1;
-                is_shared && self.selection.vertices[vertex as usize]
-            };
-            corners.filter(is_taken).collect::<BTreeSet<_>>()
+        let corners = vertices.flat_map(|vertex| {
+            let corners = self.topology.vertex_corners(vertex);
+            corners.iter().filter(|_| corners.len() > 1)
         });
-        self.towards(
-            offset,
-            choices.filter(|corners| !corners.is_empty()).collect(),
-        )
+        let mut choices: BTreeMap<[u32; 2], BTreeMap<u32, u32>> = BTreeMap::new();
+        for corner in corners {
+            let part = part[self.mesh.corner_vertex(*corner) as usize];
+            let place = [self.topology.corner_face(*corner), part];
+            choices.entry(place).or_default().insert(*corner, *corner);
+        }
+        choices.into_values().collect()
     }
 
-    /// The corners of the next face around a vertex, with the corner that starts the side between
-    /// both.
+    /// The corners of the other faces along the side that starts at a corner, at the same vertex,
+    /// each with this one.
     ///
     /// # Arguments
     ///
     /// * `corner` - The corner of a face.
-    fn across(&self, corner: u32) -> Vec<(u32, [u32; 2])> {
+    fn across(&self, corner: u32) -> Vec<[u32; 2]> {
         let vertex = self.mesh.corner_vertex(corner);
         let sides = self
             .topology
@@ -209,7 +227,7 @@ impl Wound<'_> {
             } else {
                 self.topology.next(*side)
             };
-            (corner, [corner, other])
+            [corner, other]
         });
         others.collect()
     }
@@ -221,12 +239,16 @@ impl Wound<'_> {
     ///
     /// * `offset` - The direction.
     /// * `choices` - The corners to choose from.
-    fn towards(&self, offset: Vec3, mut choices: Vec<BTreeSet<u32>>) -> Option<BTreeSet<u32>> {
+    fn towards(
+        &self,
+        offset: Vec3,
+        mut choices: Vec<BTreeMap<u32, u32>>,
+    ) -> Option<BTreeMap<u32, u32>> {
         let face = |corner: &u32| self.topology.corner_face(*corner);
-        choices.retain(|corners| corners.iter().any(|it| !is_hidden(self.mesh, face(it))));
+        choices.retain(|corners| corners.keys().any(|it| !is_hidden(self.mesh, face(it))));
         choices.sort_unstable();
-        let along = |corners: &BTreeSet<u32>| {
-            let ways = corners.iter().map(|corner| {
+        let along = |corners: &BTreeMap<u32, u32>| {
+            let ways = corners.keys().map(|corner| {
                 let place = self.mesh.position(self.mesh.corner_vertex(*corner));
                 (self.mesh.face_center(face(corner)) - place).normalize_or_zero()
             });
@@ -270,7 +292,7 @@ impl Operation for RipExtend {
             if let Some((along, edge, is_first, length)) = best {
                 let part = (along / length.max(f32::MIN_POSITIVE)).clamp(1e-3, 0.499);
                 let part = if is_first { part } else { 1.0 - part };
-                moved.push((drawing.on_edge(edge, part), start + self.offset));
+                moved.push((drawing.new_on_edge(edge, part), start + self.offset));
             }
         }
         if moved.is_empty() {

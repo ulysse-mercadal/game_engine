@@ -31,6 +31,9 @@ impl Default for AssignGroup {
 
 impl Operation for AssignGroup {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        if !self.weight.is_finite() {
+            return Err(OperationError::new("the weight is not a number"));
+        }
         let mut names = mesh.weights().groups().to_vec();
         let name = match self.name.trim() {
             "" => new_name(&names),

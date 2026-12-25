@@ -94,6 +94,8 @@ struct Section<'a> {
     topology: &'a Topology,
     /// On which side of the plane each vertex is: 0 on it.
     sides: Vec<f32>,
+    /// Of the plane.
+    normal: Vec3,
 }
 
 impl<'a> Section<'a> {
@@ -122,6 +124,7 @@ impl<'a> Section<'a> {
             mesh,
             topology,
             sides,
+            normal,
         }
     }
 
@@ -182,35 +185,38 @@ impl<'a> Section<'a> {
             .filter(|face| !is_hidden(self.mesh, *face))
         {
             let points = self.points(face);
-            let corners = self.mesh.face(face);
-            let vertices = corners.vertices();
-            let flat = vertices.map(|vertex| self.mesh.position(vertex));
+            let vertices = self.mesh.face(face);
+            let flat = vertices.vertices().map(|vertex| self.mesh.position(vertex));
             let flat = FlatFace::new(&flat.collect::<Vec<_>>());
-            let is_linked = |other: &Point| {
-                let middle = self.place(point).midpoint(self.place(*other));
-                *other != point && flat.contains(flat.flatten(middle))
+            let is_linked = |ends: &&[Point]| {
+                let middle = self.place(ends[0]).midpoint(self.place(ends[1]));
+                ends.contains(&point) && flat.contains(flat.flatten(middle))
             };
-            let others = points.into_iter().filter(is_linked);
-            after.extend(others.map(|other| (Some(face), other)));
+            let others = points.windows(2).filter(is_linked).flatten();
+            let others = others.filter(|other| **other != point);
+            after.extend(others.map(|other| (Some(face), *other)));
         }
         after
     }
 
-    /// Where the plane meets the border of a face.
+    /// Where the plane meets the border of a face, from one side to the other.
     ///
     /// # Arguments
     ///
     /// * `face` - The face.
     fn points(&self, face: u32) -> Vec<Point> {
+        let along = self.normal.cross(self.mesh.face_normal(face));
         let face = self.mesh.face(face);
-        let vertices = face
-            .vertices()
-            .filter(|vertex| self.sides[*vertex as usize] == 0.0);
+        let vertices = face.vertices();
+        let vertices = vertices.filter(|vertex| self.sides[*vertex as usize] == 0.0);
         let edges = face.edges().filter_map(|edge| {
             let [a, b] = self.mesh.edges()[edge as usize].map(|end| self.sides[end as usize]);
             (a * b < 0.0).then(|| Point::Edge(edge, (a / (a - b)).to_bits()))
         });
-        vertices.map(Point::Vertex).chain(edges).collect()
+        let mut points: Vec<_> = vertices.map(Point::Vertex).chain(edges).collect();
+        let distance = |point: &Point| self.place(*point).dot(along);
+        points.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+        points
     }
 
     /// Where a point is.
