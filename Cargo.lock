@@ -1773,6 +1773,7 @@ dependencies = [
  "rig_view",
  "scene",
  "scene_editor",
+ "scene_editor_types",
  "scene_types",
  "screw_modifier",
  "screw_modifier_editor",
