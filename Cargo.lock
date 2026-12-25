@@ -838,9 +838,9 @@ dependencies = [
  "edit_mesh_types",
  "engine_api",
  "glam",
- "manifold-rust",
  "mesh_testing",
  "mesh_tools_types",
+ "mesh_volumes_types",
  "modeling_types",
 ]
 
@@ -3428,6 +3428,7 @@ dependencies = [
  "glam",
  "mesh_testing",
  "mesh_tools_types",
+ "mesh_volumes_types",
  "modeling_types",
 ]
 
@@ -3458,6 +3459,19 @@ dependencies = [
  "edit_mesh_types",
  "glam",
  "mesh_testing",
+]
+
+[[package]]
+name = "mesh_volumes_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "manifold-rust",
+ "mesh_tools_types",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

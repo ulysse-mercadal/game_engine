@@ -371,6 +371,10 @@ pub mod menus {
     pub const CLEAN: OperationMenu =
         OperationMenu::new("modeling.clean", "Clean up", 21).inside(&MESH);
     pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
+    pub const GROUPS: OperationMenu =
+        OperationMenu::new("modeling.groups", "Groups of vertices", 31)
+            .opened_with(&[key(Modifiers::COMMAND, Key::G)])
+            .inside(&VERTEX);
     pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
         .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
     pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)

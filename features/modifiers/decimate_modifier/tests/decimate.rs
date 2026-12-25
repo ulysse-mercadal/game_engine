@@ -199,3 +199,24 @@ fn faces_with_another_texture_stay_apart() {
     };
     assert_eq!(apply(&planar, &mesh).count(Domain::Face), 2);
 }
+
+#[test]
+fn faces_that_stay_are_drawn_along_the_same_diagonal() {
+    const CHOSEN: [bool; 4] = [false, true, false, true];
+    let mut ball = ball(16);
+    let quads: Vec<_> = ball.faces().map(|face| face.indices()).collect();
+    let marks = ball.values_mut::<bool>(Domain::Corner, names::DIAGONAL);
+    for quad in quads.into_iter().filter(|quad| quad.len() == 4) {
+        marks[quad.start as usize..quad.end as usize].copy_from_slice(&CHOSEN);
+    }
+    let result = apply(&to_ratio(0.8), &ball);
+    let marks = result.values::<bool>(Domain::Corner, names::DIAGONAL);
+    let marks = marks.unwrap();
+    let mut kept = 0;
+    for face in result.faces() {
+        let marks = &marks[face.indices().start as usize..face.indices().end as usize];
+        assert!(marks == CHOSEN || !marks.contains(&true));
+        kept += usize::from(marks == CHOSEN);
+    }
+    assert!(kept > 20, "{kept}");
+}
