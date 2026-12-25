@@ -47,6 +47,7 @@ ui_kit = { path = "contracts/ui_kit" }
 
 asset_editor = { path = "features/asset/asset_editor" }
 asset_editor_types = { path = "features/asset/asset_editor_types" }
+edit_mesh_types = { path = "features/edit_mesh/edit_mesh_types" }
 forward = { path = "features/forward/forward" }
 gltf_import = { path = "features/gltf_import/gltf_import" }
 import = { path = "features/import/import" }

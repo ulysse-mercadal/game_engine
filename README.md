@@ -161,6 +161,17 @@ Materials are files `.material`, and textures are images of the project. What wa
 written when the scene is saved. A file that another program changes meanwhile is read again,
 unless it was also changed here.
 
+### Editable meshes
+
+`edit_mesh_types` has the mesh that the tools of the editor change, `EditMesh`. Faces have
+any number of sides, and vertices, edges, faces and corners have named attributes: texture
+coordinates are a `Vec2` for each corner of a face, and seams a `bool` for each edge. Weights
+for bones are in named groups. A tool that makes a new mesh says which elements each new one
+comes from, with a `Mix`, and every attribute follows, those of other plugins included.
+
+They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
+What is drawn is computed from it.
+
 ### Use it with an AI
 
 An AI can build scenes and use the editor like a person does, with the Model Context
