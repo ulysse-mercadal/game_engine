@@ -17,6 +17,11 @@ struct BombEvent(#[allow(dead_code)] Bomb);
 type Log = Arc<Mutex<Vec<String>>>;
 
 /// Writes its name to the log. They all conflict, so their order is defined.
+///
+/// # Arguments
+///
+/// * `log` - Receives the name each time the system runs.
+/// * `name` - Name of the system.
 fn logger(log: &Log, name: &str) -> SystemConfig {
     let (log, entry) = (log.clone(), name.to_owned());
     let access = Access::new().query::<&mut Position>();
@@ -69,13 +74,13 @@ fn cycles_and_duplicates_are_refused() {
     assert_eq!(*log.lock().unwrap(), ["a"]);
 }
 
+/// Each system waits for the other one, so this hangs if they are serialized.
 #[test]
 fn independent_systems_run_together() {
     if rayon::current_num_threads() < 2 {
         return;
     }
     let (mut world, mut schedule) = (World::new(), schedule());
-    // Each system waits for the other one, so this hangs if they are serialized.
     let barrier = Arc::new(Barrier::new(2));
     let accesses = [
         Access::new().query::<&mut Position>(),
@@ -165,6 +170,7 @@ fn undeclared_access_is_reported() {
 #[derive(Event)]
 struct Ping(u32);
 
+/// Frames are shorter than the fixed step, and some have no fixed run at all.
 #[test]
 fn every_phase_reads_each_event_once() {
     let (mut world, mut schedule) = (World::new(), schedule());
@@ -180,7 +186,6 @@ fn every_phase_reads_each_event_once() {
     let sender = FnSystem::new("sender", Access::new(), |ctx| ctx.emit(Ping(1)));
     let sender = schedule.add(Phase::Update, sender).unwrap();
 
-    // Frames are shorter than the fixed step, some have no fixed run at all.
     for _ in 0..12 {
         schedule.run(&mut world, FRAME / 3);
     }
@@ -250,13 +255,13 @@ fn schedule_runs_inside_a_busy_pool() {
     assert_eq!(world.entity_count(), 3);
 }
 
+/// The main thread system only returns once the end of the chain has run.
 #[test]
 fn main_thread_system_does_not_hold_back_the_others() {
     if rayon::current_num_threads() < 2 {
         return;
     }
     let (mut world, mut schedule) = (World::new(), schedule());
-    // The main thread system only returns once the end of the chain has run.
     let barrier = Arc::new(Barrier::new(2));
     let main = barrier.clone();
     let blocked = FnSystem::new("main", Access::new(), move |_| {
@@ -357,6 +362,7 @@ fn a_system_of_the_game_stands_still_with_time() {
     assert_eq!(*log.lock().unwrap(), ["always", "always", "game"]);
 }
 
+/// Half a step is left when the game starts again.
 #[test]
 fn another_game_starts_from_zero() {
     let (mut world, mut schedule) = (World::new(), schedule());
@@ -368,7 +374,6 @@ fn another_game_starts_from_zero() {
         });
         schedule.add(phase, clock).unwrap();
     }
-    // Half a step is left.
     schedule.run(&mut world, FRAME * 3 / 2);
     schedule.restart();
     times.lock().unwrap().clear();

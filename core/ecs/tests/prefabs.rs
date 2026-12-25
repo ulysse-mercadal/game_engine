@@ -18,11 +18,21 @@ struct Lamp {
 #[component(id = "test.aims_at", relation = "detach")]
 struct AimsAt(Entity);
 
+/// A lamp.
+///
+/// # Arguments
+///
+/// * `range` - Its range.
+/// * `power` - Its power.
 fn lamp(range: f32, power: f32) -> Lamp {
     Lamp { range, power }
 }
 
 /// A post with a lamp on it, that aims at the post.
+///
+/// # Arguments
+///
+/// * `world` - The world.
 fn street_light(world: &mut World) -> [Entity; 2] {
     let post = world.spawn(Position(1.0)).unwrap();
     let bulb = (lamp(1.0, 1.0), ChildOf(post), AimsAt(post));
@@ -30,6 +40,12 @@ fn street_light(world: &mut World) -> [Entity; 2] {
     [post, bulb]
 }
 
+/// The child of an entity that has a single one.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `parent` - The entity.
 fn only_child(world: &World, parent: Entity) -> Entity {
     let [child] = world.sources::<ChildOf>(parent) else {
         panic!("expected a single child");
@@ -46,6 +62,7 @@ fn street() -> (World, [Entity; 2], [Entity; 2]) {
     (world, model, others)
 }
 
+/// References inside of the tree stay inside of the copy.
 #[test]
 fn an_instance_is_a_complete_copy() {
     let (world, model, [root, _]) = street();
@@ -53,7 +70,6 @@ fn an_instance_is_a_complete_copy() {
     assert_ne!(bulb, model[1]);
     assert_eq!(world.get::<Position>(root).unwrap().0, 1.0);
     assert_eq!(*world.get::<Lamp>(bulb).unwrap(), lamp(1.0, 1.0));
-    // References inside of the tree stay inside of the copy.
     assert_eq!(world.get::<AimsAt>(bulb).unwrap().target(), root);
     assert_eq!(world.entity_count(), 6);
     assert_eq!(world.prefab_changes(bulb).unwrap(), []);
@@ -103,10 +119,11 @@ fn components_added_or_removed_by_hand_stay_so() {
     assert_eq!(world.is_enabled::<Position>(second), Some(false));
 }
 
+/// The first instance has no bulb, and must not get it back. Saving again without any
+/// change adds nothing.
 #[test]
 fn entities_are_added_and_removed_with_the_prefab() {
     let (mut world, [model, model_bulb], [first, second]) = street();
-    // The first instance has no bulb, and must not get it back.
     world.despawn(only_child(&world, first));
     let switch = (Name("switch".into()), ChildOf(model));
     let switch = world.spawn(switch).unwrap();
@@ -123,7 +140,6 @@ fn entities_are_added_and_removed_with_the_prefab() {
     assert_eq!(name, "switch");
     assert_eq!(world.sources::<ChildOf>(second).len(), 2);
     let count = world.entity_count();
-    // Saving again without any change adds nothing.
     world.save_prefab("light", model).unwrap();
     assert_eq!(world.entity_count(), count);
 
@@ -201,6 +217,11 @@ fn prefabs_follow_the_version_of_their_components() {
         x: f32,
     }
 
+    /// Turns the number of the first version into a struct.
+    ///
+    /// # Arguments
+    ///
+    /// * `old` - The saved data.
     fn to_v2(_: u32, old: Value) -> Result<Value, MigrationError> {
         Ok(serde_json::json!({ "x": old }))
     }
@@ -321,6 +342,7 @@ fn a_removed_prefab_is_forgotten() {
     assert_eq!(world.get::<Position>(first).unwrap().0, 1.0);
 }
 
+/// The same file can also be read again after the reload.
 #[test]
 fn prefabs_follow_renamed_components() {
     #[derive(Component, Reflect, Default)]
@@ -343,7 +365,6 @@ fn prefabs_follow_renamed_components() {
     let copy = world.spawn_prefab("light").unwrap();
     assert_eq!(world.get::<Place>(copy).unwrap().0, 3.0);
 
-    // The same file, read again after the reload.
     world.set_prefab("light", prefab).unwrap();
     assert_eq!(world.get::<Place>(copy).unwrap().0, 3.0);
     assert!(world.prefab_changes(copy).unwrap().is_empty());
@@ -365,6 +386,11 @@ fn the_place_in_the_tree_can_be_reverted() {
 }
 
 /// Position, lamp, relation and children of an entity, without handles.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The entity.
 fn describe(world: &World, entity: Entity) -> String {
     let position = world.value(entity, "test.position");
     let lamp = world.value(entity, "test.lamp");
@@ -375,6 +401,7 @@ fn describe(world: &World, entity: Entity) -> String {
     format!("({position:?} {lamp:?} {has_power} {children:?})")
 }
 
+/// The other instance is changed by hand, which must never be a problem.
 #[test]
 fn an_untouched_instance_is_the_same_as_a_new_one() {
     for start in 1..if cfg!(miri) { 2 } else { 200_u64 } {
@@ -387,7 +414,6 @@ fn an_untouched_instance_is_the_same_as_a_new_one() {
         };
         let (mut world, [model, _], [untouched, changed]) = street();
         for _ in 0..60 {
-            // The other instance is changed by hand, which must never be a problem.
             let root = if below(3) == 0 { changed } else { model };
             let mut tree = vec![root];
             let mut position = 0;
@@ -425,6 +451,7 @@ fn an_untouched_instance_is_the_same_as_a_new_one() {
 #[component(id = "test.powered_by", relation = "despawn")]
 struct PoweredBy(Entity);
 
+/// The handle set by hand has another generation than those of the prefab.
 #[test]
 fn a_reference_changed_by_hand_is_kept_whole() {
     #[derive(Component, Reflect, Default)]
@@ -435,7 +462,6 @@ fn a_reference_changed_by_hand_is_kept_whole() {
     }
 
     let mut world = World::new();
-    // The handle set by hand has another generation than those of the prefab.
     let reused = world.spawn(()).unwrap();
     world.despawn(reused);
     let other = world.spawn(()).unwrap();

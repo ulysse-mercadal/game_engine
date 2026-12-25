@@ -25,6 +25,14 @@ struct Part {
 }
 
 impl Snapshot {
+    /// Copies every entity and prefab of a world.
+    ///
+    /// Relations are saved by target, in the order of its links, so that children keep
+    /// the one they have.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
     pub(crate) fn take(world: &mut World) -> Result<Self, EcsError> {
         let entities: Vec<_> = world.entities().collect();
         let mut parts = Vec::new();
@@ -36,7 +44,6 @@ impl Snapshot {
             }
         }
         for target in &entities {
-            // In this order, children keep the one they have.
             for (source, id) in world.relations_to(*target) {
                 parts.extend(world.save_part(source, id)?);
             }
@@ -52,6 +59,10 @@ impl Snapshot {
     }
 
     /// Returns what could not be brought back.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world, whose entities are replaced.
     pub(crate) fn put_back(self, world: &mut World) -> Vec<EcsError> {
         world.despawn_all();
         world.prefabs = self.prefabs;
@@ -69,6 +80,12 @@ impl Snapshot {
 }
 
 impl World {
+    /// Copies a component. `None` if the entity does not have it.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `id` - Id of the component.
     fn save_part(&self, entity: Entity, id: &str) -> Result<Option<Part>, EcsError> {
         let saved = self.save_component(entity, id).transpose()?;
         Ok(saved.map(|saved| Part {

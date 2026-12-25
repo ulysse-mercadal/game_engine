@@ -26,10 +26,20 @@ pub struct SystemConfig {
 }
 
 impl SystemConfig {
+    /// Sets up a system, with the access that it declares.
+    ///
+    /// # Arguments
+    ///
+    /// * `system` - The system.
     pub fn new(system: impl System + 'static) -> Self {
         Self::from_box(Box::new(system))
     }
 
+    /// The same as [`SystemConfig::new`], for a system whose type is not known.
+    ///
+    /// # Arguments
+    ///
+    /// * `system` - The system.
     pub fn from_box(system: Box<dyn System>) -> Self {
         Self {
             name: system.name().to_owned(),
@@ -42,18 +52,27 @@ impl SystemConfig {
         }
     }
 
+    /// What the system reads and writes.
     pub fn access(&self) -> &Access {
         &self.access
     }
 
     /// Runs before the system with this name. Ignored while there is none in
     /// the phase, since the plugin that brings it may not be loaded.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the other system.
     pub fn before(mut self, name: impl Into<String>) -> Self {
         self.before.push(name.into());
         self
     }
 
     /// Runs after the system with this name. See [`SystemConfig::before`].
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the other system.
     pub fn after(mut self, name: impl Into<String>) -> Self {
         self.after.push(name.into());
         self
@@ -117,6 +136,13 @@ pub(super) struct SystemSlot {
 }
 
 impl SystemSlot {
+    /// Gets a system ready to run.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - What identifies the system.
+    /// * `rank` - Its place among the systems that it conflicts with.
+    /// * `config` - The system, and how to run it.
     pub fn new(id: SystemId, rank: u64, config: SystemConfig) -> Self {
         Self {
             id,
@@ -132,10 +158,18 @@ impl SystemSlot {
         }
     }
 
+    /// Whether the system must run on the main thread.
     pub fn main_thread(&self) -> bool {
         self.config.main_thread
     }
 
+    /// Runs the system, unless it failed before or only runs in the game and time is
+    /// stopped. A panic is kept as a failure.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the system.
+    /// * `time` - The time that the system sees.
     pub fn run(&mut self, world: &World, time: Time) {
         if self.failed {
             return;
@@ -168,6 +202,10 @@ impl SystemSlot {
 
     /// Applies the changes deferred by the last run, or drops them if it
     /// panicked. When a change fails, the others are still applied.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the system.
     pub fn apply(&mut self, world: &mut World) {
         if !self.failed
             && let Err(message) = self.queue.apply(world)
@@ -179,6 +217,7 @@ impl SystemSlot {
         }
     }
 
+    /// Why the system stopped, if it did since the last call.
     pub fn take_failure(&mut self) -> Option<SystemFailure> {
         self.failure.take().map(|message| SystemFailure {
             id: self.id,
@@ -187,6 +226,11 @@ impl SystemSlot {
         })
     }
 
+    /// How long the system takes.
+    ///
+    /// # Arguments
+    ///
+    /// * `phase` - The phase of the system.
     pub fn stats(&self, phase: Phase) -> SystemStats {
         SystemStats {
             id: self.id,
@@ -197,11 +241,21 @@ impl SystemSlot {
         }
     }
 
+    /// Stops the system for good.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What went wrong.
     fn fail(&mut self, message: String) {
         self.failed = true;
         self.failure = Some(message);
     }
 
+    /// Updates how long the system takes.
+    ///
+    /// # Arguments
+    ///
+    /// * `duration` - Duration of the last run.
     fn record_duration(&mut self, duration: Duration) {
         self.last = duration;
         self.average = if self.average.is_zero() {
