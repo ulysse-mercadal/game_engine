@@ -74,7 +74,10 @@ impl Editor {
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
         self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
-        self.game_buttons(ui, area);
+        // A game that runs can always be stopped.
+        if self.game_state() != GameState::Stopped || !self.workspace().has_own_play {
+            self.game_buttons(ui, area);
+        }
         let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
         let undo = self.history.next_undo().map(str::to_owned);
         let redo = self.history.next_redo().map(str::to_owned);

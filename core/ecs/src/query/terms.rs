@@ -28,11 +28,23 @@ impl<T> Clone for Fetch<T> {
 impl<T> Copy for Fetch<T> {}
 
 impl<T: Component> Fetch<T> {
+    /// Prepares to read a storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `guard` - What holds the borrowed storage.
+    /// * `ticks` - Since when a value counts as changed.
     fn read(guard: &ReadGuard<'_, T>, ticks: Ticks) -> Self {
         let column = guard.as_ref().map(|column| column.as_read_ptr());
         Self { column, ticks }
     }
 
+    /// Prepares to change a storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `guard` - What holds the borrowed storage.
+    /// * `ticks` - Since when a value counts as changed.
     fn write(guard: &mut WriteGuard<'_, T>, ticks: Ticks) -> Self {
         let column = guard.as_mut().map(|column| column.as_ptr());
         Self { column, ticks }
@@ -49,8 +61,15 @@ impl<T: Component> Fetch<T> {
         }
     }
 
+    /// Finds the row of an entity. `None` if it is not there, or hidden from queries.
+    ///
     /// # Safety
     /// The guard must be held.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity to look for.
+    /// * `hint` - A likely row of the entity.
     #[inline]
     unsafe fn locate(&self, entity: Entity, hint: usize) -> Option<(&ColumnPtr<T>, usize)> {
         let column = self.column.as_ref()?;

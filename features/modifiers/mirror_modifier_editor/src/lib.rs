@@ -31,6 +31,7 @@ impl EditorPlugin for MirrorEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Detach)
+        .added_elsewhere()
         .field(FieldLook::new("x", "Across X"))
         .field(FieldLook::new("y", "Across Y"))
         .field(FieldLook::new("z", "Across Z"))

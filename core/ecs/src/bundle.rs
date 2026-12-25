@@ -6,8 +6,28 @@ use crate::world::World;
 /// One component or a tuple of them, inserted together.
 pub trait Bundle: Send + Sync + 'static {
     /// Finds what would stop `insert` halfway, such as a relation to a dead entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the entity.
+    /// * `entity` - The entity that receives them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if one of the components cannot be inserted.
     fn check(&self, world: &World, entity: Entity) -> Result<(), EcsError>;
 
+    /// Adds the components to an entity, or replaces them.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the entity.
+    /// * `entity` - The entity that receives them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if one of the components cannot be inserted. The ones before it are then
+    /// there, unless [`Bundle::check`] was called first.
     fn insert(self, world: &mut World, entity: Entity) -> Result<(), EcsError>;
 }
 

@@ -24,27 +24,61 @@ pub unsafe trait QueryData {
     /// Whether this narrows the search to the entities of some component.
     const SELECTS_ENTITIES: bool;
 
+    /// Adds what the query reads and writes to an access.
+    ///
+    /// # Arguments
+    ///
+    /// * `access` - Receives what the query needs.
     fn declare(access: &mut Access);
 
-    /// Panics if one of the components is already borrowed in a way that conflicts.
+    /// Borrows the storages that the query needs.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to query.
+    ///
+    /// # Panics
+    ///
+    /// Panics if one of the components is already borrowed in a way that conflicts, or
+    /// changed since this code was compiled.
     fn borrow(world: &World) -> Self::Guard<'_>;
 
+    /// Prepares the pointers that the iteration uses.
+    ///
+    /// # Arguments
+    ///
+    /// * `guard` - What holds the borrowed storages.
+    /// * `ticks` - Since when a value counts as changed.
     fn cursor(guard: &mut Self::Guard<'_>, ticks: Ticks) -> Self::Cursor;
 
     /// How the storages are ordered relative to each other.
+    ///
+    /// # Arguments
+    ///
+    /// * `guard` - What holds the borrowed storages.
     fn layout(guard: &Self::Guard<'_>) -> Layout;
 
     /// Shortest list of entities that contains every match. Never repeats an entity.
     ///
     /// # Safety
     /// The guard behind `cursor` must be held for `'q`.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursor` - Where the storages are.
     unsafe fn candidates<'q>(cursor: &Self::Cursor) -> Option<&'q [Entity]>;
 
-    /// Returns `None` if the entity does not match. `hint` is a likely row.
+    /// Returns `None` if the entity does not match.
     ///
     /// # Safety
     /// The guard behind `cursor` must be held for `'q`, and no other item for
     /// this entity may be alive unless `Self` is read-only.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursor` - Where the storages are.
+    /// * `entity` - The entity to look for.
+    /// * `hint` - A likely row of the entity.
     unsafe fn fetch<'q>(
         cursor: &Self::Cursor,
         entity: Entity,
@@ -56,6 +90,12 @@ pub unsafe trait QueryData {
     /// # Safety
     /// See `fetch`. `row` must also be below the `aligned_rows` of the layout, and
     /// belong to `entity`.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursor` - Where the storages are.
+    /// * `entity` - The entity to look for.
+    /// * `row` - Row of the entity.
     unsafe fn fetch_aligned<'q>(
         cursor: &Self::Cursor,
         entity: Entity,
@@ -77,6 +117,13 @@ pub struct Mut<'a, T> {
 }
 
 impl<'a, T> Mut<'a, T> {
+    /// Watches a value, to mark it as changed when it is written.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The value.
+    /// * `changed` - When it last changed.
+    /// * `this_run` - The moment to write there.
     pub(crate) fn new(value: &'a mut T, changed: &'a mut Tick, this_run: Tick) -> Self {
         Self {
             value,
@@ -86,6 +133,10 @@ impl<'a, T> Mut<'a, T> {
     }
 
     /// Writes the value only if it differs, to avoid a needless change.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The new value.
     pub fn set_if_neq(&mut self, value: T)
     where
         T: PartialEq,

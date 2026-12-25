@@ -1,5 +1,5 @@
-use crate::FileContent;
 use crate::validate::check_primitive;
+use crate::{FileContent, skins};
 use glam::Vec3;
 use gltf::mesh::Mode;
 use gltf::{Primitive, Semantic};
@@ -12,7 +12,16 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) {
         for primitive in mesh.primitives() {
             warn_about_ignored(model, &primitive);
             match convert(&primitive, &content.buffers) {
-                Ok(converted) => {
+                Ok((converted, corners)) => {
+                    let corners = corners.as_deref();
+                    match skins::influences(&primitive, content, &converted, corners) {
+                        Ok(Some(influences)) => {
+                            let asset = skins::asset(content, &mesh, &primitive, influences);
+                            model.assets.push(asset);
+                        }
+                        Ok(None) => {}
+                        Err(error) => model.warn(format!("mesh {}: {error}", mesh.index())),
+                    }
                     let name = name(content, &mesh, &primitive);
                     model.meshes.push((name, converted));
                 }
@@ -37,7 +46,11 @@ fn warn_about_ignored(model: &mut ImportedModel, primitive: &Primitive) {
     }
 }
 
-fn convert(primitive: &Primitive, buffers: &[Vec<u8>]) -> Result<Mesh, ImportError> {
+/// Also gives the vertex of the file of each one, if they changed.
+fn convert(
+    primitive: &Primitive,
+    buffers: &[Vec<u8>],
+) -> Result<(Mesh, Option<Vec<u32>>), ImportError> {
     check_primitive(primitive)?;
     let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
     let positions = reader.read_positions();
@@ -59,10 +72,15 @@ fn convert(primitive: &Primitive, buffers: &[Vec<u8>]) -> Result<Mesh, ImportErr
         None => (0..vertices.len() as u32).collect(),
     };
     let mut indices = triangles(primitive.mode(), indices)?;
+    let mut corners = None;
     if !has_normals {
-        (vertices, indices) = flatten(&vertices, &indices)?;
+        let flat = flatten(&vertices, &indices)?;
+        corners = Some(std::mem::replace(&mut indices, flat.1));
+        vertices = flat.0;
     }
-    Mesh::new(vertices, indices).map_err(|error| ImportError::new(error.to_string()))
+    let mesh = Mesh::new(vertices, indices);
+    let mesh = mesh.map_err(|error| ImportError::new(error.to_string()))?;
+    Ok((mesh, corners))
 }
 
 /// Indices of separate triangles.

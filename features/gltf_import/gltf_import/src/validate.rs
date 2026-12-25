@@ -37,7 +37,31 @@ pub fn check_primitive(primitive: &Primitive) -> Result<(), ImportError> {
     Ok(())
 }
 
-fn check_accessor(accessor: &Accessor, has_expected_type: bool) -> Result<(), ImportError> {
+/// Whether a primitive has the weights of this number, for `count` vertices. Both parts have to be there.
+pub fn check_weights(primitive: &Primitive, set: u32, count: usize) -> Result<bool, ImportError> {
+    let joints = primitive.get(&Semantic::Joints(set));
+    let weights = primitive.get(&Semantic::Weights(set));
+    let (Some(joints), Some(weights)) = (joints, weights) else {
+        return Ok(false);
+    };
+    let is_four = |accessor: &Accessor| accessor.dimensions() == Dimensions::Vec4;
+    if joints.count() != count || weights.count() != count {
+        return Err(ImportError::new("some vertices have no weight"));
+    }
+    let kinds = [DataType::U8, DataType::U16];
+    check_accessor(
+        &joints,
+        is_four(&joints) && kinds.contains(&joints.data_type()),
+    )?;
+    let kinds = [DataType::F32, DataType::U8, DataType::U16];
+    check_accessor(
+        &weights,
+        is_four(&weights) && kinds.contains(&weights.data_type()),
+    )?;
+    Ok(true)
+}
+
+pub fn check_accessor(accessor: &Accessor, has_expected_type: bool) -> Result<(), ImportError> {
     let index = accessor.index();
     if !has_expected_type {
         let message = format!("the accessor {index} has the wrong type");

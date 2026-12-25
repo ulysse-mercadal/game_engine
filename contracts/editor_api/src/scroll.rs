@@ -1,6 +1,6 @@
 //! Tells the wheel of a mouse from fingers on a trackpad.
 
-use editor_api::egui::{Event, InputState, MouseWheelUnit, Vec2};
+use egui::{Event, InputState, MouseWheelUnit, Vec2};
 
 /// How much closer to get for each point that the wheel scrolls.
 const WHEEL_SPEED: f32 = 0.005;
@@ -17,7 +17,7 @@ pub struct Scroll {
 pub struct Scrolled {
     /// How far two fingers moved, in points.
     pub fingers: Vec2,
-    /// How much closer to get, see [`Orbit::zoom`](crate::orbit::Orbit::zoom).
+    /// How much closer to get: 0 does nothing, and this is added for each step.
     pub closer: f32,
 }
 

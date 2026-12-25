@@ -31,6 +31,7 @@ impl EditorPlugin for WireframeEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Grid)
+        .added_elsewhere()
         .field(
             FieldLook::new("thickness", "Thickness")
                 .unit("m")

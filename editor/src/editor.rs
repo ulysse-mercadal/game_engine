@@ -6,6 +6,7 @@ use crate::history::History;
 use crate::menus::Choice;
 use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
+use crate::party::RunningParty;
 use crate::preferences::Preferences;
 use crate::scenes::{Next, SceneFile, UNTITLED};
 use crate::thumbnails::Artist;
@@ -21,12 +22,13 @@ use editor_api::ui_kit::{
     size, tr, tr_with,
 };
 use editor_api::{
-    Commands, EditorPlugin, FilePicker, HeldShortcuts, Level, Messages, PanelContext, Request,
-    Selection, Stats, Thumbnails, WorldView,
+    ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, HeldShortcuts, Level, Messages,
+    PanelContext, Party, PartyRequest, Previewers, Request, Selection, Stats, Thumbnails,
+    UserChange, WorldView, set_busy,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
-use engine_api::ecs::{Entity, World};
+use engine_api::ecs::{Entity, World, catch_panic};
 use engine_api::{Assets, Command, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
 use gamepads::Gamepads;
 use plugin_host::Target;
@@ -45,6 +47,8 @@ pub struct Editor {
     held: Vec<Box<dyn Command>>,
     /// See [`crate::game`].
     pub(crate) game: Option<Game>,
+    /// See [`crate::party`].
+    pub(crate) party: RunningParty,
     /// `None` if they cannot be read.
     pub(crate) gamepads: Option<Gamepads>,
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
@@ -101,6 +105,7 @@ impl Default for Editor {
             history: History::default(),
             held: Vec::new(),
             game: None,
+            party: RunningParty::default(),
             gamepads: None,
             captured: None,
             held_shortcuts: HeldShortcuts::default(),
@@ -171,6 +176,11 @@ impl Editor {
         self.engine.world()
     }
 
+    /// The games that run next to the scene.
+    pub fn party(&self) -> Party<'_> {
+        self.party.view()
+    }
+
     pub fn world_mut(&mut self) -> &mut World {
         self.engine.world_mut()
     }
@@ -199,6 +209,7 @@ impl Editor {
         self.keep_changes(ui.ctx());
         // Before the shortcuts, which would take its keys.
         self.read_game_input(ui.ctx());
+        set_busy(ui.ctx(), self.panels.are_busy());
         self.shortcuts(ui);
         let window = ui.max_rect();
         ui.painter()
@@ -209,12 +220,14 @@ impl Editor {
         let time = self.time_to_run(ui);
         self.follow_tasks(ui);
         self.update(time);
+        self.update_party(ui);
         self.capture_cursor(ui.ctx());
         let inside = window.shrink(size::GAP).with_min_y(menus.bottom());
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
         self.toolbar(ui, tools);
         self.receive_files(ui.ctx());
-        let mut commands = self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
+        let (mut commands, party_requests) =
+            self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
@@ -232,6 +245,10 @@ impl Editor {
         let has_requests = !requests.is_empty();
         for request in requests {
             self.run(request);
+        }
+        if !party_requests.is_empty() {
+            self.run_party_requests(party_requests);
+            ui.request_repaint();
         }
         for command in commands.take_held() {
             let inverse = self.show(command);
@@ -287,9 +304,65 @@ impl Editor {
 
     /// Makes a change that can be undone.
     pub fn run(&mut self, request: Request) {
-        self.release();
-        let result = self.history.run(self.engine.world_mut(), request);
+        let result = self.make_change(request);
         self.finish_change(result);
+    }
+
+    /// Makes a change, and what plugins add to it. Returns the entities to show.
+    pub(crate) fn make_change(&mut self, request: Request) -> Result<Vec<Entity>, CommandError> {
+        self.release();
+        let targets = catch_panic(|| request.command.targets()).unwrap_or_default();
+        let follows = self.watch_change(&targets);
+        let shown = self.history.run(self.engine.world_mut(), request)?;
+        for follow in follows {
+            let world = WorldView::new(self.engine.world());
+            let commands = catch_panic(|| follow(world));
+            let commands = commands.map_err(CommandError::new)?;
+            for command in commands {
+                self.history.extend(self.engine.world_mut(), command)?;
+            }
+        }
+        Ok(shown)
+    }
+
+    /// Leaves the scene as it really is. Returns what shows the previews again.
+    pub(crate) fn hide_previews(&mut self) -> Vec<Box<dyn Command>> {
+        let world = WorldView::new(self.engine.world());
+        let previewers = self.panels.extensions().get::<Previewers>();
+        let commands = previewers.filter_map(|it| it.call(|it| it.take_back(world)));
+        let commands: Vec<_> = commands.flatten().collect();
+        self.apply_quietly(commands)
+    }
+
+    /// Makes changes that the user does not see as such. Returns what takes them back.
+    pub(crate) fn apply_quietly(
+        &mut self,
+        commands: Vec<Box<dyn Command>>,
+    ) -> Vec<Box<dyn Command>> {
+        let mut inverses = Vec::new();
+        for command in commands {
+            match apply_safely(command, self.engine.world_mut()) {
+                Ok(inverse) => inverses.push(inverse),
+                Err(error) => self.report("scene", error.to_string()),
+            }
+        }
+        inverses.reverse();
+        inverses
+    }
+
+    fn watch_change(&self, targets: &[Entity]) -> Vec<Follow> {
+        let world = WorldView::new(self.engine.world());
+        let followers = self.panels.extensions().get::<ChangeFollowers>();
+        let follows = followers.filter_map(|it| {
+            let change = UserChange {
+                world,
+                session: &self.session,
+                entities: targets,
+                is_panel_open: &|panel| self.is_panel_open(panel),
+            };
+            it.call(|it| it.watch(&change))?
+        });
+        follows.collect()
     }
 
     pub fn undo(&mut self) {
@@ -370,7 +443,7 @@ impl Editor {
     }
 
     /// Returns what the panels asked for.
-    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> Commands {
+    fn show_panels(&mut self, ui: &mut Ui, area: Rect) -> (Commands, Vec<PartyRequest>) {
         let start = Instant::now();
         let tabs: Vec<_> = self.panels.iter().map(|it| (it.id, self.tab(it))).collect();
         let tab = |id: &str| {
@@ -390,9 +463,12 @@ impl Editor {
             files,
             thumbnails,
             stats,
+            party,
             ..
         } = self;
+        panels.forget_areas();
         let mut commands = Commands::default();
+        let mut party_requests = Vec::new();
         let mut repairs = Vec::new();
         let mut draw = |id: &str, ui: &mut Ui| {
             let missing = panels.missing(id, engine);
@@ -427,6 +503,7 @@ impl Editor {
                 thumbnails,
                 scene: &scene,
                 game,
+                party: party.view(),
                 workspace: &workspace,
             };
             let margin = if panel.is_full { 0.0 } else { size::GAP };
@@ -438,6 +515,7 @@ impl Editor {
             let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
             inside.set_clip_rect(area.intersect(ui.clip_rect()));
             let failure = panel.ui(&mut inside, &mut context);
+            party_requests.extend(context.party.take_requests());
             panel.view = view;
             if let Some(failure) = failure {
                 let text = tr_with(
@@ -458,7 +536,7 @@ impl Editor {
             self.repair(panel, repair);
         }
         self.stats.panels = start.elapsed();
-        commands
+        (commands, party_requests)
     }
 
     /// Gives the files dropped on the window to the panel that takes them.
@@ -509,7 +587,7 @@ impl Editor {
     fn draw_views(&mut self, ctx: &Context) {
         let start = Instant::now();
         if let Some(views) = &mut self.views {
-            for error in views.draw(self.engine.world(), &mut self.panels) {
+            for error in views.draw(self.engine.world(), &self.party, &mut self.panels) {
                 self.messages.add(Level::Error, "rendering", error);
             }
             self.stats.views = views.take_stats();

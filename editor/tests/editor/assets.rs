@@ -15,10 +15,6 @@ const SEARCH: &str = "Rechercher un asset";
 /// In the view, over the ground and beside the crates.
 const GROUND: Pos2 = pos2(480.0, 560.0);
 
-fn is_shown(window: &Window, name: &str) -> bool {
-    window.query_by_role_and_label(Role::Button, name).is_some()
-}
-
 /// Another thread reads the disk.
 fn wait_for(window: &mut Window, name: &str) {
     let start = Instant::now();

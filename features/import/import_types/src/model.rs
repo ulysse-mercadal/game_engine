@@ -1,3 +1,4 @@
+use crate::{ImportedAsset, ImportedComponent};
 use light_types::{DirectionalLight, PointLight};
 use scene_types::{Camera, Image, Material, Mesh, MeshInstance, Transform};
 
@@ -9,6 +10,8 @@ pub struct ImportedModel {
     pub images: Vec<(String, Image)>,
     pub materials: Vec<(String, Material)>,
     pub meshes: Vec<(String, Mesh)>,
+    /// What else the file contains.
+    pub assets: Vec<ImportedAsset>,
     /// Parents come before their children.
     pub nodes: Vec<ImportedNode>,
     /// What was left out.
@@ -25,6 +28,10 @@ pub struct ImportedNode {
     pub meshes: Vec<MeshInstance>,
     pub camera: Option<Camera>,
     pub light: Option<ImportedLight>,
+    /// What else it has.
+    pub components: Vec<ImportedComponent>,
+    /// What goes with each of its meshes.
+    pub mesh_components: Vec<ImportedComponent>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +47,7 @@ impl ImportedModel {
             images: Vec::new(),
             materials: Vec::new(),
             meshes: Vec::new(),
+            assets: Vec::new(),
             nodes: Vec::new(),
             warnings: Vec::new(),
         }

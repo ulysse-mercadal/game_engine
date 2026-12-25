@@ -38,6 +38,8 @@ impl Libraries {
         let panels = self.panels.reload_changed(&mut editor.panels);
         if !logic.reloaded.is_empty() {
             editor.panels.restart();
+            // They run the old version, that the panels cannot read anymore.
+            editor.stop_party();
         }
         for Reload { reloaded, errors } in [logic, panels] {
             for name in reloaded {

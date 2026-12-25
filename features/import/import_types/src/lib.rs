@@ -3,10 +3,12 @@
 mod files;
 mod images;
 mod model;
+mod part;
 
 pub use files::SourceFile;
 pub use images::decode_image;
 pub use model::{ImportedLight, ImportedModel, ImportedNode};
+pub use part::{ImportedAsset, ImportedComponent};
 
 use bevy_reflect::Reflect;
 use engine_api::ecs::{Component, Entity, Resource};

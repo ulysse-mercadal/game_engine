@@ -1,0 +1,32 @@
+[package]
+name = "skeleton"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+animation_types.workspace = true
+bytemuck.workspace = true
+engine_api.workspace = true
+glam.workspace = true
+render_api.workspace = true
+scene_render_types.workspace = true
+scene_types.workspace = true
+skeleton_types.workspace = true
+
+[dev-dependencies]
+engine.workspace = true
+forward.workspace = true
+light.workspace = true
+render.workspace = true
+render_testing.workspace = true
+scene.workspace = true
+shader_pass.workspace = true
+shadow.workspace = true
