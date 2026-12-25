@@ -238,7 +238,14 @@ impl Hand<'_> {
         ui.ctx().request_repaint();
     }
 
-    /// Starts a stroke if the button went down. Returns whether it was for the brush.
+    /// Starts a stroke if the button went down. Returns whether it was for the brush. A click on
+    /// something else selects it, but a stroke may start there.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - where the image is shown.
+    /// * `shown` - what is under the mouse.
+    /// * `moves` - what the user did.
     fn press(&mut self, ui: &Ui, shown: &impl Shown, moves: Vec<Move>) -> bool {
         let moves = from_press(moves);
         let Some(Move::Press(place, modifiers)) = moves.first().copied() else {
@@ -251,10 +258,10 @@ impl Hand<'_> {
             return false;
         }
         if !is_drag(&moves) && shown.selects_at(place) {
-            // A click selects what is there, but a stroke may start there.
-            if !has_release(&moves) {
-                self.wait(ui, moves);
+            if has_release(&moves) {
+                return self.press(ui, shown, moves[1..].to_vec());
             }
+            self.wait(ui, moves);
             return false;
         }
         self.painting.is_held = !has_release(&moves);
