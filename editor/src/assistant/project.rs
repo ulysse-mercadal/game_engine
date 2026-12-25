@@ -7,7 +7,6 @@ use editor_api::egui::Context;
 use engine::PluginState;
 use serde_json::json;
 use std::fmt::Display;
-use std::path::Path;
 
 /// The largest text that an AI can read, in bytes.
 const LARGEST: u64 = 1024 * 1024;
