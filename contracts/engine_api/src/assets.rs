@@ -63,19 +63,40 @@ fn next_revision() -> u64 {
 struct Entry {
     schema: Schema,
     revision: u64,
+    /// The first revision, that edits keep.
+    origin: u64,
     value: Box<dyn Any + Send + Sync>,
 }
 
 impl Assets {
     /// Adds an asset, or replaces the one with the same type and name.
     pub fn insert<A: Asset>(&mut self, name: impl Into<String>, asset: A) {
+        let revision = next_revision();
         let entry = Entry {
             schema: A::SCHEMA,
-            revision: next_revision(),
+            revision,
+            origin: revision,
             value: Box::new(asset),
         };
         let assets = self.entries.entry(A::KIND).or_default();
         drop_safely(assets.insert(name.into(), entry));
+    }
+
+    /// Changes an asset in place, for one that is long to copy. It gets a new revision, but
+    /// keeps its [origin](Self::origin). `None` if it is not there.
+    pub fn edit<A: Asset, R>(&mut self, name: &str, change: impl FnOnce(&mut A) -> R) -> Option<R> {
+        let entry = self.entries.get_mut(A::KIND)?.get_mut(name)?;
+        let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;
+        let value = current.value.downcast_mut()?;
+        current.revision = next_revision();
+        Some(change(value))
+    }
+
+    /// The revision that an asset had when it was inserted. Those who follow what edits
+    /// change only have to start again when it is another one.
+    pub fn origin<A: Asset>(&self, name: &str) -> Option<u64> {
+        let entry = self.entries.get(A::KIND)?.get(name)?;
+        (entry.schema == A::SCHEMA).then_some(entry.origin)
     }
 
     /// `None` if it does not exist, or if its type was compiled again since.

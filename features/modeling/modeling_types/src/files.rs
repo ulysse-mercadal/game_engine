@@ -37,4 +37,9 @@ impl MeshFiles {
         });
         changed.collect()
     }
+
+    /// The mesh is now on the disk.
+    pub fn saved(&mut self, path: impl Into<String>, mesh: Arc<EditMesh>) {
+        self.0.insert(path.into(), MeshFile::Known(mesh));
+    }
 }

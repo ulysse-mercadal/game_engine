@@ -8,7 +8,7 @@ mod material;
 mod mesh;
 
 pub use components::{Camera, DrawnMeshes, GlobalTransform, Hidden, MeshInstance, Name, Transform};
-pub use image::{Filter, Image, ImageError, Wrap};
+pub use image::{Area, Filter, Image, ImageError, Wrap};
 pub use layers::{Layer, Layers, MAX_LAYERS};
 pub use material::{Material, MaterialImages, Transparency};
 pub use mesh::{Mesh, MeshError, Vertex};

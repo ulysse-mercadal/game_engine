@@ -26,7 +26,7 @@ use editor_api::{
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks};
+use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
 use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
@@ -211,6 +211,12 @@ impl Editor {
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
+        for preview in commands.take_previews() {
+            if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
+                self.report("scene", error.to_string());
+            }
+            ui.request_repaint();
+        }
         let requests = commands.take();
         let has_requests = !requests.is_empty();
         for request in requests {

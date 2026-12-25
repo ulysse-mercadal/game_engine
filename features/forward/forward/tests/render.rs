@@ -10,8 +10,8 @@ use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
 use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
 use scene_types::{
-    Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, Image, Layer, Material, MaterialImages,
-    Mesh, MeshInstance, Transform, Transparency,
+    Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, Image, Layer, Material,
+    MaterialImages, Mesh, MeshInstance, Transform, Transparency,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
@@ -699,6 +699,53 @@ fn a_replaced_image_shows_at_once() {
             let center = studio.center();
             let strongest = (0..3).max_by_key(|channel| center[*channel]);
             assert_eq!(strongest, Some(expected));
+        }
+    });
+}
+
+#[test]
+fn a_part_of_an_image_can_change() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 1.5);
+        let mut image = Image::filled([64, 64], [255, 0, 0, 255]).unwrap();
+        image.filter = Filter::Pixelated;
+        studio.assets(|assets| assets.insert("image", image));
+        let paint = Material {
+            images: MaterialImages {
+                emission: Some("image".into()),
+                ..MaterialImages::default()
+            },
+            ..glowing(Vec3::ONE)
+        };
+        studio.material("paint", paint);
+        studio.object("cube", "paint", Transform::default());
+        let strongest = |image: &[[u8; 4]], x: f32, y: f32| {
+            let color = at(image, x, y);
+            (0..3).max_by_key(|channel| color[*channel]).unwrap()
+        };
+        let first = studio.render();
+        assert_eq!(
+            [strongest(&first, 0.3, 0.2), strongest(&first, 0.7, 0.8)],
+            [0, 0]
+        );
+        // More changes than an image remembers, or only one.
+        for (channel, count) in [(2, 1), (1, 100)] {
+            let mut color = [0, 0, 0, 255];
+            color[channel] = 255;
+            let corner = Area {
+                min: [32, 32],
+                size: [32, 32],
+            };
+            studio.assets(|assets| {
+                for _ in 0..count {
+                    let change = |it: &mut Image| it.replace(corner, &color.repeat(32 * 32));
+                    assets.edit("image", change).unwrap().unwrap();
+                }
+            });
+            let image = studio.render();
+            assert_eq!(strongest(&image, 0.3, 0.2), 0);
+            assert_eq!(strongest(&image, 0.7, 0.8), channel);
         }
     });
 }
