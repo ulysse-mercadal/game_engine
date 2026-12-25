@@ -22,7 +22,7 @@ const MIN_ROWS_PER_TASK: usize = 4096;
 /// Storages are locked once, when the query is created. Nothing is locked while
 /// iterating.
 pub struct Query<'w, D: QueryData> {
-    // Declared before the guard so that it never outlives it.
+    /// Declared before the guard so that it never outlives it.
     cursor: D::Cursor,
     /// Entities to look at. Owned by one of the storages under `_guard`.
     candidates: NonNull<[Entity]>,
@@ -32,6 +32,12 @@ pub struct Query<'w, D: QueryData> {
 }
 
 impl<'w, D: QueryData> Query<'w, D> {
+    /// Borrows the storages, and finds the shortest list of entities to look at.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world to query.
+    /// * `ticks` - Since when a value counts as changed.
     pub(crate) fn new(world: &'w World, ticks: Ticks) -> Self {
         const {
             assert!(
@@ -54,18 +60,28 @@ impl<'w, D: QueryData> Query<'w, D> {
         }
     }
 
+    /// Goes through the matches, to change them.
     pub fn iter_mut(&mut self) -> QueryIter<'_, D> {
         // SAFETY: `&mut self` makes this the only iterator, and the guard is
         // held for as long as `self` is borrowed.
         unsafe { QueryIter::new(self.cursor, self.candidates(), self.aligned) }
     }
 
+    /// Values of one entity, to change them. `None` if it does not match.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity to look for.
     pub fn get_mut(&mut self, entity: Entity) -> Option<D::Item<'_>> {
         // SAFETY: `&mut self` makes this the only access, and the guard is held.
         unsafe { D::fetch(&self.cursor, entity, usize::MAX) }
     }
 
-    /// Calls `run` for each match, from several threads when there are enough.
+    /// Calls a function for each match, from several threads when there are enough.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - Receives each match.
     pub fn par_for_each(&mut self, run: impl Fn(D::Item<'_>) + Send + Sync)
     where
         D::Cursor: Send + Sync,
@@ -99,12 +115,18 @@ impl<'w, D: QueryData> Query<'w, D> {
 }
 
 impl<D: ReadOnlyQueryData> Query<'_, D> {
+    /// Goes through the matches.
     pub fn iter(&self) -> QueryIter<'_, D> {
         // SAFETY: a read-only query only hands out shared references, and the
         // guard is held for as long as `self` is borrowed.
         unsafe { QueryIter::new(self.cursor, self.candidates(), self.aligned) }
     }
 
+    /// Values of one entity. `None` if it does not match.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity to look for.
     pub fn get(&self, entity: Entity) -> Option<D::Item<'_>> {
         // SAFETY: see `iter`.
         unsafe { D::fetch(&self.cursor, entity, usize::MAX) }
@@ -129,6 +151,12 @@ impl<'q, D: ReadOnlyQueryData> IntoIterator for &'q Query<'_, D> {
     }
 }
 
+/// Rows that a task visits.
+///
+/// # Arguments
+///
+/// * `task` - Number of the task.
+/// * `candidates` - How many entities there are to look at.
 fn task_rows(task: usize, candidates: usize) -> Range<usize> {
     let start = task * MIN_ROWS_PER_TASK;
     start..(start + MIN_ROWS_PER_TASK).min(candidates)

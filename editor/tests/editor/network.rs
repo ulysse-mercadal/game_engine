@@ -1,0 +1,480 @@
+//! Games for several players, made and tried in their workspace.
+
+use crate::scenes::Copy;
+use crate::window::*;
+use editor_api::GameState;
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Key, Modifiers, Pos2, pos2, vec2};
+use egui_kittest::kittest::Queryable;
+use glam::Vec3;
+use network_types::{LinkState, NetworkStatus};
+use scene_types::{Name, Transform};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+const SCRIPT: &str = "network/move.lua";
+/// In the first game.
+const FIRST: Pos2 = pos2(280.0, 300.0);
+/// In the second one.
+const SECOND: Pos2 = pos2(830.0, 300.0);
+
+/// The workspace, with the scene that comes with the engine.
+fn open_network(copy: &Copy) -> Window {
+    let mut window = copy.open();
+    let opened = window
+        .state_mut()
+        .open_scene(Path::new("scenes/network.scene"));
+    opened.expect("the scene is valid");
+    show_models(&mut window);
+    open_tab(&mut window, "Espace de travail Réseau");
+    window
+}
+
+fn script(copy: &Copy, path: &str) -> String {
+    std::fs::read_to_string(copy.0.path().join(path)).expect("the script is there")
+}
+
+/// Packets take a little time to go through the computer.
+fn run_until(window: &mut Window, what: &str, is_done: impl Fn(&Window) -> bool) {
+    let start = Instant::now();
+    while !is_done(window) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+        std::thread::sleep(Duration::from_millis(2));
+        window.run_steps(1);
+    }
+}
+
+fn start(window: &mut Window) {
+    click(window, "Lancer les jeux");
+    run_until(window, "the players join", |window| {
+        let party = window.state().party();
+        let players = party.games().iter().skip(1);
+        let mut states = players.map(|game| {
+            let status = game.world.resource::<NetworkStatus>();
+            status.map(|status| status.state.clone())
+        });
+        !party.games().is_empty() && states.all(|it| it == Some(LinkState::Connected))
+    });
+}
+
+/// Where an object is in each game: the one of the server, then those of the players.
+fn places(window: &Window, name: &str) -> Vec<Vec3> {
+    let party = window.state().party();
+    let games = party.games().iter().map(|game| {
+        let objects = game.world.query::<(&Name, &Transform)>();
+        let mut objects = objects.iter();
+        let found = objects.find(|(other, _)| other.0 == name);
+        found.expect("the object is there").1.translation
+    });
+    games.collect()
+}
+
+fn ping(window: &Window, player: usize) -> Duration {
+    let party = window.state().party();
+    let world = party.games()[player].world;
+    let status = world.resource::<NetworkStatus>();
+    let status = status.expect("the game is connected");
+    let mut pings = status.peers.values().filter_map(|peer| peer.ping);
+    pings.next().unwrap_or_default()
+}
+
+#[test]
+fn each_player_moves_its_object_in_every_game() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let before = window.state().world().entity_count();
+    start(&mut window);
+    assert_eq!(window.state().party().games().len(), 3);
+
+    for (view, key, mine, other) in [
+        (FIRST, Key::ArrowUp, "Player 1", "Player 2"),
+        (SECOND, Key::ArrowDown, "Player 2", "Player 1"),
+    ] {
+        let old = places(&window, mine)[0];
+        let others = places(&window, other)[0];
+        click_at(&mut window, view);
+        window.key_down(key);
+        run_until(&mut window, "the object moves in every game", |window| {
+            let mut places = places(window, mine).into_iter();
+            places.all(|place| (place.z - old.z).abs() > 0.5)
+        });
+        window.key_up(key);
+        run_until(&mut window, "every game agrees", |window| {
+            let places = places(window, mine);
+            places.iter().all(|it| it.distance(places[0]) < 0.01)
+        });
+        assert_eq!(places(&window, other)[0], others);
+    }
+
+    click(&mut window, "Arrêter");
+    assert!(window.state().party().games().is_empty());
+    // The scene did not change.
+    assert_eq!(window.state().world().entity_count(), before);
+    let player = find(window.state().world(), "Player 1");
+    let place = window.state().world().get::<Transform>(player).unwrap();
+    assert_eq!(place.translation, Vec3::new(-1.5, 0.0, 0.0));
+    no_message(&window);
+}
+
+#[test]
+fn a_player_can_have_a_bad_network() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    // The first one, of the first player.
+    let field = |window: &Window| {
+        let mut fields = window.get_all_by_role_and_label(Role::SpinButton, "Délai");
+        fields.next().expect("it can be changed").rect().center()
+    };
+    let place = field(&window);
+    double_click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "800");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    start(&mut window);
+    run_until(&mut window, "the delay is seen", |window| {
+        ping(window, 1) > Duration::from_millis(1500) && !ping(window, 2).is_zero()
+    });
+    assert!(ping(&window, 2) < Duration::from_millis(800));
+    // The same while the games run.
+    let place = field(&window);
+    double_click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "0");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    run_until(&mut window, "the delay is gone", |window| {
+        ping(window, 1) < Duration::from_millis(800)
+    });
+}
+
+#[test]
+fn games_can_be_paused_and_seen_one_frame_at_a_time() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    // The button of the scene would show a game that this workspace does not have.
+    assert!(!is_shown(&window, "Lancer"));
+    start(&mut window);
+    click(&mut window, "Pause");
+    assert_eq!(window.state().party().state(), GameState::Paused);
+    let sent = |window: &Window| -> u64 {
+        let party = window.state().party();
+        let world = party.games()[1].world;
+        let status = world.resource::<NetworkStatus>();
+        let status = status.expect("the game is connected");
+        status.peers.values().map(|peer| peer.sent.packets).sum()
+    };
+    let before = sent(&window);
+    window.run_steps(5);
+    assert_eq!(sent(&window), before);
+    // It sends at every other frame.
+    click(&mut window, "Image suivante");
+    click(&mut window, "Image suivante");
+    let after = sent(&window);
+    assert!(
+        after == before + 1 || after == before + 2,
+        "{before} {after}"
+    );
+    click(&mut window, "Reprendre");
+    assert_eq!(window.state().party().state(), GameState::Running);
+    // The game of the scene takes the place of the others.
+    open_tab(&mut window, "Espace de travail Scène");
+    click(&mut window, "Lancer");
+    assert!(window.state().party().games().is_empty());
+}
+
+#[test]
+fn blocks_change_the_script_and_can_be_undone() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let original = script(&copy, SCRIPT);
+
+    let must_arrive = "doit arriver";
+    let boxes = window.get_all_by_role_and_label(Role::CheckBox, must_arrive);
+    let place = boxes.map(|it| it.rect().center()).next().unwrap();
+    click_at(&mut window, place);
+    let changed = script(&copy, SCRIPT);
+    assert!(changed.contains("reliable = true"), "{changed}");
+    // The rest is as it was written.
+    assert!(changed.starts_with("-- Each player moves an object"));
+    assert!(changed.ends_with(original.split_once("local speed").unwrap().1));
+    undo(&mut window);
+    assert_eq!(script(&copy, SCRIPT), original);
+
+    // A name changes wherever it is used.
+    let names = window.get_all_by_role_and_label(Role::TextInput, "Nom du message");
+    let place = names.map(|it| it.rect().center()).next().unwrap();
+    click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "walk");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let changed = script(&copy, SCRIPT);
+    for part in ["message(\"walk\"", "send(\"walk\"", "on_receive(\"walk\""] {
+        assert!(changed.contains(part), "{part} is not in {changed}");
+    }
+    undo(&mut window);
+    assert_eq!(script(&copy, SCRIPT), original);
+    no_message(&window);
+}
+
+#[test]
+fn blocks_are_added_moved_and_removed_with_the_mouse() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let original = script(&copy, SCRIPT);
+
+    click(&mut window, "message");
+    let changed = script(&copy, SCRIPT);
+    // After the others.
+    let place = changed.find("message(\"message_1\"");
+    assert!(place > changed.find("message(\"place\""), "{changed}");
+    assert!(place < changed.find("local speed"), "{changed}");
+    undo(&mut window);
+
+    // Between the first blocks: the words of the second one tell where it is.
+    let words = window.get_by_label("les jeux se parlent en").rect();
+    let from = window
+        .get_by_role_and_label(Role::Button, "message")
+        .rect()
+        .center();
+    let to = pos2(words.left(), words.bottom() + 12.0);
+    drag(&mut window, from, to);
+    let changed = script(&copy, SCRIPT);
+    let place = changed.find("message(\"message_1\"");
+    assert!(place > changed.find("transport"), "{changed}");
+    assert!(place < changed.find("rate(30)"), "{changed}");
+    undo(&mut window);
+
+    // A block that goes back to the others is removed.
+    drag(&mut window, words.left_center(), from);
+    assert!(!script(&copy, SCRIPT).contains("transport"));
+    // Now there can be another one.
+    click(&mut window, "transport");
+    assert!(script(&copy, SCRIPT).contains("transport(\""));
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(script(&copy, SCRIPT), original);
+    no_message(&window);
+}
+
+/// The middle of the first control with this label.
+fn place_of(window: &Window, role: Role, label: &str) -> Pos2 {
+    let mut found = window.get_all_by_role_and_label(role, label);
+    let first = found.next().expect("it is shown");
+    first.rect().center()
+}
+
+#[test]
+fn a_value_that_is_being_written_is_kept_when_the_user_clicks_elsewhere() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    let text = "rate(30)\nmessage(\"a\", { fields = {} })\n";
+    std::fs::write(&path, text).unwrap();
+    window.run_steps(3);
+    let rate = place_of(&window, Role::TextInput, "rate");
+    let check = place_of(&window, Role::CheckBox, "doit arriver");
+    click_at(&mut window, rate);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "12");
+    click_at(&mut window, check);
+    let changed = script(&copy, SCRIPT);
+    assert!(changed.contains("rate(12)"), "{changed}");
+    assert!(changed.contains("reliable = true"), "{changed}");
+    // Both at once.
+    undo(&mut window);
+    assert_eq!(script(&copy, SCRIPT), text);
+}
+
+#[test]
+fn a_value_goes_exactly_where_it_is_dropped() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    let text = "on_join(function(player)\n    log(first * 2)\nend)\n";
+    std::fs::write(&path, text).unwrap();
+    window.run_steps(3);
+    let fields = window.get_all_by_role(Role::TextInput);
+    let mut fields = fields.filter(|it| it.value().as_deref() == Some("first"));
+    let to = fields.next().expect("it is shown").rect().center();
+    drop(fields);
+    let from = window.get_by_label("player").rect().center();
+    drag(&mut window, from, to);
+    assert!(script(&copy, SCRIPT).contains("log(player * 2)"));
+    no_message(&window);
+}
+
+#[test]
+fn an_action_goes_in_the_event_that_was_just_added() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    std::fs::write(&path, "rate(30)\n").unwrap();
+    // High enough for every block.
+    window.set_size(vec2(1440.0, 1800.0));
+    window.run_steps(3);
+    let action = "écrire … dans le journal";
+    click(&mut window, action);
+    // It has to be in an event.
+    assert_eq!(script(&copy, SCRIPT), "rate(30)\n");
+    assert!(window.query_by_label_contains("un événement").is_some());
+    click(&mut window, "quand un joueur arrive");
+    click(&mut window, action);
+    let expected = "rate(30)\non_join(function(player)\n    log(0)\nend)\n";
+    assert_eq!(script(&copy, SCRIPT), expected);
+    no_message(&window);
+}
+
+#[test]
+fn what_is_written_in_lua_does_not_erase_the_work_of_another_program() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = copy.0.path().join(SCRIPT);
+    std::fs::write(&path, "rate(1)").unwrap();
+    window.run_steps(3);
+    choose_in(&mut window, "Montrer en", "Lua");
+    let write_mine = |window: &mut Window| {
+        let code = window.get_by_role(Role::MultilineTextInput);
+        let place = code.rect().center_top() + vec2(0.0, 30.0);
+        click_at(window, place);
+        press(window, Modifiers::COMMAND, Key::A);
+        type_text(window, "rate(2)");
+        std::fs::write(&path, "rate(3)").unwrap();
+        window.run_steps(2);
+        click_at(window, FIRST);
+        window.run_steps(2);
+        assert_eq!(script(&copy, SCRIPT), "rate(3)");
+        let code = window.get_by_role(Role::MultilineTextInput);
+        assert_eq!(code.value().as_deref(), Some("rate(2)"));
+    };
+    write_mine(&mut window);
+    click(&mut window, "Reprendre le fichier");
+    let code = window.get_by_role(Role::MultilineTextInput);
+    assert_eq!(code.value().as_deref(), Some("rate(3)"));
+    std::fs::write(copy.0.path().join(SCRIPT), "rate(1)  ").unwrap();
+    window.run_steps(3);
+    write_mine(&mut window);
+    click(&mut window, "L’écrire");
+    window.run_steps(2);
+    assert_eq!(script(&copy, SCRIPT), "rate(2)");
+    assert!(!is_shown(&window, "L’écrire"));
+}
+
+#[test]
+fn a_text_that_was_refused_never_goes_in_the_file_of_another_scene() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let path = |name: &str| copy.0.path().join(name);
+    let scene = script(&copy, "scenes/network.scene");
+    let other = scene.replace(SCRIPT, "network/other.lua");
+    std::fs::write(path("scenes/other.scene"), other).unwrap();
+    std::fs::write(path("network/other.lua"), "rate(7)").unwrap();
+    choose_in(&mut window, "Montrer en", "Lua");
+    let text = |window: &Window| window.get_by_role(Role::MultilineTextInput).value();
+    let code = window.get_by_role(Role::MultilineTextInput);
+    let place = code.rect().center_top() + vec2(0.0, 30.0);
+    click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "rate(2)");
+    std::fs::write(path(SCRIPT), "rate(3)").unwrap();
+    click_at(&mut window, FIRST);
+    window.run_steps(2);
+    assert!(is_shown(&window, "L’écrire"));
+
+    let open = |window: &mut Window, scene: &str| {
+        window.state_mut().open_scene(Path::new(scene)).unwrap();
+        window.run_steps(3);
+    };
+    open(&mut window, "scenes/other.scene");
+    assert_eq!(text(&window).as_deref(), Some("rate(7)"));
+    assert!(!is_shown(&window, "L’écrire"));
+    click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    click_at(&mut window, FIRST);
+    window.run_steps(2);
+    assert_eq!(script(&copy, "network/other.lua"), "rate(7)");
+
+    // It still waits for its own file.
+    open(&mut window, "scenes/network.scene");
+    assert_eq!(text(&window).as_deref(), Some("rate(2)"));
+    assert_eq!(script(&copy, SCRIPT), "rate(3)");
+    click(&mut window, "L’écrire");
+    window.run_steps(2);
+    assert_eq!(script(&copy, SCRIPT), "rate(2)");
+    assert_eq!(script(&copy, "network/other.lua"), "rate(7)");
+}
+
+#[test]
+fn another_scene_stops_the_games() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    start(&mut window);
+    let scene = Path::new("scenes/start.scene");
+    window.state_mut().open_scene(scene).unwrap();
+    assert!(window.state().party().games().is_empty());
+}
+
+#[test]
+fn the_same_script_can_be_written_in_lua() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    choose_in(&mut window, "Montrer en", "Lua");
+    let code = window.get_by_role(Role::MultilineTextInput);
+    assert_eq!(code.value(), Some(script(&copy, SCRIPT)));
+    // The end of the text is out of the window.
+    let place = code.rect().center_top() + vec2(0.0, 30.0);
+    click_at(&mut window, place);
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    type_text(&mut window, "transport \"tcp\" -- slow but sure\nrate(12)");
+    // It is written once the user leaves the text.
+    assert!(script(&copy, SCRIPT).contains("udp"));
+    click_at(&mut window, FIRST);
+    let written = "transport \"tcp\" -- slow but sure\nrate(12)";
+    assert_eq!(script(&copy, SCRIPT), written);
+
+    choose_in(&mut window, "Montrer en", "Blocs");
+    let transport = window.get_by_role_and_label(Role::ComboBox, "Transport");
+    assert_eq!(transport.value().as_deref(), Some("TCP"));
+
+    // Another program breaks it, then repairs it.
+    let path = copy.0.path().join(SCRIPT);
+    std::fs::write(&path, "rate(12)\nrate(").unwrap();
+    window.run_steps(3);
+    assert!(window.query_by_label_contains("Ligne 2").is_some());
+    std::fs::write(&path, "rate(20)").unwrap();
+    window.run_steps(3);
+    assert!(window.query_by_label("fois par seconde").is_some());
+}
+
+#[test]
+fn a_scene_gets_a_protocol() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    open_tab(&mut window, "Espace de travail Réseau");
+    click(&mut window, "Créer un protocole");
+    let text = script(&copy, "network/game.lua");
+    assert!(text.contains("transport"));
+    start(&mut window);
+    click(&mut window, "Arrêter");
+    undo(&mut window);
+    assert!(!copy.0.path().join("network/game.lua").exists());
+    assert!(is_shown(&window, "Créer un protocole"));
+    no_message(&window);
+}
+
+fn choose_in(window: &mut Window, menu: &str, item: &str) {
+    let menu = window.get_by_role_and_label(Role::ComboBox, menu);
+    menu.click();
+    window.run_steps(3);
+    click(window, item);
+}
+
+fn drag(window: &mut Window, from: Pos2, to: Pos2) {
+    window.hover_at(from);
+    window.drag_at(from);
+    window.run_steps(1);
+    for step in 1..=4 {
+        window.hover_at(from.lerp(to, step as f32 / 4.0));
+        window.run_steps(1);
+    }
+    window.drop_at(to);
+    window.run_steps(3);
+}

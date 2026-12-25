@@ -17,7 +17,7 @@ struct Flat {
 }
 
 /// Lays a chart flat with the same angles as on the surface: squares stay squares, but may
-/// become smaller. This is the method of the least squares conformal maps, by Lévy and others.
+/// become smaller. This is the method of the least squares conformal maps, by Levy and others.
 ///
 /// The result has the size of the surface, or the one that pins give.
 ///

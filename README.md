@@ -22,6 +22,9 @@ ctest --preset dev
 Use the `release` preset for an optimized build. Once `dev` is configured,
 `cmake --build --preset lint` checks format and lints.
 
+The rules for the code are in [CODING_STYLE.md](CODING_STYLE.md), and `cargo run -p coding_style -- .`
+lists what does not follow them yet.
+
 ## Branches
 
 - `main`: stable releases
@@ -121,6 +124,11 @@ the window needs the library `xkbcommon-x11` under X11.
   Double-click it to add it to the scene, or to open it if it is a scene. `Import` copies
   files of the disk in the project, with those they need. So does dropping them on the
   window, except under Wayland.
+- Animate in the workspace `Animation`, with the gestures and the keys of Blender. Press I to
+  add keys where the selected objects are, or choose any other property in the list at the top
+  of the timeline. Then G moves the keys, S scales them, Shift+D duplicates them, T chooses the
+  interpolation and V the handles. The right button of the mouse opens the list of everything
+  else, and the tab `Curves` shows the values. Space plays the animation.
 - Go from one workspace to another with the tabs at the top, or with Ctrl+Page Up and
   Ctrl+Page Down. Each one has the panels that its task needs, arranged as you left them.
 - Give a material to an object in the panel `Material`. A material that comes with a model is
@@ -298,6 +306,63 @@ build/dev/cargo/debug/player
 It runs the project in `assets`, or another folder given as an argument, without the editor
 and what only the editor needs. `--backend` works as for the editor.
 
+A game for several players starts as a server or as a player of it:
+
+```sh
+build/dev/cargo/debug/player --host 0.0.0.0:7777
+build/dev/cargo/debug/player --join 192.168.1.20:7777
+```
+
+## Games for several players
+
+A scene with the component `network.game` has a protocol: a Lua file of the project, that the
+server and the players all run. `assets/scenes/network.scene` is an example, where each player
+moves an object with the arrow keys.
+
+```lua
+transport "udp"
+rate(30)
+
+message("move", {
+    from = "client",
+    ordered = true,
+    fields = { { "x", "i8" }, { "z", "i8" } },
+})
+
+on_tick("client", function()
+    send("move", { x = axis("Left", "Right"), z = axis("Up", "Down") })
+end)
+
+on_receive("move", function(values, player)
+    log(player .. " goes to " .. values.x)
+end)
+```
+
+- Messages are binary, and each field takes the bits of its kind. `reliable` sends a message
+  again until it arrives, and `ordered` drops those that arrive after a newer one. With `tcp`,
+  every message is both.
+- `on_start`, `on_tick` and `on_frame` are for `"client"` or `"server"`. `on_join` and
+  `on_leave` tell the server about its players.
+- A player only talks to the server, which decides what is true. A message that is not from
+  the side that can send it is refused.
+- `player_object(player)` gives the object that has the component `network.player` with this
+  number.
+- The script is read again when the file changes, while the game runs. If its messages change
+  too, players join again by themselves.
+- A script cannot read files, and one that never ends is stopped.
+
+The workspace `Network` of the editor runs a server and up to four players, and shows two of
+them side by side. Click in one to give it the keyboard. It edits the protocol as blocks or as
+Lua, which are two views of the same file, and lists the messages that go through. Each player
+has its own simulated network: delay, jitter, loss, duplicates and bandwidth. `Gap` tells how
+far the objects of a player are from those of the server.
+
+Everything there can be extended by a plugin, with the extension points of `network_types`:
+transports, kinds of fields, functions for the scripts and defects of the network. Those of
+`network_editor_types` tell how they look, and add ready-made blocks. Prediction and rollback have no functions yet.
+Neither have objects created during the game, since only those of the scene have a number that
+is the same for every player.
+
 ## Render pipelines
 
 A frame is drawn by a pipeline: a text file where each node is a pass, and each link
@@ -362,6 +427,24 @@ To see a model with the default pipeline, without a window:
 ```sh
 build/dev/cargo/debug/snapshot model.glb image.png
 ```
+
+## Animating
+
+The component `Curves` gives the value of properties at each frame. A curve can drive any
+number, angle, vector or switch of any component, that the plugin `animation` finds from its
+type. In a game, `Playback` plays them, and `Timeline` holds the length and the rate of the
+scene.
+
+The ways to go from a key to the next one fill the extension point `Interpolations`, and what
+transforms a whole curve, such as noise or cycles, fills `CurveModifiers`. `easing` and
+`curve_modifiers` do only that. The editor builds the menus and the fields from them, so a new
+one needs nothing else.
+
+The bones and the animations of a glTF file come with its model. A bone is an object like any
+other, that a mesh with a `Skin` follows. Add a `ClipPlayer` to the model to choose which
+animation it plays: the Animation workspace shows it at the current frame, without changing the
+scene. When a game changes its clip, the new one comes little by little. Layers play over it,
+for the whole model or from one bone. While Record is on, whatever changes in the scene gets a key at that frame.
 
 ## Tests
 

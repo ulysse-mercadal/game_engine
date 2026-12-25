@@ -1,13 +1,14 @@
+use bevy_reflect::Reflect;
 use engine::{Engine, PluginState};
 use engine_api::ecs::{ChildOf, Component, Entity};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
 use import_types::{
-    ImportError, ImportReport, ImportReports, ImportedLight, ImportedModel, ImportedNode, Importer,
-    Importers, Model, ModelPart, ModelSpawned, SourceFile,
+    ImportError, ImportReport, ImportReports, ImportedComponent, ImportedLight, ImportedModel,
+    ImportedNode, Importer, Importers, Model, ModelPart, ModelSpawned, SourceFile,
 };
 use light_types::{LightMask, PointLight};
-use scene_types::{GlobalTransform, Mesh, MeshInstance, Name, Transform};
+use scene_types::{GlobalTransform, Layer, Mesh, MeshInstance, Name, Transform};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -636,4 +637,54 @@ fn what_stays_after_another_file_is_chosen_does_not_follow_it() {
     assert!(!model.engine.world().is_alive(body));
     assert!(!model.engine.world().has::<ModelPart>(wheel));
     assert_eq!(model.count("Wheel"), 2);
+}
+
+#[test]
+fn what_only_the_importer_knows_follows_the_file_too() {
+    let on = |layer: &str| {
+        let mut node = node("Wheel", None, 0.0);
+        let layer = Layer(layer.to_owned());
+        node.components = vec![ImportedComponent::new(layer)];
+        node
+    };
+    let layer = |model: &Changing| {
+        let layer = model.engine.world().get::<Layer>(model.one("Wheel"));
+        layer.map(|it| it.0.clone())
+    };
+    let mut model = Changing::new(vec![on("a")]);
+    assert_eq!(layer(&model).as_deref(), Some("a"));
+    model.change(vec![on("b")]);
+    assert_eq!(layer(&model).as_deref(), Some("b"));
+    model.change(vec![node("Wheel", None, 0.0)]);
+    assert_eq!(layer(&model), None);
+    // What the user changed stays.
+    model.change(vec![on("a")]);
+    model.put("Wheel", Layer("mine".to_owned()));
+    model.change(vec![on("b")]);
+    assert_eq!(layer(&model).as_deref(), Some("mine"));
+    model.change(vec![node("Body", None, 0.0)]);
+    assert_eq!(model.count("Wheel"), 1);
+}
+
+#[test]
+fn each_part_of_a_mesh_gets_what_goes_with_it() {
+    let mut body = node("Body", None, 0.0);
+    body.meshes = vec![MeshInstance::default(); 2];
+    body.mesh_components = vec![ImportedComponent::new(Layer("a".to_owned()))];
+    let model = Changing::new(vec![body]);
+    let has = |name| model.engine.world().has::<Layer>(model.one(name));
+    assert!(has("Part 1") && has("Part 2") && !has("Body"));
+}
+
+/// No plugin declares it.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.unknown")]
+struct Unknown;
+
+#[test]
+fn an_object_goes_without_what_no_plugin_declares() {
+    let mut wheel = node("Wheel", None, 0.0);
+    wheel.components = vec![ImportedComponent::new(Unknown)];
+    let model = Changing::new(vec![wheel]);
+    assert!(!model.engine.world().has::<Unknown>(model.one("Wheel")));
 }

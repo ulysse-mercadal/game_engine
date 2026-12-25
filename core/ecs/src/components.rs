@@ -53,6 +53,16 @@ struct PreparedColumn {
 impl Components {
     /// Rebuilds the storage of each component through saved values, which never
     /// reuses the memory of the old one. Changes nothing by itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptors` - The new definitions, prepared all together.
+    /// * `tick` - When the values count as changed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if two definitions clash, or if the values of a component cannot be saved
+    /// or loaded.
     pub fn prepare(
         &mut self,
         descriptors: &[ComponentDescriptor],
@@ -72,8 +82,12 @@ impl Components {
         Ok(PreparedComponents { columns })
     }
 
-    /// Returns the components that already existed, with their old id. The links of
-    /// relations are to be made again.
+    /// Puts prepared storages in place, and returns the components that already existed
+    /// with their old id. The links of relations are to be made again.
+    ///
+    /// # Arguments
+    ///
+    /// * `prepared` - What [`Components::prepare`] returned.
     pub fn commit(&mut self, prepared: PreparedComponents) -> Vec<(usize, &'static str)> {
         let replaced = prepared.columns.iter().filter_map(|column| column.index);
         let replaced: Vec<_> = replaced.map(|index| (index, self.id_of(index))).collect();
@@ -106,6 +120,11 @@ impl Components {
 
     /// Entry whose data goes to this definition. It follows the type, which may
     /// have changed its id. Without one, it goes to the new type that took the id.
+    ///
+    /// # Arguments
+    ///
+    /// * `given` - The new definition.
+    /// * `batch` - Every definition that is prepared with it.
     fn predecessor(
         &self,
         given: &ComponentDescriptor,
@@ -125,6 +144,13 @@ impl Components {
         }
     }
 
+    /// Makes the storage of a new definition, with the values of the one it replaces.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component that it replaces, if any.
+    /// * `descriptor` - The new definition.
+    /// * `tick` - When the values count as changed.
     fn rebuild(
         &mut self,
         index: Option<usize>,
@@ -143,6 +169,12 @@ impl Components {
             })
     }
 
+    /// Adds a component, and returns its index.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptor` - The component.
+    /// * `column` - Its storage.
     fn add(&mut self, descriptor: ComponentDescriptor, column: Box<dyn AnyColumn>) -> usize {
         let index = self.entries.len();
         self.entries.push(Entry {
@@ -159,6 +191,16 @@ impl Components {
         index
     }
 
+    /// Adds a component if it is not known yet, and returns its index.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptor` - The component.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it clashes with a known one, if its definition changed, or if it had to
+    /// be declared first.
     pub fn register(&mut self, descriptor: ComponentDescriptor) -> Result<usize, EcsError> {
         let known = self.by_id.get(descriptor.id);
         if let Some(index) = known.or_else(|| self.by_type.get(&descriptor.type_id)) {
@@ -171,6 +213,12 @@ impl Components {
         Ok(self.add(descriptor, (descriptor.new_column)()))
     }
 
+    /// Same as [`Components::register`], for a type.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it clashes with a known one, if its definition changed, or if it had to
+    /// be declared first.
     pub fn register_type<T: Component>(&mut self) -> Result<usize, EcsError> {
         match self.by_type.get(&TypeId::of::<T>()) {
             Some(index) if self.entries[*index].descriptor.describes::<T>() => Ok(*index),
@@ -179,6 +227,10 @@ impl Components {
     }
 
     /// For components that belong to the ECS, allowed even if nothing declared them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it clashes with a known one, or if its definition changed.
     pub fn register_builtin<T: Component>(&mut self) -> Result<usize, EcsError> {
         let closed = std::mem::replace(&mut self.closed, false);
         let index = self.register_type::<T>();
@@ -198,10 +250,16 @@ impl Components {
         Some(index)
     }
 
+    /// Every component, in the order of the indices.
     pub fn descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> + '_ {
         self.entries.iter().map(|entry| &entry.descriptor)
     }
 
+    /// Finds a component by its id, or by one that it had before.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the component.
     pub fn index_by_id(&self, id: &str) -> Option<usize> {
         let index = self.by_id.get(id).or_else(|| self.former_ids.get(id));
         index.copied()
@@ -216,23 +274,47 @@ impl Components {
             .collect()
     }
 
+    /// Definition of a component.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
     pub fn descriptor(&self, index: usize) -> &ComponentDescriptor {
         &self.entries[index].descriptor
     }
 
+    /// Storage of a component. `None` if it is not known.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the component, or one that it had before.
     pub fn column(&self, id: &str) -> Option<&dyn AnyColumn> {
         Some(&*self.entries[self.index_by_id(id)?].column)
     }
 
+    /// Id of a component.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
     pub fn id_of(&self, index: usize) -> &'static str {
         self.entries[index].descriptor.id
     }
 
+    /// Storage of a component, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
     pub fn column_mut(&mut self, index: usize) -> &mut dyn AnyColumn {
         &mut *self.entries[index].column
     }
 
-    /// `index` must come from [`Components::index_of`] with the same type.
+    /// Storage of a component whose type is known, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - What [`Components::index_of`] returns for the same type.
     pub fn typed_mut<T: Component>(&mut self, index: usize) -> &mut Column<T> {
         self.entries[index]
             .column
@@ -242,35 +324,58 @@ impl Components {
             .get_mut()
     }
 
-    /// `None` if the component is not registered. Panics if it is being written.
+    /// `None` if the component is not registered. Panics if it is being written, or
+    /// if it changed since this code was compiled.
     pub fn borrow<T: Component>(&self) -> Option<AtomicRef<'_, Column<T>>> {
         let guard = self.cell::<T>()?.try_borrow();
         Some(guard.unwrap_or_else(|_| already_borrowed(T::ID)))
     }
 
-    /// `None` if the component is not registered. Panics if it is borrowed.
+    /// `None` if the component is not registered. Panics if it is borrowed, or if
+    /// it changed since this code was compiled.
     pub fn borrow_mut<T: Component>(&self) -> Option<AtomicRefMut<'_, Column<T>>> {
         let guard = self.cell::<T>()?.try_borrow_mut();
         Some(guard.unwrap_or_else(|_| already_borrowed(T::ID)))
     }
 
+    /// Indices of the components that are relations.
     pub fn relations(&self) -> &[usize] {
         &self.relations
     }
 
+    /// What happens to the sources of a relation when their target dies. `None` for a
+    /// component that is not a relation.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
     pub fn relation(&self, index: usize) -> Option<OnTargetDespawn> {
         self.entries[index].descriptor.relation
     }
 
+    /// Links of a relation, from targets to sources.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
     pub fn links(&self, index: usize) -> &Links {
         &self.entries[index].links
     }
 
+    /// Links of a relation, to change them.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
     pub fn links_mut(&mut self, index: usize) -> &mut Links {
         &mut self.entries[index].links
     }
 
     /// Entities that die with this one, each before those it depends on.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that dies.
     pub fn dependents(&self, entity: Entity) -> Vec<Entity> {
         if self.direct_dependents(entity).next().is_none() {
             return Vec::new();
@@ -280,6 +385,12 @@ impl Components {
         })
     }
 
+    /// Entities that die with this one because they are linked to it, without those
+    /// that depend on them.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity that dies.
     pub fn direct_dependents(&self, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
         let owning = |index: &&usize| self.relation(**index) == Some(OnTargetDespawn::Despawn);
         let owning = self.relations.iter().filter(owning);
@@ -288,10 +399,21 @@ impl Components {
             .copied()
     }
 
+    /// Whether a component has observers.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
     pub fn is_observed(&self, index: usize) -> bool {
         !self.entries[index].observers.is_empty()
     }
 
+    /// Observers of a component for a moment of its life.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
+    /// * `moment` - The moment.
     pub fn observers(&self, index: usize, moment: Lifecycle) -> impl Iterator<Item = &Observer> {
         self.entries[index]
             .observers
@@ -299,10 +421,21 @@ impl Components {
             .filter(move |observer| observer.moment == moment)
     }
 
+    /// Adds an observer to a component.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Index of the component.
+    /// * `observer` - The observer.
     pub fn add_observer(&mut self, index: usize, observer: Observer) {
         self.entries[index].observers.push(observer);
     }
 
+    /// Removes an observer, and returns whether it was there.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - What identifies it.
     pub fn remove_observer(&mut self, id: SubscriptionId) -> bool {
         self.entries.iter_mut().any(|entry| {
             let count = entry.observers.len();
@@ -311,6 +444,7 @@ impl Components {
         })
     }
 
+    /// Number of values and memory of each component.
     pub fn stats(&mut self) -> Vec<ComponentStats> {
         self.entries
             .iter_mut()
@@ -328,7 +462,12 @@ impl Components {
     }
 }
 
-/// Two components of a batch cannot share a type or an id.
+/// Refuses two components of a batch that share a type or an id.
+///
+/// # Arguments
+///
+/// * `given` - The one that was given.
+/// * `batch` - Every definition that is prepared with it.
 fn check_batch(given: &ComponentDescriptor, batch: &[ComponentDescriptor]) -> Result<(), EcsError> {
     batch
         .iter()
@@ -336,6 +475,11 @@ fn check_batch(given: &ComponentDescriptor, batch: &[ComponentDescriptor]) -> Re
         .try_for_each(|other| check_same(other, given))
 }
 
+/// Refuses a component whose values cannot be saved.
+///
+/// # Arguments
+///
+/// * `descriptor` - The component.
 fn check_savable(descriptor: &ComponentDescriptor) -> Result<(), EcsError> {
     (descriptor.check_savable)().map_err(|message| EcsError::Migration {
         id: descriptor.id,
@@ -343,6 +487,12 @@ fn check_savable(descriptor: &ComponentDescriptor) -> Result<(), EcsError> {
     })
 }
 
+/// Refuses a component whose definition is not the one that is already there.
+///
+/// # Arguments
+///
+/// * `registered` - The one that is already there.
+/// * `given` - The one that was given.
 fn check_same(
     registered: &ComponentDescriptor,
     given: &ComponentDescriptor,
@@ -360,6 +510,12 @@ fn check_same(
     Ok(())
 }
 
+/// The error for two components with the same type or the same id.
+///
+/// # Arguments
+///
+/// * `registered` - The one that is already there.
+/// * `given` - The one that was given.
 fn conflict(registered: &ComponentDescriptor, given: &ComponentDescriptor) -> EcsError {
     EcsError::ComponentConflict {
         id: given.id,
@@ -368,6 +524,11 @@ fn conflict(registered: &ComponentDescriptor, given: &ComponentDescriptor) -> Ec
     }
 }
 
+/// Stops a query that asks for values that another one is using.
+///
+/// # Arguments
+///
+/// * `id` - Id of the component.
 fn already_borrowed(id: &str) -> ! {
     panic!("component `{id}` is already borrowed by another query")
 }

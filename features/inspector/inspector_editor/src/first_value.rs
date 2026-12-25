@@ -1,7 +1,9 @@
 //! The value that a type starts from, when nothing else gives one.
 
+use crate::numbers;
 use bevy_reflect::enums::VariantInfo;
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
+use editor_api::FieldLook;
 use engine_api::ecs::Value;
 use serde_json::Map;
 
@@ -11,6 +13,31 @@ const MAX_DEPTH: usize = 16;
 /// As it is saved. `None` for the types that have no obvious value.
 pub fn first_value(info: &'static TypeInfo) -> Option<Value> {
     value_of(info, MAX_DEPTH)
+}
+
+/// A new item of a list, that starts from what the plugin wants.
+///
+/// # Arguments
+///
+/// * `info` - the type of the item
+/// * `look` - how the list is shown, with the fields of its items
+pub fn first_item(info: &'static TypeInfo, look: Option<&FieldLook>) -> Option<Value> {
+    let mut item = first_value(info)?;
+    for field in look.into_iter().flat_map(|look| &look.fields) {
+        let Some(value) = item.get_mut(field.name) else {
+            continue;
+        };
+        let start = match value {
+            Value::Bool(_) => field.start.map(|start| Value::Bool(start != 0.0)),
+            Value::Number(it) if it.is_f64() => numbers::start(field, "f32"),
+            Value::Number(_) => numbers::start(field, "i64"),
+            _ => None,
+        };
+        if let Some(start) = start {
+            *value = start;
+        }
+    }
+    Some(item)
 }
 
 /// The same for a variant of an enum, with its name.
@@ -128,6 +155,23 @@ mod tests {
 
     fn written<T: Typed>() -> Option<String> {
         first_value(T::type_info()).map(|value| value.to_string())
+    }
+
+    #[test]
+    fn an_item_starts_from_what_the_plugin_wants() {
+        #[derive(Reflect)]
+        struct Layer {
+            weight: f32,
+            speed: f32,
+            repeats: bool,
+        }
+        let look = FieldLook::new("layers", "Layers")
+            .field(FieldLook::new("weight", "Weight").starts_at(0.5))
+            .field(FieldLook::new("speed", "Speed"))
+            .field(FieldLook::new("repeats", "Repeats").starts_on());
+        let item = first_item(Layer::type_info(), Some(&look)).unwrap();
+        let expected = r#"{"repeats":true,"speed":0.0,"weight":0.5}"#;
+        assert_eq!(item, serde_json::from_str::<Value>(expected).unwrap());
     }
 
     #[test]
