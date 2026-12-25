@@ -246,5 +246,16 @@ fn values_go_from_an_object_to_another() {
     let world = window.state().world();
     let ranges = lamps.map(|lamp| world.get::<PointLight>(lamp).unwrap().range);
     assert_eq!(ranges, [11.0, 11.0]);
+    let undone = |window: &mut Window, label: &str| {
+        let button = window.get_by_role_and_label(Role::Button, "Annuler");
+        let place = button.rect().center();
+        window.hover_at(place);
+        window.run_steps(90);
+        assert!(window.query_by_label_contains(label).is_some(), "{label}");
+    };
+    undone(&mut window, "Coller Lumière ponctuelle");
+    click(&mut window, "Options de Lumière ponctuelle");
+    click(&mut window, "Valeurs d'origine");
+    undone(&mut window, "Rétablir Lumière ponctuelle");
     no_message(&window);
 }

@@ -4,6 +4,7 @@ mod actions;
 mod animation;
 mod assets;
 mod assistant;
+mod assistant_tools;
 mod bones;
 mod extensions;
 mod game;

@@ -4,7 +4,7 @@ use crate::assistant::{Asked, Session, text};
 use crate::scenes::Copy;
 use crate::window::*;
 use bevy_reflect::Reflect;
-use editor_api::egui::{Id, Pos2, Ui};
+use editor_api::egui::{Id, Key, Modifiers, Pos2, Ui};
 use editor_api::ui_kit::Icon;
 use editor_api::{
     Action, ActionContext, ActionError, ActionKind, ActionLook, ActionSettings, ComponentLook,
@@ -13,12 +13,12 @@ use editor_api::{
 };
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{Component, ComponentDescriptor, Resource};
-use engine_api::{Manifest, SetComponent, Spawn, Task, Tasks};
+use engine_api::{Manifest, SetComponent, Spawn, Task};
 use scene_types::{Name, Transform};
 use serde_json::json;
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Tools;
 
@@ -36,7 +36,7 @@ impl EditorPlugin for Tools {
         registrar.action(ActionLook::<Leave>::new("Leave"));
         registrar.action(ActionLook::<Dig>::new("Dig"));
         registrar.action(ActionLook::<Broken>::new("Broken"));
-        registrar.panel("test.lift", Place::Left, Lifter);
+        registrar.panel("test.lift", Place::Bottom, Lifter);
     }
 }
 
@@ -182,8 +182,7 @@ fn is_open(gate: &str) -> bool {
 impl Action for Dig {
     fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
         let gate = self.gate.clone();
-        let tasks = ctx.world.resource::<Tasks>()?;
-        Some(tasks.start(move || -> Prepared {
+        Some(ctx.tasks.start(move || -> Prepared {
             assert_ne!(gate, "broken", "the ground is too hard");
             while !is_open(&gate) {
                 thread::sleep(Duration::from_millis(1));
@@ -246,6 +245,10 @@ impl Panel for Lifter {
             let gate = "panel".to_owned();
             ctx.commands.act(&Dig { gate });
             ctx.commands.act(&lift);
+        }
+        if ui.button("Dig with care").clicked() {
+            let gate = "care".to_owned();
+            ctx.commands.act(&Dig { gate });
         }
         let is_released = ui.input(|input| input.pointer.any_released());
         if is_released && shown.contains_pointer() {
@@ -507,6 +510,135 @@ fn nothing_stays_of_actions_when_one_cannot_be_prepared() {
     assert!(why.contains("action 2, `test.dig`"), "{why}");
     assert!(why.contains("too hard"), "{why}");
     assert_eq!(height(&session.window), before);
+}
+
+/// What is selected stays as it is, and so does what a key or a button would change.
+#[test]
+fn nothing_starts_while_actions_are_run() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let before = height(&session.window);
+    let lamp = find(session.window.state().world(), "Lamp");
+    let asked = begin_to_dig(&mut session, "busy");
+    let window = &mut session.window;
+    let waits = |window: &Window| {
+        let messages = window.state().messages().iter();
+        let texts = messages.filter(|it| it.text.contains("Attendez la fin de"));
+        texts.count()
+    };
+
+    assert_eq!(waits(window), 0);
+    click(window, "Crates");
+    press(window, Modifiers::NONE, Key::Delete);
+    let place = hold(window, "Hold to lift");
+    assert_eq!(height(window), before + 5.0);
+    window.drop_at(place);
+    window.run_steps(2);
+    assert!(waits(window) > 0);
+
+    open_gate("busy");
+    let reply = session.finish(asked);
+    assert!(!reply.is_error, "{}", text(&reply));
+    session.window.run_steps(3);
+    assert!(session.window.state().world().is_alive(lamp));
+    assert_eq!(session.window.state_mut().selection().main(), Some(lamp));
+    assert_eq!(height(&session.window), before + 7.0);
+    click(&mut session.window, "Crates");
+    assert_ne!(session.window.state_mut().selection().main(), Some(lamp));
+}
+
+#[test]
+fn an_ai_does_not_use_the_window_during_an_action_of_the_user() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    session.window.state_mut().set_patience(Duration::ZERO);
+    let before = height(&session.window);
+    click(&mut session.window, "Dig with care");
+    for (name, arguments) in [
+        ("press_keys", json!({ "keys": ["Delete"] })),
+        ("run_actions", run_one("test.lift", json!({ "height": 1 }))),
+        ("write_file", json!({ "path": "notes.txt", "content": "" })),
+    ] {
+        let why = session.refused(name, arguments);
+        assert!(
+            why.contains("Attendez la fin de") || why.contains("middle"),
+            "{why}"
+        );
+    }
+    open_gate("care");
+    finish_tasks(&mut session.window);
+    assert_eq!(height(&session.window), before - 1.0);
+}
+
+/// What the action computes has no end before the one of the test.
+#[test]
+fn a_game_does_not_wait_for_an_action_that_was_given_up() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let asked = begin_to_dig(&mut session, "abandoned");
+    undo(&mut session.window);
+    session.finish(asked);
+    session.get("control_game", json!({ "action": "start" }));
+    session.get("control_game", json!({ "action": "stop" }));
+    open_gate("abandoned");
+}
+
+#[test]
+fn only_the_first_frame_waits_for_an_action() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let patience = Duration::from_secs(2);
+    session.window.state_mut().set_patience(patience);
+    let asked = session.begin(
+        "run_actions",
+        run_one("test.dig", json!({ "gate": "patient" })),
+    );
+    while !session.window.state().is_running_actions() {
+        session.window.run_steps(1);
+    }
+    let start = Instant::now();
+    session.window.run_steps(5);
+    assert!(start.elapsed() < patience);
+    open_gate("patient");
+    let reply = session.finish(asked);
+    assert!(!reply.is_error, "{}", text(&reply));
+}
+
+#[test]
+fn a_text_with_a_price_is_not_an_answer() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let rename = json!({ "name": "$5.00" });
+    session.get("run_actions", run_one("scene.rename", rename));
+    find(session.window.state().world(), "$5.00");
+}
+
+#[test]
+fn an_ai_opens_scenes_of_the_project_only_and_not_during_a_game() {
+    let (project, window) = open_with_tools();
+    let outside = Copy::new();
+    let mut session = Session::of(project, window);
+    let world = session.window.state().world();
+    let count = world.entity_count();
+    let far = outside.0.path().join("scenes/network.scene");
+    for path in ["../other/start.scene", far.to_str().unwrap()] {
+        for action in ["asset.open", "test.leave"] {
+            let settings = match action {
+                "asset.open" => json!({ "path": path }),
+                _ => json!({ "scene": path }),
+            };
+            session.refused("run_actions", run_one(action, settings));
+            assert_eq!(session.window.state().world().entity_count(), count);
+        }
+    }
+    session.get("control_game", json!({ "action": "start" }));
+    let near = run_one("asset.open", json!({ "path": "scenes/network.scene" }));
+    let why = session.refused("run_actions", near.clone());
+    assert!(why.contains("stop it first"), "{why}");
+    session.get("control_game", json!({ "action": "stop" }));
+    session.get("run_actions", near);
+    session.window.run_steps(3);
+    assert_ne!(session.window.state().world().entity_count(), count);
 }
 
 #[test]

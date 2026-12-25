@@ -369,7 +369,7 @@ pub fn write_number(window: &mut Window, field: &str, text: &str) {
     press(window, Modifiers::NONE, Key::Enter);
 }
 
-/// Waits for what is done in the background, then lets the panels use it.
+/// Waits for what is done in the background and the actions that are being run, then lets the panels use it.
 ///
 /// # Arguments
 ///
@@ -379,6 +379,10 @@ pub fn finish_tasks(window: &mut Window) {
         let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
         tasks.wait();
         window.run_steps(3);
+    }
+    while window.state().is_running_actions() {
+        std::thread::sleep(Duration::from_millis(1));
+        window.run_steps(1);
     }
 }
 
