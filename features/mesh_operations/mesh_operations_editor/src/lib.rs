@@ -5,11 +5,13 @@ mod change;
 mod marks;
 mod remove;
 mod select;
+mod spread;
 
 use editor_api::ui_kit::Language;
-use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
+use editor_api::{EditorPlugin, EditorRegistrar, ToolbarParts, export_editor_plugin};
 use engine_api::Manifest;
 use modeling_editor_types::OperationLooks;
+use spread::SpreadToggle;
 
 #[derive(Default)]
 struct MeshOperationsEditor;
@@ -35,5 +37,7 @@ impl EditorPlugin for MeshOperationsEditor {
         for look in looks.into_iter().flatten() {
             registrar.provide::<OperationLooks>(Box::new(look));
         }
+        registrar.action(spread::action());
+        registrar.provide::<ToolbarParts>(Box::new(SpreadToggle));
     }
 }
