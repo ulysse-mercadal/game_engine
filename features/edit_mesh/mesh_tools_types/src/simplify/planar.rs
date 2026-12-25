@@ -1,5 +1,5 @@
 use super::borders::{borders, shared_corners};
-use crate::FaceMerger;
+use crate::{EdgeMarks, FaceMerger, angle_between};
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec3;
 
@@ -25,7 +25,7 @@ pub fn flatten(mesh: &EditMesh, angle: f32, takes: impl Fn(Domain, u32) -> bool)
         let (Some(one), Some(other)) = (normals.next(), normals.next()) else {
             continue;
         };
-        if one.angle_between(other) > angle {
+        if angle_between(one, other) > angle {
             continue;
         }
         if let Some([kept, gone]) = merger.merge(edge, may_go) {
@@ -33,10 +33,13 @@ pub fn flatten(mesh: &EditMesh, angle: f32, takes: impl Fn(Domain, u32) -> bool)
             areas[gone as usize] = one + other;
         }
     }
-    merger.finish(|vertex, ends| {
+    let marks = EdgeMarks::new(mesh);
+    merger.finish(|vertex, [one, other], ends| {
         let place = mesh.position(vertex);
         let [before, after] = ends.map(|end| mesh.position(end) - place);
-        takes(Domain::Vertex, vertex) && (-before).angle_between(after) <= angle
+        takes(Domain::Vertex, vertex)
+            && marks.is_same(one, other)
+            && angle_between(-before, after) <= angle
     })
 }
 
@@ -63,7 +66,7 @@ fn areas(mesh: &EditMesh) -> Vec<Vec3> {
 fn flattest(topology: &Topology, areas: &[Vec3], count: u32) -> Vec<(f32, u32)> {
     let edges = (0..count).filter_map(|edge| {
         let mut faces = topology.edge_faces(edge).map(|face| areas[face as usize]);
-        let angle = faces.next()?.angle_between(faces.next()?);
+        let angle = angle_between(faces.next()?, faces.next()?);
         Some((angle, edge))
     });
     let mut edges: Vec<_> = edges.collect();

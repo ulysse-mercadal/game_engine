@@ -1,13 +1,17 @@
 //! Closes the holes of a surface.
 
 use crate::common::{agreeing, selected};
+use crate::fill::{is_face, turned_like_neighbors};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
+use mesh_tools_types::simple_loops;
 use modeling_types::{Operation, OperationError};
+use std::collections::HashMap;
 
-/// Adds a face in the holes whose edges are all selected. It continues the one next to it: the
-/// same side, the same material.
+/// Adds a face in the holes whose edges are all selected. It continues the ones next to it: the
+/// same side, the same material. The border of an open surface is a hole too, unless a face
+/// already has the same vertices.
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq)]
 #[component(id = "mesh.fill_holes")]
 pub struct FillHoles {
@@ -33,13 +37,11 @@ impl Operation for FillHoles {
             if is_seen[edge as usize] || topology.edge_corners(edge).len() != 1 {
                 continue;
             }
-            let hole = hole(mesh, &topology, edge, &mut is_seen);
-            let is_small = self.sides == 0 || hole.len() <= self.sides as usize;
-            if is_small
-                && !hole.is_empty()
-                && hole.iter().all(|edge| selection.edges[*edge as usize])
-            {
-                fill(&mut builder, &topology, &hole);
+            for hole in simple_loops(border(mesh, &topology, edge, &mut is_seen)) {
+                let is_small = self.sides == 0 || hole.len() <= self.sides as usize;
+                if is_small && hole.iter().all(|(_, edge)| selection.edges[*edge as usize]) {
+                    fill(&mut builder, &topology, &hole);
+                }
             }
         }
         match builder.face_count() == before {
@@ -49,27 +51,39 @@ impl Operation for FillHoles {
     }
 }
 
-/// Adds a face in a hole.
+/// Adds a face in a hole, unless there is one with the same vertices.
 ///
 /// # Arguments
 ///
 /// * `builder` - Where to add it. It has all the vertices of its source.
 /// * `topology` - The topology of the source.
-/// * `hole` - The edges around it, in the order of [`hole`].
-fn fill(builder: &mut MeshBuilder, topology: &Topology, hole: &[u32]) {
+/// * `hole` - The vertices around it, each with an edge that it has there.
+fn fill(builder: &mut MeshBuilder, topology: &Topology, hole: &[(u32, u32)]) {
     let mesh = builder.source();
-    let corners = hole.iter().map(|edge| topology.edge_corners(*edge)[0]);
-    let around = corners.clone().map(|corner| {
-        let end = topology.next(corner);
-        (mesh.corner_vertex(end), Mix::copy(end))
-    });
-    let beside = corners.clone().map(|corner| topology.corner_face(corner));
+    let vertices: Vec<_> = hole.iter().map(|(vertex, _)| *vertex).collect();
+    if is_face(mesh, topology, &vertices) {
+        return;
+    }
+    let corner = |vertex: u32, edge: u32| {
+        let corner = topology.edge_corners(edge)[0];
+        match mesh.corner_vertex(corner) == vertex {
+            true => corner,
+            false => topology.next(corner),
+        }
+    };
+    let corners: HashMap<_, _> = hole
+        .iter()
+        .map(|(vertex, edge)| (*vertex, corner(*vertex, *edge)))
+        .collect();
+    let beside = corners.values().map(|corner| topology.corner_face(*corner));
     let from = beside.min().map_or(Mix::nothing(), Mix::copy);
+    let around = turned_like_neighbors(mesh, topology, vertices).into_iter();
+    let around = around.map(|vertex| (vertex, Mix::copy(corners[&vertex])));
     builder.face(around.collect::<Vec<_>>(), from);
 }
 
-/// The edges around a hole, in the order of a face that would close it. Empty if they do not
-/// come back to the first one.
+/// The vertices around a hole, each with the edge that goes to the next one. It comes back to a
+/// vertex where several holes touch. Empty if the line does not close.
 ///
 /// # Arguments
 ///
@@ -77,15 +91,23 @@ fn fill(builder: &mut MeshBuilder, topology: &Topology, hole: &[u32]) {
 /// * `topology` - The topology of `mesh`.
 /// * `start` - An edge that has only one face.
 /// * `is_seen` - Whether each edge was around a hole already. Those of this one become so.
-fn hole(mesh: &EditMesh, topology: &Topology, start: u32, is_seen: &mut [bool]) -> Vec<u32> {
-    let mut edges = vec![start];
+fn border(
+    mesh: &EditMesh,
+    topology: &Topology,
+    start: u32,
+    is_seen: &mut [bool],
+) -> Vec<(u32, u32)> {
+    let [mut vertex, _] = mesh.edges()[start as usize];
+    let mut edge = start;
+    let mut around = Vec::new();
     loop {
-        let last = edges[edges.len() - 1];
-        is_seen[last as usize] = true;
-        let vertex = mesh.corner_vertex(topology.edge_corners(last)[0]);
-        match next_around_hole(mesh, topology, last, vertex) {
-            Some(next) if next == start => return edges,
-            Some(next) if !is_seen[next as usize] => edges.push(next),
+        is_seen[edge as usize] = true;
+        around.push((vertex, edge));
+        let [a, b] = mesh.edges()[edge as usize];
+        vertex = if a == vertex { b } else { a };
+        match next_around_hole(mesh, topology, edge, vertex) {
+            Some(next) if next == start => return around,
+            Some(next) if !is_seen[next as usize] => edge = next,
             _ => return Vec::new(),
         }
     }

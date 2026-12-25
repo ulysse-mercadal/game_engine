@@ -100,7 +100,7 @@ fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
 /// * `ring` - The vertices, at least one.
-fn is_face(mesh: &EditMesh, topology: &Topology, ring: &[u32]) -> bool {
+pub(crate) fn is_face(mesh: &EditMesh, topology: &Topology, ring: &[u32]) -> bool {
     let vertices: HashSet<_> = ring.iter().copied().collect();
     topology.vertex_faces(ring[0]).any(|face| {
         let face = mesh.face(face);
@@ -149,7 +149,11 @@ fn around_center(mesh: &EditMesh, selection: &Selection, vertices: &[u32]) -> Ve
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
 /// * `ring` - The vertices around the new face.
-fn turned_like_neighbors(mesh: &EditMesh, topology: &Topology, mut ring: Vec<u32>) -> Vec<u32> {
+pub(crate) fn turned_like_neighbors(
+    mesh: &EditMesh,
+    topology: &Topology,
+    mut ring: Vec<u32>,
+) -> Vec<u32> {
     let sides = ring.iter().zip(ring.iter().cycle().skip(1));
     let votes = sides.map(|(a, b)| {
         let corners = topology.vertex_corners(*a).iter();

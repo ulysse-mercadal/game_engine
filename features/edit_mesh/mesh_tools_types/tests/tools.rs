@@ -242,7 +242,7 @@ fn faces_that_are_merged_never_get_a_hole() {
             merger.merge(edge, may_go);
         }
     }
-    let result = merger.finish(|_, _| false);
+    let result = merger.finish(|_, _, _| false);
     assert_eq!(result.count(Domain::Face), 3);
     assert_eq!(flat_area(&result), 9.0);
 }
@@ -255,7 +255,7 @@ fn vertices_that_nothing_needs_leave_merged_faces() {
     for edge in 0..mesh.count(Domain::Edge) as u32 {
         merger.merge(edge, |_| true);
     }
-    let result = merger.finish(|_, _| true);
+    let result = merger.finish(|_, _, _| true);
     assert_eq!(result.count(Domain::Face), 1);
     assert_eq!(result.count(Domain::Edge), 3, "a face keeps three sides");
 }

@@ -82,7 +82,7 @@ fn length(name: &'static str, label: &'static str) -> FieldLook {
 }
 
 fn auto_merge() -> FieldLook {
-    let distance = length(MERGE_CLOSER_THAN, "Merge closer than").at_least(0.0);
+    let distance = length(MERGE_CLOSER_THAN, "Merge closer than").limits(0.0, 1.0);
     distance.decimals(4)
 }
 

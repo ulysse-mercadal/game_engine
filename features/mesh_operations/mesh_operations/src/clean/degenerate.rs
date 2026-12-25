@@ -5,9 +5,9 @@ use crate::merge::{gather, middle};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::Component;
-use mesh_tools_types::{Selection, merge};
+use mesh_tools_types::{EdgeMarks, Selection, merge};
 use modeling_types::{Operation, OperationError};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Removes the selected edges that have no length and the selected faces that have no area. The
 /// surface stays closed.
@@ -70,6 +70,9 @@ struct Surface<'a> {
     /// The ends of the edges that were the longest one of a face that is gone.
     gone: HashSet<[u32; 2]>,
     is_selected: Vec<bool>,
+    /// The seams, the sharp and the creased edges, by their ends, each with the edge of the mesh
+    /// that has its values.
+    marked: HashMap<[u32; 2], u32>,
 }
 
 /// A face that is almost a line.
@@ -93,16 +96,22 @@ impl<'a> Surface<'a> {
             let corners = face.vertices().zip(face.indices().map(Mix::copy));
             corners.collect()
         });
+        let marks = EdgeMarks::new(mesh);
+        let marked = (0..)
+            .zip(mesh.edges())
+            .filter(|(edge, _)| marks.is_marked(*edge));
         Self {
             mesh,
             distance,
+            marked: marked.map(|(edge, ends)| (sorted(*ends), edge)).collect(),
             faces: faces.collect(),
             gone: HashSet::new(),
             is_selected: Selection::of(mesh).faces,
         }
     }
 
-    /// Removes thin faces that do not touch each other. Returns whether there was one.
+    /// Removes thin faces. One that got more corners from another waits for the next time. Returns
+    /// whether there was one.
     fn remove_some(&mut self) -> bool {
         let thin = (0..self.faces.len()).filter(|face| self.is_selected[*face]);
         let thin = thin.filter_map(|face| Some((face, self.thin(face)?)));
@@ -114,22 +123,63 @@ impl<'a> Surface<'a> {
         let mut is_changed = vec![false; self.faces.len()];
         let mut is_found = false;
         for (face, thin) in thin {
-            let mut beside = around[&sorted(thin.ends)].clone();
+            let ends = sorted(thin.ends);
+            let mut beside = around[&ends].clone();
             beside.retain(|other| *other != face);
-            let is_free = |face: &usize| !is_changed[*face];
-            if !is_free(&face) || !beside.iter().all(is_free) || !self.fits(&thin, &beside) {
+            let is_there = beside.iter().all(|other| !self.faces[*other].is_empty());
+            if is_changed[face] || !is_there || self.gone.contains(&ends) {
                 continue;
             }
-            for other in beside {
-                self.insert(&thin, other);
-                is_changed[other] = true;
+            if self.is_same(face, &beside) {
+                self.faces[beside[0]].clear();
+            } else if self.fits(&thin, &beside) {
+                for other in beside {
+                    self.insert(&thin, other);
+                    is_changed[other] = true;
+                }
+            } else {
+                continue;
             }
+            self.pass_marks(&thin);
             self.faces[face].clear();
-            self.gone.insert(sorted(thin.ends));
-            is_changed[face] = true;
+            self.gone.insert(ends);
             is_found = true;
         }
         is_found
+    }
+
+    /// Whether the only face next to a thin one has the same vertices: nothing is left of both.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The thin face.
+    /// * `beside` - The faces next to it.
+    fn is_same(&self, face: usize, beside: &[usize]) -> bool {
+        let [other] = beside else { return false };
+        let vertices = |face: usize| {
+            let vertices = self.faces[face].iter().map(|(vertex, _)| *vertex);
+            vertices.collect::<BTreeSet<_>>()
+        };
+        vertices(face) == vertices(*other)
+    }
+
+    /// Gives the marks of the longest side of a thin face to the others, which replace it.
+    ///
+    /// # Arguments
+    ///
+    /// * `thin` - The thin face.
+    fn pass_marks(&mut self, thin: &Thin) {
+        let Some(edge) = self.marked.get(&sorted(thin.ends)).copied() else {
+            return;
+        };
+        let [first, last] = thin.ends;
+        let others = thin.others.iter().map(|(vertex, _)| *vertex);
+        let line: Vec<_> = [last].into_iter().chain(others).chain([first]).collect();
+        for ends in line.windows(2) {
+            self.marked
+                .entry(sorted([ends[0], ends[1]]))
+                .or_insert(edge);
+        }
     }
 
     /// A face as a line, if it is thin enough.
@@ -226,8 +276,10 @@ impl<'a> Surface<'a> {
             builder.copy_vertex(vertex);
         }
         for (edge, ends) in (0..).zip(self.mesh.edges()) {
-            if !self.gone.contains(&sorted(*ends)) {
-                builder.edge(*ends, Mix::copy(edge));
+            let ends = sorted(*ends);
+            if !self.gone.contains(&ends) {
+                let from = *self.marked.get(&ends).unwrap_or(&edge);
+                builder.edge(ends, Mix::copy(from));
             }
         }
         for (face, corners) in (0..).zip(self.faces) {

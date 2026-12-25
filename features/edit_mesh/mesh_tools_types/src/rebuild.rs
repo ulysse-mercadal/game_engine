@@ -1,9 +1,11 @@
+use crate::{EdgeMarks, simple_loops};
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
+use std::collections::HashMap;
 
 /// Adds the edges and the faces of the source on other vertices, and returns the
 /// builder. Edges and faces that lose a vertex are gone, and so are edges whose ends
-/// became the same, and faces that have less than three vertices left or touch
-/// themselves.
+/// became the same, and faces that have less than three vertices left. A face that touches
+/// itself is cut there. When several edges become one, a marked one wins.
 ///
 /// # Arguments
 ///
@@ -16,9 +18,21 @@ pub fn rebuild<'a>(
     keeps_face: impl Fn(u32) -> bool,
 ) -> MeshBuilder<'a> {
     let mesh = builder.source();
-    for (edge, ends) in (0..).zip(mesh.edges()) {
-        if let [Some(a), Some(b)] = ends.map(&vertex) {
-            builder.edge([a, b], Mix::copy(edge));
+    let marks = EdgeMarks::new(mesh);
+    let mut marked: HashMap<[u32; 2], u32> = HashMap::new();
+    let edges = || (0..).zip(mesh.edges());
+    let new_ends = |ends: [u32; 2]| match ends.map(&vertex) {
+        [Some(a), Some(b)] => Some([a.min(b), a.max(b)]),
+        _ => None,
+    };
+    for (edge, ends) in edges().filter(|(edge, _)| marks.is_marked(*edge)) {
+        if let Some(ends) = new_ends(*ends) {
+            marked.entry(ends).or_insert(edge);
+        }
+    }
+    for (edge, ends) in edges() {
+        if let Some(ends) = new_ends(*ends) {
+            builder.edge(ends, Mix::copy(*marked.get(&ends).unwrap_or(&edge)));
         }
     }
     for (index, face) in (0..).zip(mesh.faces()) {
@@ -27,7 +41,8 @@ pub fn rebuild<'a>(
         }
         let corners = face.vertices().zip(face.indices());
         let corners = corners.map(|(old, corner)| Some((vertex(old)?, Mix::copy(corner))));
-        if let Some(corners) = corners.collect::<Option<Vec<_>>>() {
+        let corners = corners.collect::<Option<Vec<_>>>();
+        for corners in simple_loops(corners.into_iter().flatten()) {
             builder.face(corners, Mix::copy(index));
         }
     }
