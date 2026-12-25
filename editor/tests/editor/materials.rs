@@ -2,9 +2,7 @@
 
 use crate::scenes::Copy;
 use crate::window::*;
-use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use scene_types::{Image, Material, MeshInstance};
@@ -27,13 +25,6 @@ fn material_of(window: &Window, object: Entity) -> (String, Material) {
     let assets = world.resource::<Assets>().unwrap();
     let material = assets.get::<Material>(&path).unwrap().clone();
     (path, material)
-}
-
-fn choose_in(window: &mut Window, field: &str, entry: &str) {
-    let field = window.get_by_role_and_label(Role::ComboBox, field);
-    field.click();
-    window.run_steps(3);
-    click(window, entry);
 }
 
 #[test]
