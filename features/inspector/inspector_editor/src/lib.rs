@@ -26,7 +26,7 @@ use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use engine_api::{
     Batch, Command, DespawnAll, Duplicate, EnableComponent, Manifest, RemoveComponent, SetComponent,
 };
-use fields::{Change, Edit, Options, differences};
+use fields::{Change, Edit, FieldChoices, Options, differences};
 use file::FileChoices;
 use layer::layer_field;
 use proportions::Proportions;
@@ -485,12 +485,24 @@ fn label(action: &str, component: &ComponentDescriptor) -> String {
     format!("{action} {}", name(component))
 }
 
-/// What the texts of a component can be.
-fn choices(
-    world: WorldView,
-    look: Option<&ComponentLook>,
-) -> Vec<(&'static str, Vec<(String, String)>)> {
-    let fields = look.into_iter().flat_map(|look| &look.fields);
-    let choices = fields.filter_map(|field| Some((field.name, field.choices?(world))));
-    choices.collect()
+/// What the texts of a component can be, even those inside of a structure.
+///
+/// # Arguments
+///
+/// * `world` - where to look
+/// * `look` - the one of the component
+fn choices(world: WorldView, look: Option<&ComponentLook>) -> Vec<FieldChoices> {
+    let mut found = Vec::new();
+    let mut waiting: Vec<_> = look.into_iter().flat_map(|look| &look.fields).collect();
+    while let Some(field) = waiting.pop() {
+        waiting.extend(&field.fields);
+        if let Some(choices) = field.choices {
+            found.push(FieldChoices {
+                name: field.name,
+                label: field.label,
+                all: choices(world),
+            });
+        }
+    }
+    found
 }
