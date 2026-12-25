@@ -8,7 +8,7 @@ use ecs::{
     SystemId, World, catch_panic, drop_safely,
 };
 use engine_api::host::{AddGroup, Reset};
-use engine_api::{Extensions, LogicPlugin, Manifest};
+use engine_api::{Assets, Extensions, LogicPlugin, Manifest};
 use std::sync::Arc;
 
 /// What a plugin is doing.
@@ -87,10 +87,17 @@ impl Engine {
         removed: &[&str],
         added: Vec<Box<dyn LogicPlugin>>,
     ) -> Result<(), PluginError> {
+        self.install_shared(removed, added.into_iter().map(Arc::from).collect())
+    }
+
+    fn install_shared(
+        &mut self,
+        removed: &[&str],
+        added: Vec<Arc<dyn LogicPlugin>>,
+    ) -> Result<(), PluginError> {
         if !self.world.has_resource(Extensions::ID) {
             self.world.insert_resource(Extensions::default());
         }
-        let added = added.into_iter().map(Arc::from).collect();
         self.plugins
             .install(added, removed, &mut self.world, &mut self.schedule)?;
         self.plugins.retry_refused();
@@ -109,6 +116,21 @@ impl Engine {
         self.plugins.retry_refused();
         self.plugins.settle(&mut self.world, &mut self.schedule);
         true
+    }
+
+    /// Another engine with the same plugins and the same files, but without any entity. Each
+    /// one then lives on its own.
+    pub fn twin(&self) -> Result<Self, PluginError> {
+        let mut twin = Self::default();
+        twin.share(self.plugins.definitions.iter().copied());
+        let folder = self.world.resource::<Assets>().map(|it| it.folder.clone());
+        let assets = twin.world.resource_mut::<Assets>();
+        if let (Some(folder), Some(mut assets)) = (folder, assets) {
+            assets.folder = folder;
+        }
+        let plugins = self.plugins.known.iter().map(|plugin| plugin.code.clone());
+        twin.install_shared(&[], plugins.collect())?;
+        Ok(twin)
     }
 
     pub fn plugins(&self) -> impl Iterator<Item = PluginStatus> + '_ {

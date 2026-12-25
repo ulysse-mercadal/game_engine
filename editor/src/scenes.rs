@@ -117,6 +117,7 @@ impl Editor {
 
     /// Forgets the scene that these entities are from.
     fn start_scene(&mut self, old: Vec<Entity>, path: Option<PathBuf>) {
+        self.stop_party();
         self.forget_files();
         for entity in old {
             self.world_mut().despawn(entity);
@@ -171,10 +172,14 @@ impl Editor {
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
         // First, since the scene may use them.
         self.save_files()?;
-        self.write_scene(&path)?;
-        self.set_path(Some(path.clone()));
+        let previews = self.hide_previews();
+        let written = self.write_scene(&path);
+        let computed = written.is_ok().then(|| self.save_computed(&path));
+        self.apply_quietly(previews);
+        written?;
+        self.set_path(Some(path));
         self.history.mark_saved();
-        if let Err(error) = self.save_computed(&path) {
+        if let Some(Err(error)) = computed {
             let text = tr_with(
                 "The scene is saved, but not what games read to start faster: {error}",
                 &[("error", &error.to_string())],

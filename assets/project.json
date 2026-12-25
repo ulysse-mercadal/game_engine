@@ -23,7 +23,16 @@
     "subdivision_modifier",
     "triangulate_modifier",
     "weld_modifier",
-    "wireframe_modifier"
+    "wireframe_modifier",
+    "skeleton",
+    "network",
+    "network_effects",
+    "network_library",
+    "network_sockets",
+    "animation",
+    "easing",
+    "curve_modifiers",
+    "material"
   ],
   "editor_logic": ["overlay", "debug_view", "modeling_view"],
   "editor_plugins": [
@@ -52,7 +61,13 @@
     "subdivision_modifier_editor",
     "triangulate_modifier_editor",
     "weld_modifier_editor",
-    "wireframe_modifier_editor"
+    "wireframe_modifier_editor",
+    "skeleton_editor",
+    "network_editor",
+    "animation_editor",
+    "material_editor",
+    "brushes_editor",
+    "paint_editor"
   ],
   "pipeline": "pipelines/forward.json",
   "scene": "scenes/start.scene"

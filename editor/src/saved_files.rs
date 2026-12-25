@@ -1,7 +1,7 @@
 //! What plugins keep outside of the scene, see [`SavesFiles`].
 
 use crate::Editor;
-use crate::project_files::write_whole;
+use crate::project_files::{inside, write_whole};
 use editor_api::{SavedFile, SavedFiles, SavesFiles, WorldView};
 use engine_api::SharedExtension;
 use project::ProjectError;
@@ -38,7 +38,10 @@ impl Editor {
 
     /// Unless the disk already has it.
     fn save_file(&self, file: &SavedFile) -> Result<(), ProjectError> {
-        let full = self.file.folder.join(&file.path);
+        let folder = &self.file.folder;
+        let path = inside(folder, &file.path);
+        let path = path.map_err(|error| ProjectError::new(Path::new(&file.path), error))?;
+        let full = folder.join(path);
         if std::fs::read(&full).is_ok_and(|old| old == file.content) {
             return Ok(());
         }

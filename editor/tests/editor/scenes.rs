@@ -57,12 +57,6 @@ fn names(window: &Window) -> Vec<String> {
     names.iter().map(|name| name.0.clone()).collect()
 }
 
-fn is_shown(window: &Window, button: &str) -> bool {
-    window
-        .query_by_role_and_label(Role::Button, button)
-        .is_some()
-}
-
 #[test]
 fn a_saved_scene_is_the_same_once_opened_again() {
     let copy = Copy::new();

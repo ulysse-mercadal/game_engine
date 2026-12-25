@@ -33,6 +33,8 @@ pub struct Workspace {
     pub has_common_actions: bool,
     /// See [`Workspace::with_tools_of`].
     pub tools_of: Option<&'static str>,
+    /// See [`Workspace::with_own_play`].
+    pub has_own_play: bool,
 }
 
 /// Where a panel is until the user moves it.
@@ -65,6 +67,7 @@ impl Workspace {
             has_own_tools: false,
             has_common_actions: false,
             tools_of: None,
+            has_own_play: false,
         }
     }
 
@@ -123,6 +126,13 @@ impl Workspace {
     pub fn with_tools_of(mut self, workspace: &'static str) -> Self {
         self.tools_of = Some(workspace);
         self.with_own_tools()
+    }
+
+    /// Hides the button of the window that starts the game. For one whose panels start games
+    /// by themselves, with a [`Party`](crate::Party).
+    pub fn with_own_play(mut self) -> Self {
+        self.has_own_play = true;
+        self
     }
 
     /// Whether something made for a workspace, or for all of them, can be used in this one.

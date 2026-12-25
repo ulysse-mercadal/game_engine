@@ -8,6 +8,12 @@ use ecs::{ChildOf, Component, EcsError, Entity, Prefab, PrefabInstance, World};
 #[component(id = "test.follows")]
 struct Follows(Entity);
 
+/// Parent of an entity.
+///
+/// # Arguments
+///
+/// * `world` - Its world.
+/// * `entity` - The entity.
 fn parent(world: &World, entity: Entity) -> Option<Entity> {
     world.get::<ChildOf>(entity).map(|link| link.0)
 }

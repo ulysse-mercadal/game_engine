@@ -1,10 +1,11 @@
 //! Draws the scene for the panels that show it.
 
 use crate::panels::Panels;
+use crate::party::RunningParty;
 use editor_api::egui::TextureId;
 use editor_api::{View, ViewRequest, ViewStats};
 use egui_wgpu::RenderState;
-use engine_api::ecs::{World, catch_panic};
+use engine_api::ecs::{Moment, World, catch_panic};
 use engine_api::{Assets, Extensions};
 use render::{GraphError, Presenter, Problem, Readback, Renderer, SMOOTH_SENDING, ShaderFolder};
 use render_api::wgpu::{
@@ -47,6 +48,8 @@ struct MemoryCheck {
 
 struct DrawnView {
     renderer: Renderer,
+    /// The world of the last image.
+    source: Option<Moment>,
     /// What the pipeline was loaded with.
     loaded: Option<Loaded>,
     /// Why the pipeline could not be loaded.
@@ -88,7 +91,12 @@ impl Views {
 
     /// Draws what the panels asked for. Must be called before egui draws the window.
     /// Returns the errors that were not there the last time.
-    pub fn draw(&mut self, world: &World, panels: &mut Panels) -> Vec<String> {
+    pub fn draw(
+        &mut self,
+        world: &World,
+        party: &RunningParty,
+        panels: &mut Panels,
+    ) -> Vec<String> {
         self.forget_missing(panels);
         self.stats.clear();
         self.is_waiting = false;
@@ -97,7 +105,14 @@ impl Views {
             let request = panel.view.take_request();
             // As for a panel that is too small to show anything.
             let request = request.filter(|request| !request.size.contains(&0));
-            if let Some(request) = request {
+            let shown = request.and_then(|request| {
+                let world = match request.game {
+                    Some(game) => party.engine(game)?.world(),
+                    None => world,
+                };
+                Some((request, world))
+            });
+            if let Some((request, world)) = shown {
                 let old = panel.view.errors().to_vec();
                 self.draw_one(panel.id, request, world, &mut panel.view);
                 self.add_stats(panel.id, &panel.title);
@@ -148,6 +163,13 @@ impl Views {
             .drawn
             .entry(id)
             .or_insert_with(|| DrawnView::for_panel(&self.gpu));
+        if drawn.source.is_some_and(|source| !world.knows(source)) {
+            // It has things of the other world. The texture stays the same for the panel.
+            let shown = drawn.shown.take();
+            *drawn = DrawnView::for_panel(&self.gpu);
+            drawn.shown = shown;
+        }
+        drawn.source = Some(world.moment());
         if view.take_restart() {
             drawn.loaded = None;
         }
@@ -235,6 +257,7 @@ impl DrawnView {
         let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
         Self {
             renderer: Renderer::new(&gpu.adapter, device, queue),
+            source: None,
             loaded: None,
             refused: Vec::new(),
             shown: None,

@@ -30,7 +30,14 @@ struct Insertion {
 }
 
 impl World {
-    /// Both prefabs must have been checked.
+    /// Makes every instance of a prefab follow its changes. Both versions must have
+    /// been checked.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `old` - The prefab as the instances know it.
+    /// * `new` - The prefab now.
     pub(super) fn update_instances(
         &mut self,
         name: &str,
@@ -57,6 +64,11 @@ impl World {
 }
 
 impl Update<'_> {
+    /// Updates the instance, and keeps what was changed by hand in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
     fn run(mut self, world: &mut World) -> Result<(), EcsError> {
         let removed = self.unchanged_removed_nodes(world)?;
         let added = self.spawn_added_nodes(world)?;
@@ -78,6 +90,10 @@ impl Update<'_> {
     }
 
     /// Nodes that are gone from the prefab, and whose entity was not changed by hand.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
     fn unchanged_removed_nodes(&self, world: &World) -> Result<BTreeSet<u32>, EcsError> {
         let mut unchanged = BTreeSet::new();
         for (node, entity) in &self.members {
@@ -90,8 +106,13 @@ impl Update<'_> {
         Ok(unchanged)
     }
 
+    /// Spawns the nodes that are new in the prefab, and returns them. A node that was
+    /// there before but has no entity was removed by hand, and stays so.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
     fn spawn_added_nodes(&mut self, world: &mut World) -> Result<BTreeSet<u32>, EcsError> {
-        // A node that was there before but has no entity was removed by hand.
         let is_new =
             |node: &&u32| !self.old.nodes.contains_key(node) && !self.members.contains_key(node);
         let added: Vec<_> = self.order.iter().filter(is_new).copied().collect();
@@ -104,6 +125,10 @@ impl Update<'_> {
     /// Parents go first, so everything above an entity is already in place when it
     /// moves. If it closes a cycle, this is with what was moved by hand, and it stays
     /// where it was.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
     fn move_nodes(&self, world: &mut World) -> Result<(), EcsError> {
         for node in self.order {
             let (Some(entity), Some(old)) = (self.members.get(node), self.old.nodes.get(node))
@@ -129,6 +154,16 @@ impl Update<'_> {
         Ok(())
     }
 
+    /// Updates the components of a node. One that was added or removed by hand stays so.
+    /// One that was changed by hand only keeps those changes, and stays when the prefab
+    /// loses it. A relation that had no target in the instance was not removed by hand.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
+    /// * `entity` - The entity of the node.
+    /// * `old` - The node before.
+    /// * `new` - The node now.
     fn update_node(
         &mut self,
         world: &mut World,
@@ -148,7 +183,6 @@ impl Update<'_> {
                     self.update_component(world, entity, id, old, new)?;
                 }
                 (Some(old), Some(new)) if world.localize(id, old, &self.members)?.is_none() => {
-                    // The relation had no target here, so it was not removed by hand.
                     self.insert_saved(world, entity, id, new)?;
                 }
                 (None, Some(new)) if !has => {
@@ -157,13 +191,22 @@ impl Update<'_> {
                 (Some(old), None) if has && self.is_same(world, entity, id, old)? => {
                     world.remove_by_id(entity, id);
                 }
-                // Added, changed or removed by hand.
                 _ => {}
             }
         }
         Ok(())
     }
 
+    /// Updates a component that the prefab and the entity both have, except for the
+    /// fields that were changed by hand.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
+    /// * `entity` - The entity of the node.
+    /// * `id` - Id of the component.
+    /// * `old` - The component of the prefab before.
+    /// * `new` - The component of the prefab now.
     fn update_component(
         &mut self,
         world: &mut World,
@@ -189,6 +232,15 @@ impl Update<'_> {
         Ok(())
     }
 
+    /// Inserts a component of the prefab, unless it refers to something that is not in
+    /// the instance.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
+    /// * `entity` - The entity of the node.
+    /// * `id` - Id of the component.
+    /// * `saved` - The component in the prefab.
     fn insert_saved(
         &mut self,
         world: &mut World,
@@ -202,6 +254,17 @@ impl Update<'_> {
         }
     }
 
+    /// Inserts a component, or keeps it for later if it is not possible yet. Fields of
+    /// the prefab and fields changed by hand can each be valid, but not together. The
+    /// entity then keeps what it had.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
+    /// * `entity` - The entity of the node.
+    /// * `id` - Id of the component.
+    /// * `value` - Its value in this instance.
+    /// * `enabled` - Whether queries find it.
     fn insert(
         &mut self,
         world: &mut World,
@@ -218,15 +281,18 @@ impl Update<'_> {
                 value,
                 enabled,
             }),
-            // Fields of the prefab and fields changed by hand, each valid but not
-            // together. The entity keeps what it had.
             Err(EcsError::InvalidValue { .. }) => {}
             Err(error) => return Err(error),
         }
         Ok(())
     }
 
+    /// Inserts the components that had to wait, as long as this makes others possible.
     /// Those that are still not possible at the end clash with a change made by hand.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
     fn retry_waiting(&mut self, world: &mut World) -> Result<(), EcsError> {
         loop {
             let waiting = std::mem::take(&mut self.waiting);
@@ -246,6 +312,14 @@ impl Update<'_> {
         }
     }
 
+    /// Whether an entity has a component as the prefab describes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
+    /// * `entity` - The entity of the node.
+    /// * `id` - Id of the component.
+    /// * `saved` - The component in the prefab.
     fn is_same(
         &self,
         world: &World,
@@ -259,11 +333,15 @@ impl Update<'_> {
     }
 
     /// Despawns the entities whose node is gone, except those that something else
-    /// depends on. `unchanged` are the nodes that were not changed by hand.
+    /// depends on. Children go first.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the instance.
+    /// * `unchanged` - The nodes that were not changed by hand.
     fn remove_nodes(&self, world: &mut World, unchanged: BTreeSet<u32>) {
         let gone = |node: &&u32| !self.new.nodes.contains_key(node);
         let order = self.old.tree_order().unwrap_or_default();
-        // Children first.
         let gone = order.iter().rev().filter(gone);
         let gone = gone.filter_map(|node| Some((*node, *self.members.get(node)?)));
         let gone: Vec<_> = gone.collect();

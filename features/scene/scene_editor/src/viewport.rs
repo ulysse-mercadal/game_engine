@@ -1,15 +1,17 @@
 use crate::drop::drop_in_view;
+use crate::marks::Marks;
 use crate::orbit::{Orbit, Side};
 use crate::overlay::{self, Repair, Turn};
 use crate::picking::{bounds_of_all, hit, pick};
-use crate::scroll::Scroll;
 use crate::tools::{self, Item};
 use editor_api::egui::{
     Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
-use editor_api::{GameState, Panel, PanelContext, ViewRequest, Viewpoint, is_shortcut_pressed};
+use editor_api::{
+    GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, is_shortcut_pressed,
+};
 use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
@@ -223,7 +225,7 @@ impl SceneView {
             self.orbit.zoom(scrolled.closer);
             let mut keys = [Key::F, Key::Period].into_iter();
             let wants_focus = keys.any(|key| is_pressed(ui, ctx.session, tool, key));
-            let around = || bounds_of_all(ctx.world, ctx.selection.entities());
+            let around = || bounds_of_all(ctx.world, ctx.extensions, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
                 self.orbit.focus(center, radius);
             }
@@ -375,14 +377,16 @@ impl SceneView {
     ) {
         let area = response.rect;
         let projection = Projection::new(eye, area);
+        let (world, extensions) = (ctx.world, ctx.extensions);
         let mut tool_context = ToolContext {
-            world: ctx.world,
+            world,
             commands: ctx.commands,
             selection: ctx.selection,
             session: ctx.session,
             extensions: ctx.extensions,
             projection: &projection,
             view: response,
+            pick: &|place| pick(world, extensions, projection.ray(place)),
         };
         let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
         let is_taken = is_taken.unwrap_or(false);
@@ -393,7 +397,11 @@ impl SceneView {
             // The scene may have changed while the mouse stayed there.
             self.under = None;
         }
-        let under = pointer.and_then(|pointer| self.under(eye, &projection, pointer, ctx));
+        let marks = self.shows_marks.then(|| Marks::read(ctx, &projection));
+        let under = pointer.and_then(|pointer| {
+            let mark = marks.as_ref().and_then(|marks| marks.at(pointer));
+            mark.or_else(|| self.under(eye, &projection, pointer, ctx))
+        });
         if let Some(entity) = under {
             ctx.selection.hover(entity);
         }
@@ -406,7 +414,8 @@ impl SceneView {
                 None => ctx.selection.clear(),
             }
         }
-        if self.shows_marks {
+        if let Some(marks) = marks {
+            marks.show(ui, ctx);
             for entity in ctx.selection.entities().to_vec() {
                 overlay::outlines(ui, ctx, &projection, entity);
             }
@@ -423,8 +432,7 @@ impl SceneView {
         }
         let steps = ctx.session.get_or_default::<ToolSettings>().steps();
         let step = steps.map(|steps| steps.distance);
-        let world = ctx.world;
-        let distance = |ray| hit(world, ray).map(|(_, distance)| distance);
+        let distance = |ray| hit(world, extensions, ray).map(|(_, distance)| distance);
         let ahead = self.orbit.distance;
         drop_in_view(ui, response, &projection, ctx, step, ahead, distance);
         let is_new =
@@ -448,7 +456,7 @@ impl SceneView {
         if let Some(known) = known.filter(|it| it.pointer == pointer && it.eye == *eye) {
             return known.entity.filter(|entity| ctx.world.is_alive(*entity));
         }
-        let entity = pick(ctx.world, projection.ray(pointer));
+        let entity = pick(ctx.world, ctx.extensions, projection.ray(pointer));
         self.under = Some(Under {
             pointer,
             eye: *eye,

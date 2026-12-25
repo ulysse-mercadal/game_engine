@@ -23,6 +23,10 @@ pub enum ValueType {
 impl ValueType {
     /// Whether a value can be given to a shader as this type without losing
     /// anything but precision.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The value to give.
     pub fn accepts(self, value: &Value) -> bool {
         let is_whole = |number: f64, min: f64, max: f64| {
             number.fract() == 0.0 && (min..=max).contains(&number)
