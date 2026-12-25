@@ -128,11 +128,12 @@ impl Listing {
         }
     }
 
-    /// The folders directly in another one. The one of the assets is empty.
+    /// The folders directly in another one.
     ///
     /// # Arguments
     ///
-    /// * `parent` - The other one. The one of the assets is empty.
+    /// * `parent` - The path of the other one, from the folder of the assets. Empty for
+    ///   that folder itself.
     pub fn folders_in(&self, parent: &str) -> &[String] {
         self.inside.get(parent).map_or(&[], Vec::as_slice)
     }
@@ -193,7 +194,7 @@ fn sort_key(path: &str) -> Vec<(String, String)> {
 ///
 /// # Arguments
 ///
-/// * `folder` - The folder. The one of the assets is empty.
+/// * `folder` - The path of the folder. Empty for the one of the assets.
 /// * `name` - The name of the thing.
 fn join(folder: &str, name: &str) -> String {
     match folder {

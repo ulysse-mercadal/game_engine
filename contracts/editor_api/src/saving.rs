@@ -44,7 +44,8 @@ pub trait SavesFiles: Send + Sync {
     /// # Arguments
     ///
     /// * `world` - The scene.
-    /// * `files` - What was written.
+    /// * `files` - Everything that [`files`](Self::files) gave, even what was already the
+    ///   same on the disk.
     fn saved(&self, world: &mut World, files: &[SavedFile]) {
         _ = (world, files);
     }

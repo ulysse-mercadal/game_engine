@@ -45,8 +45,8 @@ fn bones_of(world: WorldView, entity: Entity) -> Vec<Entity> {
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `entity` - the object
+/// * `world` - Where to look.
+/// * `entity` - The object.
 fn bone_names(world: WorldView, entity: Entity) -> Vec<String> {
     let names = |bones: &[SkeletonBone]| bones.iter().map(|bone| bone.name.clone()).collect();
     if let Some(binding) = world.get::<Binding>(entity) {

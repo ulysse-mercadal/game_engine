@@ -96,7 +96,8 @@ impl ComponentLook {
     /// # Arguments
     ///
     /// * `id` - The one of the component.
-    /// * `icon` - The icon of the objects that have it.
+    /// * `icon` - The icon of the component. The objects that have it can get it too, see
+    ///   [`Looks::icon`].
     pub fn new(id: &'static str, icon: Icon) -> Self {
         Self {
             id,
@@ -368,8 +369,8 @@ impl Looks {
     ///
     /// # Arguments
     ///
-    /// * `world` - where the entity is
-    /// * `entity` - the one to show
+    /// * `world` - Where the entity is.
+    /// * `entity` - The one to show.
     pub fn icon(&self, world: WorldView, entity: Entity) -> Icon {
         let components = world.components_of(entity);
         let mut visible = self.all.iter().filter(|look| !look.is_hidden);

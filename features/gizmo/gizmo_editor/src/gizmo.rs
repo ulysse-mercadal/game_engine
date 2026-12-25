@@ -175,7 +175,7 @@ mod tests {
         unit: 0.01,
     };
 
-    /// What an eye in front of the center, a bit above, sees in a direction.
+    /// The ray to a point, from an eye in front of the center and a bit above.
     ///
     /// # Arguments
     ///

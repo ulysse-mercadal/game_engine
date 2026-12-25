@@ -169,7 +169,8 @@ impl Workspace {
         self
     }
 
-    /// Whether a tool can be used in this workspace.
+    /// Whether something made for a workspace, such as a tool or a part of the toolbar, can
+    /// be used in this one.
     ///
     /// # Arguments
     ///

@@ -35,7 +35,7 @@ impl Drag {
     /// * `drawn` - The handle.
     /// * `gizmo` - The gizmo that it is a part of.
     /// * `objects` - The objects, as they are before.
-    /// * `start` - Where the mouse is.
+    /// * `start` - Where the mouse was when its button went down.
     /// * `projection` - Where things are on the screen.
     /// * `frame` - The number of the frame.
     pub fn start(

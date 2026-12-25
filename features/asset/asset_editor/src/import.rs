@@ -111,7 +111,7 @@ impl Import {
 ///
 /// * `ui` - Any part of the window.
 /// * `ctx` - What the panel can read and change.
-/// * `files` - The files that the user chose.
+/// * `files` - The files that the user chose, or dropped on the window.
 /// * `assets` - The folder of the assets, on the disk.
 /// * `folder` - Where to put the files, from the folder of the assets.
 fn start(
@@ -155,13 +155,13 @@ fn copy(ui: &Ui, copies: Vec<FileCopy>, assets: &Path) -> Import {
     Import::Copying(copies, work)
 }
 
-/// Tells the user that the files are copied, or why they are not. Even after an error,
-/// some of them may be there.
+/// Ends the import: tells the user that the files are copied, or why they are not. The
+/// folder is read again even after an error, since some of the files may be there.
 ///
 /// # Arguments
 ///
 /// * `ctx` - What the panel can read and change.
-/// * `copies` - The files to copy.
+/// * `copies` - The files that had to be copied.
 /// * `result` - What the copy gave.
 fn finish(ctx: &mut PanelContext, copies: &[FileCopy], result: &Result<(), String>) -> Import {
     ctx.session.get_or_default::<AssetFiles>().refresh();
