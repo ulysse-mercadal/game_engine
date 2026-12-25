@@ -22,18 +22,30 @@ use syn::{Data, DeriveInput, Ident, LitStr, Member, Type, parse_macro_input};
 ///
 /// `always_active` keeps it visible to queries on an entity that is `ecs::Inactive`.
 /// `transient` leaves it out of scenes, prefabs and copies.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 #[proc_macro_derive(Component, attributes(component))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     expand(input, expand_component)
 }
 
 /// Implements `ecs::Resource`. `#[resource(id = "physics.gravity")]` is required.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 #[proc_macro_derive(Resource, attributes(resource))]
 pub fn derive_resource(input: TokenStream) -> TokenStream {
     expand(input, expand_resource)
 }
 
 /// Implements `ecs::Event`.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 #[proc_macro_derive(Event)]
 pub fn derive_event(input: TokenStream) -> TokenStream {
     expand(input, expand_event)
@@ -47,6 +59,12 @@ pub fn unique_token(_: TokenStream) -> TokenStream {
     quote!(#token).into()
 }
 
+/// Runs a derive macro. An error becomes one of the compiler, at the right place.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
+/// * `derive` - What writes the implementation.
 fn expand(input: TokenStream, derive: fn(&DeriveInput) -> syn::Result<Tokens>) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     reject_generics(&input)
@@ -55,6 +73,11 @@ fn expand(input: TokenStream, derive: fn(&DeriveInput) -> syn::Result<Tokens>) -
         .into()
 }
 
+/// Writes the implementation of `Component`.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
     let attributes = Attributes::parse(
         input,
@@ -105,6 +128,15 @@ fn expand_component(input: &DeriveInput) -> syn::Result<Tokens> {
 }
 
 /// The rule of a relation, for `Component`, and the implementation of `Relation`.
+///
+/// The target is read in the span of its field, so that the error is on the field if it
+/// has another type.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
+/// * `rule` - What happens when the target dies.
+/// * `ecs` - Path of the ECS crate.
 fn expand_relation(
     input: &DeriveInput,
     rule: &LitStr,
@@ -122,7 +154,6 @@ fn expand_relation(
         }
     };
     let (target, target_type) = first_field(input)?;
-    // Puts the error on the field if it has another type.
     let read = quote_spanned!(target_type.span()=> let target: #ecs::Entity = relation.#target;);
     let constant = quote! {
         const RELATION: ::core::option::Option<#ecs::RelationRule<Self>> =
@@ -146,6 +177,11 @@ fn expand_relation(
     Ok((constant, implementation))
 }
 
+/// The first field of a struct, with its type.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 fn first_field(input: &DeriveInput) -> syn::Result<(Member, &Type)> {
     let field = match &input.data {
         Data::Struct(data) => data.fields.members().zip(&data.fields).next(),
@@ -157,6 +193,11 @@ fn first_field(input: &DeriveInput) -> syn::Result<(Member, &Type)> {
     })
 }
 
+/// Writes the implementation of `Resource`.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 fn expand_resource(input: &DeriveInput) -> syn::Result<Tokens> {
     let attributes = Attributes::parse(input, "resource", &["id"])?;
     let ecs = ecs_path();
@@ -172,6 +213,11 @@ fn expand_resource(input: &DeriveInput) -> syn::Result<Tokens> {
     })
 }
 
+/// Writes the implementation of `Event`.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 fn expand_event(input: &DeriveInput) -> syn::Result<Tokens> {
     let ecs = ecs_path();
     let name = &input.ident;
@@ -184,6 +230,11 @@ fn expand_event(input: &DeriveInput) -> syn::Result<Tokens> {
     })
 }
 
+/// Refuses a type that has generic parameters.
+///
+/// # Arguments
+///
+/// * `input` - The type that has the attribute.
 fn reject_generics(input: &DeriveInput) -> syn::Result<()> {
     if input.generics.params.is_empty() {
         return Ok(());
@@ -208,6 +259,12 @@ fn ecs_path() -> Tokens {
     }
 }
 
+/// Path of a crate, under the name that `Cargo.toml` gives it.
+///
+/// # Arguments
+///
+/// * `found` - What was found in `Cargo.toml`.
+/// * `original` - The real name of the crate.
 fn absolute_path(found: &FoundCrate, original: &str) -> Tokens {
     let name = match found {
         FoundCrate::Itself => original,

@@ -9,10 +9,16 @@ use std::collections::HashMap;
 
 /// Prefabs.
 impl World {
+    /// A prefab, by its name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
     pub fn prefab(&self, name: &str) -> Option<&Prefab> {
         self.prefabs.get(name)
     }
 
+    /// Every prefab, with its name.
     pub fn prefabs(&self) -> impl Iterator<Item = (&str, &Prefab)> {
         self.prefabs.iter().map(|(name, prefab)| (&**name, prefab))
     }
@@ -26,8 +32,17 @@ impl World {
     ///
     /// Fields that are not saved go back to their default value in the components that
     /// are updated. Nothing changes on error.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `prefab` - The new prefab. It may come from a file older than the last reload.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the nodes are not a tree, or if a component is unknown or cannot be
+    /// read.
     pub fn set_prefab(&mut self, name: &str, mut prefab: Prefab) -> Result<(), EcsError> {
-        // It may come from a file older than the last reload.
         prefab.rename_components(&self.components.renamed());
         self.check_prefab(&prefab)?;
         match self.prefabs.get(name).cloned() {
@@ -41,12 +56,23 @@ impl World {
         Ok(())
     }
 
-    /// Makes a prefab from an entity and its children, which become an instance of
-    /// it, unless they are a part of an instance of another prefab. This is also how the changes made to an instance go to its prefab, and so
-    /// to the other instances, see [`World::set_prefab`].
+    /// Makes a prefab from an entity and its children, which become an instance of it,
+    /// unless they are a part of an instance of another prefab. This is also how the
+    /// changes made to an instance go to its prefab, and so to the other instances, see
+    /// [`World::set_prefab`].
     ///
     /// References to entities outside of the tree are not kept. An instance of
     /// another prefab in the tree becomes a part of this one.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `root` - The entity at the top of the tree.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the entity is dead or inside of an instance of this prefab, or if a
+    /// component cannot be saved.
     pub fn save_prefab(&mut self, name: &str, root: Entity) -> Result<(), EcsError> {
         if !self.is_alive(root) {
             return Err(EcsError::DeadEntity(root));
@@ -69,6 +95,14 @@ impl World {
     }
 
     /// Returns the root of the new instance.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no such prefab, or if a component cannot be read.
     pub fn spawn_prefab(&mut self, name: &str) -> Result<Entity, EcsError> {
         let root = self.spawn(())?;
         self.fill_prefab(name, root).inspect_err(|_| {
@@ -78,6 +112,10 @@ impl World {
     }
 
     /// Forgets a prefab. Its instances stay, but no longer follow anything.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
     pub fn remove_prefab(&mut self, name: &str) -> Option<Prefab> {
         for (entity, _) in self.followers(name) {
             self.remove::<PrefabInstance>(entity);
@@ -87,6 +125,14 @@ impl World {
 
     /// What was changed on an entity compared to its prefab, with the id of each
     /// component. Empty if it does not follow one.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a component cannot be read.
     pub fn prefab_changes(&self, entity: Entity) -> Result<Vec<(String, Change)>, EcsError> {
         match self.model_of(entity) {
             Some((node, members)) => self.changes_from(node, entity, &members),
@@ -98,6 +144,15 @@ impl World {
     /// or removed if needed. Returns `false` if this component does not follow a
     /// prefab, such as the parent of a whole instance, or if it is a relation that is
     /// no longer possible.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `component` - Id of the component.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the component of the prefab cannot be read.
     pub fn revert_to_prefab(&mut self, entity: Entity, component: &str) -> Result<bool, EcsError> {
         let Some((node, members)) = self.model_of(entity) else {
             return Ok(false);
@@ -120,10 +175,17 @@ impl World {
     }
 
     /// Turns an entity that was just spawned into the root of an instance.
+    ///
+    /// The prefab is checked first, so that a component whose type changed is found
+    /// before anything is spawned.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `root` - The entity.
     pub(crate) fn fill_prefab(&mut self, name: &str, root: Entity) -> Result<(), EcsError> {
         let prefab = self.prefabs.get(name).cloned();
         let prefab = prefab.ok_or_else(|| EcsError::UnknownPrefab(name.to_owned()))?;
-        // So that a component whose type changed is found before anything is spawned.
         self.check_prefab(&prefab)?;
         self.mark_instance(name, root, Prefab::ROOT, root)?;
         let mut members = Members::from([(Prefab::ROOT, root)]);
@@ -139,6 +201,14 @@ impl World {
 
     /// Spawns nodes with nothing but their parent. `nodes` has parents first. Those
     /// whose parent has no entity are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `root` - Root of the instance.
+    /// * `nodes` - The nodes to spawn.
+    /// * `prefab` - The prefab.
+    /// * `members` - The entity of each node of the instance.
     pub(super) fn spawn_nodes(
         &mut self,
         name: &str,
@@ -159,13 +229,20 @@ impl World {
         Ok(())
     }
 
+    /// Makes entities an instance of a prefab. Those that were in this instance and are
+    /// not in the tree anymore are on their own.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `root` - Root of the instance.
+    /// * `nodes` - Each entity of the tree, with its node.
     fn mark_tree(
         &mut self,
         name: &str,
         root: Entity,
         nodes: Vec<(Entity, u32)>,
     ) -> Result<(), EcsError> {
-        // Those that left the tree are on their own.
         for member in self.sources::<PrefabInstance>(root).to_vec() {
             self.remove::<PrefabInstance>(member);
         }
@@ -175,6 +252,14 @@ impl World {
         Ok(())
     }
 
+    /// Makes one entity follow a node of a prefab.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `entity` - The entity.
+    /// * `node` - The node.
+    /// * `root` - Root of the instance.
     fn mark_instance(
         &mut self,
         name: &str,
@@ -192,6 +277,10 @@ impl World {
     }
 
     /// Reads every value once, so that an error is found before anything changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `prefab` - The prefab.
     fn check_prefab(&self, prefab: &Prefab) -> Result<(), EcsError> {
         prefab.tree_order().ok_or(EcsError::PrefabNotATree)?;
         for (id, saved) in prefab.nodes.values().flat_map(|node| &node.components) {
@@ -205,6 +294,10 @@ impl World {
     }
 
     /// Every entity that follows a prefab, with the root of its instance.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
     pub(super) fn followers(&self, name: &str) -> Vec<(Entity, Entity)> {
         let query = self.query::<(Entity, &PrefabInstance)>();
         let followers = query.iter().filter(|(_, instance)| instance.prefab == name);
@@ -214,6 +307,11 @@ impl World {
     }
 
     /// Entities of an instance that follow a prefab.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `root` - Root of the instance.
     pub(super) fn members_of(&self, name: &str, root: Entity) -> Members {
         let mut members = Members::new();
         for entity in self.sources::<PrefabInstance>(root) {
@@ -226,6 +324,10 @@ impl World {
     }
 
     /// Node that an entity follows, and the entities of its instance.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn model_of(&self, entity: Entity) -> Option<(&PrefabNode, Members)> {
         let instance = self.get::<PrefabInstance>(entity)?;
         let prefab = self.prefabs.get(&instance.prefab)?;
@@ -234,6 +336,11 @@ impl World {
     }
 
     /// Whether an entity is a part of an instance of this prefab, but not its root.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `entity` - The entity.
     fn is_inside_instance(&self, name: &str, entity: Entity) -> bool {
         let root_of = |entity: Entity| {
             let instance = self.get::<PrefabInstance>(entity);
@@ -244,6 +351,13 @@ impl World {
         root_of(entity) != Some(entity) && path.any(|entity| root_of(entity).is_some())
     }
 
+    /// What was changed on an entity compared to a node.
+    ///
+    /// # Arguments
+    ///
+    /// * `node` - The node.
+    /// * `entity` - The entity.
+    /// * `members` - The entity of each node of the instance.
     pub(super) fn changes_from(
         &self,
         node: &PrefabNode,
@@ -280,11 +394,23 @@ impl World {
         Ok(changes)
     }
 
+    /// The parent of an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub(super) fn parent_of(&self, entity: Entity) -> Option<Entity> {
         self.get::<ChildOf>(entity).map(|parent| parent.target())
     }
 
     /// Returns `false` for a relation that is not possible in this instance.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `id` - Id of the component.
+    /// * `saved` - The component of the prefab.
+    /// * `members` - The entity of each node of the instance.
     fn insert_saved(
         &mut self,
         entity: Entity,
@@ -301,6 +427,13 @@ impl World {
     /// The prefab and the changes made by hand can both be right but not work
     /// together, such as two entities that would depend on each other. The entity
     /// then keeps what it had, and this returns `false`.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `id` - Id of the component.
+    /// * `value` - Value of the component, in the current version.
+    /// * `enabled` - Whether the component is enabled.
     pub(super) fn insert_if_possible(
         &mut self,
         entity: Entity,
@@ -320,6 +453,12 @@ impl World {
 
     /// Value of a saved component inside of an instance, in the current version.
     /// `None` for a relation whose target is not in the instance.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the component.
+    /// * `saved` - The component of the prefab.
+    /// * `members` - The entity of each node of the instance.
     pub(super) fn localize(
         &self,
         id: &str,
@@ -333,6 +472,15 @@ impl World {
         self.convert_inside(id, saved.value.clone(), saved.version, &map)
     }
 
+    /// Brings a value to the current version of its component, and replaces each entity
+    /// in it. `None` for a relation that loses its target.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Id of the component.
+    /// * `value` - The value.
+    /// * `version` - Version that saved it.
+    /// * `map` - Gives the entity that replaces another one, or the default one if there is none.
     fn convert_inside(
         &self,
         id: &str,
@@ -345,6 +493,12 @@ impl World {
         Ok(has_target.then_some(converted.value))
     }
 
+    /// Value of a component that the entity must have.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `id` - Id of the component.
     pub(super) fn current_value(&self, entity: Entity, id: &str) -> Result<Value, EcsError> {
         let value = self.value(entity, id);
         let value = value.unwrap_or_else(|| Err("the entity does not have it".to_owned()));
@@ -352,6 +506,10 @@ impl World {
     }
 
     /// Ids of the components that a prefab saves as they are.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn saved_ids(&self, entity: Entity) -> Vec<&'static str> {
         let ids = self.lasting_ids(entity).into_iter();
         ids.filter(|id| ![ChildOf::ID, PrefabInstance::ID].contains(id))
@@ -360,6 +518,11 @@ impl World {
 
     /// Gives a number to each entity of a tree, parents first. Those that already
     /// are in this prefab keep theirs.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab.
+    /// * `root` - The entity at the top of the tree.
     fn number_nodes(&self, name: &str, root: Entity) -> Vec<(Entity, u32)> {
         let members = self.members_of(name, root).into_iter();
         let known: HashMap<_, _> = members.map(|(node, entity)| (entity, node)).collect();
@@ -379,6 +542,12 @@ impl World {
         nodes
     }
 
+    /// Makes a prefab from the current state of a tree.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Name of the prefab, whose earlier version says which numbers were taken.
+    /// * `nodes` - Each entity of the tree, with its node.
     fn capture(&self, name: &str, nodes: &[(Entity, u32)]) -> Result<Prefab, EcsError> {
         let numbers: HashMap<_, _> = nodes.iter().copied().collect();
         let map = |entity: Entity| {

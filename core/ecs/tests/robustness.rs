@@ -27,11 +27,22 @@ struct BombEvent(#[allow(dead_code)] Bomb);
 #[component(id = "test.renamed")]
 struct Renamed(u32);
 
+/// The same component, under another id.
+///
+/// # Arguments
+///
+/// * `descriptor` - The component.
+/// * `id` - The other id.
 fn with_id(mut descriptor: ComponentDescriptor, id: &'static str) -> ComponentDescriptor {
     descriptor.id = id;
     descriptor
 }
 
+/// Names of the systems, in order.
+///
+/// # Arguments
+///
+/// * `schedule` - The systems.
 fn names(schedule: &Schedule) -> Vec<String> {
     let stats = schedule.stats().into_iter();
     stats.map(|system| system.name).collect()
@@ -101,6 +112,7 @@ fn closed_world_only_accepts_what_was_declared() {
     world.spawn(Renamed(1)).unwrap();
 }
 
+/// The data follows its type, even if someone else takes the id at the same time.
 #[test]
 fn renamed_component_keeps_its_data() {
     #[derive(Component, Reflect, Default)]
@@ -119,7 +131,6 @@ fn renamed_component_keeps_its_data() {
     world.insert(row, Renamed(4)).unwrap();
     assert_eq!(world.component_descriptors().count(), count);
 
-    // Someone else takes the id at the same time: the data follows its type.
     let batch = [old, with_id(ComponentDescriptor::of::<Other>(), new.id)];
     let prepared = world.prepare_components(&batch).unwrap();
     world.commit_components(prepared);

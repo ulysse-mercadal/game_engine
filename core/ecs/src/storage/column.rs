@@ -77,16 +77,31 @@ impl<T> Drop for Column<T> {
 }
 
 impl<T> Column<T> {
+    /// Row of an entity, visible or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     #[inline]
     pub fn row(&self, entity: Entity) -> Option<usize> {
         let row = self.index.get(entity.index())?;
         (self.entities[row] == entity).then_some(row)
     }
 
+    /// Value of an entity, visible or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn get(&self, entity: Entity) -> Option<&T> {
         self.row(entity).map(|row| &self.values[row])
     }
 
+    /// Value of an entity, to change it, with the moment of its last change.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn get_mut(&mut self, entity: Entity) -> Option<(&mut T, &mut Tick)> {
         let row = self.row(entity)?;
         Some((&mut self.values[row], &mut self.changed[row]))
@@ -98,6 +113,12 @@ impl<T> Column<T> {
         Some((group, &self.entities[..group.len]))
     }
 
+    /// Exchanges two rows.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - The first row.
+    /// * `b` - The second one.
     fn swap_rows(&mut self, a: usize, b: usize) {
         if a == b {
             return;
@@ -112,6 +133,12 @@ impl<T> Column<T> {
     }
 
     /// Returns the previous value if the entity already had one.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `value` - The new value.
+    /// * `tick` - The current moment.
     pub fn insert(&mut self, entity: Entity, value: T, tick: Tick) -> Option<T> {
         if let Some(row) = self.row(entity) {
             self.changed[row] = tick;
@@ -126,6 +153,12 @@ impl<T> Column<T> {
         None
     }
 
+    /// Removes the value of an entity, and returns it. The last row takes its place.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `tick` - The current moment.
     pub fn remove(&mut self, entity: Entity, tick: Tick) -> Option<T> {
         let row = self.row(entity)?;
         self.last_loss = tick;
@@ -143,6 +176,12 @@ impl<T> Column<T> {
     }
 
     /// Returns whether queries see it differently, or `None` without this component.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `enabled` - Whether the component is enabled.
+    /// * `tick` - The current moment.
     pub fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool> {
         let row = self.row(entity)?;
         let state = self.states[row];
@@ -150,12 +189,25 @@ impl<T> Column<T> {
     }
 
     /// Same as [`Column::set_enabled`], for the state of the whole entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `active` - Whether the entity is active.
+    /// * `tick` - The current moment.
     pub fn set_active(&mut self, entity: Entity, active: bool, tick: Tick) -> Option<bool> {
         let row = self.row(entity)?;
         let state = self.states[row];
         Some(self.set_state(row, State { active, ..state }, tick))
     }
 
+    /// Changes the state of a row, and returns whether queries see it differently.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - The row.
+    /// * `state` - The new state.
+    /// * `tick` - The current moment.
     fn set_state(&mut self, row: usize, state: State, tick: Tick) -> bool {
         let old = std::mem::replace(&mut self.states[row], state);
         match (old == State::VISIBLE, state == State::VISIBLE) {
@@ -179,10 +231,15 @@ impl<T> Column<T> {
     }
 
     /// Whether the component itself is enabled, even if its entity is inactive.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn is_enabled(&self, entity: Entity) -> Option<bool> {
         self.row(entity).map(|row| self.states[row].enabled)
     }
 
+    /// A view of the storage, for the queries.
     pub fn as_ptr(&mut self) -> ColumnPtr<T> {
         ColumnPtr {
             index: NonNull::from(&self.index),
@@ -237,7 +294,10 @@ unsafe impl<T: Send + Sync> Send for ColumnPtr<T> {}
 unsafe impl<T: Send + Sync> Sync for ColumnPtr<T> {}
 
 impl<T> ColumnPtr<T> {
+    /// The entities that have the component, by row.
+    ///
     /// # Safety
+    ///
     /// The borrow behind this view must be held for `'a`.
     #[inline]
     pub unsafe fn entities<'a>(&self) -> &'a [Entity] {
@@ -248,7 +308,13 @@ impl<T> ColumnPtr<T> {
     /// Row of an entity whose component is visible. `hint` is tried first,
     /// which skips the index when columns are in the same order.
     ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `hint` - The row to try first.
+    ///
     /// # Safety
+    ///
     /// The borrow behind this view must be held.
     #[inline]
     pub unsafe fn visible_row(&self, entity: Entity, hint: usize) -> Option<usize> {
@@ -270,7 +336,14 @@ impl<T> ColumnPtr<T> {
         }
     }
 
+    /// Value at a row.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - The row.
+    ///
     /// # Safety
+    ///
     /// `row` must come from this view, and nothing may write this row during `'a`.
     #[inline]
     pub unsafe fn value<'a>(&self, row: usize) -> &'a T {
@@ -278,7 +351,14 @@ impl<T> ColumnPtr<T> {
         unsafe { &*self.values.add(row) }
     }
 
+    /// Value at a row, to change it, with the moment of its last change.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - The row.
+    ///
     /// # Safety
+    ///
     /// `row` must come from this view, made from an exclusive borrow, and
     /// nothing else may access this row during `'a`.
     #[inline]
@@ -287,7 +367,14 @@ impl<T> ColumnPtr<T> {
         unsafe { (&mut *self.values.add(row), &mut *self.changed.add(row)) }
     }
 
+    /// When the value at a row was added.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - The row.
+    ///
     /// # Safety
+    ///
     /// `row` must come from this view, and nothing may write this row meanwhile.
     #[inline]
     pub unsafe fn added(&self, row: usize) -> Tick {
@@ -295,7 +382,14 @@ impl<T> ColumnPtr<T> {
         unsafe { *self.added.add(row) }
     }
 
+    /// When the value at a row was last changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - The row.
+    ///
     /// # Safety
+    ///
     /// `row` must come from this view, and nothing may write this row meanwhile.
     #[inline]
     pub unsafe fn changed(&self, row: usize) -> Tick {
@@ -313,9 +407,21 @@ pub struct SavedRow {
 
 impl<T: Component> Column<T> {
     /// Rebuilds a column from rows saved by version `from` of the component.
+    ///
+    /// The component counts as lost at this moment, because the new definition may have
+    /// lost some of the rows.
+    ///
+    /// # Arguments
+    ///
+    /// * `rows` - The saved rows.
+    /// * `from` - Version of the component that saved them.
+    /// * `tick` - The current moment.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a value cannot be migrated or read.
     pub fn load(rows: Vec<SavedRow>, from: u32, tick: Tick) -> Result<Self, String> {
         let registry = registry_of::<T>();
-        // The new definition may have lost some.
         let mut column = Self::default();
         column.last_loss = tick;
         for row in rows {
@@ -342,27 +448,115 @@ impl<T: Component> Column<T> {
 
 /// Column whose component type is only known at run time.
 pub trait AnyColumn: Any + Send + Sync {
+    /// The storage, to find its real type.
     fn as_any(&self) -> &dyn Any;
+
+    /// The storage, to find its real type and change it.
     fn as_any_mut(&mut self) -> &mut dyn Any;
+
+    /// Removes the value of an entity, and returns whether it had one.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `tick` - The current moment.
     fn remove(&mut self, entity: Entity, tick: Tick) -> bool;
+
     /// Returns whether queries see it differently, or `None` without this component.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `enabled` - Whether the component is enabled.
+    /// * `tick` - The current moment.
     fn set_enabled(&mut self, entity: Entity, enabled: bool, tick: Tick) -> Option<bool>;
+
     /// Same as `set_enabled`, for the state of the whole entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `active` - Whether the entity is active.
+    /// * `tick` - The current moment.
     fn set_active(&mut self, entity: Entity, active: bool, tick: Tick) -> Option<bool>;
+
+    /// How many entities have the component, visible or not.
     fn len(&mut self) -> usize;
+
+    /// Row of an entity, visible or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn row_of(&mut self, entity: Entity) -> Option<usize>;
+
+    /// The entity at a row, which must exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - The row.
     fn entity_at(&mut self, row: usize) -> Entity;
+
+    /// Whether queries see the component of an entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn is_visible(&mut self, entity: Entity) -> bool;
-    /// Whether the component itself is enabled, even if its entity is inactive. Panics
-    /// if the column is being written. `None` without this component.
+
+    /// Whether the component itself is enabled, even if its entity is inactive. `None`
+    /// without this component.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the column is being written.
     fn is_enabled(&self, entity: Entity) -> Option<bool>;
+
     /// Exchanges the entity with the one at `row`. It must have this component.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `row` - The row.
     fn move_to_row(&mut self, entity: Entity, row: usize);
+
+    /// Remembers the group that the storage belongs to.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - The group, or `None` if it leaves it.
     fn set_group(&mut self, group: Option<ColumnGroup>);
+
     /// Target of the entity, if this component is a relation.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     fn target_of(&mut self, entity: Entity) -> Option<Entity>;
+
+    /// How much memory the storage takes, without what the values own elsewhere.
     fn memory_bytes(&mut self) -> usize;
+
+    /// Copies every row, to load them in another version of the component.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a value cannot be saved.
     fn save(&mut self) -> Result<Vec<SavedRow>, String>;
+
+    /// Copies the value of an entity, in the form that is saved. `None` if it does not
+    /// have one.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    ///
+    /// # Panics
+    ///
     /// Panics if the column is being written.
     fn value(&self, entity: Entity) -> Option<Result<Value, String>>;
 }
