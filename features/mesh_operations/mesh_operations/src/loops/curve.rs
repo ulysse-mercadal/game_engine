@@ -100,6 +100,21 @@ impl Curve {
         self.distances[self.distances.len() - 1]
     }
 
+    /// Whether it comes back to the first point.
+    pub fn is_closed(&self) -> bool {
+        self.is_closed
+    }
+
+    /// How far along the whole line one of the points is, from 0 to 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The number of the point, among those that the line was made with.
+    pub fn share_of(&self, point: usize) -> f32 {
+        let share = self.distance_to(point) / self.length();
+        if share.is_finite() { share } else { 0.0 }
+    }
+
     /// How far along the line a point is between two others, from 0 to 1.
     ///
     /// # Arguments

@@ -345,20 +345,99 @@ fn a_closed_line_with_a_tail_is_closed() {
     }
 }
 
+/// Every way to relax a line.
+fn ways_to_relax() -> impl Iterator<Item = RelaxLoops> {
+    let ways = [(false, false), (false, true), (true, false), (true, true)];
+    let ways = ways
+        .into_iter()
+        .flat_map(|way| [1, 5, 20, 100].map(|repeat| (repeat, way)));
+    ways.map(|(repeat, (is_round, is_even))| RelaxLoops {
+        repeat,
+        is_round,
+        is_even,
+    })
+}
+
+/// How far vertices are from their middle, and this middle.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn size(mesh: &EditMesh) -> (f32, Vec3) {
+    let places = mesh.positions();
+    let count = places.len() as f32;
+    let middle = places.iter().sum::<Vec3>() / count;
+    let distances = places.iter().map(|place| place.distance(middle));
+    (distances.sum::<f32>() / count, middle)
+}
+
 #[test]
 fn a_closed_line_keeps_its_size_once_relaxed() {
-    let points = (0_u8..24).map(|index| {
-        let angle = f32::from(index) * TAU / 24.0;
-        Vec3::new(angle.cos(), 0.0, angle.sin())
-    });
-    let ring = line(&points.collect::<Vec<_>>(), true);
-    let relax = RelaxLoops {
-        repeat: 100,
-        is_round: false,
-        ..RelaxLoops::default()
-    };
-    let relaxed = relax.apply(&ring).unwrap();
-    assert!({ relaxed.positions().iter() }.all(|place| (place.length() - 1.0).abs() < 0.01));
+    for count in [3_u8, 4, 5, 6, 7, 8, 12, 32] {
+        for (squash, bump) in [(1.0, 0.0), (0.5, 0.0), (0.5, 0.1), (0.0, 0.0)] {
+            let points = (0..count).map(|index| {
+                let angle = f32::from(index) * TAU / f32::from(count);
+                let far = 1.0 + bump * f32::from(index % 3);
+                Vec3::new(angle.cos() * far + 3.0, 0.0, angle.sin() * far * squash)
+            });
+            let ring = line(&points.collect::<Vec<_>>(), true);
+            let (far, middle) = size(&ring);
+            for relax in ways_to_relax() {
+                let relaxed = relax.apply(&ring).unwrap();
+                let (new, center) = size(&relaxed);
+                assert!(
+                    (new - far).abs() < 0.01 * far,
+                    "{count} {squash} {bump} {relax:?}: {far} to {new}"
+                );
+                assert_near(center, middle);
+                let places = relaxed.positions().iter();
+                let most = places.map(|place| place.distance(middle));
+                let most = most.fold(0.0, f32::max);
+                assert!(
+                    most < 2.1 * far,
+                    "{count} {squash} {bump} {relax:?}: {far} to {most}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_straight_line_stays_as_it_is_once_relaxed() {
+    let points = [0.0, 1.0, 1.2, 4.0, 5.0].map(|along| Vec3::X * along);
+    for relax in ways_to_relax().filter(|relax| !relax.is_even) {
+        let relaxed = relax.apply(&line(&points, false)).unwrap();
+        for (new, old) in relaxed.positions().iter().zip(points) {
+            assert_near(*new, old);
+        }
+    }
+}
+
+#[test]
+fn the_vertices_of_a_relaxed_line_stay_apart() {
+    for count in [4_u8, 5, 6, 12, 32] {
+        let points = (0..count).map(|index| {
+            let angle = (f32::from(index) + 0.2 * f32::from(index % 2)) * TAU / f32::from(count);
+            Vec3::new(angle.cos() * 2.0, 0.0, angle.sin()) * (1.0 + 0.1 * f32::from(index % 3))
+        });
+        let points: Vec<_> = points.collect();
+        for is_closed in [false, true] {
+            let old = line(&points, is_closed);
+            for relax in ways_to_relax() {
+                let relaxed = relax.apply(&old).unwrap();
+                let shortest = |mesh| {
+                    let steps = steps(mesh);
+                    let shortest = steps.iter().copied().fold(f32::MAX, f32::min);
+                    shortest / steps.iter().sum::<f32>()
+                };
+                let [new, old] = [&relaxed, &old].map(shortest);
+                assert!(
+                    new > 0.6 * old,
+                    "{count} {is_closed} {relax:?}: {old} to {new}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
