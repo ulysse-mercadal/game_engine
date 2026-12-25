@@ -69,7 +69,13 @@ fn a_spread_moves_what_is_around() {
             follows_edges,
         };
         let offset = Vec3::Y;
-        let moved = Move { offset, spread }.apply(&mesh).unwrap();
+        let moved = Move {
+            offset,
+            spread,
+            ..Move::default()
+        }
+        .apply(&mesh)
+        .unwrap();
         assert_near(moved.position(12), mesh.position(12) + Vec3::Y);
         assert!((0.1..0.9).contains(&moved.position(11).y));
         assert_eq!(moved.position(10).y, 0.0);
@@ -291,7 +297,13 @@ fn hidden_vertices_do_not_follow() {
         follows_edges: false,
     };
     let offset = Vec3::Y;
-    let moved = Move { offset, spread }.apply(&mesh).unwrap();
+    let moved = Move {
+        offset,
+        spread,
+        ..Move::default()
+    }
+    .apply(&mesh)
+    .unwrap();
     assert_eq!(moved.position(11).y, 0.0);
     assert!(moved.position(13).y > 0.0);
 }

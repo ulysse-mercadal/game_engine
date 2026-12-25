@@ -2,6 +2,7 @@
 
 mod add;
 mod bevel;
+mod clean;
 mod common;
 mod cut;
 mod delete;
@@ -20,6 +21,10 @@ pub use add::{
     AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddPlane, AddRoundCube, AddSphere, AddTorus,
 };
 pub use bevel::{BevelEdges, BevelVertices};
+pub use clean::{
+    DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
+    SplitConcave, SplitNonPlanar,
+};
 pub use common::{Compare, Elements};
 pub use cut::{LoopCut, Subdivide};
 pub use delete::{Delete, Removed};
@@ -77,12 +82,17 @@ impl LogicPlugin for MeshOperations {
             BevelVertices,
             Bridge,
             Crease,
+            DecimateSelected,
             Delete,
+            DeleteLoose,
             Dissolve,
+            DissolveDegenerate,
+            DissolveFlat,
             Duplicate,
             Extrude,
             ExtrudeFaces,
             Fill,
+            FillHoles,
             Flip,
             Grow,
             HideSelected,
@@ -90,6 +100,7 @@ impl LogicPlugin for MeshOperations {
             InvertSelection,
             LoopCut,
             MakeConsistent,
+            MakePlanar,
             MarkSeam,
             MarkSharp,
             Merge,
@@ -128,6 +139,8 @@ impl LogicPlugin for MeshOperations {
             Shrink,
             SmoothVertices,
             Split,
+            SplitConcave,
+            SplitNonPlanar,
             Subdivide,
             Triangulate,
         );

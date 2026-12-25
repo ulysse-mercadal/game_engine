@@ -368,6 +368,8 @@ pub mod menus {
         .opened_with(&[key(Modifiers::SHIFT, Key::G)])
         .inside(&SELECT);
     pub const MESH: OperationMenu = OperationMenu::new("modeling.mesh", "Mesh", 20);
+    pub const CLEAN: OperationMenu =
+        OperationMenu::new("modeling.clean", "Clean up", 21).inside(&MESH);
     pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
     pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
         .opened_with(&[key(Modifiers::COMMAND, Key::E)]);

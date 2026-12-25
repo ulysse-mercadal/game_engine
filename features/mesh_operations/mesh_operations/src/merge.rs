@@ -1,9 +1,9 @@
 use crate::common::{agreeing, groups, selected};
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::{Domain, EditMesh, NearPoints, names};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{merge, weld};
+use mesh_tools_types::{Selection, merge, picks, weld};
 use modeling_types::{Operation, OperationError};
 use std::collections::BTreeMap;
 
@@ -21,33 +21,110 @@ pub enum MergeAt {
     Center,
     /// Each group of vertices that edges link becomes one, in its middle.
     EachPart,
+    /// Where the first vertex that the user picked is.
+    First,
+    /// Where the last vertex that the user picked is.
+    Last,
+}
+
+impl MergeAt {
+    /// Where a single vertex goes. `None` for the middle.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the user picked no vertex, when one is needed.
+    fn place(self, mesh: &EditMesh) -> Result<Option<Vec3>, OperationError> {
+        let picks = || picks(mesh, Domain::Vertex);
+        let vertex = match self {
+            Self::Center | Self::EachPart => return Ok(None),
+            Self::First => picks().first().copied(),
+            Self::Last => picks().last().copied(),
+        };
+        let vertex = vertex.ok_or_else(|| OperationError::new("click a vertex first"))?;
+        Ok(Some(mesh.position(vertex)))
+    }
 }
 
 impl Operation for Merge {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
-        let mut parts: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        let place = self.place.place(mesh)?;
         let edges = selection.elements(Domain::Edge);
-        let edges = edges.map(|edge| mesh.edges()[edge as usize]);
+        let links = edges.map(|edge| mesh.edges()[edge as usize]);
         let part = match self.place {
-            MergeAt::Center => vec![0; mesh.count(Domain::Vertex)],
-            MergeAt::EachPart => groups(mesh.count(Domain::Vertex), edges),
+            MergeAt::EachPart => groups(mesh.count(Domain::Vertex), links),
+            _ => vec![0; mesh.count(Domain::Vertex)],
         };
-        for vertex in selection.elements(Domain::Vertex) {
-            parts.entry(part[vertex as usize]).or_default().push(vertex);
-        }
-        let parts = parts.into_values().filter(|vertices| vertices.len() > 1);
-        let parts = parts.map(|vertices| {
-            let sum: Vec3 = vertices.iter().map(|vertex| mesh.position(*vertex)).sum();
-            let middle = sum / vertices.len() as f32;
-            (vertices, middle)
-        });
-        let parts: Vec<_> = parts.collect();
+        let vertices = selection.elements(Domain::Vertex);
+        let parts = gather(vertices.map(|vertex| (part[vertex as usize], vertex)));
         if parts.is_empty() {
             return Err(OperationError::new("select at least two vertices"));
         }
-        Ok(agreeing(merge(mesh, &parts)))
+        let parts = parts.into_iter().map(|vertices| {
+            let place = place.unwrap_or_else(|| middle(mesh, &vertices));
+            (vertices, place)
+        });
+        Ok(agreeing(merge(mesh, &parts.collect::<Vec<_>>())))
     }
+}
+
+/// The vertices of each group that has several.
+///
+/// # Arguments
+///
+/// * `vertices` - The group of each vertex, then the vertex.
+pub(crate) fn gather(vertices: impl Iterator<Item = (u32, u32)>) -> Vec<Vec<u32>> {
+    let mut parts: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    vertices.for_each(|(part, vertex)| parts.entry(part).or_default().push(vertex));
+    let parts = parts.into_values();
+    parts.filter(|vertices| vertices.len() > 1).collect()
+}
+
+/// The point between some vertices.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `vertices` - The vertices, at least one.
+pub(crate) fn middle(mesh: &EditMesh, vertices: &[u32]) -> Vec3 {
+    let sum: Vec3 = vertices.iter().map(|vertex| mesh.position(*vertex)).sum();
+    sum / vertices.len() as f32
+}
+
+/// Merges the selected vertices with the others that are at the same place. These do not move.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected.
+/// * `distance` - How close they have to be.
+pub(crate) fn merge_with_others(mesh: EditMesh, selection: &Selection, distance: f32) -> EditMesh {
+    let hidden = mesh.values::<bool>(Domain::Vertex, names::HIDDEN);
+    let is_hidden = |vertex: u32| hidden.is_some_and(|hidden| hidden[vertex as usize]);
+    let mut near = NearPoints::new(distance);
+    for (vertex, position) in (0..).zip(mesh.positions()) {
+        if !selection.vertices[vertex as usize] && !is_hidden(vertex) {
+            near.insert(*position, vertex);
+        }
+    }
+    let mut groups: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for vertex in selection.elements(Domain::Vertex) {
+        if let Some(other) = near.find(mesh.position(vertex)) {
+            groups.entry(other).or_default().push(vertex);
+        }
+    }
+    if groups.is_empty() {
+        return mesh;
+    }
+    let groups = groups.into_iter().map(|(other, mut vertices)| {
+        vertices.push(other);
+        (vertices, mesh.position(other))
+    });
+    agreeing(merge(&mesh, &groups.collect::<Vec<_>>()))
 }
 
 /// Merges the selected vertices that are at the same place.
