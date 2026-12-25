@@ -665,3 +665,33 @@ fn each_click_of_a_frame_fills() {
     assert_ne!(once, before);
     assert_eq!(pixels(&window, object), before);
 }
+
+/// The key is read before the brush, which then ends the stroke.
+#[test]
+fn undoing_in_the_frame_where_a_stroke_ends_takes_back_this_stroke() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Scène") + vec2(80.0, 0.0);
+    drag(&mut window, center, center + vec2(40.0, 10.0));
+    let first = pixels(&window, object);
+    window.hover_at(center - vec2(0.0, 40.0));
+    window.run_steps(1);
+    window.drag_at(center - vec2(0.0, 40.0));
+    window.run_steps(1);
+    window.hover_at(center - vec2(40.0, 40.0));
+    window.run_steps(2);
+    assert!(changed(&first, &pixels(&window, object)) > 10);
+    let keys = Modifiers::COMMAND;
+    let events = &mut window.input_mut().events;
+    events.push(button(center - vec2(40.0, 40.0), false));
+    events.push(Event::ModifiersChanged(keys));
+    events.push(Event::Key {
+        key: Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: keys,
+    });
+    window.run_steps(3);
+    assert_eq!(changed(&first, &pixels(&window, object)), 0);
+}

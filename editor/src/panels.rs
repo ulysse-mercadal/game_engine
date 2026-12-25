@@ -3,11 +3,11 @@ use editor_api::egui::{Context, KeyboardShortcut, Order, Rect, Ui};
 use editor_api::ui_kit::{Icon, add_texts};
 use editor_api::{
     ActionLine, ComponentLook, EditorPlugin, EditorRegistration, Looks, Panel, PanelContext, Place,
-    PlacedPanel, RegisteredAction, View, Workspace,
+    PlacedPanel, RegisteredAction, SavedFiles, SavesFiles, View, Workspace,
 };
 use engine::{Engine, PluginError, PluginState};
 use engine_api::ecs::{Definition, catch_panic, drop_safely};
-use engine_api::{Extensions, Manifest};
+use engine_api::{Extensions, Manifest, SharedExtension};
 use plugin_host::Target;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -33,7 +33,19 @@ struct Installed {
     actions: Vec<Arc<dyn RegisteredAction>>,
     definitions: Vec<Definition>,
     extensions: ExtensionState,
+    /// What saves its files, even once its extensions are gone.
+    savers: Vec<Arc<SharedExtension<dyn SavesFiles>>>,
     plugin: Box<dyn EditorPlugin>,
+}
+
+/// What saves the files of a plugin.
+pub struct Saver {
+    /// The id of the plugin.
+    pub plugin: &'static str,
+    /// Whether the plugin no longer runs. What fails must then not prevent the user from saving
+    /// the rest, since nothing can be done about it.
+    pub is_stopped: bool,
+    pub item: Arc<SharedExtension<dyn SavesFiles>>,
 }
 
 /// An action, to use it now.
@@ -213,6 +225,21 @@ impl Panels {
     /// What the plugins give to the others.
     pub fn extensions(&self) -> &Extensions {
         &self.extensions
+    }
+
+    /// What saves the files of the plugins, sorted by plugin. A plugin that stopped may have
+    /// changes that the user did not save yet, so its files are still saved.
+    pub fn savers(&self) -> Vec<Saver> {
+        let mut plugins: Vec<_> = self.plugins.iter().collect();
+        plugins.sort_by_key(|plugin| plugin.manifest.id);
+        let savers = plugins.into_iter().flat_map(|plugin| {
+            plugin.savers.iter().map(|item| Saver {
+                plugin: plugin.manifest.id,
+                is_stopped: plugin.extensions != ExtensionState::Present,
+                item: item.clone(),
+            })
+        });
+        savers.collect()
     }
 
     /// Adds and removes extensions, as the plugins of the engine start and stop. Returns
@@ -485,6 +512,7 @@ impl Installed {
             actions,
             definitions,
             extensions: ExtensionState::Absent,
+            savers: Vec::new(),
             plugin,
         })
     }
@@ -509,12 +537,16 @@ impl Installed {
         if result.is_err() {
             extensions.remove_plugin(id);
         }
+        let savers = extensions.get::<SavedFiles>();
+        let savers = savers.filter(|saver| saver.plugin() == id);
+        self.savers = savers.map(|saver| Arc::new(saver.share())).collect();
         result
     }
 
     /// Stops the plugin, whose destructors may panic.
     fn remove(self) {
         self.panels.into_iter().for_each(drop_safely);
+        self.savers.into_iter().for_each(drop_safely);
         drop_safely(self.plugin);
     }
 }
