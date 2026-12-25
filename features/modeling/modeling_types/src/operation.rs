@@ -194,7 +194,8 @@ impl Gesture {
             Some(Limit::Plane(normal)) => self.away_from(normal),
             None => self.view,
         };
-        let side = if axis.dot(self.view) < 0.0 { -1.0 } else { 1.0 };
+        let towards_user = axis.dot(self.lengths() * self.view);
+        let side = if towards_user < 0.0 { -1.0 } else { 1.0 };
         let typed = self.typed.map(f32::to_radians);
         (axis, typed.unwrap_or(self.angle * side))
     }
