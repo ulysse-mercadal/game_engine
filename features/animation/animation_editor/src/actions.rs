@@ -1,6 +1,5 @@
 //! What the user and AIs can do to the animation of the scene.
 
-use crate::key_actions::check_property;
 use crate::keying::Wanted;
 use crate::session::Session;
 use crate::{WORKSPACE, canvas, curve_actions, key_actions, keying};
@@ -9,6 +8,7 @@ use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::{Icon, tr};
 use editor_api::{Action, ActionContext, ActionEntry, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
+use serde_json::json;
 
 /// Adds all of them, in the order of the menu.
 ///
@@ -28,7 +28,8 @@ pub fn register(registrar: &mut EditorRegistrar) {
 }
 
 /// Adds keys with the values that objects have now: their position, their rotation and their scale,
-/// or the properties that are given. To write other values, use `animation.set_keys`.
+/// or the properties that are given. The answer has those that were `skipped`, since their object does
+/// not have them. To write other values, use `animation.set_keys`.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "animation.insert")]
 pub struct InsertKeys {
@@ -42,12 +43,14 @@ pub struct InsertKeys {
 
 impl Action for InsertKeys {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        for wanted in &self.properties {
-            check_property(ctx.world, wanted.object, &wanted.target(0))?;
+        if self.properties.is_empty() {
+            return ctx.objects(&self.objects).map(drop);
         }
-        match self.properties.is_empty() {
-            true => ctx.objects(&self.objects).map(drop),
-            false => Ok(()),
+        let mut checked = self.properties.iter().map(|wanted| wanted.check(ctx.world));
+        let first = checked.next().unwrap_or(Ok(()));
+        match checked.any(|other| other.is_ok()) {
+            true => Ok(()),
+            false => first,
         }
     }
 
@@ -57,6 +60,11 @@ impl Action for InsertKeys {
             true => canvas::placement(&ctx.objects(&self.objects)?),
             false => self.properties,
         };
+        let skipped = wanted.iter().filter(|it| it.check(ctx.world).is_err());
+        let skipped: Vec<_> = skipped.map(|it| json!([it.object, it.component])).collect();
+        if !skipped.is_empty() {
+            ctx.answer = json!({ "skipped": skipped });
+        }
         let shown = ctx.session.get_or_default::<Session>().frame;
         let edit = keying::insert(ctx.world, self.frame.unwrap_or(shown), &wanted);
         edit.run(ctx, tr("Insert keys"));

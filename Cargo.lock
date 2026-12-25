@@ -244,6 +244,7 @@ dependencies = [
  "engine_api",
  "glam",
  "scene_types",
+ "serde_json",
 ]
 
 [[package]]
