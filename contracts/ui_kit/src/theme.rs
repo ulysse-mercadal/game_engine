@@ -63,6 +63,20 @@ pub struct Theme {
     /// Letters X, Y and Z.
     pub axes: [Color32; 3],
     pub shadow: Color32,
+    /// See [`Category`].
+    categories: [Color32; 6],
+}
+
+/// Tells things of several kinds apart, such as the blocks of a script. Plugins choose what
+/// each one is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Category {
+    Yellow,
+    Orange,
+    Blue,
+    Green,
+    Cyan,
+    Purple,
 }
 
 pub const DARK: Theme = Theme {
@@ -103,6 +117,14 @@ pub const DARK: Theme = Theme {
     disabled_fill: rgb(0x191919),
     axes: [rgb(0xFF6B76), rgb(0xD4D84A), rgb(0x6EA4FF)],
     shadow: Color32::from_black_alpha(140),
+    categories: [
+        rgb(0x5C4910),
+        rgb(0x6B3A17),
+        rgb(0x1F4273),
+        rgb(0x1B5435),
+        rgb(0x14545C),
+        rgb(0x4B2F70),
+    ],
 };
 
 pub const LIGHT: Theme = Theme {
@@ -143,6 +165,14 @@ pub const LIGHT: Theme = Theme {
     disabled_fill: rgb(0xF7F7F7),
     axes: [rgb(0xC2293A), rgb(0x6A6D00), rgb(0x2459CF)],
     shadow: Color32::from_black_alpha(46),
+    categories: [
+        rgb(0xF6E2A3),
+        rgb(0xFAD5BA),
+        rgb(0xC6DCF9),
+        rgb(0xC3EAD1),
+        rgb(0xBFE8EC),
+        rgb(0xE1D1F6),
+    ],
 };
 
 const fn rgb(color: u32) -> Color32 {
@@ -193,6 +223,11 @@ impl Theme {
 
     pub fn get(is_dark: bool) -> &'static Self {
         if is_dark { &DARK } else { &LIGHT }
+    }
+
+    /// Behind what is of a category. `text` can be read on it.
+    pub fn category(&self, category: Category) -> Color32 {
+        self.categories[category as usize]
     }
 
     /// Around the widget that has the keyboard.
