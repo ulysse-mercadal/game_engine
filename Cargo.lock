@@ -1638,15 +1638,23 @@ name = "ecs"
 version = "0.1.0"
 dependencies = [
  "atomic_refcell",
- "bevy_ecs",
  "bevy_reflect",
- "criterion",
  "ecs_derive",
  "glam",
  "rayon",
  "serde",
  "serde_json",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "ecs_benchmarks"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "bevy_reflect",
+ "criterion",
+ "ecs",
 ]
 
 [[package]]
