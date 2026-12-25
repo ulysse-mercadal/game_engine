@@ -1462,6 +1462,7 @@ dependencies = [
  "debug_view",
  "debug_view_editor",
  "ecs",
+ "edit_mesh_types",
  "editor_api",
  "eframe",
  "egui-wgpu",
@@ -1484,6 +1485,9 @@ dependencies = [
  "material",
  "material_editor",
  "material_types",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling",
  "muda",
  "overlay",
  "overlay_editor",
@@ -1508,6 +1512,9 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "thiserror 2.0.24",
+ "uv",
+ "uv_editor",
+ "uv_types",
 ]
 
 [[package]]
