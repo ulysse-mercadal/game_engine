@@ -11,6 +11,9 @@ pub struct NearPoints {
 
 /// Boxes are larger than the distance, so that most points only have to look in one.
 const BOX_SIZE: f32 = 8.0;
+/// Further from the center than this many boxes, the step between two numbers is about as large
+/// as a box.
+const MOST_BOXES: f32 = (1 << 23) as f32;
 
 impl NearPoints {
     /// Points are at the same place up to this `distance`.
@@ -40,7 +43,19 @@ impl NearPoints {
         closest.map(|(_, index)| index)
     }
 
+    /// The box where a point is.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
     fn place(&self, point: Vec3) -> IVec3 {
-        (point / (self.distance * BOX_SIZE)).floor().as_ivec3()
+        let size = self.distance * BOX_SIZE;
+        let along = |number: f32| match (number / size).floor() {
+            place if place.abs() < MOST_BOXES => place as i32,
+            // Two numbers are further from each other than the distance: each one has its box.
+            _ if number < 0.0 => -(number.abs().to_bits() as i32),
+            _ => number.to_bits() as i32,
+        };
+        IVec3::from_array(point.to_array().map(along))
     }
 }
