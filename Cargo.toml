@@ -97,6 +97,8 @@ displace_modifier = { path = "features/modifiers/displace_modifier" }
 displace_modifier_editor = { path = "features/modifiers/displace_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }
 mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
+normal_edit_modifier = { path = "features/modifiers/normal_edit_modifier" }
+normal_edit_modifier_editor = { path = "features/modifiers/normal_edit_modifier_editor" }
 screw_modifier = { path = "features/modifiers/screw_modifier" }
 screw_modifier_editor = { path = "features/modifiers/screw_modifier_editor" }
 smooth_modifier = { path = "features/modifiers/smooth_modifier" }
@@ -107,6 +109,8 @@ subdivision_modifier = { path = "features/modifiers/subdivision_modifier" }
 subdivision_modifier_editor = { path = "features/modifiers/subdivision_modifier_editor" }
 triangulate_modifier = { path = "features/modifiers/triangulate_modifier" }
 triangulate_modifier_editor = { path = "features/modifiers/triangulate_modifier_editor" }
+weighted_normals_modifier = { path = "features/modifiers/weighted_normals_modifier" }
+weighted_normals_modifier_editor = { path = "features/modifiers/weighted_normals_modifier_editor" }
 weld_modifier = { path = "features/modifiers/weld_modifier" }
 weld_modifier_editor = { path = "features/modifiers/weld_modifier_editor" }
 wireframe_modifier = { path = "features/modifiers/wireframe_modifier" }
