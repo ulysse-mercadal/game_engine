@@ -5,7 +5,7 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Extensions};
 use glam::{BVec3, Vec3};
 use scene_editor_types::{MeshShapes, Ray};
-use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Material, Mesh, MeshInstance};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Layers, Material, Mesh, MeshInstance};
 
 /// The closest object on the way of a ray.
 ///
@@ -13,9 +13,15 @@ use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Material, Mesh, MeshInst
 ///
 /// * `world` - The scene.
 /// * `extensions` - What the plugins bring to the editor.
+/// * `layers` - The names of the layers that the view shows, or nothing for all of them.
 /// * `ray` - The ray.
-pub fn pick(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<Entity> {
-    hit(world, extensions, ray).map(|(entity, _)| entity)
+pub fn pick(
+    world: WorldView,
+    extensions: &Extensions,
+    layers: &[String],
+    ray: Ray,
+) -> Option<Entity> {
+    hit(world, extensions, layers, ray).map(|(entity, _)| entity)
 }
 
 /// The closest object on the way of a ray, with its distance.
@@ -27,8 +33,14 @@ pub fn pick(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<Entit
 ///
 /// * `world` - The scene.
 /// * `extensions` - What the plugins bring to the editor.
+/// * `layers` - The names of the layers that the view shows, or nothing for all of them.
 /// * `ray` - The ray.
-pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entity, f32)> {
+pub fn hit(
+    world: WorldView,
+    extensions: &Extensions,
+    layers: &[String],
+    ray: Ray,
+) -> Option<(Entity, f32)> {
     let assets = world.resource::<Assets>()?;
     let instances = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
     let computed = world.query::<(Entity, &DrawnMeshes, &GlobalTransform)>();
@@ -36,11 +48,15 @@ pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entit
         let meshes = meshes.0.iter();
         meshes.map(move |mesh| (entity, mesh, place))
     });
-    let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
+    let children = |it| world.sources::<ChildOf>(it);
+    let hidden = Hidden::spread(&world.query(), children);
+    let known = Layers::new(&world.query(), children);
+    let shown = known.mask(layers);
+    let is_visible = |it: Entity| !hidden.contains(&it) && known.of(it) & shown != 0;
     let visible = instances
         .iter()
         .chain(computed)
-        .filter(|(it, ..)| !hidden.contains(it));
+        .filter(|(it, ..)| is_visible(*it));
     let hits = visible.filter_map(|(entity, object, place)| {
         let mesh = assets.get::<Mesh>(&object.mesh)?;
         let to_mesh = place.affine.inverse();
@@ -252,6 +268,7 @@ mod tests {
     use editor_api::{Lens, Viewpoint};
     use engine_api::ecs::{Inactive, World};
     use glam::{Affine3A, Quat, Vec2};
+    use scene_types::Layer;
 
     const FORWARD: Ray = Ray {
         origin: Vec3::ZERO,
@@ -287,7 +304,7 @@ mod tests {
     ///
     /// * `world` - The scene.
     fn pick_ahead(world: &World) -> Option<Entity> {
-        pick(WorldView::new(world), &Extensions::default(), FORWARD)
+        pick(WorldView::new(world), &Extensions::default(), &[], FORWARD)
     }
 
     #[test]
@@ -359,6 +376,25 @@ mod tests {
         assert_eq!(pick_ahead(&world), Some(last));
         world.remove::<Hidden>(hidden);
         assert_eq!(pick_ahead(&world), Some(hidden));
+    }
+
+    /// The camera of the game does not show every layer.
+    #[test]
+    fn what_is_on_a_layer_that_the_view_leaves_out_is_not_picked() {
+        let mut world = world();
+        let near = cube(&mut world, Affine3A::from_translation(Vec3::NEG_Z * 2.0));
+        let far = cube(&mut world, Affine3A::from_translation(Vec3::NEG_Z * 5.0));
+        world.insert(near, Layer("map".to_owned())).unwrap();
+        world.insert(far, Layer("game".to_owned())).unwrap();
+        let picked = |layers: &[&str]| {
+            let layers: Vec<_> = layers.iter().map(|&layer| layer.to_owned()).collect();
+            let view = WorldView::new(&world);
+            pick(view, &Extensions::default(), &layers, FORWARD)
+        };
+        assert_eq!(picked(&[]), Some(near));
+        assert_eq!(picked(&["game"]), Some(far));
+        assert_eq!(picked(&["game", "map"]), Some(near));
+        assert_eq!(picked(&["sky"]), None);
     }
 
     /// The scale of the eye does not change the image.
