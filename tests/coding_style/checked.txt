@@ -9,6 +9,10 @@ core/project
 core/render
 editor/tests/editor/bones.rs
 editor/tests/editor/weights.rs
+features/animation/animation
+features/animation/animation_types
+features/animation/curve_modifiers
+features/animation/easing
 features/debug_view
 features/edit_mesh/edit_mesh_types
 features/edit_mesh/mesh_tools_types
@@ -54,6 +58,7 @@ features/scene/scene_render_types
 features/scene/scene_types
 features/shader_pass
 features/shadow
-features/skeleton/skeleton/src/clips.rs
+features/skeleton/skeleton
+features/skeleton/skeleton_types
 features/uv
 tests/coding_style

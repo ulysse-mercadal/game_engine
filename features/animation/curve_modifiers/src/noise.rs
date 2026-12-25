@@ -54,7 +54,14 @@ impl CurveModifier for Noise {
     }
 }
 
-/// Each layer is twice as fast and half as strong as the one before.
+/// Several noises added together. Each layer is twice as fast and half as strong as the
+/// one before.
+///
+/// # Arguments
+///
+/// * `place` - Where to look.
+/// * `phase` - What makes this noise different from others.
+/// * `layers` - How many layers there are, at most 32.
 fn layered(place: f32, phase: f32, layers: u32) -> f32 {
     let layers = (0..layers).map(|layer| {
         let scale = (1_u32 << layer) as f32;
@@ -64,6 +71,11 @@ fn layered(place: f32, phase: f32, layers: u32) -> f32 {
 }
 
 /// Goes smoothly between random values from -0.5 to 0.5.
+///
+/// # Arguments
+///
+/// * `place` - Where to look. There is a new random value at each whole number.
+/// * `seed` - What makes this noise different from others.
 fn smooth_noise(place: f32, seed: u32) -> f32 {
     let cell = place.floor();
     let inside = place - cell;
@@ -73,6 +85,12 @@ fn smooth_noise(place: f32, seed: u32) -> f32 {
     start + (end - start) * weight
 }
 
+/// A number from -0.5 to 0.5, always the same for the same arguments.
+///
+/// # Arguments
+///
+/// * `cell` - The number of the value.
+/// * `seed` - What makes this noise different from others.
 fn random(cell: u32, seed: u32) -> f32 {
     let mut bits = cell.wrapping_mul(0x9E37_79B9) ^ seed.wrapping_mul(0x85EB_CA6B);
     for _ in 0..2 {

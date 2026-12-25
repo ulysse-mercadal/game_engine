@@ -25,12 +25,23 @@ pub enum ValueKind {
 }
 
 /// Every field that can be animated, by path.
+///
+/// # Arguments
+///
+/// * `component` - The component.
 pub fn properties(component: &dyn PartialReflect) -> Vec<(String, Channels)> {
     let mut found = Vec::new();
     collect(component, String::new(), &mut found);
     found
 }
 
+/// The numbers of a field. `None` if there is no such field, or if it is not made of
+/// numbers.
+///
+/// # Arguments
+///
+/// * `component` - The component.
+/// * `path` - The path of the field.
 pub fn read(component: &dyn PartialReflect, path: &str) -> Option<Channels> {
     let mut value = component;
     for name in names(path) {
@@ -40,6 +51,12 @@ pub fn read(component: &dyn PartialReflect, path: &str) -> Option<Channels> {
 }
 
 /// Writes some numbers of a field, by channel. Returns whether that changed something.
+///
+/// # Arguments
+///
+/// * `component` - The component.
+/// * `path` - The path of the field.
+/// * `values` - The new numbers, with their channels. Those of a channel that is not there are ignored.
 pub fn write(component: &mut dyn PartialReflect, path: &str, values: &[(u32, f32)]) -> bool {
     let mut value = component;
     for name in names(path) {
@@ -62,6 +79,11 @@ pub fn write(component: &mut dyn PartialReflect, path: &str, values: &[(u32, f32
 
 /// The same rotation, written with the angles that are the closest to those that are known. A
 /// curve can then go around several times, and does not jump from a half turn to the opposite one.
+///
+/// # Arguments
+///
+/// * `angles` - The angles of the rotation around X, Y and Z, in radians.
+/// * `known` - The angles to be close to, for those that are known.
 pub fn nearest_angles(angles: [f32; 3], known: [Option<f32>; 3]) -> [f32; 3] {
     let near = |angles: [f32; 3]| {
         let turn = |angle: f32, goal: f32| angle + ((goal - angle) / TAU).round() * TAU;
@@ -82,6 +104,11 @@ pub fn nearest_angles(angles: [f32; 3], known: [Option<f32>; 3]) -> [f32; 3] {
 
 /// Of both ways to write a rotation, the one that turns the least around the axes that no curve
 /// drives. They then stay the same while the others turn.
+///
+/// # Arguments
+///
+/// * `angles` - The angles of the rotation around X, Y and Z, in radians.
+/// * `driven` - Whether a curve drives each axis.
 pub fn simplest_angles(angles: [f32; 3], driven: [bool; 3]) -> [f32; 3] {
     let [x, y, z] = angles;
     let short = |angle: f32| angle - (angle / TAU).round() * TAU;
@@ -97,10 +124,23 @@ pub fn simplest_angles(angles: [f32; 3], driven: [bool; 3]) -> [f32; 3] {
     }
 }
 
+/// The names in the path of a field.
+///
+/// # Arguments
+///
+/// * `path` - The path.
 fn names(path: &str) -> impl Iterator<Item = &str> {
     path.split('.').filter(|name| !name.is_empty())
 }
 
+/// Finds every field that can be animated in a value. Items of a list are left out:
+/// they have no name that stays the same.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `path` - The path of the value itself.
+/// * `found` - Where to add the fields.
 fn collect(value: &dyn PartialReflect, path: String, found: &mut Vec<(String, Channels)>) {
     if let Some(channels) = channels(value) {
         return found.push((path, channels));
@@ -131,11 +171,16 @@ fn collect(value: &dyn PartialReflect, path: String, found: &mut Vec<(String, Ch
                 add(name, parts.field_at(index));
             }
         }
-        // Items of a list have no stable name.
         _ => {}
     }
 }
 
+/// A field of a value, if it has it.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `name` - The name of the field, or its position.
 fn part<'a>(value: &'a dyn PartialReflect, name: &str) -> Option<&'a dyn PartialReflect> {
     match value.reflect_ref() {
         ReflectRef::Struct(parts) => parts.field(name),
@@ -148,6 +193,12 @@ fn part<'a>(value: &'a dyn PartialReflect, name: &str) -> Option<&'a dyn Partial
     }
 }
 
+/// A field of a value, if it has it, to change it.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `name` - The name of the field, or its position.
 fn part_mut<'a>(
     value: &'a mut dyn PartialReflect,
     name: &str,
@@ -170,7 +221,11 @@ macro_rules! for_whole_numbers {
     };
 }
 
-/// `None` for what is not made of numbers.
+/// The numbers of a value. `None` for what is not made of numbers.
+///
+/// # Arguments
+///
+/// * `value` - The value.
 fn channels(value: &dyn PartialReflect) -> Option<Channels> {
     let some = |kind, values: &[f32]| {
         let values = values.to_vec();
@@ -209,7 +264,13 @@ fn channels(value: &dyn PartialReflect) -> Option<Channels> {
     None
 }
 
-/// `values` has as many numbers as [`channels`] gave.
+/// Writes the numbers of a value, and returns whether that changed something. Whole
+/// numbers are rounded, and stop at the limits of their type.
+///
+/// # Arguments
+///
+/// * `place` - The value.
+/// * `values` - The new numbers, as many as [`channels`] gave.
 fn set(place: &mut dyn PartialReflect, values: &[f32]) -> bool {
     match place.try_downcast_mut::<Quat>() {
         Some(rotation) => {
@@ -238,7 +299,6 @@ fn set(place: &mut dyn PartialReflect, values: &[f32]) -> bool {
         Vec4: Vec4::from_slice(values),
     );
     macro_rules! store_whole {
-        // These conversions stop at the limits of the type.
         ($($type:ty),*) => { store!($($type: values[0].round() as $type),*) };
     }
     for_whole_numbers!(store_whole);
