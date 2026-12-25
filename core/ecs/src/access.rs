@@ -99,6 +99,11 @@ impl Access {
             || other.writes.iter().any(|target| self.touches(target))
     }
 
+    /// Whether a component is read or changed.
+    pub(crate) fn has_component<T: Component>(&self) -> bool {
+        self.touches(&Target::Component(T::ID))
+    }
+
     pub(crate) fn read_component<T: Component>(&mut self) {
         self.define(Definition::component::<T>());
         self.add_read(Target::Component(T::ID));

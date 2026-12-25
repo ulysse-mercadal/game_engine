@@ -300,6 +300,31 @@ fn points_almost_at_the_same_place_are_found() {
 }
 
 #[test]
+fn points_at_the_very_same_place_are_found() {
+    let mut near = NearPoints::new(0.0);
+    let places = [Vec3::ZERO, Vec3::splat(-3.7), Vec3::splat(1e6), Vec3::X];
+    for (index, place) in (0..).zip(places) {
+        near.insert(place, index);
+    }
+    for (index, place) in (0..).zip(places) {
+        assert_eq!(near.find(place), Some(index));
+        assert_eq!(near.find(place + Vec3::Y * 0.1), None);
+    }
+    assert_eq!(near.find(-Vec3::ZERO), Some(0));
+}
+
+/// The distance is smaller than the step between two numbers that far.
+#[test]
+fn points_are_found_far_from_the_center() {
+    let mut near = NearPoints::new(0.001);
+    for index in 0..100 {
+        near.insert(Vec3::new(1e8 + index as f32 * 8.0, -1e8, 0.0), index);
+    }
+    assert_eq!(near.find(Vec3::new(1e8 + 80.0, -1e8, 0.0)), Some(10));
+    assert_eq!(near.find(Vec3::new(1e8 + 80.0, -1e8, 0.1)), None);
+}
+
+#[test]
 fn a_selection_does_not_change_what_is_seen() {
     let mesh = square();
     let mut selected = mesh.clone();

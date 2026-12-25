@@ -60,7 +60,8 @@ impl<'w> SystemContext<'w> {
         self.world.lost_after::<T>(self.ticks.last_run)
     }
 
-    /// See [`World::sources`].
+    /// See [`World::sources`]. Systems ask for each entity, so the message of the error, which is
+    /// slow to prepare, is only made when there is one.
     ///
     /// # Arguments
     ///
@@ -70,7 +71,9 @@ impl<'w> SystemContext<'w> {
     ///
     /// Panics if the system did not declare a query that reads this relation.
     pub fn sources<R: Relation>(&self, target: Entity) -> &'w [Entity] {
-        self.check(Access::new().query::<&R>());
+        if !self.access.has_component::<R>() {
+            self.check(Access::new().query::<&R>());
+        }
         self.world.sources::<R>(target)
     }
 

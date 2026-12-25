@@ -684,8 +684,13 @@ impl World {
         id: &str,
         saved: SavedComponent,
     ) -> Result<(), EcsError> {
-        let same = |target| target;
-        let value = self.convert(id, saved.value, saved.version, &same)?.value;
+        let value = match self.descriptor(id)?.version == saved.version {
+            true => saved.value,
+            false => {
+                let same = |target| target;
+                self.convert(id, saved.value, saved.version, &same)?.value
+            }
+        };
         self.insert_value(entity, id, value)?;
         self.set_enabled_by_id(entity, id, saved.enabled);
         Ok(())
@@ -701,6 +706,15 @@ impl World {
     /// * `entity` - The entity.
     pub fn dependents(&self, entity: Entity) -> Vec<Entity> {
         self.components.dependents(entity)
+    }
+
+    /// The same, without those that only depend on another one that would die.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The one that would die.
+    pub fn direct_dependents(&self, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
+        self.components.direct_dependents(entity)
     }
 
     /// Every relation that points to an entity, as its source and the id of the
