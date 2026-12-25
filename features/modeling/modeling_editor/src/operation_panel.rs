@@ -129,7 +129,7 @@ impl OperationPanel {
                     },
                     mesh: last.result.clone(),
                     base: last.base.clone(),
-                    result,
+                    result: Ok(result),
                 });
                 ctx.commands.act(&ChangeLast { settings });
                 last

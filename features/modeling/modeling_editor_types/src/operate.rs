@@ -9,10 +9,11 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh};
 use editor_api::ui_kit::tr;
 use editor_api::{
-    Action, ActionContext, ActionError, ActionKind, ActionSettings, WorldView, check_values,
+    Action, ActionContext, ActionError, ActionKind, ActionSettings, Prepared, WorldView,
+    check_values,
 };
 use engine_api::ecs::{ChildOf, Component, ComponentDescriptor, Entity, Resource, Value};
-use engine_api::{Assets, Batch, Extensions, Spawn};
+use engine_api::{Assets, Batch, Extensions, Spawn, Task, Tasks};
 use mesh_tools_types::Selection;
 use modeling_types::{Operations, free_path};
 use scene_types::{Name, Transform};
@@ -45,6 +46,23 @@ impl Action for Operate {
         MeshToChange::of(ctx, self.object).map(drop)
     }
 
+    fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        let target = MeshToChange::of(ctx, self.object).ok()?;
+        target.check_version(self.version.as_deref()).ok()?;
+        let ready = ctx.session.get::<ReadyOperation>();
+        if ready.is_some_and(|ready| ready.is_for(self, &target.mesh)) {
+            return None;
+        }
+        let (_, settings) = described(ctx, &self.kind, &self.settings.0).ok()?;
+        let before = self.faces.is_some().then(|| target.mesh.clone());
+        let ready = Unready {
+            action: self.clone(),
+            base: base_of(&target.mesh, self.faces.as_deref()).ok()?,
+            mesh: target.mesh,
+        };
+        ready.compute(ctx.world, settings, before)
+    }
+
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let target = MeshToChange::of(ctx, self.object)?;
         target.check_version(self.version.as_deref())?;
@@ -53,7 +71,7 @@ impl Action for Operate {
         let ready = ready.filter(|ready| ready.is_for(&self, &target.mesh));
         let before = self.faces.is_some().then(|| target.mesh.clone());
         let (base, result) = match ready {
-            Some(ready) => (ready.base, ready.result),
+            Some(ready) => (ready.base, ready.result.map_err(ActionError::new)?),
             None => {
                 let base = base_of(&target.mesh, self.faces.as_deref())?;
                 let result = apply(ctx.world, &self.kind, &settings, &base, before.as_deref())?;
@@ -101,11 +119,27 @@ impl Action for AddMesh {
             .map_or(Ok(()), |parent| ctx.object(Some(parent)).map(drop))
     }
 
+    fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        let (_, settings) = described(ctx, &self.kind, &self.settings.0).ok()?;
+        let ready = Unready::again(&self.kind, &settings, &Arc::default());
+        ready.compute(ctx.world, settings, None)
+    }
+
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let (look, settings) = described(ctx, &self.kind, &self.settings.0)?;
         let label = label_of(&look, &settings);
-        let base = Arc::new(EditMesh::default());
-        let result = apply(ctx.world, &self.kind, &settings, &base, None)?;
+        let ready = ctx.session.remove::<ReadyOperation>();
+        let ready = ready.filter(|ready| {
+            ready.is_again(&self.kind, &settings) && *ready.base == EditMesh::default()
+        });
+        let (base, result) = match ready {
+            Some(ready) => (ready.base, ready.result.map_err(ActionError::new)?),
+            None => {
+                let base = Arc::default();
+                let result = apply(ctx.world, &self.kind, &settings, &base, None)?;
+                (base, result)
+            }
+        };
         let name = self.name.unwrap_or_else(|| tr(label).to_owned());
         let path = free_path(ctx.world.resource::<Assets>().as_deref(), &name, &[]);
         let mut object = Spawn::default()
@@ -161,6 +195,18 @@ impl Action for ChangeLast {
         }
     }
 
+    fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        let last = ctx.session.get::<LastOperation>()?;
+        let kind = last.look.id();
+        let settings = merged(last.settings.clone(), &self.settings.0);
+        let ready = ctx.session.get::<ReadyOperation>();
+        if ready.is_some_and(|ready| ready.is_from(&last.base, kind, &settings)) {
+            return None;
+        }
+        let ready = Unready::again(kind, &settings, &last.base);
+        ready.compute(ctx.world, settings, last.before.clone())
+    }
+
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let last = ctx.session.get::<LastOperation>().cloned();
@@ -170,14 +216,9 @@ impl Action for ChangeLast {
         check(ctx.world, kind, &changed, &last.look)?;
         let settings = merged(last.settings.clone(), &self.settings.0);
         let ready = ctx.session.remove::<ReadyOperation>();
-        let ready = ready.filter(|ready| {
-            let again = &ready.action;
-            Arc::ptr_eq(&ready.base, &last.base)
-                && again.kind == kind
-                && again.settings.0 == settings
-        });
+        let ready = ready.filter(|ready| ready.is_from(&last.base, kind, &settings));
         let result = match ready {
-            Some(ready) => ready.result,
+            Some(ready) => ready.result.map_err(ActionError::new)?,
             None => {
                 let before = last.before.as_deref();
                 apply(ctx.world, kind, &settings, &last.base, before)?
@@ -193,7 +234,7 @@ impl Action for ChangeLast {
     }
 }
 
-/// The result of an [`Operate`] that a panel already computed, for the action not to do it again. It
+/// The result of an [`Operate`] that was already computed, in the background or by a panel, for the action not to do it again. It
 /// is in the session. The action computes it when it is not there.
 #[derive(Resource, Clone)]
 #[resource(id = "modeling_editor.ready_operation")]
@@ -203,7 +244,8 @@ pub struct ReadyOperation {
     pub mesh: Arc<EditMesh>,
     /// The one that the operation started from.
     pub base: Arc<EditMesh>,
-    pub result: Arc<EditMesh>,
+    /// Or why it cannot be done.
+    pub result: Result<Arc<EditMesh>, String>,
 }
 
 impl ReadyOperation {
@@ -215,6 +257,83 @@ impl ReadyOperation {
     /// * `mesh` - The mesh now.
     fn is_for(&self, action: &Operate, mesh: &Arc<EditMesh>) -> bool {
         self.action == *action && Arc::ptr_eq(&self.mesh, mesh)
+    }
+
+    /// Whether it is this operation, whatever the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The operation.
+    /// * `settings` - All of its settings.
+    fn is_again(&self, kind: &str, settings: &Value) -> bool {
+        self.action.kind == kind && self.action.settings.0 == *settings
+    }
+
+    /// Whether it is this operation, from this mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `base` - The mesh to start from.
+    /// * `kind` - The operation.
+    /// * `settings` - All of its settings.
+    fn is_from(&self, base: &Arc<EditMesh>, kind: &str, settings: &Value) -> bool {
+        Arc::ptr_eq(&self.base, base) && self.is_again(kind, settings)
+    }
+}
+
+/// A [`ReadyOperation`] that is not computed yet.
+struct Unready {
+    action: Operate,
+    mesh: Arc<EditMesh>,
+    base: Arc<EditMesh>,
+}
+
+impl Unready {
+    /// An operation that does not start from what is selected on an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The operation.
+    /// * `settings` - All of its settings.
+    /// * `base` - The mesh to start from.
+    fn again(kind: &str, settings: &Value, base: &Arc<EditMesh>) -> Self {
+        let action = Operate {
+            kind: kind.to_owned(),
+            settings: ActionSettings(settings.clone()),
+            ..Operate::default()
+        };
+        Self {
+            action,
+            mesh: base.clone(),
+            base: base.clone(),
+        }
+    }
+
+    /// Computes it in the background. `None` if the plugin of the operation is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the operations are.
+    /// * `settings` - All of the settings of the operation.
+    /// * `before` - The mesh whose selection stays, if any.
+    fn compute(
+        self,
+        world: WorldView,
+        settings: Value,
+        before: Option<Arc<EditMesh>>,
+    ) -> Option<Task<Prepared>> {
+        let kind = find_operation(world, &self.action.kind)?;
+        let compute = move || -> Prepared {
+            let result = apply_operation(&kind, &settings, &self.base, before.as_deref());
+            let ready = ReadyOperation {
+                action: self.action,
+                mesh: self.mesh,
+                base: self.base,
+                result,
+            };
+            Box::new(move |session| _ = session.insert(ready))
+        };
+        Some(world.resource::<Tasks>()?.start(compute))
     }
 }
 
