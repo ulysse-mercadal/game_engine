@@ -1,7 +1,4 @@
 features/animation/animation_editor/src/timeline.rs
-features/asset/asset_editor/src/browser.rs
-features/gizmo/gizmo_editor/src/tool.rs
-features/inspector/inspector_editor/src/lib.rs
 features/material/material_editor/src/image_field.rs
 features/material/material_editor/src/mesh_parts.rs
 features/material/material_editor/src/panel.rs

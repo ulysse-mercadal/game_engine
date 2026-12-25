@@ -367,8 +367,11 @@ dependencies = [
 name = "asset_editor_types"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "editor_api",
  "engine_api",
+ "glam",
+ "scene_types",
  "tempfile",
 ]
 
@@ -2968,6 +2971,7 @@ dependencies = [
 name = "inspector_editor_types"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "editor_api",
  "engine_api",
 ]
@@ -5094,6 +5098,7 @@ dependencies = [
 name = "scene_editor_types"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "editor_api",
  "engine_api",
  "glam",

@@ -6,11 +6,11 @@ mod import;
 mod picture;
 mod plan;
 
-use asset_editor_types::{AssetKind, AssetKinds};
+use asset_editor_types::{AddAsset, AssetKind, AssetKinds, OpenAsset};
 use browser::Browser;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    EditorPlugin, EditorRegistrar, Place, Thumbnail, WorldView, export_editor_plugin,
+    ActionLook, EditorPlugin, EditorRegistrar, Place, Thumbnail, WorldView, export_editor_plugin,
 };
 use engine_api::{Assets, Manifest};
 use picture::ImagePicture;
@@ -29,6 +29,8 @@ impl EditorPlugin for AssetEditor {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.panel("asset.browser", Place::Bottom, Browser::default());
         registrar.extension_point::<AssetKinds>();
+        registrar.action(ActionLook::<AddAsset>::new("Add to the scene"));
+        registrar.action(ActionLook::<OpenAsset>::new("Open"));
         for kind in KINDS {
             registrar.provide::<AssetKinds>(Box::new(kind));
         }

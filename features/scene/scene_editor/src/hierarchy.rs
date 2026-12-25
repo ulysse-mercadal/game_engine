@@ -1,9 +1,5 @@
-use crate::actions::{
-    self, ActivateObjects, AddObject, Align as AlignObjects, DeleteObjects, DuplicateObjects,
-    MakeGroup, MoveObjects, RenameObject, ShowObjects,
-};
+use crate::actions;
 use crate::drop::{self, drop_below};
-use crate::edits::Axis;
 use editor_api::egui::collapsing_header::CollapsingState;
 use editor_api::egui::{
     Align, Id, Key, KeyboardShortcut, Label, Rect, RichText, ScrollArea, Sense, Ui,
@@ -14,7 +10,11 @@ use editor_api::ui_kit::{
 };
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::ecs::{ChildOf, Entity, SceneNumber};
-use scene_editor_types::{ancestors, is_any_active, is_any_visible, is_hidden, parent_of};
+use scene_editor_types::{
+    ActivateObjects, AddObject, Align as AlignObjects, Axis, DeleteObjects, DuplicateObjects,
+    MakeGroup, MoveObjects, RenameObject, ShowObjects, ancestors, is_any_active, is_any_visible,
+    is_hidden, parent_of,
+};
 use scene_types::{Hidden, Name};
 use std::collections::HashSet;
 
