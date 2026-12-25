@@ -256,9 +256,15 @@ impl Session {
         }
     }
 
+    ///
+    /// # Arguments
+    ///
+    /// * `frame` - Where to go. Nothing moves if it is not a finite number.
     pub fn go_to(&mut self, frame: f32) {
         self.is_playing = false;
-        self.frame = frame;
+        if frame.is_finite() {
+            self.frame = frame;
+        }
     }
 
     /// Follows what an undo did, and forgets what is not listed anymore. Called once for each
@@ -347,5 +353,15 @@ mod tests {
         session.frame = 37.4;
         session.toggle_play();
         assert_eq!((session.is_playing, session.frame), (false, 37.0));
+    }
+
+    #[test]
+    fn the_playhead_never_goes_infinitely_far() {
+        let mut session = Session::default();
+        session.go_to(12.0);
+        for frame in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+            session.go_to(frame);
+            assert_eq!(session.frame, 12.0);
+        }
     }
 }

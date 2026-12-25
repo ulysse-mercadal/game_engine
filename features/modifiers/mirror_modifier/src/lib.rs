@@ -3,7 +3,7 @@
 mod sides;
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
+use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::{Affine3A, Vec3};
@@ -66,6 +66,9 @@ impl Modifier for Mirror {
         }
         let axes = [(self.x, Vec3::X), (self.y, Vec3::Y), (self.z, Vec3::Z)];
         let axes = axes.into_iter().filter(|(is_used, _)| *is_used);
+        if mesh.count(Domain::Face) << axes.clone().count() > LARGEST {
+            return Err(ModifierError::too_large());
+        }
         Ok(axes.fold(mesh.clone(), |mesh, (_, axis)| {
             let reflection = Affine3A::from_scale(Vec3::ONE - axis * 2.0);
             let reflection = place * reflection * place.inverse();

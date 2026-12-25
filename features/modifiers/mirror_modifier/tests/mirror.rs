@@ -105,3 +105,15 @@ fn the_reflection_follows_the_bones_of_the_other_side() {
     let same = same.apply(&half, &Places::default()).unwrap();
     assert_eq!(same.weights().groups(), ["Hand.L"]);
 }
+
+/// Each axis doubles the mesh.
+#[test]
+fn reflections_that_would_be_too_large_are_refused() {
+    let mirror = Mirror {
+        y: true,
+        z: true,
+        ..Mirror::default()
+    };
+    let result = mirror.apply(&mesh_testing::grid(750), &Places::default());
+    assert!(result.is_err());
+}
