@@ -81,6 +81,8 @@ pub enum Given {
     Object,
     /// Between two lines of the grid that the user follows, in meters.
     GridStep,
+    /// The last [direction](crate::CopiedNormal) that the user copied.
+    CopiedNormal,
 }
 
 /// Operations that are together in the bar and in the menu of the view.
@@ -416,6 +418,14 @@ pub mod menus {
         .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
     pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)
         .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
+    /// Where light sees that faces look.
+    pub const NORMALS: OperationMenu = OperationMenu::new("modeling.normals", "Normals", 24)
+        .opened_with(&[key(Modifiers::ALT, Key::N)])
+        .inside(&MESH);
+    pub const SET_STRENGTH: OperationMenu =
+        OperationMenu::new("modeling.set_strength", "Set the strength", 25).inside(&NORMALS);
+    pub const SELECT_STRENGTH: OperationMenu =
+        OperationMenu::new("modeling.select_strength", "Select by strength", 26).inside(&NORMALS);
     pub const DELETE: OperationMenu = OperationMenu::new("modeling.delete", "Delete", 60)
         .opened_with(&[
             key(Modifiers::NONE, Key::X),
