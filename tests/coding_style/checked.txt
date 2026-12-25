@@ -42,6 +42,7 @@ core/render/src/nodes.rs
 core/render/src/scene.rs
 core/render/src/shaders.rs
 core/render/tests/graph.rs
+editor/src/action_run.rs
 editor/src/actions.rs
 editor/src/assistant/actions.rs
 editor/tests/editor/actions.rs

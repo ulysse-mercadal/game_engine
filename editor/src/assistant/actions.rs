@@ -1,7 +1,9 @@
 //! Lets an AI find the actions of plugins, read about them and run them.
 
 use super::values::{check_settings, describe_settings, inside_option, plain};
+use super::{Outcome, Step};
 use crate::Editor;
+use crate::action_run::{ActionRun, Owner, Progress, RunStep};
 use crate::actions::ActionResult;
 use ai_link::{ActionCall, ActionName};
 use bevy_reflect::TypeInfo;
@@ -12,7 +14,6 @@ use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use serde_json::{Map, json};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// How many actions a search gives.
 const MOST_FOUND: usize = 12;
@@ -96,7 +97,7 @@ impl Editor {
         Ok(format!("{:#}", Value::Array(described)))
     }
 
-    /// Runs actions in order, as one change.
+    /// Runs actions in order, as one change. It may take several frames.
     ///
     /// # Arguments
     ///
@@ -111,57 +112,69 @@ impl Editor {
         &mut self,
         ctx: &Context,
         label: &str,
-        calls: &[ActionCall],
-    ) -> Result<String, String> {
+        calls: Vec<ActionCall>,
+    ) -> Result<Outcome, String> {
         self.check_dialog()?;
         self.check_gesture(ctx)?;
-        let selection = self.selection.clone();
-        let group = self.history.begin();
-        let mut done = match self.run_each(calls) {
-            Ok(done) => done,
-            Err(error) => {
-                let cancelled = self.history.cancel(group, self.engine.world_mut());
-                self.selection = selection;
-                self.settle_scene();
-                cancelled.map_err(|error| error.to_string())?;
+        let name = format!("{label} ({})", tr("AI"));
+        let steps = calls.into_iter().map(RunStep::Asked).collect();
+        let run = self.begin_actions(Owner::Assistant, name, steps);
+        let done = self.go_on_for_assistant(ctx, run)?;
+        Ok(done.map_or(Outcome::Later(Step::Actions), Outcome::Now))
+    }
+
+    /// Goes on with the actions that did not fit in the last frame. Returns what they did, once they
+    /// are done.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    ///
+    /// # Errors
+    ///
+    /// Fails if one of them does, or if the user stopped them. Nothing is then changed.
+    pub(super) fn go_on_with_run(&mut self, ctx: &Context) -> Result<Option<String>, String> {
+        let run = self.action_run.take();
+        let run = run.ok_or("the user stopped it. Nothing was changed in the scene.")?;
+        self.go_on_for_assistant(ctx, run)
+    }
+
+    /// Runs actions until the frame has worked enough. Returns what they did, once they are done.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `run` - The actions.
+    ///
+    /// # Errors
+    ///
+    /// Fails if one of them does. Nothing is then changed.
+    fn go_on_for_assistant(
+        &mut self,
+        ctx: &Context,
+        run: ActionRun,
+    ) -> Result<Option<String>, String> {
+        let mut done = match self.go_on_with_actions(run) {
+            Progress::Done(done) => done,
+            Progress::Failed(error) => {
                 return Err(format!("{error}. Nothing was changed in the scene."));
             }
+            Progress::Later(run) => {
+                self.action_run = Some(run);
+                return Ok(None);
+            }
         };
-        let label = format!("{label} ({})", tr("AI"));
-        self.history.end(group, Some(label), None);
-        let mut text = self.report_done(calls, &done);
+        let mut text = self.report_done(&done);
         for done in &mut done {
             self.follow_requests(ctx, &mut done.requests);
         }
         if self.game.is_some() {
             text += "The game is started: this will be lost when it stops.\n";
         }
-        Ok(text)
+        Ok(Some(text))
     }
 
-    /// Runs actions until one fails. Each one sees what those before did.
-    ///
-    /// # Arguments
-    ///
-    /// * `calls` - The actions, with their settings.
-    ///
-    /// # Errors
-    ///
-    /// Fails with the number of the action that does.
-    fn run_each(&mut self, calls: &[ActionCall]) -> Result<Vec<ActionResult>, String> {
-        let mut done: Vec<ActionResult> = Vec::new();
-        for (index, call) in calls.iter().enumerate() {
-            let result = self.run_one(call, &done);
-            let result = result
-                .map_err(|error| format!("action {}, `{}`: {error}", index + 1, call.action))?;
-            self.finish_change(Ok(result.shown.clone()));
-            self.settle_scene();
-            done.push(result);
-        }
-        Ok(done)
-    }
-
-    /// Checks the settings of an action, then runs it.
+    /// Checks the settings that an AI gave to an action.
     ///
     /// # Arguments
     ///
@@ -170,12 +183,12 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// Fails if it does not have these settings, or if it cannot be done.
-    fn run_one(
+    /// Fails if it does not have these settings.
+    pub(crate) fn input_of(
         &mut self,
         call: &ActionCall,
         done: &[ActionResult],
-    ) -> Result<ActionResult, String> {
+    ) -> Result<ActionInput, String> {
         let action = self.ready_action(&call.action)?.action;
         let info = (action.descriptor().type_info)();
         let settings = with_results(Some(info), Value::Object(call.settings.clone()), done)?;
@@ -188,25 +201,17 @@ impl Editor {
                 given.map_or(Ok(()), |given| check_settings(&kind.settings, given))?;
             }
         }
-        self.run_action(&call.action, &ActionInput::Settings(settings), None)
-    }
-
-    /// Lets the next action see what the last one selected and moved, without waiting for the
-    /// next frame.
-    fn settle_scene(&mut self) {
-        self.selection.update();
-        self.update(Duration::ZERO);
+        Ok(ActionInput::Settings(settings))
     }
 
     /// A line for each action that was run, with the objects that it changed and what it found.
     ///
     /// # Arguments
     ///
-    /// * `calls` - The actions.
     /// * `done` - What each of them did.
-    fn report_done(&self, calls: &[ActionCall], done: &[ActionResult]) -> String {
-        let lines = calls.iter().zip(done).enumerate();
-        let lines = lines.map(|(index, (call, done))| {
+    fn report_done(&self, done: &[ActionResult]) -> String {
+        let lines = done.iter().enumerate();
+        let lines = lines.map(|(index, done)| {
             let world = self.world();
             let shown = done.shown.iter().filter(|entity| world.is_alive(**entity));
             let shown = shown.map(|entity| format!(" {entity:?}"));
@@ -215,7 +220,7 @@ impl Editor {
                 Value::Null => String::new(),
                 answer => format!(" {answer}"),
             };
-            format!("{} {}: done{shown}{answer}\n", index + 1, call.action)
+            format!("{} {}: done{shown}{answer}\n", index + 1, done.id)
         });
         lines.collect()
     }

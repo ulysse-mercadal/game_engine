@@ -1,8 +1,9 @@
 use crate::check::{check_values, missing_field};
 use crate::{
     Action, ActionContext, ActionEntry, ActionError, ActionKind, ActionLine, ActionLook,
-    ComponentLook,
+    ComponentLook, Prepared,
 };
+use engine_api::Task;
 use engine_api::ecs::{ComponentDescriptor, Value, component_from};
 use ui_kit::tr_with;
 
@@ -41,6 +42,14 @@ pub trait RegisteredAction: Send + Sync {
     ///
     /// Fails if the settings are wrong, or if it cannot be done now.
     fn check(&self, settings: &ActionInput, ctx: &ActionContext) -> Result<(), ActionError>;
+
+    /// See [`Action::prepare`]. `None` as well if it cannot be done.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Those to do it with.
+    /// * `ctx` - What it would work on.
+    fn prepare(&self, settings: &ActionInput, ctx: &ActionContext) -> Option<Task<Prepared>>;
 
     /// See [`Action::run`].
     ///
@@ -147,6 +156,12 @@ impl<A: Action> RegisteredAction for ActionLook<A> {
 
     fn check(&self, settings: &ActionInput, ctx: &ActionContext) -> Result<(), ActionError> {
         self.action(settings, ctx)?.check(ctx)
+    }
+
+    fn prepare(&self, settings: &ActionInput, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        let action = self.action(settings, ctx).ok()?;
+        action.check(ctx).ok()?;
+        action.prepare(ctx)
     }
 
     fn run(&self, settings: &ActionInput, ctx: &mut ActionContext) -> Result<(), ActionError> {

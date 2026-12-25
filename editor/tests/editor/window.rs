@@ -15,6 +15,7 @@ use light_types::PointLight;
 use scene_types::Name;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub fn project() -> Project {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
@@ -98,6 +99,8 @@ pub fn editor(project: &Project) -> Editor {
         &paint_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);
+    // What is prepared in the background is done at once, however slow the computer is.
+    editor.set_patience(Duration::from_secs(60));
     editor.set_language(Language::French);
     let logic = logic.map(|plugin| (plugin.create)()).into();
     let panels = panels.map(|plugin| (plugin.create)()).into();

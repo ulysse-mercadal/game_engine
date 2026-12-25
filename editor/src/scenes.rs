@@ -96,6 +96,7 @@ impl Editor {
     /// scene stays on error. The plugins that the new one uses must be there, and no game can run.
     pub fn open_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
         self.check_stopped(path)?;
+        self.cancel_actions();
         let full = self.file.folder.join(path);
         let scene = read_scene(&full)?;
         let old: Vec<_> = self.world().entities().collect();
@@ -112,6 +113,7 @@ impl Editor {
     }
 
     pub(crate) fn new_scene(&mut self) {
+        self.cancel_actions();
         let old = self.world().entities().collect();
         self.start_scene(old, None);
     }
@@ -172,6 +174,9 @@ impl Editor {
     /// `path` starts from the folder of the project. Fails while a game runs, which changes the scene.
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
         self.check_stopped(&path)?;
+        if let Some(text) = self.waiting_text() {
+            return Err(ProjectError::new(&path, text));
+        }
         self.release();
         // First, since the scene may use them.
         self.save_files()?;
@@ -216,6 +221,7 @@ impl Editor {
 
     /// Stops the game, then asks what to do with the changes if there are some.
     pub(crate) fn leave_scene(&mut self, ctx: &Context, next: Next) {
+        self.cancel_actions();
         self.release();
         self.stop_game();
         match self.is_changed() {

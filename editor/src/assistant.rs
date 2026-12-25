@@ -56,6 +56,8 @@ enum Step {
     Scene(u8),
     Picture(Picture),
     Until(Instant),
+    /// Until the actions of [`Editor::run_actions`] are done.
+    Actions,
 }
 
 /// What to do about a call.
@@ -119,6 +121,7 @@ impl Editor {
         if !self.preferences.allows_ai {
             if self.assistant.take().is_some() {
                 ctx.plugin_or_default::<Hands>().lock().stop();
+                self.cancel_assistant();
             }
         } else if self.assistant.is_none() {
             let folder =
@@ -190,6 +193,7 @@ impl Editor {
         let reply = match &mut work.step {
             _ if work.job.is_late() => {
                 ctx.plugin_or_default::<Hands>().lock().stop();
+                self.cancel_assistant();
                 Some(Reply::error("it took too long"))
             }
             Step::Input(frames) => {
@@ -207,6 +211,11 @@ impl Editor {
                 None
             }
             Step::Picture(picture) => picture.reply(),
+            Step::Actions => {
+                work.job.is_going_on();
+                let done = self.go_on_with_run(ctx).transpose();
+                done.map(|done| done.map_or_else(Reply::error, Reply::text))
+            }
             Step::Until(end) => (Instant::now() >= *end).then(|| Reply::text("done")),
         };
         match reply {
@@ -253,9 +262,7 @@ impl Editor {
                 Ok(Outcome::Now(self.search_actions(words.as_deref())))
             }
             Call::DescribeActions { actions } => self.describe_actions(&actions).map(Outcome::Now),
-            Call::RunActions { label, actions } => {
-                self.run_actions(ctx, &label, &actions).map(Outcome::Now)
-            }
+            Call::RunActions { label, actions } => self.run_actions(ctx, &label, actions),
             Call::SelectObjects { objects } => self.select_objects(&objects).map(Outcome::Now),
             Call::ListMenus {} => Ok(self.list_menus().into()),
             Call::UseMenu { item } => self.use_menu(ctx, &item),
@@ -310,7 +317,7 @@ impl Editor {
     ///
     /// * `ctx` - The window.
     fn check_gesture(&self, ctx: &Context) -> Result<(), String> {
-        match self.is_in_gesture(ctx) {
+        match self.is_in_gesture(ctx) || self.is_running_actions() {
             false => Ok(()),
             true => Err("the user is in the middle of a change: try again later".into()),
         }
