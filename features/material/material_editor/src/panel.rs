@@ -17,7 +17,8 @@ use material_types::{
 use scene_types::Material;
 use std::sync::Arc;
 
-/// The material of the selected object.
+/// The material of the selected object. It cannot be changed while the game runs, since it would
+/// not be undone with the rest when the game stops.
 pub struct MaterialPanel {
     /// Side of new images.
     size: u32,
@@ -46,7 +47,6 @@ impl Panel for MaterialPanel {
             return empty_state(ui, Icon::Material, tr("No material"), help);
         };
         ScrollArea::vertical().show(ui, |ui| {
-            // It would not be undone with the rest when the game stops.
             if ctx.game != GameState::Stopped {
                 caption(ui, tr("Stop the game to change it."));
                 ui.disable();
@@ -58,6 +58,13 @@ impl Panel for MaterialPanel {
 }
 
 impl MaterialPanel {
+    /// The fields of a material. Nothing shows until the file is read.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `part` - The part of the object that has the material.
     fn part(&mut self, ui: &mut Ui, ctx: &mut PanelContext, part: &MaterialPart) {
         let listing = listing(ui, ctx);
         choose_material(ui, ctx, part, listing.as_deref());
@@ -75,7 +82,6 @@ impl MaterialPanel {
         }
         let material = ctx.world.resource::<Assets>();
         let material = material.and_then(|assets| assets.get::<Material>(path).cloned());
-        // Until the file is read.
         let Some(material) = material else {
             return;
         };
@@ -106,6 +112,11 @@ impl MaterialPanel {
         });
     }
 
+    /// The field for the size of new images.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
     fn choose_size(&mut self, ui: &mut Ui) {
         let names = SIZES.map(|size| size.to_string());
         let names = names.each_ref().map(String::as_str);
@@ -119,6 +130,11 @@ impl MaterialPanel {
 }
 
 /// The files of the project, once the disk is read.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
 fn listing(ui: &Ui, ctx: &mut PanelContext) -> Option<Arc<Listing>> {
     let folder = ctx.world.resource::<Assets>()?.folder.clone();
     let files = ctx.session.get_or_default::<AssetFiles>();
@@ -126,6 +142,11 @@ fn listing(ui: &Ui, ctx: &mut PanelContext) -> Option<Arc<Listing>> {
 }
 
 /// Those of the project that are saved, and those that are not yet.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `listing` - The files of the project, once they are known.
 fn known_materials(ctx: &PanelContext, listing: Option<&Listing>) -> Vec<String> {
     let files = ctx.world.resource::<MaterialFiles>();
     let new = files.iter().flat_map(|files| files.paths());
@@ -138,6 +159,14 @@ fn known_materials(ctx: &PanelContext, listing: Option<&Listing>) -> Vec<String>
     all
 }
 
+/// The field to give another material to a part.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `part` - The part of the object that has the material.
+/// * `listing` - The files of the project, once they are known.
 fn choose_material(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -178,7 +207,14 @@ fn choose_material(
     }
 }
 
-/// For an object without a material, or with one that comes from a model.
+/// The button that gives a material to change, to an object without one or with one that comes
+/// from a model.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `part` - The part of the object that has the material.
 fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, part: &MaterialPart) {
     ui.add_space(6.0);
     if part.material.is_empty() {
@@ -207,6 +243,12 @@ fn start_editing(ui: &mut Ui, ctx: &mut PanelContext, part: &MaterialPart) {
     }
 }
 
+/// Gives a new material to a part.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `part` - The part of the object that has the material.
 fn create_material(ctx: &mut PanelContext, part: &MaterialPart) {
     if let Some(assets) = ctx.world.resource::<Assets>() {
         let new = new_material(&assets, |path| assign(std::slice::from_ref(part), path));

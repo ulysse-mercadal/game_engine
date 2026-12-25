@@ -12,7 +12,7 @@ use glam::Vec2;
 use paint_types::Canvas;
 use scene_editor_types::{Projection, ToolContext, ViewTool};
 
-/// Paints on the selected object.
+/// Paints on the selected object. A click on another object selects it.
 pub struct PaintTool;
 
 impl ViewTool for PaintTool {
@@ -56,7 +56,6 @@ impl ViewTool for PaintTool {
         );
         let is_taken = match target {
             Ok(target) if target.image.is_ok() => {
-                // A click on another object selects it.
                 let hovered = ctx.selection.hovered();
                 let is_free = hovered.is_none_or(|entity| entity == target.object);
                 let model = Model {
@@ -95,7 +94,13 @@ impl ViewTool for PaintTool {
     }
 }
 
-/// At the bottom of the view.
+/// Tells something at the bottom of the view.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the view gives to the tool.
+/// * `text` - In the language of the user.
 fn show_hint(ui: &Ui, ctx: &ToolContext, text: &str) {
     let theme = Theme::of(ui);
     let painter = ui.painter_at(ctx.view.rect);

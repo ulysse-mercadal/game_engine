@@ -1,7 +1,7 @@
 use crate::{Canvas, Dab, Pixels, Touched};
 use glam::{UVec2, Vec2};
 
-/// An image shown flat.
+/// An image shown flat. A brush that is smaller than a pixel still paints the one under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlatCanvas {
     pub size: UVec2,
@@ -12,6 +12,11 @@ pub struct FlatCanvas {
 }
 
 impl FlatCanvas {
+    /// The point of the image at a place of the screen, in pixels.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     fn to_image(self, place: Vec2) -> Vec2 {
         (place - self.origin) / self.scale
     }
@@ -23,7 +28,6 @@ impl Canvas for FlatCanvas {
         let low = low.floor().max(Vec2::ZERO).as_uvec2();
         let high = high.ceil().max(Vec2::ZERO).as_uvec2().min(self.size);
         let mut touch = |x, y, place| {
-            // A brush that is smaller than a pixel still paints the one under it.
             let index = y * self.size.x + x;
             let distance = dab.distance(place);
             let is_under = self.to_image(dab.center).floor() == Vec2::new(x as f32, y as f32);
@@ -87,27 +91,33 @@ mod tests {
         scale: 10.0,
     };
 
+    /// The pixels under a brush, in order.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - On the screen.
+    /// * `radius` - In points of the screen.
     fn touched(center: Vec2, radius: f32) -> Vec<u32> {
         let mut found = Vec::new();
         CANVAS.touch(&Dab { center, radius }, &mut |it| found.push(it.index));
         found
     }
 
+    /// A small brush between the centers of the pixels paints one.
     #[test]
     fn the_brush_touches_what_is_under_it() {
         assert_eq!(touched(Vec2::new(125.0, 65.0), 11.0), [2, 9, 10, 11, 18]);
         assert_eq!(touched(Vec2::new(100.0, 50.0), 8.0), [0]);
         assert!(touched(Vec2::new(500.0, 50.0), 8.0).is_empty());
-        // Between the centers of the pixels.
         assert_eq!(touched(Vec2::new(121.0, 61.0), 1.0), [10]);
         assert_eq!(CANVAS.at(Vec2::new(121.0, 61.0)), Some(Vec2::new(2.1, 1.1)));
         assert_eq!(CANVAS.at(Vec2::new(99.0, 61.0)), None);
     }
 
+    /// One column has a slightly different color, and another one is far from it.
     #[test]
     fn an_area_stops_at_another_color() {
         let mut bytes = [10, 10, 10, 255].repeat(32);
-        // A column with a slightly different color, then one with another.
         for y in 0..4 {
             bytes[(y * 8 + 2) * 4] = 13;
             bytes[(y * 8 + 5) * 4] = 200;

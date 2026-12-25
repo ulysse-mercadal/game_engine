@@ -107,13 +107,22 @@ pub struct Held {
 }
 
 impl PaintSettings {
-    /// `None` while no plugin has a brush.
+    /// The current brush. `None` while no plugin has one.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins bring to the editor.
     pub fn kind(&self, extensions: &Extensions) -> Option<BrushKind> {
         let all = brushes(extensions);
         let chosen = all.iter().find(|brush| brush.id == self.brush);
         chosen.or(all.first()).copied()
     }
 
+    /// What a brush remembers, or how it starts.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The brush.
     pub fn values(&self, kind: &BrushKind) -> BrushValues {
         let known = self.brushes.get(kind.id).cloned();
         known.unwrap_or_else(|| BrushValues {
@@ -125,11 +134,22 @@ impl PaintSettings {
         })
     }
 
+    /// The same, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The brush.
     pub fn values_mut(&mut self, kind: &BrushKind) -> &mut BrushValues {
         let values = self.values(kind);
         self.brushes.entry(kind.id.to_owned()).or_insert(values)
     }
 
+    /// A brush with what it remembers. `None` if a plugin that it needs is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The brush.
+    /// * `extensions` - What the plugins bring to the editor.
     pub fn hold(&self, kind: BrushKind, extensions: &Extensions) -> Option<Held> {
         let values = self.values(&kind);
         let blends = blend_modes(extensions);

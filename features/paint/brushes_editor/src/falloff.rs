@@ -3,6 +3,7 @@
 use paint_editor_types::FalloffShape;
 use paint_types::Falloff;
 
+/// Every curve, in the order of the menu.
 pub fn all() -> impl Iterator<Item = FalloffShape> {
     let all: [(&'static str, &'static str, Falloff); 9] = [
         ("brushes.smooth", "Smooth curve", smooth),
@@ -29,20 +30,40 @@ pub fn all() -> impl Iterator<Item = FalloffShape> {
         })
 }
 
+/// Goes down slowly at both ends.
+///
+/// # Arguments
+///
+/// * `distance` - From 0 at the center to 1 at the border.
 fn smooth(distance: f32) -> f32 {
     let near = 1.0 - distance;
     near * near * (3.0 - 2.0 * near)
 }
 
+/// The same, even slower at both ends.
+///
+/// # Arguments
+///
+/// * `distance` - From 0 at the center to 1 at the border.
 fn smoother(distance: f32) -> f32 {
     let near = 1.0 - distance;
     near.powi(3) * (near * (near * 6.0 - 15.0) + 10.0)
 }
 
+/// The height of a half of a ball.
+///
+/// # Arguments
+///
+/// * `distance` - From 0 at the center to 1 at the border.
 fn sphere(distance: f32) -> f32 {
     (1.0 - distance * distance).max(0.0).sqrt()
 }
 
+/// Goes down fast, then slowly.
+///
+/// # Arguments
+///
+/// * `distance` - From 0 at the center to 1 at the border.
 fn inverse_square(distance: f32) -> f32 {
     let near = 1.0 - distance;
     near * (2.0 - near)

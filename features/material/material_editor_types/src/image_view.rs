@@ -60,12 +60,20 @@ impl ImagePlace {
     }
 
     /// Where texture coordinates are.
+    ///
+    /// # Arguments
+    ///
+    /// * `uv` - Texture coordinates.
     pub fn on_screen(&self, uv: Vec2) -> Pos2 {
         let place = self.origin + uv * self.size.as_vec2() * self.scale;
         pos2(place.x, place.y)
     }
 
     /// The texture coordinates of a place.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
     pub fn uv(&self, place: Pos2) -> Vec2 {
         (to_vec(place) - self.origin) / self.scale / self.size.as_vec2()
     }
@@ -82,8 +90,14 @@ impl ImageView {
         self.view = None;
     }
 
-    /// Follows the mouse: the middle and right buttons slide the image, the wheel makes it
-    /// larger, and Home shows all of it. `size` is the one of the image, in pixels.
+    /// Follows the mouse: the middle and right buttons slide the image, the wheel makes it larger,
+    /// and Home shows all of it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `response` - The place of the panel.
+    /// * `size` - The size of the image, in pixels.
     pub fn follow(&mut self, ui: &Ui, response: &Response, size: UVec2) -> ImagePlace {
         let area = response.rect;
         self.navigate(ui, response, size);
@@ -93,6 +107,13 @@ impl ImageView {
 
     /// Draws an image of the project behind what the panel shows. Without a name, only squares
     /// show where it would be.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `place` - Where the image is on the screen.
+    /// * `assets` - The files of the project that are loaded.
+    /// * `name` - The image, if there is one.
     pub fn draw(&mut self, ui: &Ui, place: &ImagePlace, assets: &Assets, name: Option<&str>) {
         let painter = ui.painter_at(place.area);
         painter.rect_filled(place.area, 0.0, Theme::of(ui).field);
@@ -118,6 +139,13 @@ impl ImageView {
     }
 
     /// Sends the image to the graphics card, or only what changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `name` - The image, by name.
+    /// * `origin` - See [`Assets::origin`].
+    /// * `image` - The image.
     fn load(&mut self, ctx: &Context, name: &str, origin: u64, image: &Image) -> TextureId {
         let is_same = |shown: &&mut ShownImage| shown.name == name && shown.origin == origin;
         let shown = self.shown.as_mut().filter(is_same);
@@ -156,6 +184,13 @@ impl ImageView {
         shown.texture.id()
     }
 
+    /// Moves the image and makes it larger, as the mouse asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `response` - The place of the panel.
+    /// * `size` - The size of the image, in pixels.
     fn navigate(&mut self, ui: &Ui, response: &Response, size: UVec2) {
         let area = response.rect;
         let is_held = |button| response.dragged_by(button);
@@ -189,17 +224,32 @@ impl ImageView {
 }
 
 /// Whether the graphics card can show an image to the window at once.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `image` - The image.
 pub fn can_show(ui: &Ui, image: &Image) -> bool {
     let largest = ui.input(|input| input.max_texture_side) as u32;
     image.size().into_iter().all(|side| side <= largest)
 }
 
+/// The same place, for calculations.
+///
+/// # Arguments
+///
+/// * `place` - On the screen.
 fn to_vec(place: Pos2) -> Vec2 {
     Vec2::new(place.x, place.y)
 }
 
 impl FlatView {
     /// Shows the whole image.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The size of the image, in pixels.
+    /// * `area` - The place of the panel.
     fn fit(size: UVec2, area: Rect) -> Self {
         let size = size.as_vec2();
         let room = Vec2::new(area.width(), area.height()) - 2.0 * MARGIN;
@@ -211,13 +261,24 @@ impl FlatView {
         }
     }
 
-    /// Keeps what is at a place, which starts from the center of the panel.
+    /// Makes the image larger or smaller around a place.
+    ///
+    /// # Arguments
+    ///
+    /// * `factor` - How many times larger.
+    /// * `place` - What stays there, from the center of the panel.
     fn zoom(&mut self, factor: f32, place: Vec2) {
         let scale = (self.scale * factor).clamp(*ZOOM.start(), *ZOOM.end());
         self.offset = place + (self.offset - place) * scale / self.scale;
         self.scale = scale;
     }
 
+    /// Where the image is on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The size of the image, in pixels.
+    /// * `area` - The place of the panel.
     fn place(&self, size: UVec2, area: Rect) -> ImagePlace {
         ImagePlace {
             area,
@@ -228,6 +289,12 @@ impl FlatView {
     }
 }
 
+/// A part of an image, for the graphics card.
+///
+/// # Arguments
+///
+/// * `image` - The image.
+/// * `area` - The part to copy.
 fn to_picture(image: &Image, area: Area) -> ColorImage {
     let size = area.size.map(|side| side as usize);
     ColorImage::from_rgba_unmultiplied(size, &image.copy(area))

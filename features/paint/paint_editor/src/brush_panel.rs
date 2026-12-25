@@ -53,6 +53,15 @@ impl Panel for BrushPanel {
     }
 }
 
+/// The fields to choose the image to paint, or to create it. Nothing can be changed while the game
+/// runs, since it would not be undone with the rest when the game stops.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `settings` - What the user chose to paint with.
+/// * `target` - What is painted, or what the user should do first.
 fn texture_fields(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -86,7 +95,6 @@ fn texture_fields(
         Err(Missing::Pixels) => return caption(ui, tr("The texture is not read.")),
         Ok(_) => return,
     }
-    // It would not be undone with the rest when the game stops.
     if ctx.game != GameState::Stopped {
         return caption(ui, tr("Stop the game to paint."));
     }
@@ -107,7 +115,12 @@ fn texture_fields(
     }
 }
 
-/// For an object that has several.
+/// The field to choose which material to paint, for an object that has several.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
 fn choose_material(ui: &mut Ui, ctx: &mut PanelContext) {
     let Some(object) = ctx.selection.main() else {
         return;
@@ -127,6 +140,13 @@ fn choose_material(ui: &mut Ui, ctx: &mut PanelContext) {
     }
 }
 
+/// The field to choose which image of the material to paint.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `settings` - What the user chose to paint with.
 fn choose_part(ui: &mut Ui, extensions: &Extensions, settings: &mut PaintSettings) {
     let all = slots(extensions);
     let mut parts = Vec::new();
@@ -147,6 +167,14 @@ fn choose_part(ui: &mut Ui, extensions: &Extensions, settings: &mut PaintSetting
     }
 }
 
+/// The settings of the current brush.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `settings` - What the user chose to paint with.
+/// * `is_color` - Whether the image has colors, rather than levels.
 fn brush_fields(
     ui: &mut Ui,
     extensions: &Extensions,
@@ -218,6 +246,12 @@ fn brush_fields(
     }
 }
 
+/// The two colors, and the button to swap them.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `settings` - What the user chose to paint with.
 fn color_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     let labels = [tr("Color"), tr("Other color")];
     for (label, value) in labels.into_iter().zip(&mut settings.colors) {
@@ -233,7 +267,12 @@ fn color_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     }
 }
 
-/// Something that is not a color, such as how rough a surface is.
+/// The two levels, to paint something that is not a color, such as how rough a surface is.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `settings` - What the user chose to paint with.
 fn level_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     let level = Number {
         range: 0.0..=1.0,
@@ -249,12 +288,23 @@ fn level_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     }
 }
 
+/// Whether the user just swapped the two colors.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
 fn swap_button(ui: &mut Ui) -> bool {
     let name = tr("Swap");
     let field = |ui: &mut Ui| icon_button(ui, Icon::Swap, name).clicked();
     Property::new(name).show(ui, field).0
 }
 
+/// How the brush follows the model.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `settings` - What the user chose to paint with.
 fn surface_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     for (axis, is_on) in ["X", "Y", "Z"].into_iter().zip(&mut settings.symmetry) {
         check_field(ui, &tr_with("Symmetry {axis}", &[("axis", &axis)]), is_on);
@@ -274,6 +324,14 @@ fn surface_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     settings.margin = margin.round() as u32;
 }
 
+/// A line with a number.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `label` - Its name, in the language of the user.
+/// * `value` - The number, which the user can change.
+/// * `options` - Its limits and its unit.
 fn number_field(ui: &mut Ui, label: &str, value: &mut f32, options: &Number) {
     let field = |ui: &mut Ui| number(ui, label, f64::from(*value), options);
     if let Some(edited) = Property::new(label).show(ui, field).0 {
@@ -281,6 +339,13 @@ fn number_field(ui: &mut Ui, label: &str, value: &mut f32, options: &Number) {
     }
 }
 
+/// A line with a box to check.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `label` - Its name, in the language of the user.
+/// * `value` - Whether it is checked. The user can change it.
 fn check_field(ui: &mut Ui, label: &str, value: &mut bool) {
     if Property::new(label)
         .show(ui, |ui| check_row(ui, label, *value))
@@ -290,7 +355,14 @@ fn check_field(ui: &mut Ui, label: &str, value: &mut bool) {
     }
 }
 
-/// `all` has the id and the name of each one.
+/// A line with a menu to choose one of several things.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `label` - Its name, in the language of the user.
+/// * `all` - The id and the name of each one.
+/// * `id` - The one that is chosen. The user can change it.
 fn choose(ui: &mut Ui, label: &str, all: &[(&'static str, &'static str)], id: &mut String) {
     let names: Vec<_> = all.iter().map(|(_, label)| tr(label)).collect();
     let current = all.iter().position(|(known, _)| known == id).unwrap_or(0);

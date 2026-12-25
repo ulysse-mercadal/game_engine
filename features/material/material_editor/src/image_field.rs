@@ -29,6 +29,13 @@ pub struct Edited<'a> {
 }
 
 /// A field to choose the image, and how it covers the surface.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `edited` - The material, and what uses it.
+/// * `slot` - Which image of the material it is.
 pub fn image_field(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot) {
     let current = slot.image_of(edited.material);
     let label = tr(slot.label);
@@ -60,6 +67,11 @@ pub fn image_field(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited, slot: &
 }
 
 /// Why the image does not show.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `path` - The file, from the folder of the project.
 fn problem(ctx: &PanelContext, path: &str) -> Option<String> {
     let files = ctx.world.resource::<MaterialFiles>()?;
     match files.state(path) {
@@ -68,11 +80,23 @@ fn problem(ctx: &PanelContext, path: &str) -> Option<String> {
     }
 }
 
+/// The image that the user just dropped on the field.
+///
+/// # Arguments
+///
+/// * `field` - The place of the field.
 fn dropped(field: &Response) -> Option<Wish> {
     let file = field.dnd_release_payload::<DraggedFile>()?;
     is_image_file(&file.path).then(|| Wish::Use(Some(file.path.clone())))
 }
 
+/// The menu of the field. Returns what the user chose.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `current` - The image that is there.
+/// * `edited` - The material, and what uses it.
 fn image_menu(ui: &mut Ui, current: Option<&str>, edited: &Edited) -> Option<Wish> {
     let mut wish = None;
     let size = tr_with("New image, {size} pixels", &[("size", &edited.size)]);
@@ -98,6 +122,14 @@ fn image_menu(ui: &mut Ui, current: Option<&str>, edited: &Edited) -> Option<Wis
     wish
 }
 
+/// Does what the user asked for.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `edited` - The material, and what uses it.
+/// * `slot` - Which image of the material it is.
+/// * `wish` - What the user asked for.
 fn fulfil(ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot, wish: Wish) {
     match wish {
         Wish::Create => {
@@ -127,7 +159,15 @@ fn fulfil(ctx: &mut PanelContext, edited: &Edited, slot: &MaterialSlot, wish: Wi
     }
 }
 
-/// How the image goes on out of its borders, and between its pixels.
+/// How the image goes on out of its borders, and between its pixels. Nothing is chosen if the axes
+/// are not the same. The materials that use the image are put back too, because this is written in
+/// their files.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `path` - The file, from the folder of the project.
 fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
     let Some(assets) = ctx.world.resource::<Assets>() else {
         return;
@@ -148,7 +188,6 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
     let wraps = [Wrap::Repeat, Wrap::Mirror, Wrap::Clamp];
     let names = [tr("Repeated"), tr("Mirrored"), tr("Stretched")];
     let position = |wrap| wraps.iter().position(|it| *it == wrap);
-    // Several values if the axes are not the same.
     let is_same = image.wrap[0] == image.wrap[1];
     let current = position(image.wrap[0]).filter(|_| is_same);
     let label = tr("Borders");
@@ -171,13 +210,18 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
             path: path.to_owned(),
             image: Some(image),
         })];
-        // Their files are where this is written.
         changes.extend(materials_with(ctx, &assets, path));
         ctx.commands.run(tr("Image of a material"), Batch(changes));
     }
 }
 
 /// Puts back each material that uses an image, for it to be saved.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `assets` - The files of the project that are loaded.
+/// * `image` - The file of the image.
 fn materials_with(ctx: &PanelContext, assets: &Assets, image: &str) -> Vec<Box<dyn Command>> {
     let Some(files) = ctx.world.resource::<MaterialFiles>() else {
         return Vec::new();

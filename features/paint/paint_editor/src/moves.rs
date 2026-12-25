@@ -14,6 +14,11 @@ pub enum Move {
 }
 
 impl Move {
+    /// `None` for what is not about the left button or the place of the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `event` - What the window received.
     fn of(event: &Event) -> Option<Self> {
         match event {
             Event::PointerMoved(place) => Some(Self::To(*place)),
@@ -30,6 +35,7 @@ impl Move {
         }
     }
 
+    /// Where the mouse was, on the screen.
     pub fn place(&self) -> Pos2 {
         match self {
             Self::Press(place, _) | Self::To(place) | Self::Release(place) => *place,
@@ -37,12 +43,20 @@ impl Move {
     }
 }
 
-/// In the order of the frame.
+/// What the mouse did during the frame, in order.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
 pub fn moves(ui: &Ui) -> Vec<Move> {
     ui.input(|input| input.events.iter().filter_map(Move::of).collect())
 }
 
 /// What comes from the first time that the button goes down.
+///
+/// # Arguments
+///
+/// * `moves` - What the user did, in order.
 pub fn from_press(mut moves: Vec<Move>) -> Vec<Move> {
     let is_press = |it: &Move| matches!(it, Move::Press(..));
     let start = moves.iter().position(is_press).unwrap_or(moves.len());
@@ -67,12 +81,21 @@ pub fn by_press(moves: Vec<Move>) -> Vec<Vec<Move>> {
 
 /// Whether the mouse went too far for a click before the button went up. The first move is the
 /// press.
+///
+/// # Arguments
+///
+/// * `moves` - What the user did, in order.
 pub fn is_drag(moves: &[Move]) -> bool {
     let is_far = |it: &Move| it.place().distance(moves[0].place()) > CLICK;
     let is_held = |it: &&Move| !matches!(it, Move::Release(_));
     moves.iter().take_while(is_held).any(is_far)
 }
 
+/// Whether the button went up.
+///
+/// # Arguments
+///
+/// * `moves` - What the user did, in order.
 pub fn has_release(moves: &[Move]) -> bool {
     moves.iter().any(|it| matches!(it, Move::Release(_)))
 }
@@ -82,10 +105,20 @@ mod tests {
     use super::*;
     use editor_api::egui::pos2;
 
+    /// The button goes down.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - How far from the left.
     fn press(x: f32) -> Move {
         Move::Press(pos2(x, 0.0), Modifiers::NONE)
     }
 
+    /// The mouse goes somewhere.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - How far from the left.
     fn to(x: f32) -> Move {
         Move::To(pos2(x, 0.0))
     }

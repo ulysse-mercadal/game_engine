@@ -38,7 +38,20 @@ pub enum Missing {
 }
 
 impl Target {
-    /// Or what the user should do.
+    /// What the user paints. A material that cannot be read gets no new image, which would replace
+    /// its file.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `selection` - What the user selected.
+    /// * `session` - What the panels keep while the editor runs.
+    /// * `settings` - What the user chose to paint with.
+    /// * `extensions` - What the plugins bring to the editor.
+    ///
+    /// # Errors
+    ///
+    /// Says what the user should do for something to be painted.
     pub fn find(
         world: WorldView,
         selection: &Selection,
@@ -61,7 +74,6 @@ impl Target {
         let assets = world.resource::<Assets>();
         let assets = assets.ok_or(tr("There is nothing to paint."))?;
         let material = assets.get::<Material>(&user.material).cloned();
-        // A new image would replace the file of a material that cannot be read.
         let is_lost = material.is_none() && !user.material.is_empty();
         let material = material.unwrap_or_default();
         let image = slot.image_of(&material);
@@ -84,7 +96,13 @@ impl Target {
         })
     }
 
-    /// Gives the object an image to paint, in a material that can be changed.
+    /// Gives the object an image to paint, in a material that can be changed. A material of a model
+    /// may already have the image, which is only copied then.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `size` - The side of the image, in pixels.
     pub fn create_image(&self, world: WorldView, size: u32) -> Option<Batch> {
         let assets = world.resource::<Assets>()?;
         let name = &self.user.material;
@@ -99,7 +117,6 @@ impl Target {
         } else {
             make_editable(&assets, name, |path| assign(&parts_with(world, name), path))
         };
-        // A material of a model may already have the image, which is only copied then.
         if self.slot.image_of(&new.material).is_some() {
             return Some(new.changes);
         }
@@ -109,6 +126,11 @@ impl Target {
 }
 
 /// The first one until the user chooses.
+///
+/// # Arguments
+///
+/// * `settings` - What the user chose to paint with.
+/// * `extensions` - What the plugins bring to the editor.
 fn chosen_slot(
     settings: &PaintSettings,
     extensions: &Extensions,

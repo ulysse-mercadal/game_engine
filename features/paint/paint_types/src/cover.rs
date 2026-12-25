@@ -25,15 +25,34 @@ const TOLERANCE: f32 = 1e-4;
 impl Cover {
     /// Calls `found` with the position of each pixel whose center is in the triangle, and how
     /// close it is to each corner. The sum of these numbers is 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangle` - The triangle.
+    /// * `found` - Gets each pixel.
     pub fn visit(&self, triangle: &UvTriangle, found: impl FnMut(u32, Vec3)) {
         self.visit_near(triangle, &triangle.0, REACH, found);
     }
 
     /// The same, near some points only.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangle` - The triangle.
+    /// * `part` - The points, as how close each one is to the corners of the triangle.
+    /// * `found` - Gets each pixel.
     pub fn visit_part(&self, triangle: &UvTriangle, part: &[Vec2], found: impl FnMut(u32, Vec3)) {
         self.visit_near(triangle, part, PART_REACH, found);
     }
 
+    /// Finds the pixels of a triangle around some points of the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - The corners of the triangle, in texture coordinates.
+    /// * `part` - The points, in texture coordinates.
+    /// * `reach` - How far a pixel can be, in pixels.
+    /// * `found` - Gets each pixel, with how close it is to each corner.
     fn visit_near(
         &self,
         UvTriangle(corners): &UvTriangle,
@@ -77,6 +96,10 @@ impl Cover {
     }
 
     /// Past the borders of an image that is not repeated, only the first pixels count.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - In pixels, before the image is repeated.
     fn shown(&self, point: Vec2) -> Vec2 {
         let limit = |axis: usize| match self.wrap[axis] {
             Wrap::Clamp => point[axis].clamp(-1.0, self.size[axis] as f32 + 1.0),
@@ -85,6 +108,12 @@ impl Cover {
         Vec2::new(limit(0), limit(1))
     }
 
+    /// The number of a pixel once the image is repeated.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Its column, that may be out of the image.
+    /// * `y` - Its row, that may be out of the image.
     fn index(&self, x: i32, y: i32) -> u32 {
         let [x, y] = [(x, 0), (y, 1)].map(|(place, axis)| {
             let side = self.size[axis] as i32;
@@ -102,6 +131,10 @@ impl Cover {
     }
 
     /// The point of the image, in pixels, that is shown for these coordinates.
+    ///
+    /// # Arguments
+    ///
+    /// * `uv` - Texture coordinates.
     pub fn point(&self, uv: Vec2) -> Vec2 {
         let point = uv * self.size.as_vec2();
         let pixel = point.floor();
@@ -111,12 +144,24 @@ impl Cover {
     }
 
     /// Whether a triangle is so large that it surely shows the whole image.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - A corner, in texture coordinates.
+    /// * `b` - The second corner.
+    /// * `c` - The third corner.
     pub fn is_whole(&self, UvTriangle([a, b, c]): &UvTriangle) -> bool {
         (*b - *a).perp_dot(*c - *a).abs() > 16.0 && !self.wrap.contains(&Wrap::Clamp)
     }
 }
 
-/// Where a row enters and leaves a triangle. A bit more is taken for the tolerance.
+/// Where a row enters and leaves a triangle. A bit more is taken for the tolerance. A side that is
+/// flat is whole in its row.
+///
+/// # Arguments
+///
+/// * `corners` - In pixels.
+/// * `row` - The middle of the row, in pixels.
 fn row_of(corners: [Vec2; 3], row: f32) -> Option<(f32, f32)> {
     let [a, b, c] = corners;
     let ends = [(a, b), (b, c), (c, a)].into_iter().filter_map(|(a, b)| {
@@ -126,7 +171,6 @@ fn row_of(corners: [Vec2; 3], row: f32) -> Option<(f32, f32)> {
             return None;
         }
         let part = ((row - a.y) / (b.y - a.y)).clamp(0.0, 1.0);
-        // The whole side is in the row.
         let part = if part.is_nan() {
             0.0..=1.0
         } else {
@@ -142,6 +186,12 @@ fn row_of(corners: [Vec2; 3], row: f32) -> Option<(f32, f32)> {
 mod tests {
     use super::*;
 
+    /// The pixels of a triangle, on an image of 4 by 2.
+    ///
+    /// # Arguments
+    ///
+    /// * `wrap` - How the image goes on out of its borders.
+    /// * `corners` - In texture coordinates.
     fn found(wrap: Wrap, corners: [[f32; 2]; 3]) -> Vec<u32> {
         let cover = Cover {
             size: UVec2::new(4, 2),
@@ -157,11 +207,11 @@ mod tests {
         found
     }
 
+    /// The order of the corners does not matter.
     #[test]
     fn a_triangle_shows_the_pixels_in_it() {
         let corners = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
         assert_eq!(found(Wrap::Repeat, corners), [0, 1, 2, 4]);
-        // Turned the other way.
         let corners = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0]];
         assert_eq!(found(Wrap::Repeat, corners), [0, 1, 2, 4]);
         assert!(found(Wrap::Repeat, [[0.0; 2]; 3]).is_empty());
@@ -175,12 +225,12 @@ mod tests {
         assert_eq!(shown, [0, 1, 2, 3, 4, 5, 6, 7]);
     }
 
+    /// When the image does not go on, only the pixels right after the border count.
     #[test]
     fn an_image_goes_on_out_of_its_borders() {
         let corners = [[-1.0, 0.0], [0.0, 0.0], [-1.0, 1.0]];
         assert_eq!(found(Wrap::Repeat, corners), [0, 1, 2, 4]);
         assert_eq!(found(Wrap::Mirror, corners), [1, 2, 3, 7]);
-        // Only the pixels right after the border count, and none of them is in it here.
         assert_eq!(
             found(Wrap::Clamp, [[1.0, 0.0], [90.0, 0.0], [1.0, 90.0]]),
             [3, 7, 7]

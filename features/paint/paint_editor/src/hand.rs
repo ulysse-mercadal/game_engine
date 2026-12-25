@@ -74,6 +74,12 @@ pub struct Hand<'a> {
 
 /// What shows the image during a frame. It is only built when the brush needs it.
 pub trait Shown {
+    /// Prepares what the brush paints on.
+    ///
+    /// # Arguments
+    ///
+    /// * `surfaces` - What was already computed to show the image.
+    /// * `settings` - What the user chose to paint with.
     fn canvases<'a>(
         &self,
         surfaces: &'a mut Surfaces,
@@ -81,6 +87,12 @@ pub trait Shown {
     ) -> Vec<&'a dyn Canvas>;
 
     /// The source for a place of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `surfaces` - What was already computed to show the image.
+    /// * `settings` - What the user chose to paint with.
+    /// * `place` - On the screen.
     fn source_at(
         &self,
         surfaces: &mut Surfaces,
@@ -89,6 +101,10 @@ pub trait Shown {
     ) -> Option<Source>;
 
     /// Where a source is on the screen, if it is there.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - What a brush copies.
     fn place_of(&self, source: &Source) -> Option<Vec2>;
 
     /// Whether a click selects something else instead of painting.
@@ -99,11 +115,22 @@ pub trait Shown {
     fn selects_at(&self, place: Pos2) -> bool;
 }
 
+/// The same place, for calculations.
+///
+/// # Arguments
+///
+/// * `place` - On the screen.
 pub fn to_vec(place: Pos2) -> Vec2 {
     Vec2::new(place.x, place.y)
 }
 
 /// Whether the user just pressed a key with exactly these modifiers, not while writing.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `modifiers` - The keys to hold, and no others.
+/// * `key` - The key to press.
 fn is_pressed(ui: &Ui, modifiers: Modifiers, key: Key) -> bool {
     let is_busy = ui.ctx().text_edit_focused() || ui.memory(|it| it.top_modal_layer().is_some());
     !is_busy
@@ -114,8 +141,14 @@ fn is_pressed(ui: &Ui, modifiers: Modifiers, key: Key) -> bool {
 }
 
 impl Hand<'_> {
-    /// Returns whether the mouse is for the brush. `is_free` tells that a click would not select
-    /// something else.
+    /// Does what the mouse and the keyboard ask for. Returns whether the mouse is for the brush.
+    /// The frame where the button goes up is still for the brush.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `shown` - What is under the mouse.
+    /// * `is_free` - Whether a click would not select something else.
     pub fn work(&mut self, ui: &Ui, shown: &impl Shown, is_free: bool) -> bool {
         if self.adjust(ui) {
             return true;
@@ -128,7 +161,6 @@ impl Hand<'_> {
             return !is_click_elsewhere;
         }
         let is_down = ui.input(|input| input.pointer.primary_down());
-        // The frame where the button goes up is still for the brush.
         let was_held = self.painting.is_held;
         self.painting.is_held = was_held && is_down;
         let is_taken = self.press(ui, shown, moves) || was_held;
@@ -239,7 +271,8 @@ impl Hand<'_> {
     }
 
     /// Starts a stroke if the button went down. Returns whether it was for the brush. A click on
-    /// something else selects it, but a stroke may start there.
+    /// something else selects it, but a stroke may start there. Alt is for turning around the
+    /// object. The button may also have gone up while the view was hidden.
     ///
     /// # Arguments
     ///
@@ -251,8 +284,6 @@ impl Hand<'_> {
         let Some(Move::Press(place, modifiers)) = moves.first().copied() else {
             return false;
         };
-        // Alt is for turning around the object. The button may also have gone up while the view was
-        // hidden.
         let is_lost = !has_release(&moves) && !ui.input(|input| input.pointer.primary_down());
         if modifiers.alt || is_lost {
             return false;
@@ -269,6 +300,13 @@ impl Hand<'_> {
         true
     }
 
+    /// Does what a key that was just pressed asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `shown` - What is under the mouse.
+    /// * `pointer` - Where the mouse is, on the screen.
     fn keys(&mut self, ui: &Ui, shown: &impl Shown, pointer: Pos2) {
         let plain = Modifiers::NONE;
         let kind = self.settings.kind(self.extensions);
@@ -301,16 +339,25 @@ impl Hand<'_> {
         }
     }
 
+    /// Changes the size of the brush, in its limits.
+    ///
+    /// # Arguments
+    ///
+    /// * `radius` - In points of the screen.
     fn set_radius(&mut self, radius: f32) {
         self.settings.radius = radius.clamp(*RADIUS.start(), *RADIUS.end());
     }
 
-    /// The mouse changes the size or the strength of the brush, until a click.
+    /// The mouse changes the size or the strength of the brush, until a click. Returns whether it
+    /// does. Nothing happens if the other panel started it. That click does not paint.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
     fn adjust(&mut self, ui: &Ui) -> bool {
         let Some(adjusting) = self.settings.adjusting else {
             return false;
         };
-        // The other panel started it.
         if !self.response.rect.contains(adjusting.start) {
             return false;
         }
@@ -334,13 +381,22 @@ impl Hand<'_> {
         }
         if is_done || is_canceled {
             self.settings.adjusting = None;
-            // The click must not paint.
             self.painting.is_held = true;
         }
         self.draw_brush(ui, adjusting.start);
         true
     }
 
+    /// Paints from a press, or chooses what to copy. If the other panel was hidden before the end
+    /// of its stroke, that stroke ends first.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `shown` - What is under the mouse.
+    /// * `place` - Where the button went down, on the screen.
+    /// * `modifiers` - The keys that are held.
+    /// * `moves` - What the user did since the press.
     fn start_stroke(
         &mut self,
         ui: &Ui,
@@ -352,7 +408,6 @@ impl Hand<'_> {
         let Some(held) = self.held(modifiers) else {
             return;
         };
-        // The other panel was hidden before the end of its stroke.
         if let Some(old) = self.painting.stroke.take().filter(|it| self.is_current(it)) {
             return self.finish(old);
         }
@@ -383,6 +438,10 @@ impl Hand<'_> {
     }
 
     /// The current brush, or the one that comes with Shift.
+    ///
+    /// # Arguments
+    ///
+    /// * `modifiers` - The keys that are held.
     fn held(&self, modifiers: Modifiers) -> Option<Held> {
         let mut kind = self.settings.kind(self.extensions)?;
         if modifiers.shift {
@@ -392,6 +451,14 @@ impl Hand<'_> {
         self.settings.hold(kind, self.extensions)
     }
 
+    /// Prepares a stroke. `None` if there is no image to paint.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `brush` - Its id.
+    /// * `source` - From the brush to what it copies.
+    /// * `is_inverted` - Whether it paints with the other color.
     fn start(
         &mut self,
         ui: &Ui,
@@ -424,6 +491,12 @@ impl Hand<'_> {
         })
     }
 
+    /// The brush as it is at this frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `held` - What the user holds.
+    /// * `active` - The stroke that goes on.
     fn brush(&self, held: &Held, active: &Active) -> Brush {
         let index = usize::from(active.is_inverted);
         let color = match self.target.part.is_color {
@@ -444,15 +517,21 @@ impl Hand<'_> {
         }
     }
 
-    /// Moves the brush, unless the stroke is over.
+    /// Moves the brush, unless the stroke is over. It is over if something else changed the image,
+    /// because its pixels are not known anymore. It is finished if the view was hidden meanwhile,
+    /// or shows something else.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `shown` - What is under the mouse.
+    /// * `moves` - What the user did, in order.
     fn go_on(&mut self, ui: &Ui, shown: &impl Shown, moves: Vec<Move>) {
-        // If something else changed the image, the stroke does not know its pixels anymore.
         let stroke = self.painting.stroke.take();
         let Some(mut active) = stroke.filter(|active| self.is_current(active)) else {
             return;
         };
         let frame = ui.ctx().cumulative_frame_nr();
-        // The view was hidden meanwhile, or shows something else.
         let is_going_on =
             active.frame + 1 >= frame && self.target.image.as_ref() == Ok(&active.image);
         if !is_going_on {
@@ -468,7 +547,15 @@ impl Hand<'_> {
         }
     }
 
-    /// Moves the brush through each place, until the button goes up.
+    /// Moves the brush through each place, until the button goes up. The button may have gone up
+    /// out of the window, which ends the stroke too.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `shown` - What is under the mouse.
+    /// * `active` - The stroke that goes on.
+    /// * `moves` - What the user did, in order.
     fn follow(&mut self, ui: &Ui, shown: &impl Shown, mut active: Active, moves: Vec<Move>) {
         let end = moves.iter().position(|it| matches!(it, Move::Release(_)));
         let (now, later) = moves.split_at(end.map_or(moves.len(), |end| end + 1));
@@ -484,7 +571,6 @@ impl Hand<'_> {
             }
         }
         self.show(&mut active);
-        // The button may have gone up out of the window.
         let is_down = ui.input(|input| input.pointer.primary_down());
         if end.is_none() && is_down {
             self.painting.stroke = Some(active);
@@ -495,6 +581,11 @@ impl Hand<'_> {
         }
     }
 
+    /// Whether nothing but the stroke changed the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke that goes on.
     fn is_current(&self, active: &Active) -> bool {
         let is_same = |assets: &Assets| {
             let image = assets.get::<Image>(&active.image);
@@ -508,6 +599,10 @@ impl Hand<'_> {
     }
 
     /// Puts what changed in the image, without a way to undo it yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke that goes on.
     fn show(&mut self, active: &mut Active) {
         let patches = active.stroke.take_changes();
         if !patches.is_empty() {
@@ -518,6 +613,10 @@ impl Hand<'_> {
     }
 
     /// The whole stroke becomes a single change.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke that is over.
     fn finish(&mut self, active: Active) {
         let finished = active.stroke.finish();
         if finished.after.is_empty() {
@@ -533,6 +632,11 @@ impl Hand<'_> {
         self.commands.run(tr("Paint"), change);
     }
 
+    /// Takes back the whole stroke.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke to give up.
     fn cancel(&mut self, active: Active) {
         let patches = active.stroke.finish().before;
         let image = active.image;
@@ -540,6 +644,12 @@ impl Hand<'_> {
         self.painting.is_held = true;
     }
 
+    /// Paints with the color of the image from now on.
+    ///
+    /// # Arguments
+    ///
+    /// * `shown` - What is under the mouse.
+    /// * `place` - On the screen.
     fn take_color(&mut self, shown: &impl Shown, place: Vec2) {
         let canvases = shown.canvases(&mut self.painting.surfaces, self.settings);
         let point = canvases.first().and_then(|canvas| canvas.at(place));
@@ -566,7 +676,13 @@ impl Hand<'_> {
         }
     }
 
-    /// A circle for its size, and one for its strength.
+    /// A circle for its size, and one for its strength. Each circle is dark and light, to be seen
+    /// on any color.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `center` - On the screen.
     fn draw_brush(&self, ui: &Ui, center: Pos2) {
         let Some(kind) = self.settings.kind(self.extensions) else {
             return;
@@ -578,7 +694,6 @@ impl Hand<'_> {
         let painter = ui.painter_at(self.response.rect);
         let radius = self.settings.radius;
         let strength = self.settings.values(&kind).strength;
-        // Seen on any color.
         let dark = Line::new(2.5, Color32::from_black_alpha(110));
         let light = Line::new(1.2, Color32::from_white_alpha(230));
         painter.circle_stroke(center, radius, dark);

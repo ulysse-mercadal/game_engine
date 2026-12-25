@@ -56,6 +56,12 @@ pub struct Finished {
 }
 
 impl Stroke {
+    /// Starts a stroke, that has not painted anything yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `pixels` - The image as it is.
+    /// * `seams` - What follows the pixels of the model.
     pub fn new(pixels: Pixels, seams: Arc<Seams>) -> Self {
         let count = pixels.bytes().len() / 4;
         Self {
@@ -71,8 +77,15 @@ impl Stroke {
         }
     }
 
-    /// Moves the brush to a place of the screen. Each canvas shows the image in its own way,
-    /// such as the other side of a model that is painted along.
+    /// Moves the brush to a place of the screen. Each canvas shows the image in its own way, such
+    /// as the other side of a model that is painted along. The brush may have been larger before,
+    /// so the next dab may be due at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
+    /// * `brush` - What the user paints with.
+    /// * `canvases` - What shows the image, each one in its own way.
     pub fn go_to(&mut self, place: Vec2, brush: &Brush, canvases: &[&dyn Canvas]) {
         let Some(last) = self.last else {
             self.last = Some(place);
@@ -80,7 +93,6 @@ impl Stroke {
         };
         let step = (brush.radius * 2.0 * brush.spacing).max(1.0);
         let length = last.distance(place);
-        // The brush may have been larger before.
         let mut next = (step - self.traveled).max(0.0);
         while next <= length {
             let motion = (place - last) / length * step;
@@ -96,6 +108,14 @@ impl Stroke {
         self.last = Some(place);
     }
 
+    /// Paints once. Every new color comes from the pixels as they are before the dab.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - On the screen.
+    /// * `motion` - From the last place, on the screen.
+    /// * `brush` - What the user paints with.
+    /// * `canvases` - What shows the image, each one in its own way.
     fn dab(&mut self, center: Vec2, motion: Vec2, brush: &Brush, canvases: &[&dyn Canvas]) {
         let radius = brush.radius;
         let mut touched: Vec<(Touched, f32, usize)> = Vec::new();
@@ -117,7 +137,6 @@ impl Stroke {
         for (it, ..) in &touched {
             self.positions[it.index as usize] = 0;
         }
-        // Every new color comes from the pixels as they are before the dab.
         let colors: Vec<_> = touched
             .iter()
             .filter_map(|(it, amount, number)| {
@@ -140,6 +159,13 @@ impl Stroke {
     }
 
     /// Paints everything that goes with what is at a place.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - On the screen.
+    /// * `tolerance` - How far a color can be from the first one, from 0 to 1.
+    /// * `brush` - What the user paints with.
+    /// * `canvases` - What shows the image, each one in its own way.
     pub fn fill(&mut self, place: Vec2, tolerance: f32, brush: &Brush, canvases: &[&dyn Canvas]) {
         let starts = canvases.iter().filter_map(|it| Some((*it, it.at(place)?)));
         let areas = starts.map(|(canvas, start)| canvas.area(start, &self.before, tolerance));
@@ -149,6 +175,14 @@ impl Stroke {
         }
     }
 
+    /// Puts a color on a pixel, and on those that follow it.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - The number of the pixel, row by row from the top.
+    /// * `amount` - How much of the new color to put, from 0 to 1.
+    /// * `color` - Red, green and blue.
+    /// * `brush` - What the user paints with.
     fn mix(&mut self, index: u32, amount: f32, color: Vec4, brush: &Brush) {
         let strongest = &mut self.strongest[index as usize];
         let under = if brush.builds_up {
@@ -181,6 +215,7 @@ impl Stroke {
         patches
     }
 
+    /// What the whole stroke changed.
     pub fn finish(mut self) -> Finished {
         self.changed.append(&mut self.recent);
         Finished {
@@ -190,6 +225,12 @@ impl Stroke {
     }
 }
 
+/// Copies squares of an image.
+///
+/// # Arguments
+///
+/// * `pixels` - The colors of the image.
+/// * `tiles` - The column and the row of each square.
 fn patches(pixels: &Pixels, tiles: &BTreeSet<[u32; 2]>) -> Vec<Patch> {
     let size = pixels.size();
     let patches = tiles.iter().map(|tile| {
