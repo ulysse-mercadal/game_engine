@@ -1,7 +1,7 @@
 //! What the mouse and the keys do in the view of the workspace.
 
 use crate::area::Mode;
-use crate::cursor::{self, is_for_cursor};
+use crate::cursor_tool::{self, is_for_cursor};
 use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit};
 use crate::hint::show_motion;
@@ -145,7 +145,7 @@ fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
 fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
-    cursor::draw(ui, ctx);
+    cursor_tool::draw(ui, ctx);
     let ends_nothing = !std::mem::take(&mut state.ignores_mouse);
     if go_on(ui, ctx, state) {
         return true;
@@ -158,7 +158,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let action = ObjectAction::Follow(Kind::Move);
         run_on_objects(ui, ctx, state, action, "Duplicate");
     }
-    cursor::follow_mouse(ui, ctx, state);
+    cursor_tool::follow_mouse(ui, ctx, state);
     let is_over = ctx.view.contains_pointer() && keys::are_free(ui);
     let main = ctx.selection.main();
     if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {

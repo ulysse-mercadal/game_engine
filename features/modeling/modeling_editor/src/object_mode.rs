@@ -1,7 +1,7 @@
 //! What the user does to the objects without leaving the workspace.
 
 use crate::keys::{self, is_pressed};
-use crate::menus::{Line, bar, button, buttons, hold_shortcuts, menus_at_pointer};
+use crate::menus::{Line, bar, button, buttons, menus_at_pointer, shortcuts};
 use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::operations::choices;
@@ -98,7 +98,7 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
         });
     }
     if is_over {
-        hold_shortcuts(ctx.commands, &lines);
+        shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
     }
     let by_key = || {
         let mut by_key = lines.iter().filter(|_| is_over);
@@ -118,7 +118,7 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
                 ..AddMesh::default()
             });
         }
-        Some(Line::Action(action)) => action.run(ctx.commands),
+        Some(Line::Action(action)) => ctx.commands.request(action.request),
         None => {}
     }
     let by_key = OBJECT_ENTRIES.iter();

@@ -3,6 +3,7 @@
 
 mod area;
 mod cursor;
+mod cursor_tool;
 mod drag;
 mod edit_mode;
 mod files;

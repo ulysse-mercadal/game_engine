@@ -3,7 +3,6 @@
 use crate::keys;
 use crate::operations::Choice;
 use edit_mesh_types::Domain;
-use editor_api::Commands;
 use editor_api::egui::{Align, Id, KeyboardShortcut, Layout, Rect, Response, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{Button, Entry, Icon, menu, menu_at_pointer, size, tr};
 use engine_api::Extensions;
@@ -128,19 +127,16 @@ pub fn menus_at_pointer(ui: &Ui, lines: &[Line], is_over: bool) -> Option<Line> 
     chosen
 }
 
-/// Keeps the keys of the lines and of their menus for the view while the mouse is over it, so that
+/// The keys of the lines and of their menus. The view keeps them while the mouse is over it, so that
 /// they do nothing else in the editor.
 ///
 /// # Arguments
 ///
-/// * `commands` - What tells the editor to leave them.
 /// * `lines` - The lines.
-pub fn hold_shortcuts(commands: &mut Commands, lines: &[Line]) {
+pub fn shortcuts(lines: &[Line]) -> impl Iterator<Item = KeyboardShortcut> {
     let of_menus = menus_of(lines).into_iter().flat_map(|menu| menu.shortcuts);
     let of_lines = lines.iter().flat_map(Line::shortcuts);
-    for shortcut in of_menus.chain(of_lines) {
-        commands.hold_shortcut(*shortcut);
-    }
+    of_menus.chain(of_lines).copied()
 }
 
 /// A button for each menu of some lines. Returns the line that the user clicks.

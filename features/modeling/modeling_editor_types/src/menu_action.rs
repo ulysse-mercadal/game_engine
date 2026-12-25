@@ -1,8 +1,7 @@
 use crate::OperationMenu;
 use editor_api::egui::KeyboardShortcut;
 use editor_api::ui_kit::Icon;
-use editor_api::{Action, Commands};
-use std::sync::Arc;
+use editor_api::{Action, ActionRequest};
 
 engine_api::extension_point! {
     /// Lines that run an action, next to the operations in the menus of the workspace.
@@ -48,7 +47,8 @@ pub struct MenuAction {
     pub shortcuts: Vec<KeyboardShortcut>,
     /// `None` for both.
     pub work_on: Option<WorkOn>,
-    run: Arc<dyn Fn(&mut Commands) + Send + Sync>,
+    /// What it runs.
+    pub request: ActionRequest,
 }
 
 impl MenuAction {
@@ -66,7 +66,7 @@ impl MenuAction {
             menu,
             shortcuts: Vec::new(),
             work_on: None,
-            run: Arc::new(move |commands| commands.act(&action)),
+            request: ActionRequest::new(&action, None),
         }
     }
 
@@ -101,14 +101,5 @@ impl MenuAction {
     pub fn only_on(mut self, work_on: WorkOn) -> Self {
         self.work_on = Some(work_on);
         self
-    }
-
-    /// Asks for the action.
-    ///
-    /// # Arguments
-    ///
-    /// * `commands` - What runs it.
-    pub fn run(&self, commands: &mut Commands) {
-        (self.run)(commands);
     }
 }

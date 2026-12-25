@@ -3,9 +3,7 @@
 use crate::area::{Area, Mode, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls};
-use crate::menus::{
-    Line, bar, buttons, context_menu_id, entries, hold_shortcuts, menus_at_pointer,
-};
+use crate::menus::{Line, bar, buttons, context_menu_id, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, choices, given, set};
 use crate::pick::Picker;
@@ -51,7 +49,7 @@ pub fn edit(
     let lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
     let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &lines);
     if is_over {
-        hold_shortcuts(ctx.commands, &lines);
+        shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
         chosen = chosen.or(keys(ui, ctx, state, &lines));
     }
     chosen = menus_at_pointer(ui, &lines, is_over).or(chosen);
@@ -66,7 +64,7 @@ pub fn edit(
             leave_controls(ui);
             start(ui, ctx, state, edited, *choice);
         }
-        Some(Line::Action(action)) => action.run(ctx.commands),
+        Some(Line::Action(action)) => ctx.commands.request(action.request),
         None => {}
     }
 }
