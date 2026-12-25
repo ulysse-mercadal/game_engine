@@ -1,7 +1,9 @@
 //! The values that a material has for its whole surface.
 
 use editor_api::egui::{Id, Ui};
-use editor_api::ui_kit::{Edited, Number, Property, check_row, choice, color, number, tr};
+use editor_api::ui_kit::{
+    Edited, Number, Property, beside, check_row, choice, color, number, size, tr,
+};
 use glam::Vec3;
 use scene_types::{Material, Transparency};
 
@@ -11,57 +13,100 @@ const CUTOFF: f32 = 0.5;
 /// A change to the material, and the drag that it is a part of.
 pub type Change = (Material, Option<Id>);
 
-/// Returns the new material if the user changed something.
-///
-/// # Arguments
-///
-/// * `ui` - Where it is drawn.
-/// * `material` - The material.
-pub fn surface_fields(ui: &mut Ui, material: &Material) -> Option<Change> {
-    let mut form = Form {
-        material: material.clone(),
-        gesture: None,
-        is_changed: false,
-    };
-    form.color(ui);
-    let level = Number {
-        range: 0.0..=1.0,
-        has_gauge: true,
-        ..Number::default()
-    };
-    let new = Material::default();
-    form.number(ui, tr("Roughness"), &level, new.roughness, |it| {
-        &mut it.roughness
-    });
-    form.number(ui, tr("Metallic"), &level, new.metallic, |it| {
-        &mut it.metallic
-    });
-    form.number(ui, tr("Opacity"), &level, new.opacity, |it| &mut it.opacity);
-    form.transparency(ui, &level);
-    form.sides(ui);
-    form.emission(ui);
-    if material.images.normal.is_some() {
-        let strength = Number {
-            range: 0.0..=10.0,
-            ..Number::default()
-        };
-        form.number(ui, tr("Relief"), &strength, new.relief, |it| &mut it.relief);
-    }
-    if material.images.occlusion.is_some() {
-        form.number(ui, tr("Occlusion"), &level, new.occlusion, |it| {
-            &mut it.occlusion
-        });
-    }
-    form.is_changed.then_some((form.material, form.gesture))
-}
+/// What is drawn after a value, in the same line: the image that it goes with.
+pub type Side<'a> = Option<&'a mut dyn FnMut(&mut Ui)>;
 
-struct Form {
+/// What the user changes in a material, one block after the other.
+pub struct Form {
     material: Material,
     gesture: Option<Id>,
     is_changed: bool,
 }
 
 impl Form {
+    /// Starts from the material as it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `material` - The material.
+    pub fn new(material: &Material) -> Self {
+        Self {
+            material: material.clone(),
+            gesture: None,
+            is_changed: false,
+        }
+    }
+
+    /// The new material, if the user changed something.
+    pub fn change(self) -> Option<Change> {
+        self.is_changed.then_some((self.material, self.gesture))
+    }
+
+    /// The line for how rough the surface is.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `side` - Draws the image after it.
+    pub fn roughness(&mut self, ui: &mut Ui, side: Side) {
+        let new = Material::default().roughness;
+        self.number(ui, tr("Roughness"), &level(), new, side, |it| {
+            &mut it.roughness
+        });
+    }
+
+    /// The line for how metallic the surface is.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `side` - Draws the image after it.
+    pub fn metallic(&mut self, ui: &mut Ui, side: Side) {
+        let new = Material::default().metallic;
+        self.number(ui, tr("Metallic"), &level(), new, side, |it| {
+            &mut it.metallic
+        });
+    }
+
+    /// The line for how much the image of the relief shows.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `side` - Draws the image after it.
+    pub fn relief(&mut self, ui: &mut Ui, side: Side) {
+        let strength = Number {
+            range: 0.0..=10.0,
+            ..Number::default()
+        };
+        let new = Material::default().relief;
+        self.number(ui, tr("Relief"), &strength, new, side, |it| &mut it.relief);
+    }
+
+    /// The line for how much the image of the occlusion shows.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `side` - Draws the image after it.
+    pub fn occlusion(&mut self, ui: &mut Ui, side: Side) {
+        let new = Material::default().occlusion;
+        self.number(ui, tr("Occlusion"), &level(), new, side, |it| {
+            &mut it.occlusion
+        });
+    }
+
+    /// The lines about how it lets the light through.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    pub fn transparency(&mut self, ui: &mut Ui) {
+        let new = Material::default().opacity;
+        self.mode(ui);
+        self.number(ui, tr("Opacity"), &level(), new, None, |it| &mut it.opacity);
+        self.sides(ui);
+    }
     /// Changes the material if the user changed a field.
     ///
     /// # Arguments
@@ -93,6 +138,7 @@ impl Form {
     /// * `label` - Its name, in the language of the user.
     /// * `options` - Its limits and its unit.
     /// * `new` - The value of a new material, to go back to.
+    /// * `side` - Draws what goes with it.
     /// * `field` - Where it is in the material.
     fn number(
         &mut self,
@@ -100,12 +146,15 @@ impl Form {
         label: &str,
         options: &Number,
         new: f32,
+        side: Side,
         field: fn(&mut Material) -> &mut f32,
     ) {
         let value = *field(&mut self.material);
         let property = Property::new(label).changed(value != new);
-        let (edited, is_reset) =
-            property.show(ui, |ui| number(ui, label, f64::from(value), options));
+        let value = f64::from(value);
+        let (edited, is_reset) = property.show(ui, |ui| {
+            with(ui, side, |ui| number(ui, label, value, options))
+        });
         if let Some(edited) = edited {
             self.take(edited, |material, value| *field(material) = value as f32);
         }
@@ -119,11 +168,13 @@ impl Form {
     /// # Arguments
     ///
     /// * `ui` - Where it is drawn.
-    fn color(&mut self, ui: &mut Ui) {
+    /// * `side` - Draws the image after it.
+    pub fn color(&mut self, ui: &mut Ui, side: Side) {
         let label = tr("Color");
         let current = to_screen(self.material.color);
         let property = Property::new(label).changed(self.material.color != Vec3::ONE);
-        let (edited, is_reset) = property.show(ui, |ui| color(ui, label, current));
+        let (edited, is_reset) =
+            property.show(ui, |ui| with(ui, side, |ui| color(ui, label, current)));
         if let Some(edited) = edited {
             self.take(edited, |material, value| material.color = to_linear(value));
         }
@@ -138,15 +189,14 @@ impl Form {
     /// # Arguments
     ///
     /// * `ui` - Where it is drawn.
-    fn emission(&mut self, ui: &mut Ui) {
-        let strength = self.material.emission.max_element();
-        let tint = match strength > 0.0 {
-            true => self.material.emission / strength,
-            false => Vec3::ONE,
-        };
-        let label = tr("Emission");
+    /// * `side` - Draws the image after it.
+    pub fn emission(&mut self, ui: &mut Ui, side: Side) {
+        let (tint, strength) = glow(&self.material);
+        let label = tr("Color");
         let edited = Property::new(label)
-            .show(ui, |ui| color(ui, label, to_screen(tint)))
+            .show(ui, |ui| {
+                with(ui, side, |ui| color(ui, label, to_screen(tint)))
+            })
             .0;
         if let Some(edited) = edited {
             let strength = if strength > 0.0 { strength } else { 1.0 };
@@ -177,16 +227,10 @@ impl Form {
     /// # Arguments
     ///
     /// * `ui` - Where it is drawn.
-    /// * `level` - The limits of a number from 0 to 1.
-    fn transparency(&mut self, ui: &mut Ui, level: &Number) {
+    fn mode(&mut self, ui: &mut Ui) {
         let current = self.material.transparency;
-        let names = [tr("Opaque"), tr("With holes"), tr("Blended")];
-        let position = match current {
-            Transparency::None => 0,
-            Transparency::Holes(_) => 1,
-            Transparency::Blended => 2,
-        };
-        let label = tr("Transparency");
+        let (position, names) = mode_names(current);
+        let label = tr("Mode");
         let field = |ui: &mut Ui| choice(ui, label, Some(names[position]), &names);
         let property = Property::new(label).changed(position != 0);
         let (chosen, is_reset) = property.show(ui, field);
@@ -201,7 +245,7 @@ impl Form {
         }
         if let Transparency::Holes(cutoff) = current {
             let label = tr("Threshold");
-            let field = |ui: &mut Ui| number(ui, label, f64::from(cutoff), level);
+            let field = |ui: &mut Ui| number(ui, label, f64::from(cutoff), &level());
             if let Some(edited) = Property::new(label).indent(12.0).show(ui, field).0 {
                 self.take(edited, |material, value| {
                     material.transparency = Transparency::Holes(value as f32);
@@ -224,6 +268,87 @@ impl Form {
             self.reset(!value, |material, value| material.double_sided = value);
         }
     }
+}
+
+/// The limits of a number from 0 to 1.
+fn level() -> Number {
+    Number {
+        range: 0.0..=1.0,
+        has_gauge: true,
+        ..Number::default()
+    }
+}
+
+/// A control, with something after it if there is a side.
+///
+/// # Arguments
+///
+/// * `ui` - Where they are drawn.
+/// * `side` - Draws what goes after.
+/// * `control` - Draws the control.
+fn with<R>(ui: &mut Ui, side: Side, control: impl FnOnce(&mut Ui) -> R) -> R {
+    match side {
+        Some(side) => beside(ui, size::FIELD, control, side).0,
+        None => control(ui),
+    }
+}
+
+/// The color that a material sends, and how strong it is.
+///
+/// # Arguments
+///
+/// * `material` - The material.
+fn glow(material: &Material) -> (Vec3, f32) {
+    let strength = material.emission.max_element();
+    match strength > 0.0 {
+        true => (material.emission / strength, strength),
+        false => (Vec3::ONE, 0.0),
+    }
+}
+
+/// What the user reads for the ways to show what is behind, and which one it is.
+///
+/// # Arguments
+///
+/// * `current` - The one of the material.
+fn mode_names(current: Transparency) -> (usize, [&'static str; 3]) {
+    let position = match current {
+        Transparency::None => 0,
+        Transparency::Holes(_) => 1,
+        Transparency::Blended => 2,
+    };
+    (position, [tr("Opaque"), tr("With holes"), tr("Blended")])
+}
+
+/// What the block of the emission says while it is closed.
+///
+/// # Arguments
+///
+/// * `material` - The material.
+pub fn emission_summary(material: &Material) -> String {
+    let (tint, strength) = glow(material);
+    if strength == 0.0 {
+        return tr("No glow").to_owned();
+    }
+    let [red, green, blue] = to_screen(tint);
+    format!("#{red:02X}{green:02X}{blue:02X} · {strength:.2}")
+}
+
+/// What the block of the transparency says while it is closed.
+///
+/// # Arguments
+///
+/// * `material` - The material.
+pub fn transparency_summary(material: &Material) -> String {
+    let (position, names) = mode_names(material.transparency);
+    let mut texts = vec![names[position].to_owned()];
+    if material.opacity != 1.0 {
+        texts.push(format!("{:.2}", material.opacity));
+    }
+    if material.double_sided {
+        texts.push(tr("Double sided").to_owned());
+    }
+    texts.join(" · ")
 }
 
 /// From a linear color to the bytes of an image or of a picker.
@@ -256,6 +381,21 @@ fn to_linear(color: [u8; 3]) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_block_tells_what_is_not_usual() {
+        let mut material = Material::default();
+        assert_eq!(emission_summary(&material), "No glow");
+        assert_eq!(transparency_summary(&material), "Opaque");
+        material.emission = Vec3::new(2.0, 0.0, 0.0);
+        material.opacity = 0.5;
+        material.double_sided = true;
+        assert_eq!(emission_summary(&material), "#FF0000 · 2.00");
+        assert_eq!(
+            transparency_summary(&material),
+            "Opaque · 0.50 · Double sided"
+        );
+    }
 
     #[test]
     fn colors_go_to_the_screen_and_back() {

@@ -5,7 +5,7 @@ use egui_kittest::kittest::Queryable;
 use engine_api::ecs::Entity;
 use glam::Vec3;
 use light_types::PointLight;
-use scene_types::{Layer, Transform};
+use scene_types::{Layer, Name, Transform};
 
 /// A window with one selected object for each of these lists.
 fn open_with_lists<const N: usize>(all: [&[f32]; N]) -> (Window, [Entity; N]) {
@@ -142,6 +142,7 @@ fn a_temperature_starts_at_the_light_of_the_day() {
     let mut window = open();
     let lamp = find(window.state().world(), "Lamp");
     click(&mut window, "Lamp");
+    click(&mut window, "Source");
     click_box(&mut window, "Température");
     let world = window.state().world();
     let light = world.get::<PointLight>(lamp).unwrap();
@@ -192,5 +193,42 @@ fn a_light_is_limited_to_a_layer() {
     click(&mut window, "Décor");
     let world = window.state().world();
     assert_eq!(world.get::<PointLight>(lamp).unwrap().layers, ["Décor"]);
+    no_message(&window);
+}
+
+#[test]
+fn a_group_stays_open_for_the_next_object() {
+    let mut window = open();
+    let light = PointLight::default();
+    let name = Name("Other".to_owned());
+    let world = window.state_mut().world_mut();
+    let other = world.spawn((name, Transform::default(), light)).unwrap();
+    click(&mut window, "Lamp");
+    let radius = |window: &Window| {
+        let field = window.query_by_role_and_label(Role::SpinButton, "Rayon");
+        field.is_some()
+    };
+    assert!(!radius(&window), "it starts closed");
+    click(&mut window, "Source");
+    write_number(&mut window, "Rayon", "0.5");
+    window.state_mut().selection().select(other);
+    window.run_steps(3);
+    assert!(radius(&window));
+    click(&mut window, "Source");
+    click(&mut window, "Lamp");
+    assert!(!radius(&window));
+    let lamp = find(window.state().world(), "Lamp");
+    assert_eq!(light_of(&window, lamp).radius, 0.5);
+    no_message(&window);
+}
+
+#[test]
+fn components_have_a_name_in_the_language_of_the_user() {
+    let mut window = open();
+    click(&mut window, "Lamp");
+    for name in ["Placement", "Lumière ponctuelle"] {
+        assert!(is_shown(&window, name), "{name}");
+    }
+    assert!(!is_shown(&window, "PointLight"));
     no_message(&window);
 }
