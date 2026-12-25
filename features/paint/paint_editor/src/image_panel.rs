@@ -3,7 +3,7 @@ use crate::settings::{PaintSettings, Source};
 use crate::surface::Surfaces;
 use crate::target::Target;
 use crate::uv_lines::UvLines;
-use editor_api::egui::{Align, Color32, Layout, Rect, Sense, Stroke, Ui, UiBuilder, vec2};
+use editor_api::egui::{Align, Color32, Layout, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{Icon, empty_state, tool_button, tool_toggle, tr};
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Assets;
@@ -152,5 +152,9 @@ impl Shown for Flat {
             Source::Image(point) => Some(self.0.origin + *point * self.0.scale),
             Source::World(_) => None,
         }
+    }
+
+    fn selects_at(&self, _: Pos2) -> bool {
+        false
     }
 }

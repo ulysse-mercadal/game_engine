@@ -359,14 +359,16 @@ impl SceneView {
     ) {
         let area = response.rect;
         let projection = Projection::new(eye, area);
+        let world = ctx.world;
         let mut tool_context = ToolContext {
-            world: ctx.world,
+            world,
             commands: ctx.commands,
             selection: ctx.selection,
             session: ctx.session,
             extensions: ctx.extensions,
             projection: &projection,
             view: response,
+            pick: &|place| pick(world, projection.ray(place)),
         };
         let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
         let is_taken = is_taken.unwrap_or(false);
@@ -407,7 +409,6 @@ impl SceneView {
         }
         let steps = ctx.session.get_or_default::<ToolSettings>().steps();
         let step = steps.map(|steps| steps.distance);
-        let world = ctx.world;
         let distance = |ray| hit(world, ray).map(|(_, distance)| distance);
         let ahead = self.orbit.distance;
         drop_in_view(ui, response, &projection, ctx, step, ahead, distance);
