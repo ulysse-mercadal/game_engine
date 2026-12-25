@@ -248,6 +248,9 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - G, R and S move, turn and resize. E extrudes, I insets, Ctrl+B bevels and Ctrl+R cuts a
   loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis. A click or
   Enter accepts, a right click or Escape cancels.
+- J links the selected vertices by a cut across the faces. V rips the surface open towards the
+  mouse, Alt+V fills the hole too, and Alt+D pulls a new vertex along an edge.
+- Ctrl+G opens the menu of the groups of vertices.
 - O makes what is around the selection follow it.
 - The panel `Last operation` changes what was just done.
 - The other operations are in the menus over the view and in the one of the right click:

@@ -71,6 +71,20 @@ impl FlatFace {
         !is_crossed && self.contains(start.midpoint(end))
     }
 
+    /// How far a point is from the closest side.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Where it is seen.
+    pub fn to_border(&self, point: Vec2) -> f32 {
+        let distances = self.sides().map(|[a, b]| {
+            let length = a.distance_squared(b).max(f32::MIN_POSITIVE);
+            let along = ((point - a).dot(b - a) / length).clamp(0.0, 1.0);
+            point.distance(a.lerp(b, along))
+        });
+        distances.fold(f32::INFINITY, f32::min)
+    }
+
     /// How much each corner counts at a point inside of the face, so that values that change evenly
     /// over the face are right there.
     ///

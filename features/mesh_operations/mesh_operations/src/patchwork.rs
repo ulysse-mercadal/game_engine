@@ -125,13 +125,20 @@ impl<'a> Patchwork<'a> {
 
     /// The new mesh.
     pub fn finish(self) -> EditMesh {
+        self.finish_with_numbers().0
+    }
+
+    /// The new mesh, with the number that each vertex has in it. The ones that left have none.
+    pub fn finish_with_numbers(self) -> (EditMesh, Vec<Option<u32>>) {
         let count = self.mesh.count(Domain::Vertex) as u32;
         let mut builder = MeshBuilder::new(self.mesh);
         let vertices = (0..count)
             .map(|vertex| (!self.lost.contains(&vertex)).then(|| builder.copy_vertex(vertex)));
         let mut vertices: Vec<_> = vertices.collect();
-        let points = self.points.into_iter();
-        vertices.extend(points.map(|(place, from)| Some(builder.vertex(place, from))));
+        let points = (count..).zip(self.points);
+        vertices.extend(points.map(|(vertex, (place, from))| {
+            (!self.lost.contains(&vertex)).then(|| builder.vertex(place, from))
+        }));
         for (edge, ends) in (0..).zip(self.mesh.edges()) {
             let [a, b] = *ends;
             if self.gone.contains(&[a.min(b), a.max(b)]) {
@@ -162,6 +169,6 @@ impl<'a> Patchwork<'a> {
         for (around, from) in self.new {
             builder.face(moved(around).collect::<Vec<_>>(), from);
         }
-        builder.finish()
+        (builder.finish(), vertices)
     }
 }
