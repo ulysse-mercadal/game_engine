@@ -13,6 +13,7 @@ mod files;
 mod look;
 mod message;
 mod panel;
+mod party;
 mod plugin;
 mod saving;
 mod selection;
@@ -33,6 +34,7 @@ pub use files::{DraggedFile, FilePicker, FileQuestion};
 pub use look::{ComponentLook, FieldKind, FieldLook, Looks, Outline};
 pub use message::{Level, Message, Messages};
 pub use panel::{GameState, Panel, PanelContext};
+pub use party::{Party, PartyGame, PartyMember, PartyRequest};
 pub use plugin::{
     EditorPlugin, EditorRegistrar, EditorRegistration, Place, Provide, RegisteredPanel,
 };

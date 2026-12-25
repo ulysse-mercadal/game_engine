@@ -15,6 +15,7 @@ mod messages;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod panels;
+mod party;
 mod preferences;
 mod project_files;
 mod scenes;
