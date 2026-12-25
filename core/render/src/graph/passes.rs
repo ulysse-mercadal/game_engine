@@ -31,6 +31,11 @@ pub struct Source {
 }
 
 impl Passes<'_> {
+    /// The link that a pipeline would use for an output, for error messages.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - Output to name.
     pub fn link(&self, source: Source) -> Link {
         let pass = &self.all[source.pass];
         let output = &pass.desc.outputs[source.output].name;
@@ -38,6 +43,18 @@ impl Passes<'_> {
     }
 }
 
+/// Makes the passes of a pipeline from its nodes.
+///
+/// # Arguments
+///
+/// * `pipeline` - Pipeline to unroll, already checked.
+/// * `nodes` - Description of each node.
+/// * `parameters` - Current value of each parameter.
+///
+/// # Errors
+///
+/// If the link to the final image leads nowhere because of nodes that are off, or goes
+/// through the previous frame twice.
 pub fn unroll<'a>(
     pipeline: &Pipeline,
     nodes: &'a BTreeMap<String, NodeDesc>,
@@ -118,6 +135,13 @@ struct Links<'a> {
 }
 
 impl<'a> Links<'a> {
+    /// Numbers the passes of the nodes that are on.
+    ///
+    /// # Arguments
+    ///
+    /// * `pipeline` - Pipeline to unroll, already checked.
+    /// * `nodes` - Description of each node.
+    /// * `parameters` - Current value of each parameter.
     fn new(
         pipeline: &'a Pipeline,
         nodes: &'a BTreeMap<String, NodeDesc>,
@@ -143,12 +167,15 @@ impl<'a> Links<'a> {
         }
     }
 
-    /// Finds what a link really reads, going through the nodes that are off. `None`
-    /// if nothing replaces one of them.
+    /// Finds what a link really reads, going through the nodes that are off. `None` if
+    /// nothing replaces one of them, or if they form a loop.
+    ///
+    /// # Arguments
+    ///
+    /// * `link` - Link to follow.
     fn follow(&self, link: &Link) -> Result<Option<Source>, Problem> {
         let mut link = link;
         let mut previous = link.previous;
-        // Nodes that are off can form a loop, which leads nowhere.
         for _ in 0..=self.pipeline.nodes.len() {
             if let Some(pass) = self.last_pass.get(link.node.as_str()) {
                 let outputs = &self.nodes[&link.node].outputs;
@@ -174,6 +201,11 @@ impl<'a> Links<'a> {
 }
 
 /// Index of a port that is known to exist, because the pipeline was checked.
+///
+/// # Arguments
+///
+/// * `ports` - Ports of a node.
+/// * `is_it` - Tells whether a port is the right one.
 fn position<T>(ports: &[T], is_it: impl FnMut(&T) -> bool) -> usize {
     ports
         .iter()

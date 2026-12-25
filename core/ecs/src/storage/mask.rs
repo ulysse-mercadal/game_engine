@@ -10,6 +10,12 @@ pub struct ComponentMasks {
 }
 
 impl ComponentMasks {
+    /// Remembers that an entity has a component.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `component` - Index of the component.
     pub fn set(&mut self, entity: Entity, component: usize) {
         self.reserve_component(component);
         let start = entity.index() as usize * self.words_per_entity;
@@ -20,6 +26,12 @@ impl ComponentMasks {
         self.words[start + component / BITS] |= 1 << (component % BITS);
     }
 
+    /// Remembers that an entity does not have a component anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
+    /// * `component` - Index of the component.
     pub fn unset(&mut self, entity: Entity, component: usize) {
         let word = entity.index() as usize * self.words_per_entity + component / BITS;
         if component / BITS < self.words_per_entity
@@ -30,6 +42,10 @@ impl ComponentMasks {
     }
 
     /// Components of an entity, in registration order.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The entity.
     pub fn components(&self, entity: Entity) -> Vec<usize> {
         let start = entity.index() as usize * self.words_per_entity;
         let words = self
@@ -43,6 +59,11 @@ impl ComponentMasks {
             .collect()
     }
 
+    /// Makes room for a component in the mask of every entity.
+    ///
+    /// # Arguments
+    ///
+    /// * `component` - Index of the component.
     fn reserve_component(&mut self, component: usize) {
         let needed = component / BITS + 1;
         if needed <= self.words_per_entity {
@@ -62,6 +83,11 @@ impl ComponentMasks {
     }
 }
 
+/// Positions of the bits that are set, from the lowest.
+///
+/// # Arguments
+///
+/// * `word` - The bits.
 fn set_bits(mut word: u64) -> impl Iterator<Item = usize> {
     std::iter::from_fn(move || {
         if word == 0 {

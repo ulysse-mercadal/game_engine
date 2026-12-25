@@ -19,6 +19,12 @@ pub enum Change {
 
 /// Follows the change from `old` to `new`, except for the fields that `current`
 /// already changed on its own.
+///
+/// # Arguments
+///
+/// * `old` - Value of the prefab before.
+/// * `new` - Value of the prefab now.
+/// * `current` - Value of the instance.
 pub fn merge(old: &Value, new: &Value, current: &Value) -> Value {
     if current == old {
         return new.clone();
@@ -36,12 +42,25 @@ pub fn merge(old: &Value, new: &Value, current: &Value) -> Value {
 }
 
 /// Paths of the fields that differ.
+///
+/// # Arguments
+///
+/// * `old` - Value of the prefab before.
+/// * `current` - Value of the instance.
 pub fn changed_fields(old: &Value, current: &Value) -> Vec<String> {
     let mut found = Vec::new();
     find_changes(old, current, "", &mut found);
     found
 }
 
+/// Lists the paths of the fields that differ, below a path.
+///
+/// # Arguments
+///
+/// * `old` - Value of the prefab before.
+/// * `current` - Value of the instance.
+/// * `path` - Path of the values, empty for a whole component.
+/// * `found` - Receives the paths.
 fn find_changes(old: &Value, current: &Value, path: &str, found: &mut Vec<String>) {
     if old == current {
         return;
@@ -63,6 +82,11 @@ fn find_changes(old: &Value, current: &Value, path: &str, found: &mut Vec<String
 /// Fields of both values, if they can be compared one by one. This is not the case
 /// of lists, of maps with other keys or of two variants of an enum: an entry has no
 /// identity there, so they are compared as a whole.
+///
+/// # Arguments
+///
+/// * `a` - One of the values.
+/// * `b` - The other one.
 fn fields<'a>(a: &'a Value, b: &'a Value) -> Option<(&'a Fields, &'a Fields)> {
     let (a, b) = (a.as_object()?, b.as_object()?);
     a.keys().eq(b.keys()).then_some((a, b))
