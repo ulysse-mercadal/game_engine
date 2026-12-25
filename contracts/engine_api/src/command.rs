@@ -14,6 +14,12 @@ pub trait Command: Send {
     fn targets(&self) -> Vec<Entity> {
         Vec::new()
     }
+
+    /// About how much memory it takes, for one that keeps something large such as pixels. The
+    /// oldest changes are forgotten when they take too much.
+    fn bytes(&self) -> usize {
+        0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -67,6 +73,10 @@ impl Command for Batch {
         }
         done.reverse();
         Ok(Box::new(Self(done)))
+    }
+
+    fn bytes(&self) -> usize {
+        self.0.iter().map(|command| command.bytes()).sum()
     }
 
     fn targets(&self) -> Vec<Entity> {

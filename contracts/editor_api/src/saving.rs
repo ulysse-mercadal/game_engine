@@ -1,4 +1,5 @@
 use crate::WorldView;
+use engine_api::ecs::World;
 
 engine_api::extension_point! {
     /// Files that are written with the scene.
@@ -12,6 +13,16 @@ pub trait SavesFiles: Send + Sync {
     /// Called when the user saves the scene. Those that are the same on the disk are not
     /// written.
     fn files(&self, world: WorldView) -> Result<Vec<SavedFile>, String>;
+
+    /// Tells that everything that [`files`](Self::files) gave is on the disk.
+    fn saved(&self, world: &mut World, files: &[SavedFile]) {
+        _ = (world, files);
+    }
+
+    /// Goes back to what is on the disk, when the user leaves the scene without saving.
+    fn forget_changes(&self, world: &mut World) {
+        _ = world;
+    }
 }
 
 pub struct SavedFile {
