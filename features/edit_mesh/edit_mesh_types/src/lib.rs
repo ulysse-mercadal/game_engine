@@ -8,6 +8,7 @@
 mod attribute;
 mod builder;
 mod error;
+mod file;
 mod import;
 mod mesh;
 mod mix;
@@ -20,6 +21,7 @@ mod weights;
 pub use attribute::{Attribute, AttributeValue, Domain, Values, names};
 pub use builder::MeshBuilder;
 pub use error::EditMeshError;
+pub use file::FILE_EXTENSION;
 pub use mesh::{EditMesh, FaceCorners};
 pub use mix::Mix;
 pub use near::NearPoints;
