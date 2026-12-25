@@ -50,10 +50,10 @@ pub fn translate(object: &mut Object, offset: Vec3) -> Result<Vec3, Locked> {
 
 ## Shaders
 
-- ✔ The rules are the same in WGSL: `///` above every function, with its arguments, no comment
-  inside, and at most 3 conditions and loops inside each other.
-- Only the arguments of `@vertex`, `@fragment` and `@compute` functions are not described,
-  because the graphics card chooses them.
+- ✔ The rules are almost the same in WGSL: `///` above every function, even without
+  arguments, no comment inside, and at most 3 conditions and loops inside each other.
+- The arguments of `@vertex`, `@fragment` and `@compute` functions are not described: no
+  function of the shader gives them, they come from the pipeline.
 
 ## Names
 

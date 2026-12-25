@@ -95,3 +95,42 @@ fn deep() {
     let expected = "7: `deep` has more than 3 conditions and loops inside each other";
     assert_eq!(problems(source), expected);
 }
+
+#[test]
+fn functions_on_a_single_line_are_checked() {
+    let source = "\
+fn half(x: f32) -> f32 { return x * 0.5; }
+
+/// The color of a pixel.
+@fragment fn main(in: Corner) -> @location(0) vec4f {
+    return vec4f(1.0); // White.
+}
+
+@compute @workgroup_size(64) fn move_all() {}
+";
+    let expected = "1: `half` does not describe `x` in `# Arguments`\n\
+                    1: `half` says nothing about what it does\n\
+                    5: comment in the code: name things better, or move it to the documentation\n\
+                    8: `move_all` says nothing about what it does";
+    assert_eq!(problems(source), expected);
+}
+
+#[test]
+fn a_switch_is_a_single_level() {
+    let source = "\
+/// Goes through some choices.
+fn choose() {
+    for (var i = 0; i < 4; i++) {
+        while true {
+            switch i {
+                case 1: {
+                    return;
+                }
+                default: {}
+            }
+        }
+    }
+}
+";
+    assert_eq!(problems(source), "");
+}

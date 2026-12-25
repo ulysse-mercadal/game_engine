@@ -112,11 +112,11 @@ struct Other {
     sent: Meter,
     received: Meter,
 }
+
 /// How many messages a client may send in a second. It must not be able to stop the server.
 const MOST_MESSAGES: usize = 10_000;
 /// More ticks than that in a frame would make the next one even later.
 const MOST_TICKS: u32 = 8;
-
 /// How long a client waits before it comes back. The server must listen again: some systems take
 /// long to tell that nobody does.
 const RETURN_TIME: Duration = Duration::from_millis(200);
