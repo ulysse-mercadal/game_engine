@@ -13,10 +13,10 @@ use crate::prefab::{Prefab, SavedComponent};
 use crate::query::{Mut, Query, QueryData};
 use crate::relation::{OnTargetDespawn, Relation};
 use crate::resource::{Resource, Resources};
-use crate::storage::ComponentMasks;
+use crate::storage::{AnyColumn, ComponentMasks};
 use crate::tick::{Tick, Ticks};
 use atomic_refcell::{AtomicRef, AtomicRefMut};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Observers may trigger each other. Past this many rounds in a single flush,
@@ -46,7 +46,9 @@ pub struct World {
     pub(crate) entities: Entities,
     pub(crate) components: Components,
     pub(crate) events: Events,
-    masks: ComponentMasks,
+    pub(crate) masks: ComponentMasks,
+    /// Entities put aside, see [`Inactive`](crate::Inactive).
+    pub(crate) inactive: HashSet<Entity>,
     pub(crate) prefabs: BTreeMap<String, Prefab>,
     resources: Resources,
     pending: DeferredQueue,
@@ -92,6 +94,7 @@ impl World {
         let replaced = self.components.commit(prepared);
         for (component, _) in &replaced {
             self.restore_links(*component);
+            self.restore_activity(*component);
         }
         let renamed = replaced
             .into_iter()
@@ -165,6 +168,7 @@ impl World {
             self.detach(component, entity);
             self.components.column_mut(component).remove(entity);
         }
+        self.inactive.remove(&entity);
         self.entities.despawn(entity);
     }
 
@@ -184,6 +188,9 @@ impl World {
         self.notify(component, entity, Lifecycle::Removed);
         self.detach(component, entity);
         self.components.column_mut(component).remove(entity);
+        if self.decides_activity(component) {
+            self.update_activity(entity);
+        }
     }
 
     /// Everything to do before a component leaves its storage.
@@ -233,6 +240,10 @@ impl World {
             self.masks.set(entity, component);
             self.components.join_group(component, entity);
             self.notify(component, entity, Lifecycle::Added);
+            self.follow_activity(component, entity);
+        }
+        if self.decides_activity(component) {
+            self.update_activity(entity);
         }
         Ok(previous)
     }
@@ -242,7 +253,11 @@ impl World {
         self.components.typed_mut::<T>(component).row(entity)?;
         self.notify(component, entity, Lifecycle::Removed);
         self.detach(component, entity);
-        self.components.typed_mut::<T>(component).remove(entity)
+        let removed = self.components.typed_mut::<T>(component).remove(entity);
+        if self.decides_activity(component) {
+            self.update_activity(entity);
+        }
+        removed
     }
 
     pub fn has<T: Component>(&self, entity: Entity) -> bool {
@@ -278,26 +293,41 @@ impl World {
     }
 
     fn set_enabled_untyped(&mut self, component: usize, entity: Entity, enabled: bool) -> bool {
+        let changed = self.change_visibility(component, entity, enabled, |column, tick| {
+            column.set_enabled(entity, enabled, tick)
+        });
+        if self.decides_activity(component) {
+            self.update_activity(entity);
+        }
+        changed.is_some()
+    }
+
+    /// Changes one of the two states of a component with `change`, which returns the same
+    /// as [`AnyColumn::set_enabled`]. Then tells it to those who follow the component.
+    pub(crate) fn change_visibility(
+        &mut self,
+        component: usize,
+        entity: Entity,
+        is_shown: bool,
+        change: impl FnOnce(&mut dyn AnyColumn, Tick) -> Option<bool>,
+    ) -> Option<bool> {
         let tick = self.advance_tick();
-        if !enabled {
+        if !is_shown {
             self.components.leave_group(component, entity);
         }
-        let column = self.components.column_mut(component);
-        let Some(changed) = column.set_enabled(entity, enabled, tick) else {
-            return false;
-        };
+        let changed = change(self.components.column_mut(component), tick)?;
         if changed {
-            if enabled {
+            if is_shown {
                 self.components.join_group(component, entity);
             }
-            let moment = if enabled {
+            let moment = if is_shown {
                 Lifecycle::Enabled
             } else {
                 Lifecycle::Disabled
             };
             self.notify(component, entity, moment);
         }
-        true
+        Some(changed)
     }
 
     /// Keeps these components in the same order in memory, which makes queries that
@@ -322,6 +352,8 @@ impl World {
         self.components.column(component)?.value(entity)
     }
 
+    /// Whether the component itself is enabled. Queries do not see it if its entity is
+    /// not active, see [`World::is_active`].
     pub fn is_enabled<T: Component>(&self, entity: Entity) -> Option<bool> {
         self.components.borrow::<T>()?.is_enabled(entity)
     }
@@ -550,7 +582,7 @@ impl World {
         Tick(self.tick.fetch_add(1, Ordering::Relaxed) + 1)
     }
 
-    fn advance_tick(&mut self) -> Tick {
+    pub(crate) fn advance_tick(&mut self) -> Tick {
         *self.tick.get_mut() += 1;
         self.tick()
     }

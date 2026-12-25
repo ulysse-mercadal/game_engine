@@ -1,4 +1,4 @@
-use editor_api::Viewpoint;
+use editor_api::{Lens, Viewpoint};
 use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3};
 use std::f32::consts::FRAC_PI_2;
 
@@ -10,11 +10,43 @@ pub struct Orbit {
     /// Angles around the vertical axis and above the horizon, in radians.
     yaw: f32,
     pitch: f32,
+    pub is_orthographic: bool,
+}
+
+/// A plan that looks along an axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Front,
+    Right,
+    Top,
+}
+
+impl Side {
+    pub const ALL: [Self; 3] = [Self::Front, Self::Right, Self::Top];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Front => "Face",
+            Self::Right => "Droite",
+            Self::Top => "Dessus",
+        }
+    }
+
+    /// Around the vertical axis, and above the horizon.
+    fn angles(self) -> [f32; 2] {
+        match self {
+            Self::Front => [0.0, 0.0],
+            Self::Right => [FRAC_PI_2, 0.0],
+            Self::Top => [0.0, FRAC_PI_2],
+        }
+    }
 }
 
 const FIELD_OF_VIEW: f32 = 0.8;
 const MIN_DISTANCE: f32 = 0.01;
 const MAX_DISTANCE: f32 = 1e5;
+/// How far a plan sees on both sides of its target, at least.
+const PLAN_REACH: f32 = 1000.0;
 
 impl Default for Orbit {
     fn default() -> Self {
@@ -23,6 +55,7 @@ impl Default for Orbit {
             distance: 6.0,
             yaw: 0.6,
             pitch: 0.4,
+            is_orthographic: false,
         }
     }
 }
@@ -37,7 +70,7 @@ impl Orbit {
     /// Moves so that the target stays under a mouse that moved by this fraction of the
     /// height of the view.
     pub fn slide(&mut self, moved: Vec2) {
-        let height = 2.0 * self.distance * (FIELD_OF_VIEW / 2.0).tan();
+        let height = self.height();
         let offset = Vec3::new(-moved.x, moved.y, 0.0) * height;
         self.target += self.rotation() * offset;
     }
@@ -55,14 +88,47 @@ impl Orbit {
         self.distance = distance.clamp(MIN_DISTANCE, MAX_DISTANCE);
     }
 
+    pub fn look_from(&mut self, side: Side) {
+        [self.yaw, self.pitch] = side.angles();
+        self.is_orthographic = true;
+    }
+
+    /// `None` in perspective, or if the user turned since.
+    pub fn side(&self) -> Option<Side> {
+        let angles = [self.yaw, self.pitch];
+        let mut sides = Side::ALL.into_iter().filter(|_| self.is_orthographic);
+        sides.find(|side| side.angles() == angles)
+    }
+
     pub fn viewpoint(&self) -> Viewpoint {
         let rotation = self.rotation();
-        let position = self.target + rotation * Vec3::Z * self.distance;
+        // A plan starts far behind: it has to show what is in front of the target.
+        let (distance, lens, near) = match self.is_orthographic {
+            true => {
+                let reach = PLAN_REACH.max(self.distance * 10.0);
+                let lens = Lens::Orthographic {
+                    height: self.height(),
+                    far: reach * 2.0,
+                };
+                (reach, lens, 0.0)
+            }
+            false => {
+                let field_of_view = FIELD_OF_VIEW;
+                let lens = Lens::Perspective { field_of_view };
+                (self.distance, lens, self.distance * 0.01)
+            }
+        };
+        let position = self.target + rotation * Vec3::Z * distance;
         Viewpoint {
             place: Affine3A::from_rotation_translation(rotation, position),
-            field_of_view: FIELD_OF_VIEW,
-            near: self.distance * 0.01,
+            lens,
+            near,
         }
+    }
+
+    /// Of what is seen around the target.
+    fn height(&self) -> f32 {
+        2.0 * self.distance * (FIELD_OF_VIEW / 2.0).tan()
     }
 
     fn rotation(&self) -> Quat {
@@ -82,6 +148,20 @@ mod tests {
         let place = orbit.viewpoint().place;
         let ahead = place.transform_point3(Vec3::NEG_Z * orbit.distance);
         assert!(ahead.distance(orbit.target) < 1e-4);
+    }
+
+    #[test]
+    fn a_plan_shows_its_target_at_the_same_size() {
+        let mut orbit = Orbit::default();
+        let seen = |orbit: &Orbit, point| orbit.viewpoint().projection(1.0).project_point3(point);
+        orbit.look_from(Side::Top);
+        let plan = seen(&orbit, Vec3::X);
+        assert_eq!(orbit.side(), Some(Side::Top));
+        orbit.is_orthographic = false;
+        let perspective = seen(&orbit, Vec3::X);
+        assert!(plan.truncate().distance(perspective.truncate()) < 1e-4);
+        assert!((0.0..=1.0).contains(&plan.z));
+        assert_eq!(orbit.side(), None);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-use editor_api::Viewpoint;
 use editor_api::egui::{Pos2, Rect, pos2};
+use editor_api::{Lens, Viewpoint};
 use glam::{Mat4, Vec2, Vec3};
 
 #[derive(Clone, Copy, Debug)]
@@ -14,17 +14,20 @@ pub struct Ray {
 impl Ray {
     /// Goes through a point of an image, from (0, 0) at its top left to (1, 1).
     pub fn through(eye: &Viewpoint, point: Vec2, ratio: f32) -> Self {
-        let height = (eye.field_of_view / 2.0).tan();
-        let x = (point.x * 2.0 - 1.0) * height * ratio;
-        let y = (1.0 - point.y * 2.0) * height;
-        // The third number is -1, so distances are depths.
-        let direction = eye
-            .to_eye()
-            .inverse()
-            .transform_vector3(Vec3::new(x, y, -1.0));
+        let x = (point.x * 2.0 - 1.0) * ratio;
+        let y = 1.0 - point.y * 2.0;
+        // The third number of directions is -1, so distances are depths.
+        let (origin, direction) = match eye.lens {
+            Lens::Perspective { field_of_view } => {
+                let half = (field_of_view / 2.0).tan();
+                (Vec3::ZERO, Vec3::new(x * half, y * half, -1.0))
+            }
+            Lens::Orthographic { height, .. } => (Vec3::new(x, y, 0.0) * height / 2.0, Vec3::NEG_Z),
+        };
+        let to_world = eye.to_eye().inverse();
         Self {
-            origin: eye.place.translation.into(),
-            direction,
+            origin: to_world.transform_point3(origin),
+            direction: to_world.transform_vector3(direction),
             start: eye.near,
         }
     }
@@ -35,7 +38,7 @@ pub struct Projection {
     eye: Viewpoint,
     area: Rect,
     to_eye: Mat4,
-    /// Points for a length of 1 at a distance of 1.
+    /// Points for a length of 1, at a distance of 1 if it depends on it.
     scale: f32,
     near: f32,
     center: Pos2,
@@ -48,7 +51,12 @@ impl Projection {
             eye: *eye,
             area,
             to_eye: eye.to_eye(),
-            scale: area.height() / 2.0 / (eye.field_of_view / 2.0).tan(),
+            scale: match eye.lens {
+                Lens::Perspective { field_of_view } => {
+                    area.height() / 2.0 / (field_of_view / 2.0).tan()
+                }
+                Lens::Orthographic { height, .. } => area.height() / height,
+            },
             near: eye.near.max(1e-4),
             center: area.center(),
         }
@@ -91,11 +99,19 @@ impl Projection {
     /// `None` behind the eye.
     pub fn length_at(&self, point: Vec3) -> Option<f32> {
         let depth = -self.to_eye.transform_point3(point).z;
-        (depth >= self.near).then(|| depth / self.scale)
+        (depth >= self.near).then(|| 1.0 / self.scale_at(depth))
+    }
+
+    /// Points for a length of 1 at some distance.
+    fn scale_at(&self, depth: f32) -> f32 {
+        match self.eye.lens {
+            Lens::Perspective { .. } => self.scale / depth,
+            Lens::Orthographic { .. } => self.scale,
+        }
     }
 
     fn on_screen(&self, seen: Vec3) -> Pos2 {
-        let scale = self.scale / -seen.z;
+        let scale = self.scale_at(-seen.z);
         pos2(
             self.center.x + seen.x * scale,
             self.center.y - seen.y * scale,
@@ -109,10 +125,16 @@ mod tests {
     use editor_api::egui::vec2;
     use glam::{Affine3A, Quat};
 
-    fn projection() -> (Viewpoint, Projection) {
+    const PERSPECTIVE: Lens = Lens::Perspective { field_of_view: 0.8 };
+    const PLAN: Lens = Lens::Orthographic {
+        height: 4.0,
+        far: 100.0,
+    };
+
+    fn projection(lens: Lens) -> (Viewpoint, Projection) {
         let eye = Viewpoint {
             place: Affine3A::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::X),
-            field_of_view: 0.8,
+            lens,
             near: 0.1,
         };
         let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 100.0));
@@ -121,15 +143,21 @@ mod tests {
 
     #[test]
     fn a_point_is_drawn_where_it_can_be_clicked() {
-        let (_, projection) = projection();
-        let ray = projection.ray(pos2(50.0, 80.0));
-        let point = projection.point(ray.origin + ray.direction * 5.0).unwrap();
-        assert!(point.distance(pos2(50.0, 80.0)) < 1e-2, "{point:?}");
+        for lens in [PERSPECTIVE, PLAN] {
+            let (eye, projection) = projection(lens);
+            let ray = projection.ray(pos2(50.0, 80.0));
+            let place = ray.origin + ray.direction * 5.0;
+            let point = projection.point(place).unwrap();
+            assert!(point.distance(pos2(50.0, 80.0)) < 1e-2, "{point:?}");
+            // The passes put it there too.
+            let drawn = eye.projection(2.0).project_point3(place);
+            assert!((drawn.x + 0.5).abs() < 1e-4 && (drawn.y + 0.6).abs() < 1e-4);
+        }
     }
 
     #[test]
     fn a_line_stops_in_front_of_the_eye() {
-        let (eye, projection) = projection();
+        let (eye, projection) = projection(PERSPECTIVE);
         let ahead = eye.place.transform_point3(Vec3::NEG_Z * 2.0);
         let behind = eye.place.transform_point3(Vec3::new(1.0, 0.0, 3.0));
         assert_eq!(projection.point(behind), None);

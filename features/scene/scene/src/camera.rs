@@ -1,8 +1,7 @@
 use bytemuck::bytes_of;
 use engine_api::ecs::Definition;
-use glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use render_api::wgpu::{BufferDescriptor, BufferUsages, Device};
-use render_api::{ExtractContext, Extractor, RenderError, Viewpoint};
+use render_api::{ExtractContext, Extractor, Lens, RenderError, Viewpoint};
 use scene_render_types::{SceneView, ViewUniform, viewpoint};
 
 pub struct ExtractView;
@@ -38,11 +37,15 @@ fn create(device: &Device) -> SceneView {
 
 fn view(eye: Viewpoint, [width, height]: [u32; 2]) -> ViewUniform {
     let ratio = width as f32 / height as f32;
-    let lens = perspective_infinite_reverse(eye.field_of_view, ratio, eye.near);
-    let projection = lens * eye.to_eye();
+    let projection = eye.projection(ratio);
     ViewUniform {
         projection: projection.to_cols_array_2d(),
         position: eye.place.translation.to_array(),
+        is_perspective: match eye.lens {
+            Lens::Perspective { .. } => 1.0,
+            Lens::Orthographic { .. } => 0.0,
+        },
+        forward: eye.forward().to_array(),
         padding: 0.0,
         inverse: projection.inverse().to_cols_array_2d(),
     }

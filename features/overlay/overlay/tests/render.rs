@@ -3,13 +3,13 @@
 use engine::Engine;
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest};
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{Color, RenderPassDescriptor, TextureFormat};
 use render_api::{
-    CreateContext, Format, InputKind, InputPort, NodeDesc, NodeKind, Output, OutputPort,
+    CreateContext, Format, InputKind, InputPort, Lens, NodeDesc, NodeKind, Output, OutputPort,
     PassContext, Pipeline, PrepareContext, RenderError, RenderNode, RenderNodes, Size, TextureDesc,
-    TextureKind, TextureWrite,
+    TextureKind, TextureWrite, Viewpoint,
 };
 use scene_render_types::Highlight;
 use scene_types::{Camera, Material, Mesh, MeshInstance, Transform, Transparency};
@@ -329,6 +329,33 @@ fn the_grid_stays_in_place_far_from_the_origin() {
             assert!(lines.iter().any(is_there), "{lines:?}, not {expected}");
         }
         assert!(lines.len() <= 6, "{lines:?}");
+    }
+}
+
+#[test]
+fn a_plan_seen_from_a_side_has_a_grid_that_objects_hide() {
+    for gpu in render_testing::all() {
+        let mut studio = Studio::new(gpu, GRID, Vec3::Z);
+        // 20 pixels for each meter.
+        studio.renderer.viewpoint = Some(Viewpoint {
+            place: Affine3A::from_translation(Vec3::Z * 1000.0),
+            lens: Lens::Orthographic {
+                height: 10.0,
+                far: 2000.0,
+            },
+            near: 0.0,
+        });
+        let image = studio.render();
+        let [x_axis, y_axis] = [image.at([150, 100]), image.at([100, 50])];
+        assert!(x_axis[0] > 150 && x_axis[1] < x_axis[0], "{x_axis:?}");
+        assert!(y_axis[1] > 100 && y_axis[2] < 60, "{y_axis:?}");
+        assert_ne!(image.at([120, 50]), PLAIN);
+        assert_eq!(image.at([110, 50]), PLAIN);
+
+        studio.cube(Vec3::Z * 3.0);
+        let image = studio.render();
+        assert_eq!(image.at([100, 100]), PLAIN);
+        assert_ne!(image.at([150, 100]), PLAIN);
     }
 }
 

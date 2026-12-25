@@ -11,12 +11,13 @@ mod viewport;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{
-    Action, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Place,
-    ToolbarParts, export_editor_plugin,
+    Action, ActionContext, ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook,
+    Place, ToolbarParts, export_editor_plugin,
 };
+use edits::Axis;
 use engine_api::Manifest;
 use hierarchy::Hierarchy;
-use scene_editor_types::{ViewModes, ViewOverlays, ViewTools};
+use scene_editor_types::{ViewModes, ViewOverlays, ViewTools, is_any_visible, set_hidden};
 use tools::ToolButtons;
 use viewport::{GameView, SceneView};
 
@@ -47,7 +48,7 @@ impl EditorPlugin for SceneEditor {
     }
 }
 
-fn looks() -> [ComponentLook; 6] {
+fn looks() -> [ComponentLook; 8] {
     let angle = FieldLook::new("field_of_view", "Champ")
         .kind(FieldKind::Angle)
         .limits(1.0, 179.0)
@@ -70,11 +71,24 @@ fn looks() -> [ComponentLook; 6] {
         ComponentLook::hidden("scene.name"),
         ComponentLook::hidden("engine.child_of"),
         ComponentLook::hidden("scene.global_transform"),
+        // The hierarchy and the top of the properties show these two.
+        ComponentLook::hidden("scene.hidden"),
+        ComponentLook::hidden("engine.inactive"),
     ]
 }
 
-fn actions() -> [Action; 2] {
-    [
+fn actions() -> Vec<Action> {
+    let has_selection: fn(&ActionContext) -> bool = |ctx| ctx.selection.main().is_some();
+    let has_several: fn(&ActionContext) -> bool = |ctx| ctx.selection.entities().len() > 1;
+    let align = |id, label, run| Action {
+        id,
+        label,
+        icon: None,
+        shortcut: None,
+        is_enabled: has_several,
+        run,
+    };
+    vec![
         Action {
             id: "scene.add_entity",
             label: "Nouvel objet",
@@ -84,12 +98,53 @@ fn actions() -> [Action; 2] {
             run: |ctx| edits::add_entity(ctx.commands, None),
         },
         Action {
+            id: "scene.duplicate",
+            label: "Dupliquer",
+            icon: Some(Icon::Duplicate),
+            shortcut: Some(edits::DUPLICATE),
+            is_enabled: has_selection,
+            run: |ctx| edits::duplicate(ctx.commands, ctx.selection.entities()),
+        },
+        Action {
+            id: "scene.group",
+            label: "Grouper",
+            icon: Some(Icon::Group),
+            shortcut: Some(edits::GROUP),
+            is_enabled: has_selection,
+            run: |ctx| edits::group(ctx.world, ctx.commands, ctx.selection.entities()),
+        },
+        align("scene.align_x", Axis::X.label(), |ctx| {
+            align_to_main(ctx, Axis::X)
+        }),
+        align("scene.align_y", Axis::Y.label(), |ctx| {
+            align_to_main(ctx, Axis::Y)
+        }),
+        align("scene.align_z", Axis::Z.label(), |ctx| {
+            align_to_main(ctx, Axis::Z)
+        }),
+        Action {
+            id: "scene.hide",
+            label: "Masquer ou afficher",
+            icon: Some(Icon::Hidden),
+            shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::H)),
+            is_enabled: has_selection,
+            run: |ctx| {
+                let entities = ctx.selection.entities();
+                let hides = is_any_visible(ctx.world, entities);
+                set_hidden(ctx.world, ctx.commands, entities, hides);
+            },
+        },
+        Action {
             id: "scene.delete",
             label: "Supprimer",
             icon: Some(Icon::Delete),
             shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::Delete)),
-            is_enabled: |ctx| ctx.selection.main().is_some(),
+            is_enabled: has_selection,
             run: |ctx| edits::delete(ctx.commands, ctx.selection.entities()),
         },
     ]
+}
+
+fn align_to_main(ctx: &mut ActionContext, axis: Axis) {
+    edits::align(ctx.world, ctx.commands, ctx.selection.entities(), axis);
 }

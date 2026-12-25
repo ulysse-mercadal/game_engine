@@ -14,6 +14,10 @@ pub struct TreeRow<'a> {
     pub is_hovered: bool,
     /// Something that is dragged would go below this row.
     pub is_target: bool,
+    /// It has no effect for now, such as an object that is not drawn.
+    pub is_dimmed: bool,
+    /// Whether the eye is open. `None` for a row without one.
+    pub is_visible: Option<bool>,
 }
 
 /// What the user did with a row.
@@ -24,6 +28,8 @@ pub struct RowResponse {
     pub label: Rect,
     /// The chevron was clicked.
     pub is_toggled: bool,
+    /// The eye was clicked.
+    pub is_eye_clicked: bool,
 }
 
 impl TreeRow<'_> {
@@ -39,7 +45,11 @@ impl TreeRow<'_> {
             if row.hovered() || self.is_hovered {
                 pill(ui, area, theme.thin_line);
             }
-            theme.text
+            if self.is_dimmed {
+                theme.muted
+            } else {
+                theme.text
+            }
         };
         if self.is_target {
             pill(ui, area, theme.drop);
@@ -52,7 +62,14 @@ impl TreeRow<'_> {
         let middle = area.center().y;
         let is_toggled = self.chevron(ui, id, pos2(left + 14.0, middle));
         self.icon.paint(ui, pos2(left + 33.0, middle), SMALL, ink);
-        let label = area.with_min_x(left + 46.0).with_max_x(area.right() - 10.0);
+        let is_eye_clicked = self.eye(ui, id, area, &row);
+        let end = area.right()
+            - if self.is_visible.is_some() {
+                30.0
+            } else {
+                10.0
+            };
+        let label = area.with_min_x(left + 46.0).with_max_x(end);
         let font = FontId::proportional(12.0);
         let shown = line_text(ui, label, self.label, font, ink, Align2::LEFT_CENTER);
         let row = match shown.is_cut {
@@ -63,7 +80,35 @@ impl TreeRow<'_> {
             row,
             label,
             is_toggled,
+            is_eye_clicked,
         }
+    }
+
+    /// Open, it is only there for the row that the user looks at.
+    fn eye(&self, ui: &Ui, id: Id, area: Rect, row: &Response) -> bool {
+        let Some(is_visible) = self.is_visible else {
+            return false;
+        };
+        let theme = Theme::of(ui);
+        let center = pos2(area.right() - 17.0, area.center().y);
+        let place = Rect::from_center_size(center, Vec2::splat(20.0));
+        let response = ui.interact(place, id.with("eye"), Sense::click());
+        let (icon, action) = match is_visible {
+            true => (Icon::Visible, "Masquer"),
+            false => (Icon::Hidden, "Afficher"),
+        };
+        let name = format!("{action} {}", self.label);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        let is_wanted = row.contains_pointer() || self.is_selected || response.has_focus();
+        if is_wanted || !is_visible {
+            let color = match (self.is_selected, response.hovered()) {
+                (true, _) => theme.on_selection,
+                (false, true) => theme.text,
+                (false, false) => theme.secondary,
+            };
+            icon.paint(ui, center, SMALL, color);
+        }
+        response.on_hover_text(action).clicked()
     }
 
     fn chevron(&self, ui: &Ui, id: Id, center: egui::Pos2) -> bool {

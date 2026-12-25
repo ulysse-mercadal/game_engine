@@ -11,7 +11,7 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
         discard;
     }
     point.normal *= select(-1.0, 1.0, is_front);
-    let eye = normalize(view.position - in.position);
+    let eye = towards_eye(view, in.position);
     var color = point.emission + settings.ambient * point.color * point.occlusion;
     for (var i = 0u; i < lights.count; i++) {
         let light = incoming(lights.all[i], in.position);

@@ -1,8 +1,8 @@
 use bevy_reflect::Reflect;
 use engine_api::ecs::{ChildOf, Component, ComponentDescriptor, Entity, Value, World};
 use engine_api::{
-    Batch, Command, CommandError, Despawn, DespawnAll, EnableComponent, RemoveComponent,
-    SetComponent, Spawn,
+    Batch, Command, CommandError, Despawn, DespawnAll, Duplicate, EnableComponent, RemoveComponent,
+    SetComponent, Spawn, SpawnThen,
 };
 use serde_json::json;
 
@@ -138,6 +138,49 @@ fn entities_that_depend_on_each_other_are_removed() {
     world.insert(owner, OwnedBy(owned)).unwrap();
     apply(&mut world, DespawnAll(vec![owner, owned]));
     assert!(!world.is_alive(owner) && !world.is_alive(owned));
+}
+
+#[test]
+fn copies_are_removed_and_made_again() {
+    let mut world = world();
+    let parent = world.spawn(lamp(1.0)).unwrap();
+    world.spawn((lamp(2.0), ChildOf(parent))).unwrap();
+    check_round_trip(&mut world, Duplicate(vec![parent]));
+    let copies = apply(&mut world, Duplicate(vec![parent])).targets();
+    assert_eq!(world.sources::<ChildOf>(copies[0]).len(), 1);
+}
+
+#[test]
+fn entities_get_a_new_parent_as_one_change() {
+    let mut world = world();
+    let children = [1.0, 2.0].map(|power| world.spawn(lamp(power)).unwrap());
+    let group = || SpawnThen {
+        spawn: Spawn::default().with(&lamp(0.0)),
+        then: Box::new(move |parent| {
+            Batch::of(children.map(|child| SetComponent::new(child, &ChildOf(parent))))
+        }),
+    };
+    check_round_trip(&mut world, group());
+
+    let undo = apply(&mut world, group());
+    let parents = undo.targets();
+    assert_eq!(world.sources::<ChildOf>(parents[0]), children);
+    let redo = undo.apply(&mut world).unwrap();
+    assert_eq!(redo.targets(), children);
+    assert_eq!(redo.apply(&mut world).unwrap().targets(), parents);
+}
+
+#[test]
+fn a_new_entity_does_not_stay_without_what_follows() {
+    let mut world = world();
+    let dead = world.spawn(()).unwrap();
+    world.despawn(dead);
+    let refused = SpawnThen {
+        spawn: Spawn::default(),
+        then: Box::new(move |_| Batch::of([Despawn(dead)])),
+    };
+    error(&mut world, refused);
+    assert_eq!(world.entity_count(), 0);
 }
 
 #[test]
