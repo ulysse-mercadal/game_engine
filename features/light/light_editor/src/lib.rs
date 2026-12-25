@@ -72,6 +72,11 @@ impl EditorPlugin for LightEditor {
     }
 }
 
+/// Names the counts of lights, for the panel of the statistics.
+///
+/// # Arguments
+///
+/// * `registrar` - Where to add the names.
 fn register_counts(registrar: &mut EditorRegistrar) {
     for (count, label) in [
         (ACTIVE_LIGHTS, "Active lights"),
@@ -92,7 +97,12 @@ fn shadows() -> FieldLook {
 
 const CIRCLE_POINTS: u16 = 96;
 
-/// Three circles where the light stops.
+/// Three circles where the light stops. Empty if the entity has no such light.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `entity` - The light.
 fn range(world: WorldView, entity: Entity) -> Vec<Vec<[f32; 3]>> {
     let light = world.get::<PointLight>(entity);
     let place = world.get::<GlobalTransform>(entity);
