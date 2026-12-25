@@ -46,6 +46,11 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
             }
             let frame = timeline.frame_at(&it);
             it.seconds += delta * it.speed;
+            let length = timeline.length() / timeline.frames_per_second;
+            // A large number would lose the time of a frame.
+            if it.repeats && length.is_finite() && length > 0.0 {
+                it.seconds = it.seconds.rem_euclid(length);
+            }
             Some((entity, curves, frame))
         });
         show(ctx, entities);

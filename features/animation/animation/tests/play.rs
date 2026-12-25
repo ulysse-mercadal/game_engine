@@ -285,6 +285,25 @@ fn a_game_plays_what_has_a_playback() {
 }
 
 #[test]
+fn an_animation_keeps_its_speed_for_days() {
+    let mut engine = engine();
+    let playing = spawn(&mut engine, vec![slide()]);
+    let playback = Playback {
+        seconds: 3e5,
+        ..Playback::default()
+    };
+    engine.world_mut().insert(playing, playback).unwrap();
+    let seconds = |engine: &Engine| {
+        let playback = engine.world().get::<Playback>(playing);
+        playback.unwrap().seconds
+    };
+    update(&mut engine, 1.0 / 60.0);
+    let start = seconds(&engine);
+    (0..60).for_each(|_| update(&mut engine, 1.0 / 60.0));
+    assert_near([seconds(&engine) - start], [1.0]);
+}
+
+#[test]
 fn a_moved_key_replaces_the_one_that_it_lands_on() {
     let mut curve = slide();
     curve.insert(5.0, 1.0);
