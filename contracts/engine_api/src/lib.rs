@@ -35,6 +35,7 @@ mod command;
 mod entry;
 mod extension;
 mod input;
+mod launch;
 mod plugin;
 mod registrar;
 mod resource_map;
@@ -48,6 +49,7 @@ pub use command::{
 pub use entry::{BUILD_ID, PluginEntry};
 pub use extension::{Extension, ExtensionFailure, ExtensionPoint, Extensions, SharedExtension};
 pub use input::{Buttons, Cursor, Gamepad, GamepadButton, Input, Key, Mouse, MouseButton};
+pub use launch::Launch;
 pub use plugin::{LogicPlugin, Manifest};
 pub use registrar::LogicRegistrar;
 pub use resource_map::ResourceMap;
