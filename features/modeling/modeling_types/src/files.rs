@@ -1,6 +1,6 @@
 use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use engine_api::Assets;
-use engine_api::ecs::{Resource, World};
+use engine_api::ecs::{Query, Resource};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -22,11 +22,11 @@ pub enum MeshFile {
 
 impl MeshFiles {
     /// The meshes of the scene that are not on the disk as they are in memory, by path.
-    pub fn changed(&self, world: &World) -> BTreeMap<String, Arc<EditMesh>> {
-        let Some(assets) = world.resource::<Assets>() else {
-            return BTreeMap::new();
-        };
-        let objects = world.query::<&EditableMesh>();
+    pub fn changed(
+        &self,
+        assets: &Assets,
+        objects: &Query<&EditableMesh>,
+    ) -> BTreeMap<String, Arc<EditMesh>> {
         let changed = objects.iter().filter_map(|object| {
             let mesh = &assets.get::<StoredMesh>(&object.path)?.0;
             let is_saved = match self.0.get(&object.path) {

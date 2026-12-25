@@ -1,0 +1,108 @@
+use crate::area::Area;
+use crate::drag::Drag;
+use crate::object_drag::ObjectDrag;
+use crate::object_mode::ObjectAction;
+use crate::operations::{Choice, LastOperation};
+use crate::pick::Cage;
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
+use editor_api::WorldView;
+use engine_api::Assets;
+use engine_api::ecs::{Entity, Resource};
+use glam::{Affine3A, Vec3};
+use scene_types::GlobalTransform;
+use std::sync::Arc;
+
+/// What the user is doing in the workspace. It is in the session.
+#[derive(Resource)]
+#[resource(id = "modeling_editor.state")]
+pub struct Modeling {
+    /// The user changes the mesh of the main object, instead of the objects.
+    pub is_editing: bool,
+    pub selects: Domain,
+    /// Shows and selects what is behind the surface too.
+    pub sees_through: bool,
+    /// An operation that follows the mouse.
+    pub drag: Option<Drag>,
+    pub object_drag: Option<ObjectDrag>,
+    pub area: Option<Area>,
+    pub last: Option<LastOperation>,
+    /// What the user chose out of the view, to start there.
+    pub asked: Option<Choice>,
+    /// The same for the objects, with its label.
+    pub asked_action: Option<(ObjectAction, &'static str)>,
+    /// The copies that were just asked for follow the mouse once they are selected.
+    pub moves_copies: bool,
+    /// The button of the mouse that ended something is not released yet.
+    pub ignores_mouse: bool,
+    pub cage: Cage,
+    /// Pixels in a point of the screen.
+    pub scale: f32,
+}
+
+impl Default for Modeling {
+    fn default() -> Self {
+        Self {
+            is_editing: false,
+            selects: Domain::Vertex,
+            sees_through: false,
+            drag: None,
+            object_drag: None,
+            area: None,
+            last: None,
+            asked: None,
+            asked_action: None,
+            moves_copies: false,
+            ignores_mouse: false,
+            cage: Cage::default(),
+            scale: 1.0,
+        }
+    }
+}
+
+impl Modeling {
+    /// The mesh that the user changes. `None` if they work on the objects.
+    pub fn edited(&self, world: WorldView, main: Option<Entity>) -> Option<Edited> {
+        Edited::of(world, main?).filter(|_| self.is_editing)
+    }
+
+    /// Whether the mouse and the keys are for what already started.
+    pub fn is_busy(&self) -> bool {
+        self.drag.is_some() || self.object_drag.is_some() || self.area.is_some()
+    }
+}
+
+/// The mesh of an object, as it is now.
+#[derive(Clone)]
+pub struct Edited {
+    pub object: Entity,
+    pub path: String,
+    pub mesh: Arc<EditMesh>,
+    pub place: Affine3A,
+}
+
+impl Edited {
+    /// `None` until the mesh is read, if the object has none, or if it is flat: the mouse means
+    /// nothing in it.
+    pub fn of(world: WorldView, object: Entity) -> Option<Self> {
+        let path = world.get::<EditableMesh>(object)?.path.clone();
+        let mesh = stored(world, &path)?;
+        let place = world.get::<GlobalTransform>(object)?.affine;
+        place.inverse().is_finite().then_some(Self {
+            object,
+            path,
+            mesh,
+            place,
+        })
+    }
+
+    /// In the world.
+    pub fn edge_center(&self, edge: u32) -> Vec3 {
+        let [a, b] = self.mesh.edges()[edge as usize].map(|end| self.mesh.position(end));
+        self.place.transform_point3(a.midpoint(b))
+    }
+}
+
+pub fn stored(world: WorldView, path: &str) -> Option<Arc<EditMesh>> {
+    let assets = world.resource::<Assets>()?;
+    Some(assets.get::<StoredMesh>(path)?.0.clone())
+}

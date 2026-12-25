@@ -1,1 +1,95 @@
-pub fn a() {}
+//! The workspace where the user makes and changes meshes. What can be done to them comes from
+//! other plugins: operations and modifiers.
+
+mod area;
+mod drag;
+mod edit_mode;
+mod files;
+mod hint;
+mod keys;
+mod menus;
+mod modifiers_panel;
+mod motion;
+mod object_drag;
+mod object_mode;
+mod objects;
+mod operation_panel;
+mod operations;
+mod pick;
+mod state;
+mod tool;
+mod toolbar;
+
+use asset_editor_types::AssetKinds;
+use editor_api::ui_kit::{Icon, Language};
+use editor_api::{
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Place, SavedFiles,
+    ToolbarParts, Workspace, export_editor_plugin,
+};
+use engine_api::Manifest;
+use files::{MeshKind, SavedMeshes};
+use inspector_editor_types::ValueEditors;
+use modeling_editor_types::{MODELING, ModifierLooks, OperationLooks};
+use modifiers_panel::ModifiersPanel;
+use operation_panel::OperationPanel;
+use render_api::Pipeline;
+use scene_editor_types::{ViewOverlay, ViewOverlays, ViewTools};
+use std::sync::Arc;
+use tool::ModelingTool;
+use toolbar::{EditModes, OperationMenus};
+
+const OPERATION: &str = "modeling.operation";
+const MODIFIERS: &str = "modeling.modifiers";
+
+#[derive(Default)]
+struct ModelingEditor;
+
+export_editor_plugin!(ModelingEditor);
+
+impl EditorPlugin for ModelingEditor {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("modeling_editor", env!("CARGO_PKG_VERSION"))
+            .depends_on("modeling_view")
+            .depends_on("overlay")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.texts(Language::French, include_str!("../texts/fr.json"));
+        registrar.workspace(workspace());
+        registrar.workspace_panel(OPERATION, OperationPanel);
+        registrar.workspace_panel(MODIFIERS, ModifiersPanel);
+        registrar.extension_point::<OperationLooks>();
+        registrar.extension_point::<ModifierLooks>();
+        registrar.extension_point::<ValueEditors>();
+        registrar.provide::<ViewTools>(Box::new(ModelingTool));
+        registrar.provide::<ToolbarParts>(Box::new(EditModes));
+        registrar.provide::<ToolbarParts>(Box::new(OperationMenus));
+        registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
+        registrar.provide::<AssetKinds>(Box::new(MeshKind));
+        registrar.provide::<ViewOverlays>(Box::new(cage()));
+        let file = FieldLook::new("path", "File").kind(FieldKind::File(MeshKind::ID));
+        registrar.component(ComponentLook::new("edit_mesh.source", Icon::Mesh).field(file));
+        registrar.component(ComponentLook::hidden("modeling.stacked"));
+    }
+}
+
+fn workspace() -> Workspace {
+    Workspace::new(MODELING, "Modeling", Icon::Mesh)
+        .order(10)
+        .with_own_tools()
+        .panel("scene.viewport", Place::Center)
+        .panel("scene.hierarchy", Place::Left)
+        .split_panel(OPERATION, Place::Below("scene.hierarchy"), 0.45)
+        .panel(MODIFIERS, Place::Right)
+        .panel("inspector.entity", Place::Right)
+}
+
+/// The vertices, the edges and the faces of the mesh that the user edits.
+fn cage() -> ViewOverlay {
+    let pipeline = Pipeline::from_text(include_str!("cage.json"));
+    ViewOverlay {
+        label: "Edited mesh",
+        icon: Icon::Vertex,
+        pipeline: Arc::new(pipeline.expect("the file of the plugin is valid")),
+    }
+}

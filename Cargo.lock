@@ -3066,8 +3066,19 @@ dependencies = [
 name = "modeling_editor"
 version = "0.1.0"
 dependencies = [
+ "asset_editor_types",
+ "edit_mesh_types",
  "editor_api",
  "engine_api",
+ "glam",
+ "inspector_editor_types",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_editor_types",
+ "modeling_types",
+ "render_api",
+ "scene_editor_types",
+ "scene_types",
 ]
 
 [[package]]

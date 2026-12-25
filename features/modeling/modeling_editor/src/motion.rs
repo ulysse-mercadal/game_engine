@@ -1,0 +1,447 @@
+//! What the user does with the mouse, the wheel and the keys once an operation started.
+
+use editor_api::egui::{Event, InputState, Key, MouseWheelUnit, Pos2, Vec2};
+use glam::{Affine3A, Vec3};
+use modeling_types::{Gesture, Limit};
+use scene_editor_types::{Projection, Snap, round_to, snap_angle, snap_move};
+
+/// How much slower things go while the user holds Shift.
+const PRECISE: f32 = 0.1;
+/// How far fingers slide on a trackpad for a notch of a wheel, in points.
+const NOTCH: f32 = 40.0;
+const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
+
+/// How the user ends an operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Accept,
+    Cancel,
+}
+
+pub struct Motion {
+    /// In the world.
+    center: Vec3,
+    start: Pos2,
+    /// Where the mouse would be if it always went at the same speed.
+    pointer: Pos2,
+    /// How much it turned around the center.
+    angle: f32,
+    limit: Option<Held>,
+    typed: String,
+    /// In notches of the wheel.
+    scrolled: f32,
+}
+
+/// The axis that a movement is held to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Held {
+    axis: usize,
+    /// Everything except this axis.
+    is_plane: bool,
+    /// Of the object, instead of the world.
+    is_local: bool,
+}
+
+impl Motion {
+    pub fn new(center: Vec3, pointer: Pos2) -> Self {
+        Self {
+            center,
+            start: pointer,
+            pointer,
+            angle: 0.0,
+            limit: None,
+            typed: String::new(),
+            scrolled: 0.0,
+        }
+    }
+
+    /// Forgets how the mouse moved, for the next part of an operation.
+    pub fn restart(&mut self, center: Vec3) {
+        let scrolled = self.scrolled;
+        *self = Self::new(center, self.pointer);
+        self.scrolled = scrolled;
+    }
+
+    /// Reads what happened since the last frame. `is_local` is for the first axis that the
+    /// user holds to.
+    pub fn follow(
+        &mut self,
+        input: &InputState,
+        projection: &Projection,
+        is_local: bool,
+    ) -> Option<End> {
+        let speed = if input.modifiers.shift { PRECISE } else { 1.0 };
+        self.move_by(input.pointer.delta() * speed, projection);
+        self.write(&input.events);
+        for event in &input.events {
+            match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } => {
+                    let axis = [Key::X, Key::Y, Key::Z].iter().position(|it| it == key);
+                    if let Some(axis) = axis.filter(|_| !modifiers.command) {
+                        self.hold(axis, modifiers.shift, is_local);
+                    }
+                }
+                Event::MouseWheel { unit, delta, .. } => {
+                    self.scrolled += match unit {
+                        MouseWheelUnit::Point => delta.y / NOTCH,
+                        _ => delta.y,
+                    };
+                }
+                _ => {}
+            }
+        }
+        let is_pressed = |key| input.key_pressed(key);
+        if input.pointer.secondary_pressed() || is_pressed(Key::Escape) {
+            return Some(End::Cancel);
+        }
+        let mut keys = [Key::Enter, Key::Space].into_iter();
+        let is_accepted = input.pointer.primary_pressed() || keys.any(is_pressed);
+        is_accepted.then_some(End::Accept)
+    }
+
+    fn move_by(&mut self, moved: Vec2, projection: &Projection) {
+        let before = self.pointer;
+        self.pointer += moved;
+        let Some(center) = projection.point(self.center) else {
+            return;
+        };
+        let (from, to) = (before - center, self.pointer - center);
+        // Close to the center, the mouse has no direction.
+        if from.length() > 1.0 && to.length() > 1.0 {
+            // The screen goes down, and angles go up.
+            let across = from.x * to.y - from.y * to.x;
+            self.angle -= across.atan2(from.dot(to));
+        }
+    }
+
+    /// The same axis again goes from the first system to the other one, then to nothing.
+    fn hold(&mut self, axis: usize, is_plane: bool, is_local: bool) {
+        let new = Held {
+            axis,
+            is_plane,
+            is_local,
+        };
+        self.limit = match self.limit {
+            Some(old) if old == new => Some(Held {
+                is_local: !is_local,
+                ..new
+            }),
+            Some(old) if old.axis == axis && old.is_plane == is_plane => None,
+            _ => Some(new),
+        };
+    }
+
+    /// A number, as on a calculator. With some keyboards, digits need Shift: the key alone is
+    /// enough here.
+    fn write(&mut self, events: &[Event]) {
+        let texts = events.iter().filter_map(|event| match event {
+            Event::Text(text) => Some(&**text),
+            _ => None,
+        });
+        let written: String = texts.flat_map(str::chars).filter(is_of_number).collect();
+        let keys = events.iter().filter_map(|event| match event {
+            Event::Key {
+                key, pressed: true, ..
+            } => Some(*key),
+            _ => None,
+        });
+        let digits = keys.clone().filter_map(digit);
+        let written = match written.is_empty() {
+            true => digits.collect(),
+            false => written,
+        };
+        for character in written.chars() {
+            match character {
+                '-' if self.typed.starts_with('-') => _ = self.typed.remove(0),
+                '-' => self.typed.insert(0, '-'),
+                '.' | ',' if self.typed.contains('.') => {}
+                '.' | ',' => self.typed.push('.'),
+                _ => self.typed.push(character),
+            }
+        }
+        for _ in keys.filter(|key| *key == Key::Backspace) {
+            self.typed.pop();
+        }
+    }
+
+    /// What the operation gets, in the world. `object` gives the local axes.
+    pub fn gesture(
+        &self,
+        projection: &Projection,
+        object: &Affine3A,
+        steps: Option<Snap>,
+    ) -> Gesture {
+        let center = projection.point(self.center).unwrap_or(self.start);
+        let length = projection.length_at(self.center).unwrap_or(0.0);
+        // The axes of the screen, in the world.
+        let axes = AXES.map(|axis| projection.direction(axis));
+        let of_screen = |line: usize| Vec3::from(axes.map(|axis| axis[line]));
+        let moved = self.pointer - self.start;
+        let moved = (of_screen(0) * moved.x - of_screen(1) * moved.y) * length;
+        let distance = (self.pointer - center).length();
+        let distance_before = (self.start - center).length();
+        let gesture = Gesture {
+            center: self.center,
+            moved,
+            away: (distance - distance_before) * length,
+            scale: distance / distance_before.max(1.0),
+            angle: self.angle,
+            view: -projection.ray(center).direction.normalize_or(Vec3::NEG_Z),
+            limit: self.limit.map(|limit| limit.of(object)),
+            typed: self.typed.parse().ok(),
+            scrolled: self.scrolled as i32,
+        };
+        match steps {
+            Some(steps) => snapped(gesture, steps),
+            None => gesture,
+        }
+    }
+
+    /// What the mouse did is left out, but not the numbers.
+    pub fn still_gesture(&self, projection: &Projection) -> Gesture {
+        Gesture {
+            moved: Vec3::ZERO,
+            away: 0.0,
+            scale: 1.0,
+            angle: 0.0,
+            ..self.gesture(projection, &Affine3A::IDENTITY, None)
+        }
+    }
+
+    pub fn pointer(&self) -> Pos2 {
+        self.pointer
+    }
+
+    /// The number, as it is written.
+    pub fn typed(&self) -> &str {
+        &self.typed
+    }
+
+    /// The line to draw for the axis that the movement is held to, and which axis it is.
+    pub fn held_axes(&self, object: &Affine3A) -> Vec<(usize, [Vec3; 2])> {
+        const FAR: f32 = 1000.0;
+        let Some(limit) = self.limit else {
+            return Vec::new();
+        };
+        let axes = (0..3).filter(|axis| (*axis == limit.axis) != limit.is_plane);
+        let lines = axes.map(|axis| {
+            let direction = limit.direction(axis, object) * FAR;
+            (axis, [self.center - direction, self.center + direction])
+        });
+        lines.collect()
+    }
+}
+
+impl Held {
+    fn direction(self, axis: usize, object: &Affine3A) -> Vec3 {
+        match self.is_local {
+            true => object
+                .transform_vector3(AXES[axis])
+                .normalize_or(AXES[axis]),
+            false => AXES[axis],
+        }
+    }
+
+    fn of(self, object: &Affine3A) -> Limit {
+        if !self.is_plane {
+            return Limit::Axis(self.direction(self.axis, object));
+        }
+        let [a, b] = [(self.axis + 1) % 3, (self.axis + 2) % 3];
+        let normal = self.direction(a, object).cross(self.direction(b, object));
+        Limit::Plane(normal.normalize_or(AXES[self.axis]))
+    }
+}
+
+/// Goes step by step. A movement along an axis has steps along this axis.
+fn snapped(gesture: Gesture, steps: Snap) -> Gesture {
+    let moved = Gesture {
+        typed: None,
+        ..gesture
+    };
+    let moved = moved.offset(None);
+    Gesture {
+        moved: match gesture.limit {
+            Some(Limit::Axis(axis)) => axis * round_to(moved.dot(axis), steps.distance),
+            _ => snap_move(moved, Some(steps)),
+        },
+        away: round_to(gesture.away, steps.distance),
+        scale: round_to(gesture.scale, steps.scale),
+        angle: snap_angle(gesture.angle, Some(steps)),
+        ..gesture
+    }
+}
+
+/// The same gesture, for a mesh whose object is at this place.
+pub fn in_mesh(gesture: Gesture, place: &Affine3A) -> Gesture {
+    let to_mesh = place.inverse();
+    let size = to_mesh.matrix3.determinant();
+    let direction = |it: Vec3| to_mesh.transform_vector3(it).normalize_or(it);
+    let normal = |it: Vec3| (place.matrix3.transpose() * it).normalize_or(it);
+    Gesture {
+        center: to_mesh.transform_point3(gesture.center),
+        moved: to_mesh.transform_vector3(gesture.moved),
+        away: gesture.away * size.abs().cbrt(),
+        view: direction(gesture.view),
+        // Seen from a mirror, things turn the other way.
+        angle: gesture.angle * size.signum(),
+        limit: gesture.limit.map(|limit| match limit {
+            Limit::Axis(axis) => Limit::Axis(direction(axis)),
+            Limit::Plane(axis) => Limit::Plane(normal(axis)),
+        }),
+        ..gesture
+    }
+}
+
+fn is_of_number(character: &char) -> bool {
+    character.is_ascii_digit() || matches!(character, '.' | ',' | '-')
+}
+
+fn digit(key: Key) -> Option<char> {
+    const KEYS: [Key; 10] = [
+        Key::Num0,
+        Key::Num1,
+        Key::Num2,
+        Key::Num3,
+        Key::Num4,
+        Key::Num5,
+        Key::Num6,
+        Key::Num7,
+        Key::Num8,
+        Key::Num9,
+    ];
+    let digit = KEYS.iter().position(|it| *it == key)?;
+    char::from_digit(digit as u32, 10)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::egui::{Rect, pos2, vec2};
+    use editor_api::{Lens, Viewpoint};
+    use glam::Quat;
+
+    /// From above the plane of X and Y, where a meter is 100 points.
+    fn projection() -> Projection {
+        let eye = Viewpoint {
+            place: Affine3A::from_translation(Vec3::Z * 10.0),
+            lens: Lens::Orthographic {
+                height: 4.0,
+                far: 100.0,
+            },
+            near: 0.1,
+        };
+        Projection::new(
+            &eye,
+            Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 400.0)),
+        )
+    }
+
+    fn motion() -> Motion {
+        Motion::new(Vec3::ZERO, pos2(300.0, 200.0))
+    }
+
+    fn assert_near(a: Vec3, b: Vec3) {
+        assert!(a.distance(b) < 1e-4, "{a} is not {b}");
+    }
+
+    #[test]
+    fn the_mouse_moves_turns_and_grows() {
+        let (mut motion, projection) = (motion(), projection());
+        motion.move_by(vec2(-100.0, -200.0), &projection);
+        let gesture = motion.gesture(&projection, &Affine3A::IDENTITY, None);
+        assert_near(gesture.moved, Vec3::new(-1.0, 2.0, 0.0));
+        assert_near(gesture.view, Vec3::Z);
+        assert!((gesture.away - 1.0).abs() < 1e-4);
+        assert!((gesture.scale - 2.0).abs() < 1e-4);
+        assert!((gesture.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_axis_is_of_the_world_then_of_the_object() {
+        let (mut motion, projection) = (motion(), projection());
+        let object = Affine3A::from_quat(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2));
+        let limit = |motion: &Motion| motion.gesture(&projection, &object, None).limit;
+        let limits: Vec<_> = (0..3)
+            .map(|_| {
+                motion.hold(0, false, false);
+                limit(&motion)
+            })
+            .collect();
+        assert_eq!(limits[0], Some(Limit::Axis(Vec3::X)));
+        let Some(Limit::Axis(local)) = limits[1] else {
+            panic!("{:?}", limits[1]);
+        };
+        assert_near(local, Vec3::Y);
+        assert_eq!(limits[2], None);
+        motion.hold(2, true, false);
+        assert_eq!(limit(&motion), Some(Limit::Plane(Vec3::Z)));
+        assert_eq!(motion.held_axes(&object).len(), 2);
+    }
+
+    #[test]
+    fn a_number_is_written_with_any_keyboard() {
+        let text = |text: &str| Event::Text(text.to_owned());
+        let key = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let mut motion = motion();
+        motion.write(&[key(Key::Num1), text("1")]);
+        motion.write(&[text(",")]);
+        // A French keyboard without Shift.
+        motion.write(&[key(Key::Num5), text("(")]);
+        motion.write(&[key(Key::Num7), text("7")]);
+        motion.write(&[text("-")]);
+        motion.write(&[key(Key::Backspace)]);
+        let gesture = motion.gesture(&projection(), &Affine3A::IDENTITY, None);
+        assert_eq!(gesture.typed, Some(-1.5));
+    }
+
+    #[test]
+    fn steps_are_along_the_axis() {
+        let (mut motion, projection) = (motion(), projection());
+        motion.move_by(vec2(130.0, 60.0), &projection);
+        let steps = Snap {
+            distance: 0.5,
+            angle: 15.0,
+            scale: 0.1,
+        };
+        let moved = |motion: &Motion| {
+            let object = Affine3A::from_quat(Quat::from_rotation_z(0.5));
+            motion.gesture(&projection, &object, Some(steps)).moved
+        };
+        assert_near(moved(&motion), Vec3::new(1.5, -0.5, 0.0));
+        motion.hold(0, false, true);
+        assert!((moved(&motion).length() - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_mesh_sees_the_gesture_from_its_object() {
+        let rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        let place = Affine3A::from_scale_rotation_translation(Vec3::splat(2.0), rotation, Vec3::X);
+        let gesture = Gesture {
+            center: Vec3::X,
+            moved: Vec3::Y * 4.0,
+            away: 4.0,
+            limit: Some(Limit::Plane(Vec3::Y)),
+            ..Gesture::default()
+        };
+        let gesture = in_mesh(gesture, &place);
+        assert_near(gesture.center, Vec3::ZERO);
+        assert_near(gesture.moved, Vec3::X * 2.0);
+        assert!((gesture.away - 2.0).abs() < 1e-4);
+        let Some(Limit::Plane(normal)) = gesture.limit else {
+            panic!("the limit is lost");
+        };
+        assert_near(normal, Vec3::X);
+    }
+}
