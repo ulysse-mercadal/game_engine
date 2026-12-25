@@ -351,7 +351,7 @@ impl PaintStroke {
         let patches = stroke.finish().after;
         match patches.is_empty() {
             true => Err(ActionError::new(tr("The brush touches nothing there"))),
-            false => Ok(ReplacePixels { image, patches }),
+            false => Ok(ReplacePixels::new(image, patches)),
         }
     }
 }

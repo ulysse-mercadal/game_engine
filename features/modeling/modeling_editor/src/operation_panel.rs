@@ -19,6 +19,8 @@ pub struct OperationPanel {
     running: Option<RunningOperation>,
     /// What was done with other settings, until the user releases the mouse.
     shown: Option<(Value, Arc<EditMesh>)>,
+    /// What the last operation gave, to forget the rest once there is another one.
+    result: Option<Arc<EditMesh>>,
 }
 
 impl Panel for OperationPanel {
@@ -32,6 +34,7 @@ impl Panel for OperationPanel {
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let last = ctx.session.remove::<LastOperation>();
+        self.follow_last(last.as_ref());
         let found = last.as_ref().filter(|last| self.is_current(ctx, last));
         let found = found.and_then(|last| Some((descriptor(ctx.world, last.look.id())?, last)));
         let Some((descriptor, last)) = found else {
@@ -50,6 +53,26 @@ impl Panel for OperationPanel {
 }
 
 impl OperationPanel {
+    /// Forgets what is wanted, running or shown for an operation that is not the last one anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `last` - What was just done, if there is something.
+    fn follow_last(&mut self, last: Option<&LastOperation>) {
+        let result = last.map(|last| &last.result);
+        let is_same = match (&self.result, result) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        if !is_same {
+            *self = Self {
+                result: result.cloned(),
+                ..Self::default()
+            };
+        }
+    }
+
     /// Whether the mesh is still what the operation gave, or what the panel shows instead.
     ///
     /// # Arguments
@@ -124,6 +147,7 @@ impl OperationPanel {
             Some((settings, result)) if is_over => {
                 let kept = ctx.session.get_or_default::<KeptSettings>();
                 kept.keep(&settings, &last.look.kept);
+                self.result = Some(result.clone());
                 let settings = ActionSettings(settings);
                 ctx.session.insert(ReadyOperation {
                     action: Operate {

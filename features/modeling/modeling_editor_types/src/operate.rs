@@ -234,8 +234,8 @@ impl Action for ChangeLast {
     }
 }
 
-/// The result of an [`Operate`] that was already computed, in the background or by a panel, for the action not to do it again. It
-/// is in the session. The action computes it when it is not there.
+/// The result of an [`Operate`] that was already computed, in the background or by a panel, for the
+/// action not to do it again. It is in the session. The action computes it when it is not there.
 #[derive(Resource, Clone)]
 #[resource(id = "modeling_editor.ready_operation")]
 pub struct ReadyOperation {

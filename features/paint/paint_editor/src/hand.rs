@@ -575,7 +575,7 @@ impl Hand<'_> {
         if !patches.is_empty() {
             active.edits += patches.len() as u64;
             let image = active.image.clone();
-            self.commands.preview(ReplacePixels { image, patches });
+            self.commands.preview(ReplacePixels::new(image, patches));
         }
     }
 
@@ -590,12 +590,10 @@ impl Hand<'_> {
             return;
         }
         let image = active.image;
-        self.commands.preview(ReplacePixels {
-            image: image.clone(),
-            patches: finished.before,
-        });
+        self.commands
+            .preview(ReplacePixels::new(&image, finished.before));
         let patches = finished.after;
-        let change = ReplacePixels { image, patches };
+        let change = ReplacePixels::new(image, patches);
         self.commands.run(tr("Paint"), change);
     }
 
@@ -607,7 +605,7 @@ impl Hand<'_> {
     fn cancel(&mut self, active: Active) {
         let patches = active.stroke.finish().before;
         let image = active.image;
-        self.commands.preview(ReplacePixels { image, patches });
+        self.commands.preview(ReplacePixels::new(image, patches));
         self.painting.is_held = true;
     }
 
