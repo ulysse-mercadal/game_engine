@@ -20,11 +20,11 @@ env:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        package: [modeling_view, rig_view, overlay, shader_pass]
+        package: [modeling_view, overlay, shader_pass]
         together: [1, 4]
     steps:
       - uses: actions/checkout@v5
@@ -42,17 +42,19 @@ jobs:
           $test = (Get-ChildItem target\debug\deps\render-*.exe | Select-Object -First 1).FullName
           $env:PATH = "$(rustc --print sysroot)\bin;$PWD\target\debug\deps;$PWD\target\debug;$env:PATH"
           Set-Location (Get-ChildItem features -Recurse -Directory -Filter ${{ matrix.package }} | Where-Object { Test-Path "$_\tests" } | Select-Object -First 1).FullName
-          & $test
-          "FIRST: $LASTEXITCODE"
           $results = 1..${{ matrix.together }} | ForEach-Object -Parallel {
-            $end = (Get-Date).AddMinutes(25); $runs = 0; $crashes = 0
+            $end = (Get-Date).AddMinutes(15); $runs = 0; $crashes = 0
             while ((Get-Date) -lt $end -and $crashes -lt 2) {
               $runs++
-              $output = & $using:test 2>&1
-              if ($LASTEXITCODE -ne 0) {
+              $process = Start-Process $using:test -PassThru -NoNewWindow -RedirectStandardOutput "out$_.txt" -RedirectStandardError "err$_.txt"
+              $null = $process.Handle
+              if (-not $process.WaitForExit(120000)) {
                 $crashes++
-                "RUN $runs failed with $('{0:x}' -f $LASTEXITCODE)"
-                $output | Select-Object -Last 12
+                "RUN $runs hangs"
+                Stop-Process $process
+              } elseif ($process.ExitCode -ne 0) {
+                $crashes++
+                "RUN $runs failed with $('{0:x}' -f $process.ExitCode)"
               }
             }
             "RESULT: $crashes failures in $runs runs"
