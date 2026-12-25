@@ -1,22 +1,23 @@
-//! What plugins keep outside of the scene, see [`SavesFiles`].
+//! What plugins keep outside of the scene, see [`SavesFiles`](editor_api::SavesFiles).
 
 use crate::Editor;
+use crate::panels::Saver;
 use crate::project_files::{inside, write_whole};
-use editor_api::{SavedFile, SavedFiles, SavesFiles, WorldView};
-use engine_api::SharedExtension;
+use editor_api::ui_kit::tr_with;
+use editor_api::{Level, SavedFile, WorldView};
 use project::ProjectError;
 use std::path::Path;
 
 impl Editor {
     pub(crate) fn save_files(&mut self) -> Result<(), ProjectError> {
-        for saver in self.savers() {
-            let files = saver.try_call(|saver| saver.files(WorldView::new(self.world())));
-            let files = files.flatten();
-            let files = files.map_err(|error| ProjectError::new(&self.file.folder, error))?;
-            for file in &files {
-                self.save_file(file)?;
-            }
-            saver.call(|saver| saver.saved(self.world_mut(), &files));
+        for saver in self.panels.savers() {
+            let files = saver
+                .item
+                .try_call(|item| item.files(WorldView::new(self.world())));
+            let Some(files) = self.write_files(&saver, files.flatten())? else {
+                continue;
+            };
+            saver.item.call(|item| item.saved(self.world_mut(), &files));
         }
         Ok(())
     }
@@ -27,13 +28,47 @@ impl Editor {
     ///
     /// * `scene` - The file of the scene, from the folder of the project.
     pub(crate) fn save_computed(&mut self, scene: &Path) -> Result<(), ProjectError> {
-        for saver in self.savers() {
-            let files = saver.try_call(|saver| saver.computed(self.world(), scene));
-            let files = files.flatten();
-            let files = files.map_err(|error| ProjectError::new(&self.file.folder, error))?;
-            files.iter().try_for_each(|file| self.save_file(file))?;
+        for saver in self.panels.savers() {
+            let files = saver
+                .item
+                .try_call(|item| item.computed(self.world(), scene));
+            self.write_files(&saver, files.flatten())?;
         }
         Ok(())
+    }
+
+    /// Writes the files of a plugin, and returns them. `None` if they are not written because
+    /// the plugin stopped: the user is told, and the rest can still be saved.
+    ///
+    /// # Arguments
+    ///
+    /// * `saver` - What gave the files.
+    /// * `files` - The files, or why there are none.
+    fn write_files(
+        &mut self,
+        saver: &Saver,
+        files: Result<Vec<SavedFile>, String>,
+    ) -> Result<Option<Vec<SavedFile>>, ProjectError> {
+        let files = files.map_err(|error| ProjectError::new(&self.file.folder, error));
+        let written = files.and_then(|files| {
+            files.iter().try_for_each(|file| self.save_file(file))?;
+            Ok(files)
+        });
+        match written {
+            Err(error) if saver.is_stopped => {
+                let names = [
+                    ("id", &saver.plugin as _),
+                    ("error", &error.to_string() as _),
+                ];
+                let text = tr_with(
+                    "The files of {id}, which stopped, are not saved: {error}",
+                    &names,
+                );
+                self.messages.add(Level::Error, saver.plugin, text);
+                Ok(None)
+            }
+            written => written.map(Some),
+        }
     }
 
     /// Writes a file, unless the disk already has the same.
@@ -55,14 +90,10 @@ impl Editor {
 
     /// The changes that were not saved are lost.
     pub(crate) fn forget_files(&mut self) {
-        for saver in self.savers() {
-            saver.call(|saver| saver.forget_changes(self.world_mut()));
+        for saver in self.panels.savers() {
+            saver
+                .item
+                .call(|item| item.forget_changes(self.world_mut()));
         }
-    }
-
-    /// What plugins save.
-    pub(crate) fn savers(&self) -> Vec<SharedExtension<dyn SavesFiles>> {
-        let savers = self.panels.extensions().get::<SavedFiles>();
-        savers.map(|saver| saver.share()).collect()
     }
 }

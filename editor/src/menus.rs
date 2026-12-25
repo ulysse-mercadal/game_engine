@@ -406,7 +406,8 @@ impl Editor {
     /// keeps its own, such as to undo, and the panel under the mouse too.
     ///
     /// What is being written is not a change yet, but it will be, so the scene can
-    /// already be saved.
+    /// already be saved. In the same way, a gesture that ends in this frame is only a change once
+    /// the panels are drawn.
     ///
     /// The key to delete has another name on macOS.
     ///
@@ -418,6 +419,7 @@ impl Editor {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();
+        let is_ending = ui.input(|input| input.pointer.primary_released());
         let is_editing = self.game.is_none();
         let mut shortcuts = vec![
             (REDO_ON_WINDOWS, Choice::Redo),
@@ -448,6 +450,10 @@ impl Editor {
             shortcuts.find(|(shortcut, _)| ui.input_mut(|input| consume(input, shortcut)));
         match pressed {
             Some((_, choice)) if is_writing => self.choose_after_text(ui.ctx(), choice),
+            Some((_, choice)) if is_ending => {
+                self.waiting = Some(choice);
+                ui.request_repaint();
+            }
             Some((_, choice)) => self.choose(ui.ctx(), choice),
             None => {}
         }

@@ -1,6 +1,7 @@
 use crate::action_run::{ActionRun, Asked, PATIENCE};
 use crate::assistant::Assistant;
 use crate::dialogs::Dialog;
+use crate::disk::Disk;
 use crate::dock::{Contents, Tab};
 use crate::game::Game;
 use crate::history::History;
@@ -84,6 +85,7 @@ pub struct Editor {
     pub(crate) scene: String,
     /// See [`crate::scenes`].
     pub(crate) file: SceneFile,
+    pub(crate) disk: Disk,
     stats: Stats,
     /// Plugins that did not run the last time we looked, and why.
     stopped: Vec<String>,
@@ -135,6 +137,7 @@ impl Default for Editor {
             project: String::new(),
             scene: UNTITLED.to_owned(),
             file: SceneFile::default(),
+            disk: Disk::default(),
             stats: Stats::default(),
             stopped: Vec::new(),
             views: None,
@@ -285,6 +288,7 @@ impl Editor {
         self.menu_bar(ui, menus);
         let time = self.time_to_run(ui);
         self.follow_tasks(ui);
+        self.follow_disk(ui.ctx());
         self.update(time);
         self.update_party(ui);
         self.capture_cursor(ui.ctx());
