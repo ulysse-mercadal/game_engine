@@ -38,7 +38,11 @@ fn start() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Fails if there is anything to tell.
+/// Runs some frames without a window. Fails if there is anything to tell.
+///
+/// # Arguments
+///
+/// * `game` - The game.
 fn check(mut game: Game) -> Result<(), Box<dyn Error>> {
     game.project.pipeline()?;
     let frames = (0..CHECKED_FRAMES).map(|_| game.update(Duration::from_millis(16)));

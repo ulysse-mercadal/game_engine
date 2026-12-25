@@ -19,7 +19,13 @@ struct Lists {
 }
 
 impl Lists {
-    /// `links` has the list where each item goes.
+    /// Sorts items by list, all of them in a single vector. Each start moves to the end
+    /// of its list while it is filled, and so becomes that end.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - How many lists there are.
+    /// * `links` - Each item, after the list where it goes.
     fn new(count: usize, links: impl Iterator<Item = (u32, u32)> + Clone) -> Self {
         let mut starts = vec![0; count + 1];
         for (list, _) in links.clone() {
@@ -29,7 +35,6 @@ impl Lists {
             starts[list + 1] += starts[list];
         }
         let mut items = vec![0; starts[count] as usize];
-        // Each start moves to the end of its list while it is filled.
         for (list, item) in links {
             let place = &mut starts[list as usize];
             items[*place as usize] = item;
@@ -42,6 +47,11 @@ impl Lists {
         }
     }
 
+    /// The items of a list.
+    ///
+    /// # Arguments
+    ///
+    /// * `list` - The number of the list.
     fn get(&self, list: u32) -> &[u32] {
         let list = list as usize;
         let start = list.checked_sub(1).map_or(0, |before| self.ends[before]);
@@ -50,6 +60,12 @@ impl Lists {
 }
 
 impl Topology {
+    /// Finds what touches what in a mesh. It has to be done again when the edges or the
+    /// faces change, but not when vertices move.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
     pub fn new(mesh: &EditMesh) -> Self {
         let corners = mesh.corners.iter().zip(0..);
         let edges = mesh.edges.iter().zip(0..);
@@ -87,15 +103,41 @@ impl Topology {
         }
     }
 
+    /// The edges that end at a vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this vertex.
     pub fn vertex_edges(&self, vertex: u32) -> &[u32] {
         self.vertex_edges.get(vertex)
     }
 
-    /// One for each face around the vertex.
+    /// The corners at a vertex, one for each face around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this vertex.
     pub fn vertex_corners(&self, vertex: u32) -> &[u32] {
         self.vertex_corners.get(vertex)
     }
 
+    /// The faces around a vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this vertex.
     pub fn vertex_faces(&self, vertex: u32) -> impl Iterator<Item = u32> + '_ {
         let corners = self.vertex_corners(vertex).iter();
         corners.map(|corner| self.corner_face(*corner))
@@ -103,25 +145,67 @@ impl Topology {
 
     /// The corners that start each side of a face on this edge. One means that it is on a
     /// border, and more than two that the surface is not a simple one.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this edge.
     pub fn edge_corners(&self, edge: u32) -> &[u32] {
         self.edge_corners.get(edge)
     }
 
+    /// The faces on each side of an edge.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The edge.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this edge.
     pub fn edge_faces(&self, edge: u32) -> impl Iterator<Item = u32> + '_ {
         let corners = self.edge_corners(edge).iter();
         corners.map(|corner| self.corner_face(*corner))
     }
 
+    /// The face that has a corner.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this corner.
     pub fn corner_face(&self, corner: u32) -> u32 {
         self.corner_faces[corner as usize]
     }
 
     /// The next corner of the same face.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this corner.
     pub fn next(&self, corner: u32) -> u32 {
         self.corner_next[corner as usize]
     }
 
     /// The previous corner of the same face.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have this corner.
     pub fn previous(&self, corner: u32) -> u32 {
         self.corner_previous[corner as usize]
     }

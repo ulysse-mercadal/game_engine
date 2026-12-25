@@ -16,8 +16,12 @@ pub struct Name(pub String);
 pub struct Hidden;
 
 impl Hidden {
-    /// Every entity that is not drawn, from those that have the component. `children`
-    /// gives the children of an entity.
+    /// Every entity that is not drawn, from those that have the component.
+    ///
+    /// # Arguments
+    ///
+    /// * `hidden` - Those that have it.
+    /// * `children` - Gives the children of an entity.
     pub fn spread<'a>(
         hidden: &Query<(Entity, With<Self>)>,
         children: impl Fn(Entity) -> &'a [Entity],
@@ -54,6 +58,11 @@ impl Default for Transform {
 }
 
 impl Transform {
+    /// A place without a rotation or a scale.
+    ///
+    /// # Arguments
+    ///
+    /// * `translation` - The place.
     pub fn at(translation: Vec3) -> Self {
         Self {
             translation,
@@ -63,11 +72,17 @@ impl Transform {
 
     /// Turns the object towards a point, given relative to the parent like
     /// `translation`. Does nothing if it is already on it.
+    ///
+    /// Y stays above it, except when it looks straight up or down: Z takes its place,
+    /// since an axis along the view cannot be above it.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The point.
     pub fn looking_at(mut self, target: Vec3) -> Self {
         let Some(forward) = (target - self.translation).try_normalize() else {
             return self;
         };
-        // Any other axis works when looking straight up or down.
         let is_vertical = forward.cross(Vec3::Y).length_squared() < 1e-6;
         let up = if is_vertical { Vec3::Z } else { Vec3::Y };
         self.rotation = look_to_quat(forward, up).inverse();
@@ -78,7 +93,7 @@ impl Transform {
     ///
     /// # Arguments
     ///
-    /// * `place` - from the parent
+    /// * `place` - From the parent.
     pub fn from_affine(place: &Affine3A) -> Option<Self> {
         let (scale, rotation, translation) = place.to_scale_rotation_translation();
         let (scale, rotation) = match rotation.is_finite() {
@@ -93,6 +108,7 @@ impl Transform {
         })
     }
 
+    /// The same place, as a matrix.
     pub fn affine(&self) -> Affine3A {
         Affine3A::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
     }
@@ -144,7 +160,18 @@ pub struct Previewed {
 
 impl Previewed {
     /// Where the object is, with what the user moved since it is shown.
+    ///
+    /// # Arguments
+    ///
+    /// * `current` - The transform that the object has now.
     pub fn real_place(&self, current: &Transform) -> Transform {
+        /// What the user changed, or else the real one.
+        ///
+        /// # Arguments
+        ///
+        /// * `real` - Where it really is.
+        /// * `shown` - Where the animation put it.
+        /// * `current` - Where it is now.
         fn pick<T: PartialEq>(real: T, shown: T, current: T) -> T {
             if shown == current { real } else { current }
         }
@@ -157,6 +184,11 @@ impl Previewed {
     }
 
     /// Puts an object back where it really is.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
+    /// * `entity` - The object.
     pub fn take_back(world: &mut World, entity: Entity) {
         let Some(previewed) = world.remove::<Self>(entity) else {
             return;
@@ -179,6 +211,7 @@ pub struct GlobalTransform {
 }
 
 impl GlobalTransform {
+    /// Where it is in the world.
     pub fn position(&self) -> Vec3 {
         self.affine.translation.into()
     }
@@ -189,8 +222,9 @@ impl GlobalTransform {
         forward.normalize_or(Vec3::NEG_Z)
     }
 
-    /// Without the scale, which parents that are turned can bend. It keeps
-    /// [`forward`](Self::forward). There is none for an entity that is flat.
+    /// Where it is turned, without the scale, which parents that are turned can bend.
+    /// It keeps [`forward`](Self::forward). It is the identity if what is above the
+    /// entity is along its forward direction, which can happen when it is flat.
     pub fn rotation(&self) -> Quat {
         let up = self.affine.transform_vector3(Vec3::Y);
         let rotation = look_to_quat(self.forward(), up.normalize_or(Vec3::Y)).inverse();
@@ -232,7 +266,11 @@ pub struct Camera {
 
 impl Camera {
     /// The one of these cameras that is used, and its place:
-    /// `Camera::active(&world.query())`.
+    /// `Camera::active(&world.query())`. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `cameras` - The cameras.
     pub fn active(
         cameras: &Query<(Entity, &Self, &GlobalTransform)>,
     ) -> Option<(Self, GlobalTransform)> {
@@ -243,8 +281,14 @@ impl Camera {
 }
 
 impl Camera {
-    /// A camera that sees a whole sphere, and its place. `from` is the direction to look
-    /// from, and `ratio` the width of the image for a height of one.
+    /// A camera that sees a whole sphere, and its place.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - Center of the sphere.
+    /// * `radius` - Its radius.
+    /// * `from` - The direction to look from.
+    /// * `ratio` - Width of the image for a height of 1.
     pub fn around(center: Vec3, radius: f32, from: Vec3, ratio: f32) -> (Self, Transform) {
         let camera = Self {
             near: radius * 0.01,

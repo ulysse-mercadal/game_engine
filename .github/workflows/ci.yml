@@ -88,7 +88,7 @@ jobs:
         if: runner.os == 'Windows' && failure() && steps.test.outcome == 'failure'
         shell: pwsh
         env:
-          _NT_SYMBOL_PATH: srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
+          _NT_SYMBOL_PATH: ${{ github.workspace }}\build\${{ matrix.preset }}\cargo-test\debug\deps;srv*${{ runner.temp }}\symbols*https://msdl.microsoft.com/download/symbols
         run: |
           $debugger = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
           foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP\dumps\*.dmp") {

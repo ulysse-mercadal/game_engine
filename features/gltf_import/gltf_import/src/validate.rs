@@ -59,6 +59,18 @@ pub fn check_vertices(document: &gltf::Document) -> Result<(), ImportError> {
     }
 }
 
+/// Checks everything that will be read for a primitive.
+///
+/// What the engine does not read is not checked.
+///
+/// # Arguments
+///
+/// * `primitive` - The primitive.
+///
+/// # Errors
+///
+/// Fails if something has another type than expected, is empty or too long, or is out
+/// of its buffer.
 pub fn check_primitive(primitive: &Primitive) -> Result<(), ImportError> {
     let is_float = |accessor: &Accessor| accessor.data_type() == DataType::F32;
     for (semantic, accessor) in primitive.attributes() {
@@ -71,7 +83,6 @@ pub fn check_primitive(primitive: &Primitive) -> Result<(), ImportError> {
                 let is_known = kinds.contains(&accessor.data_type());
                 is_known && accessor.dimensions() == Dimensions::Vec2
             }
-            // The others are not read.
             _ => continue,
         };
         check_accessor(&accessor, is_expected)?;
@@ -87,7 +98,18 @@ pub fn check_primitive(primitive: &Primitive) -> Result<(), ImportError> {
     Ok(())
 }
 
-/// Whether a primitive has the weights of this number, for `count` vertices. Both parts have to be there.
+/// Whether a primitive has weights with this number. Both parts have to be there.
+///
+/// # Arguments
+///
+/// * `primitive` - The primitive.
+/// * `set` - Their number.
+/// * `count` - How many vertices the primitive has.
+///
+/// # Errors
+///
+/// Fails if some vertices have no weight, if the weights have another type than
+/// expected, or if they are out of their buffer.
 pub fn check_weights(primitive: &Primitive, set: u32, count: usize) -> Result<bool, ImportError> {
     let joints = primitive.get(&Semantic::Joints(set));
     let weights = primitive.get(&Semantic::Weights(set));
@@ -111,6 +133,17 @@ pub fn check_weights(primitive: &Primitive, set: u32, count: usize) -> Result<bo
     Ok(true)
 }
 
+/// Checks that a list can be read.
+///
+/// # Arguments
+///
+/// * `accessor` - The accessor.
+/// * `has_expected_type` - Whether its values are what the format asks for.
+///
+/// # Errors
+///
+/// Fails if the values do not have the expected type, if the list is empty or too long,
+/// or if it is out of its buffer.
 pub fn check_accessor(accessor: &Accessor, has_expected_type: bool) -> Result<(), ImportError> {
     let index = accessor.index();
     if !has_expected_type {
@@ -136,6 +169,14 @@ pub fn check_accessor(accessor: &Accessor, has_expected_type: bool) -> Result<()
     Ok(())
 }
 
+/// Fails if elements go out of their view.
+///
+/// # Arguments
+///
+/// * `view` - The view.
+/// * `offset` - Where the first one starts in the view, in bytes.
+/// * `count` - How many there are.
+/// * `size` - Size of one, in bytes.
 fn check_elements(
     view: &View,
     offset: usize,
@@ -156,6 +197,14 @@ fn check_elements(
 }
 
 /// Where a view is in its buffer.
+///
+/// # Arguments
+///
+/// * `view` - The view.
+///
+/// # Errors
+///
+/// Fails if it goes out of the buffer.
 pub fn view_range(view: &View) -> Result<std::ops::Range<usize>, ImportError> {
     let start = view.offset();
     let end = start.checked_add(view.length());
@@ -166,8 +215,17 @@ pub fn view_range(view: &View) -> Result<std::ops::Range<usize>, ImportError> {
     })
 }
 
+/// Checks that an image says where its data is. The data itself is not checked. The buffer view
+/// comes first if there is also an address.
+///
+/// # Arguments
+///
+/// * `image` - The image.
+///
+/// # Errors
+///
+/// Fails if the image has no address, and no buffer view with the type of the image.
 pub fn check_image(image: &gltf::json::Image) -> Result<(), ImportError> {
-    // A view comes first, and needs a type. The file may also have an address.
     let is_known = match image.buffer_view {
         Some(_) => image.mime_type.is_some(),
         None => image.uri.is_some(),

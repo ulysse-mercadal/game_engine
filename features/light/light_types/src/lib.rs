@@ -59,6 +59,11 @@ impl DirectionalLight {
 }
 
 /// A color through which goes a light of this temperature.
+///
+/// # Arguments
+///
+/// * `color` - The color.
+/// * `temperature` - In kelvins. Without one, the color stays the same.
 fn tinted(color: Vec3, temperature: Option<f32>) -> Vec3 {
     color * temperature.map_or(Vec3::ONE, temperature_color)
 }

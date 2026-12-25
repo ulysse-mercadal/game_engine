@@ -43,7 +43,11 @@ pub struct Outgoing {
 }
 
 impl Host {
-    /// Every entity of the scene.
+    /// Every entity of the scene, by its number.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world.
     pub fn find_entities(world: &World) -> HashMap<u64, Entity> {
         let numbers = world.query::<(Entity, &SceneNumber)>();
         let numbers = numbers.iter();

@@ -49,7 +49,13 @@ impl Extractor for ExtractEdges {
     }
 }
 
-/// `None` if there is nothing to draw, or too much for the card.
+/// Sends the edges of a mesh. `None` if there is nothing to draw, or too much for the
+/// card.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `mesh` - The mesh.
 fn upload(device: &Device, mesh: &Mesh) -> Option<Edges> {
     let edges = edges(mesh.indices());
     let contents = bytemuck::cast_slice(&edges);
@@ -68,6 +74,10 @@ fn upload(device: &Device, mesh: &Mesh) -> Option<Edges> {
 }
 
 /// Each side once, even if two triangles share it.
+///
+/// # Arguments
+///
+/// * `triangles` - Indices of the vertices, three for each triangle.
 fn edges(triangles: &[u32]) -> Vec<[u32; 2]> {
     let sides = triangles
         .chunks_exact(3)

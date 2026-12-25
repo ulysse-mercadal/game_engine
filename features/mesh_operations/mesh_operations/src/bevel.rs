@@ -51,7 +51,14 @@ impl Default for BevelVertices {
     }
 }
 
-/// Selects the new faces.
+/// Replaces edges or vertices by new faces, and selects these. If there are none, what
+/// was selected stays.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `settings` - The settings.
+/// * `weight` - Gives for each edge, or each vertex, the part of the width that it gets.
 fn cut(
     mesh: &EditMesh,
     settings: &Bevel,
@@ -67,6 +74,11 @@ fn cut(
 }
 
 /// The wheel adds segments.
+///
+/// # Arguments
+///
+/// * `start` - How many segments there were.
+/// * `gesture` - What the user did.
 fn segments(start: u32, gesture: &Gesture) -> u32 {
     start.saturating_add_signed(gesture.scrolled).clamp(1, 100)
 }

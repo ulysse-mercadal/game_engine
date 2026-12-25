@@ -93,6 +93,11 @@ impl NetworkStatus {
     const MOST_MESSAGES: usize = 500;
     const MOST_PROBLEMS: usize = 100;
 
+    /// Remembers a message, and forgets the oldest one if there are too many.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - The message.
     pub fn log_message(&mut self, message: LoggedMessage) {
         if self.messages.len() == Self::MOST_MESSAGES {
             self.messages.pop_front();
@@ -101,7 +106,12 @@ impl NetworkStatus {
         self.messages.push_back(message);
     }
 
-    /// The same one again only changes its time.
+    /// Remembers a problem, and forgets the oldest one if there are too many. The same
+    /// error again takes the place of the one before, as the latest.
+    ///
+    /// # Arguments
+    ///
+    /// * `problem` - The problem.
     pub fn log_problem(&mut self, problem: NetworkProblem) {
         let is_same = |it: &NetworkProblem| {
             problem.is_error && it.is_error == problem.is_error && it.text == problem.text

@@ -51,6 +51,11 @@ pub struct Schedule {
 }
 
 impl Schedule {
+    /// Makes an empty schedule.
+    ///
+    /// # Arguments
+    ///
+    /// * `fixed` - How time is cut for the fixed phase.
     pub fn new(fixed: FixedStep) -> Self {
         Self {
             fixed,
@@ -60,6 +65,16 @@ impl Schedule {
 
     /// Fails if the ordering constraints of the phase form a cycle, in which
     /// case the schedule is left unchanged.
+    ///
+    /// # Arguments
+    ///
+    /// * `phase` - When the system runs.
+    /// * `system` - The system.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the systems of a phase wait for each other, or if two of them have the
+    /// same name.
     pub fn add(
         &mut self,
         phase: Phase,
@@ -70,6 +85,10 @@ impl Schedule {
     }
 
     /// Unknown systems are ignored.
+    ///
+    /// # Arguments
+    ///
+    /// * `systems` - The systems.
     pub fn remove(&mut self, systems: &[SystemId]) {
         self.swap(systems, Vec::new())
             .expect("removing systems cannot break the order of the others");
@@ -78,6 +97,16 @@ impl Schedule {
     /// Removes and adds systems in one go, or changes nothing on error. A system
     /// takes the place that the last one of the same name had among the systems it
     /// conflicts with.
+    ///
+    /// # Arguments
+    ///
+    /// * `removed` - The systems to remove.
+    /// * `added` - The systems to add, with their phases.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the systems of a phase wait for each other, or if two of them have the
+    /// same name.
     pub fn swap(
         &mut self,
         removed: &[SystemId],
@@ -112,6 +141,11 @@ impl Schedule {
     /// Runs one frame. `delta` is the time since the previous one. When it is zero, the
     /// fixed phase and the systems that are
     /// [only in the game](SystemConfig::only_in_game) do not run.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the systems.
+    /// * `delta` - Time since the previous frame.
     pub fn run(&mut self, world: &mut World, delta: Duration) {
         let steps = self.fixed.advance(delta);
         self.elapsed += delta;
@@ -153,6 +187,12 @@ impl Schedule {
             .collect()
     }
 
+    /// Runs the fixed phase, once for each step.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the systems.
+    /// * `steps` - How many fixed steps this frame has.
     fn run_fixed(&mut self, world: &mut World, steps: u32) {
         for _ in 0..steps {
             self.fixed_elapsed += self.fixed.step();
@@ -168,6 +208,12 @@ impl Schedule {
     /// Fixed systems would miss the events of a frame in which they do not run,
     /// so events are kept until the next step. While the game is paused there is
     /// no next step, and fixed systems do not get the events of the pause.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the systems.
+    /// * `steps` - How many fixed steps this frame has.
+    /// * `delta` - Time since the previous frame.
     fn advance_events(&self, world: &mut World, steps: u32, delta: Duration) {
         let has_fixed_systems = !self.phases[Phase::Fixed as usize].is_empty();
         let step_is_coming = steps == 0 && !delta.is_zero();
@@ -176,6 +222,11 @@ impl Schedule {
         }
     }
 
+    /// The time that the systems of a frame see.
+    ///
+    /// # Arguments
+    ///
+    /// * `delta` - Time since the previous frame.
     fn frame_time(&self, delta: Duration) -> Time {
         Time {
             delta,

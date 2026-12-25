@@ -38,6 +38,7 @@ impl LogicPlugin for NetworkPlugin {
         Manifest::new("network", env!("CARGO_PKG_VERSION"))
     }
 
+    /// The script can touch anything, so its system needs the whole world.
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<NetworkGame>();
         registrar.component::<NetworkPlayer>();
@@ -53,7 +54,6 @@ impl LogicPlugin for NetworkPlugin {
         registrar.resource(LinkConditions::default());
         registrar.resource(WantedPlayer::default());
         registrar.game_resource(NetworkStatus::default());
-        // The script can touch anything, so it needs the whole world.
         let system = FnSystem::new("network.session", Access::new(), |ctx| {
             let delta = ctx.time().delta;
             ctx.deferred().run(move |world| step(world, delta));
@@ -66,18 +66,24 @@ impl LogicPlugin for NetworkPlugin {
 #[resource(id = "network.running")]
 struct Running(Option<Session>);
 
+/// Runs a frame of the network, if the game is played with others. When it is not, or
+/// after an error, what was open closes. The status is new each time a game starts, so
+/// a session whose status says that it is off belongs to the game before.
+///
+/// # Arguments
+///
+/// * `world` - The world of the game.
+/// * `delta` - Time since the last frame.
 fn step(world: &mut World, delta: Duration) {
     let launch = world.resource::<Launch>().map(|launch| launch.clone());
     let launch = launch.unwrap_or_default();
     let status = world.resource::<NetworkStatus>().map(|it| it.state.clone());
     let is_over = matches!(status, None | Some(LinkState::Failed(_)));
     if launch == Launch::Alone || is_over {
-        // What was open closes.
         world.insert_resource(Running::default());
         return;
     }
     let running = world.insert_resource(Running::default());
-    // The status is new each time a game starts.
     let known = running.and_then(|running| running.0);
     let known = known.filter(|_| status != Some(LinkState::Off));
     let wanted = world.resource::<WantedPlayer>().map_or(0, |it| it.0);
@@ -93,7 +99,14 @@ fn step(world: &mut World, delta: Duration) {
     }
 }
 
-/// Runs a frame, with the latest version of the script.
+/// Runs a frame, with the latest version of the script. When the session has to start
+/// again, it is closed first, so that its address is free.
+///
+/// # Arguments
+///
+/// * `world` - The world of the game.
+/// * `session` - The session.
+/// * `delta` - Time since the last frame.
 fn run(world: &mut World, mut session: Session, delta: Duration) -> Result<Session, NetworkError> {
     if let Some(text) = session.changed_script()
         && let Some(extensions) = world.resource::<Extensions>()
@@ -103,7 +116,6 @@ fn run(world: &mut World, mut session: Session, delta: Duration) -> Result<Sessi
     session.step(world, delta)?;
     match session.next_opening() {
         Some(opening) => {
-            // Its address is free again.
             drop(session);
             start(world, opening)
         }
@@ -111,6 +123,12 @@ fn run(world: &mut World, mut session: Session, delta: Duration) -> Result<Sessi
     }
 }
 
+/// Starts a session, with the script of the scene.
+///
+/// # Arguments
+///
+/// * `world` - The world of the game.
+/// * `opening` - How to start it.
 fn start(world: &World, opening: Opening) -> Result<Session, NetworkError> {
     let games = world.query::<(Entity, &NetworkGame)>();
     let game = games.iter().find(|(_, game)| !game.script.is_empty());

@@ -1,10 +1,16 @@
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec3;
 
-/// Moving each vertex along its direction moves the faces around it by about one meter, whatever
-/// their angles. Vertices without a face do not move.
+/// The direction of each vertex to give a thickness to the mesh. Moving vertices along
+/// them moves the faces by about one meter, whatever their angles, but never moves a
+/// vertex by more than five meters: sharp corners would go very far. Those without a
+/// face do not move.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
 pub fn thickness_directions(mesh: &EditMesh, topology: &Topology) -> Vec<Vec3> {
-    // Sharp corners would go very far.
     const LONGEST: f32 = 5.0;
     let normals = 0..mesh.count(Domain::Face) as u32;
     let normals: Vec<_> = normals.map(|face| mesh.face_normal(face)).collect();
@@ -25,7 +31,18 @@ pub fn thickness_directions(mesh: &EditMesh, topology: &Topology) -> Vec<Vec3> {
     vertices.map(direction).collect()
 }
 
-/// Between the two sides of a face that meet at a corner, in radians. 0 if one has no length.
+/// The angle between the two sides of a face that meet at a corner, in radians. 0 if
+/// a side has no length.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `corner` - The corner.
+///
+/// # Panics
+///
+/// Panics if the mesh does not have this corner.
 pub fn corner_angle(mesh: &EditMesh, topology: &Topology, corner: u32) -> f32 {
     let [before, after] = sides(mesh, topology, corner);
     match before.length_squared() * after.length_squared() > 0.0 {
@@ -34,27 +51,47 @@ pub fn corner_angle(mesh: &EditMesh, topology: &Topology, corner: u32) -> f32 {
     }
 }
 
-/// The place of a corner once every side of its face moved inside by a distance. Sides never go
-/// past the middle of those next to them.
+/// The place of a corner once every side of its face moved inside by a distance. Sides
+/// never go past the middle of those next to them.
+///
+///
+/// Seen from its front, a face has its inside on the left of its sides. Where the angle
+/// is almost flat, the corner moves straight away from its sides, because the general
+/// formula would divide by almost zero.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `corner` - The corner.
+/// * `distance` - How far each side moves.
+///
+/// # Panics
+///
+/// Panics if the mesh does not have this corner.
 pub fn inset_point(mesh: &EditMesh, topology: &Topology, corner: u32, distance: f32) -> Vec3 {
     let sides = sides(mesh, topology, corner);
     let [before, after] = sides.map(Vec3::normalize_or_zero);
     let sine = before.cross(after).length();
     let place = mesh.position(mesh.corner_vertex(corner));
     let normal = mesh.face_normal(topology.corner_face(corner));
-    // The face goes around its inside on the left.
     if sine < 1e-3 {
         return place + normal.cross(after) * distance;
     }
     let turn = after.cross(before).dot(normal).signum();
-    // Close to a flat angle, the corner almost only goes away from its sides.
     let gone = 1.0 + before.dot(after);
     let longest = sides[0].length().min(sides[1].length()) / (2.0 * gone);
     let along = (distance / sine).min(longest) * turn;
     place + (before + after) * along
 }
 
-/// From a corner to the one before it and to the one after it.
+/// What goes from a corner to the one before it and to the one after it.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `corner` - The corner.
 fn sides(mesh: &EditMesh, topology: &Topology, corner: u32) -> [Vec3; 2] {
     let place = |corner| mesh.position(mesh.corner_vertex(corner));
     let ends = [topology.previous(corner), topology.next(corner)];

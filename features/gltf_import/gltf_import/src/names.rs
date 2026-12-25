@@ -18,6 +18,13 @@ pub struct Names {
 }
 
 impl Names {
+    /// Chooses the names of everything in a file. Those of the bones do not have the
+    /// path of the file, so that a model can play the clips of another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `model` - The model that is read.
+    /// * `document` - What is in the file.
     pub fn new(model: &ImportedModel, document: &Document) -> Self {
         let images = document.textures().map(|texture| {
             let image = texture.source();
@@ -35,7 +42,6 @@ impl Names {
             meshes: choose(model, "mesh", meshes.collect()),
             skins: choose(model, "skin", skins.collect()),
             clips: choose(model, "animation", clips.collect()),
-            // They are the same in every model, so that one can play the clips of another.
             bones: bones.into_iter().map(|(_, name)| name).collect(),
             default_material: model.name("default material"),
         }
@@ -43,6 +49,12 @@ impl Names {
 }
 
 /// Full names of the assets of a kind.
+///
+/// # Arguments
+///
+/// * `model` - The model that is read.
+/// * `kind` - What they are, such as `mesh`.
+/// * `names` - The names of the file, in order.
 fn choose(model: &ImportedModel, kind: &str, names: Vec<Option<String>>) -> Vec<String> {
     let picked = pick(kind, names).into_iter();
     let full = picked.map(|(is_named, name)| match is_named {
@@ -54,6 +66,11 @@ fn choose(model: &ImportedModel, kind: &str, names: Vec<Option<String>>) -> Vec<
 
 /// Uses the position in the file for what has no name, or shares it with another. Also tells
 /// whether each one has its own name.
+///
+/// # Arguments
+///
+/// * `kind` - What they are, such as `mesh`.
+/// * `names` - The names of the file, in order.
 fn pick(kind: &str, names: Vec<Option<String>>) -> Vec<(bool, String)> {
     let mut uses = HashMap::new();
     for name in names.iter().flatten() {

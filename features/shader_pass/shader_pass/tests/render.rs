@@ -33,12 +33,23 @@ struct Studio {
 }
 
 impl Studio {
+    /// Loads a pipeline, for the size of the tests.
+    ///
+    /// # Arguments
+    ///
+    /// * `pipeline` - The pipeline.
     fn load(&mut self, pipeline: serde_json::Value) -> Result<(), Vec<GraphError>> {
         let pipeline = Pipeline::from_text(&pipeline.to_string()).expect("a valid file");
         let world = self.engine.world();
         self.renderer.load(pipeline, world, &self.shaders, SIZE)
     }
 
+    /// Changes a parameter of the pipeline.
+    ///
+    /// # Arguments
+    ///
+    /// * `parameter` - Name of the parameter.
+    /// * `value` - Its new value.
     fn set(&mut self, parameter: &str, value: Value) -> Result<(), Vec<GraphError>> {
         let world = self.engine.world();
         self.renderer.set_parameters(world, [(parameter, value)])
@@ -48,11 +59,21 @@ impl Studio {
         self.render_at(SIZE).expect("the frame is drawn");
     }
 
+    /// Draws an image.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Width and height of the image.
     fn render_at(&mut self, size: [u32; 2]) -> Result<(), Vec<GraphError>> {
         self.renderer.render(self.engine.world(), size)
     }
 
     /// Color of a pixel of the last image, for an image of 8 bits per channel.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Column, from the left.
+    /// * `y` - Row, from the top.
     fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let texture = &self.renderer.image().expect("an image was drawn").texture;
         let pixels = self.gpu.read(texture).expect("the pixels are read");
@@ -115,6 +136,12 @@ impl RenderNode for DepthNode {
     }
 }
 
+/// Runs a test with each API of this machine.
+///
+/// # Arguments
+///
+/// * `shaders` - Path and text of the shaders.
+/// * `test` - The test.
 fn with_every_api(shaders: &[(&'static str, &'static str)], test: impl Fn(&mut Studio)) {
     for gpu in render_testing::all() {
         let mut engine = Engine::default();
@@ -130,12 +157,23 @@ fn with_every_api(shaders: &[(&'static str, &'static str)], test: impl Fn(&mut S
     }
 }
 
+/// Checks a color, with a difference of at most 1 in each channel.
+///
+/// # Arguments
+///
+/// * `actual` - The color that was drawn.
+/// * `expected` - The color that it must have.
 fn assert_close(actual: [u8; 4], expected: [u8; 4]) {
     let close = actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1);
     assert!(close, "{actual:?} instead of {expected:?}");
 }
 
 /// Node that writes 8 bits per channel.
+///
+/// # Arguments
+///
+/// * `path` - Path of the shader.
+/// * `inputs` - What its inputs are linked to.
 fn shader(path: &str, inputs: serde_json::Value) -> serde_json::Value {
     json!({
         "kind": "shader.fullscreen",
@@ -157,6 +195,7 @@ const INVERT: &str = "
         return vec4f(1.0 - textureSample(source, pixels, uv).rgb, 1.0);
     }";
 
+/// Pixels are sampled at their center: the first one is at 1/16 and 1/8.
 #[test]
 fn a_shader_reads_the_result_of_another() {
     with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
@@ -168,7 +207,6 @@ fn a_shader_reads_the_result_of_another() {
             .load(json!({ "version": 1, "nodes": nodes, "output": "invert.color" }))
             .unwrap();
         studio.render();
-        // Pixels are sampled at their center: the first one is at 1/16 and 1/8.
         assert_close(studio.pixel(0, 0), [239, 223, 255, 255]);
         assert_close(studio.pixel(7, 3), [16, 32, 255, 255]);
     });
@@ -181,6 +219,8 @@ const ACCUMULATE: &str = "
         return textureLoad(history, vec2i(position.xy), 0) + vec4f(0.2);
     }";
 
+/// The image stays when the same pipeline is loaded again, as after a change of shader.
+/// With another size, there is nothing to continue from.
 #[test]
 fn a_shader_reads_its_previous_image() {
     with_every_api(&[("accumulate", ACCUMULATE)], |studio| {
@@ -195,11 +235,9 @@ fn a_shader_reads_its_previous_image() {
             studio.render();
             assert_close(studio.pixel(3, 2), [expected; 4]);
         }
-        // Loading the same pipeline again, as after a change of shader, keeps it.
         studio.load(pipeline).unwrap();
         studio.render();
         assert_close(studio.pixel(3, 2), [204; 4]);
-        // With another size, there is nothing to continue from.
         studio.render_at([16, 16]).unwrap();
         assert_close(studio.pixel(12, 12), [51; 4]);
     });
@@ -286,10 +324,11 @@ const HALF: &str = "
         return vec4f(vec4<f16>(1.0h));
     }";
 
+/// OpenGL is left out: a second device would break the first one, because they share a
+/// context.
 #[test]
 fn a_fallback_replaces_a_shader_the_gpu_cannot_run() {
     with_every_api(&[("gradient", GRADIENT), ("half", HALF)], |studio| {
-        // A second device would break the first one with OpenGL, they share a context.
         if studio.gpu.info().backend == Backend::Gl {
             return;
         }
@@ -336,6 +375,7 @@ const SHRINK: &str = "
         return vec4f(color.r, f32(values.iteration) / 5.0, color.g, 1.0);
     }";
 
+/// Red comes from the first pixel, green and blue tell the iterations.
 #[test]
 fn a_repeated_shader_knows_its_iteration_and_can_shrink() {
     with_every_api(&[("gradient", GRADIENT), ("shrink", SHRINK)], |studio| {
@@ -355,7 +395,6 @@ fn a_repeated_shader_knows_its_iteration_and_can_shrink() {
         studio.render();
         let texture = &studio.renderer.image().unwrap().texture;
         assert_eq!([texture.width(), texture.height()], [2, 1]);
-        // Red comes from the first pixel, green and blue tell the iterations.
         assert_close(studio.pixel(0, 0), [16, 51, 0, 255]);
     });
 }
@@ -447,6 +486,8 @@ fn a_shader_can_be_turned_off() {
     });
 }
 
+/// Values that are given together are refused together, even if one alone would have
+/// worked.
 #[test]
 fn a_switch_that_would_break_the_pipeline_is_refused() {
     with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
@@ -468,7 +509,6 @@ fn a_switch_that_would_break_the_pipeline_is_refused() {
             }))
             .unwrap();
         assert!(studio.set("plain", Value::Bool(false)).is_err());
-        // Refused together: the second one alone would have worked.
         let off = [
             ("plain", Value::Bool(false)),
             ("inverted", Value::Bool(false)),
@@ -484,7 +524,12 @@ fn a_switch_that_would_break_the_pipeline_is_refused() {
     });
 }
 
-/// Pipeline whose pass can be replaced by what it reads.
+/// Pipeline whose last pass can be turned off.
+///
+/// # Arguments
+///
+/// * `node` - The last pass.
+/// * `bypass` - Whether what it reads then replaces it. If not, there is no image without it.
 fn with_switch(node: serde_json::Value, bypass: bool) -> serde_json::Value {
     let mut node = node;
     node["when"] = json!("on");
@@ -499,13 +544,13 @@ fn with_switch(node: serde_json::Value, bypass: bool) -> serde_json::Value {
     })
 }
 
+/// The second pipeline shows nothing without its last pass.
 #[test]
 fn a_switch_of_another_pipeline_does_not_prevent_loading() {
     with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
         let invert = shader("invert", json!({ "source": "gradient.color" }));
         studio.load(with_switch(invert.clone(), true)).unwrap();
         studio.set("on", Value::Bool(false)).unwrap();
-        // This one shows nothing without its last pass.
         studio.load(with_switch(invert, false)).unwrap();
         studio.render();
         assert_close(studio.pixel(0, 0), [239, 223, 255, 255]);
