@@ -61,6 +61,10 @@ shadow = { path = "features/shadow/shadow" }
 debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
+material = { path = "features/material/material" }
+material_editor = { path = "features/material/material_editor" }
+material_editor_types = { path = "features/material/material_editor_types" }
+material_types = { path = "features/material/material_types" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 scene = { path = "features/scene/scene" }
