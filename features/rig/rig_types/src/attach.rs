@@ -219,7 +219,7 @@ fn not_attached() -> CommandError {
 ///
 /// * `world` - Where the object is.
 /// * `object` - What has the mesh.
-fn known_bones(world: &World, object: Entity) -> Option<Vec<SkeletonBone>> {
+pub fn known_bones(world: &World, object: Entity) -> Option<Vec<SkeletonBone>> {
     let skin = world.get::<Skin>(object)?;
     if let Some(binding) = world.get::<Binding>(object) {
         return Some(binding.bones.clone());
