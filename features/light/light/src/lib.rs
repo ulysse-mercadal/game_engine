@@ -179,7 +179,8 @@ fn closest_to(
     by_distance.then(b.intensity.total_cmp(&a.intensity))
 }
 
-/// Such a light must not take the place of another.
+/// Whether a light reaches no layer, or has no strength. Such a light must not take the
+/// place of another.
 ///
 /// # Arguments
 ///
@@ -221,7 +222,7 @@ fn sun(
 /// # Arguments
 ///
 /// * `light` - The light.
-/// * `place` - Where the light is and where it goes.
+/// * `place` - Where the light is, and how its mask is turned.
 /// * `layers` - The layers that the light reaches, one bit for each.
 /// * `mask` - Layer of its mask, from 1. 0 without a mask.
 /// * `shadows` - The maps of the frame, to which those of the light are added.

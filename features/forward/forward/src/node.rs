@@ -76,7 +76,8 @@ impl RenderNode for ForwardNode {
         Ok(())
     }
 
-    /// Without a camera or lights, only the background is visible. The depth is
+    /// Without a camera, only the background is visible. A scene without lights is
+    /// still drawn, with the ambient light and what objects emit. The depth is
     /// reversed: 0 is far away.
     fn record(&self, context: &mut PassContext) {
         let gpu = self.gpu.as_ref().expect("the node was prepared");
@@ -108,7 +109,8 @@ impl RenderNode for ForwardNode {
     }
 }
 
-/// What is the same for the whole pass. `None` without a camera or lights.
+/// What is the same for the whole pass. `None` without a camera, or if the lights were
+/// not extracted. A scene without lights has an empty list of them, not `None`.
 ///
 /// # Arguments
 ///

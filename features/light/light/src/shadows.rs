@@ -62,8 +62,13 @@ pub struct MapRange {
 }
 
 impl ShadowPlan {
-    /// Adds the maps of a light that comes from one direction. The first map is around
-    /// the eye, and each next one is larger.
+    /// Adds the maps of a light that comes from one direction, and returns which ones
+    /// they are. The first map covers what is closest to the eye, and each next one is
+    /// larger.
+    ///
+    /// Adds none, and returns an empty range, if the light has no shadows, if its
+    /// shadow distance is not positive and finite, without an eye, or if there is not
+    /// enough room for all of them.
     ///
     /// # Arguments
     ///
@@ -96,7 +101,11 @@ impl ShadowPlan {
         self.add(&light.shadows, maps)
     }
 
-    /// Adds the maps of a light that goes in every direction, one for each side of it.
+    /// Adds the maps of a light that goes in every direction, one for each side of it,
+    /// and returns which ones they are.
+    ///
+    /// Adds none, and returns an empty range, if the light has no shadows, or if there
+    /// is not enough room for all of them.
     ///
     /// # Arguments
     ///
@@ -196,13 +205,13 @@ fn splits(near: f32, far: f32) -> [f32; CASCADES] {
 /// Center and radius of what each map covers.
 ///
 /// With an orthographic camera, everything has the same size on the image, so what
-/// matters is in the middle of what the eye sees. Each map then goes twice as far
-/// around it.
+/// matters is in the middle of what the eye sees. Every map is around that point, and
+/// each one goes twice as far as the one before.
 ///
 /// # Arguments
 ///
 /// * `eye` - What the camera sees.
-/// * `distance` - How far the shadows go.
+/// * `distance` - How far from the eye the shadows go. Not used with an orthographic camera.
 fn spheres(eye: Eye, distance: f32) -> [(Vec3, f32); CASCADES] {
     let Eye { viewpoint, ratio } = eye;
     let position: Vec3 = viewpoint.place.translation.into();

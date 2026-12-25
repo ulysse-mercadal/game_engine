@@ -166,12 +166,13 @@ impl ScreenPass {
     /// * `context` - The device and the formats.
     /// * `label` - Name for the tools that inspect the card.
     /// * `shader` - Text of the shader, which comes after `screen.wgsl`.
-    /// * `fragment` - The function of `shader` that gives the colors.
+    /// * `fragment` - The function that gives the colors, in `shader` or in `screen.wgsl`.
     /// * `entries` - What the shader reads, from the binding 1. The image below is at 0.
     ///
     /// # Errors
     ///
-    /// Fails if the output is not linked to an image.
+    /// Fails if the node has no output named [`COLOR`], or if this output is not a
+    /// texture.
     pub fn new(
         context: &PrepareContext,
         label: &str,
@@ -231,7 +232,8 @@ impl ScreenPass {
     ///
     /// # Errors
     ///
-    /// Fails if the output is not linked to an image.
+    /// Fails if the node has no output named [`COLOR`], or if this output is not a
+    /// texture.
     pub fn copy(context: &PrepareContext) -> Result<Self, RenderError> {
         Self::new(context, "copy", "", "copy", &[])
     }
@@ -246,7 +248,8 @@ impl ScreenPass {
     ///
     /// # Panics
     ///
-    /// Panics if the image below is not linked.
+    /// Panics if no texture is linked to the input [`COLOR`], or if the node has no
+    /// texture output with this name.
     pub fn draw(&self, context: &mut PassContext, label: &str, resources: Vec<Resource>) {
         let mut all = vec![Resource::Texture(input_view(context, COLOR))];
         all.extend(resources);
