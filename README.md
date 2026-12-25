@@ -272,7 +272,12 @@ scene.
 The ways to go from a key to the next one fill the extension point `Interpolations`, and what
 transforms a whole curve, such as noise or cycles, fills `CurveModifiers`. `easing` and
 `curve_modifiers` do only that. The editor builds the menus and the fields from them, so a new
-one needs nothing else. Bones and animations of imported models are not supported yet.
+one needs nothing else.
+
+The bones and the animations of a glTF file come with its model. A bone is an object like any
+other, that a mesh with a `Skin` follows. Add a `ClipPlayer` to the model to choose which
+animation it plays: the Animation workspace shows it at the current frame, without changing the
+scene. While Record is on, whatever changes in the scene gets a key at that frame.
 
 ## Tests
 
