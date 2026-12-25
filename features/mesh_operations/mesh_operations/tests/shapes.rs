@@ -3,7 +3,7 @@
 use edit_mesh_types::{Domain, EditMesh, names, newell_normal};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use mesh_operations::*;
-use mesh_testing::{assert_ball, assert_closed, cube, grid, volume};
+use mesh_testing::{assert_ball, assert_closed, counts, cube, grid, volume};
 use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Limit, Operation};
 use std::f32::consts::{PI, TAU};
@@ -77,15 +77,6 @@ fn face_towards(mesh: &EditMesh, normal: Vec3) -> u32 {
     let mut faces = 0..mesh.count(Domain::Face) as u32;
     let is_wanted = |face: &u32| mesh.face_normal(*face).dot(normal) > 0.99;
     faces.find(is_wanted).unwrap()
-}
-
-/// How many vertices, edges and faces there are.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn counts(mesh: &EditMesh) -> [usize; 3] {
-    [Domain::Vertex, Domain::Edge, Domain::Face].map(|domain| mesh.count(domain))
 }
 
 /// How many vertices, edges and faces are selected.

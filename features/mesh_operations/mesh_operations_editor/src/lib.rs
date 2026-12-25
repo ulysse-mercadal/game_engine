@@ -5,11 +5,13 @@ mod auto_merge;
 mod change;
 mod clean;
 mod elements;
+mod faces;
 mod marks;
 mod remove;
 mod select;
 mod select_by;
 mod spread;
+mod sweep;
 
 use auto_merge::AutoMergeToggle;
 use editor_api::ui_kit::Language;
@@ -37,6 +39,8 @@ impl EditorPlugin for MeshOperationsEditor {
             select::looks(),
             select_by::looks(),
             change::looks(),
+            sweep::looks(),
+            faces::looks(),
             marks::looks(),
             remove::looks(),
             clean::looks(),

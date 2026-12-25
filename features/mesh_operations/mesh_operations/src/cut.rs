@@ -6,7 +6,7 @@ use mesh_tools_types::{Selection, edge_ring};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::HashMap;
 
-const MAX_CUTS: u32 = 500;
+pub(crate) const MAX_CUTS: u32 = 500;
 
 /// Cuts the selected edges, and the faces between them.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -102,12 +102,12 @@ impl Operation for LoopCut {
     }
 }
 
-struct Cut {
-    mesh: EditMesh,
+pub(crate) struct Cut {
+    pub mesh: EditMesh,
     /// What the edges that were cut became.
-    pieces: Vec<u32>,
+    pub pieces: Vec<u32>,
     /// The new edges across faces.
-    lines: Vec<u32>,
+    pub lines: Vec<u32>,
 }
 
 /// Cuts some edges several times.
@@ -122,7 +122,11 @@ struct Cut {
 /// * `edges` - Whether to cut each edge.
 /// * `cuts` - How many times to cut each of them.
 /// * `part` - Gives where each cut is on an edge, from 0 to 1.
-fn cut_edges(
+///
+/// # Errors
+///
+/// Fails if the mesh would be too large.
+pub(crate) fn cut_edges(
     mesh: &EditMesh,
     edges: &[bool],
     cuts: u32,

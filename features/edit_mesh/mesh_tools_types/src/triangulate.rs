@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, triangulate};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 
 /// Cuts faces in triangles. The others stay as they are.
 ///
@@ -20,8 +20,7 @@ pub fn triangulate_faces(mesh: &EditMesh, takes: impl Fn(u32) -> bool) -> EditMe
             continue;
         }
         let corners: Vec<_> = face.vertices().zip(face.indices()).collect();
-        let points = corners.iter().map(|(vertex, _)| mesh.position(*vertex));
-        for triangle in triangulate(&points.collect::<Vec<_>>()) {
+        for triangle in mesh.face_triangles(index) {
             let corners = triangle.map(|side| corners[side]);
             let corners = corners.map(|(vertex, corner)| (vertex, Mix::copy(corner)));
             builder.face(corners, Mix::copy(index));

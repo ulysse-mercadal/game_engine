@@ -3,7 +3,7 @@
 use edit_mesh_types::{Domain, EditMesh, Weight, Weights, names};
 use glam::Vec3;
 use mesh_operations::*;
-use mesh_testing::{ball, cube, grid};
+use mesh_testing::{ball, cube, edge, grid};
 use mesh_tools_types::{Selection, active, pick};
 use modeling_types::Operation;
 
@@ -30,19 +30,6 @@ fn picked(mut mesh: EditMesh, domain: Domain, elements: &[u32]) -> EditMesh {
 fn found(operation: &impl Operation, mesh: &EditMesh, domain: Domain) -> Vec<u32> {
     let mesh = operation.apply(mesh).unwrap();
     Selection::of(&mesh).elements(domain).collect()
-}
-
-/// The edge between two vertices.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `a` - One end.
-/// * `b` - The other one.
-fn edge(mesh: &EditMesh, a: u32, b: u32) -> u32 {
-    let mut edges = mesh.edges().iter();
-    let edge = edges.position(|ends| *ends == [a, b] || *ends == [b, a]);
-    edge.unwrap() as u32
 }
 
 /// A grid of three squares by three has sixteen vertices, four in each row.
