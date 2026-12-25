@@ -6,7 +6,8 @@ use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest
 use glam::Vec3;
 use modeling_types::{
     ApplyModifier, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
-    ModifierError, Places, StackedModifier, provide_modifier,
+    ModifierError, Places, ReadyKey, ReadyMeshes, Recipe, StackedModifier, describe,
+    provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -42,6 +43,27 @@ impl Modifier for Push {
     }
 }
 
+/// Takes the mesh of another object.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.take")]
+struct Take(Option<Entity>);
+
+impl Modifier for Take {
+    fn objects(&self) -> Vec<Entity> {
+        self.0.into_iter().collect()
+    }
+
+    fn meshes(&self) -> Vec<Entity> {
+        self.objects()
+    }
+
+    fn apply(&self, _: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
+        let mesh = self.0.and_then(|object| places.mesh(object));
+        let mesh = mesh.ok_or_else(|| ModifierError::new("there is no mesh"))?;
+        Ok((**mesh).clone())
+    }
+}
+
 struct PushPlugin;
 
 impl LogicPlugin for PushPlugin {
@@ -51,6 +73,7 @@ impl LogicPlugin for PushPlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         provide_modifier::<Push>(registrar);
+        provide_modifier::<Take>(registrar);
     }
 }
 
@@ -398,4 +421,116 @@ fn hidden_faces_are_only_left_out_while_the_mesh_is_edited() {
     undo.apply(it.world()).unwrap();
     it.update();
     assert_eq!(it.drawn(object).len(), 1);
+}
+
+/// An object pushed toward another one, that is 1 away.
+///
+/// # Arguments
+///
+/// * `it` - Where to add them.
+fn pushed(it: &mut Fixture) -> (Entity, Entity) {
+    let object = it.object();
+    let target = it.world().spawn(Transform::at(Vec3::X)).unwrap();
+    let modifier = it.push(object, 0, 0.0);
+    it.world().get_mut::<Push>(modifier).unwrap().toward = Some(target);
+    (object, target)
+}
+
+/// A game whose scene has a triangle that no modifier gives, as if it had been computed from
+/// what `editor` shows. Its entities do not have the same numbers.
+///
+/// # Arguments
+///
+/// * `editor` - Where the object is.
+/// * `object` - The one whose mesh is computed.
+fn game(editor: &Fixture, object: Entity) -> Fixture {
+    let world = editor.engine.world();
+    let recipe = Recipe::read(world, object).unwrap();
+    let key = ReadyKey::new(&recipe.source).with_steps(&describe(world, &recipe).unwrap());
+    let mut ready = ReadyMeshes::default();
+    ready.insert(key, &recipe.source, &triangle(42.0));
+    let mut game = Fixture::new();
+    let scene = Path::new("test.scene");
+    let path = game.folder.path().join(ready_path(scene));
+    std::fs::write(path, ready.to_bytes()).unwrap();
+    let mut assets = game.world().resource_mut::<Assets>().unwrap();
+    assets.scene = Some(scene.to_owned());
+    drop(assets);
+    for _ in 0..3 {
+        game.world().spawn(Transform::default()).unwrap();
+    }
+    game
+}
+
+#[test]
+fn a_game_reads_what_was_computed_ahead_of_time() {
+    let mut editor = Fixture::new();
+    let (object, _) = pushed(&mut editor);
+    editor.update();
+    assert_eq!(editor.x(object), 2.0);
+    let mut game = game(&editor, object);
+    let (object, target) = pushed(&mut game);
+    game.update();
+    assert_eq!(game.x(object), 42.0);
+    assert_eq!(game.drawn(object).len(), 1);
+
+    *game.world().get_mut::<Transform>(target).unwrap() = Transform::at(Vec3::X * 4.0);
+    game.update();
+    assert_eq!(game.x(object), 8.0, "it was not computed for that place");
+}
+
+#[test]
+fn a_game_computes_what_was_changed_since() {
+    let mut editor = Fixture::new();
+    let (object, _) = pushed(&mut editor);
+    editor.update();
+    let mut game = game(&editor, object);
+    write(game.folder.path(), &triangle(1.0));
+    let (object, _) = pushed(&mut game);
+    game.update();
+    assert_eq!(game.x(object), 4.0);
+}
+
+/// Gives an object the mesh of another one. Returns the modifier.
+///
+/// # Arguments
+///
+/// * `it` - Where the objects are.
+/// * `object` - The one that gets the mesh.
+/// * `other` - The one that has it.
+fn take(it: &mut Fixture, object: Entity, other: Entity) -> Entity {
+    let modifier = (
+        ChildOf(object),
+        StackedModifier { order: 0 },
+        Take(Some(other)),
+    );
+    it.world().spawn(modifier).unwrap()
+}
+
+#[test]
+fn a_modifier_follows_the_mesh_of_another_object() {
+    let mut it = Fixture::new();
+    let [object, other] = [it.object(), it.object()];
+    let push = it.push(other, 0, 1.0);
+    take(&mut it, object, other);
+    it.update();
+    assert_eq!(it.x(object), 2.0);
+    it.world().get_mut::<Push>(push).unwrap().offset = 3.0;
+    let failures = it.engine.settle();
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(it.x(object), 6.0);
+}
+
+#[test]
+fn objects_that_need_each_other_are_refused() {
+    let mut it = Fixture::new();
+    let objects = [(); 3].map(|_| it.object());
+    let modifiers = [(0, 1), (1, 2), (2, 0)].map(|(object, other)| {
+        let modifier = take(&mut it, objects[object], objects[other]);
+        (objects[object], modifier)
+    });
+    it.update();
+    for (object, modifier) in modifiers {
+        assert_eq!(it.modified(object).errors[&modifier], "there is no mesh");
+    }
 }

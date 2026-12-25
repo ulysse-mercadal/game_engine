@@ -21,6 +21,21 @@ impl Editor {
         Ok(())
     }
 
+    /// Writes what the game does not have to compute.
+    ///
+    /// # Arguments
+    ///
+    /// * `scene` - The file of the scene, from the folder of the project.
+    pub(crate) fn save_computed(&mut self, scene: &Path) -> Result<(), ProjectError> {
+        for saver in self.savers() {
+            let files = saver.try_call(|saver| saver.computed(self.world(), scene));
+            let files = files.flatten();
+            let files = files.map_err(|error| ProjectError::new(&self.file.folder, error))?;
+            files.iter().try_for_each(|file| self.save_file(file))?;
+        }
+        Ok(())
+    }
+
     /// Unless the disk already has it.
     fn save_file(&self, file: &SavedFile) -> Result<(), ProjectError> {
         let folder = &self.file.folder;

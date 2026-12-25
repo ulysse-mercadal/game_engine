@@ -7,6 +7,7 @@ use scene_types::GlobalTransform;
 use std::any::Any;
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 engine_api::extension_point! {
     /// The modifiers that an object can have. Add one with [`provide_modifier`].
@@ -18,12 +19,31 @@ engine_api::extension_point! {
 /// It is a component with its settings, on a child of the object that also has a
 /// [`StackedModifier`]. The editor shows its fields like those of any component.
 pub trait Modifier: Component + Clone + PartialEq + Default {
+    /// Raise it when the same settings start to give another mesh. Games then stop using what was
+    /// computed before, see [`ReadyKey`](crate::ReadyKey).
+    const REVISION: u32 = 1;
+
     /// Other objects whose place matters. It can only use those in [`Modifier::apply`].
     fn objects(&self) -> Vec<Entity> {
         Vec::new()
     }
 
-    /// It is called on another thread.
+    /// Those of [`Modifier::objects`] whose mesh matters too, once their own modifiers are
+    /// applied.
+    fn meshes(&self) -> Vec<Entity> {
+        Vec::new()
+    }
+
+    /// Gives the new mesh. It is called on another thread.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    /// * `places` - What it asked for with [`Modifier::objects`] and [`Modifier::meshes`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh. The modifier is then skipped.
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError>;
 }
 
@@ -33,6 +53,11 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
 pub struct ModifierError(String);
 
 impl ModifierError {
+    /// An error with a message.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What the user reads, without a capital.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
@@ -43,28 +68,116 @@ impl ModifierError {
     }
 }
 
-/// Where other objects are, from the one that has the modifier.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Places(HashMap<Entity, Affine3A>);
+/// The part of a number that is lost after a few operations.
+const ROUNDING: f32 = 32.0 * f32::EPSILON;
+
+/// Where other objects are, from the one that has the modifier, and their meshes.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    places: HashMap<Entity, Affine3A>,
+    meshes: HashMap<Entity, Arc<EditMesh>>,
+    /// How far a place can be from the right one, because numbers are rounded.
+    margin: f32,
+}
+
+impl PartialEq for Places {
+    /// Meshes that are not the same one in memory count as different, without looking at them.
+    /// Places are the same up to rounding: two objects that move together would seem to move from
+    /// each other.
+    fn eq(&self, other: &Self) -> bool {
+        let is_same = |(object, mesh): (&Entity, &Arc<EditMesh>)| {
+            let other = other.meshes.get(object);
+            other.is_some_and(|other| Arc::ptr_eq(mesh, other))
+        };
+        let margin = self.margin.max(other.margin);
+        let is_close = |(object, place): (&Entity, &Affine3A)| {
+            let other = other.places.get(object);
+            other.is_some_and(|other| is_close(*place, *other, margin))
+        };
+        self.places.len() == other.places.len()
+            && self.places.iter().all(is_close)
+            && self.meshes.len() == other.meshes.len()
+            && self.meshes.iter().all(is_same)
+    }
+}
+
+/// Whether two places are the same, up to rounding.
+///
+/// # Arguments
+///
+/// * `one` - A place.
+/// * `other` - The other place.
+/// * `margin` - How far they can be from each other.
+fn is_close(one: Affine3A, other: Affine3A, margin: f32) -> bool {
+    let largest = one.matrix3.to_cols_array().map(f32::abs);
+    let largest = largest.into_iter().fold(0.0, f32::max);
+    let distance = one.translation.abs().max_element();
+    let gap = (one.translation - other.translation).abs().max_element();
+    one.matrix3.abs_diff_eq(other.matrix3, ROUNDING * largest)
+        && gap <= margin + ROUNDING * distance
+}
 
 impl Places {
-    /// `object` is the one that has the modifier. Those that are gone have no place.
+    /// Those of some objects. The ones that are gone have no place.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the objects are.
+    /// * `object` - The one that has the modifier.
+    /// * `others` - The objects to look at.
     pub fn new(world: &World, object: Entity, others: &[Entity]) -> Self {
         let place = |entity| Some(world.get::<GlobalTransform>(entity)?.affine);
         let from_world = place(object).unwrap_or_default().inverse();
         let found = others
             .iter()
             .filter_map(|other| Some((*other, from_world * place(*other)?)));
-        Self(found.filter(|(_, place)| place.is_finite()).collect())
+        Self {
+            places: found.filter(|(_, place)| place.is_finite()).collect(),
+            meshes: HashMap::new(),
+            margin: ROUNDING * from_world.translation.length(),
+        }
     }
 
+    /// Where an object is. `None` if it is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::objects`].
     pub fn get(&self, object: Entity) -> Option<Affine3A> {
-        self.0.get(&object).copied()
+        self.places.get(&object).copied()
     }
 
+    /// The mesh of an object. `None` if it has none that can be edited, or if it needs the one
+    /// that has the modifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::meshes`].
+    pub fn mesh(&self, object: Entity) -> Option<&Arc<EditMesh>> {
+        self.meshes.get(&object)
+    }
+
+    /// The same with another object.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `place` - Where it is, from the one that has the modifier.
     #[must_use]
     pub fn with(mut self, object: Entity, place: Affine3A) -> Self {
-        self.0.insert(object, place);
+        self.places.insert(object, place);
+        self
+    }
+
+    /// The same with the mesh of an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `mesh` - Its mesh, once its modifiers are applied.
+    #[must_use]
+    pub fn with_mesh(mut self, object: Entity, mesh: Arc<EditMesh>) -> Self {
+        self.meshes.insert(object, mesh);
         self
     }
 }
@@ -83,21 +196,51 @@ pub trait ModifierKind: Send + Sync {
     /// Id of the component that has its settings.
     fn component(&self) -> &'static str;
 
+    /// See [`Modifier::REVISION`].
+    fn revision(&self) -> u32;
+
     /// `None` if the entity does not have this modifier, or if it is disabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifier is.
+    /// * `entity` - The one that may have it.
     fn settings(&self, world: &World, entity: Entity) -> Option<Box<dyn ModifierSettings>>;
 
     /// Whether the settings of some entity changed since then.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the modifiers are.
+    /// * `since` - When it was looked at before.
     fn changed(&self, world: &World, since: Moment) -> bool;
 }
 
 /// What a [`Modifier`] has to do, as it was at some point.
 pub trait ModifierSettings: Any + Send + Sync {
+    /// Whether both are the same modifier with the same settings.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The one to compare with.
     fn is_same(&self, other: &dyn ModifierSettings) -> bool;
 
     /// See [`Modifier::objects`].
     fn objects(&self) -> Vec<Entity>;
 
+    /// See [`Modifier::meshes`].
+    fn meshes(&self) -> Vec<Entity>;
+
     /// See [`Modifier::apply`].
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    /// * `places` - What it asked for.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh.
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError>;
 }
 
@@ -111,6 +254,10 @@ impl<T: Modifier> ModifierSettings for T {
         Modifier::objects(self)
     }
 
+    fn meshes(&self) -> Vec<Entity> {
+        Modifier::meshes(self)
+    }
+
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
         Modifier::apply(self, mesh, places)
     }
@@ -121,6 +268,10 @@ struct Kind<T>(PhantomData<fn() -> T>);
 impl<T: Modifier> ModifierKind for Kind<T> {
     fn component(&self) -> &'static str {
         T::ID
+    }
+
+    fn revision(&self) -> u32 {
+        T::REVISION
     }
 
     fn settings(&self, world: &World, entity: Entity) -> Option<Box<dyn ModifierSettings>> {
@@ -137,7 +288,47 @@ impl<T: Modifier> ModifierKind for Kind<T> {
 }
 
 /// Everything that a plugin has to declare to bring a modifier.
+///
+/// # Arguments
+///
+/// * `registrar` - The one of the plugin.
 pub fn provide_modifier<T: Modifier>(registrar: &mut LogicRegistrar) {
     registrar.component::<T>();
     registrar.provide::<Modifiers>(Box::new(Kind::<T>(PhantomData)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Quat, Vec3};
+
+    /// Where an object is from another one, when something moves both of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `parent` - Where both are carried to.
+    /// * `offset` - How far the second one is from where it was put.
+    fn places(parent: Affine3A, offset: f32) -> Places {
+        let mut world = World::new();
+        let one = Affine3A::from_translation(Vec3::new(1.0, 2.0, 3.0));
+        let place = Vec3::new(-2.0 + offset, 0.5, 1.0);
+        let other = Affine3A::from_rotation_translation(Quat::from_rotation_y(0.4), place);
+        let [one, other] = [one, other].map(|place| {
+            let affine = parent * place;
+            world.spawn(GlobalTransform { affine }).unwrap()
+        });
+        Places::new(&world, one, &[other])
+    }
+
+    #[test]
+    fn objects_that_move_together_stay_at_the_same_place() {
+        let start = places(Affine3A::IDENTITY, 0.0);
+        for step in 1..200 {
+            let step = step as f32;
+            let turn = Quat::from_rotation_x(step * 0.1);
+            let parent = Affine3A::from_rotation_translation(turn, Vec3::splat(step * 5.0));
+            assert!(places(parent, 0.0) == start, "step {step}");
+        }
+        assert!(places(Affine3A::IDENTITY, 0.001) != start);
+    }
 }

@@ -83,6 +83,7 @@
   "The game cannot start: {error}": "Le jeu ne peut pas être lancé : {error}",
   "The menus cannot be shown: {error}": "Les menus ne s'affichent pas : {error}",
   "The project has no scene.": "Le projet n'a pas de scène.",
+  "The scene is saved, but not what games read to start faster: {error}": "La scène est enregistrée, mais pas ce que les jeux lisent pour démarrer plus vite : {error}",
   "Turn around": "Tourner autour",
   "Turn with a trackpad, on macOS and Wayland": "Tourner au pavé tactile, sous macOS et Wayland",
   "Undo": "Annuler",

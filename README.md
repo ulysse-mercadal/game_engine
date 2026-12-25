@@ -210,6 +210,10 @@ comes from, with a `Mix`, and every attribute follows, those of other plugins in
 They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
 What is drawn is computed from it.
 
+Saving a scene also writes what is drawn once the modifiers are applied, in a file `.meshes`
+next to the scene. Games read it instead of computing it. Each mesh there is found by what it
+was computed from, so a file that is out of date only makes the game compute what changed.
+
 ### Modeling
 
 The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is over the view.
@@ -217,7 +221,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - Shift+A adds an object. Tab goes from the objects to the mesh of the one that is selected,
   and back. An object with an imported mesh gets a copy of it to edit.
 - 1, 2 and 3 choose vertices, edges or faces. Select them with a click, with a box by
-  dragging or after B, or with a brush after C. Alt and a click select a loop.
+  dragging or after B, with a lasso by dragging with Ctrl and the right button, or with a
+  brush after C. With Shift too, the lasso removes. Alt and a click select a loop.
 - G, R and S move, turn and resize. E extrudes, I insets, Ctrl+B bevels and Ctrl+R cuts a
   loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis. A click or
   Enter accepts, a right click or Escape cancels.

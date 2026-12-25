@@ -20,6 +20,42 @@ pub fn cube() -> EditMesh {
     EditMesh::new(positions.collect(), &faces, &[]).unwrap()
 }
 
+/// A sphere with a radius of 1, made of squares, with triangles at both ends.
+///
+/// # Arguments
+///
+/// * `rows` - How many rows of faces go from one end to the other, at least 2.
+pub fn ball(rows: u32) -> EditMesh {
+    let columns = rows * 2;
+    let turn = std::f32::consts::PI / rows as f32;
+    let around = (1..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+    let around = around.map(|(row, column)| {
+        let (radius, height) = (row as f32 * turn).sin_cos();
+        let (z, x) = (column as f32 * turn).sin_cos();
+        Vec3::new(radius * x, height, radius * z)
+    });
+    let positions: Vec<_> = [Vec3::Y, Vec3::NEG_Y].into_iter().chain(around).collect();
+    let index = |row: u32, column: u32| match row {
+        0 => 0,
+        row if row == rows => 1,
+        row => 2 + (row - 1) * columns + column % columns,
+    };
+    let faces = (0..rows).flat_map(|row| {
+        (0..columns).map(move |column| {
+            let (left, right) = (column, column + 1);
+            let mut face = vec![
+                index(row, left),
+                index(row, right),
+                index(row + 1, right),
+                index(row + 1, left),
+            ];
+            face.dedup();
+            face
+        })
+    });
+    EditMesh::new(positions, &faces.collect::<Vec<_>>(), &[]).unwrap()
+}
+
 /// Flat squares, facing up, with texture coordinates that follow the positions.
 pub fn grid(size: u32) -> EditMesh {
     let positions =
