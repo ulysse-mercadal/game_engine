@@ -9,6 +9,7 @@ mod painting;
 mod properties;
 mod scenes;
 mod selection;
+mod texture_coordinates;
 mod tools;
 mod window;
 mod workspaces;
@@ -343,7 +344,10 @@ fn open_with_gpu(gpu: &Gpu) -> Window {
 }
 
 fn open_project_with_gpu(project: &Project, gpu: &Gpu) -> Window {
-    let mut editor = editor(project);
+    draw_with_gpu(editor(project), project, gpu)
+}
+
+fn draw_with_gpu(mut editor: Editor, project: &Project, gpu: &Gpu) -> Window {
     let gpu = render_state(gpu);
     editor.use_gpu(project, gpu.clone()).unwrap();
     let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(gpu);

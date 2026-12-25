@@ -24,9 +24,7 @@ export_editor_plugin!(UvEditor);
 
 impl EditorPlugin for UvEditor {
     fn manifest(&self) -> Manifest {
-        Manifest::new("uv_editor", env!("CARGO_PKG_VERSION"))
-            .depends_on("uv")
-            .depends_on("modeling_editor")
+        Manifest::new("uv_editor", env!("CARGO_PKG_VERSION")).depends_on("uv")
     }
 
     fn register(&self, registrar: &mut EditorRegistrar) {

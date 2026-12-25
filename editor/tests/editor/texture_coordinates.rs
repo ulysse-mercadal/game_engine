@@ -1,0 +1,206 @@
+//! Texture coordinates changed in the workspace "UV".
+
+use crate::window::*;
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
+use editor::Editor;
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Event, Key, Modifiers, Pos2, Rect, pos2, vec2};
+use egui_kittest::kittest::Queryable;
+use engine_api::Assets;
+use glam::Vec2;
+use mesh_tools_types::Selection;
+use std::sync::Arc;
+
+const WORKSPACE: &str = "Espace de travail UV";
+const PATH: &str = "models/square.mesh";
+
+/// Four squares that fill the image, with its middle at a corner of each.
+fn squares() -> EditMesh {
+    let mut mesh = mesh_testing::grid(2);
+    let places = mesh.values_mut::<Vec2>(Domain::Corner, names::UV);
+    places.iter_mut().for_each(|place| *place /= 2.0);
+    mesh
+}
+
+/// The workspace, with an object that has this mesh.
+fn editor_of(mesh: EditMesh) -> Editor {
+    let mut editor = editor(&project());
+    let logic = [&modeling::ENGINE_PLUGIN, &uv::ENGINE_PLUGIN];
+    let logic = logic.map(|plugin| (plugin.create)()).into();
+    let panels = vec![(uv_editor::EDITOR_PLUGIN.create)()];
+    editor.install(logic, panels).expect("the plugins start");
+    let world = editor.world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(PATH, StoredMesh(Arc::new(mesh)));
+    drop(assets);
+    let path = PATH.to_owned();
+    let object = world.spawn(EditableMesh { path }).unwrap();
+    editor.selection().select(object);
+    editor
+}
+
+fn open_mesh(mesh: EditMesh) -> Window {
+    let mut window = window(editor_of(mesh));
+    open_tab(&mut window, WORKSPACE);
+    window
+}
+
+
+/// Where the whole image is, in a window of this size.
+const IMAGE: Rect = Rect::from_min_max(pos2(30.0, 247.0), pos2(548.0, 765.0));
+
+fn on_screen(uv: [f32; 2]) -> Pos2 {
+    IMAGE.lerp_inside(vec2(uv[0], uv[1]))
+}
+
+fn mesh(window: &Window) -> Arc<EditMesh> {
+    let assets = window.state().world().resource::<Assets>().unwrap();
+    assets.get::<StoredMesh>(PATH).unwrap().0.clone()
+}
+
+/// The texture coordinates of the corners of the faces.
+fn places(window: &Window) -> Vec<Vec2> {
+    let mesh = mesh(window);
+    mesh.values(Domain::Corner, names::UV).unwrap().to_vec()
+}
+
+/// The places of the corners that are selected, each once.
+fn selected(window: &Window) -> Vec<[f32; 2]> {
+    let mesh = mesh(window);
+    let selected = mesh.values::<bool>(Domain::Corner, uv_types::names::SELECTED);
+    let places = places(window).into_iter().zip(selected.unwrap_or_default());
+    let mut places: Vec<_> = places
+        .filter_map(|(place, is_in)| is_in.then_some(place.to_array()))
+        .collect();
+    places.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    places.dedup();
+    places
+}
+
+fn drag(window: &mut Window, from: [f32; 2], to: [f32; 2]) {
+    let [from, to] = [from, to].map(on_screen);
+    window.hover_at(from);
+    window.drag_at(from);
+    window.run_steps(1);
+    for step in 1..=4 {
+        window.hover_at(from.lerp(to, step as f32 / 4.0));
+        window.run_steps(1);
+    }
+    window.drop_at(to);
+    window.run_steps(3);
+}
+
+fn assert_near(found: &[[f32; 2]], expected: &[[f32; 2]]) {
+    let is_near = |(a, b): (&[f32; 2], &[f32; 2])| Vec2::from(*a).distance(Vec2::from(*b)) < 1e-3;
+    let is_same = found.len() == expected.len() && found.iter().zip(expected).all(is_near);
+    assert!(is_same, "{found:?} instead of {expected:?}");
+}
+
+#[test]
+fn a_point_is_selected_then_dragged() {
+    let mut window = open_mesh(squares());
+    let before = places(&window);
+    click_at(&mut window, on_screen([0.5, 0.5]));
+    assert_eq!(selected(&window), [[0.5, 0.5]]);
+    drag(&mut window, [0.5, 0.5], [0.75, 0.25]);
+    assert_near(&selected(&window), &[[0.75, 0.25]]);
+    // The whole drag is one change.
+    undo(&mut window);
+    assert_eq!(places(&window), before);
+    assert_eq!(selected(&window), [[0.5, 0.5]]);
+    redo(&mut window);
+    assert_near(&selected(&window), &[[0.75, 0.25]]);
+    no_message(&window);
+}
+
+#[test]
+fn a_rectangle_selects_points_and_shift_adds_more() {
+    let mut window = open_mesh(squares());
+    drag(&mut window, [0.25, 0.25], [0.7, 0.7]);
+    assert_eq!(selected(&window), [[0.5, 0.5]]);
+    window.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    drag(&mut window, [0.7, 0.7], [1.01, 1.01]);
+    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(selected(&window), [[0.5, 0.5], [1.0, 1.0]]);
+    no_message(&window);
+}
+
+#[test]
+fn faces_and_islands_are_selected_with_a_click() {
+    let mut window = open_mesh(squares());
+    window.hover_at(on_screen([0.25, 0.25]));
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click_at(&mut window, on_screen([0.25, 0.25]));
+    let face = [[0.0, 0.0], [0.0, 0.5], [0.5, 0.0], [0.5, 0.5]];
+    assert_eq!(selected(&window), face);
+    window.hover_at(on_screen([0.25, 0.25]));
+    press(&mut window, Modifiers::NONE, Key::L);
+    assert_eq!(selected(&window).len(), 9);
+    press(&mut window, Modifiers::ALT, Key::A);
+    assert!(selected(&window).is_empty());
+    press(&mut window, Modifiers::NONE, Key::Num4);
+    click_at(&mut window, on_screen([0.25, 0.25]));
+    assert_eq!(selected(&window).len(), 9);
+    no_message(&window);
+}
+
+#[test]
+fn a_gesture_takes_a_number_and_an_axis() {
+    let mut window = open_mesh(squares());
+    window.hover_at(on_screen([0.6, 0.6]));
+    press(&mut window, Modifiers::NONE, Key::A);
+    let turned = |window: &mut Window, key, axis: Option<Key>, number: &str| {
+        press(window, Modifiers::NONE, key);
+        axis.into_iter()
+            .for_each(|axis| press(window, Modifiers::NONE, axis));
+        type_text(window, number);
+        press(window, Modifiers::NONE, Key::Enter);
+        selected(window)
+    };
+    let half = turned(&mut window, Key::S, Some(Key::X), "0.5");
+    assert_near(&half[..3], &[[0.25, 0.0], [0.25, 0.5], [0.25, 1.0]]);
+    let moved = turned(&mut window, Key::G, Some(Key::Y), "0.25");
+    assert_near(&moved[..1], &[[0.25, 0.25]]);
+    let turned = turned(&mut window, Key::R, None, "90");
+    assert_near(&turned[..1], &[[0.0, 0.5]]);
+    for _ in 0..3 {
+        undo(&mut window);
+    }
+    assert_eq!(selected(&window)[0], [0.0, 0.0]);
+    no_message(&window);
+}
+
+#[test]
+fn escape_puts_the_points_back() {
+    let mut window = open_mesh(squares());
+    let before = places(&window);
+    window.hover_at(on_screen([0.6, 0.6]));
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(on_screen([0.8, 0.9]));
+    window.run_steps(2);
+    // The model follows the gesture.
+    assert_ne!(places(&window), before);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert_eq!(places(&window), before);
+    // Selecting is all there is to undo.
+    undo(&mut window);
+    assert!(selected(&window).is_empty());
+    no_message(&window);
+}
+
+#[test]
+fn the_menu_has_what_plugins_do_to_the_faces() {
+    let mut window = open_mesh(squares());
+    window.get_by_role_and_label(Role::Button, "UV").click();
+    window.run_steps(3);
+    click(&mut window, "Image entière sur chaque face");
+    let places = places(&window);
+    let corners = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]];
+    for face in places.chunks(4) {
+        assert!(corners.iter().all(|it| face.contains(&Vec2::from(*it))));
+    }
+    // The faces that are selected on the model stay as they were.
+    assert_eq!(Selection::of(&mesh(&window)).elements(Domain::Face).count(), 0);
+    no_message(&window);
+}
