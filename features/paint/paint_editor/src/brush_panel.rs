@@ -1,4 +1,4 @@
-use crate::settings::{PaintSettings, RADIUS};
+use crate::settings::PaintSettings;
 use crate::surface::has_uvs;
 use crate::target::{Missing, Target};
 use editor_api::egui::{ScrollArea, Ui};
@@ -9,7 +9,7 @@ use editor_api::ui_kit::{
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::{Assets, Extensions};
 use material_editor_types::{ChosenPart, part_names, parts_of, slots};
-use paint_editor_types::{Reach, blend_modes, falloffs};
+use paint_editor_types::{RADIUS, Reach, blend_modes, falloffs};
 use scene_types::Mesh;
 
 /// Sides that a new image can have.
