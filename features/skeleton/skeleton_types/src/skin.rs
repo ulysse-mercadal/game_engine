@@ -1,4 +1,5 @@
 use bevy_reflect::Reflect;
+use engine_api::Assets;
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3A, Vec3, Vec3A};
 use scene_types::{Mesh, Vertex};
@@ -8,8 +9,16 @@ use scene_types::{Mesh, Vertex};
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "skeleton.skin")]
 pub struct Skin {
-    /// Name of the [`Skeleton`].
+    /// Name of the [`Skeleton`]. An object with a [`Binding`] does not need one.
     pub skeleton: String,
+}
+
+/// The bones that the user attached the mesh of the entity to, as they were then. It takes the
+/// place of the [`Skeleton`] of a file.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "skeleton.binding")]
+pub struct Binding {
+    pub bones: Vec<SkeletonBone>,
 }
 
 /// The bones that a mesh was made for.
@@ -20,7 +29,7 @@ pub struct Skeleton {
 
 engine_api::asset!(Skeleton, "skeleton.skeleton");
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Reflect, Clone, Debug, Default, PartialEq)]
 pub struct SkeletonBone {
     /// Of its [`Bone`](crate::Bone).
     pub name: String,
@@ -29,6 +38,39 @@ pub struct SkeletonBone {
 }
 
 impl Skeleton {
+    /// The bones that bend an object, in the order that its influences expect. `None` if they are
+    /// not known.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - where the skeletons of the files are
+    /// * `skin` - the one of the object
+    /// * `binding` - the one of the object, if it has one
+    /// * `influences` - what the bones do to its mesh
+    pub fn of(
+        assets: &Assets,
+        skin: &Skin,
+        binding: Option<&Binding>,
+        influences: &Influences,
+    ) -> Option<Self> {
+        let bones = match binding {
+            Some(binding) => &binding.bones,
+            None => &assets.get::<Self>(&skin.skeleton)?.bones,
+        };
+        let Some(names) = &influences.names else {
+            return Some(Self {
+                bones: bones.clone(),
+            });
+        };
+        let bones = names.iter().map(|name| {
+            let known = bones.iter().find(|bone| bone.name == *name);
+            known.cloned().unwrap_or_default()
+        });
+        Some(Self {
+            bones: bones.collect(),
+        })
+    }
+
     /// Moves each bone gives to the vertices, in the space of the mesh. `places` are those of
     /// the bones in the world: one that is missing leaves its vertices where they are. `None`
     /// if the mesh is flat, since nothing can be placed in it.
@@ -48,7 +90,11 @@ impl Skeleton {
 
 /// How much bones pull each vertex of the mesh that has the same name.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Influences(Vec<Influence>);
+pub struct Influences {
+    all: Vec<Influence>,
+    /// The bones that they are about. `None` for those of the [`Skeleton`], in the same order.
+    names: Option<Vec<String>>,
+}
 
 engine_api::asset!(Influences, "skeleton.influences");
 
@@ -83,12 +129,18 @@ impl Influence {
         influence
     }
 
-    fn pulls(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
+    /// The bones that pull, and how much.
+    pub fn pulls(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
         let pulls = self.bones.into_iter().zip(self.weights);
         pulls.filter(|(_, weight)| *weight > 0.0)
     }
 
-    fn blend(&self, moves: &[Affine3A]) -> Affine3A {
+    /// The move of a vertex that the bones pull. What nothing pulls stays there.
+    ///
+    /// # Arguments
+    ///
+    /// * `moves` - those of the bones, in the space of the mesh
+    pub fn blend(&self, moves: &[Affine3A]) -> Affine3A {
         let mut matrix = Mat3A::ZERO;
         let mut translation = Vec3A::ZERO;
         let mut total = 0.0;
@@ -111,30 +163,62 @@ impl Influence {
 impl Influences {
     /// One for each vertex of the mesh.
     pub fn new(mesh: &Mesh, influences: Vec<Influence>) -> Result<Self, InfluencesError> {
-        let all = Self(influences);
-        match all.fits(mesh) {
-            true => Ok(all),
+        Self::check(mesh, influences, None)
+    }
+
+    /// The same for bones that are known by their name, whatever the skeleton is.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - what the bones pull
+    /// * `influences` - one for each vertex, with positions in `names`
+    /// * `names` - the bones
+    ///
+    /// # Errors
+    ///
+    /// If there is not one influence for each vertex.
+    pub fn of_names(
+        mesh: &Mesh,
+        influences: Vec<Influence>,
+        names: Vec<String>,
+    ) -> Result<Self, InfluencesError> {
+        Self::check(mesh, influences, Some(names))
+    }
+
+    fn check(
+        mesh: &Mesh,
+        all: Vec<Influence>,
+        names: Option<Vec<String>>,
+    ) -> Result<Self, InfluencesError> {
+        let influences = Self { all, names };
+        match influences.fits(mesh) {
+            true => Ok(influences),
             false => Err(InfluencesError {
                 vertices: mesh.vertices().len(),
-                influences: all.0.len(),
+                influences: influences.all.len(),
             }),
         }
     }
 
     pub fn all(&self) -> &[Influence] {
-        &self.0
+        &self.all
+    }
+
+    /// The bones that they are about, if they are not simply those of the [`Skeleton`].
+    pub fn names(&self) -> Option<&[String]> {
+        self.names.as_deref()
     }
 
     /// Whether it was made for this mesh, which may have been replaced since.
     pub fn fits(&self, mesh: &Mesh) -> bool {
-        self.0.len() == mesh.vertices().len()
+        self.all.len() == mesh.vertices().len()
     }
 
     /// The lowest and highest corners around the vertices that each bone pulls, then around
     /// those that nothing pulls.
     pub fn boxes(&self, mesh: &Mesh, bones: usize) -> Vec<Option<[Vec3; 2]>> {
         let mut boxes: Vec<Option<[Vec3; 2]>> = vec![None; bones + 1];
-        for (influence, vertex) in self.0.iter().zip(mesh.vertices()) {
+        for (influence, vertex) in self.all.iter().zip(mesh.vertices()) {
             let point = Vec3::from(vertex.position);
             let pulls = influence
                 .pulls()
@@ -170,7 +254,7 @@ impl Influences {
 
     /// The mesh once bent, for who needs it without a graphics card.
     pub fn bend(&self, mesh: &Mesh, moves: &[Affine3A]) -> Option<Mesh> {
-        let vertices = mesh.vertices().iter().zip(&self.0);
+        let vertices = mesh.vertices().iter().zip(&self.all);
         let vertices = vertices.map(|(vertex, influence)| {
             let moved = influence.blend(moves);
             let normal = turn_normal(&moved.matrix3, Vec3::from(vertex.normal));
@@ -222,6 +306,30 @@ mod tests {
         let boxes = influences.boxes(&mesh, 1);
         assert_eq!(Influences::bounds(&boxes, &moves), Some(bounds));
         assert!(Influences::new(&mesh, Vec::new()).is_err());
+    }
+
+    #[test]
+    fn influences_can_name_their_bones() {
+        let bone = |name: &str, x: f32| SkeletonBone {
+            name: name.to_owned(),
+            from_mesh: Affine3A::from_translation(Vec3::X * x),
+        };
+        let binding = Binding {
+            bones: vec![bone("hip", 1.0), bone("leg", 2.0)],
+        };
+        let mesh = Mesh::cuboid(Vec3::ONE);
+        let all = vec![Influence::default(); mesh.vertices().len()];
+        let names = ["leg", "gone", "hip"].map(str::to_owned).to_vec();
+        let named = Influences::of_names(&mesh, all.clone(), names).unwrap();
+        let assets = Assets::default();
+        let of = |influences: &Influences, binding: Option<&Binding>| {
+            Skeleton::of(&assets, &Skin::default(), binding, influences)
+        };
+        let expected = vec![bone("leg", 2.0), SkeletonBone::default(), bone("hip", 1.0)];
+        assert_eq!(of(&named, Some(&binding)).unwrap().bones, expected);
+        let plain = Influences::new(&mesh, all).unwrap();
+        assert_eq!(of(&plain, Some(&binding)).unwrap().bones, binding.bones);
+        assert_eq!(of(&plain, None), None);
     }
 
     #[test]

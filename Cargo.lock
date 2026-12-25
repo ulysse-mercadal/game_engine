@@ -1753,6 +1753,10 @@ dependencies = [
  "render_api",
  "render_testing",
  "rfd",
+ "rig",
+ "rig_editor",
+ "rig_types",
+ "rig_view",
  "scene",
  "scene_editor",
  "scene_types",
@@ -4888,6 +4892,90 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "rig"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "engine",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "modeling",
+ "modeling_types",
+ "rig_types",
+ "scene",
+ "scene_types",
+ "skeleton",
+ "skeleton_types",
+]
+
+[[package]]
+name = "rig_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_tools_types",
+ "modeling_types",
+ "paint_editor_types",
+ "paint_types",
+ "render_api",
+ "rig_editor_types",
+ "rig_types",
+ "scene_editor_types",
+ "scene_types",
+ "skeleton_types",
+]
+
+[[package]]
+name = "rig_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "rig_types",
+]
+
+[[package]]
+name = "rig_types"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "modeling_types",
+ "scene_types",
+ "skeleton_types",
+]
+
+[[package]]
+name = "rig_view"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "debug_view",
+ "edit_mesh_types",
+ "engine",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "modeling",
+ "modeling_types",
+ "overlay",
+ "render",
+ "render_api",
+ "render_testing",
+ "rig_types",
+ "scene",
+ "scene_render_types",
+ "scene_types",
+ "serde",
 ]
 
 [[package]]

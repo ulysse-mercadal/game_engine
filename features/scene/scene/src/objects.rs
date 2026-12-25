@@ -11,6 +11,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+/// Whether meshes are inside out, by object then by name.
+type Sides = HashMap<Entity, HashMap<String, bool>>;
+
 /// Every object of the frame before, ready to be drawn.
 #[derive(Resource, Default)]
 #[resource(id = "scene.objects")]
@@ -22,7 +25,7 @@ pub struct Objects {
     /// Bits of the layers that the camera sees.
     visible: u32,
     /// Those that have a mesh of their own, and whether it is inside out.
-    deformed: HashMap<Entity, bool>,
+    deformed: Sides,
     pub groups: Vec<Group>,
     /// Group and row of each mesh of each object. The rows are those of the vectors below.
     rows: HashMap<Entity, Vec<(usize, usize)>>,
@@ -66,7 +69,7 @@ impl Objects {
         mut named: impl FnMut(&str) -> Option<Arc<GpuMesh>>,
     ) -> Range<usize> {
         let mut mesh = |name: &str, owner: Option<Entity>| match owner {
-            Some(owner) => deformed.get(&owner).map(|it| it.mesh.clone()),
+            Some(owner) => find(deformed, owner, name).map(|it| it.mesh.clone()),
             None => named(name),
         };
         let since = std::mem::replace(&mut self.moment, ctx.world.moment());
@@ -101,10 +104,7 @@ impl Objects {
     }
 
     fn has_same_owners(&self, deformed: &DeformedMeshes) -> bool {
-        let is_known = |(owner, it): (&Entity, &DeformedMesh)| {
-            self.deformed.get(owner) == Some(&it.is_mirrored)
-        };
-        self.deformed.len() == deformed.len() && deformed.iter().all(is_known)
+        self.deformed == sides(deformed)
     }
 
     fn has_same_meshes(&self, mut mesh: impl FindMesh) -> bool {
@@ -120,9 +120,10 @@ impl Objects {
             world.query_since::<(Entity, &GlobalTransform, Changed<GlobalTransform>)>(since);
         let mut rows = Rows::default();
         for (entity, place, ()) in moved.iter() {
-            let is_bent_over = self.deformed.get(&entity) == Some(&true);
+            let bent = self.deformed.get(&entity);
             for (group, row) in self.rows.get(&entity).into_iter().flatten() {
                 let (group, row) = (&self.groups[*group], *row);
+                let is_bent_over = bent.and_then(|it| it.get(&group.mesh)) == Some(&true);
                 if is_mirrored(&place.affine) ^ is_bent_over != group.mirrored {
                     return None;
                 }
@@ -139,7 +140,9 @@ impl Objects {
     /// Takes the new shape of the meshes that bend.
     fn bend(&mut self, world: &World, deformed: &DeformedMeshes) {
         for group in &mut self.groups {
-            let mesh = group.deformed.and_then(|owner| deformed.get(&owner));
+            let mesh = group
+                .deformed
+                .and_then(|owner| find(deformed, owner, &group.mesh));
             let place = group
                 .deformed
                 .and_then(|owner| world.get::<GlobalTransform>(owner));
@@ -176,10 +179,7 @@ impl Objects {
         let mut all = Self {
             moment: self.moment,
             visible,
-            deformed: deformed
-                .iter()
-                .map(|(owner, it)| (*owner, it.is_mirrored))
-                .collect(),
+            deformed: sides(deformed),
             ..Self::default()
         };
         for (key, objects) in group(drawn, deformed) {
@@ -222,6 +222,31 @@ impl Objects {
     }
 }
 
+/// The mesh to draw instead of the one that an object names, if any.
+///
+/// # Arguments
+///
+/// * `deformed` - every mesh that plugins replace
+/// * `owner` - the object
+/// * `name` - the mesh that it names
+fn find<'a>(deformed: &'a DeformedMeshes, owner: Entity, name: &str) -> Option<&'a DeformedMesh> {
+    deformed.get(&owner)?.get(name)
+}
+
+/// Which side each mesh shows.
+///
+/// # Arguments
+///
+/// * `deformed` - every mesh that plugins replace
+fn sides(deformed: &DeformedMeshes) -> Sides {
+    let sides = deformed.iter().map(|(owner, meshes)| {
+        let meshes = meshes.iter();
+        let sides = meshes.map(|(name, it)| (name.clone(), it.is_mirrored));
+        (*owner, sides.collect())
+    });
+    sides.collect()
+}
+
 /// The smallest range that has every row.
 #[derive(Default)]
 struct Rows(Option<Range<usize>>);
@@ -252,7 +277,7 @@ fn group<'a>(
     let mut last = 0;
     for (entity, object, place) in objects {
         let place = &place.affine;
-        let own = deformed.get(&entity);
+        let own = find(deformed, entity, &object.mesh);
         let is_bent_over = own.is_some_and(|it| it.is_mirrored);
         let mirrored = is_mirrored(place) ^ is_bent_over;
         let owner = own.map(|_| entity);

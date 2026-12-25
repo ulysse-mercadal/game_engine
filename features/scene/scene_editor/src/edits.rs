@@ -181,12 +181,5 @@ fn place_of(world: WorldView, entity: Option<Entity>) -> Affine3A {
 
 /// What puts an entity at `place` below a parent. `None` if this parent is flat.
 fn local(parent: Affine3A, place: Affine3A) -> Option<Transform> {
-    let local = parent.inverse() * place;
-    let (scale, rotation, translation) = local.to_scale_rotation_translation();
-    let is_valid = local.is_finite() && rotation.is_finite();
-    is_valid.then_some(Transform {
-        translation,
-        rotation,
-        scale,
-    })
+    Transform::from_affine(&(parent.inverse() * place))
 }

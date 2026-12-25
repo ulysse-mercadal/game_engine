@@ -11,4 +11,5 @@ features/modeling/modeling_editor/src/object_mode.rs
 features/modeling/modeling_editor/src/operation_panel.rs
 features/network/network_editor/src/protocol.rs
 features/paint/paint_editor/src/brush_panel.rs
+features/rig/rig_editor/src/weights/panel.rs
 features/uv/uv_editor/src/panel.rs

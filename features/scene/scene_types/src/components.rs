@@ -74,6 +74,21 @@ impl Transform {
         self
     }
 
+    /// What puts something at a place, from its parent. `None` if the place is flat or endless.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - from the parent
+    pub fn from_affine(place: &Affine3A) -> Option<Self> {
+        let (scale, rotation, translation) = place.to_scale_rotation_translation();
+        let is_valid = place.is_finite() && rotation.is_finite();
+        is_valid.then_some(Self {
+            translation,
+            rotation,
+            scale,
+        })
+    }
+
     pub fn affine(&self) -> Affine3A {
         Affine3A::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
     }

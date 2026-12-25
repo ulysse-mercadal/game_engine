@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::{Domain, EditMesh, Weight, Weights};
 use engine_api::ecs::World;
 use glam::{Affine3A, Vec3};
 use mesh_testing::{assert_ball, cube, volume};
@@ -73,4 +73,35 @@ fn an_object_can_be_the_middle() {
     assert!((highest - 11.0).abs() < 1e-4);
     let flat = Places::default().with(object, Affine3A::from_scale(Vec3::ZERO));
     assert!(mirror.apply(&cube(), &flat).is_err());
+}
+
+#[test]
+fn the_reflection_follows_the_bones_of_the_other_side() {
+    let mut half = half(0.0);
+    let count = half.count(Domain::Vertex) as u32;
+    let weight = Weight {
+        group: 0,
+        value: 1.0,
+    };
+    let weights = vec![vec![weight]; count as usize];
+    let weights = Weights::new(vec!["Hand.L".to_owned()], weights).unwrap();
+    half.set_weights(weights).unwrap();
+    let whole = Mirror::default().apply(&half, &Places::default()).unwrap();
+    let weights = whole.weights();
+    assert_eq!(weights.groups(), ["Hand.L", "Hand.R"]);
+    for vertex in 0..whole.count(Domain::Vertex) as u32 {
+        let expected = match whole.position(vertex).x {
+            x if x.abs() < 1e-4 => [0.5, 0.5],
+            _ if vertex < count => [1.0, 0.0],
+            _ => [0.0, 1.0],
+        };
+        let found = [0, 1].map(|group| weights.value(vertex, group));
+        assert_eq!(found, expected, "{vertex}");
+    }
+    let same = Mirror {
+        swaps_sides: false,
+        ..Mirror::default()
+    };
+    let same = same.apply(&half, &Places::default()).unwrap();
+    assert_eq!(same.weights().groups(), ["Hand.L"]);
 }

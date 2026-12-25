@@ -17,6 +17,8 @@ pub struct ComponentLook {
     pub icon: Icon,
     pub is_hidden: bool,
     pub is_always_on: bool,
+    /// Whether objects with the component can have its icon.
+    pub is_on_objects: bool,
     /// Whether it is in the menu that adds a component.
     pub is_in_menu: bool,
     pub fields: Vec<FieldLook>,
@@ -78,6 +80,7 @@ impl ComponentLook {
             icon,
             is_hidden: false,
             is_always_on: false,
+            is_on_objects: true,
             is_in_menu: true,
             fields: Vec::new(),
             outline: None,
@@ -96,6 +99,12 @@ impl ComponentLook {
     /// Takes away the box that turns the component off.
     pub fn always_on(mut self) -> Self {
         self.is_always_on = true;
+        self
+    }
+
+    /// Keeps the icon out of the hierarchy, for a component that does not tell what an object is.
+    pub fn without_object_icon(mut self) -> Self {
+        self.is_on_objects = false;
         self
     }
 
@@ -213,13 +222,17 @@ impl Looks {
         self.all.iter().find(|look| look.id == component)
     }
 
-    /// The one of the first component that has a look, in the order of the plugins of
-    /// the project.
+    /// The one of the first component that has a look and tells what the entity is, in the order
+    /// of the plugins of the project. Otherwise the one of a group.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - where the entity is
+    /// * `entity` - the one to show
     pub fn icon(&self, world: WorldView, entity: Entity) -> Icon {
         let components = world.components_of(entity);
         let mut visible = self.all.iter().filter(|look| !look.is_hidden);
-        // Almost everything has a place: it only says that the entity is a group.
-        let found = visible.find(|look| !look.is_always_on && components.contains(&look.id));
+        let found = visible.find(|look| look.is_on_objects && components.contains(&look.id));
         found.map_or(Icon::Group, |look| look.icon)
     }
 

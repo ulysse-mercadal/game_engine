@@ -3,7 +3,7 @@ use engine_api::ecs::{Entity, Value};
 use engine_api::{Assets, Key, Launch};
 use glam::Vec3;
 use network_types::{
-    Direction, LinkConditions, LinkState, NetworkGame, NetworkPlayer, NetworkStatus,
+    Direction, LinkConditions, LinkState, NetworkGame, NetworkPlayer, NetworkStatus, WantedPlayer,
 };
 use scene_types::Transform;
 use std::path::Path;
@@ -305,8 +305,8 @@ fn those_who_do_not_join_leave_room_for_others() {
     let address = status(&party.games[0]).address;
     // The beginning of a packet that asks to join, without the right token.
     let mut hello = vec![0; 9];
-    hello.extend(0x6e65_7402_u32.to_le_bytes());
-    hello.extend([1; 8]);
+    hello.extend(0x6e65_7403_u32.to_le_bytes());
+    hello.extend([1; 9]);
     let sockets: Vec<_> = (0..1100)
         .map_while(|_| std::net::UdpSocket::bind(ANY_PORT).ok())
         .collect();
@@ -345,6 +345,37 @@ fn a_player_who_leaves_gives_its_number_back() {
         let expected = LinkState::Failed("the server stopped".to_owned());
         assert_eq!(status(game).state, expected);
     }
+}
+
+#[test]
+fn players_get_the_number_that_they_ask_for() {
+    let mut party = Party::new(EXAMPLE);
+    let address = status(&party.games[0]).address;
+    // Someone else has the last one, and nobody can have the one before.
+    for wanted in [3, 1, 3, u32::MAX, 0] {
+        party.add(Launch::Join(address.clone()));
+        let game = party.games.last_mut().unwrap();
+        game.world_mut().insert_resource(WantedPlayer(wanted));
+        while status(party.games.last().unwrap()).state != LinkState::Connected {
+            party.run(1);
+        }
+    }
+    let numbers = |party: &Party| -> Vec<_> {
+        let clients = party.games[1..].iter();
+        clients.map(|game| status(game).player.unwrap()).collect()
+    };
+    assert_eq!(numbers(&party), [3, 1, 2, 4, 5]);
+
+    // They keep it with another protocol, even if the first ones come back last.
+    for (index, game) in party.games[1..].iter().enumerate() {
+        let delay = 200.0 - 40.0 * index as f32;
+        let mut conditions = game.world().resource_mut::<LinkConditions>().unwrap();
+        conditions.amounts.insert("delay".to_owned(), delay);
+    }
+    change_script(&mut party, &EXAMPLE.replace("i8", "i16"));
+    assert_eq!(numbers(&party), [3, 1, 2, 4, 5]);
+    let protocol = status(&party.games[1]).protocol.unwrap();
+    assert_eq!(protocol.messages[0].fields[0].kind, "i16");
 }
 
 #[test]

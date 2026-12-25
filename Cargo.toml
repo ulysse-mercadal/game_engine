@@ -126,6 +126,11 @@ network_sockets = { path = "features/network/network_sockets" }
 network_types = { path = "features/network/network_types" }
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
+rig = { path = "features/rig/rig" }
+rig_editor = { path = "features/rig/rig_editor" }
+rig_editor_types = { path = "features/rig/rig_editor_types" }
+rig_types = { path = "features/rig/rig_types" }
+rig_view = { path = "features/rig/rig_view" }
 scene = { path = "features/scene/scene" }
 scene_editor = { path = "features/scene/scene_editor" }
 scene_editor_types = { path = "features/scene/scene_editor_types" }
