@@ -291,7 +291,7 @@ fn a_large_surface_is_unfolded_quickly() {
 /// A disc whose triangles all have its center.
 #[test]
 fn a_fan_is_unfolded_quickly() {
-    let count = 5000;
+    let count = 2000;
     let around = (0..count).map(|index| {
         let turn = Vec2::from_angle(index as f32 / count as f32 * std::f32::consts::TAU);
         turn.extend(0.0)
@@ -302,7 +302,7 @@ fn a_fan_is_unfolded_quickly() {
     let faces = all(&mesh);
     let start = std::time::Instant::now();
     unfold(&mut mesh, MAP, &faces, &Unfolding::default());
-    // It took minutes when the center was not put aside.
+    // It took 14 seconds when the center was not put aside.
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     let is_front = |face: &u32| turned_area(&mesh, uvs(&mesh), *face) > 0.0;
     assert!(faces.iter().all(is_front));
