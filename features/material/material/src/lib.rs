@@ -2,6 +2,7 @@
 
 mod read;
 
+use edit_mesh_types::{EditableMesh, StoredMesh};
 use engine_api::ecs::{Access, FnSystem, Phase, Resource, SystemContext};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, Task, Tasks, export_plugin};
 use material_types::{ImageUse, MaterialFiles, image_paths, is_image_file, is_material_file};
@@ -22,11 +23,13 @@ impl LogicPlugin for MaterialPlugin {
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.component::<MeshInstance>();
         registrar.component::<DrawnMeshes>();
+        registrar.component::<EditableMesh>();
         registrar.resource(MaterialFiles::default());
         registrar.resource(Reading::default());
         let access = Access::new()
             .query::<&MeshInstance>()
             .query::<&DrawnMeshes>()
+            .query::<&EditableMesh>()
             .read_resource::<Tasks>()
             .write_resource::<Assets>()
             .write_resource::<MaterialFiles>()
@@ -78,6 +81,9 @@ fn read_files(ctx: &mut SystemContext<'_>) {
             reader.need(&mesh.material);
         }
     }
+    for object in ctx.query::<&EditableMesh>().iter() {
+        reader.need_all(&object.path);
+    }
     reader.need_images();
     reader.take_contents();
 }
@@ -111,6 +117,15 @@ impl FileReader<'_> {
         if self.files.state(path).is_none() {
             self.files.start_reading(path);
             self.start(path);
+        }
+    }
+
+    /// The materials of a mesh, even those that no face has yet.
+    fn need_all(&mut self, mesh: &str) {
+        let mesh = self.assets.get::<StoredMesh>(mesh).map(|it| it.0.clone());
+        let materials = mesh.iter().flat_map(|mesh| mesh.materials());
+        for material in materials.filter(|material| is_material_file(material)) {
+            self.need(material);
         }
     }
 

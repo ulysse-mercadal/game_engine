@@ -17,9 +17,9 @@ pub fn choose_part(
 ) -> usize {
     let chosen = ctx.session.get_or_default::<ChosenPart>();
     let current = chosen.of(object, parts.len());
-    let Some((path, mesh, index)) = parts[current].mesh() else {
+    if parts.len() < 2 && parts[current].mesh().is_none() {
         return current;
-    };
+    }
     let names = part_names(parts);
     let names: Vec<_> = names.iter().map(String::as_str).collect();
     let label = tr("Part");
@@ -27,6 +27,9 @@ pub fn choose_part(
     if let Some(index) = Property::new(label).show(ui, field).0 {
         chosen.choose(object, index);
     }
+    let Some((path, mesh, index)) = parts[current].mesh() else {
+        return current;
+    };
     let mut change = None;
     ui.horizontal_wrapped(|ui| {
         if Button::new(tr("Add")).icon(Icon::Add).show(ui).clicked() {
