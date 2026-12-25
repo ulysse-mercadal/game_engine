@@ -14,26 +14,40 @@ use tempfile::TempDir;
 pub struct Copy(pub TempDir);
 
 impl Copy {
+    /// Copies the project of the engine in a folder that goes away with this.
     pub fn new() -> Self {
         let folder = tempfile::tempdir().expect("the disk has room");
         copy(&project().folder, folder.path());
         Self(folder)
     }
 
+    /// The window of the project.
     pub fn open(&self) -> Window {
         window(editor(&self.project()))
     }
 
+    /// The project.
     pub fn project(&self) -> Project {
         Project::open(self.0.path()).expect("the copy is valid")
     }
 
+    /// The text of a scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `scene` - The name of its file.
     pub fn read(&self, scene: &str) -> String {
         let path = self.0.path().join("scenes").join(scene);
         std::fs::read_to_string(path).expect("the scene was saved")
     }
 }
 
+/// Copies a folder with everything inside.
+///
+/// # Arguments
+///
+/// * `from` - The folder.
+/// * `to` - Where to put it.
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -46,17 +60,29 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+/// Calls the lamp Moon.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn rename_lamp(window: &mut Window) {
     click(window, "Lamp");
     write(window, "Nom", "Moon");
     press(window, Modifiers::NONE, Key::Enter);
 }
 
+/// The name of every object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn names(window: &Window) -> Vec<String> {
     let names = window.state().world().query::<&Name>();
     names.iter().map(|name| name.0.clone()).collect()
 }
 
+/// Models are not filled twice, and a change that is taken back does not change the
+/// file.
 #[test]
 fn a_saved_scene_is_the_same_once_opened_again() {
     let copy = Copy::new();
@@ -72,11 +98,9 @@ fn a_saved_scene_is_the_same_once_opened_again() {
     expected.sort();
     assert_eq!(found, expected);
     assert!(found.contains(&"Moon".to_owned()));
-    // Models are not filled twice.
     let crates = find(again.state().world(), "Crates");
     assert_eq!(again.state().world().sources::<ChildOf>(crates).len(), 1);
 
-    // Nothing changed: a change that is taken back does not change the file either.
     rename_lamp_back(&mut again);
     press(&mut again, Modifiers::COMMAND, Key::S);
     assert_eq!(copy.read("start.scene"), saved);
@@ -84,6 +108,10 @@ fn a_saved_scene_is_the_same_once_opened_again() {
 }
 
 /// Changes a name twice, to end up with the same.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn rename_lamp_back(window: &mut Window) {
     for name in ["Sun 2", "Moon"] {
         let old = if name == "Moon" { "Sun 2" } else { "Moon" };
@@ -117,6 +145,7 @@ fn a_new_scene_gets_a_name_when_it_is_saved() {
     no_message(&window);
 }
 
+/// Without changes, nothing is asked.
 #[test]
 fn changes_are_not_lost_without_asking() {
     let copy = Copy::new();
@@ -133,7 +162,6 @@ fn changes_are_not_lost_without_asking() {
     assert_eq!(window.state().world().entity_count(), 0);
     assert!(copy.read("start.scene").contains("Lamp"));
 
-    // Without changes, nothing is asked.
     press(&mut window, Modifiers::COMMAND, Key::O);
     click(&mut window, "scenes/start");
     rename_lamp(&mut window);
@@ -163,6 +191,11 @@ fn the_window_stays_open_until_the_changes_are_saved() {
     assert!(copy.read("start.scene").contains("Moon"));
 }
 
+/// What the last frame asked the system to do with the window.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn commands(window: &Window) -> Vec<ViewportCommand> {
     let output = window.output().viewport_output.values();
     output.flat_map(|output| output.commands.clone()).collect()
@@ -190,12 +223,12 @@ fn a_text_being_written_is_saved_too() {
     no_message(&window);
 }
 
+/// A folder has the name of the draft, so it cannot be written.
 #[test]
 fn a_scene_that_cannot_be_saved_can_be_saved_elsewhere() {
     let copy = Copy::new();
     let mut window = copy.open();
     rename_lamp(&mut window);
-    // A folder has the name of the draft.
     let draft = format!("scenes/.start.scene.{}.tmp", std::process::id());
     let folder = copy.0.path().join(draft);
     std::fs::create_dir(&folder).unwrap();

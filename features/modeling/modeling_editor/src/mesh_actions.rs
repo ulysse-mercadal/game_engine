@@ -21,7 +21,7 @@ use std::sync::Arc;
 ///
 /// # Arguments
 ///
-/// * `registrar` - the one of the plugin
+/// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     registrar.action(ActionLook::<Operate>::new("Change the mesh"));
     registrar.action(ActionLook::<AddMesh>::new("Add a mesh"));
@@ -64,7 +64,7 @@ impl Parts {
     ///
     /// # Arguments
     ///
-    /// * `domain` - what the mesh calls them
+    /// * `domain` - What the mesh calls them.
     pub fn of(domain: Domain) -> Self {
         match domain {
             Domain::Vertex => Self::Vertices,
@@ -137,8 +137,8 @@ impl Action for ReadMesh {
 ///
 /// # Arguments
 ///
-/// * `ctx` - what runs the action
-/// * `object` - the one with the modifiers
+/// * `ctx` - What runs the action.
+/// * `object` - The one with the modifiers.
 fn modifiers(ctx: &ActionContext, object: Entity) -> Value {
     let meshes = ctx.world.resource::<ModifiedMeshes>();
     let modified = meshes.as_ref().and_then(|meshes| meshes.0.get(&object));
@@ -160,9 +160,9 @@ fn modifiers(ctx: &ActionContext, object: Entity) -> Value {
 ///
 /// # Arguments
 ///
-/// * `mesh` - where it is
-/// * `parts` - what it is
-/// * `element` - its number
+/// * `mesh` - Where it is.
+/// * `parts` - What it is.
+/// * `element` - Its number.
 fn describe(mesh: &EditMesh, parts: Parts, element: u32) -> Value {
     match parts {
         Parts::Vertices => json!({ "number": element, "place": mesh.position(element) }),
@@ -184,7 +184,7 @@ fn describe(mesh: &EditMesh, parts: Parts, element: u32) -> Value {
 ///
 /// # Arguments
 ///
-/// * `places` - the points
+/// * `places` - The points.
 fn bounds(places: impl Iterator<Item = Vec3>) -> Value {
     let around = places.map(|place| (place, place));
     let around = around.reduce(|(low, high), (place, _)| (low.min(place), high.max(place)));
@@ -198,9 +198,9 @@ fn bounds(places: impl Iterator<Item = Vec3>) -> Value {
 ///
 /// # Arguments
 ///
-/// * `mesh` - where it is
-/// * `domain` - what it is
-/// * `element` - its number
+/// * `mesh` - Where it is.
+/// * `domain` - What it is.
+/// * `element` - Its number.
 fn vertices(mesh: &EditMesh, domain: Domain, element: u32) -> Vec<u32> {
     match domain {
         Domain::Vertex => vec![element],
@@ -213,9 +213,9 @@ fn vertices(mesh: &EditMesh, domain: Domain, element: u32) -> Vec<u32> {
 ///
 /// # Arguments
 ///
-/// * `mesh` - where it is
-/// * `domain` - what it is
-/// * `element` - its number
+/// * `mesh` - Where it is.
+/// * `domain` - What it is.
+/// * `element` - Its number.
 fn middle(mesh: &EditMesh, domain: Domain, element: u32) -> Vec3 {
     let vertices = vertices(mesh, domain, element);
     let sum: Vec3 = vertices.iter().map(|vertex| mesh.position(*vertex)).sum();
@@ -226,9 +226,9 @@ fn middle(mesh: &EditMesh, domain: Domain, element: u32) -> Vec3 {
 ///
 /// # Arguments
 ///
-/// * `mesh` - the mesh
-/// * `domain` - what the numbers are for
-/// * `elements` - the numbers
+/// * `mesh` - The mesh.
+/// * `domain` - What the numbers are for.
+/// * `elements` - The numbers.
 fn check_elements(mesh: &EditMesh, domain: Domain, elements: &[u32]) -> Result<(), ActionError> {
     let count = mesh.count(domain);
     match elements.iter().all(|element| (*element as usize) < count) {

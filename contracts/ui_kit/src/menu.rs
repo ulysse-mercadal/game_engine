@@ -7,16 +7,33 @@ use egui::{
 };
 
 /// Opens a menu below a button when it is clicked.
+///
+/// # Arguments
+///
+/// * `button` - The button.
+/// * `content` - What draws the entries.
 pub fn menu(button: &Response, content: impl FnOnce(&mut Ui)) {
     show(Popup::menu(button), content);
 }
 
 /// Opens a menu where the right button of the mouse is clicked.
+///
+/// # Arguments
+///
+/// * `target` - What is clicked.
+/// * `content` - What draws the entries.
 pub fn context_menu(target: &Response, content: impl FnOnce(&mut Ui)) {
     show(Popup::context_menu(target), content);
 }
 
-/// Opens a menu under the mouse when `opens` is true, for a shortcut. To call at each frame.
+/// Opens a menu under the mouse, for a shortcut. To call at each frame.
+///
+/// # Arguments
+///
+/// * `ui` - What the menu is for.
+/// * `id` - The id of the menu.
+/// * `opens` - Whether to open it now.
+/// * `content` - What draws the entries.
 pub fn menu_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut Ui)) {
     let anchor = PopupAnchor::PointerFixed;
     let popup = Popup::new(id, ui.ctx().clone(), anchor, ui.layer_id());
@@ -28,6 +45,13 @@ pub fn menu_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut U
 
 /// Opens a menu at a point of the window, for one that a key opens. Returns whether it is still
 /// open. The caller calls this at each frame until then.
+///
+/// # Arguments
+///
+/// * `ui` - What the menu is for.
+/// * `id` - The id of the menu.
+/// * `position` - The point.
+/// * `content` - What draws the entries.
 pub fn menu_at(ui: &Ui, id: Id, position: Pos2, content: impl FnOnce(&mut Ui)) -> bool {
     let mut is_open = true;
     let popup = Popup::new(id, ui.ctx().clone(), position, ui.layer_id());
@@ -42,8 +66,8 @@ const MARGIN: f32 = 24.0;
 ///
 /// # Arguments
 ///
-/// * `popup` - where the menu goes
-/// * `content` - draws the entries
+/// * `popup` - Where the menu goes.
+/// * `content` - What draws the entries.
 fn show(popup: Popup, content: impl FnOnce(&mut Ui)) {
     let popup = popup.gap(4.0);
     popup
@@ -70,6 +94,11 @@ const ICON_SPACE: f32 = 33.0;
 const PADDING: f32 = 12.0;
 
 impl<'a> Entry<'a> {
+    /// An entry that can be used.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What is written on it.
     pub fn new(label: &'a str) -> Self {
         Self {
             label,
@@ -80,31 +109,60 @@ impl<'a> Entry<'a> {
         }
     }
 
+    /// Adds an icon before the label.
+    ///
+    /// # Arguments
+    ///
+    /// * `icon` - The icon.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
 
+    /// Shows a mark on what is chosen.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_checked` - Whether it is chosen.
     pub fn checked(mut self, is_checked: bool) -> Self {
         self.is_checked = is_checked;
         self
     }
 
+    /// Writes the keys that do the same.
+    ///
+    /// # Arguments
+    ///
+    /// * `shortcut` - The names of the keys.
     pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
         self.shortcut = shortcut.into();
         self
     }
 
-    /// An entry that cannot be used now is still shown.
+    /// Whether the entry can be used now. It is still shown if it cannot.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_enabled` - Whether it can be used.
     pub fn enabled(mut self, is_enabled: bool) -> Self {
         self.is_enabled = is_enabled;
         self
     }
 
+    /// Draws the entry.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
     pub fn show(self, ui: &mut Ui) -> Response {
         ui.add_enabled_ui(self.is_enabled, |ui| self.draw(ui)).inner
     }
 
+    /// Draws the entry, with the state that is set around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
     fn draw(&self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let (font, numbers) = (FontId::proportional(12.0), FontId::monospace(11.0));
@@ -147,7 +205,11 @@ impl<'a> Entry<'a> {
         response
     }
 
-    /// Between two groups of entries.
+    /// Draws a line between two groups of entries.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
     pub fn separator(ui: &mut Ui) {
         let width = match ui.is_sizing_pass() {
             true => 0.0,

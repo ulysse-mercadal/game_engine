@@ -59,6 +59,8 @@ pub struct Kind {
 }
 
 /// Values to try, as Lua writes them. The first that works is the one of a new field.
+///
+/// The last ones are larger, for the kinds whose size is not always the same.
 fn examples() -> [(Value, &'static str); 7] {
     [
         (Value::from(0), "0"),
@@ -66,13 +68,18 @@ fn examples() -> [(Value, &'static str); 7] {
         (Value::from(""), "\"\""),
         (Value::from(vec![0, 0, 0]), "{ 0, 0, 0 }"),
         (Value::from(vec![0, 0, 0, 1]), "{ 0, 0, 0, 1 }"),
-        // Larger than the ones before, for the kinds whose size is not always the same.
         (Value::from(1000), "1000"),
         (Value::from("text"), "\"text\""),
     ]
 }
 
 impl Library {
+    /// Reads what the blocks of a script need to know.
+    ///
+    /// # Arguments
+    ///
+    /// * `script` - The script.
+    /// * `ctx` - What the panel can read and change.
     pub fn new(script: &Script, ctx: &PanelContext) -> Self {
         let empty = Extensions::default();
         let engine = ctx.world.resource::<Extensions>();
@@ -105,31 +112,61 @@ impl Library {
         }
     }
 
+    /// The function that has a name, if a plugin gives it.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Its name.
     pub fn function(&self, name: &str) -> Option<&Function> {
         self.functions.iter().find(|it| it.name == name)
     }
 
     /// The function of a call that blocks can show whole.
+    ///
+    /// # Arguments
+    ///
+    /// * `call` - The call.
     pub fn called(&self, call: &Call) -> Option<&Function> {
         let function = self.function(&call.function);
         function.filter(|it| call.arguments.len() <= it.parameters.len())
     }
 
+    /// The kind of field that has an id.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id.
     pub fn kind(&self, id: &str) -> Option<&Kind> {
         self.kinds.iter().find(|kind| kind.name.id == id)
     }
 
+    /// What the user reads for an option of a field. It is its id if nothing tells
+    /// more.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the option.
     pub fn option_label<'a>(&'a self, id: &'a str) -> &'a str {
         let known = self.options.iter().find(|(option, _)| option == id);
         known.map_or(id, |(_, label)| label)
     }
 
+    /// The message that has a name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Its name.
     pub fn message(&self, name: &str) -> Option<&Message> {
         self.messages.iter().find(|it| it.name == name)
     }
 
-    /// The texts that a parameter can have. `before` are the arguments that come before.
-    /// `None` if it is not one of a list.
+    /// The texts that a parameter can have. `None` if it is not one of a list, or if there
+    /// is nothing in the list yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The kind of the parameter.
+    /// * `before` - The arguments that come before.
     pub fn choices(&self, kind: ParameterKind, before: &[Expression]) -> Option<Vec<String>> {
         let choices: Vec<String> = match kind {
             ParameterKind::Message => self.messages.iter().map(|it| it.name.clone()).collect(),
@@ -150,6 +187,11 @@ impl Library {
     }
 
     /// What the user reads for one of the [`choices`](Self::choices).
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The kind of the parameter.
+    /// * `choice` - The choice.
     pub fn choice_label(kind: ParameterKind, choice: &str) -> &str {
         match (kind, choice) {
             (ParameterKind::Side, "server") => tr("the server"),
@@ -159,6 +201,10 @@ impl Library {
     }
 
     /// A call that the user then changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `function` - The function.
     pub fn new_call(&self, function: &Function) -> String {
         let mut arguments: Vec<String> = Vec::new();
         for parameter in function.parameters {
@@ -168,7 +214,13 @@ impl Library {
         format!("{}({})", function.name, arguments.join(", "))
     }
 
-    /// `before` are the arguments that come before.
+    /// What an argument is at first, as it is written in the script.
+    ///
+    /// # Arguments
+    ///
+    /// * `function` - The function.
+    /// * `parameter` - The parameter that needs it.
+    /// * `before` - The arguments that come before.
     pub fn new_argument(
         &self,
         function: &Function,
@@ -209,7 +261,12 @@ impl Library {
         }
     }
 
-    /// The table of the values of a message. `known` gives the text of some of them.
+    /// The table of the values of a message.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - The message.
+    /// * `known` - The names of some fields, with the text of their values.
     pub fn new_values(&self, message: &Message, known: &[(String, String)]) -> String {
         let fields = message.fields.iter().map(|field| {
             let value = known.iter().find(|(name, _)| *name == field.name);
@@ -243,21 +300,45 @@ impl Library {
     }
 }
 
-/// Position of the parameter that names a message, for a function.
+/// The position of the parameter that names a message, in the function of a call.
+///
+/// # Arguments
+///
+/// * `call` - The call.
+/// * `library` - What blocks know about the project.
 pub fn message_argument(call: &Call, library: &Library) -> Option<usize> {
     argument_of(call, library, ParameterKind::Message)
 }
 
-/// Position of the parameter with the values of a message.
+/// The position of the parameter that has the values of a message.
+///
+/// # Arguments
+///
+/// * `call` - The call.
+/// * `library` - What blocks know about the project.
 pub fn values_argument(call: &Call, library: &Library) -> Option<usize> {
     argument_of(call, library, ParameterKind::MessageValues)
 }
 
+/// The position of the first parameter of a kind, in the function of a call.
+///
+/// # Arguments
+///
+/// * `call` - The call.
+/// * `library` - What blocks know about the project.
+/// * `kind` - The kind of the parameter.
 fn argument_of(call: &Call, library: &Library, kind: ParameterKind) -> Option<usize> {
     let function = library.function(&call.function)?;
     function.parameters.iter().position(|it| it.kind == kind)
 }
 
+/// What the user reads for an id. It is the id itself if nothing tells more.
+///
+/// # Arguments
+///
+/// * `id` - The id.
+/// * `is_stream` - Whether it is a transport that never loses a packet.
+/// * `extensions` - What the plugins bring to the editor.
 fn named(id: &str, is_stream: bool, extensions: &Extensions) -> Named {
     let mut looks = extensions.get::<NameLooks>();
     let look = looks.find_map(|it| {
@@ -273,7 +354,13 @@ fn named(id: &str, is_stream: bool, extensions: &Extensions) -> Named {
     }
 }
 
-/// What a field takes for each example that it accepts, in bits.
+/// How many bits a field takes for each example that it accepts, with the text of the
+/// example.
+///
+/// # Arguments
+///
+/// * `kind` - The kind of the field.
+/// * `field` - The field, with its options.
 fn sizes<'a>(
     kind: &'a dyn FieldKind,
     field: &'a Field,
@@ -285,6 +372,12 @@ fn sizes<'a>(
     })
 }
 
+/// Reads a kind of field. `None` if its plugin fails.
+///
+/// # Arguments
+///
+/// * `shared` - The kind.
+/// * `extensions` - What the plugins bring to the editor.
 fn read_kind(shared: SharedExtension<dyn FieldKind>, extensions: &Extensions) -> Option<Kind> {
     let field = Field::default();
     let (id, options, example) = shared.call(|kind| {
@@ -299,6 +392,12 @@ fn read_kind(shared: SharedExtension<dyn FieldKind>, extensions: &Extensions) ->
     })
 }
 
+/// The functions of the plugins, with what the user reads for them.
+///
+/// # Arguments
+///
+/// * `engine` - What the plugins bring to the engine.
+/// * `extensions` - What the plugins bring to the editor.
 fn functions(engine: &Extensions, extensions: &Extensions) -> Vec<Function> {
     let functions = engine.get::<ScriptFunctions>().filter_map(|it| {
         let (name, parameters, gives_value) =
@@ -324,7 +423,12 @@ fn functions(engine: &Extensions, extensions: &Extensions) -> Vec<Function> {
     functions.collect()
 }
 
-/// Those of the objects of the scene, but not what plugins keep for themselves.
+/// The components of the objects of the scene with the paths of their fields, but not
+/// what plugins keep for themselves.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
 fn components(ctx: &PanelContext) -> Vec<(String, Vec<String>)> {
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for entity in ctx.world.entities() {
@@ -344,6 +448,13 @@ fn components(ctx: &PanelContext) -> Vec<(String, Vec<String>)> {
     found
 }
 
+/// Adds the paths of what a value holds, such as `translation.x`.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `start` - The path of the value, with a dot at its end. Empty for a whole component.
+/// * `fields` - The list that gets them.
 fn list_fields(value: &Value, start: &str, fields: &mut Vec<String>) {
     let parts: Vec<(String, &Value)> = match value {
         Value::Object(parts) => parts.iter().map(|(name, it)| (name.clone(), it)).collect(),
@@ -360,6 +471,11 @@ fn list_fields(value: &Value, start: &str, fields: &mut Vec<String>) {
     }
 }
 
+/// The names of the objects, in alphabetical order.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
 fn objects(world: WorldView) -> Vec<String> {
     let names = world.query::<&Name>();
     let names: BTreeSet<_> = names.iter().map(|name| name.0.clone()).collect();

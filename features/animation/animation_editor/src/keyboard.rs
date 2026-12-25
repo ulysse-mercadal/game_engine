@@ -82,7 +82,12 @@ pub fn shortcuts() -> Vec<KeyboardShortcut> {
         .collect()
 }
 
-/// What the menus write beside an entry.
+/// What the menus write beside an entry. Empty if it has no shortcut.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `action` - What the entry does.
 pub fn shortcut_text(ui: &Ui, action: &Do) -> String {
     let mut all = SHORTCUTS.iter();
     let found = all.find(|(_, _, other)| other == action);
@@ -92,13 +97,20 @@ pub fn shortcut_text(ui: &Ui, action: &Do) -> String {
 }
 
 /// What the user just asked for with the keyboard.
+///
+/// The system turns copying and pasting into events of their own. Cutting does nothing
+/// here.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
 pub fn pressed(ui: &Ui) -> Option<Do> {
     use editor_api::egui::Event;
     ui.input_mut(|input| {
-        // The system turns these shortcuts into something else.
-        let clipboard = input.events.iter().position(|event| {
-            matches!(event, Event::Copy | Event::Paste(_)) // Cutting does nothing here.
-        });
+        let clipboard = input
+            .events
+            .iter()
+            .position(|event| matches!(event, Event::Copy | Event::Paste(_)));
         if let Some(event) = clipboard {
             return match input.events.remove(event) {
                 Event::Copy => Some(Do::Copy),

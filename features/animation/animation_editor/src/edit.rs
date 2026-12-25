@@ -28,7 +28,12 @@ pub enum KeyChange {
 }
 
 impl Edit {
-    /// The curves with selected keys.
+    /// Prepares to change the curves that have selected keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `keys` - The selected keys.
     pub fn of_keys(world: WorldView, keys: &KeySet) -> Self {
         let mut edit = Self {
             curves: BTreeMap::new(),
@@ -38,7 +43,13 @@ impl Edit {
         edit
     }
 
-    /// Some curves. The keys stay selected.
+    /// Prepares to change some curves. The keys stay selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `curves` - The curves.
+    /// * `keys` - The selected keys.
     pub fn of_curves(world: WorldView, curves: &CurveSet, keys: &KeySet) -> Self {
         let mut edit = Self {
             curves: BTreeMap::new(),
@@ -51,6 +62,11 @@ impl Edit {
     }
 
     /// Prepares to change the curves of an entity, which may not have any yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `entity` - The entity.
     pub fn load(&mut self, world: WorldView, entity: Entity) {
         let curves = self.curves.entry(entity);
         curves.or_insert_with(|| {
@@ -59,8 +75,13 @@ impl Edit {
         });
     }
 
-    /// Calls `change` with each curve that has selected keys, and can be changed. It returns
-    /// their new positions.
+    /// Changes each curve that has selected keys. Those that are locked stay as they
+    /// are.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - Changes the curve of an entity, from the positions of its selected
+    ///   keys. Returns their new positions.
     pub fn each(
         &mut self,
         mut change: impl FnMut(Entity, &mut Curve, &BTreeSet<usize>) -> BTreeSet<usize>,
@@ -79,7 +100,12 @@ impl Edit {
         }
     }
 
-    /// Changes whole curves.
+    /// Changes whole curves, locked or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `chosen` - The curves.
+    /// * `change` - Changes one of them.
     pub fn change_curves(&mut self, chosen: &CurveSet, mut change: impl FnMut(&mut Curve)) {
         for (entity, target) in chosen.iter() {
             let curves = self.curves.get_mut(&entity);
@@ -89,6 +115,11 @@ impl Edit {
         }
     }
 
+    /// Removes curves. Those that are locked stay.
+    ///
+    /// # Arguments
+    ///
+    /// * `chosen` - The curves.
     pub fn delete_curves(&mut self, chosen: &CurveSet) {
         for (entity, curves) in &mut self.curves {
             let is_kept = |it: &Curve| it.is_locked || !chosen.contains(*entity, &it.target);
@@ -97,6 +128,12 @@ impl Edit {
     }
 
     /// Whether the scene already is like this.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `entity` - The entity.
+    /// * `curves` - The curves that it should have.
     fn is_done(&self, world: WorldView, entity: Entity, curves: &Curves) -> bool {
         match world.get::<Curves>(entity) {
             Some(current) => *current == *curves,
@@ -104,7 +141,12 @@ impl Edit {
         }
     }
 
-    /// The commands that write what is different.
+    /// The commands that write what is different. An entity gets a playback with its
+    /// first curve, and loses it with the last one.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     pub fn write(&self, world: WorldView) -> Vec<Box<dyn Command>> {
         let mut commands: Vec<Box<dyn Command>> = Vec::new();
         for (entity, curves) in &self.curves {
@@ -146,6 +188,8 @@ impl Edit {
 
 /// The keys that copies become, the first of them at a frame.
 ///
+/// An object that does not have what a curve moves does not receive its keys.
+///
 /// # Arguments
 ///
 /// * `world` - The scene.
@@ -163,7 +207,6 @@ pub fn paste(world: WorldView, copied: &[Copied], goals: &[Entity], frame: f32) 
             true => goals,
             false => &own[..],
         };
-        // The object may not have what the curve moves.
         let goals = goals
             .iter()
             .filter(|goal| check_property(world, **goal, &it.target).is_ok());
@@ -186,6 +229,11 @@ pub fn paste(world: WorldView, copied: &[Copied], goals: &[Entity], frame: f32) 
 }
 
 /// The selected keys, for later.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `keys` - The selected keys.
 pub fn copy(world: WorldView, keys: &KeySet) -> Vec<Copied> {
     let edit = Edit::of_keys(world, keys);
     let mut copied = Vec::new();
@@ -202,7 +250,13 @@ pub fn copy(world: WorldView, keys: &KeySet) -> Vec<Copied> {
     copied
 }
 
-/// Moves a key away from `pivot`, or closer. A factor below 0 also turns it around.
+/// Moves a key away from a point, or closer. A factor below 0 also turns it around.
+///
+/// # Arguments
+///
+/// * `key` - The key.
+/// * `pivot` - The point, which does not move.
+/// * `factors` - How many times farther, in time and in value.
 pub fn scale(key: &mut Key, pivot: Vec2, factors: Vec2) {
     let point = pivot + (key.point() - pivot) * factors;
     (key.frame, key.value) = (point.x, point.y);

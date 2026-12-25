@@ -1,8 +1,12 @@
 /// Same as [`engine_api::BUILD_ID`], for panels.
 pub const BUILD_ID: u64 = engine_api::ecs::unique_token!();
 
-/// Name of the [`PluginEntry`](engine_api::PluginEntry) exported by a library built
-/// from `crate_name`.
+/// Name of the [`PluginEntry`](engine_api::PluginEntry) that the library of a plugin
+/// exports.
+///
+/// # Arguments
+///
+/// * `crate_name` - The crate that the library is built from.
 pub fn symbol(crate_name: &str) -> String {
     format!("editor_plugin_{crate_name}")
 }

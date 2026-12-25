@@ -13,11 +13,19 @@ pub struct Ray {
 }
 
 impl Ray {
-    /// Goes through a point of an image, from (0, 0) at its top left to (1, 1).
+    /// The ray that goes through a point of an image, away from the eye.
+    ///
+    /// It starts at the eye, or beside it without perspective. Seen from the eye, the third
+    /// number of its direction is -1, so distances are depths.
+    ///
+    /// # Arguments
+    ///
+    /// * `eye` - What the image is seen from.
+    /// * `point` - The point, from (0, 0) at the top left of the image to (1, 1).
+    /// * `ratio` - The width of the image, divided by its height.
     pub fn through(eye: &Viewpoint, point: Vec2, ratio: f32) -> Self {
         let x = (point.x * 2.0 - 1.0) * ratio;
         let y = 1.0 - point.y * 2.0;
-        // The third number of directions is -1, so distances are depths.
         let (origin, direction) = match eye.lens {
             Lens::Perspective { field_of_view } => {
                 let half = (field_of_view / 2.0).tan();
@@ -45,7 +53,12 @@ pub struct Projection {
 }
 
 impl Projection {
-    /// `area` is where the image is on the screen.
+    /// How an eye shows the world on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `eye` - What the image is seen from.
+    /// * `area` - Where the image is on the screen.
     pub fn new(eye: &Viewpoint, area: Rect) -> Self {
         Self {
             eye: *eye,
@@ -65,6 +78,7 @@ impl Projection {
         }
     }
 
+    /// What the image is seen from.
     pub fn eye(&self) -> &Viewpoint {
         &self.eye
     }
@@ -79,20 +93,34 @@ impl Projection {
         self.scale
     }
 
-    /// From the eye, through a point of the screen.
+    /// The ray that goes through a point of the screen, see [`Ray::through`].
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
     pub fn ray(&self, point: Pos2) -> Ray {
         let inside = (point - self.area.min) / self.area.size();
         let inside = Vec2::new(inside.x, inside.y);
         Ray::through(&self.eye, inside, self.area.aspect_ratio())
     }
 
-    /// `None` for what the eye cannot see, being behind it.
+    /// Where a point of the world is on the screen. `None` for what the eye cannot see,
+    /// being behind it.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
     pub fn point(&self, point: Vec3) -> Option<Pos2> {
         let seen = self.to_eye.transform_point3(point);
         (-seen.z >= self.near).then(|| self.on_screen(seen))
     }
 
-    /// The part of a line that is in front of the eye.
+    /// Where a line of the world is on the screen. Only the part that is in front of
+    /// the eye is there. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The ends of the line.
     pub fn line(&self, ends: [Vec3; 2]) -> Option<[Pos2; 2]> {
         let [a, b] = ends.map(|end| self.to_eye.transform_point3(end));
         let is_seen = |point: Vec3| -point.z >= self.near;
@@ -108,18 +136,30 @@ impl Projection {
 
     /// The direction of an axis of the world, seen from the eye: right, up and towards
     /// the user.
+    ///
+    /// # Arguments
+    ///
+    /// * `axis` - The axis.
     pub fn direction(&self, axis: Vec3) -> Vec3 {
         self.to_eye.transform_vector3(axis)
     }
 
     /// The length in the world, at the depth of a point, that is one point of the screen.
     /// `None` for what the eye cannot see, being behind it.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
     pub fn length_at(&self, point: Vec3) -> Option<f32> {
         let depth = -self.to_eye.transform_point3(point).z;
         (depth >= self.near).then(|| 1.0 / self.scale_at(depth))
     }
 
-    /// Points for a length of 1 at some distance.
+    /// How many points of the screen a length of 1 takes.
+    ///
+    /// # Arguments
+    ///
+    /// * `depth` - How far it is from the eye.
     fn scale_at(&self, depth: f32) -> f32 {
         match self.eye.lens {
             Lens::Perspective { .. } => self.scale / depth,
@@ -127,6 +167,11 @@ impl Projection {
         }
     }
 
+    /// Where something that is in front of the eye goes on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `seen` - Its place, from the eye.
     fn on_screen(&self, seen: Vec3) -> Pos2 {
         let scale = self.scale_at(-seen.z);
         pos2(
@@ -148,6 +193,11 @@ mod tests {
         far: 100.0,
     };
 
+    /// An eye that is turned and moved, with an image of 200 by 100.
+    ///
+    /// # Arguments
+    ///
+    /// * `lens` - The lens of the eye.
     fn projection(lens: Lens) -> (Viewpoint, Projection) {
         let eye = Viewpoint {
             place: Affine3A::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::X),
@@ -158,6 +208,7 @@ mod tests {
         (eye, Projection::new(&eye, area))
     }
 
+    /// The passes that draw the image put the point at the same place.
     #[test]
     fn a_point_is_drawn_where_it_can_be_clicked() {
         for lens in [PERSPECTIVE, PLAN] {
@@ -166,7 +217,6 @@ mod tests {
             let place = ray.origin + ray.direction * 5.0;
             let point = projection.point(place).unwrap();
             assert!(point.distance(pos2(50.0, 80.0)) < 1e-2, "{point:?}");
-            // The passes put it there too.
             let drawn = eye.projection(2.0).project_point3(place);
             assert!((drawn.x + 0.5).abs() < 1e-4 && (drawn.y + 0.6).abs() < 1e-4);
         }

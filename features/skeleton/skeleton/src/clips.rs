@@ -51,8 +51,8 @@ pub fn preview() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
 ///
 /// # Arguments
 ///
-/// * `ctx` - what the system has access to
-/// * `frame` - the one that the editor shows
+/// * `ctx` - What the system has access to.
+/// * `frame` - The one that the editor shows.
 fn at_frame(ctx: &SystemContext<'_>, frame: f32) -> Vec<Playing> {
     let timeline = ctx.query::<&Timeline>().iter().next().copied();
     let timeline = timeline.unwrap_or_default();
@@ -70,8 +70,8 @@ fn at_frame(ctx: &SystemContext<'_>, frame: f32) -> Vec<Playing> {
 ///
 /// # Arguments
 ///
-/// * `world` - where the bones are
-/// * `playing` - what each player shows
+/// * `world` - Where the bones are.
+/// * `playing` - What each player shows.
 fn show_preview(world: &mut World, playing: &[Playing]) {
     let previewed: Vec<_> = world
         .query::<(Entity, &Previewed)>()
@@ -121,8 +121,8 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
 ///
 /// # Arguments
 ///
-/// * `ctx` - what the system has access to
-/// * `clip` - its name
+/// * `ctx` - What the system has access to.
+/// * `clip` - Its name.
 fn length(ctx: &SystemContext<'_>, clip: &str) -> Option<f32> {
     let assets = ctx.resource::<Assets>()?;
     assets.get::<Clip>(clip).map(|clip| clip.seconds)
@@ -132,8 +132,8 @@ fn length(ctx: &SystemContext<'_>, clip: &str) -> Option<f32> {
 ///
 /// # Arguments
 ///
-/// * `ctx` - what the system has access to
-/// * `playing` - what each player shows
+/// * `ctx` - What the system has access to.
+/// * `playing` - What each player shows.
 fn show(ctx: &mut SystemContext<'_>, playing: Vec<Playing>) {
     if playing.is_empty() {
         return;
@@ -165,9 +165,9 @@ fn show(ctx: &mut SystemContext<'_>, playing: Vec<Playing>) {
 ///
 /// # Arguments
 ///
-/// * `world` - where the bone is
-/// * `bone` - the one to move
-/// * `place` - where clips want it
+/// * `world` - Where the bone is.
+/// * `bone` - The one to move.
+/// * `place` - Where clips want it.
 fn show_bone(world: &mut World, bone: Entity, place: PartialPlace) {
     let rest = world.get::<Rest>(bone).map(|rest| *rest);
     let Some(mut transform) = world.get_mut::<Transform>(bone) else {
@@ -185,10 +185,10 @@ fn show_bone(world: &mut World, bone: Entity, place: PartialPlace) {
 ///
 /// # Arguments
 ///
-/// * `world` - where the bones are
-/// * `entity` - the one with the player, above the bones
-/// * `samples` - what to mix, in this order
-/// * `rest` - gives the place of a bone without any clip
+/// * `world` - Where the bones are.
+/// * `entity` - The one with the player, above the bones.
+/// * `samples` - What to mix, in this order.
+/// * `rest` - Gives the place of a bone without any clip.
 fn places(
     world: &World,
     entity: Entity,

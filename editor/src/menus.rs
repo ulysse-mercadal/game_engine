@@ -126,6 +126,12 @@ const REDO: KeyboardShortcut =
 const REDO_ON_WINDOWS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
 
 impl Item {
+    /// An item that does something.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What it says.
+    /// * `choice` - What it does.
     fn new(label: impl Into<String>, choice: Choice) -> Self {
         Self {
             label: label.into(),
@@ -138,21 +144,41 @@ impl Item {
         }
     }
 
+    /// The same with an icon.
+    ///
+    /// # Arguments
+    ///
+    /// * `icon` - The icon.
     fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
 
+    /// The same with a shortcut.
+    ///
+    /// # Arguments
+    ///
+    /// * `shortcut` - The shortcut.
     fn shortcut(mut self, shortcut: KeyboardShortcut) -> Self {
         self.shortcut = Some(shortcut);
         self
     }
 
+    /// The same with a check mark, or without.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_checked` - Whether there is one.
     fn checked(mut self, is_checked: bool) -> Self {
         self.is_checked = is_checked;
         self
     }
 
+    /// The same, which can be used or not.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_enabled` - Whether it can be.
     fn enabled(mut self, is_enabled: bool) -> Self {
         self.is_enabled = is_enabled;
         self
@@ -160,6 +186,11 @@ impl Item {
 }
 
 /// The keys of a shortcut, as they are called on the keyboard.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `shortcut` - The shortcut.
 pub fn shortcut_text(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
     let text = ui.ctx().format_shortcut(shortcut);
     text.replace("Delete", tr("Del"))
@@ -224,6 +255,7 @@ impl Editor {
         )
     }
 
+    /// Those of the workspace come first, and so do their shortcuts.
     fn scene_menu(&mut self) -> Menu {
         let workspace = self.workspace();
         let actions = self.panels.actions(&self.engine);
@@ -231,7 +263,6 @@ impl Editor {
         let is_elsewhere =
             |line: &ActionLine| line.workspace.is_some() && !workspace.uses(line.workspace);
         lines.retain(|(_, _, line)| !is_elsewhere(line));
-        // For their shortcuts to come first.
         lines.sort_by_key(|(_, _, line)| line.workspace.is_none());
         let items = lines.into_iter().map(|(ready, index, line)| {
             let is_here = workspace.uses_action(line.workspace);
@@ -292,6 +323,15 @@ impl Editor {
         menu
     }
 
+    /// Does what an item of a menu is for.
+    ///
+    /// The menus and the tabs of the workspaces are already drawn, so another frame is
+    /// asked for when the language or the workspace changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `choice` - What to do.
     pub(crate) fn choose(&mut self, ctx: &Context, choice: Choice) {
         match choice {
             Choice::NewScene => self.leave_scene(ctx, Next::New),
@@ -313,13 +353,11 @@ impl Editor {
             Choice::DarkTheme(is_dark) => self.preferences.is_dark = is_dark,
             Choice::Language(language) => {
                 self.set_language(language);
-                // The menus are already drawn.
                 ctx.request_repaint();
             }
             Choice::Typeface(typeface) => self.preferences.typeface = typeface,
             Choice::Workspace(id) => {
                 self.open_workspace(id);
-                // Its tab is already drawn.
                 ctx.request_repaint();
             }
             Choice::TogglePanel(panel) => match self.is_panel_open(&panel) {
@@ -334,6 +372,13 @@ impl Editor {
     }
 
     /// For a menu that is not drawn by egui, and takes the shortcuts for itself.
+    ///
+    /// If a text is being written, the shortcut is for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `item` - The item.
     #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
     pub(crate) fn choose_from_system(&mut self, ctx: &Context, item: Item) {
         let is_taken = self.dialog.is_some() || self.is_in_gesture(ctx);
@@ -342,7 +387,6 @@ impl Editor {
         }
         let shortcut = item.shortcut.filter(|_| ctx.text_edit_focused());
         match shortcut {
-            // It is for the text.
             Some(shortcut) => ctx.input_mut(|input| input.events.push(press(shortcut))),
             None => self.choose(ctx, item.choice),
         }
@@ -358,6 +402,17 @@ impl Editor {
         self.panels.are_busy() || ctx.input(|input| input.pointer.primary_down())
     }
 
+    /// Does what the shortcuts that were pressed are for. A text that is being written
+    /// keeps its own, such as to undo, and the panel under the mouse too.
+    ///
+    /// What is being written is not a change yet, but it will be, so the scene can
+    /// already be saved.
+    ///
+    /// The key to delete has another name on macOS.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
         if self.dialog.is_some() || self.is_in_gesture(ui.ctx()) {
             return;
@@ -371,13 +426,11 @@ impl Editor {
         ];
         for menu in self.menus() {
             let items = menu.lines.into_iter().filter_map(Line::item);
-            // What is being written is not a change yet, but it will be.
             let is_ready = |item: &Item| is_writing && is_editing && item.choice.is_about_files();
             let items = items.filter(|item| item.is_enabled || is_ready(item));
             shortcuts.extend(items.filter_map(|item| Some((item.shortcut?, item.choice))));
         }
         if cfg!(target_os = "macos") {
-            // The key to delete has another name there.
             let delete = shortcuts
                 .iter()
                 .find(|(it, _)| it.logical_key == Key::Delete);
@@ -387,7 +440,6 @@ impl Editor {
             }));
         }
         shortcuts.retain(|(shortcut, _)| !self.held_shortcuts.has(shortcut));
-        // A text being written has its own undo, for instance.
         shortcuts.retain(|(_, choice)| !is_writing || choice.is_about_files());
         let taken = self.panels.shortcuts(ui.ctx());
         shortcuts.retain(|(shortcut, _)| !taken.contains(shortcut));
@@ -403,6 +455,11 @@ impl Editor {
 
     /// Leaves the text that is being written, which changes the scene, then does this at the
     /// next frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `choice` - What to do.
     pub(crate) fn choose_after_text(&mut self, ctx: &Context, choice: Choice) {
         ctx.memory_mut(|memory| {
             if let Some(text) = memory.focused() {
@@ -415,6 +472,7 @@ impl Editor {
 }
 
 impl Line {
+    /// The item, unless this is a separator.
     pub fn item(self) -> Option<Item> {
         match self {
             Self::Item(item) => Some(item),
@@ -423,17 +481,34 @@ impl Line {
     }
 }
 
+/// A menu without separators.
+///
+/// # Arguments
+///
+/// * `title` - Its title.
+/// * `items` - What is in it.
 fn menu(title: &'static str, items: impl IntoIterator<Item = Item>) -> Menu {
     let lines = items.into_iter().map(Line::Item).collect();
     Menu { title, lines }
 }
 
-/// Unlike with egui, a shortcut does not work with more modifiers than its own.
+/// Whether a shortcut was pressed, which nothing else gets then. Unlike with egui, it
+/// does not work with more modifiers than its own.
+///
+/// # Arguments
+///
+/// * `input` - What the user does.
+/// * `shortcut` - The shortcut.
 fn consume(input: &mut InputState, shortcut: &KeyboardShortcut) -> bool {
     let is_exact = input.modifiers.matches_exact(shortcut.modifiers);
     is_exact && input.consume_shortcut(shortcut)
 }
 
+/// The press of the keys of a shortcut.
+///
+/// # Arguments
+///
+/// * `shortcut` - The shortcut.
 fn press(shortcut: KeyboardShortcut) -> Event {
     Event::Key {
         key: shortcut.logical_key,

@@ -12,6 +12,10 @@ use std::path::Path;
 use window::{Window, click, find, open};
 
 /// Every text of the window.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn texts(window: &Window) -> BTreeSet<String> {
     let nodes = window.root().children_recursive();
     let texts = nodes.flat_map(|node| {
@@ -21,6 +25,12 @@ fn texts(window: &Window) -> BTreeSet<String> {
     texts.flatten().collect()
 }
 
+/// Whether a text is in the window.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `wanted` - The text.
 fn has(window: &Window, wanted: &str) -> bool {
     texts(window).contains(wanted)
 }
@@ -57,6 +67,7 @@ fn plugins_translate_the_same_text_in_the_same_way() {
     assert!(!known.is_empty());
 }
 
+/// The name of a language is always in this language.
 #[test]
 fn the_language_changes_while_the_editor_runs() {
     let mut window = open();
@@ -74,7 +85,6 @@ fn the_language_changes_while_the_editor_runs() {
         click(&mut window, menu);
         let is_french = |text: &String| text.contains(['é', 'è', 'ê', 'à', 'ç']);
         let french: Vec<_> = texts(&window).into_iter().filter(is_french).collect();
-        // The name of the language is in the menu.
         let expected: &[&str] = if menu == "View" { &["Français"] } else { &[] };
         assert_eq!(french, expected, "in {menu}");
         click(&mut window, menu);

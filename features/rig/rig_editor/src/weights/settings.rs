@@ -56,7 +56,7 @@ impl WeightSettings {
     ///
     /// # Arguments
     ///
-    /// * `extensions` - what the plugins provide
+    /// * `extensions` - What the plugins provide.
     pub fn kind(&self, extensions: &Extensions) -> Option<WeightBrushKind> {
         let all = weight_brushes(extensions);
         let chosen = all.iter().find(|brush| brush.id == self.brush);
@@ -67,7 +67,7 @@ impl WeightSettings {
     ///
     /// # Arguments
     ///
-    /// * `extensions` - what the plugins provide
+    /// * `extensions` - What the plugins provide.
     pub fn falloff(&self, extensions: &Extensions) -> Falloff {
         let all = falloffs(extensions);
         let chosen = all.iter().find(|shape| shape.id == self.falloff);
@@ -80,7 +80,7 @@ impl WeightSettings {
     ///
     /// # Arguments
     ///
-    /// * `value` - which one
+    /// * `value` - Which one.
     pub fn adjusted(&mut self, value: Adjusted) -> &mut f32 {
         match value {
             Adjusted::Radius => &mut self.radius,

@@ -12,6 +12,10 @@ const MAX_DEPTH: usize = 6;
 const MOST_CHOICES: usize = 50;
 
 /// What a component holds at first, and what its fields can be.
+///
+/// # Arguments
+///
+/// * `component` - The component.
 pub fn describe(component: &ComponentDescriptor) -> Value {
     let mut choices = Map::new();
     find_choices((component.type_info)(), "", MAX_DEPTH, &mut choices);
@@ -112,6 +116,8 @@ fn add_fields(
 
 /// Describes a single field.
 ///
+/// The user reads degrees, but an AI gives radians.
+///
 /// # Arguments
 ///
 /// * `source` - Where the choices come from.
@@ -136,7 +142,6 @@ fn describe_field(
         return description;
     };
     let is_angle = look.kind == FieldKind::Angle;
-    // The user reads degrees.
     let unit = if is_angle { "radians" } else { look.unit };
     if !unit.is_empty() {
         description["unit"] = unit.into();
@@ -181,7 +186,7 @@ pub fn plain(docs: &str) -> String {
     text.replace(['[', ']'], "")
 }
 
-/// Refuses settings that a type does not have, or that are not of the right type.
+/// Refuses settings that a type does not have. The type of each value is not checked.
 ///
 /// # Arguments
 ///
@@ -190,7 +195,7 @@ pub fn plain(docs: &str) -> String {
 ///
 /// # Errors
 ///
-/// Fails with what is wrong.
+/// Fails if the settings are not an object, or if one of them does not exist.
 pub fn check_settings(settings: &ComponentDescriptor, given: &Value) -> Result<(), String> {
     if !given.is_object() {
         return Err("the settings are an object with their names".to_owned());
@@ -200,6 +205,14 @@ pub fn check_settings(settings: &ComponentDescriptor, given: &Value) -> Result<(
 }
 
 /// Lists the variants of every enum, by the path of its field.
+///
+/// # Arguments
+///
+/// * `info` - The type to look in.
+/// * `path` - The path of the field that has this type.
+/// * `depth` - How many types can still be inside each other. It stops the types that
+///   contain themselves.
+/// * `choices` - What gets the variants.
 fn find_choices(
     info: &'static TypeInfo,
     path: &str,
@@ -240,6 +253,11 @@ fn find_choices(
     }
 }
 
+/// Whether an enum is `Option`.
+///
+/// # Arguments
+///
+/// * `info` - The type.
 fn is_option(info: &EnumInfo) -> bool {
     info.type_path_table().module_path() == Some("core::option")
 }
@@ -257,6 +275,10 @@ pub fn inside_option(info: &'static TypeInfo) -> Option<&'static TypeInfo> {
 }
 
 /// What an option holds when it is not empty. It is written without the option.
+///
+/// # Arguments
+///
+/// * `info` - The type of the option.
 fn some_type(info: &'static EnumInfo) -> Option<&'static TypeInfo> {
     match info.variant("Some").filter(|_| is_option(info))? {
         VariantInfo::Tuple(some) => some.field_at(0)?.type_info(),
@@ -264,7 +286,11 @@ fn some_type(info: &'static EnumInfo) -> Option<&'static TypeInfo> {
     }
 }
 
-/// As it is written: a name, or an object with the name and what is inside.
+/// How a variant is written: a name, or an object with the name and what is inside.
+///
+/// # Arguments
+///
+/// * `info` - The variant.
 fn variant(info: &VariantInfo) -> Value {
     match info {
         VariantInfo::Unit(info) => info.name().into(),
@@ -287,13 +313,27 @@ fn variant(info: &VariantInfo) -> Value {
     }
 }
 
+/// The name of a type, where a value would be.
+///
+/// # Arguments
+///
+/// * `kind` - The type.
 fn short(kind: &str) -> Value {
     format!("<{kind}>").into()
 }
 
-/// Puts the fields of `new` in `old`, a value of the type `info`, and keeps the others. Lists
-/// and maps are replaced. Fails if there is a field that the type does not have, which would be
-/// forgotten.
+/// Puts the fields that an AI gives in a value, and keeps the others. Lists and maps
+/// are replaced.
+///
+/// # Arguments
+///
+/// * `info` - The type of the value. `None` if it is unknown.
+/// * `old` - The value, which gets the new one.
+/// * `new` - What the AI gives.
+///
+/// # Errors
+///
+/// Fails if there is a field that the type does not have, which would be forgotten.
 pub fn merge(info: Option<&'static TypeInfo>, old: &mut Value, new: Value) -> Result<(), String> {
     match (info, new) {
         (Some(TypeInfo::Struct(info)), Value::Object(new)) => {
@@ -327,11 +367,27 @@ pub fn merge(info: Option<&'static TypeInfo>, old: &mut Value, new: Value) -> Re
     }
 }
 
+/// Puts a value in place of another. It never fails, and only looks like the other ways
+/// to change a value.
+///
+/// # Arguments
+///
+/// * `old` - The value, which gets the new one.
+/// * `new` - What the AI gives.
 fn replace(old: &mut Value, new: Value) -> Result<(), String> {
     *old = new;
     Ok(())
 }
 
+/// Changes some fields of a struct.
+///
+/// Types that have their own way of being saved can give other names, which are kept.
+///
+/// # Arguments
+///
+/// * `fields` - The fields that the type has.
+/// * `old` - The value, which gets the new one.
+/// * `new` - What the AI gives.
 fn merge_fields(
     fields: &[&'static NamedField],
     old: &mut Value,
@@ -342,7 +398,6 @@ fn merge_fields(
     }
     for (name, value) in new {
         let field = fields.iter().find(|field| field.name() == name);
-        // Types that have their own way of being saved can give other names.
         if field.is_none() && old.get(&name).is_none() {
             let known = fields.iter().map(|field| field.name()).collect::<Vec<_>>();
             let known = known.join(", ");
@@ -354,7 +409,14 @@ fn merge_fields(
     Ok(())
 }
 
-/// A single field is written as the field itself.
+/// Changes the fields of a tuple, which are all given. A single field is written as the
+/// field itself.
+///
+/// # Arguments
+///
+/// * `fields` - The fields that the type has.
+/// * `old` - The value, which gets the new one.
+/// * `new` - What the AI gives.
 fn merge_tuple(
     fields: &[&'static UnnamedField],
     old: &mut Value,
@@ -372,6 +434,12 @@ fn merge_tuple(
 }
 
 /// See [`variant`] for how it is written. The fields are kept if the variant is the same.
+///
+/// # Arguments
+///
+/// * `info` - The type of the enum.
+/// * `old` - The value, which gets the new one.
+/// * `new` - What the AI gives.
 fn merge_variant(info: &'static EnumInfo, old: &mut Value, new: Value) -> Result<(), String> {
     let Value::Object(new) = new else {
         return replace(old, new);
@@ -394,6 +462,11 @@ fn merge_variant(info: &'static EnumInfo, old: &mut Value, new: Value) -> Result
 }
 
 /// A value that replaces another, once its fields are checked.
+///
+/// # Arguments
+///
+/// * `info` - Its type. `None` if it is unknown.
+/// * `new` - What the AI gives.
 fn whole(info: Option<&'static TypeInfo>, new: Value) -> Result<Value, String> {
     let mut value = Value::Null;
     merge(info, &mut value, new)?;

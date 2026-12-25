@@ -34,13 +34,19 @@ pub enum Outline {
     Area(Vec<Pos2>),
 }
 
-/// The handles of a tool, the ones to hold first at the end.
+/// The handles of a tool, the ones to hold first at the end. A move has upright planes
+/// only: the ground is easier to follow with two arrows.
+///
+/// # Arguments
+///
+/// * `kind` - What the tool does.
+/// * `gizmo` - The gizmo.
+/// * `projection` - Where things are on the screen.
 pub fn handles(kind: Kind, gizmo: &Gizmo, projection: &Projection) -> Vec<Drawn> {
     let axes = || (0..3).filter_map(|axis| line(gizmo, projection, axis));
     let middle = projection.point(gizmo.center);
     match kind {
         Kind::Move => {
-            // Upright planes only: the ground is easier to follow with two arrows.
             let planes = [0, 2].into_iter();
             let planes = planes.filter_map(|axis| plane(gizmo, projection, axis));
             planes.chain(axes()).collect()
@@ -54,6 +60,13 @@ pub fn handles(kind: Kind, gizmo: &Gizmo, projection: &Projection) -> Vec<Drawn>
     }
 }
 
+/// The handle that follows an axis. `None` if it goes straight to the eye.
+///
+/// # Arguments
+///
+/// * `gizmo` - The gizmo.
+/// * `projection` - Where things are on the screen.
+/// * `axis` - The number of the axis.
 fn line(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
     let end = gizmo.at(Vec3::AXES[axis] * LENGTH);
     let ends = projection.line([gizmo.center, end])?;
@@ -64,6 +77,13 @@ fn line(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
     })
 }
 
+/// The handle that follows a plane. `None` if the eye sees it from its side.
+///
+/// # Arguments
+///
+/// * `gizmo` - The gizmo.
+/// * `projection` - Where things are on the screen.
+/// * `axis` - The number of the axis that goes out of the plane.
 fn plane(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
     if gizmo.axes.col(axis).dot(gizmo.towards_eye).abs() < FLATTEST_PLANE {
         return None;
@@ -80,7 +100,14 @@ fn plane(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
     })
 }
 
-/// Only the half in front, except for the one that goes around the others.
+/// The handle that turns around an axis. Only the half in front is drawn, except for
+/// the one that goes around the others.
+///
+/// # Arguments
+///
+/// * `gizmo` - The gizmo.
+/// * `projection` - Where things are on the screen.
+/// * `handle` - Which handle it is.
 fn ring(gizmo: &Gizmo, projection: &Projection, handle: Handle) -> Drawn {
     const PARTS: usize = 96;
     let axis = gizmo.around(handle);
@@ -101,6 +128,11 @@ fn ring(gizmo: &Gizmo, projection: &Projection, handle: Handle) -> Drawn {
     }
 }
 
+/// The handle in the middle, for the whole size.
+///
+/// # Arguments
+///
+/// * `middle` - Its middle.
 fn square(middle: Pos2) -> Drawn {
     let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     let corners = corners.map(|(x, y)| middle + vec2(x, y) * SQUARE / 2.0);
@@ -110,16 +142,25 @@ fn square(middle: Pos2) -> Drawn {
     }
 }
 
-/// The handle under the mouse.
+/// The handle under the mouse. The last one wins between equals.
+///
+/// # Arguments
+///
+/// * `handles` - The handles.
+/// * `pointer` - Where the mouse is.
 pub fn under(handles: &[Drawn], pointer: Pos2) -> Option<&Drawn> {
     let distances = handles.iter().map(|it| (it, it.distance(pointer)));
     let near = distances.filter(|(_, distance)| *distance <= REACH);
-    // The last one wins between equals.
     let closest = near.rev().min_by(|(_, a), (_, b)| a.total_cmp(b));
     closest.map(|(handle, _)| handle)
 }
 
 impl Drawn {
+    /// How far the mouse is from the handle.
+    ///
+    /// # Arguments
+    ///
+    /// * `pointer` - Where the mouse is.
     fn distance(&self, pointer: Pos2) -> f32 {
         let to = |ends: [Pos2; 2]| pointer.distance(closest_on_line(pointer, ends));
         match &self.outline {
@@ -131,6 +172,10 @@ impl Drawn {
     }
 
     /// The direction on the screen in which a ring turns, close to the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `pointer` - Where the mouse is.
     pub fn tangent(&self, pointer: Pos2) -> Option<Vec2> {
         let Outline::Ring(parts) = &self.outline else {
             return None;
@@ -142,6 +187,13 @@ impl Drawn {
         Some((closest[1] - closest[0]).normalized())
     }
 
+    /// Draws the handle.
+    ///
+    /// # Arguments
+    ///
+    /// * `painter` - What draws.
+    /// * `kind` - What the tool does.
+    /// * `is_lit` - Whether the mouse is over it or holds it.
     pub fn paint(&self, painter: &Painter, kind: Kind, is_lit: bool) {
         let color = match (self.handle, is_lit) {
             (Handle::All, true) => Color32::WHITE,
@@ -178,6 +230,13 @@ impl Drawn {
 }
 
 /// The head of an arrow, or a square to resize.
+///
+/// # Arguments
+///
+/// * `kind` - What the tool does.
+/// * `start` - The start of the line.
+/// * `end` - Its end.
+/// * `color` - The color.
 fn end_of(kind: Kind, [start, end]: [Pos2; 2], color: Color32) -> Shape {
     let forward = (end - start).normalized();
     let side = perpendicular(forward);
@@ -196,12 +255,22 @@ fn end_of(kind: Kind, [start, end]: [Pos2; 2], color: Color32) -> Shape {
     Shape::convex_polygon(points, color, Stroke::NONE)
 }
 
+/// The sides of a shape.
+///
+/// # Arguments
+///
+/// * `corners` - The corners of the shape, in order.
 fn sides(corners: &[Pos2]) -> impl Iterator<Item = [Pos2; 2]> {
     let next = corners.iter().cycle().skip(1);
     corners.iter().zip(next).map(|(a, b)| [*a, *b])
 }
 
 /// Whether a point is inside of a shape without hollows.
+///
+/// # Arguments
+///
+/// * `corners` - The corners of the shape, in order.
+/// * `point` - The point.
 fn contains(corners: &[Pos2], point: Pos2) -> bool {
     let turns = sides(corners).map(|[a, b]| perpendicular(b - a).dot(point - a));
     let turns: Vec<_> = turns.collect();

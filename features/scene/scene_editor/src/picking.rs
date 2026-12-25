@@ -8,11 +8,26 @@ use scene_editor_types::{MeshShapes, Ray};
 use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Material, Mesh, MeshInstance};
 
 /// The closest object on the way of a ray.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `ray` - The ray.
 pub fn pick(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<Entity> {
     hit(world, extensions, ray).map(|(entity, _)| entity)
 }
 
-/// The same, with its distance.
+/// The closest object on the way of a ray, with its distance.
+///
+/// The ray is moved into the space of each mesh. Its direction does not get a length of 1
+/// again there, so that distances are the same for every object.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `ray` - The ray.
 pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entity, f32)> {
     let assets = world.resource::<Assets>()?;
     let instances = world.query::<(Entity, &MeshInstance, &GlobalTransform)>();
@@ -28,8 +43,6 @@ pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entit
         .filter(|(it, ..)| !hidden.contains(it));
     let hits = visible.filter_map(|(entity, object, place)| {
         let mesh = assets.get::<Mesh>(&object.mesh)?;
-        // The length of the direction changes along with the mesh, so that distances
-        // are the same for every object.
         let to_mesh = place.affine.inverse();
         let local = Ray {
             origin: to_mesh.transform_point3(ray.origin),
@@ -50,7 +63,14 @@ pub fn hit(world: WorldView, extensions: &Extensions, ray: Ray) -> Option<(Entit
     hits.min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
-/// Center and radius of a sphere around several objects.
+/// The center and the radius of a sphere around several objects. `None` if none of them has
+/// one, see [`bounds`].
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `entities` - The objects.
 pub fn bounds_of_all(
     world: WorldView,
     extensions: &Extensions,
@@ -72,7 +92,14 @@ pub fn bounds_of_all(
     })
 }
 
-/// Center and radius of a sphere around an object.
+/// The center and the radius of a sphere around an object. `None` if it has no place, or if
+/// its size is 0 or not finite.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `entity` - The object.
 pub fn bounds(world: WorldView, extensions: &Extensions, entity: Entity) -> Option<(Vec3, f32)> {
     let place = world.get::<GlobalTransform>(entity)?;
     let size = || {
@@ -86,7 +113,6 @@ pub fn bounds(world: WorldView, extensions: &Extensions, entity: Entity) -> Opti
             corners(world, extensions, entity, &it.mesh, mesh)
         });
         let [low, high] = boxes.reduce(|[low, high], [a, b]| [low.min(a), high.max(b)])?;
-        // Each corner takes each of its numbers from one of the two.
         let corners = (0..8).map(|index| {
             let from_high = BVec3::new(index & 1 != 0, index & 2 != 0, index & 4 != 0);
             place
@@ -104,7 +130,15 @@ pub fn bounds(world: WorldView, extensions: &Extensions, entity: Entity) -> Opti
     is_valid.then_some((center, radius))
 }
 
-/// Around the mesh of an object, which a plugin may bend.
+/// The corners of the box around a mesh of an object, which a plugin may bend.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `entity` - The object.
+/// * `name` - The asset of the mesh, since an object can have several.
+/// * `mesh` - What this asset is.
 fn corners(
     world: WorldView,
     extensions: &Extensions,
@@ -117,6 +151,15 @@ fn corners(
     bent.next().or_else(|| mesh.bounds())
 }
 
+/// The mesh as a plugin bends it. `None` if no plugin does.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `entity` - The object.
+/// * `name` - The asset of the mesh, since an object can have several.
+/// * `mesh` - What this asset is.
 fn shape(
     world: WorldView,
     extensions: &Extensions,
@@ -129,6 +172,15 @@ fn shape(
 }
 
 /// Whether a ray goes through a box, which is much faster to know than for a mesh.
+///
+/// Flat boxes are crossed at a single distance, that rounding can miss: a small error
+/// is allowed.
+///
+/// # Arguments
+///
+/// * `ray` - The ray.
+/// * `low` - The corner of the box with the smallest numbers.
+/// * `high` - The one with the largest.
 fn crosses_box(ray: Ray, [low, high]: [Vec3; 2]) -> bool {
     let (mut enter, mut leave) = (ray.start, f32::INFINITY);
     for axis in 0..3 {
@@ -146,10 +198,16 @@ fn crosses_box(ray: Ray, [low, high]: [Vec3; 2]) -> bool {
         enter = enter.max(a.min(b));
         leave = leave.min(a.max(b));
     }
-    // Flat boxes are crossed at a single distance, that rounding can miss.
     enter <= leave + leave.abs() * 1e-5
 }
 
+/// How far a ray meets a mesh. `None` if it does not.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh, as it is drawn.
+/// * `ray` - The ray.
+/// * `both_sides` - Whether triangles are also seen from behind.
 fn distance_to_mesh(mesh: &Mesh, ray: Ray, both_sides: bool) -> Option<f32> {
     let vertices = mesh.vertices();
     let corner = |index: u32| Vec3::from(vertices[index as usize].position);
@@ -161,8 +219,17 @@ fn distance_to_mesh(mesh: &Mesh, ray: Ray, both_sides: bool) -> Option<f32> {
     hits.min_by(f32::total_cmp)
 }
 
-/// Möller and Trumbore's method. A triangle seen from behind is not drawn, unless its
-/// material has both sides.
+/// How far a ray meets a triangle, with the method of Möller and Trumbore. `None` if it
+/// does not. A triangle seen from behind is not drawn, unless its material has both
+/// sides.
+///
+/// # Arguments
+///
+/// * `a` - A corner.
+/// * `b` - Another one.
+/// * `c` - The last one.
+/// * `ray` - The ray.
+/// * `both_sides` - Whether it is also seen from behind.
 fn distance_to_triangle([a, b, c]: [Vec3; 3], ray: Ray, both_sides: bool) -> Option<f32> {
     let (side, other_side) = (b - a, c - a);
     let normal = ray.direction.cross(other_side);
@@ -200,6 +267,12 @@ mod tests {
         world
     }
 
+    /// Adds a cube to the scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `affine` - Its place.
     fn cube(world: &mut World, affine: Affine3A) -> Entity {
         let object = MeshInstance {
             mesh: "cube".to_owned(),
@@ -208,6 +281,11 @@ mod tests {
         world.spawn((object, GlobalTransform { affine })).unwrap()
     }
 
+    /// What is ahead of the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     fn pick_ahead(world: &World) -> Option<Entity> {
         pick(WorldView::new(world), &Extensions::default(), FORWARD)
     }
@@ -258,9 +336,9 @@ mod tests {
         assert_eq!(pick_ahead(&world), None);
     }
 
+    /// The eye is inside the first cube, and the second one is too close.
     #[test]
     fn what_is_not_drawn_is_not_picked() {
-        // The eye is inside the first one, and the second one is too close.
         let mut world = world();
         cube(&mut world, Affine3A::from_scale(Vec3::splat(20.0)));
         cube(&mut world, Affine3A::from_scale(Vec3::splat(0.05)));
@@ -283,10 +361,10 @@ mod tests {
         assert_eq!(pick_ahead(&world), Some(hidden));
     }
 
+    /// The scale of the eye does not change the image.
     #[test]
     fn a_ray_goes_through_the_corner_of_the_image() {
         let eye = Viewpoint {
-            // The scale does not change the image.
             place: Affine3A::from_scale_rotation_translation(
                 Vec3::new(3.0, 1.0, 1.0),
                 Quat::IDENTITY,

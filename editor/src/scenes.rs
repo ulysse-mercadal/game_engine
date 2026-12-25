@@ -29,6 +29,11 @@ pub struct SceneFile {
 }
 
 impl SceneFile {
+    /// A scene that has no file yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - The project.
     pub fn new(project: &Project) -> Self {
         let scenes = project.settings.scene.parent();
         Self {
@@ -38,7 +43,12 @@ impl SceneFile {
         }
     }
 
-    /// Where a scene with this name would be saved, next to the open one.
+    /// Where a scene with this name would be saved, from the folder of the project: next to
+    /// the open one, or with the first scene of the project if the open one has no file.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     pub fn path_for(&self, name: &str) -> PathBuf {
         let folder = self.path.as_deref().and_then(Path::parent);
         let folder = folder.unwrap_or(&self.scenes);
@@ -46,6 +56,10 @@ impl SceneFile {
     }
 
     /// Whether saving with this name would replace another scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name.
     pub fn would_replace(&self, name: &str) -> bool {
         let path = self.path_for(name);
         self.path.as_ref() != Some(&path) && self.folder.join(path).exists()
@@ -70,7 +84,11 @@ pub enum Next {
     Quit,
 }
 
-/// Why this text cannot be the name of a scene.
+/// Why a text cannot be the name of a scene. `None` if it can.
+///
+/// # Arguments
+///
+/// * `name` - The text.
 pub fn name_problem(name: &str) -> Option<&'static str> {
     let name = name.trim();
     if name.is_empty() {
@@ -92,8 +110,17 @@ impl Editor {
         }
     }
 
-    /// Replaces the scene with one of the project. `path` starts from its folder. The open
-    /// scene stays on error. The plugins that the new one uses must be there, and no game can run.
+    /// Replaces the scene with one of the project. The plugins that it uses must be
+    /// there.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The scene, from the folder of the project.
+    ///
+    /// # Errors
+    ///
+    /// Fails while a game runs, or if the scene cannot be read. The open one stays
+    /// then.
     pub fn open_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
         self.check_stopped(path)?;
         self.cancel_actions();
@@ -122,6 +149,11 @@ impl Editor {
         project_files::inside(&self.file.folder, &text)
     }
 
+    /// Opens a scene, or tells the user why it cannot be.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The scene, from the folder of the project.
     pub(crate) fn open_or_report(&mut self, path: &Path) {
         if let Err(error) = self.open_scene(path) {
             self.report("scene", error.to_string());
@@ -134,7 +166,12 @@ impl Editor {
         self.start_scene(old, None);
     }
 
-    /// Forgets the scene that these entities are from.
+    /// Starts the work on another scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `old` - The entities of the last one, which go away.
+    /// * `path` - The file of the new one. `None` if it has none yet.
     fn start_scene(&mut self, old: Vec<Entity>, path: Option<PathBuf>) {
         self.stop_party();
         self.forget_files();
@@ -146,6 +183,11 @@ impl Editor {
         self.set_path(path);
     }
 
+    /// Gives the open scene a file, and its name.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file. `None` if it has none yet.
     fn set_path(&mut self, path: Option<PathBuf>) {
         let name = path.as_deref().map(file_name);
         self.scene = name.unwrap_or_else(|| UNTITLED.to_owned());
@@ -157,8 +199,12 @@ impl Editor {
         self.is_changed() && self.game.is_none()
     }
 
-    /// Saves the scene where it is, or asks for a name if it has none. `next` is done
-    /// after that.
+    /// Saves the scene where it is, or asks for a name if it has none.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn save_scene(&mut self, ctx: &Context, next: Option<Next>) {
         match self.file.path.clone() {
             Some(path) => self.save_scene_to(ctx, path, next),
@@ -166,6 +212,11 @@ impl Editor {
         }
     }
 
+    /// Asks the user for the name of the scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn ask_name(&mut self, next: Option<Next>) {
         let name = self.scene_name().to_owned();
         self.dialog = Some(Dialog::SaveAs {
@@ -175,6 +226,13 @@ impl Editor {
         });
     }
 
+    /// Saves the scene in a file. If it cannot be, the user can choose another name.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `path` - The scene, from the folder of the project.
+    /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn save_scene_to(&mut self, ctx: &Context, path: PathBuf, next: Option<Next>) {
         if let Err(error) = self.save_to(path.clone()) {
             let name = file_name(&path);
@@ -187,14 +245,17 @@ impl Editor {
         }
     }
 
-    /// `path` starts from the folder of the project. Fails while a game runs, which changes the scene.
+    /// Saves the scene, and before it the files that it may use.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The scene, from the folder of the project.
     pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), ProjectError> {
         self.check_stopped(&path)?;
         if let Some(text) = self.waiting_text() {
             return Err(ProjectError::new(&path, text));
         }
         self.release();
-        // First, since the scene may use them.
         self.save_files()?;
         let previews = self.hide_previews();
         let written = self.write_scene(&path);
@@ -213,7 +274,8 @@ impl Editor {
         Ok(())
     }
 
-    /// Refuses to replace a scene, or its file, by the one of a game.
+    /// Refuses while a game runs: it changes the scene, which cannot be saved, nor replaced
+    /// by another one, until the game stops.
     ///
     /// # Arguments
     ///
@@ -225,6 +287,11 @@ impl Editor {
         }
     }
 
+    /// Writes the scene in its file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The scene, from the folder of the project.
     fn write_scene(&mut self, path: &Path) -> Result<(), ProjectError> {
         let full = self.file.folder.join(path);
         let scene = self.world_mut().save_scene();
@@ -236,6 +303,11 @@ impl Editor {
     }
 
     /// Stops the game, then asks what to do with the changes if there are some.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `next` - What to do after that.
     pub(crate) fn leave_scene(&mut self, ctx: &Context, next: Next) {
         self.cancel_actions();
         self.release();
@@ -247,6 +319,11 @@ impl Editor {
     }
 
     /// Reads again what comes from these files, which someone else wrote.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `files` - The files, from the folder of the project.
     pub(crate) fn files_changed(&mut self, ctx: &Context, files: &[String]) {
         if let Some(mut assets) = self.world().resource_mut::<Assets>() {
             assets.files_changed();
@@ -258,7 +335,12 @@ impl Editor {
         }
     }
 
-    /// The changes are lost if they are not saved.
+    /// Leaves the scene. The changes are lost if they are not saved.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `next` - Where to go.
     pub(crate) fn go_on(&mut self, ctx: &Context, next: Next) {
         match next {
             Next::New => self.new_scene(),
@@ -271,7 +353,12 @@ impl Editor {
         }
     }
 
-    /// The button of the window closes it without asking.
+    /// Asks what to do with the changes when the user closes the window. Its button
+    /// closes it without asking otherwise.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub(crate) fn keep_changes(&mut self, ctx: &Context) {
         let is_closing = ctx.input(|input| input.viewport().close_requested());
         if !is_closing {

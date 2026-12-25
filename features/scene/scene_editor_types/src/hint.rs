@@ -5,11 +5,11 @@ use editor_api::ui_kit::{Theme, semibold};
 ///
 /// # Arguments
 ///
-/// * `ui` - what draws it
-/// * `area` - the whole view
-/// * `text` - what happens
-/// * `help` - what the user can do next
-/// * `ink` - the color of `help`, for errors to be seen
+/// * `ui` - What draws it.
+/// * `area` - The whole view.
+/// * `text` - What happens.
+/// * `help` - What the user can do next.
+/// * `ink` - The color of `help`, for errors to be seen.
 pub fn view_hint(ui: &mut Ui, area: Rect, text: &str, help: &str, ink: Color32) {
     let theme = Theme::of(ui);
     let space = vec2(area.width() - 20.0, 26.0);

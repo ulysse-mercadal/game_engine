@@ -33,6 +33,7 @@ impl Action for ToggleSpread {
     }
 }
 
+/// How to show the action that turns the spread on and off.
 pub fn action() -> ActionLook<ToggleSpread> {
     let label = "Move around the selection too";
     let entry = ActionEntry::new(label, ToggleSpread::default());
@@ -63,12 +64,22 @@ impl ToolbarPart for SpreadToggle {
     }
 }
 
+/// How far a move reaches around the selection, or 0.
+///
+/// # Arguments
+///
+/// * `kept` - The settings that the operations share.
 fn radius(kept: &KeptSettings) -> f64 {
     let spread = kept.0.get(SPREAD);
     let radius = spread.and_then(|spread| spread.get(RADIUS)?.as_f64());
     radius.unwrap_or(0.0)
 }
 
+/// Whether a move also moves what is around the selection.
+///
+/// # Arguments
+///
+/// * `session` - What the editor remembers.
 fn is_on(session: &mut ResourceMap) -> bool {
     radius(session.get_or_default::<KeptSettings>()) > 0.0
 }

@@ -66,7 +66,7 @@ impl Fixture {
     ///
     /// # Arguments
     ///
-    /// * `command` - the change
+    /// * `command` - The change.
     fn run(&mut self, command: impl Command + 'static) -> Result<Box<dyn Command>, CommandError> {
         let undo = Box::new(command).apply(self.engine.world_mut());
         self.update();
@@ -129,8 +129,8 @@ impl Fixture {
 ///
 /// # Arguments
 ///
-/// * `bounds` - its lowest and highest corners
-/// * `expected` - where they must be
+/// * `bounds` - Its lowest and highest corners.
+/// * `expected` - Where they must be.
 fn is_close(bounds: Option<[Vec3; 2]>, expected: [[f32; 3]; 2]) -> bool {
     let bounds = bounds.expect("bones pull the mesh");
     let expected = expected.map(Vec3::from);
@@ -367,9 +367,9 @@ fn a_mesh_finds_its_own_skeleton_among_others() {
 ///
 /// # Arguments
 ///
-/// * `fixture` - where to add it
-/// * `mesh` - what is drawn
-/// * `binding` - how it follows the bones
+/// * `fixture` - Where to add it.
+/// * `mesh` - What is drawn.
+/// * `binding` - How it follows the bones.
 fn add_copy(fixture: &mut Fixture, mesh: &EditableMesh, binding: &Binding) -> Entity {
     let world = fixture.engine.world_mut();
     let model = world.spawn(Transform::default()).unwrap();
@@ -388,8 +388,8 @@ fn add_copy(fixture: &mut Fixture, mesh: &EditableMesh, binding: &Binding) -> En
 ///
 /// # Arguments
 ///
-/// * `fixture` - where the object is
-/// * `object` - what draws it
+/// * `fixture` - Where the object is.
+/// * `object` - What draws it.
 fn mesh_of(fixture: &Fixture, object: Entity) -> (String, EditMesh) {
     let mesh = fixture.world().get::<EditableMesh>(object).unwrap();
     let assets = fixture.world().resource::<Assets>().unwrap();

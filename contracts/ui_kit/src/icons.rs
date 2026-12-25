@@ -104,6 +104,13 @@ macro_rules! source {
 
 impl Icon {
     /// Draws the icon around a point.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `center` - The middle of the icon.
+    /// * `size` - The length of its sides.
+    /// * `color` - Its color.
     pub fn paint(self, ui: &Ui, center: Pos2, size: f32, color: Color32) {
         let area = Rect::from_center_size(center, Vec2::splat(size));
         self.image().tint(color).paint_at(ui, area);

@@ -32,7 +32,13 @@ fn start() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Fails if there is anything to tell the user.
+/// Opens a project without a window, to find what is wrong in it. Fails if there is
+/// anything to tell the user, even a simple message.
+///
+/// # Arguments
+///
+/// * `project` - The project.
+/// * `libraries` - Where its plugins are.
 fn check(project: &Project, libraries: &Path) -> Result<(), Box<dyn Error>> {
     let mut editor = Editor::new(project);
     Libraries::load(libraries, project, &mut editor)?;

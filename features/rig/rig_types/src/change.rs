@@ -127,7 +127,7 @@ impl RemoveBone {
     ///
     /// # Arguments
     ///
-    /// * `world` - where the meshes are
+    /// * `world` - Where the meshes are.
     fn give_weights(&self, world: &World) -> Vec<Box<dyn Command>> {
         let name = |bone| world.get::<Bone>(bone).map(|bone| bone.name.clone());
         let Some(gone) = name(self.0) else {
@@ -181,8 +181,8 @@ impl MergeWeights<'_> {
     ///
     /// # Arguments
     ///
-    /// * `world` - where the objects are
-    /// * `taken` - the paths of the copies that were just made. The new one is added
+    /// * `world` - Where the objects are.
+    /// * `taken` - The paths of the copies that were just made. The new one is added.
     fn changes(&self, world: &World, taken: &mut Vec<String>) -> Vec<Box<dyn Command>> {
         let Some(assets) = world.resource::<Assets>() else {
             return Vec::new();
@@ -212,9 +212,9 @@ impl MergeWeights<'_> {
 ///
 /// # Arguments
 ///
-/// * `mesh` - the one to change
-/// * `gone` - the bone that has them
-/// * `next` - the one that gets them. They are lost without it
+/// * `mesh` - The one to change.
+/// * `gone` - The bone that has them.
+/// * `next` - The one that gets them. They are lost without it.
 fn merged(mesh: &EditMesh, gone: &str, next: Option<&str>) -> EditMesh {
     let weights = mesh.weights();
     let mut groups = weights.groups().to_vec();
@@ -236,8 +236,8 @@ fn merged(mesh: &EditMesh, gone: &str, next: Option<&str>) -> EditMesh {
 ///
 /// # Arguments
 ///
-/// * `world` - where to add it
-/// * `command` - its components
+/// * `world` - Where to add it.
+/// * `command` - Its components.
 fn spawn(world: &mut World, command: Spawn) -> Result<(Entity, Box<dyn Command>), CommandError> {
     let remove = Box::new(command).apply(world)?;
     let entity = remove.targets().first().copied();
@@ -249,8 +249,8 @@ fn spawn(world: &mut World, command: Spawn) -> Result<(Entity, Box<dyn Command>)
 ///
 /// # Arguments
 ///
-/// * `world` - where to look
-/// * `entity` - the one to look for
+/// * `world` - Where to look.
+/// * `entity` - The one to look for.
 fn place(world: &World, entity: Entity) -> Affine3A {
     let place = world.get::<GlobalTransform>(entity);
     place.map(|place| place.affine).unwrap_or_default()
@@ -260,8 +260,8 @@ fn place(world: &World, entity: Entity) -> Affine3A {
 ///
 /// # Arguments
 ///
-/// * `world` - where the bones are
-/// * `name` - the one to have if it is free
+/// * `world` - Where the bones are.
+/// * `name` - The one to have if it is free.
 fn free_name(world: &World, name: &str) -> String {
     let bones = world.query::<&Bone>();
     let taken: HashSet<_> = bones.iter().map(|bone| bone.name.clone()).collect();

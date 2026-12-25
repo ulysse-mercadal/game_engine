@@ -5,6 +5,15 @@ use glam::Affine3A;
 use scene_editor_types::{ToolContext, view_hint};
 
 /// Tells what happens at the bottom of the view, and draws the axis that is held.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `motion` - How the mouse moved.
+/// * `label` - The name of the operation, in English.
+/// * `place` - Where the object is.
+/// * `error` - Why the operation cannot be done now.
 pub fn show_motion(
     ui: &mut Ui,
     ctx: &ToolContext,

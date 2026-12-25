@@ -18,19 +18,23 @@ use std::sync::{Arc, Mutex, PoisonError};
 const NAME: &str = "scene.name";
 
 impl Editor {
+    /// The objects of the scene, one on each line, each below its parent. A search
+    /// gives a plain list, without what is around.
+    ///
+    /// # Arguments
+    ///
+    /// * `search` - A text that their names must have. `None` for all of them.
     pub(super) fn list_objects(&self, search: Option<&str>) -> String {
         let world = self.world();
         let roots = world
             .entities()
             .filter(|it| world.get::<ChildOf>(*it).is_none());
         let mut text = String::new();
-        // The last is the first to be shown.
         let mut left: Vec<_> = roots.map(|root| (root, 0)).collect();
         left.reverse();
         while let Some((entity, depth)) = left.pop() {
             let name = name_of(world, entity);
             if has(&name, search) {
-                // A search gives a list, without what is around.
                 let space = "  ".repeat(if search.is_some() { 0 } else { depth });
                 let state = if world.is_active(entity) { "" } else { ", off" };
                 let components = world.component_ids(entity).join(" ");
@@ -42,6 +46,11 @@ impl Editor {
         some_or(text, "no object")
     }
 
+    /// Every component of some objects, with its value.
+    ///
+    /// # Arguments
+    ///
+    /// * `objects` - The ids of the objects.
     pub(super) fn read_objects(&self, objects: &[String]) -> Result<String, String> {
         let world = self.world();
         let objects = objects.iter().map(|id| {
@@ -60,6 +69,11 @@ impl Editor {
         Ok(format!("{:#}", Value::Object(objects)))
     }
 
+    /// The components that objects can have, one on each line.
+    ///
+    /// # Arguments
+    ///
+    /// * `search` - A text that their ids must have. `None` for all of them.
     pub(super) fn list_components(&self, search: Option<&str>) -> String {
         let components = self.world().component_descriptors();
         let wanted = components.filter(|component| has(component.id, search));
@@ -67,6 +81,11 @@ impl Editor {
         some_or(lines.collect(), "no component")
     }
 
+    /// Selects objects, and no other one.
+    ///
+    /// # Arguments
+    ///
+    /// * `objects` - The ids of the objects.
     pub(super) fn select_objects(&mut self, objects: &[String]) -> Result<String, String> {
         let world = self.engine.world();
         let found = objects.iter().map(|id| find(world, &HashMap::new(), id));
@@ -76,6 +95,13 @@ impl Editor {
         Ok("done".to_owned())
     }
 
+    /// Makes several changes that the user can undo together. Returns the ids of the
+    /// new objects.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads for them.
+    /// * `changes` - The changes, in order.
     pub(super) fn change_scene(
         &mut self,
         label: String,
@@ -165,6 +191,13 @@ impl Command for Changes {
 
 type Keys = HashMap<String, Entity>;
 
+/// What makes a change of an AI.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `keys` - The objects that the changes before it created.
+/// * `change` - The change.
 fn to_command(
     world: &World,
     keys: &Keys,
@@ -245,7 +278,13 @@ fn to_command(
     })
 }
 
-/// Of a component that is added, whose value may not be given.
+/// The value of a component that is added. What is not given is as usual.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `component` - The id of the component.
+/// * `value` - What the AI gives, which can be nothing.
 fn first_value(world: &World, component: &str, value: Value) -> Result<Value, CommandError> {
     let descriptor = world.descriptor(component)?;
     let default = (descriptor.default_value)();
@@ -259,7 +298,13 @@ fn first_value(world: &World, component: &str, value: Value) -> Result<Value, Co
     first.map_err(|error| CommandError::new(format!("{component}: {error}")))
 }
 
-/// `object` is the id of an entity, or the key of one that was just created.
+/// The entity of an object.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `keys` - The objects that were just created.
+/// * `object` - The id of the entity, or the key of one that was just created.
 fn find(world: &World, keys: &Keys, object: &str) -> Result<Entity, CommandError> {
     let known = keys.get(object).copied();
     let entity = known.or_else(|| read_id(object));
@@ -276,6 +321,12 @@ fn read_id(object: &str) -> Option<Entity> {
     serde_json::from_value(Value::from(object)).ok()
 }
 
+/// The name of an object. Empty if it has none.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The object.
 fn name_of(world: &World, entity: Entity) -> String {
     let name = world.value(entity, NAME).and_then(Result::ok);
     let name = name.as_ref().and_then(Value::as_str);

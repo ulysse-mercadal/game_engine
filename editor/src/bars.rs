@@ -17,6 +17,13 @@ use editor_api::{GameState, ToolbarPart, ToolbarParts};
 const SPACING: f32 = 2.0;
 
 impl Editor {
+    /// The bar at the top of the window: the menus, the workspaces and the name of the
+    /// scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the bar is.
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui, area: Rect) {
         let title = self.draw_title(ui, area);
         let mut left = area.left() + 8.0;
@@ -27,7 +34,12 @@ impl Editor {
         self.workspace_tabs(ui, tabs);
     }
 
-    /// Returns where they end.
+    /// The menus, for the systems that have no bar for them. Returns where they end.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the bar is.
     fn window_menus(&mut self, ui: &mut Ui, area: Rect) -> f32 {
         let mut bar = row(ui, area, Align::Min);
         let buttons: Vec<_> = self
@@ -46,6 +58,11 @@ impl Editor {
     }
 
     /// Name of the project and of the scene, at the end of the bar. Returns where it starts.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the bar is.
     fn draw_title(&self, ui: &Ui, area: Rect) -> f32 {
         let theme = Theme::of(ui);
         let mut title = LayoutJob::default();
@@ -69,12 +86,20 @@ impl Editor {
         left
     }
 
+    /// The bar with the tools, the game and the changes.
+    ///
+    /// The buttons of the game are hidden in a workspace that has its own, unless a game
+    /// runs, so that it can always be stopped.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the bar is.
     pub(crate) fn toolbar(&mut self, ui: &mut Ui, area: Rect) {
         let theme = Theme::of(ui);
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
         self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
-        // A game that runs can always be stopped.
         if self.game_state() != GameState::Stopped || !self.workspace().has_own_play {
             self.game_buttons(ui, area);
         }
@@ -116,8 +141,13 @@ impl Editor {
         }
     }
 
-    /// The toolbar is drawn before the text that the user was writing, which has to change
-    /// the scene first.
+    /// Does what the user clicked in the toolbar. It is drawn before the text that the
+    /// user was writing, which has to change the scene first.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `choice` - What they clicked.
     pub(crate) fn choose_from_toolbar(&mut self, ctx: &Context, choice: Choice) {
         match ctx.text_edit_focused() {
             true => self.choose_after_text(ctx, choice),
@@ -126,6 +156,11 @@ impl Editor {
     }
 
     /// Starts and stops the game, in the middle of the toolbar.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the bar is.
     fn game_buttons(&mut self, ui: &mut Ui, area: Rect) {
         let state = self.game_state();
         let is_stopped = state == GameState::Stopped;
@@ -158,6 +193,11 @@ impl Editor {
 
 impl Editor {
     /// What the plugins add on the left. One that panics is not shown anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the bar is.
     fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) {
         let mut row = row(ui, area, Align::Min);
         let workspace = self.workspace();
@@ -182,6 +222,12 @@ impl Editor {
 }
 
 /// Part of the window where controls follow each other, from one of its sides.
+///
+/// # Arguments
+///
+/// * `ui` - Where to put it.
+/// * `area` - Where the controls go.
+/// * `side` - The side that they start from.
 fn row(ui: &mut Ui, area: Rect, side: Align) -> Ui {
     let layout = match side {
         Align::Max => Layout::right_to_left(Align::Center),
@@ -192,12 +238,23 @@ fn row(ui: &mut Ui, area: Rect, side: Align) -> Ui {
     row
 }
 
+/// A line between two groups of controls.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
 fn separator(ui: &mut Ui) {
     let (area, _) = ui.allocate_exact_size(vec2(17.0, 18.0), Sense::hover());
     let line = Rect::from_center_size(area.center(), vec2(1.0, 18.0));
     ui.painter().rect_filled(line, 0.0, Theme::of(ui).line);
 }
 
+/// A button that opens a menu.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `title` - What it says.
 fn menu_button(ui: &mut Ui, title: &str) -> Response {
     let theme = Theme::of(ui);
     let font = FontId::proportional(12.0);
@@ -218,6 +275,10 @@ fn menu_button(ui: &mut Ui, title: &str) -> Response {
 }
 
 /// Once a menu is open, the mouse only has to go over another one.
+///
+/// # Arguments
+///
+/// * `buttons` - The buttons of the menus.
 fn follow_mouse(buttons: &[(Response, Menu)]) {
     let id = |button: &Response| Popup::default_response_id(button);
     let is_open = |button: &Response| Popup::is_id_open(&button.ctx, id(button));
@@ -228,6 +289,12 @@ fn follow_mouse(buttons: &[(Response, Menu)]) {
     }
 }
 
+/// Shows a menu while it is open. Returns what the user clicks in it.
+///
+/// # Arguments
+///
+/// * `button` - The button that opens it.
+/// * `content` - The menu.
 fn show_menu(button: &Response, content: Menu) -> Option<Choice> {
     let mut choice = None;
     menu(button, |ui| {

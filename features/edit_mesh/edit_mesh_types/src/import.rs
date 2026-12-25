@@ -24,8 +24,8 @@ impl EditMesh {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - the triangles
-    /// * `weights` - those of the vertices of `mesh`
+    /// * `mesh` - The triangles.
+    /// * `weights` - Those of the vertices of `mesh`.
     ///
     /// # Errors
     ///
@@ -49,7 +49,7 @@ impl EditMesh {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - the triangles
+    /// * `mesh` - The triangles.
     fn weld(mesh: &Mesh) -> (Self, Vec<u32>) {
         let nothing = Self::default();
         let mut builder = MeshBuilder::new(&nothing);

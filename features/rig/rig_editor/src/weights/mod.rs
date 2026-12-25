@@ -28,7 +28,7 @@ const WORKSPACE: &str = "rig.weights";
 ///
 /// # Arguments
 ///
-/// * `registrar` - the one of the plugin
+/// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     actions::register(registrar);
     registrar.extension_point::<WeightBrushes>();

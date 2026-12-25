@@ -25,7 +25,12 @@ pub fn squares() -> EditMesh {
     mesh
 }
 
-/// An object that has this mesh is selected.
+/// An editor where an object that has a mesh is selected.
+///
+/// # Arguments
+///
+/// * `project` - The project.
+/// * `mesh` - The mesh.
 pub fn editor_of(project: &Project, mesh: EditMesh) -> (Editor, Entity) {
     let mut editor = editor(project);
     let logic = [&uv::ENGINE_PLUGIN];
@@ -44,7 +49,11 @@ pub fn editor_of(project: &Project, mesh: EditMesh) -> (Editor, Entity) {
     (editor, object)
 }
 
-/// The workspace, with this mesh.
+/// The workspace of the texture coordinates, with an object that has a mesh.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
 fn open_mesh(mesh: EditMesh) -> Window {
     let mut window = window(editor_of(&project(), mesh).0);
     open_tab(&mut window, WORKSPACE);
@@ -54,22 +63,40 @@ fn open_mesh(mesh: EditMesh) -> Window {
 /// Where the whole image is, in a window of this size.
 const IMAGE: Rect = Rect::from_min_max(pos2(30.0, 247.0), pos2(548.0, 765.0));
 
+/// Where texture coordinates are in the window.
+///
+/// # Arguments
+///
+/// * `uv` - The texture coordinates.
 fn on_screen(uv: [f32; 2]) -> Pos2 {
     IMAGE.lerp_inside(vec2(uv[0], uv[1]))
 }
 
+/// The mesh of the object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 pub fn mesh(window: &Window) -> Arc<EditMesh> {
     let assets = window.state().world().resource::<Assets>().unwrap();
     assets.get::<StoredMesh>(PATH).unwrap().0.clone()
 }
 
 /// The texture coordinates of the corners of the faces.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn places(window: &Window) -> Vec<Vec2> {
     let mesh = mesh(window);
     mesh.values(Domain::Corner, names::UV).unwrap().to_vec()
 }
 
 /// The places of the corners that are selected, each once.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn selected(window: &Window) -> Vec<[f32; 2]> {
     let mesh = mesh(window);
     let selected = mesh.values::<bool>(Domain::Corner, uv_types::names::SELECTED);
@@ -82,6 +109,13 @@ fn selected(window: &Window) -> Vec<[f32; 2]> {
     places
 }
 
+/// Drags the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `from` - The texture coordinates where it is pressed.
+/// * `to` - Those where it is released.
 fn drag(window: &mut Window, from: [f32; 2], to: [f32; 2]) {
     let [from, to] = [from, to].map(on_screen);
     window.hover_at(from);
@@ -95,6 +129,12 @@ fn drag(window: &mut Window, from: [f32; 2], to: [f32; 2]) {
     window.run_steps(3);
 }
 
+/// Checks that places are the expected ones, or very close.
+///
+/// # Arguments
+///
+/// * `found` - The places.
+/// * `expected` - The expected ones, in the same order.
 fn assert_near(found: &[[f32; 2]], expected: &[[f32; 2]]) {
     let is_near = |(a, b): (&[f32; 2], &[f32; 2])| Vec2::from(*a).distance(Vec2::from(*b)) < 1e-3;
     let is_same = found.len() == expected.len() && found.iter().zip(expected).all(is_near);

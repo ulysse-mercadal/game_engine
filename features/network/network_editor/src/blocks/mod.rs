@@ -68,8 +68,18 @@ pub struct Edited {
 }
 
 impl BlockEditor {
+    /// Draws the blocks and what can be added to them. Returns what the user changed.
+    ///
+    /// If the text is not the one of the last frame, what was dragged is forgotten,
+    /// since blocks are not where they were. The user can leave a text with a click on
+    /// something else, and both changes count.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `script` - The script.
+    /// * `ctx` - What the panel can read and change.
     pub fn ui(&mut self, ui: &mut Ui, script: &Script, ctx: &PanelContext) -> Edited {
-        // Blocks are not where they were.
         if self.known != script.text() {
             script.text().clone_into(&mut self.known);
             (self.dragged, self.problem) = (None, None);
@@ -100,7 +110,6 @@ impl BlockEditor {
         let result = canvas.finish();
         self.selected = result.selected;
         self.dragged = result.dragged.or(self.dragged.take());
-        // A text can be left with a click on something else, which counts too.
         edits.extend(result.edits);
         edits.extend(self.drop(ui, palette, space, &result.places));
         ui.allocate_rect(area, Sense::hover());
@@ -111,6 +120,13 @@ impl BlockEditor {
         }
     }
 
+    /// Makes the changes. Returns the new text, if there is one. If a change is not
+    /// possible, the user reads why at the next frame.
+    ///
+    /// # Arguments
+    ///
+    /// * `script` - The script.
+    /// * `edits` - The changes.
     fn apply(&mut self, script: &Script, edits: &[Edit]) -> Option<String> {
         if edits.is_empty() {
             return None;
@@ -124,7 +140,17 @@ impl BlockEditor {
         (text != script.text()).then_some(text)
     }
 
-    /// A new block that is clicked goes after the one that is selected, or at the end.
+    /// What can be added to the script. Returns the change when the user clicks a new
+    /// block.
+    ///
+    /// An action goes after the selected block, or at the end of the last event. The others
+    /// go to their usual place.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `script` - The script.
+    /// * `library` - What blocks know about the project.
     fn palette(&mut self, ui: &mut Ui, script: &Script, library: &Library) -> Option<Edit> {
         let chosen = palette::show(ui, script, library)?;
         if chosen.is_dragged {
@@ -146,7 +172,18 @@ impl BlockEditor {
         Some(Edit::Insert(place, text))
     }
 
-    /// Shows what is carried and where it would go, until the mouse lets it go.
+    /// Shows what is carried and where it would go, until the mouse lets it go. Returns
+    /// the change once it does.
+    ///
+    /// A drag that ends out of the window does nothing. A value goes in the smallest
+    /// shape under the mouse, since those that hold others are larger.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Any part of the panel.
+    /// * `palette` - Where the palette is. A block that is dropped on it is removed.
+    /// * `space` - Where the script is.
+    /// * `places` - Where things can go.
     fn drop(&mut self, ui: &Ui, palette: Rect, space: Rect, places: &Places) -> Option<Edit> {
         let dragged = self.dragged.as_ref()?;
         let (pointer, is_down) = ui.input(|input| {
@@ -154,7 +191,6 @@ impl BlockEditor {
             (pointer.interact_pos(), pointer.any_down())
         });
         let Some(pointer) = pointer else {
-            // The mouse is out of the window. A drag that ended there does nothing.
             if !is_down {
                 self.dragged = None;
             }
@@ -166,7 +202,6 @@ impl BlockEditor {
             Item::Value(text) => {
                 let values = places.values.iter();
                 let values = values.filter(|(_, area)| is_over && area.contains(pointer));
-                // Those that hold others are larger.
                 let value = values.min_by(|a, b| a.1.area().total_cmp(&b.1.area()));
                 value.map(|(span, area)| {
                     mark(ui, *area);
@@ -200,6 +235,11 @@ impl BlockEditor {
 }
 
 /// Where an action goes after another block. Nothing if it would be out of the events.
+///
+/// # Arguments
+///
+/// * `script` - The script.
+/// * `selected` - The place of the other block.
 fn next_place(script: &Script, selected: &Path) -> Option<Path> {
     if *selected != Path::top(selected.index) {
         return Some(selected.after(1));
@@ -211,6 +251,11 @@ fn next_place(script: &Script, selected: &Path) -> Option<Path> {
 }
 
 /// Where a block of a rank makes sense. Nothing for an action if there is no event.
+///
+/// # Arguments
+///
+/// * `script` - The script.
+/// * `rank` - The rank of the block.
 fn usual_place(script: &Script, rank: Rank) -> Option<Path> {
     let blocks = &script.body().blocks;
     let is_declaration = |block: &Block| {
@@ -234,7 +279,14 @@ fn usual_place(script: &Script, rank: Rank) -> Option<Path> {
     }
 }
 
-/// The place for a block, but not in the one that moves.
+/// The place for a block that is the closest to the mouse, but not in the block that
+/// moves.
+///
+/// # Arguments
+///
+/// * `places` - Where things can go.
+/// * `pointer` - Where the mouse is.
+/// * `moved` - The place of the block that moves. `None` for a new one.
 fn closest(places: &Places, pointer: Pos2, moved: Option<&Path>) -> Option<(Path, Rect)> {
     let places = places.blocks.iter();
     let places = places.filter(|(path, _)| {
@@ -249,6 +301,12 @@ fn closest(places: &Places, pointer: Pos2, moved: Option<&Path>) -> Option<(Path
     closest.cloned()
 }
 
+/// Shows where what is carried would go.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the panel.
+/// * `area` - The place.
 fn mark(ui: &Ui, area: Rect) {
     let theme = Theme::of(ui);
     let painter = ui.painter();
@@ -261,6 +319,13 @@ fn mark(ui: &Ui, area: Rect) {
     }
 }
 
+/// Draws what is carried, next to the mouse.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the panel.
+/// * `pointer` - Where the mouse is.
+/// * `dragged` - What is carried.
 fn show_carried(ui: &Ui, pointer: Pos2, dragged: &Dragged) {
     let theme = Theme::of(ui);
     let layer = LayerId::new(Order::Tooltip, Id::unique("network.dragged"));

@@ -101,10 +101,10 @@ impl<'a> Content<'a> {
     ///
     /// # Arguments
     ///
-    /// * `assets` - where to look
-    /// * `skin` - the one of the object
-    /// * `binding` - the one of the object, if it has one
-    /// * `instance` - the mesh
+    /// * `assets` - Where to look.
+    /// * `skin` - The one of the object.
+    /// * `binding` - The one of the object, if it has one.
+    /// * `instance` - The mesh.
     fn find(
         assets: &'a Assets,
         skin: &Skin,

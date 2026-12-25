@@ -15,8 +15,18 @@ pub struct Libraries {
 }
 
 impl Libraries {
-    /// `directory` is where the build puts the libraries. Problems go in the messages of
-    /// the editor, which works without the plugins that have one.
+    /// Loads the plugins of a project. Problems go in the messages of the editor, which
+    /// works without the plugins that have one.
+    ///
+    /// # Arguments
+    ///
+    /// * `directory` - Where the build puts the libraries.
+    /// * `project` - The project.
+    /// * `editor` - What gets the plugins.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no place for the copies of the libraries.
     pub fn load(directory: &Path, project: &Project, editor: &mut Editor) -> io::Result<Self> {
         let mut logic = PluginHost::new(directory)?;
         let mut panels = PluginHost::new(directory)?;
@@ -32,13 +42,18 @@ impl Libraries {
         Ok(Self { logic, panels })
     }
 
-    /// Call it between two frames.
+    /// Loads again the libraries that were built since the last time. To call between
+    /// two frames. The games of the players stop when the logic changes, since they run
+    /// its old version, that the panels cannot read anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `editor` - The editor.
     pub fn reload_changed(&mut self, editor: &mut Editor) {
         let logic = self.logic.reload_changed(&mut editor.engine);
         let panels = self.panels.reload_changed(&mut editor.panels);
         if !logic.reloaded.is_empty() {
             editor.panels.restart();
-            // They run the old version, that the panels cannot read anymore.
             editor.stop_party();
         }
         for Reload { reloaded, errors } in [logic, panels] {
@@ -54,6 +69,12 @@ impl Libraries {
     }
 }
 
+/// Tells the user why a library was not loaded.
+///
+/// # Arguments
+///
+/// * `editor` - The editor.
+/// * `result` - How it went.
 fn report(editor: &mut Editor, result: Result<(), HostError>) {
     if let Err(error) = result {
         let text = error.to_string();

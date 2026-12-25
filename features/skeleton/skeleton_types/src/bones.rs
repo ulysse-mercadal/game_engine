@@ -80,7 +80,7 @@ impl Rest {
     ///
     /// # Arguments
     ///
-    /// * `now` - where the bone is
+    /// * `now` - Where the bone is.
     pub fn place(&self, now: &Transform) -> Transform {
         let [translation, rotation, scale] = self.moved;
         let pick = |is_moved: bool| if is_moved { &self.place } else { now };
@@ -96,8 +96,8 @@ impl Rest {
     ///
     /// # Arguments
     ///
-    /// * `shown` - where clips want it
-    /// * `bone` - where it is
+    /// * `shown` - Where clips want it.
+    /// * `bone` - Where it is.
     pub fn show(&self, shown: &PartialPlace, bone: &mut Transform) -> Option<Self> {
         let place = self.place(bone);
         *bone = place;
@@ -173,8 +173,8 @@ fn collect(
 ///
 /// # Arguments
 ///
-/// * `links` - how entities are linked
-/// * `bone` - any bone of it
+/// * `links` - How entities are linked.
+/// * `bone` - Any bone of it.
 pub fn whole_skeleton(links: &impl Links, bone: Entity) -> Vec<Entity> {
     let mut top = bone;
     let mut next = Some(bone).filter(|it| links.bone(*it).is_some());
@@ -189,9 +189,9 @@ pub fn whole_skeleton(links: &impl Links, bone: Entity) -> Vec<Entity> {
 ///
 /// # Arguments
 ///
-/// * `links` - how entities are linked
-/// * `place` - where an entity is in the world
-/// * `bone` - the one to look at
+/// * `links` - How entities are linked.
+/// * `place` - Where an entity is in the world.
+/// * `bone` - The one to look at.
 pub fn bone_ends(
     links: &impl Links,
     place: impl Fn(Entity) -> Option<Vec3>,
