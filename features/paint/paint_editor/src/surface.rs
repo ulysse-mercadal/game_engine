@@ -3,13 +3,15 @@
 use crate::settings::PaintSettings;
 use crate::target::Target;
 use editor_api::{Lens, Viewpoint, WorldView};
-use engine_api::Assets;
+use engine_api::ecs::Entity;
+use engine_api::{Assets, Extensions};
 use glam::{Affine3A, UVec2, Vec2, Vec3};
 use paint_types::{
     Canvas, Corner, Cover, FlatCanvas, Look, ModelCanvas, Rules, Seams, Triangle, UvTriangle,
 };
-use scene_editor_types::Projection;
+use scene_editor_types::{MeshShapes, Projection};
 use scene_types::{GlobalTransform, Image, Mesh};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// What takes time to compute, kept until something changes.
@@ -20,10 +22,56 @@ pub struct Surfaces {
     flat: Option<FlatCanvas>,
 }
 
+/// Where the models are, with what gives them their shape.
+#[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub world: WorldView<'a>,
+    pub extensions: &'a Extensions,
+}
+
+impl Scene<'_> {
+    /// How the pose of an object changes one of its meshes now. `None` if it does not.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `name` - The name of the mesh.
+    fn pose(&self, object: Entity, name: &str) -> Option<u64> {
+        let assets = self.world.resource::<Assets>()?;
+        let mesh = assets.get::<Mesh>(name)?;
+        let mut shapes = self.extensions.get::<MeshShapes>();
+        shapes.find_map(|it| it.call(|it| it.pose(self.world, object, name, mesh))?)
+    }
+
+    /// The meshes of an object that are loaded, as its pose shows them.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - The files of the project that are loaded.
+    /// * `object` - The object.
+    /// * `names` - The names of the meshes.
+    fn meshes<'a>(
+        &self,
+        assets: &'a Assets,
+        object: Entity,
+        names: &'a [String],
+    ) -> impl Iterator<Item = Cow<'a, Mesh>> {
+        names.iter().filter_map(move |name| {
+            let mesh = assets.get::<Mesh>(name)?;
+            let mut shapes = self.extensions.get::<MeshShapes>();
+            let bent =
+                shapes.find_map(|it| it.call(|it| it.shape(self.world, object, name, mesh))?);
+            Some(bent.map_or(Cow::Borrowed(mesh), Cow::Owned))
+        })
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct ModelKey {
     /// Revisions of the meshes that are painted, and of the others.
     meshes: [Vec<u64>; 2],
+    /// See [`Scene::pose`].
+    poses: Vec<Option<u64>>,
     place: Affine3A,
     eye: Viewpoint,
     look: Look,
@@ -54,22 +102,22 @@ impl Surfaces {
     ///
     /// # Arguments
     ///
-    /// * `world` - The scene.
+    /// * `scene` - Where the model is.
     /// * `projection` - Where the points of the world are on the screen.
     /// * `target` - What is painted.
     /// * `settings` - What the user chose to paint with.
     pub fn model(
         &mut self,
-        world: WorldView,
+        scene: Scene,
         projection: &Projection,
         target: &Target,
         settings: &PaintSettings,
     ) -> &[ModelCanvas] {
-        let Some(key) = ModelKey::new(world, projection, target, settings) else {
+        let Some(key) = ModelKey::new(scene, projection, target, settings) else {
             return &[];
         };
         if self.model.as_ref().is_none_or(|(known, _)| *known != key) {
-            let canvases = key.build(world, target);
+            let canvases = key.build(scene, target);
             self.model = Some((key, canvases));
         }
         self.model.as_ref().map_or(&[], |(_, canvases)| canvases)
@@ -174,25 +222,29 @@ impl ModelKey {
     ///
     /// # Arguments
     ///
-    /// * `world` - The scene.
+    /// * `scene` - Where the model is.
     /// * `projection` - Where the points of the world are on the screen.
     /// * `target` - What is painted.
     /// * `settings` - What the user chose to paint with.
     fn new(
-        world: WorldView,
+        scene: Scene,
         projection: &Projection,
         target: &Target,
         settings: &PaintSettings,
     ) -> Option<Self> {
+        let world = scene.world;
         let assets = world.resource::<Assets>()?;
         let meshes = [&target.meshes, &target.others].map(|names| revisions(&assets, names));
         if meshes[0].is_empty() {
             return None;
         }
+        let names = target.meshes.iter().chain(&target.others);
+        let poses = names.map(|name| scene.pose(target.object, name));
         let area = projection.area();
         let eye = *projection.eye();
         Some(Self {
             meshes,
+            poses: poses.collect(),
             place: world.get::<GlobalTransform>(target.object)?.affine,
             look: Look {
                 min: Vec2::new(area.min.x, area.min.y),
@@ -216,21 +268,26 @@ impl ModelKey {
     ///
     /// # Arguments
     ///
-    /// * `world` - The scene.
+    /// * `scene` - Where the model is.
     /// * `target` - What is painted.
-    fn build(&self, world: WorldView, target: &Target) -> Vec<ModelCanvas> {
-        let assets = world.resource::<Assets>();
+    fn build(&self, scene: Scene, target: &Target) -> Vec<ModelCanvas> {
+        let assets = scene.world.resource::<Assets>();
         let Some(assets) = assets.as_deref() else {
             return Vec::new();
         };
         let to_eye = Affine3A::from_mat4(self.eye.to_eye()) * self.place;
+        let bent = [&target.meshes, &target.others].map(|names| {
+            let meshes = scene.meshes(assets, target.object, names);
+            meshes.collect::<Vec<_>>()
+        });
         let sides = mirrors(self.symmetry);
         let canvases = sides.map(|side| {
             let to_eye = to_eye * Affine3A::from_scale(side);
-            let triangles = |names| meshes(assets, names).flat_map(|it| triangles(it, to_eye));
-            let painted = triangles(&target.meshes).collect();
-            ModelCanvas::new(painted, self.look, self.cover, self.rules)
-                .with_others(triangles(&target.others))
+            let [painted, others] = bent.each_ref().map(|meshes| {
+                let triangles = meshes.iter().flat_map(|mesh| triangles(mesh, to_eye));
+                triangles.collect::<Vec<_>>()
+            });
+            ModelCanvas::new(painted, self.look, self.cover, self.rules).with_others(others)
         });
         canvases.collect()
     }
