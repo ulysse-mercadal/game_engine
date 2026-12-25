@@ -45,6 +45,7 @@
     "brushes_editor",
     "paint_editor",
     "modeling_editor",
+    "rig_editor",
     "mesh_operations_editor",
     "array_modifier_editor",
     "bevel_modifier_editor",

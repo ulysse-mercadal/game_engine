@@ -113,6 +113,7 @@ wireframe_modifier_editor = { path = "features/modifiers/wireframe_modifier_edit
 overlay = { path = "features/overlay/overlay" }
 overlay_editor = { path = "features/overlay/overlay_editor" }
 rig = { path = "features/rig/rig" }
+rig_editor = { path = "features/rig/rig_editor" }
 rig_types = { path = "features/rig/rig_types" }
 scene = { path = "features/scene/scene" }
 scene_editor = { path = "features/scene/scene_editor" }

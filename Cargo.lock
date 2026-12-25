@@ -1578,6 +1578,9 @@ dependencies = [
  "render_api",
  "render_testing",
  "rfd",
+ "rig",
+ "rig_editor",
+ "rig_types",
  "scene",
  "scene_editor",
  "scene_types",
@@ -4510,6 +4513,20 @@ dependencies = [
  "scene",
  "scene_types",
  "skeleton",
+ "skeleton_types",
+]
+
+[[package]]
+name = "rig_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "rig_types",
+ "scene_editor_types",
+ "scene_types",
  "skeleton_types",
 ]
 
