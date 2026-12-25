@@ -10,7 +10,7 @@ impl CurveModifier for Stepped {
     }
 
     fn label(&self) -> &'static str {
-        "Steps"
+        "Stepped"
     }
 
     fn parameters(&self) -> &'static [Parameter] {

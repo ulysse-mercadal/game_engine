@@ -12,6 +12,7 @@ use crate::thumbnails::Artist;
 use crate::views::Views;
 use crate::workspaces::Workspaces;
 use ecs::Host;
+use editor_api::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT};
 use editor_api::egui::{
     Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
 };
@@ -20,8 +21,9 @@ use editor_api::ui_kit::{
     size, tr, tr_with,
 };
 use editor_api::{
-    ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, Level, Messages, PanelContext,
-    Previewers, Request, Selection, Stats, Thumbnails, UserChange, WorldView, set_busy,
+    ChangeFollowers, Commands, EditorPlugin, FilePicker, Follow, HeldShortcuts, Level, Messages,
+    PanelContext, Previewers, Request, Selection, Stats, Thumbnails, UserChange, WorldView,
+    set_busy,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
@@ -46,6 +48,8 @@ pub struct Editor {
     pub(crate) gamepads: Option<Gamepads>,
     /// Where the game keeps the cursor for itself, see [`crate::game_input`].
     pub(crate) captured: Option<Rect>,
+    /// See [`Commands::hold_shortcuts`](editor_api::Commands::hold_shortcuts).
+    pub(crate) held_shortcuts: HeldShortcuts,
     pub(crate) messages: Messages,
     pub(crate) workspaces: Workspaces,
     pub(crate) selection: Selection,
@@ -97,6 +101,7 @@ impl Default for Editor {
             game: None,
             gamepads: None,
             captured: None,
+            held_shortcuts: HeldShortcuts::default(),
             messages: Messages::default(),
             workspaces: Workspaces::default(),
             selection: Selection::default(),
@@ -212,6 +217,11 @@ impl Editor {
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
+        self.held_shortcuts = commands.take_held_shortcuts();
+        let zooms = [ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT];
+        let can_zoom = !zooms.iter().any(|it| self.held_shortcuts.has(it));
+        ui.ctx()
+            .options_mut(|options| options.zoom_with_keyboard = can_zoom);
         for preview in commands.take_previews() {
             if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
                 self.report("scene", error.to_string());

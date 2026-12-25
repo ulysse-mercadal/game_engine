@@ -63,6 +63,11 @@ pub fn value_of<T: Component>(component: &T) -> Result<Value, String> {
     to_value(component, &registry_of::<T>())
 }
 
+/// The opposite of [`value_of`]. Fields that are missing get their default value.
+pub fn component_from<T: Component>(value: Value) -> Result<T, String> {
+    from_value(value, &registry_of::<T>())
+}
+
 /// Everything the world needs to know about a component type.
 #[derive(Clone, Copy)]
 pub struct ComponentDescriptor {

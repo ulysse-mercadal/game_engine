@@ -1,0 +1,401 @@
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, names};
+use engine::Engine;
+use engine_api::ecs::{ChildOf, Component, Entity, World};
+use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
+use glam::Vec3;
+use modeling_types::{
+    ApplyModifier, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
+    ModifierError, Places, StackedModifier, provide_modifier,
+};
+use scene_types::{DrawnMeshes, Mesh, Transform};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Moves every vertex, then doubles their distance to the center.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.push")]
+struct Push {
+    offset: f32,
+    /// Another object that says where to go.
+    toward: Option<Entity>,
+}
+
+impl Modifier for Push {
+    fn objects(&self) -> Vec<Entity> {
+        self.toward.into_iter().collect()
+    }
+
+    fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
+        assert!(self.offset < 1000.0, "too far");
+        if self.offset < 0.0 {
+            return Err(ModifierError::new("it cannot go back"));
+        }
+        let toward = self.toward.and_then(|object| places.get(object));
+        let toward = toward.map_or(0.0, |place| place.translation.x);
+        let mut mesh = mesh.clone();
+        for position in mesh.positions_mut() {
+            position.x = (position.x + self.offset + toward) * 2.0;
+        }
+        Ok(mesh)
+    }
+}
+
+struct PushPlugin;
+
+impl LogicPlugin for PushPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("push", "1.0.0").depends_on("modeling")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        provide_modifier::<Push>(registrar);
+    }
+}
+
+const PATH: &str = "triangle.mesh";
+
+struct Fixture {
+    engine: Engine,
+    folder: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), &triangle(0.0));
+        let mut engine = Engine::default();
+        let entries = [&scene::ENGINE_PLUGIN, &modeling::ENGINE_PLUGIN];
+        let mut plugins: Vec<_> = entries.iter().map(|entry| (entry.create)()).collect();
+        plugins.push(Box::new(PushPlugin));
+        engine.install(plugins).unwrap();
+        let mut assets = engine.world().resource_mut::<Assets>().unwrap();
+        assets.folder = folder.path().to_owned();
+        drop(assets);
+        Self { engine, folder }
+    }
+
+    fn world(&mut self) -> &mut World {
+        self.engine.world_mut()
+    }
+
+    /// Lets everything that is done in the background end.
+    fn update(&mut self) {
+        for _ in 0..4 {
+            let failures = self.engine.update(Duration::ZERO);
+            assert!(failures.is_empty(), "{failures:?}");
+            self.engine.world().resource::<Tasks>().unwrap().wait();
+        }
+    }
+
+    fn object(&mut self) -> Entity {
+        let path = PATH.to_owned();
+        let object = (EditableMesh { path }, Transform::default());
+        self.world().spawn(object).unwrap()
+    }
+
+    fn push(&mut self, object: Entity, order: i32, offset: f32) -> Entity {
+        let push = Push {
+            offset,
+            toward: None,
+        };
+        let modifier = (ChildOf(object), StackedModifier { order }, push);
+        self.world().spawn(modifier).unwrap()
+    }
+
+    fn modified(&self, object: Entity) -> Arc<Modified> {
+        let modified = self.engine.world().resource::<ModifiedMeshes>().unwrap();
+        modified.0[&object].clone()
+    }
+
+    /// Where the first vertex is once the modifiers are applied.
+    fn x(&self, object: Entity) -> f32 {
+        self.modified(object).mesh.position(0).x
+    }
+
+    fn drawn(&self, object: Entity) -> Vec<String> {
+        let drawn = self.engine.world().get::<DrawnMeshes>(object).unwrap();
+        drawn.0.iter().map(|it| it.mesh.clone()).collect()
+    }
+
+    fn stored(&self) -> Arc<EditMesh> {
+        let assets = self.engine.world().resource::<Assets>().unwrap();
+        assets.get::<StoredMesh>(PATH).unwrap().0.clone()
+    }
+
+    fn changed(&self) -> usize {
+        let world = self.engine.world();
+        let files = world.resource::<MeshFiles>().unwrap();
+        let assets = world.resource::<Assets>().unwrap();
+        files.changed(&assets, &world.query()).len()
+    }
+}
+
+fn write(folder: &Path, mesh: &EditMesh) {
+    std::fs::write(folder.join(PATH), mesh.to_bytes()).unwrap();
+}
+
+fn triangle(x: f32) -> EditMesh {
+    let positions = [Vec3::ZERO, Vec3::X, Vec3::Y].map(|it| it + Vec3::X * x);
+    EditMesh::new(positions.to_vec(), &[vec![0, 1, 2]], &[]).unwrap()
+}
+
+#[test]
+fn a_file_is_read_and_drawn() {
+    let mut it = Fixture::new();
+    let objects = [it.object(), it.object()];
+    it.update();
+    let drawn = it.drawn(objects[0]);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn, it.drawn(objects[1]), "the same mesh is sent once");
+    assert_eq!(it.modified(objects[0]).sources[&drawn[0]], [0, 1, 2]);
+    let assets = it.engine.world().resource::<Assets>().unwrap();
+    assert_eq!(assets.get::<Mesh>(&drawn[0]).unwrap().vertices().len(), 3);
+    drop(assets);
+    assert_eq!(it.changed(), 0);
+
+    for object in objects {
+        it.world().remove::<EditableMesh>(object);
+    }
+    it.update();
+    assert!(it.engine.world().get::<DrawnMeshes>(objects[0]).is_none());
+    let assets = it.engine.world().resource::<Assets>().unwrap();
+    assert!(assets.get::<Mesh>(&drawn[0]).is_none());
+}
+
+#[test]
+fn removing_an_object_keeps_the_others_drawn() {
+    let mut it = Fixture::new();
+    let objects = [(); 4].map(|_| it.object());
+    it.update();
+    let undo = Box::new(Despawn(objects[0])).apply(it.world()).unwrap();
+    let is_drawn = |it: &Fixture, object: Entity| {
+        let drawn = it.engine.world().get::<DrawnMeshes>(object);
+        drawn.is_some_and(|drawn| drawn.0.len() == 1)
+    };
+    it.update();
+    it.update();
+    assert!(objects[1..].iter().all(|object| is_drawn(&it, *object)));
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert!(objects.iter().all(|object| is_drawn(&it, *object)));
+}
+
+#[test]
+fn a_file_that_is_missing_can_come_later() {
+    let mut it = Fixture::new();
+    let content = std::fs::read(it.folder.path().join(PATH)).unwrap();
+    std::fs::remove_file(it.folder.path().join(PATH)).unwrap();
+    let object = it.object();
+    it.update();
+    let files = it.engine.world().resource::<MeshFiles>().unwrap();
+    assert!(matches!(files.0[PATH], MeshFile::Failed(_)));
+    drop(files);
+    std::fs::write(it.folder.path().join(PATH), content).unwrap();
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.x(object), 0.0);
+}
+
+#[test]
+fn a_file_that_changes_is_read_again_unless_it_was_edited() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    write(it.folder.path(), &triangle(1.0));
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.x(object), 1.0);
+    assert_eq!(it.changed(), 0);
+
+    let edit = ReplaceMesh::new(PATH, triangle(5.0));
+    let undo = Box::new(edit).apply(it.world()).unwrap();
+    assert_eq!(it.changed(), 1);
+    write(it.folder.path(), &triangle(2.0));
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.x(object), 5.0);
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.x(object), 1.0);
+}
+
+#[test]
+fn undoing_an_edit_leaves_nothing_to_save() {
+    let mut it = Fixture::new();
+    it.object();
+    it.update();
+    let edit = ReplaceMesh::new(PATH, triangle(5.0));
+    let undo = Box::new(edit).apply(it.world()).unwrap();
+    assert_eq!(it.changed(), 1);
+    undo.apply(it.world()).unwrap();
+    assert_eq!(it.changed(), 0);
+
+    let edit = ReplaceMesh::new(PATH, triangle(5.0));
+    Box::new(edit).apply(it.world()).unwrap();
+    write(it.folder.path(), &it.stored());
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.changed(), 0);
+}
+
+#[test]
+fn modifiers_are_applied_in_order() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let other = it.object();
+    let first = it.push(object, 0, 1.0);
+    let last = it.push(object, 1, 3.0);
+    it.update();
+    assert_eq!(it.x(object), (1.0 * 2.0 + 3.0) * 2.0);
+    assert_eq!(it.x(other), 0.0, "it shares the mesh, not the modifiers");
+    assert_eq!(it.stored().position(0).x, 0.0);
+
+    it.world().get_mut::<StackedModifier>(first).unwrap().order = 2;
+    it.update();
+    assert_eq!(it.x(object), (3.0 * 2.0 + 1.0) * 2.0);
+
+    it.world().get_mut::<Push>(last).unwrap().offset = 0.0;
+    it.update();
+    assert_eq!(it.x(object), 2.0);
+
+    it.world().set_enabled::<Push>(first, false);
+    it.update();
+    assert_eq!(it.x(object), 0.0);
+
+    it.world().set_enabled::<Push>(first, true);
+    it.update();
+    assert_eq!(it.x(object), 2.0);
+
+    it.world().despawn(first);
+    it.world().despawn(last);
+    it.update();
+    assert_eq!(it.drawn(object), it.drawn(other));
+}
+
+#[test]
+fn an_object_stays_drawn_while_its_first_modifier_is_applied() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    let modifier = it.push(object, 0, 1.0);
+    for _ in 0..4 {
+        _ = it.engine.update(Duration::ZERO);
+        let drawn = it.drawn(object);
+        let assets = it.engine.world().resource::<Assets>().unwrap();
+        assert!(assets.get::<Mesh>(&drawn[0]).is_some());
+        drop(assets);
+        it.engine.world().resource::<Tasks>().unwrap().wait();
+    }
+    assert_eq!(it.x(object), 2.0);
+    it.world().despawn(modifier);
+    _ = it.engine.update(Duration::ZERO);
+    let assets = it.engine.world().resource::<Assets>().unwrap();
+    assert!(assets.get::<Mesh>(&it.drawn(object)[0]).is_some());
+}
+
+#[test]
+fn a_modifier_that_cannot_be_applied_is_skipped() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.push(object, 0, 1.0);
+    let wrong = it.push(object, 1, -1.0);
+    it.push(object, 2, 1.0);
+    it.update();
+    assert_eq!(it.x(object), (2.0 + 1.0) * 2.0);
+    let modified = it.modified(object);
+    assert_eq!(modified.errors.len(), 1);
+    assert_eq!(modified.errors[&wrong], "it cannot go back");
+}
+
+#[test]
+fn a_modifier_follows_other_objects() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let target = it.world().spawn(Transform::at(Vec3::X)).unwrap();
+    let modifier = it.push(object, 0, 0.0);
+    it.world().get_mut::<Push>(modifier).unwrap().toward = Some(target);
+    it.update();
+    assert_eq!(it.x(object), 2.0);
+    *it.world().get_mut::<Transform>(target).unwrap() = Transform::at(Vec3::X * 4.0);
+    it.update();
+    assert_eq!(it.x(object), 8.0);
+}
+
+#[test]
+fn choosing_vertices_computes_nothing() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.push(object, 0, 1.0);
+    it.update();
+    let before = it.modified(object).mesh.clone();
+    let mut mesh = (*it.stored()).clone();
+    let selected = mesh.values_mut::<bool>(
+        edit_mesh_types::Domain::Vertex,
+        edit_mesh_types::names::SELECTED,
+    );
+    selected[0] = true;
+    Box::new(ReplaceMesh::new(PATH, mesh))
+        .apply(it.world())
+        .unwrap();
+    it.update();
+    assert!(Arc::ptr_eq(&before, &it.modified(object).mesh));
+}
+
+#[test]
+fn a_modifier_can_be_applied_for_good() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let modifier = it.push(object, 0, 1.0);
+    let other = it.object();
+    it.update();
+    let apply = || Box::new(ApplyModifier(modifier));
+    assert!(apply().apply(it.world()).is_err(), "another object uses it");
+
+    it.world().despawn(other);
+    let undo = apply().apply(it.world()).unwrap();
+    assert!(!it.world().is_alive(modifier));
+    assert_eq!(it.stored().position(0).x, 2.0);
+    it.update();
+    assert_eq!(it.x(object), 2.0);
+
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert!(it.world().is_alive(modifier));
+    assert_eq!(it.stored().position(0).x, 0.0);
+    assert_eq!(it.x(object), 2.0);
+}
+
+#[test]
+fn a_modifier_that_panics_is_stopped_alone() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.push(object, 0, 5000.0);
+    for _ in 0..6 {
+        _ = it.engine.update(Duration::ZERO);
+        it.engine.world().resource::<Tasks>().unwrap().wait();
+    }
+    assert_eq!(it.x(object), 0.0, "the mesh stays");
+    assert!(it.modified(object).errors.is_empty(), "it is gone");
+}
+
+#[test]
+fn hidden_faces_are_only_left_out_while_the_mesh_is_edited() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    let mut mesh = triangle(0.0);
+    mesh.values_mut::<bool>(Domain::Face, names::HIDDEN)[0] = true;
+    let hide = ReplaceMesh::new(PATH, mesh);
+    Box::new(hide).apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.drawn(object).len(), 1);
+    let edited = MeshInEdit(Some(PATH.to_owned()));
+    let undo = Box::new(edited).apply(it.world()).unwrap();
+    it.update();
+    assert!(it.drawn(object).is_empty());
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.drawn(object).len(), 1);
+}

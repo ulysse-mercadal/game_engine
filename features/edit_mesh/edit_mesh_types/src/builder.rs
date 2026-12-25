@@ -1,0 +1,206 @@
+use crate::mesh::Corner;
+use crate::{Attribute, Domain, EditMesh, Mix};
+use glam::Vec3;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Makes a mesh from another one. Each new element tells which old ones it is made from, and
+/// gets its attributes and its weights from them.
+///
+/// ```
+/// use edit_mesh_types::{EditMesh, MeshBuilder, Mix};
+/// use glam::Vec3;
+///
+/// /// The mesh with another copy of it, one meter higher.
+/// fn twice(mesh: &EditMesh) -> EditMesh {
+///     let mut builder = MeshBuilder::new(mesh);
+///     for height in [0.0, 1.0] {
+///         builder.copy_all(|position| position + Vec3::Y * height);
+///     }
+///     builder.finish()
+/// }
+/// ```
+pub struct MeshBuilder<'a> {
+    source: &'a EditMesh,
+    positions: Vec<Vec3>,
+    ends: Vec<[u32; 2]>,
+    face_ends: Vec<u32>,
+    sides: Vec<Corner>,
+    vertices: Vec<Mix>,
+    edges: Vec<Mix>,
+    faces: Vec<Mix>,
+    corners: Vec<Mix>,
+    edge_of: HashMap<[u32; 2], u32>,
+}
+
+impl<'a> MeshBuilder<'a> {
+    /// Starts empty.
+    pub fn new(source: &'a EditMesh) -> Self {
+        Self {
+            source,
+            positions: Vec::new(),
+            ends: Vec::new(),
+            face_ends: Vec::new(),
+            sides: Vec::new(),
+            vertices: Vec::new(),
+            edges: Vec::new(),
+            faces: Vec::new(),
+            corners: Vec::new(),
+            edge_of: HashMap::new(),
+        }
+    }
+
+    pub fn source(&self) -> &'a EditMesh {
+        self.source
+    }
+
+    /// `from` has vertices of the source.
+    pub fn vertex(&mut self, position: Vec3, from: Mix) -> u32 {
+        self.positions.push(position);
+        self.vertices.push(from);
+        self.positions.len() as u32 - 1
+    }
+
+    /// The same vertex as in the source.
+    pub fn copy_vertex(&mut self, vertex: u32) -> u32 {
+        self.vertex(self.source.position(vertex), Mix::copy(vertex))
+    }
+
+    pub fn position(&self, vertex: u32) -> Vec3 {
+        self.positions[vertex as usize]
+    }
+
+    pub fn set_position(&mut self, vertex: u32, position: Vec3) {
+        self.positions[vertex as usize] = position;
+    }
+
+    /// How many vertices there are now.
+    pub fn vertex_count(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// What a new vertex is made from.
+    pub fn vertex_source(&self, vertex: u32) -> &Mix {
+        &self.vertices[vertex as usize]
+    }
+
+    /// Adds the edge between two vertices, or finds it if it is there. `from` has edges of the
+    /// source, and only counts if the edge had none before. `None` if both are the same vertex.
+    pub fn edge(&mut self, [a, b]: [u32; 2], from: Mix) -> Option<u32> {
+        if a == b {
+            return None;
+        }
+        let ends = [a.min(b), a.max(b)];
+        let next = self.ends.len() as u32;
+        let edge = *self.edge_of.entry(ends).or_insert(next);
+        if edge == next {
+            self.ends.push(ends);
+            self.edges.push(from);
+        } else if self.edges[edge as usize] == Mix::nothing() {
+            self.edges[edge as usize] = from;
+        }
+        Some(edge)
+    }
+
+    /// Adds a face, from the vertices around it and the corners of the source that they are
+    /// made from. Its edges are added if they are missing.
+    ///
+    /// Vertices that follow each other are merged if they are the same. Nothing is added and it
+    /// returns `None` if less than three are left, or if the face touches itself.
+    pub fn face(
+        &mut self,
+        corners: impl IntoIterator<Item = (u32, Mix)>,
+        from: Mix,
+    ) -> Option<u32> {
+        let mut corners: Vec<_> = corners.into_iter().collect();
+        corners.dedup_by_key(|(vertex, _)| *vertex);
+        while corners.len() > 1 && corners[0].0 == corners[corners.len() - 1].0 {
+            corners.pop();
+        }
+        if corners.len() < 3 || has_twice(&corners) {
+            return None;
+        }
+        let vertices: Vec<_> = corners.iter().map(|(vertex, _)| *vertex).collect();
+        for (index, (vertex, mix)) in corners.into_iter().enumerate() {
+            let next = vertices[(index + 1) % vertices.len()];
+            let edge = self.edge([vertex, next], Mix::nothing())?;
+            self.sides.push(Corner { vertex, edge });
+            self.corners.push(mix);
+        }
+        self.face_ends.push(self.sides.len() as u32);
+        self.faces.push(from);
+        Some(self.face_ends.len() as u32 - 1)
+    }
+
+    /// The same face as in the source, on other vertices. `vertex` gives the new one for each
+    /// vertex of the source.
+    pub fn copy_face(&mut self, face: u32, vertex: impl Fn(u32) -> u32) -> Option<u32> {
+        let old = self.source.face(face);
+        for edge in old.edges() {
+            let ends = self.source.edges()[edge as usize];
+            self.edge(ends.map(&vertex), Mix::copy(edge));
+        }
+        let corners = old.vertices().zip(old.indices());
+        let corners = corners.map(|(old, corner)| (vertex(old), Mix::copy(corner)));
+        self.face(corners, Mix::copy(face))
+    }
+
+    /// Copies the whole source, and returns the first new vertex: the others follow it in the
+    /// same order.
+    pub fn copy_all(&mut self, place: impl Fn(Vec3) -> Vec3) -> u32 {
+        let first = self.positions.len() as u32;
+        for (vertex, position) in self.source.positions().iter().enumerate() {
+            self.vertex(place(*position), Mix::copy(vertex as u32));
+        }
+        for (edge, ends) in self.source.edges().iter().enumerate() {
+            self.edge(ends.map(|vertex| first + vertex), Mix::copy(edge as u32));
+        }
+        for face in 0..self.source.count(Domain::Face) as u32 {
+            self.copy_face(face, |vertex| first + vertex);
+        }
+        first
+    }
+
+    pub fn face_count(&self) -> usize {
+        self.faces.len()
+    }
+
+    pub fn finish(self) -> EditMesh {
+        let attributes = self.source.attributes.iter();
+        let attributes = attributes.map(|attribute| {
+            let mixes = match attribute.domain {
+                Domain::Vertex => &self.vertices,
+                Domain::Edge => &self.edges,
+                Domain::Face => &self.faces,
+                Domain::Corner => &self.corners,
+            };
+            Attribute {
+                name: attribute.name.clone(),
+                domain: attribute.domain,
+                values: Arc::new(attribute.values.mixed(mixes)),
+            }
+        });
+        EditMesh {
+            attributes: attributes.collect(),
+            weights: Arc::new(self.source.weights.mixed(&self.vertices)),
+            positions: Arc::new(self.positions),
+            edges: Arc::new(self.ends),
+            face_ends: Arc::new(self.face_ends),
+            corners: Arc::new(self.sides),
+            materials: self.source.materials.clone(),
+            drawn_uv: self.source.drawn_uv.clone(),
+        }
+    }
+}
+
+fn has_twice(corners: &[(u32, Mix)]) -> bool {
+    // Faces have few sides, for which this is faster than a set.
+    if corners.len() <= 16 {
+        let mut others = corners.iter().enumerate();
+        return others
+            .any(|(index, (vertex, _))| corners[..index].iter().any(|(other, _)| other == vertex));
+    }
+    let mut vertices: Vec<_> = corners.iter().map(|(vertex, _)| *vertex).collect();
+    vertices.sort_unstable();
+    vertices.windows(2).any(|pair| pair[0] == pair[1])
+}

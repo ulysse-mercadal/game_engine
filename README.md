@@ -166,6 +166,43 @@ Materials are files `.material`, and textures are images of the project. What wa
 written when the scene is saved. A file that another program changes meanwhile is read again,
 unless it was also changed here.
 
+### Editable meshes
+
+`edit_mesh_types` has the mesh that the tools of the editor change, `EditMesh`. Faces have
+any number of sides, and vertices, edges, faces and corners have named attributes: texture
+coordinates are a `Vec2` for each corner of a face, and seams a `bool` for each edge. Weights
+for bones are in named groups. A tool that makes a new mesh says which elements each new one
+comes from, with a `Mix`, and every attribute follows, those of other plugins included.
+
+They are saved in files `.mesh`, and an object uses one with the component `EditableMesh`.
+What is drawn is computed from it.
+
+### Modeling
+
+The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is over the view.
+
+- Shift+A adds an object. Tab goes from the objects to the mesh of the one that is selected,
+  and back. An object with an imported mesh gets a copy of it to edit.
+- 1, 2 and 3 choose vertices, edges or faces. Select them with a click, with a box by
+  dragging or after B, or with a brush after C. Alt and a click select a loop.
+- G, R and S move, turn and resize. E extrudes, I insets, Ctrl+B bevels and Ctrl+R cuts a
+  loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis. A click or
+  Enter accepts, a right click or Escape cancels.
+- O makes what is around the selection follow it.
+- The panel `Last operation` changes what was just done.
+- X removes, and the other operations are in the menus over the view and in the one of the
+  right click.
+
+The panel `Modifiers` has a stack of changes that are computed again each time the mesh does,
+and that leave it as it is until they are applied.
+
+Each modifier is a plugin, in `features/modifiers`, and so is the set of operations. The
+workspace only knows the traits `Modifier` and `Operation` of `modeling_types`. To add a
+modifier, write a component that implements `Modifier`, and register it with
+`provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
+`ModifierLook`. An operation is the same with `provide_operation` and `OperationLook`, which
+also has its menus and its shortcuts.
+
 ### Use it with an AI
 
 An AI can build scenes and use the editor like a person does, with the Model Context
@@ -209,7 +246,8 @@ theirs from their type.
 A workspace is a tab at the top of the window with panels arranged for a task. Each one comes
 from a plugin, with `EditorRegistrar::workspace`, and can show the panels of others. The one
 of the scene has every panel added with `EditorRegistrar::panel`; those added with
-`workspace_panel` are only in the workspaces that name them.
+`workspace_panel` are only in the workspaces that name them. A workspace that has its own
+tools can lend them to another one, see `Workspace::with_tools_of`.
 
 Plugins of the editor complete each other as those of the engine do, with extension
 points. `editor_api` has one for the toolbar, and `scene_editor_types` has those of the

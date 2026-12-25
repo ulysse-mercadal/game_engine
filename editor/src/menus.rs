@@ -223,12 +223,13 @@ impl Editor {
     fn scene_menu(&mut self) -> Menu {
         let workspace = self.workspace();
         let mut actions = self.panels.actions(&self.engine);
-        let is_elsewhere = |action: &Action| action.workspace.is_some_and(|it| it != workspace.id);
+        let is_elsewhere =
+            |action: &Action| action.workspace.is_some() && !workspace.uses(action.workspace);
         actions.retain(|(action, _)| !is_elsewhere(action));
         // For their shortcuts to come first.
         actions.sort_by_key(|(action, _)| action.workspace.is_none());
         let items = actions.into_iter().map(|(action, is_ready)| {
-            let is_here = workspace.uses(action.workspace);
+            let is_here = workspace.uses_action(action.workspace);
             let is_enabled = is_ready && is_here && self.is_action_enabled(&action);
             Item {
                 icon: action.icon,
@@ -365,6 +366,7 @@ impl Editor {
                 (KeyboardShortcut::new(modifiers, Key::Backspace), choice)
             }));
         }
+        shortcuts.retain(|(shortcut, _)| !self.held_shortcuts.has(shortcut));
         // A text being written has its own undo, for instance.
         shortcuts.retain(|(_, choice)| !is_writing || choice.is_about_files());
         let taken = self.panels.shortcuts(ui.ctx());

@@ -6,6 +6,7 @@ use crate::target::{Missing, Target};
 use editor_api::WorldView;
 use editor_api::egui::{Align2, FontId, Key, Pos2, Ui, vec2};
 use editor_api::ui_kit::{Icon, Theme, tr};
+use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use paint_types::Canvas;
@@ -39,7 +40,7 @@ impl ViewTool for PaintTool {
         Some(WORKSPACE)
     }
 
-    fn uses_key(&self, key: Key) -> bool {
+    fn uses_key(&self, key: Key, _: &ResourceMap) -> bool {
         [Key::F, Key::X].contains(&key)
     }
 

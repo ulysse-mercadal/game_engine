@@ -1,4 +1,4 @@
-use egui::Id;
+use egui::{Id, KeyboardShortcut};
 use engine_api::Command;
 use std::path::PathBuf;
 
@@ -11,6 +11,14 @@ pub struct Commands {
     scene: Option<PathBuf>,
     changed_files: Vec<String>,
     workspace: Option<&'static str>,
+    held: HeldShortcuts,
+}
+
+/// The shortcuts that a panel keeps for itself, instead of the editor.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HeldShortcuts {
+    These(Vec<KeyboardShortcut>),
+    All,
 }
 
 pub struct Request {
@@ -45,6 +53,24 @@ impl Commands {
     /// Takes the previews, for the editor.
     pub fn take_previews(&mut self) -> Vec<Box<dyn Command>> {
         std::mem::take(&mut self.previews)
+    }
+
+    /// Keeps every shortcut of the editor for the panel until the next frame, such as the one
+    /// of Undo: what the user is doing would be left half done.
+    pub fn hold_shortcuts(&mut self) {
+        self.held = HeldShortcuts::All;
+    }
+
+    /// Keeps a shortcut for the panel until the next frame, when it means something else there.
+    pub fn hold_shortcut(&mut self, shortcut: KeyboardShortcut) {
+        if let HeldShortcuts::These(shortcuts) = &mut self.held {
+            shortcuts.push(shortcut);
+        }
+    }
+
+    /// What panels keep, for the editor.
+    pub fn take_held_shortcuts(&mut self) -> HeldShortcuts {
+        std::mem::take(&mut self.held)
     }
 
     /// Opens another scene, once the user decided what to do with the changes of this one.
@@ -91,5 +117,20 @@ impl Commands {
             gesture,
             command,
         });
+    }
+}
+
+impl HeldShortcuts {
+    pub fn has(&self, shortcut: &KeyboardShortcut) -> bool {
+        match self {
+            Self::These(shortcuts) => shortcuts.contains(shortcut),
+            Self::All => true,
+        }
+    }
+}
+
+impl Default for HeldShortcuts {
+    fn default() -> Self {
+        Self::These(Vec::new())
     }
 }
