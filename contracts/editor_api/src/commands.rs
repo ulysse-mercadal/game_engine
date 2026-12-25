@@ -1,5 +1,7 @@
+use crate::Action;
 use egui::{Id, KeyboardShortcut};
 use engine_api::Command;
+use engine_api::ecs::{Value, value_of};
 use std::path::PathBuf;
 
 /// Changes that a panel asks for. They are made once every panel is drawn, and can be
@@ -7,6 +9,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub struct Commands {
     requests: Vec<Request>,
+    actions: Vec<ActionRequest>,
     previews: Vec<Box<dyn Command>>,
     kept: Vec<Box<dyn Command>>,
     scene: Option<PathBuf>,
@@ -30,7 +33,61 @@ pub struct Request {
     pub command: Box<dyn Command>,
 }
 
+/// An [`Action`] that a panel asks for.
+pub struct ActionRequest {
+    /// The one of the action.
+    pub id: &'static str,
+    /// Or why they cannot be read.
+    pub settings: Result<Value, String>,
+    /// See [`Commands::act_during`].
+    pub gesture: Option<Id>,
+}
+
 impl Commands {
+    /// Does an action, as the menus and an AI do. It comes after the other changes of the same
+    /// frame. It can be the one of another plugin that shares its type.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What to do, with its settings.
+    pub fn act<A: Action>(&mut self, action: &A) {
+        self.push_action(action, None);
+    }
+
+    /// The same for as long as the mouse is held, see [`Commands::drag`].
+    ///
+    /// # Arguments
+    ///
+    /// * `gesture` - Usually the id of the widget. What has the same one is undone together.
+    /// * `action` - What to do, with its settings.
+    pub fn act_during<A: Action>(&mut self, gesture: Id, action: &A) {
+        self.push_action(action, Some(gesture));
+    }
+
+    /// Whether an action was asked for, for the editor.
+    pub fn has_actions(&self) -> bool {
+        !self.actions.is_empty()
+    }
+
+    /// Takes the actions that were asked for, for the editor.
+    pub fn take_actions(&mut self) -> Vec<ActionRequest> {
+        std::mem::take(&mut self.actions)
+    }
+
+    /// Keeps an action until the panels are drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - What to do, with its settings.
+    /// * `gesture` - The one that it is a part of, if any.
+    fn push_action<A: Action>(&mut self, action: &A, gesture: Option<Id>) {
+        self.actions.push(ActionRequest {
+            id: A::ID,
+            settings: value_of(action),
+            gesture,
+        });
+    }
+
     pub fn run(&mut self, label: impl Into<String>, command: impl Command + 'static) {
         self.push(label.into(), None, Box::new(command));
     }
