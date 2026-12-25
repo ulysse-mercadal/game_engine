@@ -1,7 +1,7 @@
 //! Operations that add vertices, edges or faces, or remove them.
 
-use edit_mesh_types::{Domain, EditMesh, names};
-use glam::{Vec2, Vec3};
+use edit_mesh_types::{Domain, EditMesh, names, newell_normal};
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use mesh_operations::*;
 use mesh_testing::{assert_ball, assert_closed, cube, grid, volume};
 use mesh_tools_types::Selection;
@@ -271,10 +271,10 @@ fn what_is_selected_is_deleted() {
 fn what_is_selected_is_dissolved() {
     let dissolve = |mesh: &EditMesh, what| Dissolve { what }.apply(mesh);
     let middle = select_vertices(grid(2), &[4]);
-    let one = dissolve(&middle, Dissolved::Vertices).unwrap();
+    let one = dissolve(&middle, Elements::Vertices).unwrap();
     assert_eq!(counts(&one), [8, 8, 1]);
     let faces = select_faces(cube(), &[0, 2]);
-    let faces = dissolve(&faces, Dissolved::Faces).unwrap();
+    let faces = dissolve(&faces, Elements::Faces).unwrap();
     assert_ball(&faces);
     assert_eq!(counts(&faces), [8, 11, 5]);
     // The line across a cube leaves nothing behind it.
@@ -284,12 +284,12 @@ fn what_is_selected_is_dissolved() {
         ..LoopCut::default()
     };
     let cut = ring.apply(&cube()).unwrap();
-    let back = dissolve(&cut, Dissolved::Edges).unwrap();
+    let back = dissolve(&cut, Elements::Edges).unwrap();
     assert_ball(&back);
     assert_eq!(counts(&back), counts(&cube()));
     // Two faces that share all of their sides cannot make another one.
     let ring = select_faces(grid(3), &[0, 1, 2, 3, 5, 6, 7, 8]);
-    assert!(dissolve(&ring, Dissolved::Faces).is_err());
+    assert!(dissolve(&ring, Elements::Faces).is_err());
 }
 
 #[test]
@@ -465,7 +465,7 @@ fn shapes_are_added_to_the_mesh() {
             [shape.count(Domain::Vertex), shape.count(Domain::Face)]
         );
         let delete = Delete::default();
-        let alone = InvertSelection.apply(&shape).unwrap();
+        let alone = InvertSelection::default().apply(&shape).unwrap();
         let alone = delete.apply(&alone).unwrap();
         assert_closed(&alone);
         let volume = volume(&alone);
@@ -521,4 +521,104 @@ fn a_written_number_is_followed() {
         ..gesture
     };
     assert_eq!(extrude.follow(&mesh, &gesture).offset, Vec3::X * 3.0);
+}
+
+/// The largest distance to the axis Y of the vertices that are the highest.
+fn top_radius(mesh: &EditMesh) -> f32 {
+    let positions = mesh.positions().iter();
+    let high = positions.clone().map(|it| it.y).fold(f32::MIN, f32::max);
+    let top = positions.filter(|it| (it.y - high).abs() < 1e-4);
+    top.map(|it| it.xz().length()).fold(0.0, f32::max)
+}
+
+#[test]
+fn round_shapes_have_room_for_a_bevel() {
+    let cylinder = AddCylinder::default().apply(&EditMesh::default()).unwrap();
+    let top = cylinder.face_center(0).y.max(0.0);
+    let positions = cylinder.positions();
+    let highest = positions.iter().map(|it| it.y).fold(top, f32::max);
+    let is_top = |vertex: u32| (positions[vertex as usize].y - highest).abs() < 1e-4;
+    let vertices = 0..cylinder.count(Domain::Vertex) as u32;
+    let rim: Vec<_> = vertices.filter(|vertex| is_top(*vertex)).collect();
+    let cylinder = select_vertices(cylinder.clone(), &rim);
+    let width = 0.2;
+    let bevel = BevelEdges {
+        width,
+        ..BevelEdges::default()
+    };
+    let beveled = bevel.apply(&cylinder).unwrap();
+    assert!((top_radius(&beveled) - 0.3).abs() < 5e-3);
+    let selection = Selection::of(&beveled);
+    assert_eq!(selection.elements(Domain::Face).count(), rim.len());
+    let each_face = |each_face| {
+        let inset = Inset {
+            thickness: width,
+            each_face,
+            ..Inset::default()
+        };
+        let mesh = inset.apply(&cylinder).unwrap();
+        let selection = Selection::of(&mesh);
+        let inside = selection.elements(Domain::Vertex);
+        inside
+            .map(|it| mesh.position(it).xz().length())
+            .fold(0.0, f32::max)
+    };
+    assert!((each_face(true) - each_face(false)).abs() < 1e-3);
+}
+
+#[test]
+fn a_bevel_stays_inside_a_hollow_face() {
+    let corners = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
+    let corners = corners.map(|[x, z]| Vec3::new(x as f32, 0.0, -z as f32));
+    let flat = EditMesh::new(corners.to_vec(), &[(0..6).collect()], &[]).unwrap();
+    let offset = Vec3::Y;
+    let extrude = Extrude { offset };
+    let solid = extrude.apply(&select_all(flat)).unwrap();
+    let before = volume(&solid).abs();
+    let bevel = BevelEdges {
+        width: 0.1,
+        ..BevelEdges::default()
+    };
+    let beveled = bevel.apply(&select_all(solid)).unwrap();
+    // A hollow corner gets a little more, and the others lose some.
+    let after = volume(&beveled).abs();
+    assert!(
+        after < before && after > before * 0.9,
+        "{after} of {before}"
+    );
+    let inside = |it: &&Vec3| (1.05..1.95).contains(&it.x) && (1.05..1.95).contains(&-it.z);
+    assert_eq!(beveled.positions().iter().find(inside), None);
+}
+
+#[test]
+fn faces_that_touch_at_a_corner_are_inset_apart() {
+    let mesh = select_faces(grid(2), &[0, 3]);
+    let inset = Inset {
+        thickness: 0.2,
+        ..Inset::default()
+    };
+    let mesh = inset.apply(&mesh).unwrap();
+    let faces: Vec<_> = Selection::of(&mesh).elements(Domain::Face).collect();
+    assert_eq!(faces.len(), 2);
+    let areas = faces.into_iter().map(|face| {
+        let corners = mesh.face(face);
+        let corners = corners.vertices().map(|it| mesh.position(it));
+        let corners: Vec<_> = corners.collect();
+        newell_normal(corners.into_iter()).length()
+    });
+    areas.for_each(|area| assert!((area / 2.0 - 0.36).abs() < 1e-4, "{area}"));
+}
+
+#[test]
+fn a_face_is_not_added_twice() {
+    let ring: Vec<u32> = cube().face(0).vertices().collect();
+    assert!(Fill.apply(&select_vertices(cube(), &ring)).is_err());
+    assert!(Fill.apply(&select_all(cube())).is_err());
+    assert!(Fill.apply(&select_all(grid(1))).is_err());
+}
+
+#[test]
+fn cuts_that_are_too_many_are_refused() {
+    let mesh = select_all(grid(50));
+    assert!(Subdivide { cuts: 500 }.apply(&mesh).is_err());
 }

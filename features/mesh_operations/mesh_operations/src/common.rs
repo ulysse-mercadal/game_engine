@@ -1,7 +1,27 @@
-use edit_mesh_types::{EditMesh, Topology};
+use bevy_reflect::Reflect;
+use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::OperationError;
+
+/// What the user selects, for operations that need to know it.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Elements {
+    #[default]
+    Vertices,
+    Edges,
+    Faces,
+}
+
+impl Elements {
+    pub fn domain(self) -> Domain {
+        match self {
+            Self::Vertices => Domain::Vertex,
+            Self::Edges => Domain::Edge,
+            Self::Faces => Domain::Face,
+        }
+    }
+}
 
 /// What to work on, if there is something.
 pub fn selected(mesh: &EditMesh) -> Result<Selection, OperationError> {
