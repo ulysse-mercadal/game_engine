@@ -1,80 +1,70 @@
-name: Windows crash
+name: Windows dump
 
 on:
   push:
-    branches: [test/windows-crash]
+    branches: [test/windows-dump]
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-crash
+  group: windows-dump
   cancel-in-progress: true
 
-env:
-  CARGO_INCREMENTAL: 0
-  ENGINE_TEST_BACKENDS: dx12
-  RUST_BACKTRACE: 1
-
 jobs:
-  build:
+  dump:
     runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
-      - name: Build
-        run: cargo test --locked -p forward --test render --no-run
-      - name: Keep a dump of programs that crash
+      - name: Try each way to keep a dump
         shell: pwsh
         run: |
+          $dumps = "$env:RUNNER_TEMP\dumps"
+          New-Item $dumps -ItemType Directory -Force | Out-Null
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
           New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value "$env:RUNNER_TEMP\dumps" -Force | Out-Null
+          New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value $dumps -Force | Out-Null
           New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
-          New-ItemProperty $key -Name DumpCount -PropertyType DWord -Value 5 -Force | Out-Null
-          Get-Service WerSvc | Format-List Name, Status, StartType
-          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers' -ErrorAction Continue
-      - name: Check that a crash leaves a dump
-        shell: pwsh
-        run: |
-          $folder = Join-Path $env:RUNNER_TEMP 'crash'
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' | Format-List
+          $folder = "$env:RUNNER_TEMP\crash"
           cargo init --name crash_check $folder
-          Set-Content "$folder\src\main.rs" 'fn main() { unsafe { std::ptr::write_volatile(8 as *mut u8, 0) } }'
+          Set-Content "$folder\src\main.rs" @'
+          unsafe extern "system" {
+              fn SetErrorMode(mode: u32) -> u32;
+              fn GetErrorMode() -> u32;
+          }
+          fn main() {
+              unsafe {
+                  println!("error mode {:x}", GetErrorMode());
+                  if std::env::args().nth(1).is_some() {
+                      SetErrorMode(0);
+                  }
+                  std::ptr::write_volatile(8 as *mut u8, 0)
+              }
+          }
+          '@
           Push-Location $folder
-          cmake -E env cargo run
-          Pop-Location
-          Start-Sleep 5
-          Get-ChildItem "$env:RUNNER_TEMP\dumps" -ErrorAction Continue
-          Remove-Item "$env:RUNNER_TEMP\dumps\*" -ErrorAction Continue
-          exit 0
-      - name: Run the tests many times
-        shell: pwsh
-        run: |
-          $end = (Get-Date).AddMinutes(28)
-          $runs = 0; $crashes = 0
-          while ((Get-Date) -lt $end -and $crashes -lt 3) {
-            $runs++
-            $output = cargo test --locked -p forward --test render 2>&1
-            if ($LASTEXITCODE -ne 0) {
-              $crashes++
-              "Run $runs failed"
-              $output | Select-Object -Last 40
-            }
+          cargo build
+          function Look($name) {
+            Start-Sleep 4
+            "== ${name}: $((Get-ChildItem $dumps).Count) dumps"
+            Remove-Item "$dumps\*"
           }
-          "$crashes failures in $runs runs"
-      - name: Show the stacks
-        if: always()
-        shell: pwsh
-        run: |
-          $env:_NT_SYMBOL_PATH = "srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols"
+          .\target\debug\crash_check.exe; Look 'direct'
+          .\target\debug\crash_check.exe reset; Look 'direct, mode reset'
+          cargo run; Look 'cargo'
+          cargo run -- reset; Look 'cargo, mode reset'
+          cmake -E env cargo run -- reset; Look 'cmake, mode reset'
+          Set-Service WerSvc -StartupType Manual; Start-Service WerSvc
+          .\target\debug\crash_check.exe reset; Look 'direct, mode reset, service on'
+          cmake -E env cargo run -- reset; Look 'cmake, mode reset, service on'
+          cmake -E env cargo run; Look 'cmake, service on'
           $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
-          foreach ($dump in Get-ChildItem "$env:RUNNER_TEMP\dumps\*.dmp" -ErrorAction SilentlyContinue) {
-            "==== $($dump.Name)"
-            & $cdb -z $dump.FullName -lines -c '.ecxr; r; k 60; ~*k 40; lm; q'
-          }
+          & $cdb -g -G -hd -lines -c2 '' .\target\debug\crash_check.exe 2>&1 | Select-Object -First 5
+          $start = Get-Date
+          'sxe -c2 ".echo CRASHED; k 30; ~*k 30; q" av; g; q' | Set-Content commands.txt
+          & $cdb -hd -lines -cf commands.txt .\target\debug\crash_check.exe 2>&1 | Select-Object -Last 40
+          "cdb exit $LASTEXITCODE after $((Get-Date) - $start)"
           exit 0
