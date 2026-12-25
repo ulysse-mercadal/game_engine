@@ -2,13 +2,17 @@ use crate::eyedropper::{eyedropper, eyedropper_width};
 use crate::number::Edited;
 use crate::paint::{field, ink, input, line_text};
 use crate::picker::picker;
+use crate::property::side_button;
 use crate::text::{Written, is_written, write};
 use crate::tr;
-use crate::{SEVERAL, Theme, size, tr_with};
+use crate::{Icon, SEVERAL, Theme, size, tr_with};
 use egui::{
-    Align2, Color32, FontId, Frame, Popup, PopupCloseBehavior, Rect, Role, Sense, Ui, Vec2,
+    Align2, Color32, FontId, Frame, Popup, PopupCloseBehavior, Pos2, Rect, Role, Sense, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
+
+/// What the second color and the button to swap take in a [`ColorPair`].
+const PAIR_ROOM: f32 = 48.0;
 
 /// A color as the screen shows it. The dot opens a picker, the code can be written, and an
 /// eyedropper takes the color of something in the window.
@@ -20,21 +24,86 @@ pub fn color(
     let value = value.into();
     let space = vec2(ui.available_width(), size::FIELD);
     let (_, area) = ui.allocate_space(space);
-    let written = code(ui, name, area, value);
+    let written = code(ui, name, area, eyedropper_width(), value);
     let taken = eyedropper(ui, name, area).filter(|new| Some(*new) != value);
-    let picked = dot(ui, name, area, value);
+    let center = pos2(area.left() + 13.0, area.center().y);
+    let picked = dot(ui, name, center, value, false);
     picked.or(written.or(taken).map(|value| Edited {
         value,
         gesture: None,
     }))
 }
 
-fn code(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<[u8; 3]> {
+/// Two colors in a single field, with a button to swap them.
+pub struct ColorPair<'a> {
+    /// What the user reads for each color.
+    pub names: [&'a str; 2],
+    /// The one of the button.
+    pub swap: &'a str,
+    pub values: [[u8; 3]; 2],
+}
+
+/// What the user did with a [`ColorPair`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PairChange {
+    /// Another color, for the one that has this index.
+    Color(usize, Edited<[u8; 3]>),
+    Swap,
+}
+
+impl ColorPair<'_> {
+    /// Draws the field. The code is the one of the first color.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    pub fn show(&self, ui: &mut Ui) -> Option<PairChange> {
+        let [name, other_name] = self.names;
+        let [value, other] = self.values;
+        let (_, area) = ui.allocate_space(vec2(ui.available_width(), size::FIELD));
+        let written = code(ui, name, area, PAIR_ROOM + eyedropper_width(), Some(value));
+        let near = area.with_max_x(area.right() - PAIR_ROOM);
+        let taken = eyedropper(ui, name, near).filter(|new| *new != value);
+        let middle = area.center().y;
+        let first = dot(
+            ui,
+            name,
+            pos2(area.left() + 13.0, middle),
+            Some(value),
+            false,
+        );
+        let last = pos2(area.right() - 13.0, middle);
+        let second = dot(ui, other_name, last, Some(other), true);
+        let center = pos2(area.right() - 37.0, middle);
+        let button = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
+        let id = ui.scope_id().with(("swap", name));
+        if side_button(ui, id, button, Icon::Swap, self.swap, self.swap) {
+            return Some(PairChange::Swap);
+        }
+        let changed = written.or(taken).map(|value| Edited {
+            value,
+            gesture: None,
+        });
+        let first = first.or(changed).map(|it| PairChange::Color(0, it));
+        first.or(second.map(|it| PairChange::Color(1, it)))
+    }
+}
+
+/// The code of a color, that can be written.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `name` - The one of the color.
+/// * `area` - The whole field.
+/// * `room` - What is kept at its end for something else.
+/// * `value` - The color. `None` for several ones.
+fn code(ui: &mut Ui, name: &str, area: Rect, room: f32, value: Option<[u8; 3]>) -> Option<[u8; 3]> {
     let id = ui.scope_id().with(("color", name));
-    let text = value.map_or_else(|| tr(SEVERAL).to_owned(), code_of);
+    let text = value.map_or_else(|| tr(SEVERAL).to_owned(), color_code);
     let inside = area
         .with_min_x(area.left() + 28.0)
-        .with_max_x(area.right() - eyedropper_width());
+        .with_max_x(area.right() - room);
     let font = FontId::monospace(11.0);
     if is_written(ui, id) {
         input(ui, area, false);
@@ -59,8 +128,22 @@ fn code(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<[
     None
 }
 
-fn dot(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<Edited<[u8; 3]>> {
-    let center = pos2(area.left() + 13.0, area.center().y);
+/// A disc that shows a color and opens a picker.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `name` - The one of the color.
+/// * `center` - The middle of the disc.
+/// * `value` - The color. `None` for several ones.
+/// * `has_code` - Whether its code is in the picker, for a color that shows it nowhere else.
+fn dot(
+    ui: &mut Ui,
+    name: &str,
+    center: Pos2,
+    value: Option<[u8; 3]>,
+    has_code: bool,
+) -> Option<Edited<[u8; 3]>> {
     let place = Rect::from_center_size(center, Vec2::splat(18.0));
     let id = ui.scope_id().with(("dot", name));
     let response = ui.interact(place, id, Sense::click());
@@ -81,7 +164,15 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<Ed
     let popup = popup.gap(6.0).show(|ui| {
         let margin = Frame::new().inner_margin(8.0);
         margin
-            .show(ui, |ui| picker(ui, value.unwrap_or([255; 3])))
+            .show(ui, |ui| {
+                let picked = picker(ui, value.unwrap_or([255; 3]));
+                if !has_code {
+                    return picked;
+                }
+                let width = ui.min_rect().width();
+                let (_, area) = ui.allocate_space(vec2(width, size::FIELD));
+                picked.or(code(ui, name, area, 0.0, value))
+            })
             .inner
     });
     let picked = popup.and_then(|popup| popup.inner);
@@ -93,8 +184,13 @@ fn dot(ui: &mut Ui, name: &str, area: Rect, value: Option<[u8; 3]>) -> Option<Ed
     })
 }
 
-/// Such as `#FFC586`.
-pub(crate) fn code_of([red, green, blue]: [u8; 3]) -> String {
+/// How the user reads and writes a color, such as `#FFC586`.
+///
+/// # Arguments
+///
+/// * `color` - Red, green and blue.
+pub fn color_code(color: [u8; 3]) -> String {
+    let [red, green, blue] = color;
     format!("#{red:02X}{green:02X}{blue:02X}")
 }
 

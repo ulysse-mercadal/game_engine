@@ -3,10 +3,12 @@
 use crate::Editor;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::tr_with;
-use editor_api::{GameState, Level, Party, PartyGame, PartyMember, PartyRequest, WorldView};
+use editor_api::{
+    GameState, Level, Party, PartyGame, PartyMember, PartyRequest, SavesFiles, WorldView,
+};
 use engine::{Engine, PluginState};
-use engine_api::apply_safely;
 use engine_api::ecs::Scene;
+use engine_api::{SharedExtension, apply_safely};
 use std::time::Duration;
 
 /// The games that run.
@@ -71,11 +73,31 @@ impl RunningParty {
 }
 
 impl RunningGame {
-    fn start(member: PartyMember, editor: &Engine, scene: &Scene) -> Result<Self, String> {
+    /// Starts a game, which then lives on its own.
+    ///
+    /// # Arguments
+    ///
+    /// * `member` - Who plays it.
+    /// * `editor` - What has the plugins.
+    /// * `scene` - Where it starts.
+    /// * `savers` - What knows the files that are not saved yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the plugins or the scene do not load again.
+    fn start(
+        member: PartyMember,
+        editor: &Engine,
+        scene: &Scene,
+        savers: &[SharedExtension<dyn SavesFiles>],
+    ) -> Result<Self, String> {
         let mut engine = editor.twin().map_err(|error| error.to_string())?;
         let world = engine.world_mut();
         world.load_scene(scene).map_err(|error| error.to_string())?;
         world.insert_resource(member.launch.clone());
+        for saver in savers {
+            saver.call(|saver| saver.lend(WorldView::new(editor.world()), world));
+        }
         // What fails during these frames fails again in the next ones.
         engine.settle();
         engine.restart();
@@ -136,9 +158,10 @@ impl Editor {
         self.stop_party();
         let scene = self.engine.world_mut().save_scene();
         let scene = scene.map_err(|error| error.to_string());
+        let savers = self.savers();
         let games = scene.and_then(|scene| {
-            let members = members.into_iter();
-            let games = members.map(|member| RunningGame::start(member, &self.engine, &scene));
+            let start = |member| RunningGame::start(member, &self.engine, &scene, &savers);
+            let games = members.into_iter().map(start);
             games.collect::<Result<Vec<_>, _>>()
         });
         match games {

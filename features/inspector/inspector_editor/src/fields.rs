@@ -5,14 +5,15 @@ use crate::first_value::{first_item, first_value, first_variant, is_option};
 use crate::list_change::ListChange;
 use crate::numbers::{self, Angle};
 use crate::objects::ObjectChoices;
+use crate::summary::summary;
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
 use editor_api::egui::{Id, RichText, Ui};
 use editor_api::ui_kit::{
-    ItemAction, ListAction, ListItems, Property, Theme, check_box, check_row, choice, link_toggle,
-    list_buttons, next_line, section, size, text, tr,
+    Fold, ItemAction, ListAction, ListItems, Property, SEPARATOR, Theme, check_box, check_row,
+    choice, link_toggle, list_buttons, next_line, size, text, tr, unfold,
 };
-use editor_api::{ComponentLook, FieldKind, FieldLook, PanelContext, WorldView};
+use editor_api::{ComponentLook, FieldGroup, FieldKind, FieldLook, PanelContext, WorldView};
 use engine_api::ecs::Value;
 use scene_editor_types::{ToolSettings, layer_label, layer_names};
 use serde_json::Map;
@@ -48,6 +49,8 @@ pub enum Change {
 
 /// What the user chose for every value.
 pub struct Options<'a> {
+    /// Where it is remembered which groups are open.
+    pub folds: Id,
     /// What angles are multiples of, in degrees.
     pub angle_step: Option<f64>,
     /// Whether the axes of a scale keep their proportions. The user can change it.
@@ -62,15 +65,26 @@ pub struct Options<'a> {
 
 impl<'a> Options<'a> {
     /// What the fields of a value need.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where they are drawn.
+    /// * `ctx` - What the editor gives to the panel.
+    /// * `folds` - Where it is remembered which groups are open. The same for the component of
+    ///   every object, so that what is closed stays so.
+    /// * `look` - The one of the component.
+    /// * `value` - The component.
     pub fn read(
         ui: &Ui,
         ctx: &mut PanelContext<'a>,
+        folds: Id,
         look: Option<&ComponentLook>,
         value: &Value,
     ) -> Self {
         let files = FileChoices::read(ui, ctx, look, value);
         let settings = ctx.session.get_or_default::<ToolSettings>();
         Self {
+            folds,
             angle_step: settings.steps().map(|steps| f64::from(steps.angle)),
             links_scale: Cell::new(settings.links_scale),
             layers: layer_names(ctx.world),
@@ -124,14 +138,16 @@ impl Edit {
 
 /// What is known about a value, apart from the value.
 #[derive(Clone, Copy)]
-struct Field<'a> {
-    label: &'a str,
-    info: Option<&'static TypeInfo>,
+pub struct Field<'a> {
+    pub label: &'a str,
+    pub info: Option<&'static TypeInfo>,
     /// The one of a new component.
     default: Option<&'a Value>,
-    look: Option<&'a FieldLook>,
+    pub look: Option<&'a FieldLook>,
     /// What differs between the values that this one stands for, see [`differences`].
     mixed: &'a Value,
+    /// Where it is remembered whether it is open.
+    fold: Id,
     indent: f32,
     options: &'a Options<'a>,
 }
@@ -147,19 +163,12 @@ pub fn edit(
     mixed: &Value,
     options: &Options,
 ) -> Option<Edit> {
-    let field = Field {
-        label: tr("Value"),
-        info,
-        default,
-        look: None,
-        mixed,
-        indent: 0.0,
-        options,
-    };
+    let field = Field::whole(info, default, mixed, options);
     let looks = look.map_or(&[][..], |look| &look.fields);
     match (value, info) {
         (Value::Object(fields), None | Some(TypeInfo::Struct(_))) => {
-            edit_fields(ui, fields, field, looks)
+            let groups = look.map_or(&[][..], |look| &look.groups);
+            edit_fields(ui, fields, field, looks, groups)
         }
         (value, _) => edit_field(ui, value, field),
     }
@@ -179,17 +188,22 @@ fn edit_field(ui: &mut Ui, value: &mut Value, field: Field) -> Option<Edit> {
         }
         _ => {}
     }
+    let summary = closed_summary(value, field);
     match value {
         Value::Object(fields) => {
             let looks = field.look.map_or(&[][..], |look| &look.fields);
-            let content = |ui: &mut Ui| edit_fields(ui, fields, field.inside(), looks);
-            group(ui, field.label, field.indent, content)
+            let content = |ui: &mut Ui| edit_fields(ui, fields, field.inside(), looks, &[]);
+            fold(field.label, field, summary.as_deref())
+                .show(ui, content)
+                .flatten()
         }
-        Value::Array(items) if is_list(field.info) => edit_list(ui, items, field),
+        Value::Array(items) if is_list(field.info) => {
+            edit_list(ui, items, field, summary.as_deref())
+        }
         Value::Array(items) if !is_vector(items) => {
             let label = format!("{} ({})", field.label, items.len());
             let content = |ui: &mut Ui| edit_items(ui, items, field.inside());
-            group(ui, &label, field.indent, content)
+            fold(&label, field, None).show(ui, content).flatten()
         }
         _ => edit_line(ui, value, field, |ui, value| control(ui, value, field)),
     }
@@ -299,7 +313,12 @@ fn edit_choice(ui: &mut Ui, chosen: &mut String, field: Field) -> Option<Edit> {
     Some(Edit::default())
 }
 
-fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
+/// What the user can choose for a text, if a plugin gave a list: the values and their names.
+///
+/// # Arguments
+///
+/// * `field` - What is known about the text.
+pub fn choices<'a>(field: Field<'a>) -> Option<&'a [(String, String)]> {
     let look = field.look.filter(|look| look.choices.is_some())?;
     let mut all = field.options.choices.iter();
     let found = all.find(|it| it.name == look.name && it.label == look.label)?;
@@ -310,16 +329,6 @@ fn note(ui: &mut Ui, text: &str) -> Option<Edit> {
     let color = Theme::of(ui).muted;
     ui.label(RichText::new(text).color(color));
     None
-}
-
-fn group(
-    ui: &mut Ui,
-    label: &str,
-    indent: f32,
-    content: impl FnOnce(&mut Ui) -> Option<Edit>,
-) -> Option<Edit> {
-    let id = ui.scope_id().with("group");
-    section(ui, id, label, indent, content).flatten()
 }
 
 /// Of a value with others, as a value of the same shape: nothing where they are all the
@@ -374,7 +383,38 @@ fn part(mixed: &Value, index: impl Index) -> &Value {
 }
 
 impl<'a> Field<'a> {
-    fn is_mixed(self) -> bool {
+    /// What is known about a whole component.
+    ///
+    /// # Arguments
+    ///
+    /// * `info` - Its type, if it is known.
+    /// * `default` - The one of a new component.
+    /// * `mixed` - What differs between the objects, see [`differences`].
+    /// * `options` - What its fields need.
+    pub fn whole(
+        info: Option<&'static TypeInfo>,
+        default: Option<&'a Value>,
+        mixed: &'a Value,
+        options: &'a Options<'a>,
+    ) -> Self {
+        Self {
+            label: tr("Value"),
+            info,
+            default,
+            look: None,
+            mixed,
+            fold: options.folds,
+            indent: 0.0,
+            options,
+        }
+    }
+
+    /// Whether another object has a value of another shape, such as another variant.
+    pub fn is_unlike(self) -> bool {
+        self.mixed == &Value::Bool(true)
+    }
+
+    pub fn is_mixed(self) -> bool {
         !self.mixed.is_null()
     }
 
@@ -382,6 +422,15 @@ impl<'a> Field<'a> {
     fn is_changed(self, value: &Value) -> bool {
         self.default
             .is_some_and(|default| self.is_mixed() || default != value)
+    }
+
+    /// The same place, for a value of another type.
+    ///
+    /// # Arguments
+    ///
+    /// * `info` - The type, if it is known.
+    pub fn typed(self, info: Option<&'static TypeInfo>) -> Self {
+        Self { info, ..self }
     }
 
     /// What to show when there is no value.
@@ -397,6 +446,7 @@ impl<'a> Field<'a> {
             info: item_type(self.info, index),
             default: self.default.and_then(|default| default.get(index)),
             mixed: part(self.mixed, index),
+            fold: self.fold.with(index),
             ..self
         }
     }
@@ -420,27 +470,27 @@ impl<'a> Field<'a> {
     }
 }
 
-fn path(info: Option<&TypeInfo>) -> &str {
+pub fn path(info: Option<&TypeInfo>) -> &str {
     info.map_or("", |info| info.type_path())
 }
 
-fn is_handle(info: Option<&TypeInfo>) -> bool {
+pub fn is_handle(info: Option<&TypeInfo>) -> bool {
     path(info).ends_with("::Entity")
 }
 
-fn is_color(field: Field) -> bool {
+pub fn is_color(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Color)
 }
 
 /// Of the file that a field refers to.
-fn file_kind(field: Field) -> Option<&'static str> {
+pub fn file_kind(field: Field) -> Option<&'static str> {
     match field.look?.kind {
         FieldKind::File(kind) => Some(kind),
         _ => None,
     }
 }
 
-fn is_layer(field: Field) -> bool {
+pub fn is_layer(field: Field) -> bool {
     field.look.is_some_and(|look| look.kind == FieldKind::Layer)
 }
 
@@ -449,7 +499,7 @@ fn is_scale(field: Field) -> bool {
 }
 
 /// Whether the user can add and remove items.
-fn is_list(info: Option<&TypeInfo>) -> bool {
+pub fn is_list(info: Option<&TypeInfo>) -> bool {
     matches!(info, Some(TypeInfo::List(_)))
 }
 
@@ -458,7 +508,7 @@ fn is_vector(items: &[Value]) -> bool {
     !items.is_empty() && items.len() <= MAX_VECTOR && items.iter().all(Value::is_number)
 }
 
-fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'static TypeInfo> {
+pub fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'static TypeInfo> {
     match info? {
         TypeInfo::Struct(info) => info.field(name).and_then(NamedField::type_info),
         TypeInfo::Map(info) => info.value_info(),
@@ -467,7 +517,7 @@ fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'static Ty
 }
 
 /// Type of an item of a list, or of a number of a vector.
-fn item_type(info: Option<&'static TypeInfo>, index: usize) -> Option<&'static TypeInfo> {
+pub fn item_type(info: Option<&'static TypeInfo>, index: usize) -> Option<&'static TypeInfo> {
     match info? {
         // The types of glam are saved as a list of numbers, all of the same type.
         TypeInfo::Struct(info) => {
@@ -483,48 +533,175 @@ fn item_type(info: Option<&'static TypeInfo>, index: usize) -> Option<&'static T
 }
 
 /// Shows fields in the order of the code, then the others.
+///
+/// # Arguments
+///
+/// * `ui` - Where they are drawn.
+/// * `fields` - The values, by name.
+/// * `owner` - What is known about the structure.
+/// * `looks` - Those of its fields.
+/// * `groups` - The fields that show together.
 fn edit_fields(
     ui: &mut Ui,
     fields: &mut Map<String, Value>,
     owner: Field,
     looks: &[FieldLook],
+    groups: &[FieldGroup],
 ) -> Option<Edit> {
     let names = match owner.info {
         Some(TypeInfo::Struct(info)) => info.field_names(),
         _ => &[],
     };
     let type_of = |name: &str| field_type(owner.info, name);
-    edit_named(ui, fields, owner, names, looks, type_of)
+    let parts = named_parts(fields, names, groups);
+    edit_named(ui, parts, owner, looks, type_of)
 }
 
+/// A field, or several of them below a title.
+enum Part<'a> {
+    Field(&'a str, &'a mut Value),
+    Group(&'static str, Vec<(&'a str, &'a mut Value)>),
+}
+
+/// Sorts the fields in the order of the code, then the others. A group is where its last field
+/// would be.
+///
+/// # Arguments
+///
+/// * `fields` - The values, by name.
+/// * `names` - Those of the fields, in the order of the code.
+/// * `groups` - Those that show together.
+fn named_parts<'a>(
+    fields: &'a mut Map<String, Value>,
+    names: &[&str],
+    groups: &[FieldGroup],
+) -> Vec<Part<'a>> {
+    let position = |name: &str| names.iter().position(|known| *known == name);
+    let position = |name: &str| position(name).unwrap_or(names.len());
+    let mut waiting: Vec<_> = groups.iter().map(|group| (group, Vec::new())).collect();
+    let mut parts = Vec::new();
+    for (name, value) in fields {
+        let place = position(name);
+        let group = |(group, _): &&mut (&FieldGroup, Vec<_>)| group.fields.contains(&&**name);
+        match waiting.iter_mut().find(group) {
+            Some((_, inside)) => inside.push((place, &**name, value)),
+            None => parts.push((place, Part::Field(name, value))),
+        }
+    }
+    for (group, mut inside) in waiting {
+        inside.sort_by_key(|(place, ..)| *place);
+        let Some((last, ..)) = inside.last() else {
+            continue;
+        };
+        let last = *last;
+        let inside = inside.into_iter().map(|(_, name, value)| (name, value));
+        parts.push((last, Part::Group(group.label, inside.collect())));
+    }
+    parts.sort_by_key(|(place, _)| *place);
+    parts.into_iter().map(|(_, part)| part).collect()
+}
+
+/// Shows fields and groups, in this order.
+///
+/// # Arguments
+///
+/// * `ui` - Where they are drawn.
+/// * `parts` - The values, sorted.
+/// * `owner` - What is known about the structure.
+/// * `looks` - Those of its fields.
+/// * `type_of` - Gives the type of a field.
 fn edit_named(
     ui: &mut Ui,
-    fields: &mut Map<String, Value>,
+    parts: Vec<Part>,
     owner: Field,
-    names: &[&str],
     looks: &[FieldLook],
     type_of: impl Fn(&str) -> Option<&'static TypeInfo>,
 ) -> Option<Edit> {
-    let mut fields: Vec<_> = fields.iter_mut().collect();
-    let position = |name: &str| names.iter().position(|known| *known == name);
-    fields.sort_by_key(|(name, _)| position(name).unwrap_or(names.len()));
+    let edit_one = |ui: &mut Ui, name: &str, value: &mut Value, indent| {
+        named_field(name, owner, looks, &type_of, |field| {
+            let field = Field { indent, ..field };
+            let edit = ui.push_id(name, |ui| edit_field(ui, value, field));
+            edit.inner.map(|edit| edit.inside(name))
+        })
+    };
     let mut result = None;
-    for (name, value) in fields {
-        let look = looks.iter().find(|look| look.name == name);
-        let label = look.map_or_else(|| label(name), |look| tr(look.label).to_owned());
-        let field = Field {
-            label: &label,
-            info: type_of(name),
-            default: owner.default.and_then(|default| default.get(name)),
-            look,
-            mixed: part(owner.mixed, name),
-            indent: owner.indent,
-            options: owner.options,
+    for part in parts {
+        let edit = match part {
+            Part::Field(name, value) => edit_one(ui, name, value, owner.indent),
+            Part::Group(title, fields) => {
+                let texts = fields.iter().filter_map(|(name, value)| {
+                    named_field(name, owner, looks, &type_of, |field| summary(value, field))
+                });
+                let texts = texts.collect::<Vec<_>>().join(SEPARATOR);
+                let id = owner.fold.with(("group", title));
+                let title = Fold::new(id, tr(title)).indent(owner.indent);
+                let content = |ui: &mut Ui| {
+                    let indent = owner.indent + size::INDENT;
+                    let edits = fields.into_iter();
+                    let edits = edits.map(|(name, value)| edit_one(ui, name, value, indent));
+                    edits.fold(None, Option::or)
+                };
+                title.closed(&texts).show(ui, content).flatten()
+            }
         };
-        let edit = ui.push_id(name, |ui| edit_field(ui, value, field));
-        result = result.or(edit.inner.map(|edit| edit.inside(name)));
+        result = result.or(edit);
     }
     result
+}
+
+/// Finds what is known about a field of a structure.
+///
+/// # Arguments
+///
+/// * `name` - The one of the field, in the code.
+/// * `owner` - The structure.
+/// * `looks` - Those of its fields.
+/// * `type_of` - Gives the type of a field.
+/// * `then` - What to do with it.
+pub fn named_field<R>(
+    name: &str,
+    owner: Field,
+    looks: &[FieldLook],
+    type_of: impl Fn(&str) -> Option<&'static TypeInfo>,
+    then: impl FnOnce(Field) -> R,
+) -> R {
+    let look = looks.iter().find(|look| look.name == name);
+    let label = look.map_or_else(|| label(name), |look| tr(look.label).to_owned());
+    then(Field {
+        label: &label,
+        info: type_of(name),
+        default: owner.default.and_then(|default| default.get(name)),
+        look,
+        mixed: part(owner.mixed, name),
+        fold: owner.fold.with(name),
+        ..owner
+    })
+}
+
+/// The title of a structure or of a list.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
+/// * `field` - The structure or the list.
+/// * `summary` - Of its values, if it starts closed.
+fn fold<'a>(label: &'a str, field: Field, summary: Option<&'a str>) -> Fold<'a> {
+    let title = Fold::new(field.fold, label).indent(field.indent);
+    match summary {
+        Some(summary) => title.closed(summary),
+        None => title,
+    }
+}
+
+/// The summary of a structure or of a list, if it starts closed.
+///
+/// # Arguments
+///
+/// * `value` - The structure or the list.
+/// * `field` - What is known about it.
+fn closed_summary(value: &Value, field: Field) -> Option<String> {
+    let is_closed = field.look.is_some_and(|look| look.is_closed);
+    is_closed.then(|| summary(value, field).unwrap_or_default())
 }
 
 /// `field_of_view` becomes "Field of view".
@@ -553,17 +730,36 @@ fn edit_items(ui: &mut Ui, items: &mut [Value], owner: Field) -> Option<Edit> {
 }
 
 /// A list whose items can be added, removed and moved.
-fn edit_list(ui: &mut Ui, items: &mut Vec<Value>, field: Field) -> Option<Edit> {
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `items` - The list.
+/// * `field` - What is known about it.
+/// * `summary` - What it says while it is closed. `None` if it starts open.
+fn edit_list(
+    ui: &mut Ui,
+    items: &mut Vec<Value>,
+    field: Field,
+    summary: Option<&str>,
+) -> Option<Edit> {
     let title = next_line(ui, size::ROW);
-    let label = format!("{} ({})", field.label, items.len());
-    let content = |ui: &mut Ui| edit_list_items(ui, items, field);
-    let edit = group(ui, &label, field.indent, content);
-    let first = item_type(field.info, 0).and_then(|info| first_item(info, field.look));
-    let first = first.filter(|_| items.len() < MAX_ITEMS);
     let default = field.default.and_then(Value::as_array);
     let is_changed = default.is_some_and(|default| field.is_mixed() || default != items);
+    let label = match summary {
+        Some(_) => field.label.to_owned(),
+        None => format!("{} ({})", field.label, items.len()),
+    };
+    let content = |ui: &mut Ui| edit_list_items(ui, items, field);
+    let title_line = fold(&label, field, summary).buttons(1 + u8::from(is_changed));
+    let edit = title_line.show(ui, content).flatten();
+    let first = item_type(field.info, 0).and_then(|info| first_item(info, field.look));
+    let first = first.filter(|_| items.len() < MAX_ITEMS);
     match list_buttons(ui, title, field.label, first.is_some(), is_changed) {
-        Some(ListAction::Add) => Some(change_list(items, ListChange::Add(first?))),
+        Some(ListAction::Add) => {
+            unfold(ui, field.fold);
+            Some(change_list(items, ListChange::Add(first?)))
+        }
         Some(ListAction::Reset) => {
             items.clone_from(default?);
             Some(Edit::default())
@@ -733,7 +929,8 @@ fn edit_variant(
     match (variant, content) {
         (VariantInfo::Struct(info), Value::Object(fields)) => {
             let type_of = |name: &str| info.field(name).and_then(NamedField::type_info);
-            edit_named(ui, fields, field, info.field_names(), &[], type_of)
+            let parts = named_parts(fields, info.field_names(), &[]);
+            edit_named(ui, parts, field, &[], type_of)
         }
         (VariantInfo::Tuple(info), content) if info.field_len() == 1 => {
             let info = info.field_at(0)?.type_info();

@@ -19,7 +19,7 @@ fn main() -> ExitCode {
 }
 
 fn start() -> Result<(), Box<dyn Error>> {
-    let arguments = Arguments::parse(std::env::args())?;
+    let arguments = Arguments::parse(std::env::args_os())?;
     if arguments.launch != Launch::Alone {
         return Err("use `player` to play with others, or the workspace `Network`".into());
     }

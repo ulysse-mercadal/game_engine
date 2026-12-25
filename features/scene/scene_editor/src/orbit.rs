@@ -121,11 +121,11 @@ impl Orbit {
                 let reach = PLAN_REACH.max(self.distance * 10.0);
                 let lens = Lens::Orthographic {
                     height: self.height(),
-                    far: reach,
+                    far: self.distance + reach,
                 };
                 // A plan has to show what is in front of the target too, even behind the
                 // eye. Moving the eye away instead would make it shake.
-                (lens, -reach)
+                (lens, self.distance - reach)
             }
             false => {
                 let field_of_view = FIELD_OF_VIEW;
@@ -163,6 +163,21 @@ mod tests {
         let place = orbit.viewpoint().place;
         let ahead = place.transform_point3(Vec3::NEG_Z * orbit.distance);
         assert!(ahead.distance(orbit.target) < 1e-4);
+    }
+
+    /// What depends on the distance, such as shadows, looks at the middle of a plan.
+    #[test]
+    fn a_plan_is_around_its_target() {
+        let mut orbit = Orbit::default();
+        orbit.focus(Vec3::new(1.0, 2.0, 3.0), 50.0);
+        orbit.look_from(Side::Top);
+        let viewpoint = orbit.viewpoint();
+        let Lens::Orthographic { far, .. } = viewpoint.lens else {
+            panic!("it is a plan");
+        };
+        let middle = Vec3::NEG_Z * (viewpoint.near + far) / 2.0;
+        let middle = viewpoint.place.transform_point3(middle);
+        assert!(middle.distance(orbit.target) < 1e-3, "{middle}");
     }
 
     #[test]

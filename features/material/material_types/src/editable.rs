@@ -5,7 +5,10 @@ use crate::{
 };
 use engine_api::{Assets, Batch, Command};
 use scene_types::{Image, Material, MaterialImages};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Bytes of the name of a new file. Disks refuse more than 255, with the number and the extension.
+const LONGEST_NAME: usize = 200;
 
 /// Whether the user can change this material: those of a model are read again with it.
 ///
@@ -128,7 +131,7 @@ fn short_name(name: &str) -> &str {
     last.rsplit_once('.').map_or(last, |(start, _)| start)
 }
 
-/// A path that no asset and no file has. It looks like `name`.
+/// A path that no asset and no file has, even with other capitals. It looks like `name`.
 ///
 /// # Arguments
 ///
@@ -150,19 +153,19 @@ pub fn free_path(assets: &Assets, folder: &str, name: &str, extension: &str) -> 
 /// * `extension` - Without the dot.
 /// * `taken` - The paths to avoid.
 fn free_path_among<'a>(
-    assets: &Assets,
+    assets: &'a Assets,
     folder: &str,
     name: &str,
     extension: &str,
-    taken: impl IntoIterator<Item = &'a String> + Clone,
+    taken: impl IntoIterator<Item = &'a String>,
 ) -> String {
     let name = file_name(name);
-    let is_free = |path: &String| {
-        assets.get::<Image>(path).is_none()
-            && assets.get::<Material>(path).is_none()
-            && !taken.clone().into_iter().any(|other| other == path)
-            && !assets.folder.join(path).exists()
-    };
+    let images = assets.names::<Image>().into_iter();
+    let known = images.chain(assets.names::<Material>());
+    let known = known.chain(taken.into_iter().map(String::as_str));
+    let known: BTreeSet<_> = known.map(str::to_lowercase).collect();
+    let is_free =
+        |path: &String| !known.contains(&path.to_lowercase()) && !assets.folder.join(path).exists();
     let numbered = (2..).map(|number| format!("{folder}/{name} {number}.{extension}"));
     let mut paths = std::iter::once(format!("{folder}/{name}.{extension}")).chain(numbered);
     paths.find(is_free).expect("there is always another number")
@@ -176,7 +179,8 @@ fn free_path_among<'a>(
 fn file_name(name: &str) -> String {
     let is_refused = |letter: char| letter.is_control() || r#"/\:*?"<>|."#.contains(letter);
     let name = name.replace(is_refused, "_");
-    match name.trim() {
+    let name = name.trim();
+    match name[..name.floor_char_boundary(LONGEST_NAME)].trim_end() {
         "" => "Untitled".to_owned(),
         name => name.to_owned(),
     }
@@ -224,6 +228,20 @@ mod tests {
         };
         let entity = world.spawn(object).unwrap();
         (world, entity)
+    }
+
+    /// Some disks do not tell `Wood` from `wood`, and refuse names of more than 255 bytes.
+    #[test]
+    fn a_new_name_works_on_every_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut assets = Assets::default();
+        assets.folder = folder.path().to_owned();
+        assets.insert("materials/Wood.material", Material::default());
+        let path = free_path(&assets, MATERIAL_FOLDER, "wood", EXTENSION);
+        assert_eq!(path, "materials/wood 2.material");
+        let path = free_path(&assets, MATERIAL_FOLDER, &"é".repeat(300), EXTENSION);
+        std::fs::create_dir(folder.path().join(MATERIAL_FOLDER)).unwrap();
+        std::fs::write(folder.path().join(path), "").unwrap();
     }
 
     #[test]

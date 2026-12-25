@@ -1,6 +1,6 @@
 use crate::fields::{Change, Edit};
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Edited, Number as Control, color, number, vector};
+use editor_api::ui_kit::{Edited, Number as Control, color, color_code, number, vector};
 use editor_api::{FieldKind, FieldLook};
 use engine_api::ecs::Value;
 use glam::{EulerRot, Quat};
@@ -80,7 +80,7 @@ pub fn edit_rotation(
     };
     let shown = angles.map(|angle| (!is_mixed).then_some(f64::from(angle)));
     let (index, edited) = vector(ui, name, &shown, &control)?;
-    angles[index] = edited.value as f32;
+    angles[index] = Some(edited.value as f32).filter(|angle| angle.is_finite())?;
     ui.data_mut(|data| data.insert_temp(id, angles));
     items.clone_from_slice(&saved(from_angles(angles)));
     let angle = Angle {
@@ -155,6 +155,31 @@ fn from_screen(shown: u8) -> f64 {
         true => shown / 12.92,
         false => ((shown + 0.055) / 1.055).powf(2.4),
     }
+}
+
+/// A number as its field shows it, for a summary.
+///
+/// # Arguments
+///
+/// * `value` - What is saved.
+/// * `kind` - Its Rust type.
+/// * `look` - The one of its field.
+pub fn number_text(value: &Number, kind: &str, look: Option<&FieldLook>) -> String {
+    let shown = value.as_f64().unwrap_or_default() * scale(look);
+    let Control { unit, decimals, .. } = control(value, kind, look);
+    let space = if matches!(unit, "" | "°") { "" } else { " " };
+    format!("{shown:.decimals$}{space}{unit}")
+}
+
+/// A linear color as its field shows it, for a summary.
+///
+/// # Arguments
+///
+/// * `items` - Red, green and blue.
+pub fn color_text(items: &[Value]) -> String {
+    let parts = items.iter().filter_map(Value::as_f64).map(to_screen);
+    let parts: Vec<_> = parts.collect();
+    parts.try_into().map(color_code).unwrap_or_default()
 }
 
 /// From what is saved to what the user sees.
