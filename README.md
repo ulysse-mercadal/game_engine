@@ -121,6 +121,11 @@ the window needs the library `xkbcommon-x11` under X11.
   Double-click it to add it to the scene, or to open it if it is a scene. `Import` copies
   files of the disk in the project, with those they need. So does dropping them on the
   window, except under Wayland.
+- Animate in the workspace `Animation`, with the gestures and the keys of Blender. Press I to
+  add keys where the selected objects are, or choose any other property in the list at the top
+  of the timeline. Then G moves the keys, S scales them, Shift+D duplicates them, T chooses the
+  interpolation and V the handles. The right button of the mouse opens the list of everything
+  else, and the tab `Curves` shows the values. Space plays the animation.
 - Go from one workspace to another with the tabs at the top, or with Ctrl+Page Up and
   Ctrl+Page Down. Each one has the panels that its task needs, arranged as you left them.
 - Drag tabs to arrange the panels. The layout is kept for the next time, and so are the
@@ -256,6 +261,18 @@ To see a model with the default pipeline, without a window:
 ```sh
 build/dev/cargo/debug/snapshot model.glb image.png
 ```
+
+## Animating
+
+The component `Curves` gives the value of properties at each frame. A curve can drive any
+number, angle, vector or switch of any component, that the plugin `animation` finds from its
+type. In a game, `Playback` plays them, and `Timeline` holds the length and the rate of the
+scene.
+
+The ways to go from a key to the next one fill the extension point `Interpolations`, and what
+transforms a whole curve, such as noise or cycles, fills `CurveModifiers`. `easing` and
+`curve_modifiers` do only that. The editor builds the menus and the fields from them, so a new
+one needs nothing else. Bones and animations of imported models are not supported yet.
 
 ## Tests
 
