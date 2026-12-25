@@ -6,7 +6,7 @@ use syn::visit::{self, Visit};
 use syn::{ExprForLoop, ExprIf, ExprLoop, ExprMatch, ExprWhile, Item};
 
 /// How many conditions and loops can be inside each other.
-const DEEPEST: usize = 3;
+pub const DEEPEST: usize = 3;
 
 /// Finds the first place of a function that is inside too many conditions and loops.
 ///
@@ -19,11 +19,17 @@ pub fn check(function: &Function<'_>) -> Option<Problem> {
     let place = depth.too_deep?;
     Some(Problem {
         line: place.start().line,
-        message: format!(
-            "`{}` has more than {DEEPEST} conditions and loops inside each other",
-            function.signature.ident
-        ),
+        message: message(&function.signature.ident.to_string()),
     })
+}
+
+/// What to say about a function that goes too deep.
+///
+/// # Arguments
+///
+/// * `function` - Name of the function.
+pub fn message(function: &str) -> String {
+    format!("`{function}` has more than {DEEPEST} conditions and loops inside each other")
 }
 
 /// Counts the conditions and loops around the code it goes through.

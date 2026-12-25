@@ -4,8 +4,7 @@ In the spirit of the Epitech style, for Rust: short functions that do one thing,
 reads without comments, and everything documented. There is no header at the top of files,
 and no fixed limit on the length of lines and functions.
 
-A rule marked ✔ is checked by the tests, for the files that already follow it (see
-[Checking](#checking)). The others are for reviews.
+A rule marked ✔ is checked by the tests (see [Checking](#checking)). The others are for reviews.
 
 ## Functions
 
@@ -49,6 +48,13 @@ pub fn translate(object: &mut Object, offset: Vec3) -> Result<Vec3, Locked> {
   what the code does. The ones that say why go in the documentation of the function.
 - ✔ The only exception is `// SAFETY:` in front of `unsafe`, which Clippy asks for.
 
+## Shaders
+
+- ✔ The rules are almost the same in WGSL: `///` above every function, even without
+  arguments, no comment inside, and at most 3 conditions and loops inside each other.
+- The arguments of `@vertex`, `@fragment` and `@compute` functions are not described: no
+  function of the shader gives them, they come from the pipeline.
+
 ## Names
 
 - `snake_case` for functions, variables and files, `CamelCase` for types, `UPPER_CASE` for
@@ -74,5 +80,5 @@ pub fn translate(object: &mut Object, offset: Vec3) -> Result<Vec3, Locked> {
 cargo run -p coding_style -- features/light core/ecs/src/event.rs
 ```
 
-It lists what to change in these files and folders. The tests check every Rust file of the
-project.
+It lists what to change in these files and folders. The tests check every Rust file and every
+shader of the project.

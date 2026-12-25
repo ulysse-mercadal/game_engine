@@ -74,18 +74,7 @@ fn merge_faces(
         Some([faces.next()?, faces.next()?])
     });
     let group = groups(mesh.count(Domain::Face), links);
-    let mut around: HashMap<u32, HashMap<u32, u32>> = HashMap::new();
-    let mut sizes = vec![0; group.len()];
-    for corner in 0..mesh.count(Domain::Corner) as u32 {
-        let group = group[topology.corner_face(corner) as usize];
-        if !removed[mesh.corner_edge(corner) as usize] {
-            sizes[group as usize] += 1;
-            let corners = around.entry(group).or_default();
-            if corners.insert(mesh.corner_vertex(corner), corner).is_some() {
-                return Err(has_hole());
-            }
-        }
-    }
+    let around = corners_around(mesh, topology, removed, &group)?;
     let mut builder = MeshBuilder::new(mesh);
     let vertices = (0..mesh.count(Domain::Vertex) as u32).map(|vertex| {
         let edges = topology.vertex_edges(vertex);
@@ -111,19 +100,7 @@ fn merge_faces(
         let Some(start) = start.or_else(|| corners.values().min().copied()) else {
             continue;
         };
-        let mut ring = vec![start];
-        loop {
-            let last = ring[ring.len() - 1];
-            let end = mesh.corner_vertex(topology.next(last));
-            let next = *corners.get(&end).ok_or_else(has_hole)?;
-            if next == start {
-                break;
-            }
-            ring.push(next);
-        }
-        if ring.len() != sizes[face as usize] {
-            return Err(has_hole());
-        }
+        let ring = ring_from(mesh, topology, corners, start)?;
         let ring = ring.into_iter().filter_map(|corner| {
             let vertex = vertices[mesh.corner_vertex(corner) as usize]?;
             Some((vertex, Mix::copy(corner)))
@@ -131,6 +108,71 @@ fn merge_faces(
         builder.face(ring, Mix::copy(face));
     }
     Ok(builder.finish())
+}
+
+/// The corners around each group of faces, by vertex. Those of the edges that go are left out.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `removed` - Whether each edge goes.
+/// * `group` - The group of each face.
+///
+/// # Errors
+///
+/// Fails if a group goes twice through the same vertex.
+fn corners_around(
+    mesh: &EditMesh,
+    topology: &Topology,
+    removed: &[bool],
+    group: &[u32],
+) -> Result<HashMap<u32, HashMap<u32, u32>>, OperationError> {
+    let mut around: HashMap<u32, HashMap<u32, u32>> = HashMap::new();
+    for corner in 0..mesh.count(Domain::Corner) as u32 {
+        let group = group[topology.corner_face(corner) as usize];
+        if !removed[mesh.corner_edge(corner) as usize] {
+            let corners = around.entry(group).or_default();
+            if corners.insert(mesh.corner_vertex(corner), corner).is_some() {
+                return Err(has_hole());
+            }
+        }
+    }
+    Ok(around)
+}
+
+/// The corners around a group of faces, in order.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `corners` - The corners, by vertex.
+/// * `start` - The first one.
+///
+/// # Errors
+///
+/// Fails if they do not all make a single ring.
+fn ring_from(
+    mesh: &EditMesh,
+    topology: &Topology,
+    corners: &HashMap<u32, u32>,
+    start: u32,
+) -> Result<Vec<u32>, OperationError> {
+    let mut ring = vec![start];
+    loop {
+        let last = ring[ring.len() - 1];
+        let end = mesh.corner_vertex(topology.next(last));
+        let next = *corners.get(&end).ok_or_else(has_hole)?;
+        if next == start {
+            break;
+        }
+        ring.push(next);
+    }
+    match ring.len() == corners.len() {
+        true => Ok(ring),
+        false => Err(has_hole()),
+    }
 }
 
 /// The ends of an edge once the vertices that are gone do not cut it anymore. `None` if nothing

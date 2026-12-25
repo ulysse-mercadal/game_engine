@@ -6,10 +6,13 @@ mod functions;
 mod nesting;
 pub mod repository;
 mod sections;
+mod shaders;
 
 use proc_macro2::TokenStream;
 use std::fmt;
 use std::str::FromStr;
+
+pub use shaders::check as check_shader;
 
 /// A place that breaks a rule.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,7 +29,7 @@ impl fmt::Display for Problem {
     }
 }
 
-/// Finds what breaks the rules in a file, from top to bottom.
+/// Finds what breaks the rules in a Rust file, from top to bottom.
 ///
 /// # Arguments
 ///

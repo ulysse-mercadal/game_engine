@@ -1,7 +1,17 @@
 const PI: f32 = 3.14159265;
 
-// Metallic-roughness model of glTF: Lambert for what enters the surface, GGX for what
-// bounces on it.
+/// The part of a light that goes to the eye, with the metallic-roughness model of glTF: Lambert
+/// for what enters the surface, GGX for what bounces on it.
+///
+/// The roughness is never 0, because a perfectly smooth surface would reflect a light as an
+/// infinitely small dot. The reflection of a large light is larger, but not brighter as a
+/// whole.
+///
+/// # Arguments
+///
+/// * `surface` - What the material says about the point.
+/// * `light` - The light that comes there.
+/// * `eye` - Direction of the eye, with a length of 1.
 fn reflected(surface: SurfaceOutput, light: Incoming, eye: vec3f) -> vec3f {
     let normal = surface.normal;
     let to_light = dot(normal, light.direction);
@@ -12,12 +22,10 @@ fn reflected(surface: SurfaceOutput, light: Incoming, eye: vec3f) -> vec3f {
     let middle = normalize(brightest(light, reflect(-eye, normal)) + eye);
     let to_middle = saturate(dot(normal, middle));
 
-    // A perfectly smooth surface would reflect a light as an infinitely small dot.
     let roughness = max(surface.roughness, 0.045);
     let alpha = roughness * roughness;
     let alpha_squared = alpha * alpha;
     let spread = to_middle * to_middle * (alpha_squared - 1.0) + 1.0;
-    // A larger reflection is not brighter as a whole.
     let widened = saturate(alpha + 0.5 * light.size);
     let dimming = alpha * alpha / (widened * widened);
     let distribution = dimming * alpha_squared / (PI * spread * spread);
@@ -32,8 +40,13 @@ fn reflected(surface: SurfaceOutput, light: Incoming, eye: vec3f) -> vec3f {
     return (diffuse + fresnel * distribution * shadowing) * to_light;
 }
 
-// Towards the part of the light that the surface reflects the most: the closest one to
-// the direction where the eye would see it in a mirror.
+/// Towards the part of the light that the surface reflects the most: the closest one to the
+/// direction where the eye would see it in a mirror.
+///
+/// # Arguments
+///
+/// * `light` - The light.
+/// * `mirror` - This direction, with a length of 1.
 fn brightest(light: Incoming, mirror: vec3f) -> vec3f {
     let gap = dot(light.direction, mirror) * mirror - light.direction;
     let part = saturate(light.size / max(length(gap), 0.0001));

@@ -103,68 +103,17 @@ impl Area {
         });
         let pointer = ui.input(|input| input.pointer.latest_pos());
         let pointer = pointer.filter(|_| !is_left)?;
+        let mut finder = Finder {
+            picker,
+            edited,
+            domain,
+            commands,
+        };
         match self {
-            Self::Box { start, mode } => {
-                let start = start.or(ui.input(|input| {
-                    let is_pressed = input.pointer.primary_pressed();
-                    is_pressed.then_some(pointer)
-                }));
-                let Some(start) = start else {
-                    draw_cross(ui, area, pointer);
-                    return Some(Self::Box { start, mode });
-                };
-                let shape = Rect::from_two_pos(start, pointer);
-                if ui.input(|input| input.pointer.primary_down()) {
-                    let painter = ui.painter_at(area);
-                    let fill = view::SELECTION.gamma_multiply(0.12);
-                    painter.rect(shape, 0.0, fill, line(), StrokeKind::Inside);
-                    let start = Some(start);
-                    return Some(Self::Box { start, mode });
-                }
-                let found = picker.inside(domain, Zone::Box(shape));
-                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
-                    write(commands, edited, &selection, None);
-                }
-                None
-            }
-            Self::Lasso { mut line, mode } => {
-                let last = line.last();
-                if last.is_none_or(|last| last.distance(pointer) >= LASSO_STEP) {
-                    line.push(pointer);
-                }
-                if ui.input(|input| input.pointer.secondary_down()) {
-                    draw_loop(ui, area, &line);
-                    return Some(Self::Lasso { line, mode });
-                }
-                let found = picker.inside(domain, Zone::Lasso(&line));
-                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
-                    write(commands, edited, &selection, None);
-                }
-                None
-            }
+            Self::Box { start, mode } => finder.follow_box(ui, area, pointer, start, mode),
+            Self::Lasso { line, mode } => finder.follow_lasso(ui, area, pointer, line, mode),
             Self::Brush { radius, stroke } => {
-                let turned: f32 = ui.input(|input| input.events.iter().map(wheel).sum());
-                let radius = (radius * 1.1_f32.powf(turned)).max(SMALLEST_BRUSH);
-                let painter = ui.painter_at(area);
-                painter.circle_stroke(pointer, radius, line());
-                let input = ui.input(|input| {
-                    let is_down = input.pointer.primary_down() || input.pointer.middle_down();
-                    let is_down = is_down && area.contains(pointer);
-                    is_down.then(|| input.modifiers.shift || input.pointer.middle_down())
-                });
-                let Some(removes) = input else {
-                    let stroke = None;
-                    return Some(Self::Brush { radius, stroke });
-                };
-                let frame = ui.ctx().cumulative_frame_nr();
-                let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
-                let mode = if removes { Mode::Remove } else { Mode::Add };
-                let found = picker.inside(domain, Zone::Circle(pointer, radius));
-                if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
-                    write(commands, edited, &selection, Some(stroke));
-                }
-                let stroke = Some(stroke);
-                Some(Self::Brush { radius, stroke })
+                Some(finder.follow_brush(ui, area, pointer, radius, stroke))
             }
         }
     }
@@ -179,6 +128,138 @@ fn wheel(event: &Event) -> f32 {
     match event {
         Event::MouseWheel { delta, .. } => delta.y.clamp(-1.0, 1.0),
         _ => 0.0,
+    }
+}
+
+/// Finds the elements in an area, and selects them.
+struct Finder<'a, 'b> {
+    picker: &'a Picker<'b>,
+    edited: &'a Edited,
+    domain: Domain,
+    commands: &'a mut Commands,
+}
+
+impl Finder<'_, '_> {
+    /// Selects what is in a part of the view.
+    ///
+    /// # Arguments
+    ///
+    /// * `zone` - The part of the view.
+    /// * `mode` - What happens to the elements that are found.
+    /// * `stroke` - What is painted now, if it is with a brush.
+    fn select(&mut self, zone: Zone, mode: Mode, stroke: Option<Id>) {
+        let found = self.picker.inside(self.domain, zone);
+        if let Some(selection) = selected(&self.edited.mesh, self.domain, &found, mode) {
+            write(self.commands, self.edited, &selection, stroke);
+        }
+    }
+
+    /// Draws a box from where the button is pressed, and selects what is inside once it is
+    /// released. Returns the box while it goes on.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is in the window.
+    /// * `pointer` - Where the mouse is.
+    /// * `start` - Where the box starts. `None` until the button is pressed.
+    /// * `mode` - What happens to the elements inside.
+    fn follow_box(
+        &mut self,
+        ui: &Ui,
+        area: Rect,
+        pointer: Pos2,
+        start: Option<Pos2>,
+        mode: Mode,
+    ) -> Option<Area> {
+        let start = start.or(ui.input(|input| {
+            let is_pressed = input.pointer.primary_pressed();
+            is_pressed.then_some(pointer)
+        }));
+        let Some(start) = start else {
+            draw_cross(ui, area, pointer);
+            return Some(Area::Box { start, mode });
+        };
+        let shape = Rect::from_two_pos(start, pointer);
+        if ui.input(|input| input.pointer.primary_down()) {
+            let painter = ui.painter_at(area);
+            let fill = view::SELECTION.gamma_multiply(0.12);
+            painter.rect(shape, 0.0, fill, line(), StrokeKind::Inside);
+            let start = Some(start);
+            return Some(Area::Box { start, mode });
+        }
+        self.select(Zone::Box(shape), mode, None);
+        None
+    }
+
+    /// Draws a lasso where the mouse goes, and selects what is inside once the button is
+    /// released. Returns the lasso while it goes on.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is in the window.
+    /// * `pointer` - Where the mouse is.
+    /// * `points` - Where the mouse went.
+    /// * `mode` - What happens to the elements inside.
+    fn follow_lasso(
+        &mut self,
+        ui: &Ui,
+        area: Rect,
+        pointer: Pos2,
+        mut points: Vec<Pos2>,
+        mode: Mode,
+    ) -> Option<Area> {
+        let last = points.last();
+        if last.is_none_or(|last| last.distance(pointer) >= LASSO_STEP) {
+            points.push(pointer);
+        }
+        if ui.input(|input| input.pointer.secondary_down()) {
+            draw_loop(ui, area, &points);
+            return Some(Area::Lasso { line: points, mode });
+        }
+        self.select(Zone::Lasso(&points), mode, None);
+        None
+    }
+
+    /// Selects what is under a circle while the button is pressed, or removes it from the selection
+    /// with the shift key or the middle button. The wheel changes the size of the circle. Returns
+    /// the brush, which goes on until the user leaves it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `area` - Where the view is in the window.
+    /// * `pointer` - Where the mouse is.
+    /// * `radius` - The one of the circle.
+    /// * `stroke` - What is painted now, while the button is pressed.
+    fn follow_brush(
+        &mut self,
+        ui: &Ui,
+        area: Rect,
+        pointer: Pos2,
+        radius: f32,
+        stroke: Option<Id>,
+    ) -> Area {
+        let turned: f32 = ui.input(|input| input.events.iter().map(wheel).sum());
+        let radius = (radius * 1.1_f32.powf(turned)).max(SMALLEST_BRUSH);
+        let painter = ui.painter_at(area);
+        painter.circle_stroke(pointer, radius, line());
+        let input = ui.input(|input| {
+            let is_down = input.pointer.primary_down() || input.pointer.middle_down();
+            let is_down = is_down && area.contains(pointer);
+            is_down.then(|| input.modifiers.shift || input.pointer.middle_down())
+        });
+        let Some(removes) = input else {
+            let stroke = None;
+            return Area::Brush { radius, stroke };
+        };
+        let frame = ui.ctx().cumulative_frame_nr();
+        let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
+        let mode = if removes { Mode::Remove } else { Mode::Add };
+        self.select(Zone::Circle(pointer, radius), mode, Some(stroke));
+        let stroke = Some(stroke);
+        Area::Brush { radius, stroke }
     }
 }
 

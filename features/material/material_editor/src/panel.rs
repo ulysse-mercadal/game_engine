@@ -11,7 +11,7 @@ use editor_api::ui_kit::{
     Block, Button, ButtonKind, Entry, FileField, Icon, Property, caption, choice, empty_state,
     menu, tr,
 };
-use editor_api::{GameState, Panel, PanelContext};
+use editor_api::{GameState, Panel, PanelContext, WorldView};
 use engine_api::Assets;
 use material_editor_types::{MaterialPart, MaterialSlot, parts_of, slots};
 use material_types::{FileState, MaterialFiles, is_editable, is_material_file};
@@ -76,12 +76,7 @@ impl MaterialPanel {
         if !is_editable(path) {
             return start_editing(ui, ctx, part);
         }
-        let failure = ctx.world.resource::<MaterialFiles>();
-        let failure = failure.and_then(|files| match files.state(path) {
-            Some(FileState::Failed(error)) => Some(error.clone()),
-            _ => None,
-        });
-        if let Some(error) = failure {
+        if let Some(error) = failure(ctx.world, path) {
             return caption(ui, &error);
         }
         let material = ctx.world.resource::<Assets>();
@@ -102,17 +97,7 @@ impl MaterialPanel {
             surface_lines(ui, ctx, &mut form, &edited, &slots);
         });
         ui.add_space(6.0);
-        let summary = emission_summary(&material);
-        let emission = Block::new(block("emission"), Icon::Sun, tr("Emission"));
-        emission.closed(&summary).show(ui, |ui| {
-            let slot = slots.iter().find(|slot| slot.id == EMISSION);
-            let mut side = |ui: &mut Ui| {
-                if let Some(slot) = slot {
-                    image_button(ui, ctx, &edited, slot, tr("Emission"));
-                }
-            };
-            form.emission(ui, slot.is_some().then_some(&mut side));
-        });
+        emission_block(ui, ctx, &mut form, &edited, &slots);
         ui.add_space(6.0);
         let summary = transparency_summary(&material);
         let transparency = Block::new(block("transparency"), Icon::Duplicate, tr("Transparency"));
@@ -158,6 +143,49 @@ impl MaterialPanel {
 /// * `name` - The one of the block.
 fn block(name: &str) -> Id {
     Id::unique(("material.block", name))
+}
+
+/// Why the file of a material could not be read. `None` if it was, or is about to be.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `path` - The path of the file.
+fn failure(world: WorldView, path: &str) -> Option<String> {
+    let files = world.resource::<MaterialFiles>()?;
+    match files.state(path) {
+        Some(FileState::Failed(error)) => Some(error.clone()),
+        _ => None,
+    }
+}
+
+/// The light that the surface gives, with its image.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the editor gives to the panel.
+/// * `form` - What the user changes.
+/// * `edited` - The material.
+/// * `slots` - The images that it can have.
+fn emission_block(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    form: &mut Form,
+    edited: &Edited,
+    slots: &[MaterialSlot],
+) {
+    let summary = emission_summary(edited.material);
+    let emission = Block::new(block("emission"), Icon::Sun, tr("Emission"));
+    emission.closed(&summary).show(ui, |ui| {
+        let slot = slots.iter().find(|slot| slot.id == EMISSION);
+        let mut side = |ui: &mut Ui| {
+            if let Some(slot) = slot {
+                image_button(ui, ctx, edited, slot, tr("Emission"));
+            }
+        };
+        form.emission(ui, slot.is_some().then_some(&mut side));
+    });
 }
 
 /// The values of the surface, each one with its image. The images that other plugins bring come

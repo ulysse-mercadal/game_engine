@@ -8,7 +8,7 @@ use crate::session::Session;
 use crate::shown::property_label;
 use crate::timeline;
 use animation_types::{Target, Timeline, properties};
-use editor_api::egui::{Align, FontId, Layout, Rect, ScrollArea, Sense, Ui, vec2};
+use editor_api::egui::{Align, FontId, Id, Layout, Rect, ScrollArea, Sense, Ui, vec2};
 use editor_api::ui_kit::{
     Button, Edited, Entry, Icon, Number, Theme, caption, icon_button, line_text, menu, number,
     size, tool_toggle, tr,
@@ -117,15 +117,7 @@ fn numbers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
     };
     let mut change = |gesture, new: Timeline| {
         if new != old {
-            let length = SetLength {
-                start: Some(new.start),
-                end: Some(new.end),
-                frames_per_second: Some(new.frames_per_second),
-            };
-            match gesture {
-                Some(gesture) => ctx.commands.act_during(gesture, &length),
-                None => ctx.commands.act(&length),
-            }
+            set_length(ctx, gesture, new);
         }
     };
     if let Some(edited) = field(ui, tr("Start"), old.start.into(), &frames) {
@@ -146,6 +138,25 @@ fn numbers(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
             ..old
         };
         change(edited.gesture, new);
+    }
+}
+
+/// Changes the length and the speed of the animation.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `gesture` - The drag that the change is a part of. `None` if it is not a drag.
+/// * `new` - The new length and the new speed.
+fn set_length(ctx: &mut PanelContext, gesture: Option<Id>, new: Timeline) {
+    let length = SetLength {
+        start: Some(new.start),
+        end: Some(new.end),
+        frames_per_second: Some(new.frames_per_second),
+    };
+    match gesture {
+        Some(gesture) => ctx.commands.act_during(gesture, &length),
+        None => ctx.commands.act(&length),
     }
 }
 

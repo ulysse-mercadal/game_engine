@@ -13,16 +13,30 @@ use std::sync::Arc;
 
 pub struct BendMeshes;
 
+/// By revision of the mesh and of the influences, and number of bones.
+type Sources = HashMap<([u64; 2], usize), Arc<Source>>;
+
 /// What stays from one frame to the next.
 #[derive(Resource, Default)]
 #[resource(id = "skeleton.bent")]
 struct Bent {
     /// `None` until something bends, or if the card cannot do it.
     bender: Option<Bender>,
-    /// By revision of the mesh and of the influences, and number of bones.
-    sources: HashMap<([u64; 2], usize), Arc<Source>>,
+    sources: Sources,
     /// By object, and name of the mesh.
     shapes: HashMap<(Entity, String), Shape>,
+}
+
+impl Bent {
+    /// The meshes that are bent, by object and by name.
+    fn meshes(&self) -> DeformedMeshes {
+        let mut meshes = DeformedMeshes::new();
+        for ((entity, name), shape) in &self.shapes {
+            let own = meshes.entry(*entity).or_default();
+            own.insert(name.clone(), shape.deformed());
+        }
+        meshes
+    }
 }
 
 impl MeshDeformer for BendMeshes {
@@ -59,13 +73,10 @@ impl MeshDeformer for BendMeshes {
             let Some(bender) = &new.bender else {
                 break;
             };
-            let key = (content.revisions, content.skeleton.bones.len());
-            let known = new.sources.get(&key).cloned();
-            let known = known.or_else(|| sources.remove(&key));
-            let Some(source) = known.or_else(|| bender.send(ctx, &content).map(Arc::new)) else {
+            let Some(source) = source_of(ctx, bender, &content, &mut new.sources, &mut sources)
+            else {
                 continue;
             };
-            new.sources.insert(key, source.clone());
             let key = (entity, instance.mesh.clone());
             let shape = shapes.remove(&key).filter(|it| it.fits(&source, &moves));
             let mut shape = shape.unwrap_or_else(|| bender.shape(ctx.device, source, &moves));
@@ -73,14 +84,35 @@ impl MeshDeformer for BendMeshes {
             new.shapes.insert(key, shape);
         }
         ctx.queue.submit([encoder.finish()]);
-        let mut meshes = DeformedMeshes::new();
-        for ((entity, name), shape) in &new.shapes {
-            let own = meshes.entry(*entity).or_default();
-            own.insert(name.clone(), shape.deformed());
-        }
+        let meshes = new.meshes();
         ctx.inputs.insert(new);
         Ok(meshes)
     }
+}
+
+/// What the card needs of a mesh to bend it, sent only once. `None` if it is too large for the
+/// card, or has to wait.
+///
+/// # Arguments
+///
+/// * `ctx` - What gives the card.
+/// * `bender` - What sends it.
+/// * `content` - The mesh and its bones.
+/// * `sources` - Those of this frame, which gets it.
+/// * `old` - Those of the last frame that were not used yet.
+fn source_of(
+    ctx: &mut ExtractContext,
+    bender: &Bender,
+    content: &Content,
+    sources: &mut Sources,
+    old: &mut Sources,
+) -> Option<Arc<Source>> {
+    let key = (content.revisions, content.skeleton.bones.len());
+    let known = sources.get(&key).cloned();
+    let known = known.or_else(|| old.remove(&key));
+    let source = known.or_else(|| bender.send(ctx, content).map(Arc::new))?;
+    sources.insert(key, source.clone());
+    Some(source)
 }
 
 /// The assets that a skin needs.
