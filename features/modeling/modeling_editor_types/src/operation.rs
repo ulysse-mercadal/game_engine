@@ -80,6 +80,13 @@ pub enum Given {
     Cursor,
     /// The axes of the view, in the mesh: to the right, up and towards the user.
     View,
+    /// Where the user looks from, in the mesh, or nothing in a view without perspective.
+    Eye,
+    /// The direction that the user looks to in the middle of the view, in the mesh.
+    Sight,
+    /// The outlines of the other selected objects as the user sees them, as `KnifeLine`s of
+    /// `mesh_operations`.
+    Outlines,
     /// Where the object is, as an `ObjectSpace` of `modeling_types`.
     Object,
     /// Between two lines of the grid that the user follows, in meters.
