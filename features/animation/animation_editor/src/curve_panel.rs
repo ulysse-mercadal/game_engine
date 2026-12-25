@@ -250,7 +250,7 @@ fn key(ui: &mut Ui, ctx: &mut PanelContext, edited: &Edited) {
 ///
 /// # Arguments
 ///
-/// * `factor` - What the user reads the values of the curve multiplied by.
+/// * `factor` - How much larger the user reads the values of the curve.
 fn of_value(factor: f32) -> Number {
     let is_angle = factor != 1.0;
     Number {
@@ -345,8 +345,8 @@ fn handles(ui: &mut Ui, edited: &Edited, uses: &Uses) -> Option<KeyChange> {
     change
 }
 
-/// The kind of the handles of a side. The last choice, which is `None`, gives this kind to both
-/// sides.
+/// The kind of the handles of a side. Returns what the user chose, if they did. The last
+/// choice, which is `Some(None)`, gives this kind to both sides.
 ///
 /// # Arguments
 ///
@@ -577,13 +577,14 @@ pub fn known_modifiers(world: WorldView) -> Vec<KnownModifier> {
         .collect()
 }
 
-/// What a closed group says about a setting. `None` for one that is as usual, unless it is a choice.
+/// What a closed group says about a setting. `None` for one that is as usual, unless it is
+/// a choice.
 ///
 /// # Arguments
 ///
 /// * `parameter` - The setting.
 /// * `value` - What the user chose. `None` while it is the usual one.
-/// * `factor` - What the user reads the values of the curve multiplied by.
+/// * `factor` - How much larger the user reads the values of the curve.
 fn detail_text(parameter: &Parameter, value: Option<f32>, factor: f32) -> Option<String> {
     let current = value.unwrap_or(parameter.default);
     let name = tr(parameter.label);
@@ -610,7 +611,7 @@ fn detail_text(parameter: &Parameter, value: Option<f32>, factor: f32) -> Option
 /// * `parameter` - The setting.
 /// * `indent` - Distance from the labels that are not in a group.
 /// * `value` - What the user chose. `None` while it is the usual one.
-/// * `factor` - What the user reads the values of the curve multiplied by.
+/// * `factor` - How much larger the user reads the values of the curve.
 fn parameter(
     ui: &mut Ui,
     parameter: &Parameter,

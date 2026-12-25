@@ -90,7 +90,7 @@ fn buttons(ui: &mut Ui, session: &Session) -> Option<Do> {
 
 /// The current frame, and the length and the speed of the animation.
 ///
-/// A frame of the timeline is always whole, even if the user types decimals.
+/// The start and the end are always whole, even if the user types decimals.
 ///
 /// # Arguments
 ///
