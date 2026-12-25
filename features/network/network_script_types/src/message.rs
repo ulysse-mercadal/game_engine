@@ -80,7 +80,8 @@ fn read_field(table: &TableConstructor) -> Option<Field> {
     })
 }
 
-/// A text without its quotes. `None` for one that has something special, such as `\n`.
+/// A text without its quotes. `None` for one that has a `\`, for one between brackets
+/// such as `[[text]]`, and for anything else than a text.
 ///
 /// # Arguments
 ///

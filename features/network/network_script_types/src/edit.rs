@@ -44,15 +44,17 @@ impl Script {
     ///
     /// # Errors
     ///
-    /// Fails if the change is about something that is not there, or if the result would
-    /// not be Lua anymore.
+    /// Fails if the change is about something that is not there, if a new value is not
+    /// exactly one value, or if the result would not be Lua anymore.
     pub fn edit(&self, edit: &Edit) -> Result<Self, NetworkError> {
         self.edit_all(std::slice::from_ref(edit))
     }
 
     /// The script with changes that were made at the same time. If two of them are
-    /// about the same part, the first one wins. Those that move blocks come last,
-    /// because the places of blocks do not change before.
+    /// about the same part, the first one wins. Those that add, move or remove blocks
+    /// come last, because the others need the places of the text before them. They are
+    /// made one after the other, so each place is the one after the changes of blocks
+    /// before it.
     ///
     /// # Arguments
     ///
@@ -60,9 +62,11 @@ impl Script {
     ///
     /// # Errors
     ///
-    /// Fails if a change is about something that is not there, if the result would not
-    /// be Lua anymore, or if the changes together would make an operation take other
-    /// values than before, even if each one is right alone.
+    /// Fails if a change is about something that is not there, if a new value is not
+    /// exactly one value, or if the result would not be Lua anymore. Also fails if the
+    /// changes together would make an operation take other values than before, even if
+    /// each one is right alone. This last check is left out as soon as one change is a
+    /// `Replace` or a `Several`.
     pub fn edit_all(&self, edits: &[Edit]) -> Result<Self, NetworkError> {
         let mut parts = Vec::<Part>::new();
         for edit in edits.iter().filter(|edit| !edit.is_about_blocks()) {
@@ -84,7 +88,7 @@ impl Script {
         Ok(script)
     }
 
-    /// Also gives where the new values are.
+    /// The script with some parts changed, and where the new values are in it.
     ///
     /// # Arguments
     ///
@@ -97,7 +101,8 @@ impl Script {
         Ok((Self::parse(text)?, values))
     }
 
-    /// Fails if an operation would take other values than before.
+    /// The script with some parts changed. Fails if an operation would take other
+    /// values than before.
     ///
     /// # Arguments
     ///
@@ -128,8 +133,8 @@ impl Script {
         })
     }
 
-    /// Prepares the change of a value. Adds parentheses if an operation around would
-    /// take a part of the new one.
+    /// Prepares the change of a value. Adds parentheses if the new one is an operation
+    /// inside of another operation, or if it would not be right without them.
     ///
     /// # Arguments
     ///
@@ -208,10 +213,17 @@ impl Script {
     }
 
     /// The text of a block with its comments, as if it was at the start of its lines.
+    /// It stays as it is if it has a text of several lines inside, or if something is
+    /// before it on its line.
     ///
     /// # Arguments
     ///
     /// * `block` - The block.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the block is not in the text of this script, such as one of another
+    /// script.
     pub fn copy_of(&self, block: &Block) -> String {
         unindent(&self.text, block.whole())
     }
@@ -274,7 +286,9 @@ impl Script {
         Some((at, format!("\n{new}\n{margin}")))
     }
 
-    /// Where a block goes at the start of the script, and what to write there.
+    /// Where a block goes at the start of the script, and what to write there. It goes
+    /// before the first block and its comments, or at the end of a script without
+    /// blocks.
     ///
     /// # Arguments
     ///

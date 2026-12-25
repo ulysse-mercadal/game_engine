@@ -63,7 +63,8 @@ pub fn is_value(text: &str) -> bool {
     is_one && tree.errors().is_empty()
 }
 
-/// Whether a value is an operation without parentheses around it.
+/// Whether a value is an operation without parentheses around it. A number with a minus
+/// before it, such as `-2`, is not one.
 ///
 /// # Arguments
 ///
@@ -85,7 +86,8 @@ struct Reader<'a> {
 }
 
 /// Where something is, without the spaces and the comments around. It ends with its
-/// farthest token, which is not always the last one: for `a[b]`, that one is `b`.
+/// farthest token, which is not always the last one that is listed: for `a[b]`, the
+/// last one listed is `b`, and the farthest is `]`.
 ///
 /// # Arguments
 ///
@@ -180,9 +182,10 @@ impl Reader<'_> {
         self.text[..place].rfind('\n').map_or(0, |end| end + 1)
     }
 
-    /// The lines of comment just above a place. `None` if there is none, or if it
-    /// starts the script, because it is then about all of it. A comment with a bracket
-    /// is left out: a long one has several lines, and does not end like the others.
+    /// The lines of comment just above a place. `None` if there is none, if something
+    /// is before the place on its line, or if the comment starts the script, because it
+    /// is then about all of it. A comment with a bracket is left out: a long one has
+    /// several lines, and does not end like the others.
     ///
     /// # Arguments
     ///
@@ -361,7 +364,7 @@ impl Reader<'_> {
         })
     }
 
-    /// A call that is in a value. `None` for one that is not simple, such as `a.b()`.
+    /// A call, with its arguments. `None` for one that is not simple, such as `a.b()`.
     ///
     /// # Arguments
     ///
@@ -416,7 +419,8 @@ impl Reader<'_> {
         }
     }
 
-    /// `None` if there is something else than names, or a comment that would be lost.
+    /// The fields of a table, by name. `None` if one has no plain name, or if there is
+    /// a comment, which would be lost.
     ///
     /// # Arguments
     ///
