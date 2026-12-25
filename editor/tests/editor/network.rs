@@ -137,6 +137,12 @@ fn a_player_can_have_a_bad_network() {
     run_until(&mut window, "the delay is seen", |window| {
         ping(window, 1) > Duration::from_millis(1500) && !ping(window, 2).is_zero()
     });
+    // It is still the first player, even if the other one joined before.
+    for number in [1, 2] {
+        let world = window.state().party().games()[number].world;
+        let player = world.resource::<NetworkStatus>().unwrap().player;
+        assert_eq!(player, Some(number as u32));
+    }
     assert!(ping(&window, 2) < Duration::from_millis(800));
     // The same while the games run.
     let place = field(&window);
