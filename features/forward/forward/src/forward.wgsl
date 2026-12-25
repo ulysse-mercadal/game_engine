@@ -4,6 +4,11 @@ struct Pass {
 
 @group(0) @binding(2) var<uniform> settings: Pass;
 
+/// The light that the surface sends to the eye.
+///
+/// Masks and shadows are slow to read, so they are left out where no light would come. Shadows
+/// do not follow the relief of the material. Values above 65504 do not fit in the
+/// image.
 @fragment
 fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
     let width = max(length(dpdx(in.position)), length(dpdy(in.position)));
@@ -13,7 +18,6 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
     }
     let front = select(-1.0, 1.0, is_front);
     point.normal *= front;
-    // Without the relief of the material.
     let side = front * unit(in.normal);
     let eye = towards_eye(view, in.position);
     var color = point.emission + settings.ambient * point.color * point.occlusion;
@@ -23,7 +27,6 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
         }
         let light = incoming(lights.all[i], in.position);
         var received = light.color * reflected(point, light, eye);
-        // Masks and shadows are slow to read.
         if any(received > vec3f(0.0)) {
             received *= through_mask(lights.all[i], in.position, width);
         }
@@ -31,6 +34,5 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
             color += received * lit_part(lights.all[i], in.position, side);
         }
     }
-    // Greater values do not fit in the image.
     return vec4f(min(color, vec3f(65504.0)), 1.0);
 }
