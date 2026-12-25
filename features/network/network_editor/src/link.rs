@@ -221,7 +221,13 @@ fn defects_summary(effects: &[Effect], conditions: &LinkConditions) -> String {
     }
 }
 
-/// Over the label of a defect.
+/// Explains a defect of the link when the mouse is over its label.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the panel.
+/// * `line` - Where the line of the defect is.
+/// * `effect` - The defect.
 fn show_help(ui: &Ui, line: Rect, effect: &Effect) {
     if !effect.help.is_empty() {
         let label = line.with_max_x(line.left() + size::LABEL);

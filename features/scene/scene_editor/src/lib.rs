@@ -113,11 +113,9 @@ fn looks() -> [ComponentLook; 11] {
             .field(FieldLook::new("near", "Near plane").unit("m"))
             .field(FieldLook::new("priority", "Priority"))
             .field(layers),
-        // The name is above the components, and the hierarchy shows the links.
         ComponentLook::hidden("scene.name"),
         ComponentLook::hidden("engine.child_of"),
         ComponentLook::hidden("scene.global_transform"),
-        // The hierarchy and the top of the properties show these.
         ComponentLook::hidden("scene.hidden"),
         ComponentLook::hidden("scene.layer"),
         ComponentLook::hidden("scene.drawn_meshes"),

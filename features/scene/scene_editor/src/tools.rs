@@ -54,6 +54,10 @@ impl ToolbarPart for ToolButtons {
 }
 
 /// Selecting, then what plugins add for the workspaces that share their tools.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
 fn all(extensions: &Extensions) -> Vec<Tool> {
     let tools = extensions.get::<ViewTools>();
     let is_shared = |tool: &Item| tool.call(|tool| tool.workspace().is_none()) == Some(true);
@@ -81,6 +85,15 @@ fn all(extensions: &Extensions) -> Vec<Tool> {
 }
 
 /// The tool that the user holds. `None` to select.
+///
+/// A workspace that has a tool of its own always uses it. A tool that has no button in
+/// the workspace is not used, since the user could not see which one it is.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+/// * `session` - What the editor remembers.
+/// * `workspace` - The current workspace.
 pub fn current<'a>(
     extensions: &'a Extensions,
     session: &mut ResourceMap,
@@ -91,7 +104,6 @@ pub fn current<'a>(
         let of = tool.workspace();
         of.is_some() && workspace.uses(of)
     };
-    // Without its button, the user could not see which one it is.
     let is_chosen = |tool: &dyn ViewTool| {
         tool.id() == chosen && tool.workspace().is_none() && workspace.uses(None)
     };

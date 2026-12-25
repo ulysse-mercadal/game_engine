@@ -38,6 +38,13 @@ pub struct Outcome {
 }
 
 impl<'a> Canvas<'a> {
+    /// Starts to draw a script.
+    ///
+    /// # Arguments
+    ///
+    /// * `script` - The script.
+    /// * `library` - What blocks know about the project.
+    /// * `selected` - The place of the selected block.
     pub fn new(script: &'a Script, library: &'a Library, selected: Option<Path>) -> Self {
         Self {
             script,
@@ -50,18 +57,31 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// What the user did, once everything is drawn.
     pub fn finish(self) -> Outcome {
         self.result
     }
 
+    /// Draws the whole script.
+    ///
+    /// The margin leaves room for the outline of the first blocks.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
     pub fn script(&mut self, ui: &mut Ui) {
-        // Room for the outline of the first ones.
         Frame::new().inner_margin(4).show(ui, |ui| {
             self.body(ui, self.script.body(), &Path::top(0));
         });
     }
 
-    /// `first` is the place of the first block.
+    /// Draws blocks one below the other, with the places where another one can go.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `body` - The blocks.
+    /// * `first` - The place of the first block.
     fn body(&mut self, ui: &mut Ui, body: &Body, first: &Path) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
@@ -85,11 +105,25 @@ impl<'a> Canvas<'a> {
         });
     }
 
+    /// Adds a place where a block can go, between two others.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The place in the script.
+    /// * `left` - Where it starts on the screen.
+    /// * `middle` - The height of its middle on the screen.
     fn add_place(&mut self, path: Path, left: f32, middle: f32) {
         let area = Rect::from_center_size(pos2(left + 70.0, middle), vec2(140.0, 3.0));
         self.result.places.blocks.push((path, area));
     }
 
+    /// Draws a block with its comment, which the user can select, drag or change.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `block` - The block.
+    /// * `path` - The place of the block in the script.
     fn block(&mut self, ui: &mut Ui, block: &Block, path: &Path) {
         if let Some(comment) = &block.comment {
             let lines = self.script.part(comment).lines();
@@ -145,6 +179,11 @@ impl<'a> Canvas<'a> {
         });
     }
 
+    /// The category of a block, which gives its color.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the block does.
     fn category(&self, kind: &BlockKind) -> Category {
         match kind {
             BlockKind::Transport(_) | BlockKind::Rate(_) | BlockKind::Message(_) => Category::Cyan,
@@ -161,7 +200,14 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Returns where the lines of the block are, apart from what it holds.
+    /// Draws what is in a block. Returns where its lines are, apart from the blocks
+    /// that it holds.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `block` - The block.
+    /// * `path` - The place of the block in the script.
     fn content(&mut self, ui: &mut Ui, block: &Block, path: &Path) -> Vec<Rect> {
         let script = self.script;
         match &block.kind {
@@ -260,7 +306,13 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// What a block holds, right of its bar.
+    /// Draws the blocks that another one holds, right of its bar.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `body` - The blocks.
+    /// * `first` - The place of the first one.
     fn inside(&mut self, ui: &mut Ui, body: &Body, first: &Path) {
         let margin = Margin {
             left: BAR as i8 + 3,
@@ -272,6 +324,14 @@ impl<'a> Canvas<'a> {
         });
     }
 
+    /// The line that starts an event.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `moment` - What starts the event.
+    /// * `choice` - What the event is about, such as the name of a message.
+    /// * `parameters` - The names of what the event gives.
     fn event(
         &mut self,
         ui: &mut Ui,
@@ -294,7 +354,13 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// What the blocks of an event can use.
+    /// Adds the names that the blocks of an event can use.
+    ///
+    /// # Arguments
+    ///
+    /// * `moment` - What starts the event.
+    /// * `choice` - What the event is about, such as the name of a message.
+    /// * `parameters` - The names of what the event gives.
     fn add_event_names(
         &mut self,
         moment: Moment,
@@ -313,7 +379,13 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// A call that does something.
+    /// A call that does something. If it is not known, its text is shown as it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `call` - The call.
+    /// * `span` - Where it is in the text.
     fn call(&mut self, ui: &mut Ui, call: &Call, span: &std::ops::Range<usize>) {
         match self.library.called(call) {
             Some(function) => self.phrase(ui, function, call, span),
@@ -325,7 +397,11 @@ impl<'a> Canvas<'a> {
     }
 }
 
-/// What starts an event, for the user.
+/// What starts an event, for the user. The place of its choice is `{choice}`.
+///
+/// # Arguments
+///
+/// * `moment` - What starts the event.
 pub fn moment_phrase(moment: Moment) -> &'static str {
     match moment {
         Moment::Start => tr("when {choice} is connected"),
@@ -337,11 +413,17 @@ pub fn moment_phrase(moment: Moment) -> &'static str {
     }
 }
 
-/// A line of a block.
+/// A line of a block. Returns where it is.
+///
+/// It is as high as a value inside another one, for all of them to be on the same line.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `content` - Draws what is inside.
 fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Rect {
     let frame = Frame::new().inner_margin(Margin::symmetric(10, 2));
     let line = |ui: &mut Ui| {
-        // As high as a value in another one, for all of them to be on the same line.
         ui.spacing_mut().interact_size.y = 28.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -351,6 +433,13 @@ fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Rect {
     frame.show(ui, line).response.rect
 }
 
+/// Lines that are a single part of a block, one below the other. Returns where they
+/// are.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `content` - Draws what is inside.
 fn column(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Rect {
     let frame = Frame::new().inner_margin(Margin::symmetric(10, 6));
     let lines = |ui: &mut Ui| {
@@ -360,11 +449,21 @@ fn column(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Rect {
     frame.show(ui, lines).response.rect
 }
 
-/// The bottom of a block that holds others.
+/// The bottom of a block that holds others. Returns where it is.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
 fn end(ui: &mut Ui) -> Rect {
     ui.allocate_exact_size(vec2(90.0, BAR), Sense::hover()).0
 }
 
+/// Some text between the controls of a block.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `text` - The text, in the language of the user.
 pub fn word(ui: &mut Ui, text: &str) {
     if !text.trim().is_empty() {
         let text = RichText::new(text.trim()).color(Theme::of(ui).text);
@@ -373,6 +472,12 @@ pub fn word(ui: &mut Ui, text: &str) {
 }
 
 /// The lines of a block, joined on the left, with a part that goes in the next block.
+///
+/// # Arguments
+///
+/// * `area` - Where the block is, with what it holds.
+/// * `lines` - Where its lines are.
+/// * `color` - Its color.
 fn shapes(area: Rect, lines: &[Rect], color: Color32) -> Vec<Shape> {
     let lines = lines
         .iter()

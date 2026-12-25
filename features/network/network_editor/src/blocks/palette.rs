@@ -35,6 +35,14 @@ struct Offer {
     rank: Rank,
 }
 
+/// Draws what can be added to a script, by group. Returns what the user clicks or
+/// starts to drag.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `script` - The script.
+/// * `library` - What blocks know about the project.
 pub fn show(ui: &mut Ui, script: &Script, library: &Library) -> Option<Chosen> {
     let mut chosen = None;
     let area = ScrollArea::vertical().auto_shrink(false);
@@ -52,6 +60,15 @@ pub fn show(ui: &mut Ui, script: &Script, library: &Library) -> Option<Chosen> {
     chosen
 }
 
+/// Draws something that can be added. Returns it if the user clicks it or starts to
+/// drag it.
+///
+/// Values are round, as in the script.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `offer` - What can be added.
 fn show_offer(ui: &mut Ui, offer: Offer) -> Option<Chosen> {
     let theme = Theme::of(ui);
     let space = vec2(ui.available_width() - 6.0, size::FIELD);
@@ -59,7 +76,6 @@ fn show_offer(ui: &mut Ui, offer: Offer) -> Option<Chosen> {
     let is_value = matches!(offer.item, Item::Value(_));
     let info = || WidgetInfo::labeled(Role::Button, true, &offer.label);
     response.widget_info(info);
-    // Values are round, as in the script.
     let radius = if is_value { area.height() / 2.0 } else { 7.0 };
     ui.painter()
         .rect_filled(area, radius, theme.category(offer.category));
@@ -96,6 +112,12 @@ fn show_offer(ui: &mut Ui, offer: Offer) -> Option<Chosen> {
     })
 }
 
+/// What can be added, with the names of the groups in English.
+///
+/// # Arguments
+///
+/// * `script` - The script.
+/// * `library` - What blocks know about the project.
 fn groups(script: &Script, library: &Library) -> Vec<(&'static str, Vec<Offer>)> {
     let functions = library.functions.iter().map(|function| {
         let text = library.new_call(function);
@@ -124,6 +146,13 @@ fn groups(script: &Script, library: &Library) -> Vec<(&'static str, Vec<Offer>)>
     ]
 }
 
+/// What declares the protocol: messages, then the transport and the rate if the script
+/// has none.
+///
+/// # Arguments
+///
+/// * `script` - The script.
+/// * `library` - What blocks know about the project.
 fn declarations(script: &Script, library: &Library) -> Vec<Offer> {
     let is_free = |name: &String| library.message(name).is_none();
     let mut names = (1..).map(|number| format!("message_{number}"));
@@ -143,7 +172,6 @@ fn declarations(script: &Script, library: &Library) -> Vec<Offer> {
     let transport = library.transports.first();
     let transport = transport.map_or(String::new(), |it| text_literal(&it.id));
     let mut offers = vec![declare(tr("message"), message_text(&message))];
-    // A protocol has a single one of these.
     let has = |is_same: fn(&BlockKind) -> bool| {
         let mut blocks = script.body().blocks.iter();
         blocks.any(|block| is_same(&block.kind))
@@ -157,7 +185,12 @@ fn declarations(script: &Script, library: &Library) -> Vec<Offer> {
     offers
 }
 
-/// Nothing if there is nothing to choose yet, such as a message.
+/// A new event. `None` if there is nothing to choose yet, such as a message.
+///
+/// # Arguments
+///
+/// * `moment` - What starts the event.
+/// * `library` - What blocks know about the project.
 fn event(moment: Moment, library: &Library) -> Option<Offer> {
     let choice = match moment.choice() {
         Some(ParameterKind::Side) => Some(Side::Client.name().to_owned()),
@@ -183,6 +216,11 @@ fn event(moment: Moment, library: &Library) -> Option<Offer> {
     })
 }
 
+/// The blocks that plugins have ready, such as conditions.
+///
+/// # Arguments
+///
+/// * `library` - What blocks know about the project.
 fn controls(library: &Library) -> Vec<Offer> {
     let offers = library.ready.iter().map(|block| Offer {
         item: Item::New(block.text.to_owned()),

@@ -28,7 +28,12 @@ pub struct ObjectBefore {
 }
 
 impl ObjectBefore {
-    /// `None` if it has no place, or if its parent is flat.
+    /// Reads where an object is. `None` if it has no place, or if its parent is flat.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `entity` - The object.
     pub fn of(world: WorldView, entity: Entity) -> Option<Self> {
         let transform = *world.get::<Transform>(entity)?;
         let parent = parent_of(world, entity);
@@ -41,12 +46,25 @@ impl ObjectBefore {
         })
     }
 
-    /// Leaves out the objects that already follow another one.
+    /// Reads where some objects are. Those that already follow another one are left
+    /// out.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `entities` - The objects.
     pub fn of_all(world: WorldView, entities: &[Entity]) -> Vec<Self> {
         let first = entities.iter().filter(|it| !follows(world, **it, entities));
         first.filter_map(|it| Self::of(world, *it)).collect()
     }
 
+    /// Its place once it is changed, from its parent.
+    ///
+    /// If the parent is a mirror, things turn the other way in it.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - The change.
     pub fn after(&self, change: ObjectChange) -> Transform {
         let mut new = self.transform;
         let to_parent = self.parent.inverse();
@@ -61,7 +79,6 @@ impl ObjectBefore {
                 let position = self.parent.transform_point3(new.translation);
                 let turned = Quat::from_axis_angle(axis, angle) * (position - center);
                 new.translation = to_parent.transform_point3(center + turned);
-                // Seen from a mirror, things turn the other way.
                 let mirror = self.parent.matrix3.determinant().signum();
                 let axis = to_parent.transform_vector3(axis).normalize();
                 let rotation = Quat::from_axis_angle(axis, angle * mirror);
@@ -73,6 +90,11 @@ impl ObjectBefore {
 }
 
 /// Gives objects their new places. `None` if nothing would change.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `places` - The objects, with their new places from their parents.
 pub fn place_objects(
     world: WorldView,
     places: impl IntoIterator<Item = (Entity, Transform)>,
@@ -88,13 +110,24 @@ pub fn place_objects(
 
 /// Whether an object moves along with one of these, being below it. A parent without a place
 /// moves nothing.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The object.
+/// * `others` - The others.
 fn follows(world: WorldView, entity: Entity, others: &[Entity]) -> bool {
     let has_place = |parent: &Entity| world.get::<Transform>(*parent).is_some();
     let mut parents = ancestors(world, entity).take_while(has_place);
     parents.any(|parent| others.contains(&parent))
 }
 
-/// The closest multiple of a step.
+/// The closest multiple of a step. The value itself if there is no step.
+///
+/// # Arguments
+///
+/// * `value` - The value.
+/// * `step` - The step. 0 for none.
 pub fn round_to(value: f32, step: f32) -> f32 {
     match step > 0.0 {
         true => (value / step).round() * step,
@@ -102,17 +135,35 @@ pub fn round_to(value: f32, step: f32) -> f32 {
     }
 }
 
+/// The closest movement that follows the steps, on each axis.
+///
+/// # Arguments
+///
+/// * `moved` - The movement.
+/// * `steps` - The steps to follow. `None` to go anywhere.
 pub fn snap_move(moved: Vec3, steps: Option<Snap>) -> Vec3 {
     let step = steps.map_or(0.0, |steps| steps.distance);
     moved.map(|value| round_to(value, step))
 }
 
+/// The closest angle that follows the steps, in radians.
+///
+/// # Arguments
+///
+/// * `angle` - The angle, in radians.
+/// * `steps` - The steps to follow. `None` to go anywhere.
 pub fn snap_angle(angle: f32, steps: Option<Snap>) -> f32 {
     let step = steps.map_or(0.0, |steps| steps.angle.to_radians());
     round_to(angle, step)
 }
 
-/// A scale of 0 could not be changed anymore.
+/// The closest scale that follows the steps, on each axis. It is never 0, which could
+/// not be changed anymore.
+///
+/// # Arguments
+///
+/// * `factors` - How much each axis grows.
+/// * `steps` - The steps to follow. `None` to go anywhere.
 pub fn snap_scale(factors: Vec3, steps: Option<Snap>) -> Vec3 {
     const SMALLEST: f32 = 0.01;
     let step = steps.map_or(0.0, |steps| steps.scale);
@@ -124,6 +175,12 @@ mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
 
+    /// An object that has a parent.
+    ///
+    /// # Arguments
+    ///
+    /// * `parent` - The place of the parent.
+    /// * `transform` - The place of the object, from its parent.
     fn below(parent: Affine3A, transform: Transform) -> ObjectBefore {
         let entity = engine_api::ecs::World::new().spawn(()).unwrap();
         ObjectBefore {
@@ -133,6 +190,12 @@ mod tests {
         }
     }
 
+    /// Checks that two places are the same, or almost.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` - A place.
+    /// * `b` - The other one.
     fn assert_same(a: Affine3A, b: Affine3A) {
         assert!(a.abs_diff_eq(b, 1e-4), "{a:?} is not {b:?}");
     }
