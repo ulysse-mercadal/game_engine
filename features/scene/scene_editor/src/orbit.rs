@@ -25,6 +25,7 @@ pub enum Side {
 impl Side {
     pub const ALL: [Self; 3] = [Self::Front, Self::Right, Self::Top];
 
+    /// What the user reads.
     pub fn label(self) -> &'static str {
         match self {
             Self::Front => tr("Front"),
@@ -63,6 +64,10 @@ impl Default for Orbit {
 
 impl Orbit {
     /// Follows a mouse that moved by this fraction of the height of the view.
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - How far the mouse moved.
     pub fn turn(&mut self, moved: Vec2) {
         self.yaw = (self.yaw - moved.x * 4.0) % std::f32::consts::TAU;
         self.pitch = (self.pitch + moved.y * 4.0).clamp(-FRAC_PI_2, FRAC_PI_2);
@@ -70,6 +75,10 @@ impl Orbit {
 
     /// Moves so that the target stays under a mouse that moved by this fraction of the
     /// height of the view.
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - How far the mouse moved.
     pub fn slide(&mut self, moved: Vec2) {
         let height = self.height();
         let offset = Vec3::new(-moved.x, moved.y, 0.0) * height;
@@ -77,24 +86,43 @@ impl Orbit {
     }
 
     /// Gets closer when `amount` is positive.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - How much closer. Each time that it goes up by 1, the distance is
+    ///   divided by about 2.7.
     pub fn zoom(&mut self, amount: f32) {
         let distance = self.distance * (-amount).exp();
         self.distance = distance.clamp(MIN_DISTANCE, MAX_DISTANCE);
     }
 
     /// Shows a sphere as large as possible.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The middle of the sphere.
+    /// * `radius` - Its radius.
     pub fn focus(&mut self, center: Vec3, radius: f32) {
         self.target = center;
         let distance = radius / (FIELD_OF_VIEW / 2.0).sin();
         self.distance = distance.clamp(MIN_DISTANCE, MAX_DISTANCE);
     }
 
+    /// Looks at the target from a side, without perspective.
+    ///
+    /// # Arguments
+    ///
+    /// * `side` - The side.
     pub fn look_from(&mut self, side: Side) {
         [self.yaw, self.pitch] = side.angles();
         self.is_orthographic = true;
     }
 
     /// Goes where another eye is, to turn from there. It stays level.
+    ///
+    /// # Arguments
+    ///
+    /// * `eye` - The other eye.
     pub fn start_from(&mut self, eye: &Viewpoint) {
         let ahead = eye.place.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
         let position = Vec3::from(eye.place.translation);
@@ -114,6 +142,10 @@ impl Orbit {
         sides.find(|side| side.angles() == angles)
     }
 
+    /// Where the eye is, and how it sees.
+    ///
+    /// A plan has to show what is in front of the target too, even behind the eye.
+    /// Moving the eye away instead would make it shake.
     pub fn viewpoint(&self) -> Viewpoint {
         let rotation = self.rotation();
         let (lens, near) = match self.is_orthographic {
@@ -123,8 +155,6 @@ impl Orbit {
                     height: self.height(),
                     far: self.distance + reach,
                 };
-                // A plan has to show what is in front of the target too, even behind the
-                // eye. Moving the eye away instead would make it shake.
                 (lens, self.distance - reach)
             }
             false => {
@@ -210,6 +240,7 @@ mod tests {
         assert_eq!(orbit.side(), None);
     }
 
+    /// The target moves by less than a pixel of a large screen.
     #[test]
     fn a_plan_shows_what_is_behind_the_eye_and_does_not_shake() {
         let mut orbit = Orbit {
@@ -222,7 +253,6 @@ mod tests {
             orbit.turn(Vec2::new(0.013, 0.007));
             let projection = orbit.viewpoint().projection(1.0);
             let target = projection.project_point3(orbit.target);
-            // Less than a pixel of a large screen.
             assert!(target.truncate().length() < 5e-4, "{target}");
             let behind = orbit.target + orbit.rotation() * Vec3::Z * 500.0;
             let depth = projection.project_point3(behind).z;
@@ -230,12 +260,12 @@ mod tests {
         }
     }
 
+    /// It looks at where the old target is after the slide, from the eye.
     #[test]
     fn the_target_follows_the_mouse_when_sliding() {
         let mut orbit = Orbit::default();
         let old = orbit;
         orbit.slide(Vec2::new(0.25, 0.1));
-        // Where the old target is now, from the eye.
         let seen = orbit
             .viewpoint()
             .place

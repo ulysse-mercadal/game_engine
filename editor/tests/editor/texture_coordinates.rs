@@ -7,7 +7,7 @@ use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::Entity;
-use engine_api::{Assets, Tasks};
+use engine_api::{Assets, Task, Tasks};
 use glam::Vec2;
 use mesh_tools_types::Selection;
 use scene_types::Transform;
@@ -374,17 +374,20 @@ fn a_setting_that_is_dragged_is_one_change() {
     no_message(&window);
 }
 
+/// What keeps threads busy until it is dropped. Without its task, one could never begin.
+type Blocked = Vec<(Sender<()>, Task<bool>)>;
+
 /// Keeps every thread of the background busy until the result is dropped.
 ///
 /// # Arguments
 ///
 /// * `window` - The editor.
-fn block_tasks(window: &Window) -> Vec<Sender<()>> {
+fn block_tasks(window: &Window) -> Blocked {
     let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
     let block = |_| {
         let (sender, receiver) = channel::<()>();
-        _ = tasks.start(move || receiver.recv().is_err());
-        sender
+        let task = tasks.start(move || receiver.recv().is_err());
+        (sender, task)
     };
     (0..16).map(block).collect()
 }
@@ -394,7 +397,7 @@ fn block_tasks(window: &Window) -> Vec<Sender<()>> {
 /// # Arguments
 ///
 /// * `window` - The editor.
-fn start_operation(window: &mut Window) -> Vec<Sender<()>> {
+fn start_operation(window: &mut Window) -> Blocked {
     let blocked = block_tasks(window);
     window.get_by_role_and_label(Role::Button, "UV").click();
     window.run_steps(3);
@@ -427,6 +430,39 @@ fn an_operation_goes_on_whatever_is_selected() {
     drop(blocked);
     finish_tasks(&mut window);
     assert_ne!(places(&window), before);
+    no_message(&window);
+}
+
+#[test]
+fn a_key_is_not_lost_when_an_operation_ends() {
+    let mut window = open_mesh(squares());
+    window.hover_at(on_screen([0.6, 0.6]));
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = places(&window);
+    let blocked = start_operation(&mut window);
+    window.hover_at(on_screen([0.6, 0.6]));
+    window.run_steps(2);
+    drop(blocked);
+    let tasks = window.state().world().resource::<Tasks>().unwrap().clone();
+    tasks.wait();
+    let key = |pressed| Event::Key {
+        key: Key::G,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    window.input_mut().events.push(key(true));
+    window.run_steps(1);
+    window.event(key(false));
+    window.hover_at(on_screen([0.7, 0.7]));
+    window.run_steps(2);
+    assert_near(&selected(&window)[..1], &[[0.1, 0.1]]);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    finish_tasks(&mut window);
+    assert_ne!(places(&window), before);
+    undo(&mut window);
+    assert_eq!(places(&window), before);
     no_message(&window);
 }
 

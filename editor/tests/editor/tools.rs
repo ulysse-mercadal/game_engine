@@ -10,6 +10,10 @@ use glam::Vec3;
 use scene_types::Transform;
 
 /// Selects the bottom crate, which is at the origin, and takes a tool.
+///
+/// # Arguments
+///
+/// * `tool` - The key of the tool.
 fn open_on_crate(tool: Key) -> Window {
     let mut window = open();
     click_at(&mut window, pos2(695.0, 420.0));
@@ -17,6 +21,11 @@ fn open_on_crate(tool: Key) -> Window {
     window
 }
 
+/// The place of the selected crate.
+///
+/// # Arguments
+///
+/// * `window` - The window.
 fn crate_place(window: &mut Window) -> Transform {
     let entity = window.state_mut().selection().main();
     let entity = entity.expect("the crate is selected");
@@ -24,6 +33,11 @@ fn crate_place(window: &mut Window) -> Transform {
 }
 
 /// The end of the handle of an axis: the tip of the last line of its color.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `axis` - The axis: 0 for X, 1 for Y and 2 for Z.
 fn end_of_axis(window: &Window, axis: usize) -> Pos2 {
     use editor_api::egui::Shape;
     let shapes = window.output().shapes.iter().map(|clipped| &clipped.shape);
@@ -37,6 +51,13 @@ fn end_of_axis(window: &Window, axis: usize) -> Pos2 {
     ends.next_back().expect("the handle is drawn")
 }
 
+/// Drags the mouse, and keeps its button pressed.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `start` - Where it is pressed.
+/// * `moved` - How far it goes.
 fn drag(window: &mut Window, start: Pos2, moved: Vec2) {
     window.hover_at(start);
     window.run_steps(1);
@@ -48,11 +69,18 @@ fn drag(window: &mut Window, start: Pos2, moved: Vec2) {
     }
 }
 
+/// Releases the button of the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `end` - Where the mouse is.
 fn drop(window: &mut Window, end: Pos2) {
     window.drop_at(end);
     window.run_steps(3);
 }
 
+/// The arrow follows the mouse, apart from the perspective.
 #[test]
 fn an_arrow_moves_an_object_along_one_axis() {
     let mut window = open_on_crate(Key::W);
@@ -65,7 +93,6 @@ fn an_arrow_moves_an_object_along_one_axis() {
     let moved = new.translation - old.translation;
     assert!(moved.y > 0.2, "{moved}");
     assert!(moved.x.abs() < 1e-4 && moved.z.abs() < 1e-4, "{moved}");
-    // The arrow follows the mouse, apart from the perspective.
     let end = end_of_axis(&window, 1);
     let expected = start + up;
     assert!(end.distance(expected) < 8.0, "{end:?} is not {expected:?}");
@@ -123,13 +150,13 @@ fn escape_takes_back_what_a_tool_did() {
     no_message(&window);
 }
 
+/// The ring around everything is a bit further than the arrows, that lean.
 #[test]
 fn an_object_is_turned_by_the_ring_around_it() {
     let mut window = open_on_crate(Key::W);
     let old = crate_place(&mut window);
     let top = end_of_axis(&window, 1);
     press(&mut window, Modifiers::NONE, Key::E);
-    // The ring around everything is a bit further than the arrows, that lean.
     let start = top - vec2(0.0, 1.0) * ring_offset(&window, top);
     let moved = vec2(60.0, 0.0);
     drag(&mut window, start, moved);
@@ -174,6 +201,8 @@ fn a_tool_is_kept_until_the_mouse_is_released() {
     assert_ne!(crate_place(&mut window), moved);
 }
 
+/// A child of a selected object stays where it is from its parent, which already moves
+/// it.
 #[test]
 fn several_objects_turn_around_the_main_one() {
     let mut window = open();
@@ -199,11 +228,15 @@ fn several_objects_turn_around_the_main_one() {
     let turned = place(near);
     assert!(turned.translation.distance(Vec3::Y) > 0.3);
     assert!((turned.translation.length() - 1.0).abs() < 1e-4);
-    // Its parent already moves it.
     assert_eq!(place(child), below);
 }
 
 /// How far above a point the outer ring is.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `point` - The point.
 fn ring_offset(window: &Window, point: Pos2) -> f32 {
     use editor_api::egui::Shape;
     let shapes = window.output().shapes.iter().map(|clipped| &clipped.shape);
