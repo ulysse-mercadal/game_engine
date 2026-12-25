@@ -1,5 +1,6 @@
 //! Games for several players, made and tried in their workspace.
 
+use crate::assistant::Session;
 use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditableMesh, ReplaceMesh, StoredMesh};
@@ -12,6 +13,7 @@ use glam::Vec3;
 use material_types::PutMaterial;
 use network_types::{LinkState, NetworkStatus};
 use scene_types::{Material, Name, Transform};
+use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -191,6 +193,79 @@ fn a_player_can_have_a_bad_network() {
     run_until(&mut window, "the delay is gone", |window| {
         ping(window, 1) < Duration::from_millis(800)
     });
+}
+
+#[test]
+fn an_ai_tries_the_scene_with_a_bad_network() {
+    let copy = Copy::new();
+    let window = open_network(&copy);
+    let mut session = Session::of(copy, window);
+    let mut run = |action: &str, settings: Value| {
+        let actions = json!([{ "action": action, "settings": settings }]);
+        let done = session.get(
+            "run_actions",
+            json!({ "label": "Essai", "actions": actions }),
+        );
+        let answer = done
+            .split_once('{')
+            .map(|(_, answer)| format!("{{{answer}"));
+        answer.map(|answer| serde_json::from_str::<Value>(&answer).unwrap())
+    };
+    let link = json!({
+        "player": 2, "network": "Wi-Fi", "defects": [{ "id": "delay", "amount": 300 }],
+    });
+    run("network.set_link", link);
+    run("network.start_games", json!({ "players": 3 }));
+    let mut read = || run("network.read_games", json!({})).unwrap();
+    let start = Instant::now();
+    let games = loop {
+        let read = read();
+        let is_late = read["games"][2]["peers"][0]["ping_ms"].as_u64() > Some(500);
+        if is_late && read["games"][3]["state"] == "Connected" {
+            break read;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "{read}");
+    };
+    assert_eq!(
+        games["links"][1],
+        json!({ "delay": 300.0, "jitter": 15.0, "loss": 1.0 })
+    );
+    assert_eq!(games["links"][0], json!({}));
+    assert_eq!(games["games"].as_array().unwrap().len(), 4);
+    run("network.control_games", json!({ "order": "Pause" }));
+    assert_eq!(read_state(&session), GameState::Paused);
+
+    for (action, settings) in [
+        ("network.set_link", json!({ "player": 5 })),
+        ("network.set_link", json!({ "network": "Moon" })),
+        (
+            "network.set_link",
+            json!({ "defects": [{ "id": "delay", "amount": -1 }] }),
+        ),
+        (
+            "network.set_link",
+            json!({ "defects": [{ "id": "moon", "amount": 1 }] }),
+        ),
+        ("network.read_messages", json!({ "game": 9 })),
+    ] {
+        let actions = json!([{ "action": action, "settings": settings }]);
+        session.refused("run_actions", json!({ "label": "Non", "actions": actions }));
+    }
+    let actions = json!([
+        { "action": "network.read_messages", "settings": { "count": 3 } },
+        { "action": "network.control_games" },
+    ]);
+    session.get("run_actions", json!({ "label": "Fin", "actions": actions }));
+    assert_eq!(read_state(&session), GameState::Stopped);
+}
+
+/// What the games that run next to the scene do.
+///
+/// # Arguments
+///
+/// * `session` - The AI, with the window.
+fn read_state(session: &Session) -> GameState {
+    session.window.state().party().state()
 }
 
 #[test]

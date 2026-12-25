@@ -23,7 +23,6 @@ impl EditorPlugin for DisplaceEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Displace",
             group: ModifierLook::DEFORM,
         }));
     }
@@ -32,6 +31,7 @@ impl EditorPlugin for DisplaceEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Texture)
+        .named("Displace")
         .added_elsewhere()
         .field(FieldLook::new("pattern", "Pattern").variants(&[
             ("Flat", "Flat"),
@@ -56,4 +56,6 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("detail", "Detail").limits(0.0, 8.0))
         .field(FieldLook::new("seed", "Seed"))
         .field(FieldLook::new("group", "Group of vertices"))
+        .main(&["pattern", "strength"])
+        .group("Details", &["middle", "detail", "seed"])
 }

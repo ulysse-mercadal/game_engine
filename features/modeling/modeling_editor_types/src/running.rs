@@ -50,18 +50,6 @@ impl RunningOperation {
     pub fn into_settings(self) -> Value {
         self.operation.settings
     }
-
-    /// What was done, for its settings to be changed.
-    ///
-    /// # Arguments
-    ///
-    /// * `result` - The new mesh.
-    pub fn into_last(self, result: Arc<EditMesh>) -> LastOperation {
-        LastOperation {
-            result,
-            ..self.operation
-        }
-    }
 }
 
 /// An operation, to use it now or in the background. `None` if its plugin is gone.
@@ -111,7 +99,7 @@ pub fn apply_operation(
 }
 
 /// Tells the user that the plugin of an operation is gone.
-fn missing() -> String {
+pub fn missing() -> String {
     tr("The operation is not there anymore").to_owned()
 }
 

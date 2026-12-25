@@ -26,6 +26,7 @@ impl LogicPlugin for WireframePlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.wireframe")]
 pub struct Wireframe {
+    /// The width of the bars, in meters.
     pub thickness: f32,
     /// Leaves out the faces of the mesh, to see through.
     pub replaces: bool,

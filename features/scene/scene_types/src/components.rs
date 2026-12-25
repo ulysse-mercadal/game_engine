@@ -42,8 +42,11 @@ impl Hidden {
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
 #[component(id = "scene.transform", always_active)]
 pub struct Transform {
+    /// Its place, in meters.
     pub translation: Vec3,
+    /// How it is turned, as a quaternion: x, y, z, then w.
     pub rotation: Quat,
+    /// What multiplies its size, along its own axes.
     pub scale: Vec3,
 }
 

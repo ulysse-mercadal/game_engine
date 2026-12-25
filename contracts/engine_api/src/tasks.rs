@@ -2,6 +2,7 @@ use ecs::{Resource, catch_panic};
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 /// More threads would mostly wait for the disk, and take the memory of large files.
 const MOST_THREADS: usize = 4;
@@ -37,7 +38,14 @@ type Job = Box<dyn FnOnce() + Send>;
 
 /// The result of what [`Tasks::start`] started. Without it, what did not begin never will.
 #[derive(Debug)]
-pub struct Task<T>(Arc<Mutex<Option<Result<T, String>>>>);
+pub struct Task<T>(Arc<Outcome<T>>);
+
+#[derive(Debug)]
+struct Outcome<T> {
+    result: Mutex<Option<Result<T, String>>>,
+    /// Told when the result is there.
+    is_done: Condvar,
+}
 
 impl Default for Tasks {
     fn default() -> Self {
@@ -58,15 +66,19 @@ impl Tasks {
     ///
     /// * `run` - The work to do.
     pub fn start<T: Send + 'static>(&self, run: impl FnOnce() -> T + Send + 'static) -> Task<T> {
-        let result = Arc::new(Mutex::new(None));
-        let wanted = Arc::downgrade(&result);
+        let outcome = Arc::new(Outcome {
+            result: Mutex::new(None),
+            is_done: Condvar::new(),
+        });
+        let wanted = Arc::downgrade(&outcome);
         self.0.add(Box::new(move || {
-            if let Some(result) = wanted.upgrade() {
+            if let Some(outcome) = wanted.upgrade() {
                 let done = catch_panic(run);
-                *lock(&result) = Some(done);
+                *lock(&outcome.result) = Some(done);
+                outcome.is_done.notify_all();
             }
         }));
-        Task(result)
+        Task(outcome)
     }
 
     /// How many were started since the beginning.
@@ -154,7 +166,19 @@ impl Pool {
 impl<T> Task<T> {
     /// The result, once it is done, or why it panicked. It is only given once.
     pub fn take(&self) -> Option<Result<T, String>> {
-        lock(&self.0).take()
+        lock(&self.0.result).take()
+    }
+
+    /// The same, but waits a little for it. What is fast is then done at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `longest` - How long to wait at most.
+    pub fn take_within(&self, longest: Duration) -> Option<Result<T, String>> {
+        let result = lock(&self.0.result);
+        let is_done = &self.0.is_done;
+        let waited = is_done.wait_timeout_while(result, longest, |result| result.is_none());
+        waited.unwrap_or_else(PoisonError::into_inner).0.take()
     }
 }
 
@@ -191,6 +215,16 @@ mod tests {
             assert_eq!(task.take(), Some(Ok(index * 2)));
             assert_eq!(task.take(), None);
         }
+    }
+
+    #[test]
+    fn a_result_is_waited_for_a_little() {
+        let tasks = tasks(1);
+        let (end, is_over) = channel();
+        let task = tasks.start(move || is_over.recv().is_ok());
+        assert_eq!(task.take_within(Duration::from_millis(1)), None);
+        end.send(()).unwrap();
+        assert_eq!(task.take_within(Duration::from_secs(60)), Some(Ok(true)));
     }
 
     #[test]

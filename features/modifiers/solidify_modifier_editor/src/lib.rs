@@ -23,7 +23,6 @@ impl EditorPlugin for SolidifyEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Solidify",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -31,6 +30,7 @@ impl EditorPlugin for SolidifyEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Group)
+        .named("Solidify")
         .added_elsewhere()
         .field(
             FieldLook::new("thickness", "Thickness")
@@ -43,4 +43,5 @@ fn look() -> ComponentLook {
                 .decimals(2),
         )
         .field(FieldLook::new("fills_rim", "Fill the rim"))
+        .main(&["thickness"])
 }

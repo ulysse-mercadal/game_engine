@@ -147,6 +147,20 @@ impl Command for Changes {
         *self.created.lock().unwrap_or_else(PoisonError::into_inner) = created;
         Ok(Box::new(Batch(done)))
     }
+
+    /// Those that are already there, for what follows the changes of the user.
+    fn targets(&self) -> Vec<Entity> {
+        let objects = self.changes.iter().filter_map(|change| match change {
+            Change::Create { .. } => None,
+            Change::Delete { object }
+            | Change::Duplicate { object }
+            | Change::Set { object, .. }
+            | Change::Remove { object, .. }
+            | Change::Enable { object, .. }
+            | Change::Move { object, .. } => read_id(object),
+        });
+        objects.collect()
+    }
 }
 
 type Keys = HashMap<String, Entity>;
@@ -193,7 +207,8 @@ fn to_command(
             let entity = find(&object)?;
             let info = world.descriptor(&component)?.type_info;
             let value = match world.value(entity, &component) {
-                Some(Ok(mut old)) if !value.is_null() => {
+                Some(Ok(old)) if value.is_null() => old,
+                Some(Ok(mut old)) => {
                     let merged = merge(Some(info()), &mut old, value);
                     merged.map_err(|error| CommandError::new(format!("{component}: {error}")))?;
                     old
@@ -247,9 +262,18 @@ fn first_value(world: &World, component: &str, value: Value) -> Result<Value, Co
 /// `object` is the id of an entity, or the key of one that was just created.
 fn find(world: &World, keys: &Keys, object: &str) -> Result<Entity, CommandError> {
     let known = keys.get(object).copied();
-    let read = || serde_json::from_value(Value::from(object)).ok();
-    let entity = known.or_else(read).filter(|entity| world.is_alive(*entity));
+    let entity = known.or_else(|| read_id(object));
+    let entity = entity.filter(|entity| world.is_alive(*entity));
     entity.ok_or_else(|| CommandError::new(format!("no object has the id `{object}`")))
+}
+
+/// The entity that has this id, which may be gone.
+///
+/// # Arguments
+///
+/// * `object` - The id, as an AI reads it.
+fn read_id(object: &str) -> Option<Entity> {
+    serde_json::from_value(Value::from(object)).ok()
 }
 
 fn name_of(world: &World, entity: Entity) -> String {

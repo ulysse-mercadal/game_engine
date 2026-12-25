@@ -9,5 +9,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bevy_reflect.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true

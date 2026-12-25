@@ -5,6 +5,7 @@ use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit};
 use crate::hint::show_motion;
 use crate::keys::{self, is_pressed};
+use crate::mesh_actions::SetMode;
 use crate::object_drag::Kind;
 use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
 use crate::objects;
@@ -96,9 +97,6 @@ impl ViewTool for ModelingTool {
         }
         let edited = state.edited(ctx.world, ctx.selection.main());
         show_as_edited(ctx, edited.map(|edited| edited.path));
-        if let Some(last) = state.last.take() {
-            ctx.session.insert(last);
-        }
         ctx.session.insert(state);
         is_taken
     }
@@ -158,16 +156,21 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
 }
 
 /// Goes from the objects to the mesh of one, or back.
-pub fn toggle_editing(
-    state: &mut Modeling,
-    world: WorldView,
-    commands: &mut Commands,
-    main: Entity,
-) {
+///
+/// # Arguments
+///
+/// * `state` - What the user is doing.
+/// * `world` - Where the object is.
+/// * `commands` - What makes the change.
+/// * `main` - The object.
+pub fn toggle_editing(state: &Modeling, world: WorldView, commands: &mut Commands, main: Entity) {
     let is_editing = state.edited(world, Some(main)).is_some();
-    state.is_editing = !is_editing && objects::can_edit(world, main);
-    if state.is_editing {
-        objects::make_editable(world, commands, main);
+    if is_editing || objects::can_edit(world, main) {
+        commands.act(&SetMode {
+            object: Some(main),
+            is_editing: Some(!is_editing),
+            ..SetMode::default()
+        });
     }
 }
 
@@ -189,8 +192,7 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let is_local = settings.is_local;
         match drag.follow(ui, ctx, cage, sees_through, steps, is_local) {
             Followed::GoesOn(drag) => state.drag = Some(drag),
-            Followed::Ended(Some(last)) => state.last = Some(last),
-            Followed::Ended(None) => {}
+            Followed::Ended => {}
         }
     }
     if let Some(area) = state.area.take()

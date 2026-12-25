@@ -12,6 +12,7 @@ use std::collections::HashMap;
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.inset")]
 pub struct Inset {
+    /// The width of the band, in meters.
     pub thickness: f32,
     /// How far the inside moves out of the surface.
     pub depth: f32,

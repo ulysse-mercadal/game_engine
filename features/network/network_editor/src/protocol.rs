@@ -1,8 +1,9 @@
 //! Edits the script of the scene, as blocks or as text. Both show the same file.
 
+use crate::actions::CreateGame;
 use crate::blocks::BlockEditor;
 use crate::code::CodeEditor;
-use crate::file::{SceneScript, new_game};
+use crate::file::SceneScript;
 use editor_api::egui::{Rect, RichText, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{Button, ButtonKind, Icon, Theme, empty_state, small_choice, tr, tr_with};
 use editor_api::{Panel, PanelContext};
@@ -52,11 +53,10 @@ impl Panel for ProtocolPanel {
                 Ok(script) => {
                     let edited = self.blocks.ui(ui, script, ctx);
                     if let Some(text) = edited.text {
-                        let command = self.file.write(text);
-                        let label = tr("Change the protocol");
+                        let written = self.file.write(text);
                         match edited.gesture {
-                            Some(gesture) => ctx.commands.drag(gesture, label, command),
-                            None => ctx.commands.run(label, command),
+                            Some(gesture) => ctx.commands.act_during(gesture, &written),
+                            None => ctx.commands.act(&written),
                         }
                     }
                     if edited.wants_code {
@@ -78,8 +78,8 @@ impl Panel for ProtocolPanel {
                 }
             },
             Mode::Lua => {
-                if let Some(command) = self.code.ui(ui, &self.file) {
-                    ctx.commands.run(tr("Change the protocol"), command);
+                if let Some(written) = self.code.ui(ui, &self.file) {
+                    ctx.commands.act(&written);
                 }
             }
         }
@@ -110,9 +110,7 @@ fn propose_game(ui: &mut Ui, ctx: &mut PanelContext) {
     let mut inside = ui.new_child(UiBuilder::new().max_rect(place));
     let create = Button::new(tr("Create a protocol")).icon(Icon::Add);
     let create = create.kind(ButtonKind::Main).wide().show(&mut inside);
-    if create.clicked()
-        && let Some(command) = new_game(ctx.world)
-    {
-        ctx.commands.run(tr("Create a protocol"), command);
+    if create.clicked() {
+        ctx.commands.act(&CreateGame {});
     }
 }

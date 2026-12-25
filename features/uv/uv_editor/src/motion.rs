@@ -40,6 +40,16 @@ pub struct Moved {
     pub scale: Vec2,
 }
 
+impl Default for Moved {
+    fn default() -> Self {
+        Self {
+            offset: Vec2::ZERO,
+            angle: 0.0,
+            scale: Vec2::ONE,
+        }
+    }
+}
+
 impl Motion {
     /// Starts from where the mouse is.
     ///
@@ -102,11 +112,7 @@ impl Motion {
             true => (value / step).round() * step,
             false => value,
         };
-        let mut change = Moved {
-            offset: Vec2::ZERO,
-            angle: 0.0,
-            scale: Vec2::ONE,
-        };
+        let mut change = Moved::default();
         let [from, to] = [self.start, mouse].map(|place| place - self.center);
         match self.kind {
             MotionKind::Move => {
