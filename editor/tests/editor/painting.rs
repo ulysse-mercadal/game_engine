@@ -129,6 +129,41 @@ fn escape_takes_back_a_stroke() {
 }
 
 #[test]
+fn a_stroke_goes_on_with_its_brush_whatever_keys_are_pressed() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let center = below_tab(&window, "Image");
+    window.hover_at(center);
+    window.run_steps(1);
+    window.drag_at(center);
+    window.run_steps(2);
+    let first = pixels(&window, object);
+    assert!(changed(&before, &first) > 0);
+    // Neither the creation of the texture nor half of the stroke is taken back.
+    undo(&mut window);
+    assert_eq!(changed(&first, &pixels(&window, object)), 0);
+    window.hover_at(center + vec2(30.0, 0.0));
+    window.run_steps(1);
+    window.drop_at(center + vec2(30.0, 0.0));
+    window.run_steps(3);
+    assert!(changed(&first, &pixels(&window, object)) > 0);
+    undo(&mut window);
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+#[test]
+fn nothing_is_painted_while_the_game_runs() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    click(&mut window, "Lancer");
+    let center = below_tab(&window, "Image");
+    drag(&mut window, center, center + vec2(30.0, 0.0));
+    assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+#[test]
 fn the_brush_is_resized_with_the_keyboard() {
     let copy = Copy::new();
     let (mut window, object) = open_texture(&copy);
@@ -206,4 +241,28 @@ fn a_click_on_another_object_selects_it() {
     }
     assert_ne!(main(&mut window), first);
     assert_eq!(changed(&before, &pixels(&window, object)), 0);
+}
+
+/// A new texture would replace what the user can still repair.
+#[test]
+fn a_material_that_cannot_be_read_is_left_alone() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let world = window.state().world();
+    let material = world.get::<MeshInstance>(object).unwrap().material.clone();
+    drop(window);
+    std::fs::write(copy.0.path().join(&material), "{ broken").unwrap();
+
+    let mut window = copy.open();
+    let object = {
+        let objects = window.state().world().query::<(Entity, &MeshInstance)>();
+        let mut objects = objects.iter();
+        let found = objects.find(|(_, it)| it.material == material);
+        found.expect("it was saved").0
+    };
+    window.state_mut().selection().select(object);
+    open_tab(&mut window, TEXTURE);
+    let create = window.query_by_role_and_label(Role::Button, "Créer la texture");
+    assert!(create.is_none());
 }

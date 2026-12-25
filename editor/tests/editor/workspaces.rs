@@ -28,6 +28,7 @@ impl EditorPlugin for Paint {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.workspace(
             Workspace::new("test.paint", "Painting", Icon::Texture)
+                .order(10)
                 .panel("scene.viewport", Place::Center)
                 .wide_panel("test.brushes", Place::Left, 400.0)
                 .with_own_tools(),
@@ -143,7 +144,7 @@ fn each_workspace_keeps_its_own_arrangement() {
     assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
     choose(&mut window, "Panneaux", "Rétablir la disposition");
     assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Brushes"));
-    press(&mut window, Modifiers::COMMAND, Key::PageDown);
+    press(&mut window, Modifiers::COMMAND, Key::PageUp);
     assert!(!has_tab(&window, "Hiérarchie"));
 }
 
@@ -198,7 +199,7 @@ fn the_current_workspace_is_shown_even_in_a_small_window() {
     window.set_size(Vec2::new(620.0, 560.0));
     window.run_steps(3);
     assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
-    click(&mut window, "1 autres onglets");
+    click(&mut window, "2 autres onglets");
     // There is a menu with the same name.
     let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
     entries.last().expect("it is in the list").click();
