@@ -30,7 +30,7 @@ use editor_api::{
 };
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
-use inspector_editor_types::ValueEditors;
+use inspector_editor_types::{ObjectTitles, ValueEditors};
 use modeling_editor_types::{MODELING, ModifierLooks, OperationLooks};
 use modifiers_panel::ModifiersPanel;
 use operation_panel::OperationPanel;
@@ -65,13 +65,15 @@ impl EditorPlugin for ModelingEditor {
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<ModifierLooks>();
         registrar.extension_point::<ValueEditors>();
+        registrar.extension_point::<ObjectTitles>();
         registrar.provide::<ViewTools>(Box::new(ModelingTool));
         registrar.provide::<ToolbarParts>(Box::new(EditModes));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
         registrar.provide::<ViewOverlays>(Box::new(cage()));
         let file = FieldLook::new("path", "File").kind(FieldKind::File(MeshKind::ID));
-        registrar.component(ComponentLook::new("edit_mesh.source", Icon::Mesh).field(file));
+        let source = ComponentLook::new("edit_mesh.source", Icon::Mesh);
+        registrar.component(source.named("Editable mesh").field(file));
         registrar.component(ComponentLook::hidden("modeling.stacked"));
     }
 }

@@ -25,7 +25,6 @@ impl EditorPlugin for DeformEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Deform",
             group: ModifierLook::DEFORM,
         }));
     }
@@ -33,6 +32,7 @@ impl EditorPlugin for DeformEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Script)
+        .named("Deform")
         .added_elsewhere()
         .field(FieldLook::new("kind", "How").variants(&[
             ("Twist", "Twist"),
@@ -48,4 +48,5 @@ fn look() -> ComponentLook {
                 .decimals(1),
         )
         .field(FieldLook::new("factor", "Factor").decimals(2))
+        .main(&["kind"])
 }

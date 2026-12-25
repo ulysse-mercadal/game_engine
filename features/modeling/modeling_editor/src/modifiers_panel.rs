@@ -6,19 +6,20 @@ use crate::objects;
 use edit_mesh_types::EditableMesh;
 use editor_api::egui::{RichText, ScrollArea, Ui};
 use editor_api::ui_kit::{
-    Button, Entry, Icon, Theme, caption, empty_state, error_details, header, menu, tr,
+    Button, Entry, Heading, Icon, Theme, caption, empty_state, error_details, menu, tr,
 };
-use editor_api::{ActionSettings, GameState, Panel, PanelContext, WorldView};
+use editor_api::{ActionSettings, GameState, Looks, Panel, PanelContext, WorldView};
 use engine_api::Extensions;
 use engine_api::ecs::{ChildOf, Entity};
-use inspector_editor_types::{About, edit_value};
+use inspector_editor_types::{About, edit_value, object_title, value_summary};
 use modeling_editor_types::{MakeMeshEditable, ModifierLook, ModifierLooks};
 use modeling_types::{MeshFile, MeshFiles, ModifiedMeshes, Modifiers, StackedModifier};
 
 /// The height of what a plugin says about an error.
 const ERROR_ROOM: f32 = 80.0;
 
-/// The changes to the mesh that stay changeable, from the first one that is applied.
+/// The changes to the mesh that stay changeable, from the first one that is applied. It is about a
+/// single object: the main one, when several are selected.
 pub struct ModifiersPanel;
 
 /// A modifier of the object that is shown.
@@ -53,7 +54,11 @@ impl Panel for ModifiersPanel {
             return empty_state(ui, Icon::Modifier, tr("No mesh is selected"), help);
         };
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.push_id(object, |ui| of_object(ui, ctx, object));
+            ui.push_id(object, |ui| {
+                object_title(ui, ctx, &[object]);
+                ui.add_space(8.0);
+                of_object(ui, ctx, object);
+            });
         });
     }
 }
@@ -81,8 +86,6 @@ fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
         shared_mesh(ui, ctx, object);
     }
     let shown = modifiers(ctx.world, ctx.extensions, object);
-    add_menu(ui, ctx, object);
-    ui.add_space(8.0);
     for (index, modifier) in shown.iter().enumerate() {
         ui.push_id(modifier.entity, |ui| {
             if let Some(asked) = modifier_ui(ui, ctx, object, modifier, index, shown.len()) {
@@ -91,6 +94,9 @@ fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
         });
         ui.add_space(6.0);
     }
+    ui.add_space(4.0);
+    add_menu(ui, ctx, object);
+    ui.add_space(12.0);
 }
 
 /// Offers to change this object alone.
@@ -147,6 +153,18 @@ pub fn modifiers(world: WorldView, extensions: &Extensions, object: Entity) -> V
     shown
 }
 
+/// What the user reads for a modifier, in English.
+///
+/// # Arguments
+///
+/// * `looks` - how the components are shown
+/// * `component` - the one of the modifier
+pub fn label(looks: &Looks, component: &'static str) -> &'static str {
+    let label = looks.get(component).map(|look| look.label);
+    let label = label.filter(|label| !label.is_empty());
+    label.unwrap_or(component)
+}
+
 /// How the modifiers are listed.
 ///
 /// # Arguments
@@ -181,7 +199,8 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
             for look in looks.iter().filter(|look| look.group == group) {
                 let icon = ctx.looks.get(look.component);
                 let icon = icon.map_or(Icon::Modifier, |look| look.icon);
-                if Entry::new(tr(look.label)).icon(icon).show(ui).clicked() {
+                let label = tr(label(ctx.looks, look.component));
+                if Entry::new(label).icon(icon).show(ui).clicked() {
                     ctx.commands.act(&AddModifier {
                         object: Some(object),
                         kind: look.component.to_owned(),
@@ -208,6 +227,17 @@ pub fn known(world: WorldView) -> Vec<&'static str> {
         .collect()
 }
 
+/// Shows a modifier, and returns what the user chose in its menu. The first time that they show,
+/// only the last one is open. While one is closed, its title says its main values, or its error.
+///
+/// # Arguments
+///
+/// * `ui` - where it is drawn
+/// * `ctx` - what the editor gives to the panel
+/// * `object` - the one with the modifiers
+/// * `modifier` - the one to show
+/// * `index` - how many are applied before it
+/// * `count` - how many there are
 fn modifier_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -222,7 +252,16 @@ fn modifier_ui(
     let icon = settings_look.map_or(Icon::Modifier, |look| look.icon);
     let is_enabled = ctx.world.is_enabled(*entity, component) == Some(true);
     let id = ui.scope_id().with("modifier");
-    let title = header(ui, id, icon, tr(look.label), Some(is_enabled));
+    let error = error_of(ctx.world, object, *entity);
+    let title = Heading::new(id, icon, tr(label(ctx.looks, component)));
+    let title = title.enabled(Some(is_enabled)).summary(|ui| match &error {
+        Some(error) => (error.clone(), Theme::of(ui).error),
+        None => {
+            let text = summary(ui, ctx, *entity, component);
+            (text, Theme::of(ui).muted)
+        }
+    });
+    let title = title.starts_open(index + 1 == count).show(ui);
     if title.is_toggled {
         ctx.commands.act(&EnableModifier {
             modifier: *entity,
@@ -254,7 +293,7 @@ fn modifier_ui(
     });
     if title.is_open {
         ui.add_space(2.0);
-        if let Some(error) = error_of(ctx.world, object, *entity) {
+        if let Some(error) = error {
             error_details(ui, &error, ERROR_ROOM);
             ui.add_space(2.0);
         }
@@ -266,6 +305,26 @@ fn modifier_ui(
 fn error_of(world: WorldView, object: Entity, modifier: Entity) -> Option<String> {
     let meshes = world.resource::<ModifiedMeshes>()?;
     meshes.0.get(&object)?.errors.get(&modifier).cloned()
+}
+
+/// What to write next to the name of a modifier that is closed.
+///
+/// # Arguments
+///
+/// * `ui` - where it will be drawn
+/// * `ctx` - what the editor gives to the panel
+/// * `modifier` - the modifier
+/// * `component` - its settings
+fn summary(ui: &Ui, ctx: &mut PanelContext, modifier: Entity, component: &'static str) -> String {
+    let about = ctx.world.component(component).map(|descriptor| About {
+        component: descriptor,
+        look: ctx.looks.get(component),
+    });
+    let value = ctx.world.value(modifier, component).and_then(Result::ok);
+    let known = value.zip(about);
+    known.map_or_else(String::new, |(value, about)| {
+        value_summary(ui, ctx, &value, about)
+    })
 }
 
 fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'static str) {

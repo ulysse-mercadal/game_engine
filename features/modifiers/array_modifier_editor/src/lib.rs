@@ -23,7 +23,6 @@ impl EditorPlugin for ArrayEditor {
         registrar.component(look());
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
-            label: "Array",
             group: ModifierLook::GENERATE,
         }));
     }
@@ -31,6 +30,7 @@ impl EditorPlugin for ArrayEditor {
 
 fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Duplicate)
+        .named("Array")
         .added_elsewhere()
         .field(FieldLook::new("count", "Copies").limits(1.0, 10_000.0))
         .field(FieldLook::new("relative_offset", "Offset in sizes").decimals(2))
@@ -47,4 +47,6 @@ fn look() -> ComponentLook {
                 .decimals(4)
                 .starts_at(0.001),
         )
+        .main(&["count"])
+        .group("Precision", &["merge_distance"])
 }

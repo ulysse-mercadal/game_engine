@@ -37,7 +37,7 @@ pub use check::{check_box, check_row};
 pub use choice::{choice, small_choice, tool_choice};
 pub use color::{ColorPair, PairChange, color, color_code};
 pub use file::{FileField, FileResponse};
-pub use fold::{Block, Fold, Header, header, section, unfold};
+pub use fold::{Block, Fold, Header, Heading, header, section, unfold};
 pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
 pub use language::{Language, add_texts, language, set_language, tr, tr_with};
