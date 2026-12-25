@@ -336,7 +336,9 @@ impl Editor {
     }
 
     pub(crate) fn shortcuts(&mut self, ui: &Ui) {
-        if self.dialog.is_some() {
+        // Something that the mouse is still doing cannot be undone, nor left half done.
+        let is_dragging = ui.input(|input| input.pointer.primary_down());
+        if self.dialog.is_some() || is_dragging {
             return;
         }
         let is_writing = ui.ctx().text_edit_focused();
