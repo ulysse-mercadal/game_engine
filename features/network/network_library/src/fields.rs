@@ -265,6 +265,26 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_number_that_comes_stays_in_its_bounds() {
+        let bounds = [("min", -100.0), ("max", 100.0), ("bits", 2.0)];
+        let field = Field {
+            name: "field".to_owned(),
+            kind: "fixed".to_owned(),
+            options: bounds.map(|(id, value)| (id.to_owned(), value)).into(),
+        };
+        let mut extensions = Extensions::default();
+        for provide in Registration::of(&crate::LibraryPlugin as &dyn LogicPlugin).extensions {
+            provide(&mut extensions, "library");
+        }
+        let mut kinds = extensions.get::<FieldKinds>();
+        let kind = kinds.find(|it| it.call(|it| it.id()) == Some("fixed"));
+        let read = kind
+            .unwrap()
+            .call(|it| it.read(&field, &mut BitReader::new(&[0xff])));
+        assert_eq!(read.unwrap().unwrap(), Value::from(100.0));
+    }
+
+    #[test]
     fn what_does_not_move_stays_in_place() {
         for bits in 2..=32 {
             let bits = [("bits", f64::from(bits))];

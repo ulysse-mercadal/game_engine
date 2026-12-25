@@ -201,7 +201,8 @@ impl FieldKind for Fixed {
 
     fn read(&self, field: &Field, reader: &mut BitReader) -> Result<Value, NetworkError> {
         let (min, max, steps) = steps(field);
-        let part = reader.read(bits(field))? as f64 / steps;
+        // Bits can tell one step more, that only a wrong program sends.
+        let part = (reader.read(bits(field))? as f64 / steps).min(1.0);
         finite(min + part * (max - min))
     }
 }
