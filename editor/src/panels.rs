@@ -80,6 +80,11 @@ pub struct PanelSlot {
 impl PanelSlot {
     /// Draws the panel. Returns why it stopped, if it just did: it must not be drawn
     /// again until it is restarted.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw it.
+    /// * `context` - What it can use.
     pub fn ui(&mut self, ui: &mut Ui, context: &mut PanelContext) -> Option<String> {
         self.area = Some(ui.clip_rect());
         self.failure = catch_panic(|| self.panel.ui(ui, context)).err();
@@ -100,6 +105,7 @@ impl PanelSlot {
         is_working && catch_panic(|| self.panel.is_busy()).unwrap_or(false)
     }
 
+    /// Why the panel stopped, if it did.
     pub fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
     }
@@ -111,21 +117,32 @@ impl PanelSlot {
 }
 
 impl Panels {
+    /// Every panel.
     pub fn iter(&self) -> impl Iterator<Item = &PanelSlot> {
         self.plugins.iter().flat_map(|plugin| &plugin.panels)
     }
 
+    /// Every panel, to change them.
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut PanelSlot> {
         self.plugins
             .iter_mut()
             .flat_map(|plugin| &mut plugin.panels)
     }
 
+    /// A panel, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the panel.
     pub fn get_mut(&mut self, id: &str) -> Option<&mut PanelSlot> {
         self.iter_mut().find(|panel| panel.id == id)
     }
 
-    /// The same, with what every panel can read.
+    /// A panel to change, with what every panel can read.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the panel.
     pub fn get_with_shared(&mut self, id: &str) -> Option<(&mut PanelSlot, &Looks, &Extensions)> {
         let mut panels = self
             .plugins
@@ -141,12 +158,21 @@ impl Panels {
     }
 
     /// Where a panel goes in a workspace, even if it is made for others.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
+    /// * `workspace` - The workspace.
     pub fn placed(&self, panel: &str, workspace: &Workspace) -> Option<PlacedPanel> {
         let mut panels = self.placed_in(workspace).into_iter();
         panels.find(|it| it.id == panel)
     }
 
     /// Where every panel goes in a workspace, those that it names first.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - The workspace.
     pub fn placed_in(&self, workspace: &Workspace) -> Vec<PlacedPanel> {
         let mut panels = workspace.panels.clone();
         for panel in self.iter() {
@@ -167,6 +193,10 @@ impl Panels {
     }
 
     /// The keys that are for the panel under the mouse. A menu or a dialog can be over it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
     pub fn shortcuts(&self, ctx: &Context) -> Vec<KeyboardShortcut> {
         let mouse = ctx.pointer_latest_pos().filter(|mouse| {
             let layer = ctx.layer_id_at(*mouse);
@@ -180,12 +210,17 @@ impl Panels {
         panel.map_or_else(Vec::new, PanelSlot::shortcuts)
     }
 
+    /// What the plugins give to the others.
     pub fn extensions(&self) -> &Extensions {
         &self.extensions
     }
 
     /// Adds and removes extensions, as the plugins of the engine start and stop. Returns
     /// why some of them stopped, by plugin.
+    ///
+    /// # Arguments
+    ///
+    /// * `engine` - The engine.
     pub fn update_extensions(&mut self, engine: &Engine) -> Vec<(&'static str, String)> {
         let mut failures = Vec::new();
         for failure in self.extensions.take_failures() {
@@ -240,19 +275,25 @@ impl Panels {
         &self.looks
     }
 
-    /// Until a plugin is reloaded.
+    /// Refuses an action until a plugin is reloaded.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the action.
     pub fn stop_action(&mut self, id: &'static str) {
         self.stopped_actions.insert(id);
     }
 
+    /// The plugins of the panels, except the editor itself.
     pub fn manifests(&self) -> impl Iterator<Item = &Manifest> {
         let plugins = self.plugins.iter().map(|plugin| &plugin.manifest);
         plugins.filter(|manifest| manifest.id != EditorPanels::PLUGIN)
     }
 
     /// Everything that comes from the plugins, in their order.
+    ///
+    /// The panels of the editor come after the others.
     fn collect(&mut self) {
-        // The panels of the editor come after the others.
         self.plugins
             .sort_by_key(|plugin| plugin.manifest.id == EditorPanels::PLUGIN);
         self.workspaces = self.collect_workspaces();
@@ -263,11 +304,12 @@ impl Panels {
         }
     }
 
+    /// If nothing gives a workspace for the usual panels, which the messages explain,
+    /// there is one for them anyway.
     fn collect_workspaces(&self) -> Vec<Arc<Workspace>> {
         let known = self.plugins.iter().flat_map(|plugin| &plugin.workspaces);
         let mut known: Vec<_> = known.cloned().collect();
         if !known.iter().any(|workspace| workspace.has_common_panels) {
-            // The messages tell why.
             let id = EditorPanels::PLUGIN;
             known.push(Workspace::new(id, "Panels", Icon::Plugin).with_common_panels());
         }
@@ -282,7 +324,12 @@ impl Panels {
         known.into_iter().map(Arc::new).collect()
     }
 
-    /// Dependencies of the plugin of a panel that do not run.
+    /// The dependencies of the plugin of a panel that do not run.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
+    /// * `engine` - The engine.
     pub fn missing(&self, panel: &str, engine: &Engine) -> Vec<&'static str> {
         let owns = |plugin: &&Installed| plugin.panels.iter().any(|it| it.id == panel);
         let plugin = self.plugins.iter().find(owns);
@@ -299,6 +346,16 @@ impl Panels {
         }
     }
 
+    /// Checks that some plugins can be there with the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `removed` - The ids of the plugins that leave.
+    /// * `added` - The new ones.
+    ///
+    /// # Errors
+    ///
+    /// Fails if two of them have the same id, or add different things under the same name.
     fn check(&self, removed: &[&str], added: &[Installed]) -> Result<(), PluginError> {
         for (index, plugin) in added.iter().enumerate() {
             let id = plugin.manifest.id;
@@ -353,7 +410,13 @@ impl Panels {
     }
 }
 
-/// Unless it is already there.
+/// Adds a panel, unless it is already there.
+///
+/// # Arguments
+///
+/// * `panels` - The panels.
+/// * `id` - The id of the new one.
+/// * `place` - Where it goes.
 fn add_panel(panels: &mut Vec<PlacedPanel>, id: &'static str, place: Place) {
     if panels.iter().all(|panel| panel.id != id) {
         let size = None;
@@ -362,7 +425,11 @@ fn add_panel(panels: &mut Vec<PlacedPanel>, id: &'static str, place: Place) {
 }
 
 impl Installed {
-    /// Dependencies that do not run.
+    /// The dependencies of the plugin that do not run.
+    ///
+    /// # Arguments
+    ///
+    /// * `engine` - The engine.
     fn missing(&self, engine: &Engine) -> Vec<&'static str> {
         let dependencies = self.manifest.dependencies.iter().copied();
         dependencies
@@ -370,6 +437,11 @@ impl Installed {
             .collect()
     }
 
+    /// Asks a plugin for everything that it adds.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugin` - The plugin.
     fn new(plugin: Box<dyn EditorPlugin>) -> Result<Self, PluginError> {
         let created = catch_panic(|| {
             let registration = EditorRegistration::of(&*plugin);
@@ -415,7 +487,12 @@ impl Installed {
         })
     }
 
-    /// Plugs in new items: those of the last time are gone.
+    /// Adds what the plugin gives to the others. What it gave the last time must be
+    /// gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What gets it.
     fn plug_in(&mut self, extensions: &mut Extensions) -> Result<(), String> {
         let id = self.manifest.id;
         let result = catch_panic(|| {

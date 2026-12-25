@@ -20,8 +20,16 @@ struct OpenPicker {
 }
 
 impl SystemPicker {
-    /// Opens the window that a panel asked for, in front of `parent`, and gives the answer
-    /// of the user. To call at each frame.
+    /// Opens the window that a panel asked for, and gives the answer of the user. To
+    /// call at each frame.
+    ///
+    /// If it could not even open, the answer is no file.
+    ///
+    /// # Arguments
+    ///
+    /// * `files` - What panels ask, which gets the answers.
+    /// * `ctx` - The window of the editor.
+    /// * `parent` - The window that it goes in front of.
     pub fn update(
         &mut self,
         files: &mut FilePicker,
@@ -32,7 +40,6 @@ impl SystemPicker {
             let chosen = match open.chosen.try_recv() {
                 Ok(chosen) => chosen,
                 Err(TryRecvError::Empty) => return,
-                // It could not even open.
                 Err(TryRecvError::Disconnected) => Vec::new(),
             };
             files.answer(open.id, chosen);
@@ -45,6 +52,16 @@ impl SystemPicker {
 }
 
 impl OpenPicker {
+    /// Opens the window of the system that chooses files.
+    ///
+    /// Some systems only let the main thread open it, but any thread can wait for the
+    /// answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `question` - What a panel asked for.
+    /// * `ctx` - The window of the editor.
+    /// * `parent` - The window that it goes in front of.
     fn new(
         question: FileQuestion,
         ctx: Context,
@@ -56,13 +73,11 @@ impl OpenPicker {
         if !question.extensions.is_empty() {
             dialog = dialog.add_filter(tr("Files"), &both_cases(&question.extensions));
         }
-        // Some systems only let the main thread open it, but any can wait for it.
         let answer = dialog.pick_files();
         let (send, chosen) = channel();
         std::thread::spawn(move || {
             let files = pollster::block_on(answer).unwrap_or_default();
             let paths = files.iter().map(FileHandle::path).map(Path::to_owned);
-            // The editor may be closed since.
             _ = send.send(paths.collect());
             ctx.request_repaint();
         });
@@ -73,7 +88,12 @@ impl OpenPicker {
     }
 }
 
-/// Linux does not find `A.PNG` when it is asked for `png`.
+/// The extensions as the system must look for them. Linux does not find `A.PNG` when it
+/// is asked for `png`.
+///
+/// # Arguments
+///
+/// * `extensions` - The extensions, in lowercase.
 fn both_cases(extensions: &[String]) -> Vec<String> {
     let upper = extensions.iter().map(|it| it.to_uppercase());
     extensions.iter().cloned().chain(upper).collect()
