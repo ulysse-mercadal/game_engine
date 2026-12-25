@@ -1,0 +1,157 @@
+//! Materials read from the files of a project.
+
+use engine::Engine;
+use engine_api::ecs::{Entity, World};
+use engine_api::{Assets, Command, Tasks};
+use material_types::{FileState, MaterialFiles, PutMaterial, encode_image};
+use scene_types::{Image, Material, MeshInstance, Wrap};
+use std::time::Duration;
+use tempfile::TempDir;
+
+const MATERIAL: &str = "materials/Paint.material";
+const IMAGE: &str = "textures/Paint.png";
+
+struct Game {
+    engine: Engine,
+    folder: TempDir,
+}
+
+impl Game {
+    /// With an object that has the material.
+    fn new() -> (Self, Entity) {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["materials", "textures"] {
+            std::fs::create_dir(folder.path().join(name)).unwrap();
+        }
+        let mut engine = Engine::default();
+        let plugins = [&scene::ENGINE_PLUGIN, &material::ENGINE_PLUGIN];
+        let plugins = plugins.map(|plugin| (plugin.create)()).into();
+        engine.install(plugins).unwrap();
+        engine.world().resource_mut::<Assets>().unwrap().folder = folder.path().to_owned();
+        let object = MeshInstance {
+            mesh: String::new(),
+            material: MATERIAL.to_owned(),
+        };
+        let object = engine.world_mut().spawn(object).unwrap();
+        (Self { engine, folder }, object)
+    }
+
+    fn write(&self, path: &str, content: &[u8]) {
+        std::fs::write(self.folder.path().join(path), content).unwrap();
+        self.assets(Assets::files_changed);
+    }
+
+    fn write_image(&self, value: u8) {
+        let image = Image::filled([2, 2], [value; 4]).unwrap();
+        self.write(IMAGE, &encode_image(IMAGE, &image).unwrap());
+    }
+
+    /// Until everything is read.
+    fn update(&mut self) {
+        for _ in 0..4 {
+            self.engine.update(Duration::from_millis(16));
+            self.world().resource::<Tasks>().unwrap().wait();
+        }
+    }
+
+    fn world(&self) -> &World {
+        self.engine.world()
+    }
+
+    fn assets<R>(&self, change: impl FnOnce(&mut Assets) -> R) -> R {
+        change(&mut self.world().resource_mut::<Assets>().unwrap())
+    }
+
+    fn roughness(&self) -> f32 {
+        self.assets(|assets| assets.get::<Material>(MATERIAL).unwrap().roughness)
+    }
+
+    fn first_byte(&self) -> u8 {
+        self.assets(|assets| assets.get::<Image>(IMAGE).unwrap().pixels()[0])
+    }
+}
+
+fn paint(roughness: f32) -> String {
+    let image = r#"{"path": "textures/Paint.png", "wrap": ["clamp", "mirror"]}"#;
+    format!(r#"{{"roughness": {roughness}, "images": {{"color": {image}}}}}"#)
+}
+
+#[test]
+fn a_material_comes_with_its_images_and_follows_the_disk() {
+    let (mut game, _) = Game::new();
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.write_image(50);
+    game.update();
+    assert_eq!(game.roughness(), 0.25);
+    assert_eq!(game.first_byte(), 50);
+    let wrap = |game: &Game| game.assets(|it| it.get::<Image>(IMAGE).unwrap().wrap);
+    assert_eq!(wrap(&game), [Wrap::Clamp, Wrap::Mirror]);
+
+    game.write(MATERIAL, paint(0.75).as_bytes());
+    game.write_image(60);
+    game.update();
+    assert_eq!(game.roughness(), 0.75);
+    assert_eq!(game.first_byte(), 60);
+    assert_eq!(wrap(&game), [Wrap::Clamp, Wrap::Mirror]);
+}
+
+#[test]
+fn a_file_that_did_not_change_is_not_replaced() {
+    let (mut game, _) = Game::new();
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.write_image(50);
+    game.update();
+    let origins = |assets: &mut Assets| {
+        (
+            assets.origin::<Material>(MATERIAL),
+            assets.origin::<Image>(IMAGE),
+        )
+    };
+    let old = game.assets(origins);
+    game.assets(Assets::files_changed);
+    game.update();
+    assert_eq!(game.assets(origins), old);
+}
+
+#[test]
+fn what_the_user_changed_wins_over_the_disk() {
+    let (mut game, _) = Game::new();
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.update();
+    let change = PutMaterial {
+        path: MATERIAL.to_owned(),
+        material: Some(Material {
+            roughness: 0.5,
+            ..Material::default()
+        }),
+    };
+    Box::new(change).apply(game.engine.world_mut()).unwrap();
+    game.write(MATERIAL, paint(0.75).as_bytes());
+    game.update();
+    assert_eq!(game.roughness(), 0.5);
+    // Unless the user gives it up.
+    let world = game.world();
+    let mut files = world.resource_mut::<MaterialFiles>().unwrap();
+    files.forget_changes(&mut world.resource_mut::<Assets>().unwrap());
+    drop(files);
+    game.update();
+    assert_eq!(game.roughness(), 0.75);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_tried_again() {
+    let (mut game, _) = Game::new();
+    game.update();
+    let is_failed = |game: &Game| {
+        let files = game.world().resource::<MaterialFiles>().unwrap();
+        matches!(files.state(MATERIAL), Some(FileState::Failed(_)))
+    };
+    assert!(is_failed(&game));
+    game.write(MATERIAL, b"{");
+    game.update();
+    assert!(is_failed(&game));
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.update();
+    assert!(!is_failed(&game));
+    assert_eq!(game.roughness(), 0.25);
+}

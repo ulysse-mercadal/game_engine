@@ -1370,6 +1370,9 @@ dependencies = [
  "light",
  "light_editor",
  "light_types",
+ "material",
+ "material_editor",
+ "material_types",
  "muda",
  "overlay",
  "overlay_editor",
@@ -2831,6 +2834,58 @@ name = "macro_rules_attribute-proc_macro"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
+
+[[package]]
+name = "material"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "engine_api",
+ "glam",
+ "import_types",
+ "material_types",
+ "scene",
+ "scene_types",
+ "tempfile",
+]
+
+[[package]]
+name = "material_editor"
+version = "0.1.0"
+dependencies = [
+ "asset_editor_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "material_editor_types",
+ "material_types",
+ "scene_types",
+]
+
+[[package]]
+name = "material_editor_types"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+ "glam",
+ "material_types",
+ "scene_types",
+ "tempfile",
+]
+
+[[package]]
+name = "material_types"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+ "glam",
+ "image",
+ "import_types",
+ "scene_types",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "memchr"
