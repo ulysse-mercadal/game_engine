@@ -53,7 +53,10 @@ impl<'w> SystemContext<'w> {
     /// See [`World::sources`]. Panics if the system did not declare a query that
     /// reads this relation.
     pub fn sources<R: Relation>(&self, target: Entity) -> &'w [Entity] {
-        self.check(Access::new().query::<&R>());
+        // Systems ask for each entity: only the message of the error is slow to prepare.
+        if !self.access.has_component::<R>() {
+            self.check(Access::new().query::<&R>());
+        }
         self.world.sources::<R>(target)
     }
 
