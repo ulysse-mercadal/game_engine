@@ -158,7 +158,7 @@ fn coverage(ui: &mut Ui, ctx: &mut PanelContext, path: &str) {
         new.get_or_insert_with(|| image.clone()).wrap = [wraps[chosen]; 2];
     }
     let filters = [Filter::Smooth, Filter::Pixelated];
-    let names = [tr("Smooth"), tr("Pixelated")];
+    let names = [tr("Smoothed"), tr("Pixelated")];
     let current = filters.iter().position(|it| *it == image.filter);
     let label = tr("Pixels");
     let field = |ui: &mut Ui| choice(ui, label, current.map(|it| names[it]), &names);

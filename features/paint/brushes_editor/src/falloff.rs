@@ -5,11 +5,11 @@ use paint_types::Falloff;
 
 pub fn all() -> impl Iterator<Item = FalloffShape> {
     let all: [(&'static str, &'static str, Falloff); 9] = [
-        ("brushes.smooth", "Smooth", smooth),
+        ("brushes.smooth", "Smooth curve", smooth),
         ("brushes.smoother", "Smoother", smoother),
         ("brushes.sphere", "Sphere", sphere),
         ("brushes.root", "Root", |distance| (1.0 - distance).sqrt()),
-        ("brushes.sharp", "Sharp", |distance| {
+        ("brushes.sharp", "Sharp curve", |distance| {
             (1.0 - distance).powi(2)
         }),
         ("brushes.linear", "Linear", |distance| 1.0 - distance),
