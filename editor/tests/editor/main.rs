@@ -6,6 +6,7 @@ mod assets;
 mod assistant;
 mod assistant_tools;
 mod bones;
+mod disk;
 mod extensions;
 mod eyedropper;
 mod game;
