@@ -108,6 +108,7 @@ fn create_lua(extensions: &Extensions) -> mlua::Result<Lua> {
     for name in REMOVED {
         globals.raw_remove(name)?;
     }
+    globals.raw_set("setmetatable", safe_setmetatable(&lua, &globals)?)?;
     lua.set_app_data(Spent::default());
     let period = HookTriggers::new().every_nth_instruction(CHECK_PERIOD);
     lua.set_hook(period, |lua, place| {
@@ -132,6 +133,19 @@ fn create_lua(extensions: &Extensions) -> mlua::Result<Lua> {
         }
     }
     Ok(lua)
+}
+
+/// Nothing can stop a finalizer that never ends.
+fn safe_setmetatable(lua: &Lua, globals: &Table) -> mlua::Result<Function> {
+    let set: Function = globals.raw_get("setmetatable")?;
+    lua.create_function(move |_, (table, meta): (LuaValue, LuaValue)| {
+        if let LuaValue::Table(meta) = &meta
+            && meta.raw_get::<LuaValue>("__gc")? != LuaValue::Nil
+        {
+            return Err(mlua::Error::runtime("`__gc` cannot be used here"));
+        }
+        set.call::<LuaValue>((table, meta))
+    })
 }
 
 /// A function of a plugin, as Lua calls it.
@@ -201,7 +215,7 @@ fn add_declarations(lua: &Lua, globals: &Table) -> mlua::Result<()> {
         let texts = given.iter().map(LuaValue::to_string);
         let text = texts.collect::<mlua::Result<Vec<_>>>()?.join(" ");
         if let Some(mut host) = lua.app_data_mut::<Host>() {
-            host.logs.push(text);
+            network_types::GameHost::log(&mut *host, text);
         }
         Ok(())
     })?;
@@ -254,6 +268,7 @@ fn read_field(content: &Table) -> mlua::Result<Field> {
             let number = value
                 .as_f64()
                 .or_else(|| value.as_i64().map(|it| it as f64));
+            let number = number.filter(|it| it.is_finite());
             options.insert(name.clone(), number.ok_or_else(wrong)?);
         }
     }

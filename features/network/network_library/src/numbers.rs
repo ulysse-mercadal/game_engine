@@ -97,7 +97,11 @@ fn finite(number: f64) -> Result<Value, NetworkError> {
 struct Single;
 
 pub fn write_single(value: &Value, writer: &mut BitWriter) -> Result<(), NetworkError> {
-    writer.write(u64::from((number(value)? as f32).to_bits()), 32);
+    let number = number(value)? as f32;
+    if !number.is_finite() {
+        return Err(NetworkError::new(format!("{value} is too large")));
+    }
+    writer.write(u64::from(number.to_bits()), 32);
     Ok(())
 }
 
@@ -157,7 +161,7 @@ const BITS: FieldOption = FieldOption {
 
 /// The bounds, and how many steps there are between them.
 fn steps(field: &Field) -> (f64, f64, f64) {
-    let steps = ((1_u64 << bits(field)) - 1) as f64;
+    let steps = steps_of(bits(field));
     (field.option(&MIN), field.option(&MAX), steps)
 }
 
@@ -176,7 +180,8 @@ impl FieldKind for Fixed {
 
     fn check(&self, field: &Field) -> Result<(), NetworkError> {
         check_bits(field, &BITS)?;
-        if field.option(&MIN) >= field.option(&MAX) {
+        let is_right = field.option(&MIN) < field.option(&MAX);
+        if !is_right {
             return Err(NetworkError::new("`min` must be below `max`"));
         }
         Ok(())
@@ -198,6 +203,15 @@ impl FieldKind for Fixed {
         let (min, max, steps) = steps(field);
         let part = reader.read(bits(field))? as f64 / steps;
         finite(min + part * (max - min))
+    }
+}
+
+/// How many steps some bits can tell. There is an even number of them, for the middle to be
+/// exact: it is often 0, and what does not move must stay in place.
+pub fn steps_of(bits: u32) -> f64 {
+    match bits {
+        0 | 1 => 1.0,
+        bits => ((1_u64 << bits) - 2) as f64,
     }
 }
 

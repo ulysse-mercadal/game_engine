@@ -1,12 +1,10 @@
-use crate::{problem, resolve};
+use crate::search::{Found, Search, resolve};
+use crate::{problem, text};
 use network_types::{Endpoint, NetworkError, Peer, Transport, TransportEvent};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::sync::{Mutex, PoisonError};
-use std::thread;
-use std::time::Duration;
+use std::net::{TcpListener, TcpStream};
+use std::time::{Duration, Instant};
 
 /// Every packet arrives in order, but one that is lost delays all those that follow.
 pub struct Tcp;
@@ -35,9 +33,8 @@ impl Transport for Tcp {
     }
 
     fn listen(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
-        let wanted = resolve(address)?;
         let open = || {
-            let listener = TcpListener::bind(wanted)?;
+            let listener = TcpListener::bind(address)?;
             listener.set_nonblocking(true)?;
             Ok(listener)
         };
@@ -50,14 +47,13 @@ impl Transport for Tcp {
     }
 
     fn connect(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
-        let server = resolve(address)?;
-        let (sender, opening) = channel();
         // The system only gives control back once the server answered.
-        thread::spawn(move || {
-            _ = sender.send(TcpStream::connect_timeout(&server, CONNECTION_TIME));
-        });
+        let open = |address: &str| {
+            let mut addresses = resolve(address)?.into_iter();
+            addresses.find_map(|it| TcpStream::connect_timeout(&it, CONNECTION_TIME).ok())
+        };
         Ok(Box::new(TcpClient {
-            opening: Mutex::new(Some(opening)),
+            opening: Search::new(address, open),
             link: None,
             early: Vec::new(),
         }))
@@ -71,8 +67,7 @@ struct TcpServer {
 }
 
 struct TcpClient {
-    /// `None` once it is open or refused.
-    opening: Mutex<Option<Receiver<std::io::Result<TcpStream>>>>,
+    opening: Search<TcpStream>,
     link: Option<Link>,
     /// Packets that wait for the link.
     early: Vec<Vec<u8>>,
@@ -80,6 +75,9 @@ struct TcpClient {
 
 struct Link {
     stream: TcpStream,
+    since: Instant,
+    /// Whether a packet came.
+    has_spoken: bool,
     received: Vec<u8>,
     waiting: Vec<u8>,
     is_closed: bool,
@@ -92,6 +90,8 @@ impl Link {
         stream.set_nodelay(true)?;
         Ok(Self {
             stream,
+            since: Instant::now(),
+            has_spoken: false,
             received: Vec::new(),
             waiting: Vec::new(),
             is_closed: false,
@@ -161,6 +161,9 @@ impl Link {
     /// Adds what arrived. Returns whether it is still open.
     fn read_events(&mut self, peer: Peer, events: &mut Vec<TransportEvent>) -> bool {
         let packets = self.receive().into_iter();
+        self.has_spoken |= packets.len() > 0;
+        // It takes the place of someone else.
+        self.is_closed |= !self.has_spoken && self.since.elapsed() > CONNECTION_TIME;
         events.extend(packets.map(|packet| TransportEvent::Packet(peer, packet)));
         if self.is_closed {
             events.push(TransportEvent::Closed(peer));
@@ -210,20 +213,11 @@ impl Endpoint for TcpServer {
 impl TcpClient {
     /// Returns whether the server refused.
     fn finish_opening(&mut self) -> bool {
-        let opening = self
-            .opening
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner);
-        let Some(receiver) = opening else {
-            return false;
+        self.link = match self.opening.poll() {
+            Found::NotYet => return false,
+            Found::Nothing => return self.link.is_none(),
+            Found::This(stream) => Link::new(stream).ok(),
         };
-        let stream = match receiver.try_recv() {
-            Err(TryRecvError::Empty) => return false,
-            Ok(Ok(stream)) => Link::new(stream).ok(),
-            _ => None,
-        };
-        *opening = None;
-        self.link = stream;
         if let Some(link) = &mut self.link {
             for packet in self.early.drain(..) {
                 link.send(&packet);
@@ -264,14 +258,10 @@ impl Endpoint for TcpClient {
     }
 }
 
-fn text(address: std::io::Result<SocketAddr>) -> String {
-    address.map_or_else(|_| String::new(), |it| it.to_string())
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::time::Instant;
+    use std::thread;
 
     /// Waits for something to arrive.
     pub fn receive(endpoint: &mut dyn Endpoint) -> Vec<TransportEvent> {
@@ -286,14 +276,23 @@ pub mod tests {
         panic!("nothing came");
     }
 
+    /// A client finds its server in the background.
+    pub fn wait_until_open(client: &mut dyn Endpoint) {
+        let start = Instant::now();
+        while client.address().is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            assert_eq!(client.receive(), []);
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     pub fn exchange(transport: &dyn Transport) {
         let mut server = transport.listen("127.0.0.1:0").unwrap();
         let mut clients = [0, 1].map(|_| transport.connect(&server.address()).unwrap());
         for (index, client) in clients.iter_mut().enumerate() {
             let packet = vec![index as u8; transport.largest_packet()];
+            wait_until_open(&mut **client);
             client.send(Peer::SERVER, &packet).unwrap();
-            // A client that connects does it in the background.
-            _ = client.receive();
             let start = Instant::now();
             let mut events = Vec::new();
             while events.is_empty() && start.elapsed() < Duration::from_secs(5) {
@@ -317,10 +316,9 @@ pub mod tests {
     fn a_client_that_leaves_is_noticed() {
         let mut server = Tcp.listen("127.0.0.1:0").unwrap();
         let mut client = Tcp.connect(&server.address()).unwrap();
+        // It leaves once there is a link.
         client.send(Peer::SERVER, b"hello").unwrap();
-        while client.address().is_empty() {
-            _ = client.receive();
-        }
+        wait_until_open(&mut *client);
         assert_eq!(receive(&mut *server).len(), 1);
         drop(client);
         assert_eq!(receive(&mut *server), [TransportEvent::Closed(Peer(0))]);

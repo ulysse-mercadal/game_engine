@@ -1,6 +1,7 @@
-use crate::{problem, resolve};
+use crate::search::{Found, Search, resolve};
+use crate::{problem, text};
 use network_types::{Endpoint, NetworkError, Peer, Transport, TransportEvent};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
 
@@ -30,106 +31,175 @@ impl Transport for Udp {
     }
 
     fn listen(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
-        Ok(Box::new(UdpEndpoint::open(address, resolve(address)?)?))
-    }
-
-    fn connect(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
-        let server = resolve(address)?;
-        let any: SocketAddr = match server {
-            SocketAddr::V4(_) => ([0; 4], 0).into(),
-            SocketAddr::V6(_) => ([0_u16; 8], 0).into(),
-        };
-        let mut endpoint = UdpEndpoint::open(address, any)?;
-        // The others are ignored.
-        let connected = endpoint.socket.connect(server);
-        connected.map_err(|error| problem(address, &error))?;
-        endpoint.is_client = true;
-        endpoint.add(server);
-        Ok(Box::new(endpoint))
-    }
-}
-
-struct UdpEndpoint {
-    socket: UdpSocket,
-    addresses: BTreeMap<Peer, SocketAddr>,
-    peers: BTreeMap<SocketAddr, Peer>,
-    next: u64,
-    is_client: bool,
-}
-
-impl UdpEndpoint {
-    /// `asked` is what the user wrote.
-    fn open(asked: &str, address: SocketAddr) -> Result<Self, NetworkError> {
         let open = || {
             let socket = UdpSocket::bind(address)?;
             socket.set_nonblocking(true)?;
             Ok(socket)
         };
-        Ok(Self {
-            socket: open().map_err(|error| problem(asked, &error))?,
+        Ok(Box::new(UdpServer {
+            socket: open().map_err(|error| problem(address, &error))?,
             addresses: BTreeMap::new(),
             peers: BTreeMap::new(),
             next: Peer::SERVER.0,
-            is_client: false,
-        })
+        }))
     }
 
-    fn add(&mut self, address: SocketAddr) -> Peer {
+    fn connect(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
+        Ok(Box::new(UdpClient {
+            search: Search::new(address, resolve),
+            others: VecDeque::new(),
+            socket: None,
+            has_heard: false,
+        }))
+    }
+}
+
+/// Only knows its server.
+struct UdpClient {
+    search: Search<Vec<SocketAddr>>,
+    /// Those that the name of the server may also mean.
+    others: VecDeque<SocketAddr>,
+    socket: Option<UdpSocket>,
+    /// The server answered, so its address is the right one.
+    has_heard: bool,
+}
+
+impl UdpClient {
+    /// Returns whether there is nothing at the address.
+    fn find_server(&mut self) -> bool {
+        match self.search.poll() {
+            Found::NotYet => false,
+            Found::Nothing => self.socket.is_none(),
+            Found::This(addresses) => {
+                self.others = addresses.into();
+                self.try_next();
+                self.socket.is_none()
+            }
+        }
+    }
+
+    /// Goes to the next address, if there is one.
+    fn try_next(&mut self) {
+        while let Some(server) = self.others.pop_front() {
+            if let Ok(socket) = connect(server) {
+                self.socket = Some(socket);
+                return;
+            }
+        }
+    }
+}
+
+fn connect(server: SocketAddr) -> std::io::Result<UdpSocket> {
+    let any: SocketAddr = match server {
+        SocketAddr::V4(_) => ([0; 4], 0).into(),
+        SocketAddr::V6(_) => ([0_u16; 8], 0).into(),
+    };
+    let socket = UdpSocket::bind(any)?;
+    socket.set_nonblocking(true)?;
+    // What comes from others is ignored.
+    socket.connect(server)?;
+    Ok(socket)
+}
+
+impl Endpoint for UdpClient {
+    fn address(&self) -> String {
+        let socket = self.socket.as_ref();
+        socket.map_or_else(String::new, |socket| text(socket.local_addr()))
+    }
+
+    /// What cannot go is lost, as what goes on the network can be.
+    fn send(&mut self, _: Peer, packet: &[u8]) -> Result<(), NetworkError> {
+        if let Some(socket) = &self.socket {
+            _ = socket.send(packet);
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self) -> Vec<TransportEvent> {
+        if self.find_server() {
+            return vec![TransportEvent::Closed(Peer::SERVER)];
+        }
+        let Some(socket) = &self.socket else {
+            return Vec::new();
+        };
+        let mut packets = Vec::new();
+        let is_refused = read(socket, |_, packet| packets.push(packet));
+        self.has_heard |= !packets.is_empty();
+        if is_refused && !self.has_heard {
+            self.try_next();
+        }
+        let packets = packets.into_iter();
+        packets
+            .map(|packet| TransportEvent::Packet(Peer::SERVER, packet))
+            .collect()
+    }
+
+    fn close(&mut self, _: Peer) {
+        self.socket = None;
+    }
+}
+
+/// Gives every packet that waits. Returns whether one that was sent found nobody.
+fn read(socket: &UdpSocket, mut give: impl FnMut(SocketAddr, Vec<u8>)) -> bool {
+    let mut buffer = vec![0; BUFFER];
+    let mut is_refused = false;
+    for _ in 0..MOST_AT_ONCE {
+        match socket.recv_from(&mut buffer) {
+            Ok((size, address)) => give(address, buffer[..size].to_vec()),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+            Err(error) => is_refused |= error.kind() == ErrorKind::ConnectionRefused,
+        }
+    }
+    is_refused
+}
+
+struct UdpServer {
+    socket: UdpSocket,
+    addresses: BTreeMap<Peer, SocketAddr>,
+    peers: BTreeMap<SocketAddr, Peer>,
+    next: u64,
+}
+
+impl UdpServer {
+    /// `None` if there are too many.
+    fn peer(&mut self, address: SocketAddr) -> Option<Peer> {
+        if let Some(peer) = self.peers.get(&address) {
+            return Some(*peer);
+        }
+        if self.peers.len() >= MOST_PEERS {
+            return None;
+        }
         let peer = Peer(self.next);
         self.next += 1;
         self.addresses.insert(peer, address);
         self.peers.insert(address, peer);
-        peer
-    }
-
-    /// `None` if there are too many.
-    fn peer(&mut self, address: SocketAddr) -> Option<Peer> {
-        if self.is_client {
-            return Some(Peer::SERVER);
-        }
-        let known = self.peers.get(&address).copied();
-        known.or_else(|| (self.peers.len() < MOST_PEERS).then(|| self.add(address)))
+        Some(peer)
     }
 }
 
-impl Endpoint for UdpEndpoint {
+impl Endpoint for UdpServer {
     fn address(&self) -> String {
-        let address = self.socket.local_addr();
-        address.map_or_else(|_| String::new(), |it| it.to_string())
+        text(self.socket.local_addr())
     }
 
+    /// What cannot go is lost, as what goes on the network can be.
     fn send(&mut self, peer: Peer, packet: &[u8]) -> Result<(), NetworkError> {
-        let Some(address) = self.addresses.get(&peer) else {
-            return Ok(());
-        };
-        let sent = match self.is_client {
-            true => self.socket.send(packet),
-            false => self.socket.send_to(packet, address),
-        };
-        match sent {
-            Ok(_) => Ok(()),
-            // As if the network had lost it. The other end may not be there yet.
-            Err(error) if is_loss(error.kind()) => Ok(()),
-            Err(error) => Err(problem(&address.to_string(), &error)),
+        if let Some(address) = self.addresses.get(&peer) {
+            _ = self.socket.send_to(packet, address);
         }
+        Ok(())
     }
 
     fn receive(&mut self) -> Vec<TransportEvent> {
-        let mut events = Vec::new();
-        let mut buffer = vec![0; BUFFER];
-        for _ in 0..MOST_AT_ONCE {
-            match self.socket.recv_from(&mut buffer) {
-                Ok((size, address)) => {
-                    if let Some(peer) = self.peer(address) {
-                        events.push(TransportEvent::Packet(peer, buffer[..size].to_vec()));
-                    }
-                }
-                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
-                // Tells that a packet sent before did not arrive.
-                Err(_) => {}
-            }
-        }
-        events
+        let mut packets = Vec::new();
+        read(&self.socket, |address, packet| {
+            packets.push((address, packet));
+        });
+        let packets = packets.into_iter().filter_map(|(address, packet)| {
+            let peer = self.peer(address)?;
+            Some(TransportEvent::Packet(peer, packet))
+        });
+        packets.collect()
     }
 
     fn close(&mut self, peer: Peer) {
@@ -139,15 +209,11 @@ impl Endpoint for UdpEndpoint {
     }
 }
 
-fn is_loss(kind: ErrorKind) -> bool {
-    use ErrorKind::{ConnectionRefused, ConnectionReset, Interrupted, WouldBlock};
-    [ConnectionRefused, ConnectionReset, Interrupted, WouldBlock].contains(&kind)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tcp::tests::{exchange, receive};
+    use crate::tcp::tests::{exchange, receive, wait_until_open};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn packets_go_both_ways() {
@@ -155,9 +221,25 @@ mod tests {
     }
 
     #[test]
+    fn a_server_is_found_by_its_name() {
+        // `localhost` can also mean another address, where nobody listens.
+        let mut server = Udp.listen("127.0.0.1:0").unwrap();
+        let port = server.address().rsplit_once(':').unwrap().1.to_owned();
+        let mut client = Udp.connect(&format!("localhost:{port}")).unwrap();
+        let start = Instant::now();
+        while server.receive().is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            client.send(Peer::SERVER, b"hello").unwrap();
+            assert_eq!(client.receive(), []);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
     fn a_client_only_listens_to_its_server() {
         let mut server = Udp.listen("127.0.0.1:0").unwrap();
         let mut client = Udp.connect(&server.address()).unwrap();
+        wait_until_open(&mut *client);
         client.send(Peer::SERVER, b"hello").unwrap();
         assert_eq!(receive(&mut *server).len(), 1);
         let port = client.address().rsplit_once(':').unwrap().1.to_owned();

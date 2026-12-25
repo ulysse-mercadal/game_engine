@@ -1,11 +1,12 @@
 //! Sends packets with what every system has: UDP and TCP.
 
+mod search;
 mod tcp;
 mod udp;
 
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use network_types::{NetworkError, Transports};
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::SocketAddr;
 use tcp::Tcp;
 use udp::Udp;
 
@@ -25,15 +26,10 @@ impl LogicPlugin for SocketsPlugin {
     }
 }
 
-/// Finds a machine, by its name or its number.
-fn resolve(address: &str) -> Result<SocketAddr, NetworkError> {
-    let mut found = address
-        .to_socket_addrs()
-        .map_err(|error| problem(address, &error))?;
-    let first = found.next();
-    first.ok_or_else(|| NetworkError::new(format!("`{address}` leads nowhere")))
-}
-
 fn problem(address: &str, error: &std::io::Error) -> NetworkError {
     NetworkError::new(format!("`{address}`: {error}"))
+}
+
+fn text(address: std::io::Result<SocketAddr>) -> String {
+    address.map_or_else(|_| String::new(), |it| it.to_string())
 }
