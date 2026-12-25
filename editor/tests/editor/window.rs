@@ -34,6 +34,7 @@ pub fn editor(project: &Project) -> Editor {
         &shadow::ENGINE_PLUGIN,
         &modeling::ENGINE_PLUGIN,
         &modeling_view::ENGINE_PLUGIN,
+        &rig_view::ENGINE_PLUGIN,
         &mesh_operations::ENGINE_PLUGIN,
         &array_modifier::ENGINE_PLUGIN,
         &bevel_modifier::ENGINE_PLUGIN,
