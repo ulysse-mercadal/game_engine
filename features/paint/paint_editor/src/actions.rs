@@ -25,6 +25,12 @@ use scene_types::Image;
 /// Sides that a texture can have, in pixels.
 const SIDES: [f64; 2] = [1.0, 8192.0];
 
+/// The largest view of an [`Eye`], in pixels.
+const LARGEST_VIEW: f64 = 8192.0;
+/// How many pixels a stroke can go over, counted again for each mark of the brush. More would stop the
+/// window for too long.
+const MOST_WORK: f64 = 1e9;
+
 /// Adds all of them.
 ///
 /// # Arguments
@@ -38,6 +44,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
             .kind(FieldKind::Angle)
             .limits(1.0, 170.0),
     );
+    let eye = eye.field(FieldLook::new("size", "Size").limits(1.0, LARGEST_VIEW));
     let level = |name, label| FieldLook::new(name, label).limits(0.0, 1.0);
     let paint = ActionLook::<PaintStroke>::new("Paint")
         .field(FieldLook::new("radius", "Radius").limits(0.1, 10000.0))
@@ -258,6 +265,34 @@ impl Action for PaintStroke {
 }
 
 impl PaintStroke {
+    /// Refuses a stroke that is too long for the window to wait.
+    ///
+    /// # Arguments
+    ///
+    /// * `held` - The brush.
+    /// * `radius` - The one of the brush.
+    /// * `image` - The size of the image, in pixels.
+    fn check_length(&self, held: &Held, radius: f32, image: UVec2) -> Result<(), ActionError> {
+        let [width, height] = image.to_array().map(f64::from);
+        let step = f64::from((radius * 2.0 * held.values.spacing).max(1.0));
+        let radius = f64::from(radius);
+        let legs = self.points.windows(2);
+        let length: f64 = legs.map(|ends| f64::from(ends[0].distance(ends[1]))).sum();
+        let work = match held.kind.reach {
+            Reach::Circle => {
+                let mark = (4.0 * radius * radius).min(width * height).max(1.0);
+                (length / step + self.points.len() as f64) * mark
+            }
+            Reach::Area => self.points.len() as f64 * width * height,
+        };
+        match work <= MOST_WORK {
+            true => Ok(()),
+            false => Err(ActionError::new(tr(
+                "The stroke is too long for this brush",
+            ))),
+        }
+    }
+
     /// Makes the whole stroke. Returns the pixels that change.
     ///
     /// # Arguments
@@ -281,6 +316,8 @@ impl PaintStroke {
             let image = assets.get::<Image>(&image)?;
             Some(UVec2::from(image.size()))
         });
+        let size = size.ok_or_else(missing)?;
+        self.check_length(held, settings.radius, size)?;
         let seams = self.eye.map(|_| {
             let surfaces = &mut painting.surfaces;
             surfaces.seams(ctx.world, target, settings.margin)
@@ -291,7 +328,7 @@ impl PaintStroke {
         let source = source.map(|(source, start)| source - *start);
         let brush = brush_of(settings, held, target, false, source);
         let flat = FlatCanvas {
-            size: size.ok_or_else(missing)?,
+            size,
             origin: Vec2::ZERO,
             scale: 1.0,
         };
