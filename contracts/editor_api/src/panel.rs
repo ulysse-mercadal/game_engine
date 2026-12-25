@@ -1,5 +1,5 @@
 use crate::{Commands, FilePicker, Looks, Messages, Selection, Stats, Thumbnails, View, WorldView};
-use egui::Ui;
+use egui::{KeyboardShortcut, Ui};
 use engine_api::{Extensions, ResourceMap};
 use ui_kit::Icon;
 
@@ -23,6 +23,12 @@ pub trait Panel: Send {
     /// See [`FilePicker::take_dropped`].
     fn takes_files(&self) -> bool {
         false
+    }
+
+    /// The keys that the panel uses while the mouse is over it. The menus do not get them then,
+    /// so that the same key can delete an object or what the panel shows. Asked at each frame.
+    fn shortcuts(&self) -> Vec<KeyboardShortcut> {
+        Vec::new()
     }
 
     /// Called at each frame where the panel is visible.
