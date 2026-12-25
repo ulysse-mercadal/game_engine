@@ -4,25 +4,30 @@ use crate::edit::Edit;
 use animation_types::{
     Curves, Evaluator, Target, ValueKind, nearest_angles, read, simplest_angles,
 };
+use bevy_reflect::Reflect;
 use editor_api::WorldView;
 use engine_api::Extensions;
 use engine_api::ecs::Entity;
 use std::collections::BTreeSet;
 
 /// A property to key.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Reflect, Clone, Debug, PartialEq)]
 pub struct Wanted {
-    pub entity: Entity,
+    /// What is animated.
+    pub object: Entity,
+    /// The id of its component, such as `scene.transform`.
     pub component: String,
+    /// A field of the component, such as `translation`. A dot goes inside a field.
     pub property: String,
-    /// A single number of it, or all of them.
+    /// A single number of it, from 0 for X, or all of them.
+    #[reflect(default)]
     pub channel: Option<u32>,
 }
 
 impl Wanted {
-    pub fn whole(entity: Entity, component: &str, property: &str) -> Self {
+    pub fn whole(object: Entity, component: &str, property: &str) -> Self {
         Self {
-            entity,
+            object,
             component: component.to_owned(),
             property: property.to_owned(),
             channel: None,
@@ -36,7 +41,7 @@ impl Wanted {
         }
     }
 
-    fn target(&self, channel: u32) -> Target {
+    pub fn target(&self, channel: u32) -> Target {
         Target {
             component: self.component.clone(),
             property: self.property.clone(),
@@ -54,8 +59,8 @@ pub fn insert(world: WorldView, frame: f32, wanted: &[Wanted]) -> Edit {
         let Some(values) = current(world, evaluator.as_ref(), wanted, frame) else {
             continue;
         };
-        edit.load(world, wanted.entity);
-        let curves = edit.curves.entry(wanted.entity).or_default();
+        edit.load(world, wanted.object);
+        let curves = edit.curves.entry(wanted.object).or_default();
         for (channel, value) in (0..).zip(values) {
             if wanted.channel.is_some_and(|wanted| wanted != channel) {
                 continue;
@@ -64,7 +69,7 @@ pub fn insert(world: WorldView, frame: f32, wanted: &[Wanted]) -> Edit {
             let curve = curves.get_or_add(&target);
             if !curve.is_locked {
                 let keys = BTreeSet::from([curve.insert(frame, value)]);
-                edit.keys.set(wanted.entity, &target, keys);
+                edit.keys.set(wanted.object, &target, keys);
             }
         }
     }
@@ -79,7 +84,7 @@ fn current(
     frame: f32,
 ) -> Option<Vec<f32>> {
     let mut found = None;
-    world.inspect(wanted.entity, &wanted.component, |component| {
+    world.inspect(wanted.object, &wanted.component, |component| {
         found = read(component, &wanted.property);
     });
     let found = found?;
@@ -88,7 +93,7 @@ fn current(
         return Some(found.values);
     };
     // The curves may have gone around several times.
-    let curves = world.get::<Curves>(wanted.entity);
+    let curves = world.get::<Curves>(wanted.object);
     let shown = |channel: usize| {
         let curve = curves.as_deref()?.get(&wanted.target(channel as u32))?;
         evaluator?.value(curve, frame)

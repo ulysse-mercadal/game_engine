@@ -1,8 +1,3 @@
-8 features/animation/animation_editor/src/canvas.rs
-1 features/animation/animation_editor/src/curve_panel.rs
-2 features/animation/animation_editor/src/list.rs
-2 features/animation/animation_editor/src/timeline.rs
-1 features/animation/animation_editor/src/transport.rs
 3 features/modeling/modeling_editor/src/drag.rs
 5 features/modeling/modeling_editor/src/edit_mode.rs
 7 features/modeling/modeling_editor/src/modifiers_panel.rs

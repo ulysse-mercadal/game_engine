@@ -436,7 +436,7 @@ fn find_kind<'a>(kinds: &'a [ActionKind], id: &str) -> Result<&'a ActionKind, St
 }
 
 /// Settings where each `$1` is the object of the first action, and so on. In a list, it stands for
-/// all of its objects. Other texts, such as names, stay as they are.
+/// all of its objects. `$1.name` is a part of its answer. Other texts, such as names, stay as they are.
 ///
 /// # Arguments
 ///
@@ -453,6 +453,7 @@ fn with_results(
     done: &[ActionResult],
 ) -> Result<Value, String> {
     match settings {
+        Value::String(text) if let Some(answer) = answer_of(&text, done)? => Ok(answer),
         Value::String(text) if can_be_object(info) => match result_of(&text, done)? {
             Some(objects) => Ok(json!(objects.last())),
             None => Ok(Value::String(text)),
@@ -514,6 +515,40 @@ fn field_type(info: Option<&'static TypeInfo>, name: &str) -> Option<&'static Ty
         TypeInfo::Struct(info) => info.field(name)?.type_info(),
         _ => None,
     }
+}
+
+/// The part of an answer that a text such as `$1.faces` stands for, or all of it for `$1.answer`.
+/// `None` for any other text.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+/// * `done` - What the actions did.
+///
+/// # Errors
+///
+/// Fails if there is no such action before, or if its answer does not have this.
+fn answer_of(text: &str, done: &[ActionResult]) -> Result<Option<Value>, String> {
+    let parts = text.strip_prefix('$').and_then(|text| text.split_once('.'));
+    let Some((Ok(number), path)) = parts.map(|(number, path)| (number.parse::<usize>(), path))
+    else {
+        return Ok(None);
+    };
+    let result = number.checked_sub(1).and_then(|index| done.get(index));
+    let result = result.ok_or_else(|| format!("there is no action {number} before this one"))?;
+    let found = path.split('.').try_fold(&result.answer, |value, name| {
+        let item = name.parse().ok().and_then(|index: usize| value.get(index));
+        value.get(name).or(item)
+    });
+    let found = found.or((path == "answer").then_some(&result.answer));
+    let found = found.filter(|answer| !answer.is_null());
+    let missing = || {
+        format!(
+            "action {number} answered {}, without `{path}`",
+            result.answer
+        )
+    };
+    found.cloned().map(Some).ok_or_else(missing)
 }
 
 /// The objects that a text such as `$1` stands for. `None` for any other text.

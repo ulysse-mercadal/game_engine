@@ -2,7 +2,7 @@
 
 use crate::session::Session;
 use animation_types::{Playhead, ShowFrame, Timeline};
-use editor_api::egui::{Id, Ui};
+use editor_api::egui::Ui;
 use editor_api::ui_kit::tr;
 use editor_api::{GameState, PanelContext, WorldView};
 use engine_api::ecs::{Entity, World};
@@ -23,20 +23,20 @@ pub fn of(world: WorldView) -> (Option<Entity>, Timeline) {
 }
 
 /// Changes the one of the scene, which may not have any yet.
-pub fn change(ctx: &mut PanelContext, gesture: Option<Id>, timeline: &Timeline) {
-    let label = tr("Change the length of the animation");
-    let change: Box<dyn Command> = match of(ctx.world).0 {
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `timeline` - The new one.
+pub fn change(world: WorldView, timeline: &Timeline) -> impl Command + use<> {
+    let change: Box<dyn Command> = match of(world).0 {
         Some(entity) => Box::new(SetComponent::new(entity, timeline)),
         None => {
             let name = Name(tr("Animation").to_owned());
             Box::new(Spawn::default().with(&name).with(timeline))
         }
     };
-    let change = Quiet(change);
-    match gesture {
-        Some(gesture) => ctx.commands.drag(gesture, label, change),
-        None => ctx.commands.run(label, change),
-    }
+    Quiet(change)
 }
 
 /// A change that does not select what it changes: the animated objects stay selected.

@@ -1,10 +1,13 @@
-use crate::check::check_values;
+use crate::check::{check_values, missing_field};
 use crate::{
     Action, ActionContext, ActionEntry, ActionError, ActionKind, ActionLine, ActionLook,
     ComponentLook,
 };
 use engine_api::ecs::{ComponentDescriptor, Value, component_from};
 use ui_kit::tr_with;
+
+/// In the error for an item of a list without all of its fields.
+const NOT_WHOLE: &str = "to push invalid value";
 
 /// Any [`Action`] with its look, without knowing its type. For the editor.
 pub trait RegisteredAction: Send + Sync {
@@ -80,7 +83,11 @@ impl<A: Action> ActionLook<A> {
                 entry.map(|entry: &ActionEntry<A>| entry.action.clone())
             }
             ActionInput::Settings(value) => {
-                let action = component_from::<A>(value.clone()).map_err(ActionError::new)?;
+                let action = component_from::<A>(value.clone()).map_err(|error| {
+                    let missing = error.contains(NOT_WHOLE).then_some(A::type_info());
+                    let missing = missing.and_then(|info| missing_field(info, value, ""));
+                    ActionError::new(missing.unwrap_or(error))
+                })?;
                 let looks = &self.settings.fields;
                 check_values(ctx.world, A::type_info(), value, looks).map_err(ActionError::new)?;
                 check_kind::<A>(value, ctx)?;
