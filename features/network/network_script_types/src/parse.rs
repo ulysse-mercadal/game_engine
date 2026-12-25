@@ -8,7 +8,7 @@ use network_types::{Moment, NetworkError};
 use std::ops::Range;
 
 /// Of a level, in spaces.
-const INDENT: usize = 4;
+pub const INDENT: usize = 4;
 
 pub fn parse(text: &str) -> Result<Body, NetworkError> {
     let tree = full_moon::parse_fallible(text, full_moon::LuaVersion::lua54());
@@ -37,8 +37,30 @@ pub fn is_value(text: &str) -> bool {
         full_moon::LuaVersion::lua54(),
     );
     let last = tree.ast().nodes().last_stmt();
-    let is_one = matches!(last, Some(ast::LastStmt::Return(it)) if it.returns().len() == 1);
+    let is_one = match last {
+        Some(ast::LastStmt::Return(it)) => {
+            let mut values = it.returns().iter();
+            matches!(
+                (values.next(), values.next()),
+                (Some(Lua::Parentheses { .. }), None)
+            )
+        }
+        _ => false,
+    };
     is_one && tree.errors().is_empty()
+}
+
+/// Whether a value is an operation without parentheses around it.
+pub fn is_operation(text: &str) -> bool {
+    let tree = full_moon::parse_fallible(&format!("return {text}"), full_moon::LuaVersion::lua54());
+    let Some(ast::LastStmt::Return(last)) = tree.ast().nodes().last_stmt() else {
+        return false;
+    };
+    match last.returns().iter().next() {
+        Some(Lua::BinaryOperator { .. }) => true,
+        Some(value @ Lua::UnaryOperator { .. }) => message::read_signed(value).is_none(),
+        _ => false,
+    }
 }
 
 struct Reader<'a> {
@@ -70,10 +92,16 @@ impl Reader<'_> {
         let own = blocks
             .iter()
             .find_map(|block| self.indent(block.span.start));
-        let around = parent.map(|parent| self.indent(parent).unwrap_or(0) + INDENT);
+        let around = parent.map(|parent| {
+            let around = self.indent(parent).unwrap_or_default();
+            // As the rest of the file does.
+            let has_tabs = around.contains('\t') || self.text.contains("\n\t");
+            let level = if has_tabs { "\t" } else { &" ".repeat(INDENT) };
+            format!("{around}{level}")
+        });
         Body {
             start,
-            indent: own.or(around).unwrap_or(0),
+            indent: own.map(str::to_owned).or(around).unwrap_or_default(),
             blocks,
         }
     }
@@ -81,15 +109,26 @@ impl Reader<'_> {
     fn block(&self, span: Range<usize>, kind: BlockKind) -> Block {
         Block {
             comment: self.comment(span.start),
+            end: self.comment_after(span.end),
             span,
             kind,
         }
     }
 
-    /// How far a place is in its line, if nothing comes before.
-    fn indent(&self, place: usize) -> Option<usize> {
+    /// What comes before a place in its line, if it is empty.
+    fn indent(&self, place: usize) -> Option<&str> {
         let before = &self.text[self.line_start(place)..place];
-        before.chars().all(|it| it == ' ').then_some(before.len())
+        before.trim().is_empty().then_some(before)
+    }
+
+    /// The end of the comment that follows a place on its line, or this place.
+    fn comment_after(&self, place: usize) -> usize {
+        let line = self.text[place..].lines().next().unwrap_or_default();
+        let rest = line.trim_start_matches([' ', '\t', ';']);
+        match rest.starts_with("--") && !rest.starts_with("--[") {
+            true => place + line.len(),
+            false => place,
+        }
     }
 
     fn line_start(&self, place: usize) -> usize {
@@ -111,6 +150,10 @@ impl Reader<'_> {
                 break;
             }
             start = line_start;
+        }
+        // One at the top is about the whole script.
+        if start == 0 {
+            return None;
         }
         let comment = start..end;
         let spaces = self.text.get(comment.clone())?;
@@ -186,18 +229,24 @@ impl Reader<'_> {
         }
     }
 
-    fn call_block(&self, call: &ast::FunctionCall) -> Option<BlockKind> {
-        let (name, arguments) = parts(call)?;
+    fn has_comment(&self, part: &Range<usize>) -> bool {
+        let words = words(&self.text[part.clone()]);
+        words.iter().any(|word| word.kind == WordKind::Comment)
+    }
+
+    fn call_block(&self, content: &ast::FunctionCall) -> Option<BlockKind> {
+        let (name, arguments) = parts(content)?;
         if let Some(moment) = Moment::from_function(&name) {
-            return self.event(moment, &arguments, call);
+            return self.event(moment, &arguments, content);
         }
-        let call = self.call(call)?;
+        let call = self.call(content)?;
         let kind = match (&*name, &*call.arguments) {
             ("transport", [name]) => BlockKind::Transport(name.clone()),
             ("rate", [rate]) => BlockKind::Rate(rate.clone()),
             // The other functions that declare something.
             ("message", _) => {
-                let has_comment = arguments.iter().any(|it| it.to_string().contains("--"));
+                // They would be lost.
+                let has_comment = self.has_comment(&span(content));
                 let message = message::read(&arguments).filter(|_| !has_comment);
                 BlockKind::Message(message?)
             }
@@ -277,8 +326,11 @@ impl Reader<'_> {
         }
     }
 
-    /// `None` if there is something else than names.
+    /// `None` if there is something else than names, or a comment that would be lost.
     fn table(&self, table: &ast::TableConstructor) -> Option<Vec<(String, Expression)>> {
+        if self.has_comment(&span(table)) {
+            return None;
+        }
         let fields = table.fields().iter().map(|field| match field {
             ast::Field::NameKey { key, value, .. } => {
                 Some((key.token().to_string(), self.expression(value)))
