@@ -2,6 +2,7 @@
 
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
 use bevy_reflect::{NamedField, TypeInfo, UnnamedField};
+use editor_api::{ComponentLook, FieldKind, FieldLook};
 use engine_api::ecs::{ComponentDescriptor, Value};
 use serde_json::{Map, json};
 
@@ -24,6 +25,137 @@ pub fn describe(component: &ComponentDescriptor) -> Value {
         description["choices"] = choices.into();
     }
     description
+}
+
+/// The settings of an action by name, or by path for those inside others: what each one is for, its
+/// type, its usual value, its unit and its limits.
+///
+/// # Arguments
+///
+/// * `settings` - Their type.
+/// * `look` - How the user sees them, if it is known.
+pub fn describe_settings(settings: &ComponentDescriptor, look: Option<&ComponentLook>) -> Value {
+    let info = (settings.type_info)();
+    let default = (settings.default_value)().unwrap_or_default();
+    let mut fields = Map::new();
+    let looks = look.map_or(&[][..], |look| &look.fields);
+    add_fields(info, looks, &default, "", MAX_DEPTH, &mut fields);
+    let mut choices = Map::new();
+    find_choices(info, "", MAX_DEPTH, &mut choices);
+    for (path, choices) in choices {
+        let path = path.trim_end_matches(".?").trim_end_matches(".[]");
+        if let Some(field) = fields.get_mut(path) {
+            field["choices"] = choices;
+        }
+    }
+    fields.into()
+}
+
+/// Describes the fields of a type, and those of the types inside.
+///
+/// # Arguments
+///
+/// * `info` - The type.
+/// * `looks` - How the user sees its fields.
+/// * `default` - Its usual value.
+/// * `path` - Where it is, empty for the settings themselves.
+/// * `depth` - How many types inside types can still be described.
+/// * `described` - Where to add them, by path.
+fn add_fields(
+    info: &'static TypeInfo,
+    looks: &[FieldLook],
+    default: &Value,
+    path: &str,
+    depth: usize,
+    described: &mut Map<String, Value>,
+) {
+    let (TypeInfo::Struct(info), Some(depth)) = (info, depth.checked_sub(1)) else {
+        return;
+    };
+    for field in info.iter() {
+        let name = field.name();
+        let look = looks.iter().find(|look| look.name == name);
+        let default = &default[name];
+        let path = match path {
+            "" => name.to_owned(),
+            path => format!("{path}.{name}"),
+        };
+        described.insert(path.clone(), describe_field(field, look, default));
+        let is_vector = field.type_path_table().module_path() == Some("glam");
+        if let Some(inside) = field.type_info().filter(|_| !is_vector) {
+            let looks = look.map_or(&[][..], |look| &look.fields);
+            add_fields(inside, looks, default, &path, depth, described);
+        }
+    }
+}
+
+/// Describes a single field.
+///
+/// # Arguments
+///
+/// * `field` - The field.
+/// * `look` - How the user sees it.
+/// * `default` - Its usual value.
+fn describe_field(field: &NamedField, look: Option<&FieldLook>, default: &Value) -> Value {
+    let kind = field.type_path_table().short_path();
+    let mut description = json!({
+        "type": kind.replace("Entity", "object id"),
+        "default": default,
+    });
+    if let Some(docs) = field.docs() {
+        description["about"] = plain(docs).into();
+    }
+    let Some(look) = look else {
+        return description;
+    };
+    let is_angle = look.kind == FieldKind::Angle;
+    // The user reads degrees.
+    let unit = if is_angle { "radians" } else { look.unit };
+    if !unit.is_empty() {
+        description["unit"] = unit.into();
+    }
+    if let Some(limits) = look.limits {
+        let limits = limits.map(|limit| if is_angle { limit.to_radians() } else { limit });
+        let [lowest, highest] = limits.map(|limit| limit.is_finite().then_some(limit));
+        description["limits"] = json!([lowest, highest]);
+    }
+    description
+}
+
+/// The documentation of something in the code, on one line and without its links.
+///
+/// # Arguments
+///
+/// * `docs` - As it is in the code.
+pub fn plain(docs: &str) -> String {
+    let words = docs.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut text = String::new();
+    let mut left = &*words;
+    while let Some(start) = left.find("](") {
+        text += &left[..start];
+        let link = &left[start..];
+        left = link.find(')').map_or("", |end| &link[end + 1..]);
+    }
+    text += left;
+    text.replace(['[', ']'], "")
+}
+
+/// Refuses settings that a type does not have, or that are not of the right type.
+///
+/// # Arguments
+///
+/// * `settings` - The type.
+/// * `given` - What to check. Fields can be missing.
+///
+/// # Errors
+///
+/// Fails with what is wrong.
+pub fn check_settings(settings: &ComponentDescriptor, given: &Value) -> Result<(), String> {
+    if !given.is_object() {
+        return Err("the settings are an object with their names".to_owned());
+    }
+    let mut value = (settings.default_value)().unwrap_or_default();
+    merge(Some((settings.type_info)()), &mut value, given.clone())
 }
 
 /// Lists the variants of every enum, by the path of its field.

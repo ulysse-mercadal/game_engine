@@ -12,7 +12,10 @@ mod mcp;
 mod place;
 mod wire;
 
-pub use call::{Button, Call, Change, GameAction, Modifier, OnUnsaved, Target, Tool, tools};
+pub use call::{
+    ActionCall, ActionName, Button, Call, Change, GameAction, Modifier, OnUnsaved, Target, Tool,
+    tools,
+};
 pub use client::Client;
 pub use host::{Host, Job};
 pub use mcp::serve;
