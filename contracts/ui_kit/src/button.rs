@@ -29,6 +29,11 @@ pub struct Button<'a> {
 const ICON_SPACE: f32 = SMALL + 5.0;
 
 impl<'a> Button<'a> {
+    /// A button of the usual size.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What is written on it.
     pub fn new(label: &'a str) -> Self {
         Self {
             label,
@@ -40,11 +45,21 @@ impl<'a> Button<'a> {
         }
     }
 
+    /// Adds an icon before the label.
+    ///
+    /// # Arguments
+    ///
+    /// * `icon` - The icon.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
 
+    /// Changes how the button looks.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the button is for.
     pub fn kind(mut self, kind: ButtonKind) -> Self {
         self.kind = kind;
         self
@@ -63,11 +78,20 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// Unless it is as wide as what it is in.
+    /// How wide the button is, unless it fills what it is in.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it will be drawn.
     pub fn width(&self, ui: &Ui) -> f32 {
         self.content_width(ui) + 2.0 * self.padding
     }
 
+    /// How wide the icon and the label are together.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where they will be drawn.
     fn content_width(&self, ui: &Ui) -> f32 {
         let icon = if self.icon.is_some() { ICON_SPACE } else { 0.0 };
         icon + text_width(ui, self.label, self.font())
@@ -80,6 +104,11 @@ impl<'a> Button<'a> {
         }
     }
 
+    /// Draws the button.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
     pub fn show(self, ui: &mut Ui) -> Response {
         let content = self.content_width(ui);
         let width = match self.fills_width {
@@ -110,6 +139,12 @@ impl<'a> Button<'a> {
         response
     }
 
+    /// The colors of the shape and of what is on it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where the button is drawn.
+    /// * `response` - What the user does with the button.
     fn colors(&self, ui: &Ui, response: &Response) -> (Color32, Color32) {
         let theme = Theme::of(ui);
         if !ui.is_enabled() {
@@ -148,6 +183,12 @@ impl<'a> Button<'a> {
 }
 
 /// A button with only an icon. Its name is in a tooltip.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `icon` - The icon.
+/// * `name` - What the button does, for the tooltip.
 pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     let theme = Theme::of(ui);
     let (area, response) = ui.allocate_exact_size(Vec2::splat(size::ROW), Sense::click());
@@ -170,6 +211,13 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
 }
 
 /// A button of the toolbar that stays pressed. It has no tooltip of its own.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `icon` - The icon.
+/// * `name` - What the button does, for screen readers.
+/// * `is_on` - Whether it is pressed.
 pub fn tool_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response {
     let theme = Theme::of(ui);
     let (area, response) = ui.allocate_exact_size(vec2(36.0, 28.0), Sense::click());
@@ -191,7 +239,15 @@ pub fn tool_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response
 /// Size of a [`tool_button`].
 pub const TOOL_BUTTON: Vec2 = vec2(30.0, 28.0);
 
-/// The same in the toolbar, where icons are larger. It has no tooltip of its own.
+/// A button of the toolbar with only an icon, which is larger there. It has no tooltip
+/// of its own.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `icon` - The icon.
+/// * `name` - What the button does, for screen readers.
+/// * `is_enabled` - Whether it can be used now.
 pub fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_enabled: bool) -> Response {
     let theme = Theme::of(ui);
     let sense = if is_enabled {

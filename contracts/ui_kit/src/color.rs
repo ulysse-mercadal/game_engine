@@ -16,6 +16,12 @@ const PAIR_ROOM: f32 = 48.0;
 
 /// A color as the screen shows it. The dot opens a picker, the code can be written, and an
 /// eyedropper takes the color of something in the window.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What has the color.
+/// * `value` - The color. `None` if several things differ.
 pub fn color(
     ui: &mut Ui,
     name: &str,
@@ -130,6 +136,9 @@ fn code(ui: &mut Ui, name: &str, area: Rect, room: f32, value: Option<[u8; 3]>) 
 
 /// A disc that shows a color and opens a picker.
 ///
+/// The last change may come along with the release of the mouse, so it is still a part
+/// of the gesture.
+///
 /// # Arguments
 ///
 /// * `ui` - Where it is drawn.
@@ -176,7 +185,6 @@ fn dot(
             .inner
     });
     let picked = popup.and_then(|popup| popup.inner);
-    // The last change may come along with the release.
     let is_held = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
     picked.map(|value| Edited {
         value,
@@ -195,6 +203,10 @@ pub fn color_code(color: [u8; 3]) -> String {
 }
 
 /// Reads `#FFC586`, with or without the `#`.
+///
+/// # Arguments
+///
+/// * `text` - What the user wrote.
 fn parse(text: &str) -> Option<[u8; 3]> {
     let digits = text.trim().trim_start_matches('#');
     let is_code = digits.len() == 6 && digits.bytes().all(|it| it.is_ascii_hexdigit());

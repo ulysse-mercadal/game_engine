@@ -15,7 +15,7 @@ const SEPARATORS: [char; 4] = ['.', '_', '-', ' '];
 ///
 /// # Arguments
 ///
-/// * `name` - the one of a bone
+/// * `name` - The one of a bone.
 pub fn opposite_side(name: &str) -> Option<String> {
     let pairs = SIDES.into_iter().flat_map(|[a, b]| [[a, b], [b, a]]);
     let mut others = pairs.filter_map(|[side, other]| {

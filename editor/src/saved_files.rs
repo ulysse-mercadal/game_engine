@@ -36,7 +36,11 @@ impl Editor {
         Ok(())
     }
 
-    /// Unless the disk already has it.
+    /// Writes a file, unless the disk already has the same.
+    ///
+    /// # Arguments
+    ///
+    /// * `file` - The file.
     fn save_file(&self, file: &SavedFile) -> Result<(), ProjectError> {
         let folder = &self.file.folder;
         let path = inside(folder, &file.path);

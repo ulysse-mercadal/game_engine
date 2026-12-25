@@ -14,7 +14,7 @@ pub const CRATE: Pos2 = pos2(695.0, 420.0);
 ///
 /// # Arguments
 ///
-/// * `window` - the window of the editor
+/// * `window` - The window of the editor.
 fn selected(window: &mut Window) -> Entity {
     let main = window.state_mut().selection().main();
     main.expect("something is selected")
@@ -24,7 +24,7 @@ fn selected(window: &mut Window) -> Entity {
 ///
 /// # Arguments
 ///
-/// * `window` - the window of the editor
+/// * `window` - The window of the editor.
 fn bones(window: &Window) -> usize {
     window.state().world().query::<&Bone>().iter().count()
 }
@@ -33,8 +33,8 @@ fn bones(window: &Window) -> usize {
 ///
 /// # Arguments
 ///
-/// * `window` - the window of the editor
-/// * `place` - where to click
+/// * `window` - The window of the editor.
+/// * `place` - Where to click.
 pub fn add_bone(window: &mut Window, place: Pos2) -> Entity {
     window.hover_at(place);
     window.run_steps(1);

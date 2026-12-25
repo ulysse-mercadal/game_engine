@@ -64,6 +64,11 @@ pub struct Areas {
 }
 
 impl Areas {
+    /// Shares a panel between the list, the ruler and the keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `area` - Where the panel is, below its buttons.
     pub fn of(area: Rect) -> Self {
         let left = area.left() + LIST.min(area.width() * 0.4).round();
         let top = area.top() + ruler::HEIGHT;
@@ -77,6 +82,14 @@ impl Areas {
 }
 
 impl DopeSheet {
+    /// Draws the panel, and does what the user asks for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
     fn draw(&mut self, ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session, shown: &Shown) {
         let panel = ui.max_rect();
         let clicked = transport::transport(ui, ctx, session);
@@ -105,6 +118,17 @@ impl DopeSheet {
         }
     }
 
+    /// The lines of the list, with their keys, in a list that scrolls.
+    ///
+    /// Over the keys, the wheel gets closer to them instead of scrolling.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `areas` - Where the parts of the panel are.
+    /// * `ctx` - What the panel can read and change.
+    /// * `session` - What the panels remember.
+    /// * `shown` - What the panel lists.
     fn rows(
         &mut self,
         ui: &mut Ui,
@@ -118,7 +142,6 @@ impl DopeSheet {
         inside.set_clip_rect(all.intersect(ui.clip_rect()));
         let is_over_keys = ui.rect_contains_pointer(areas.keys);
         let source = ScrollSource {
-            // Over the keys, the wheel gets closer to them.
             mouse_wheel: !is_over_keys,
             ..ScrollSource::default()
         };
@@ -152,6 +175,18 @@ impl DopeSheet {
     }
 
     /// The keys of some curves, on the same line.
+    ///
+    /// On the line of a single curve, a bar links two keys with the same value that follow
+    /// each other, since nothing moves between them.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it is drawn.
+    /// * `place` - Where the line is.
+    /// * `kind` - What the line is for.
+    /// * `channels` - The curves.
+    /// * `session` - What the panels remember.
+    /// * `dots` - What the mouse can take, which gets the keys.
     fn line<'a>(
         &self,
         ui: &Ui,
@@ -171,7 +206,6 @@ impl DopeSheet {
         if let [channel] = channels {
             for keys in channel.curve.keys.windows(2) {
                 if keys[0].value == keys[1].value {
-                    // Nothing moves between them.
                     let ends = [x(keys[0].frame), x(keys[1].frame)];
                     let bar = Rect::from_x_y_ranges(
                         ends[0]..=ends[1],
@@ -207,6 +241,11 @@ impl DopeSheet {
     }
 
     /// The visible keys, those of the same frame together.
+    ///
+    /// # Arguments
+    ///
+    /// * `channels` - The curves.
+    /// * `place` - Where the line is.
     fn columns<'a>(
         &self,
         channels: &[Channel<'a>],
@@ -236,7 +275,16 @@ impl DopeSheet {
     }
 }
 
-/// What the keyboard asks for, when the mouse is over the panel.
+/// What the keyboard asks for, when the mouse is over the panel. Over the list, the
+/// keys that delete are for the curves.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `panel` - Where the panel is.
+/// * `list` - Where its list is.
+/// * `ctx` - What the panel can read and change.
+/// * `session` - What the panels remember.
 pub fn keyboard_of(
     ui: &Ui,
     panel: Rect,
@@ -251,7 +299,12 @@ pub fn keyboard_of(
     keyboard::pressed(ui)
 }
 
-/// Says how to start.
+/// Tells how to start, when nothing is animated.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `ctx` - What the panel can read and change.
 pub fn nothing(ui: &mut Ui, ctx: &PanelContext) {
     let (title, help) = match ctx.selection.entities().is_empty() {
         true => (
@@ -266,6 +319,14 @@ pub fn nothing(ui: &mut Ui, ctx: &PanelContext) {
     empty_state(ui, Icon::Animation, title, help);
 }
 
+/// Draws a key.
+///
+/// # Arguments
+///
+/// * `painter` - What draws it.
+/// * `center` - Its middle.
+/// * `fill` - Its color.
+/// * `outline` - The color around it.
 pub fn diamond(painter: &Painter, center: Pos2, fill: Color32, outline: Color32) {
     let corners = [
         vec2(0.0, -KEY),

@@ -12,9 +12,15 @@ const CELLS: u32 = 24;
 
 /// A square for how strong and bright a color is, over a bar for its hue. Returns the
 /// new color when it changes.
+///
+/// A gray has no hue, so the last one that was chosen is kept.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `value` - The color now.
 pub fn picker(ui: &mut Ui, value: [u8; 3]) -> Option<[u8; 3]> {
     let id = ui.scope_id().with("chosen");
-    // A gray has no hue, so the last one that was chosen is kept.
     let chosen = ui.data(|data| data.get_temp::<HsvaGamma>(id));
     let mut color = chosen
         .filter(|color| to_rgb(*color) == value)
@@ -27,6 +33,12 @@ pub fn picker(ui: &mut Ui, value: [u8; 3]) -> Option<[u8; 3]> {
     (new != value).then_some(new)
 }
 
+/// Draws the square, and changes how strong and bright the color is.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `color` - The color to change.
 fn square(ui: &mut Ui, color: &mut HsvaGamma) {
     let (area, response) = surface(ui, vec2(SQUARE, SQUARE), tr("Saturation and brightness"));
     if let Some(position) = held(area, &response) {
@@ -43,6 +55,12 @@ fn square(ui: &mut Ui, color: &mut HsvaGamma) {
     handle(ui, at(area, position), *color);
 }
 
+/// Draws the bar, and changes the hue of the color.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `color` - The color to change.
 fn bar(ui: &mut Ui, color: &mut HsvaGamma) {
     let (area, response) = surface(ui, vec2(SQUARE, BAR), tr("Hue"));
     if let Some(position) = held(area, &response) {
@@ -59,6 +77,13 @@ fn bar(ui: &mut Ui, color: &mut HsvaGamma) {
     handle(ui, at(area, vec2(color.h, 0.5)), pure(color.h));
 }
 
+/// Takes the room for something where a point can be held.
+///
+/// # Arguments
+///
+/// * `ui` - Where to take it.
+/// * `space` - The size.
+/// * `name` - What it changes, for screen readers.
 fn surface(ui: &mut Ui, space: Vec2, name: &str) -> (Rect, Response) {
     let (area, response) = ui.allocate_exact_size(space, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Slider, true, name));
@@ -66,6 +91,11 @@ fn surface(ui: &mut Ui, space: Vec2, name: &str) -> (Rect, Response) {
 }
 
 /// Where the pointer holds an area, from 0 to 1.
+///
+/// # Arguments
+///
+/// * `area` - The square or the bar.
+/// * `response` - What the user does with it.
 fn held(area: Rect, response: &Response) -> Option<Vec2> {
     let pointer = response.interact_pointer_pos()?;
     Some(vec2(
@@ -74,6 +104,12 @@ fn held(area: Rect, response: &Response) -> Option<Vec2> {
     ))
 }
 
+/// The point of an area at a position from 0 to 1.
+///
+/// # Arguments
+///
+/// * `area` - The square or the bar.
+/// * `position` - The position from the left and from the top.
 fn at(area: Rect, position: Vec2) -> Pos2 {
     pos2(
         lerp(area.x_range(), position.x),
@@ -81,6 +117,13 @@ fn at(area: Rect, position: Vec2) -> Pos2 {
     )
 }
 
+/// A shape where the color changes smoothly.
+///
+/// # Arguments
+///
+/// * `area` - Where it is.
+/// * `cells` - How many columns and rows it is made of.
+/// * `shade` - The color at each position, from 0 to 1.
 fn gradient(area: Rect, cells: [u32; 2], shade: impl Fn(Vec2) -> HsvaGamma) -> Shape {
     let [columns, rows] = cells;
     let mut mesh = Mesh::default();
@@ -105,6 +148,13 @@ fn gradient(area: Rect, cells: [u32; 2], shade: impl Fn(Vec2) -> HsvaGamma) -> S
     mesh.into()
 }
 
+/// Draws the circle that shows the chosen point.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `center` - The point.
+/// * `color` - The color.
 fn handle(ui: &Ui, center: Pos2, color: HsvaGamma) {
     let area = Rect::from_center_size(center, Vec2::splat(BAR));
     let line = (2.0, Color32::WHITE);
@@ -113,6 +163,11 @@ fn handle(ui: &Ui, center: Pos2, color: HsvaGamma) {
     painter.circle_stroke(center, BAR / 2.0, (1.0, Theme::of(ui).outline));
 }
 
+/// The color as the screen shows it.
+///
+/// # Arguments
+///
+/// * `color` - The color.
 fn to_rgb(color: HsvaGamma) -> [u8; 3] {
     Hsva::from(color).to_srgb()
 }

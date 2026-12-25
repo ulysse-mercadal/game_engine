@@ -59,10 +59,11 @@ impl ViewTool for TransformTool {
         }
     }
 
+    /// Sizes are always along the axes of the object. A click without a move is for the
+    /// handle too, so that it does not select something behind.
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
         let settings = ctx.session.get_or_default::<ToolSettings>().clone();
         let held = self.go_on(ui, ctx, &settings);
-        // Sizes are always along the axes of the object.
         let is_local = settings.is_local || self.0 == Kind::Scale;
         let place = ctx.selection.main();
         let place = place.and_then(|entity| ctx.world.get::<GlobalTransform>(entity));
@@ -81,7 +82,6 @@ impl ViewTool for TransformTool {
         for drawn in &handles {
             drawn.paint(&painter, self.0, lit == Some(drawn.handle));
         }
-        // A click without a move also is for the handle.
         let is_clicked = ctx.view.clicked();
         lit.is_some() || (is_clicked && pointer.is_some_and(|it| under(&handles, it).is_some()))
     }
@@ -89,10 +89,18 @@ impl ViewTool for TransformTool {
 
 impl TransformTool {
     /// Follows the mouse. Returns the handle that is still held.
+    ///
+    /// A drag that did not go on in the last frame is over: another tool, or a hidden
+    /// view, may have missed its end.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `ctx` - What the tool can read and change.
+    /// * `settings` - What the user chose in the toolbar.
     fn go_on(&self, ui: &Ui, ctx: &mut ToolContext, settings: &ToolSettings) -> Option<Handle> {
         let drag = ctx.session.remove::<Drag>();
         let frame = ui.ctx().cumulative_frame_nr();
-        // Another tool, or a hidden view, may have missed the end of the last one.
         let is_going_on = |drag: &Drag| drag.is_of(self.0) && drag.frame + 1 >= frame;
         let mut drag = drag.filter(is_going_on)?;
         drag.frame = frame;
@@ -114,6 +122,13 @@ impl TransformTool {
     }
 
     /// Takes the handle under the mouse, once the mouse moves with its button down.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `ctx` - What the tool can read and change.
+    /// * `gizmo` - The gizmo.
+    /// * `handles` - The handles that are drawn.
     fn hold(
         &self,
         ui: &Ui,
@@ -134,12 +149,25 @@ impl TransformTool {
         Some(drawn.handle)
     }
 
+    /// Changes the objects.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `objects` - The objects, as they were before.
+    /// * `change` - What to do to them.
     fn apply(&self, ctx: &mut ToolContext, objects: &[ObjectBefore], change: ObjectChange) {
         let new = objects.iter().map(|it| (*it, it.after(change)));
         self.set(ctx, new);
     }
 
-    /// Everything until the button is released is one change for the user.
+    /// Puts objects at new places. Everything until the button is released is one
+    /// change for the user.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `new` - Each object, with its place.
     fn set(&self, ctx: &mut ToolContext, new: impl Iterator<Item = (ObjectBefore, Transform)>) {
         let places = new.map(|(before, transform)| ObjectPlace {
             object: before.entity,

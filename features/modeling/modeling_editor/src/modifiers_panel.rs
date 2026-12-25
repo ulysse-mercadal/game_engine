@@ -63,6 +63,14 @@ impl Panel for ModifiersPanel {
     }
 }
 
+/// The modifiers of an object. If its mesh comes from a file, the panel offers to make
+/// it editable first.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `object` - The object.
 fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
     if ctx.world.get::<EditableMesh>(object).is_none() {
         caption(
@@ -99,7 +107,13 @@ fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
     ui.add_space(12.0);
 }
 
-/// Offers to change this object alone.
+/// Tells that other objects have the same mesh, and offers to change this object alone.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `object` - The object.
 fn shared_mesh(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
     caption(
         ui,
@@ -115,6 +129,13 @@ fn shared_mesh(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
     ui.add_space(4.0);
 }
 
+/// Why the file of the mesh of an object could not be read. `None` if the mesh is
+/// there.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - The object.
 fn file_error(world: WorldView, object: Entity) -> Option<String> {
     let path = &world.get::<EditableMesh>(object)?.path;
     let files = world.resource::<MeshFiles>()?;
@@ -130,9 +151,9 @@ fn file_error(world: WorldView, object: Entity) -> Option<String> {
 ///
 /// # Arguments
 ///
-/// * `world` - where the object is
-/// * `extensions` - what the plugins bring to the editor
-/// * `object` - the one with the modifiers
+/// * `world` - Where the object is.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `object` - The one with the modifiers.
 pub fn modifiers(world: WorldView, extensions: &Extensions, object: Entity) -> Vec<Shown> {
     let looks = looks(extensions);
     let children = world.sources::<ChildOf>(object).iter();
@@ -157,8 +178,8 @@ pub fn modifiers(world: WorldView, extensions: &Extensions, object: Entity) -> V
 ///
 /// # Arguments
 ///
-/// * `looks` - how the components are shown
-/// * `component` - the one of the modifier
+/// * `looks` - How the components are shown.
+/// * `component` - The one of the modifier.
 pub fn label(looks: &Looks, component: &'static str) -> &'static str {
     let label = looks.get(component).map(|look| look.label);
     let label = label.filter(|label| !label.is_empty());
@@ -169,7 +190,7 @@ pub fn label(looks: &Looks, component: &'static str) -> &'static str {
 ///
 /// # Arguments
 ///
-/// * `extensions` - what the plugins bring to the editor
+/// * `extensions` - What the plugins bring to the editor.
 pub fn looks(extensions: &Extensions) -> Vec<ModifierLook> {
     let looks = extensions.get::<ModifierLooks>();
     looks
@@ -177,10 +198,17 @@ pub fn looks(extensions: &Extensions) -> Vec<ModifierLook> {
         .collect()
 }
 
+/// A button with the modifiers that can be added, by group. Only those whose plugin runs
+/// are there.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `object` - The object.
 fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
     let button = Button::new(tr("Add a modifier")).icon(Icon::Add).wide();
     menu(&button.show(ui), |ui| {
-        // Those whose plugin runs.
         let known = known(ctx.world);
         let mut looks = looks(ctx.extensions);
         looks.retain(|look| known.contains(&look.component));
@@ -216,7 +244,7 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
 ///
 /// # Arguments
 ///
-/// * `world` - the scene, which has them
+/// * `world` - The scene, which has them.
 pub fn known(world: WorldView) -> Vec<&'static str> {
     let Some(extensions) = world.resource::<Extensions>() else {
         return Vec::new();
@@ -227,17 +255,23 @@ pub fn known(world: WorldView) -> Vec<&'static str> {
         .collect()
 }
 
-/// Shows a modifier, and returns what the user chose in its menu. The first time that they show,
-/// only the last one is open. While one is closed, its title says its main values, or its error.
+/// The title of a modifier, with its menu, then its settings. Returns what the user
+/// asks for.
+///
+/// The first time that the modifiers show, only the last one is open. While one is
+/// closed, its title says its main values, or its error.
+///
+/// It cannot be applied to a mesh that other objects have, since the result would be
+/// for them too.
 ///
 /// # Arguments
 ///
-/// * `ui` - where it is drawn
-/// * `ctx` - what the editor gives to the panel
-/// * `object` - the one with the modifiers
-/// * `modifier` - the one to show
-/// * `index` - how many are applied before it
-/// * `count` - how many there are
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `object` - The object.
+/// * `modifier` - The modifier.
+/// * `index` - Its place among those of the object.
+/// * `count` - How many of them there are.
 fn modifier_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
@@ -268,7 +302,6 @@ fn modifier_ui(
             is_enabled: !is_enabled,
         });
     }
-    // The result cannot be the mesh of the others too.
     let can_apply =
         is_enabled && ctx.game == GameState::Stopped && !objects::is_shared(ctx.world, object);
     let mut asked = None;
@@ -302,6 +335,13 @@ fn modifier_ui(
     asked
 }
 
+/// Why a modifier could not be done.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - The object.
+/// * `modifier` - The modifier.
 fn error_of(world: WorldView, object: Entity, modifier: Entity) -> Option<String> {
     let meshes = world.resource::<ModifiedMeshes>()?;
     meshes.0.get(&object)?.errors.get(&modifier).cloned()
@@ -311,10 +351,10 @@ fn error_of(world: WorldView, object: Entity, modifier: Entity) -> Option<String
 ///
 /// # Arguments
 ///
-/// * `ui` - where it will be drawn
-/// * `ctx` - what the editor gives to the panel
-/// * `modifier` - the modifier
-/// * `component` - its settings
+/// * `ui` - Any part of the window.
+/// * `ctx` - What the panel can read and change.
+/// * `modifier` - The modifier.
+/// * `component` - Its settings.
 fn summary(ui: &Ui, ctx: &mut PanelContext, modifier: Entity, component: &'static str) -> String {
     let about = ctx.world.component(component).map(|descriptor| About {
         component: descriptor,
@@ -327,6 +367,14 @@ fn summary(ui: &Ui, ctx: &mut PanelContext, modifier: Entity, component: &'stati
     })
 }
 
+/// The settings of a modifier.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `modifier` - The modifier.
+/// * `component` - The component that holds its settings.
 fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'static str) {
     let Some(descriptor) = ctx.world.component(component) else {
         return;
@@ -357,10 +405,10 @@ fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'st
 ///
 /// # Arguments
 ///
-/// * `ctx` - what the editor gives to the panel
-/// * `modifier` - the modifier
-/// * `position` - how many are applied before it
-/// * `asked` - what to do
+/// * `ctx` - What the editor gives to the panel.
+/// * `modifier` - The modifier.
+/// * `position` - How many are applied before it.
+/// * `asked` - What to do.
 fn run(ctx: &mut PanelContext, modifier: Entity, position: u32, asked: Asked) {
     let moved = |position| MoveModifier { modifier, position };
     match asked {

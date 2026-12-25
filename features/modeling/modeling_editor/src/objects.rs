@@ -10,11 +10,21 @@ use std::collections::HashSet;
 
 /// Whether the user can change the mesh of an object, maybe once it is
 /// [made editable](modeling_editor_types::MakeMeshEditable).
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - The object.
 pub fn can_edit(world: WorldView, object: Entity) -> bool {
     world.get::<EditableMesh>(object).is_some() || drawn(world, object).is_some()
 }
 
 /// What an object draws, if it is a mesh that is known.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `object` - The object.
 fn drawn(world: WorldView, object: Entity) -> Option<MeshInstance> {
     let instance = world.get::<MeshInstance>(object)?.clone();
     let assets = world.resource::<Assets>()?;
@@ -25,8 +35,8 @@ fn drawn(world: WorldView, object: Entity) -> Option<MeshInstance> {
 ///
 /// # Arguments
 ///
-/// * `world` - where the objects are
-/// * `object` - the one to look at
+/// * `world` - Where the objects are.
+/// * `object` - The one to look at.
 pub fn is_shared(world: WorldView, object: Entity) -> bool {
     let mesh = world.get::<EditableMesh>(object);
     mesh.is_some_and(|mesh| modeling_types::is_shared(&world.query(), &mesh.path))

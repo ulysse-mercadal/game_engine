@@ -17,12 +17,23 @@ pub const SELECTED: u32 = 1;
 pub const SEAM: u32 = 2;
 pub const SHARP: u32 = 4;
 
+/// Tells which elements are hidden.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `domain` - The kind of the elements.
 fn hidden(mesh: &EditMesh, domain: Domain) -> impl Fn(u32) -> bool {
     let hidden = mesh.values::<bool>(domain, names::HIDDEN);
     move |index| hidden.is_some_and(|hidden| hidden[index as usize])
 }
 
 /// The triangles of the selected faces.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected in it.
 pub fn fills(mesh: &EditMesh, selection: &Selection) -> Vec<[[f32; 3]; 3]> {
     let faces = selection.elements(Domain::Face).flat_map(|face| {
         let face = mesh.face(face);
@@ -36,6 +47,12 @@ pub fn fills(mesh: &EditMesh, selection: &Selection) -> Vec<[[f32; 3]; 3]> {
 
 /// The two ends of each edge. The selection goes smoothly from one to the other when the user
 /// selects vertices.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected in it.
+/// * `selects` - The kind of the elements that the user selects.
 pub fn lines(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<[Point; 2]> {
     let is_hidden = hidden(mesh, Domain::Edge);
     let marks = [(names::SEAM, SEAM), (names::SHARP, SHARP)];
@@ -63,6 +80,12 @@ pub fn lines(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<[Po
 }
 
 /// The vertices, or the middle of the faces, if the user selects them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected in it.
+/// * `selects` - The kind of the elements that the user selects.
 pub fn points(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<Point> {
     let place = |index| match selects {
         Domain::Vertex => mesh.position(index),

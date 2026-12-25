@@ -63,6 +63,14 @@ impl ToolbarPart for SnapControls {
     }
 }
 
+/// Draws a number of the toolbar.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What the number is.
+/// * `value` - The number to change.
+/// * `options` - How to show it.
 fn step(ui: &mut Ui, name: &str, value: &mut f32, options: &Number) {
     const WIDTH: f32 = 80.0;
     let (area, _) = ui.allocate_exact_size(vec2(WIDTH, size::FIELD), Sense::hover());

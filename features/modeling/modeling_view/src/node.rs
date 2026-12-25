@@ -54,10 +54,15 @@ struct Pipelines {
     points: RenderPipeline,
 }
 
+/// A texture that the node reads. A depth is read as a plain number too, since OpenGL
+/// cannot load a pixel of a depth.
+///
+/// # Arguments
+///
+/// * `name` - The name of the port.
 fn input(name: &str) -> InputPort {
     InputPort {
         name: name.to_owned(),
-        // The depth is read as a plain number: OpenGL cannot load a pixel of a depth.
         kind: InputKind::Texture(TextureKind::Float),
         optional: false,
     }
@@ -133,12 +138,29 @@ impl RenderNode for CageNode {
 }
 
 /// Each element is an instance.
+///
+/// # Arguments
+///
+/// * `pass` - The pass to draw in.
+/// * `pipeline` - How to draw the elements.
+/// * `elements` - The elements.
+/// * `vertices` - How many vertices the card draws for each element.
 fn draw(pass: &mut RenderPass, pipeline: &RenderPipeline, elements: &Elements, vertices: u32) {
     pass.set_pipeline(pipeline);
     pass.set_vertex_buffer(0, elements.buffer.slice(..));
     pass.draw(0..vertices, 0..elements.count);
 }
 
+/// The texture that is linked to a port.
+///
+/// # Arguments
+///
+/// * `context` - What the node can use.
+/// * `name` - The name of the port.
+///
+/// # Panics
+///
+/// Panics if nothing is linked to it.
 fn texture<'a>(context: &PassContext<'a>, name: &str) -> &'a TextureView {
     match context.input(name) {
         Some(PortResource::Texture { view, .. }) => view,
@@ -152,6 +174,12 @@ enum Resource<'a> {
 }
 
 /// The resources are in the order of the bindings.
+///
+/// # Arguments
+///
+/// * `device` - The card.
+/// * `layout` - The layout of the bindings.
+/// * `resources` - What to bind.
 fn bind(device: &Device, layout: &BindGroupLayout, resources: &[Resource]) -> BindGroup {
     let entries = (0..).zip(resources);
     let entries = entries.map(|(binding, resource)| BindGroupEntry {
@@ -168,6 +196,11 @@ fn bind(device: &Device, layout: &BindGroupLayout, resources: &[Resource]) -> Bi
     })
 }
 
+/// The place of a texture in a layout.
+///
+/// # Arguments
+///
+/// * `binding` - The number of its binding.
 fn texture_entry(binding: u32) -> BindGroupLayoutEntry {
     BindGroupLayoutEntry {
         binding,
@@ -182,6 +215,12 @@ fn texture_entry(binding: u32) -> BindGroupLayoutEntry {
 }
 
 impl Pipelines {
+    /// Creates what draws each kind of element.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    /// * `format` - The format of the texture to draw in.
     fn new(device: &Device, format: TextureFormat) -> Self {
         let shader = |source: String| {
             device.create_shader_module(ShaderModuleDescriptor {
@@ -270,6 +309,11 @@ struct Drawing<'a> {
 }
 
 impl Drawing<'_> {
+    /// Creates the pipeline.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
     fn pipeline(self, device: &Device) -> RenderPipeline {
         device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("cage"),

@@ -79,6 +79,11 @@ impl Parser<'_> {
         Some(value)
     }
 
+    /// Goes past a symbol and the spaces after it. Returns whether it was there.
+    ///
+    /// # Arguments
+    ///
+    /// * `symbol` - The symbol to look for.
     fn take(&mut self, symbol: char) -> bool {
         let rest = self.rest.strip_prefix(symbol);
         self.rest = rest.map_or(self.rest, str::trim_start);
@@ -87,6 +92,10 @@ impl Parser<'_> {
 }
 
 /// Length of the number at the start of a text, with its exponent.
+///
+/// # Arguments
+///
+/// * `text` - What is left to read.
 fn number_length(text: &str) -> usize {
     let until = |start: usize, is_part: fn(char) -> bool| {
         let end = text[start..].find(|letter| !is_part(letter));

@@ -69,7 +69,7 @@ impl Active {
     ///
     /// # Arguments
     ///
-    /// * `world` - where the mesh is
+    /// * `world` - Where the mesh is.
     fn is_current(&self, world: WorldView) -> bool {
         let assets = world.resource::<Assets>();
         let is_same = |mesh: &StoredMesh| Arc::ptr_eq(&mesh.0, &self.now);
@@ -80,7 +80,7 @@ impl Active {
     ///
     /// # Arguments
     ///
-    /// * `mesh` - the new one
+    /// * `mesh` - The new one.
     fn change(&self, mesh: &Arc<EditMesh>) -> ReplaceMesh {
         ReplaceMesh {
             path: self.path.clone(),
@@ -92,7 +92,7 @@ impl Active {
     ///
     /// # Arguments
     ///
-    /// * `commands` - where changes go
+    /// * `commands` - Where changes go.
     fn finish(self, commands: &mut Commands) {
         if !Arc::ptr_eq(&self.before, &self.now) {
             commands.preview(self.change(&self.before));
@@ -111,8 +111,8 @@ impl Painting {
     ///
     /// # Arguments
     ///
-    /// * `world` - the scene
-    /// * `commands` - where changes go
+    /// * `world` - The scene.
+    /// * `commands` - Where changes go.
     pub fn give_up(&mut self, world: WorldView, commands: &mut Commands) {
         if let Some(active) = self.stroke.take().filter(|it| it.is_current(world)) {
             active.finish(commands);
@@ -139,7 +139,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the mouse
+    /// * `ui` - What has the mouse.
     pub fn work(&mut self, ui: &Ui) -> bool {
         if self.adjust(ui) {
             return true;
@@ -167,7 +167,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the mouse
+    /// * `ui` - What has the mouse.
     fn adjust(&mut self, ui: &Ui) -> bool {
         let Some(adjusting) = self.settings.adjusting else {
             return false;
@@ -187,7 +187,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the keyboard
+    /// * `ui` - What has the keyboard.
     fn check_stroke(&mut self, ui: &Ui) {
         let active = self.painting.stroke.take();
         let Some(mut active) = active.filter(|active| active.is_current(self.world)) else {
@@ -211,7 +211,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the mouse
+    /// * `ui` - What has the mouse.
     fn take_moves(&mut self, ui: &Ui) -> Vec<Move> {
         let frame = ui.ctx().cumulative_frame_nr();
         let waiting = self.painting.waiting.take();
@@ -233,8 +233,8 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the mouse
-    /// * `moves` - what the mouse did, in order
+    /// * `ui` - What has the mouse.
+    /// * `moves` - What the mouse did, in order.
     fn follow(&mut self, ui: &Ui, moves: &[Move]) -> bool {
         let mut is_click_elsewhere = false;
         for (index, step) in moves.iter().enumerate() {
@@ -259,8 +259,8 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the mouse
-    /// * `moves` - what the mouse did, from a press
+    /// * `ui` - What has the mouse.
+    /// * `moves` - What the mouse did, from a press.
     fn wait(&mut self, ui: &Ui, moves: &[Move]) {
         self.painting.is_held = true;
         self.painting.waiting = Some(Waiting {
@@ -276,9 +276,9 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the mouse
-    /// * `place` - where the button went down
-    /// * `modifiers` - the keys that were held
+    /// * `ui` - What has the mouse.
+    /// * `place` - Where the button went down.
+    /// * `modifiers` - The keys that were held.
     fn press(&mut self, ui: &Ui, place: Pos2, modifiers: Modifiers) {
         if modifiers.alt {
             return;
@@ -296,9 +296,9 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the mouse
-    /// * `place` - where the button went down
-    /// * `is_quick` - whether Shift was held
+    /// * `ui` - What has the mouse.
+    /// * `place` - Where the button went down.
+    /// * `is_quick` - Whether Shift was held.
     fn start_stroke(&mut self, ui: &Ui, place: Pos2, is_quick: bool) {
         let Some(kind) = self.kind(is_quick) else {
             return;
@@ -335,7 +335,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `is_quick` - whether Shift is held
+    /// * `is_quick` - Whether Shift is held.
     fn kind(&self, is_quick: bool) -> Option<WeightBrushKind> {
         let mut all = weight_brushes(self.extensions).into_iter();
         let quick = is_quick.then(|| all.find(|kind| kind.is_quick)).flatten();
@@ -346,7 +346,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `place` - where it goes on the screen
+    /// * `place` - Where it goes on the screen.
     fn paint(&mut self, place: Pos2) {
         let Some(active) = &mut self.painting.stroke else {
             return;
@@ -391,7 +391,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - tells which frame it is
+    /// * `ui` - Tells which frame it is.
     fn end_stroke(&mut self, ui: &Ui) -> bool {
         let Some(active) = self.painting.stroke.take() else {
             return false;
@@ -408,8 +408,8 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what has the keyboard
-    /// * `pointer` - where the mouse is
+    /// * `ui` - What has the keyboard.
+    /// * `pointer` - Where the mouse is.
     fn keys(&mut self, ui: &Ui, pointer: Pos2) {
         if let Some(value) = Adjusted::asked(ui) {
             self.settings.adjusting = Some(Adjusting {
@@ -430,7 +430,7 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `pointer` - where to look on the screen
+    /// * `pointer` - Where to look on the screen.
     fn weight_at(&self, pointer: Pos2) -> Option<f32> {
         let shown = Shown::new(self.world, self.target, self.projection, true)?;
         let near = shown
@@ -446,8 +446,8 @@ impl Hand<'_> {
     ///
     /// # Arguments
     ///
-    /// * `ui` - what draws it
-    /// * `center` - on the screen
+    /// * `ui` - What draws it.
+    /// * `center` - On the screen.
     fn draw_brush(&self, ui: &Ui, center: Pos2) {
         ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
         let painter = ui.painter_at(self.view.rect);

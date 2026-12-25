@@ -28,6 +28,11 @@ pub struct FileResponse {
 }
 
 impl FileField<'_> {
+    /// Draws the field, with the name of the file and a button to remove it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
     pub fn show(&self, ui: &mut Ui) -> FileResponse {
         let space = vec2(ui.available_width(), size::FIELD);
         let (area, response) = ui.allocate_exact_size(space, Sense::click());
@@ -119,6 +124,14 @@ impl FileField<'_> {
         response.on_hover_text(shown)
     }
 
+    /// Draws the shape behind the name, which tells if a file can be dropped here or if
+    /// there is a problem.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `area` - The field.
+    /// * `response` - What the user does with it.
     fn background(&self, ui: &Ui, area: Rect, response: &Response) {
         let theme = Theme::of(ui);
         field(ui, area, response);
@@ -132,6 +145,12 @@ impl FileField<'_> {
         }
     }
 
+    /// Draws the button that removes the file. Returns whether it was clicked.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `center` - The middle of the button.
     fn remove_button(&self, ui: &Ui, center: egui::Pos2) -> bool {
         let area = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
         let id = ui.scope_id().with(("remove", self.name));

@@ -12,6 +12,13 @@ use glam::{Affine3A, Vec3};
 use scene_types::{GlobalTransform, Name, Transform};
 use std::collections::HashSet;
 
+/// Adds an empty object.
+///
+/// # Arguments
+///
+/// * `commands` - What makes the change.
+/// * `name` - Its name.
+/// * `parent` - The parent. `None` for the root of the scene.
 pub fn add_entity(commands: &mut Commands, name: String, parent: Option<Entity>) {
     let mut spawn = Spawn::default()
         .with(&Name(name))
@@ -22,15 +29,33 @@ pub fn add_entity(commands: &mut Commands, name: String, parent: Option<Entity>)
     commands.run(tr("New object"), spawn);
 }
 
+/// Removes objects, with everything below them.
+///
+/// # Arguments
+///
+/// * `commands` - What makes the change.
+/// * `entities` - The entities.
 pub fn delete(commands: &mut Commands, entities: &[Entity]) {
     commands.run(tr("Delete"), DespawnAll(entities.to_vec()));
 }
 
+/// Copies objects, with everything below them.
+///
+/// # Arguments
+///
+/// * `commands` - What makes the change.
+/// * `entities` - The entities.
 pub fn duplicate(commands: &mut Commands, entities: &[Entity]) {
     commands.run(tr("Duplicate"), Duplicate(entities.to_vec()));
 }
 
 /// Puts entities below a new one, in the middle of them. They stay at the same place.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `commands` - What makes the change.
+/// * `entities` - The entities.
 pub fn group(world: WorldView, commands: &mut Commands, entities: &[Entity]) {
     let tops = without_children(world, entities);
     let places = tops
@@ -65,6 +90,11 @@ pub fn group(world: WorldView, commands: &mut Commands, entities: &[Entity]) {
 }
 
 /// The parent of every entity, if it is the same.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entities` - The entities.
 fn shared_parent(world: WorldView, entities: &[Entity]) -> Option<Entity> {
     let mut parents = entities.iter().map(|entity| parent_of(world, *entity));
     let first = parents.next()??;
@@ -83,6 +113,7 @@ pub enum Axis {
 impl Axis {
     pub const ALL: [Self; 3] = [Self::X, Self::Y, Self::Z];
 
+    /// What the user reads for it, in English.
     pub fn label(self) -> &'static str {
         match self {
             Self::X => "Align on X",
@@ -93,6 +124,15 @@ impl Axis {
 }
 
 /// Moves entities along an axis of the world until they are level with the last one.
+///
+/// The parents of this last one stay there too: moving one of them would move it.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `commands` - What makes the change.
+/// * `entities` - The entities. The last one stays where it is.
+/// * `axis` - The axis.
 pub fn align(world: WorldView, commands: &mut Commands, entities: &[Entity], axis: Axis) {
     let Some(main) = entities.last().copied() else {
         return;
@@ -101,7 +141,6 @@ pub fn align(world: WorldView, commands: &mut Commands, entities: &[Entity], axi
         return;
     };
     let target = target.position()[axis as usize];
-    // Moving one of its parents would move the target too.
     let is_fixed =
         |entity: &Entity| *entity == main || ancestors(world, main).any(|it| it == *entity);
     let moved = without_children(world, entities).into_iter();
@@ -120,6 +159,13 @@ pub fn align(world: WorldView, commands: &mut Commands, entities: &[Entity], axi
 }
 
 /// Puts entities below another one, or at the root. They stay at the same place.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `commands` - What makes the change.
+/// * `entities` - The entities.
+/// * `parent` - The parent. `None` for the root of the scene.
 pub fn move_to(
     world: WorldView,
     commands: &mut Commands,
@@ -138,6 +184,12 @@ pub fn move_to(
 }
 
 /// Changes the parent of an entity, and its place if there is a new one.
+///
+/// # Arguments
+///
+/// * `entity` - The entity.
+/// * `parent` - The parent. `None` for the root of the scene.
+/// * `transform` - Its new place, from its parent. `None` to keep the numbers that it has.
 fn put_under(
     entity: Entity,
     parent: Option<Entity>,
@@ -154,6 +206,12 @@ fn put_under(
 }
 
 /// Makes several changes that the user sees as one.
+///
+/// # Arguments
+///
+/// * `commands` - What makes the change.
+/// * `label` - What the user reads for all of them, in their language.
+/// * `changes` - The changes.
 fn run_all<C: Command + 'static>(
     commands: &mut Commands,
     label: &str,
@@ -166,6 +224,11 @@ fn run_all<C: Command + 'static>(
 }
 
 /// Leaves out the entities that go along with another one, being below it.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entities` - The entities.
 fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
     let all: HashSet<_> = entities.iter().copied().collect();
     let is_below = |entity: &Entity| ancestors(world, *entity).any(|it| all.contains(&it));
@@ -174,12 +237,22 @@ fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
 }
 
 /// Where an entity is, or the origin of the world without one.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The entity.
 fn place_of(world: WorldView, entity: Option<Entity>) -> Affine3A {
     let place = entity.and_then(|entity| world.get::<GlobalTransform>(entity));
     place.map(|place| place.affine).unwrap_or_default()
 }
 
 /// What puts an entity at `place` below a parent. `None` if this parent is flat.
+///
+/// # Arguments
+///
+/// * `parent` - The place of the parent.
+/// * `place` - The place of the entity, in the world.
 fn local(parent: Affine3A, place: Affine3A) -> Option<Transform> {
     Transform::from_affine(&(parent.inverse() * place))
 }

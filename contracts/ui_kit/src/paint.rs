@@ -16,8 +16,17 @@ pub struct Truncated {
 /// the fonts.
 const HALF_CAPITAL: f32 = 0.36;
 
-/// Where to put the top of a line for its capital letters and digits to be around
-/// `middle`. Texts side by side are then on the same line, even with different fonts.
+/// Where to put the top of a line for its capital letters and digits to be around a height.
+/// Texts side by side are then on the same line, even with different fonts.
+///
+/// `middle` and half of the height of a capital letter are rounded one after the other. If
+/// their sum was rounded, two sizes of text could go to different pixels.
+///
+/// # Arguments
+///
+/// * `ui` - Where it will be drawn.
+/// * `line` - The line.
+/// * `middle` - The height, in the window.
 pub fn line_top(ui: &Ui, line: &Galley, middle: f32) -> f32 {
     let first = line.rows.first();
     let glyph = first.and_then(|row| Some((row, row.glyphs.first()?)));
@@ -25,7 +34,6 @@ pub fn line_top(ui: &Ui, line: &Galley, middle: f32) -> f32 {
         return middle - line.size().y / 2.0;
     };
     let half = HALF_CAPITAL * section.format.font_id.size;
-    // One after the other, or two sizes could be rounded to different pixels.
     let scale = ui.pixels_per_point();
     let baseline = middle.round_to_pixels(scale) + half.round_to_pixels(scale);
     baseline - row.pos.y - glyph.pos.y
@@ -33,6 +41,15 @@ pub fn line_top(ui: &Ui, line: &Galley, middle: f32) -> f32 {
 
 /// Draws a text on one line in the middle of the height of an area. Its end is replaced
 /// by "…" if there is not enough room.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - Where to write.
+/// * `text` - The text.
+/// * `font` - Its font.
+/// * `color` - Its color.
+/// * `align` - Which side of the area it is on.
 pub fn line_text(
     ui: &Ui,
     area: Rect,
@@ -57,6 +74,13 @@ pub fn line_text(
     }
 }
 
+/// How wide a text is on one line.
+///
+/// # Arguments
+///
+/// * `ui` - Where it will be drawn.
+/// * `text` - The text.
+/// * `font` - Its font.
 pub fn text_width(ui: &Ui, text: &str, font: FontId) -> f32 {
     let layout = |painter: &egui::Painter| {
         painter
@@ -68,17 +92,36 @@ pub fn text_width(ui: &Ui, text: &str, font: FontId) -> f32 {
 }
 
 /// A shape as round as its height allows.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The shape.
+/// * `fill` - Its color.
 pub fn pill(ui: &Ui, area: Rect, fill: Color32) {
     ui.painter().rect_filled(area, radius(area), fill);
 }
 
+/// Draws the outline of a shape as round as its height allows.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The shape.
+/// * `stroke` - The width and the color of the line.
 pub fn outline(ui: &Ui, area: Rect, stroke: impl Into<Stroke>) {
     let (radius, stroke) = (radius(area), stroke.into());
     ui.painter()
         .rect_stroke(area, radius, stroke, StrokeKind::Inside);
 }
 
-/// Around a button that was reached with the keyboard.
+/// Draws a line around a button that was reached with the keyboard.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The button.
+/// * `response` - What the user does with it.
 pub fn focus_ring(ui: &Ui, area: Rect, response: &Response) {
     if response.has_focus() {
         let area = area.expand(3.0);
@@ -86,7 +129,13 @@ pub fn focus_ring(ui: &Ui, area: Rect, response: &Response) {
     }
 }
 
-/// Background of a control that is not being edited.
+/// Draws the background of a control that is not being edited.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The control.
+/// * `response` - What the user does with it.
 pub fn field(ui: &Ui, area: Rect, response: &Response) {
     let theme = Theme::of(ui);
     if !ui.is_enabled() {
@@ -99,6 +148,13 @@ pub fn field(ui: &Ui, area: Rect, response: &Response) {
     }
 }
 
+/// Draws the background of a control where the user writes.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - The control.
+/// * `is_refused` - Whether what is written is wrong.
 pub fn input(ui: &Ui, area: Rect, is_refused: bool) {
     let theme = Theme::of(ui);
     pill(ui, area, theme.input);
@@ -109,6 +165,10 @@ pub fn input(ui: &Ui, area: Rect, is_refused: bool) {
 }
 
 /// Color of the main text of a control.
+///
+/// # Arguments
+///
+/// * `ui` - Where the control is.
 pub fn ink(ui: &Ui) -> Color32 {
     let theme = Theme::of(ui);
     match ui.is_enabled() {
@@ -117,17 +177,35 @@ pub fn ink(ui: &Ui) -> Color32 {
     }
 }
 
-/// Text with the weight of a button.
+/// Writes a text with the weight of a button.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - Where to write.
+/// * `text` - The text.
+/// * `color` - Its color.
 pub fn strong(ui: &Ui, area: Rect, text: &str, color: Color32) -> Truncated {
     let font = fonts::semibold(12.0);
     line_text(ui, area, text, font, color, Align2::LEFT_CENTER)
 }
 
+/// How round the corners are for the sides to be half circles.
+///
+/// # Arguments
+///
+/// * `area` - The shape.
 fn radius(area: Rect) -> f32 {
     area.height() / 2.0
 }
 
 /// A whole picture with round corners.
+///
+/// # Arguments
+///
+/// * `picture` - The picture.
+/// * `place` - Where to draw it.
+/// * `radius` - How round the corners are.
 pub(crate) fn image_shape(picture: TextureId, place: Rect, radius: f32) -> RectShape {
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     RectShape::filled(place, radius, Color32::WHITE).with_texture(picture, whole)
@@ -137,6 +215,7 @@ pub(crate) fn image_shape(picture: TextureId, place: Rect, radius: f32) -> RectS
 mod tests {
     use super::*;
 
+    /// The fonts are there from the second frame.
     #[test]
     fn texts_side_by_side_are_on_the_same_line() {
         let ctx = egui::Context::default();
@@ -147,7 +226,6 @@ mod tests {
             let row = &line.rows[0];
             line_top(ui, &line, middle) + row.pos.y + row.glyphs[0].pos.y
         };
-        // The fonts are there from the second frame.
         for _ in 0..2 {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 for middle in [20.0, 20.3, 20.5, 20.8] {

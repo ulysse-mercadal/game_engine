@@ -43,7 +43,16 @@ enum Aim {
 }
 
 impl Drag {
-    /// `None` if the operation cannot be done. The user is told why by the action, which fails too.
+    /// Starts an operation that follows the mouse. `None` if it cannot be done. The
+    /// user is told why by the action, which fails too.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `choice` - The operation, with its line in the menus.
+    /// * `edited` - The mesh to change.
+    /// * `settings` - The settings that the operation starts with.
+    /// * `pointer` - Where the mouse is.
     pub fn start(
         ctx: &mut ToolContext,
         choice: Choice,
@@ -82,8 +91,21 @@ impl Drag {
         }
     }
 
-    /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What cannot
-    /// be done now cannot be accepted.
+    /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What
+    /// cannot be done now cannot be accepted. It also ends when something else changes the
+    /// mesh, such as an undo.
+    ///
+    /// Some operations start by choosing an edge. If the user gives up once it is chosen,
+    /// the operation is still done on this edge, as if the mouse had not moved since.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `ctx` - What the tool can read and change.
+    /// * `cage` - What finds the edges under the mouse.
+    /// * `sees_through` - Whether what is behind the mesh can be chosen.
+    /// * `steps` - The steps to follow. `None` to move freely.
+    /// * `is_local` - Whether the first axis that the user holds to is one of the object.
     pub fn follow(
         mut self,
         ui: &Ui,
@@ -96,7 +118,6 @@ impl Drag {
         let current = Edited::of(ctx.world, self.edited.object);
         let current = current.filter(|current| Arc::ptr_eq(&current.mesh, &self.shown));
         let Some(current) = current else {
-            // Something else changed the mesh, such as an undo.
             return Followed::Ended;
         };
         self.edited.place = current.place;
@@ -125,7 +146,6 @@ impl Drag {
             }
         } else {
             let gesture = match end {
-                // The line that was chosen stays, in the middle.
                 Some(End::Cancel) if self.aim == Aim::Chosen => {
                     end = Some(End::Accept);
                     self.motion.still_gesture(ctx.projection)
@@ -150,7 +170,14 @@ impl Drag {
         }
     }
 
-    /// Shows what the operation does with a gesture of the world.
+    /// Shows what the operation does with a gesture. If it fails, the error is kept,
+    /// and the last mesh stays on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `gesture` - The gesture, in the world.
+    /// * `is_new` - Whether the operation starts from other settings, and must be done again.
     fn update(&mut self, ctx: &mut ToolContext, gesture: Gesture, is_new: bool) {
         let gesture = in_mesh(gesture, &self.edited.place);
         let (id, mesh) = (self.choice.look.id(), &self.edited.mesh);
@@ -174,6 +201,12 @@ impl Drag {
         }
     }
 
+    /// Shows a mesh in place of the one of the file, for now.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `mesh` - The mesh.
     fn show(&mut self, ctx: &mut ToolContext, mesh: Arc<EditMesh>) {
         if !Arc::ptr_eq(&mesh, &self.shown) {
             ctx.commands
@@ -182,6 +215,11 @@ impl Drag {
         }
     }
 
+    /// Shows the mesh as it was before the operation.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
     fn take_back(&mut self, ctx: &mut ToolContext) {
         self.show(ctx, self.edited.mesh.clone());
     }
@@ -224,18 +262,22 @@ impl Drag {
         ctx.commands.act(&self.action());
     }
 
+    /// What the user reads for the operation.
     pub fn label(&self) -> &'static str {
         self.choice.entry.label
     }
 
+    /// Why the operation cannot be done now.
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
 
+    /// How the mouse moved.
     pub fn motion(&self) -> &Motion {
         &self.motion
     }
 
+    /// Where the object of the mesh is.
     pub fn place(&self) -> &Affine3A {
         &self.edited.place
     }

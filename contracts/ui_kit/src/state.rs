@@ -8,6 +8,13 @@ use egui::{
 const DETAILS_MARGIN: i8 = 9;
 
 /// Fills a panel that has nothing to show.
+///
+/// # Arguments
+///
+/// * `ui` - The panel.
+/// * `icon` - The icon above the text.
+/// * `title` - What is missing.
+/// * `help` - What the user can do.
 pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, help: &str) {
     let theme = Theme::of(ui);
     let area = ui.available_rect_before_wrap();
@@ -23,6 +30,11 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, help: &str) {
 }
 
 /// A small text that helps.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `text` - The text.
 pub fn caption(ui: &mut Ui, text: &str) {
     let color = Theme::of(ui).muted;
     ui.label(RichText::new(text).small().color(color));
@@ -43,8 +55,14 @@ pub fn placeholder(ui: &mut Ui, text: &str) {
     line_text(ui, inside, text, font, theme.muted, Align2::LEFT_CENTER);
 }
 
-/// What a program says about an error. It can be selected and copied, and scrolls when it
-/// is higher than `room`.
+/// Shows what a program says about an error. It can be selected and copied, and scrolls
+/// when there is not enough room.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `text` - The text.
+/// * `room` - The most height that it takes.
 pub fn error_details(ui: &mut Ui, text: &str, room: f32) {
     let theme = Theme::of(ui);
     let frame = Frame::new()
@@ -62,6 +80,14 @@ pub fn error_details(ui: &mut Ui, text: &str, room: f32) {
 }
 
 /// A short text in a shape, such as a count. Returns the place that it takes.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `left` - The middle of its left side.
+/// * `text` - The text.
+/// * `ink` - The color of the text.
+/// * `fill` - The color of the shape.
 pub fn badge(ui: &Ui, left: Pos2, text: &str, ink: Color32, fill: Color32) -> Rect {
     let font: FontId = fonts::semibold(11.0);
     let width = (text_width(ui, text, font.clone()) + 12.0).max(18.0);

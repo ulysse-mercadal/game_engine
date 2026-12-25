@@ -9,7 +9,12 @@ pub trait Thumbnail: Send + Sync {
     /// again when one of them changes.
     fn files(&self) -> Vec<PathBuf>;
 
-    /// Or why it cannot be drawn. The user then sees the icon of the file.
+    /// Prepares the picture.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be drawn, and tells why. The user then sees the icon of
+    /// the file.
     fn draw(&self) -> Result<Drawing, String>;
 }
 
@@ -38,8 +43,13 @@ struct Known {
 }
 
 impl Thumbnails {
-    /// The picture of a file, to call at each frame where it is shown. `None` until it is
-    /// drawn, or if it cannot be. `path` starts from the folder of the assets.
+    /// The picture of a file, to call at each frame where it is shown. `None` until it
+    /// is drawn, or if it cannot be.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
+    /// * `thumbnail` - Gives what draws it. Only called when a picture is needed.
     pub fn get(
         &mut self,
         path: &str,
@@ -68,7 +78,12 @@ impl Thumbnails {
         std::mem::take(&mut self.wanted)
     }
 
-    /// `None` for a file that cannot be drawn.
+    /// Gives the picture of a file. For the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
+    /// * `texture` - The picture. `None` for a file that cannot be drawn.
     pub fn set(&mut self, path: &str, texture: Option<TextureId>) {
         let known = Known {
             texture,
@@ -78,18 +93,28 @@ impl Thumbnails {
     }
 
     /// Draws a file again. The old picture stays meanwhile.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
     pub fn outdate(&mut self, path: &str) {
         if let Some(known) = self.known.get_mut(path) {
             known.is_current = false;
         }
     }
 
+    /// Draws every file again. The old pictures stay meanwhile.
     pub fn outdate_all(&mut self) {
         for known in self.known.values_mut() {
             known.is_current = false;
         }
     }
 
+    /// Forgets the picture of a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
     pub fn forget(&mut self, path: &str) {
         self.known.remove(path);
     }

@@ -29,7 +29,7 @@ impl Studio {
     ///
     /// # Arguments
     ///
-    /// * `gpu` - what draws it
+    /// * `gpu` - What draws it.
     fn new(gpu: &'static Gpu) -> Self {
         let mut engine = Engine::default();
         let plugins = [
@@ -81,8 +81,8 @@ impl Studio {
     ///
     /// # Arguments
     ///
-    /// * `bone` - the one to show, if any
-    /// * `lines` - from the top
+    /// * `bone` - The one to show, if any.
+    /// * `lines` - From the top.
     fn draw<const N: usize>(&mut self, bone: Option<&str>, lines: [usize; N]) -> [[u8; 3]; N] {
         match bone {
             Some(bone) => self.renderer.settings.insert(PaintedWeights {

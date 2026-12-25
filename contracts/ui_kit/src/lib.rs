@@ -66,6 +66,10 @@ const SEVERAL: &str = "Several";
 const SEVERAL_NUMBERS: &str = "—";
 
 /// Prepares a window for the controls. Does nothing the next times.
+///
+/// # Arguments
+///
+/// * `ctx` - The window.
 pub fn install(ctx: &Context) {
     let id = Id::unique("ui_kit");
     let is_done = ctx.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);

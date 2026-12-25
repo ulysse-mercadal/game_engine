@@ -77,8 +77,13 @@ struct Changes {
 
 impl Layout {
     /// Adds the panels that have no place yet.
+    ///
+    /// The center comes first: others go around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `panels` - Every panel of the workspace.
     pub fn add_missing(&mut self, panels: &[PlacedPanel]) {
-        // The center comes first: others go around it.
         let sides = [Place::Center, Place::Bottom, Place::Left, Place::Right];
         let on_side = |side| panels.iter().filter(move |panel| panel.place == side);
         let others = panels.iter().filter(|panel| !sides.contains(&panel.place));
@@ -89,22 +94,41 @@ impl Layout {
         }
     }
 
+    /// Whether a panel has a place, even behind others.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     pub fn is_open(&self, panel: &str) -> bool {
         let root = self.root.as_ref();
         root.is_some_and(|root| root.find(panel).is_some())
     }
 
+    /// Lets a panel that the user closed come back.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     pub fn open(&mut self, panel: &str) {
         self.closed.remove(panel);
     }
 
+    /// Removes a panel until the user opens it again.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     pub fn close(&mut self, panel: &str) {
         self.take(panel);
         self.closed.insert(panel.to_owned());
     }
 
-    /// Shows a panel that may be behind others, or closed. `others` tells where each panel
-    /// goes.
+    /// Shows a panel that may be behind others, or closed.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The panel.
+    /// * `others` - Where each panel goes.
     pub fn show(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
         self.closed.remove(panel.id);
         if !self.is_open(panel.id) {
@@ -117,6 +141,12 @@ impl Layout {
     }
 
     /// Draws the tabs, and each visible panel.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where to draw it, in the window.
+    /// * `contents` - What draws the panels and tells their titles.
     pub fn ui(&mut self, ui: &mut Ui, area: Rect, contents: &mut Contents) {
         let mut changes = Changes::default();
         if let Some(root) = &mut self.root {
@@ -135,6 +165,11 @@ impl Layout {
     }
 
     /// Puts a panel with those of the same place.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The panel.
+    /// * `others` - Where each panel goes.
     fn add_in_place(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
         let mut neighbors = others.iter().filter(|other| other.place == panel.place);
         let neighbor = neighbors.find(|other| self.is_open(other.id));
@@ -148,6 +183,11 @@ impl Layout {
     }
 
     /// Gives a panel a part of the room of another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `anchor` - The id of the other one.
+    /// * `panel` - The panel.
     fn split_stack(&mut self, anchor: &str, panel: PlacedPanel) {
         let root = self.root.as_mut();
         let Some(node) = root.and_then(|root| root.find_node(anchor)) else {
@@ -157,8 +197,13 @@ impl Layout {
         node.split_with(Node::Stack(Stack::new(panel.id)), target, size);
     }
 
-    /// Gives a panel the room that nothing else needs. What took it goes back to the side
-    /// where its panels belong.
+    /// Gives a panel the room that nothing else needs. What took it goes back to the
+    /// side where its panels belong.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The panel.
+    /// * `others` - Where each panel goes.
     fn add_center(&mut self, panel: PlacedPanel, others: &[PlacedPanel]) {
         let Some(root) = &mut self.root else {
             return self.add(panel, None);
@@ -184,6 +229,12 @@ impl Layout {
     }
 
     /// Puts a panel with a neighbor, or on a side of the window.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The panel.
+    /// * `neighbor` - The id of a panel that is open. `None` to put it on a side of the
+    ///   window.
     fn add(&mut self, panel: PlacedPanel, neighbor: Option<&str>) {
         let stack = neighbor.and_then(|neighbor| self.root.as_mut()?.find_mut(neighbor));
         if let Some(stack) = stack {
@@ -200,9 +251,17 @@ impl Layout {
         }
     }
 
+    /// Moves a panel next to another one.
+    ///
+    /// The neighbor may be the panel itself, that leaves its own stack.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
+    /// * `neighbor` - The id of a panel of the stack where it goes.
+    /// * `target` - Where it goes around this stack, or in it.
     fn move_to(&mut self, panel: &str, neighbor: &str, target: Target) {
         let stack = self.root.as_ref().and_then(|root| root.find(neighbor));
-        // The neighbor may be the panel itself, that leaves its own stack.
         let others = stack.map_or(&[][..], |stack| &stack.panels);
         let Some(anchor) = others.iter().find(|other| *other != panel).cloned() else {
             return;
@@ -226,12 +285,21 @@ impl Layout {
     }
 
     /// Removes a panel, and the place that it leaves empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     fn take(&mut self, panel: &str) {
         self.root = self.root.take().and_then(|root| root.without(panel));
     }
 }
 
 /// Where the panels of a place go around the others, and the size that they get.
+///
+/// # Arguments
+///
+/// * `place` - The place.
+/// * `size` - The size that the panel asks for. `None` for the usual one of the place.
 fn side(place: Place, size: Option<Size>) -> (Target, Size) {
     let (target, usual) = match place {
         Place::Left => (Target::Left, Size::Points(250.0)),
@@ -254,6 +322,11 @@ impl Target {
 }
 
 impl Stack {
+    /// A stack with a single panel.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     fn new(panel: &str) -> Self {
         Self {
             panels: vec![panel.to_owned()],
@@ -261,6 +334,11 @@ impl Stack {
         }
     }
 
+    /// Shows a panel in front of the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     fn activate(&mut self, panel: &str) {
         let position = self.panels.iter().position(|it| it == panel);
         self.active = position.unwrap_or(self.active);
@@ -269,6 +347,12 @@ impl Stack {
 
 impl Node {
     /// Puts something on a side of this, with a size that it keeps.
+    ///
+    /// # Arguments
+    ///
+    /// * `new` - What to add.
+    /// * `target` - The side.
+    /// * `size` - The size that it keeps.
     fn split_with(&mut self, new: Self, target: Target, size: Size) {
         let old = std::mem::replace(self, Self::Stack(Stack::new("")));
         let is_first = target.is_first();
@@ -281,6 +365,11 @@ impl Node {
         }));
     }
 
+    /// The stack that has a panel.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     fn find(&self, panel: &str) -> Option<&Stack> {
         match self {
             Self::Stack(stack) => stack.panels.iter().any(|it| it == panel).then_some(stack),
@@ -289,6 +378,10 @@ impl Node {
     }
 
     /// The leaf that holds a panel.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     fn find_node(&mut self, panel: &str) -> Option<&mut Self> {
         if matches!(self, Self::Stack(_)) {
             return self.find(panel).is_some().then_some(self);
@@ -302,6 +395,11 @@ impl Node {
         }
     }
 
+    /// The stack that has a panel, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     fn find_mut(&mut self, panel: &str) -> Option<&mut Stack> {
         match self.find_node(panel)? {
             Self::Stack(stack) => Some(stack),
@@ -322,6 +420,10 @@ impl Node {
     }
 
     /// Keeps each panel once, and no empty place.
+    ///
+    /// # Arguments
+    ///
+    /// * `known` - The panels that were already found.
     fn repaired(self, known: &mut BTreeSet<String>) -> Option<Self> {
         match self {
             Self::Stack(mut stack) => {
@@ -346,6 +448,11 @@ impl Node {
         }
     }
 
+    /// The same without a panel. `None` if nothing is left.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
     fn without(self, panel: &str) -> Option<Self> {
         match self {
             Self::Stack(mut stack) => {
@@ -385,6 +492,15 @@ impl Node {
         }
     }
 
+    /// Draws a stack, or the two parts of a split.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where to draw it, in the window.
+    /// * `id` - What tells it from the other parts.
+    /// * `contents` - What draws the panels and tells their titles.
+    /// * `changes` - What the user does with the panels.
     fn ui(
         &mut self,
         ui: &mut Ui,
@@ -407,6 +523,11 @@ impl Node {
 }
 
 impl Split {
+    /// Where the two parts are.
+    ///
+    /// # Arguments
+    ///
+    /// * `area` - Where to draw it, in the window.
     fn areas(&self, area: Rect) -> [Rect; 2] {
         let total = self.along(area.size()) - size::GAP;
         let fixed = self.fixed_size(total);
@@ -427,7 +548,14 @@ impl Split {
         }
     }
 
-    /// Leaves room for the other part when the window is small.
+    /// The size of the part that keeps it, in points. It leaves room for the other part
+    /// when the window is small.
+    ///
+    /// When there is no room for both, they are too small in the same way.
+    ///
+    /// # Arguments
+    ///
+    /// * `total` - The size of both parts.
     fn fixed_size(&self, total: f32) -> f32 {
         let parts = self.parts.each_ref();
         let [first, second] = parts.map(|part| self.along(part.min_size()));
@@ -436,7 +564,6 @@ impl Split {
             false => (second, first),
         };
         if fixed + other > total {
-            // Both are too small, in the same way.
             return total * fixed / (fixed + other);
         }
         let size = match self.size {
@@ -446,11 +573,24 @@ impl Split {
         size.max(fixed).min(total - other)
     }
 
+    /// The size in the direction where the parts follow each other.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The size in both directions.
     fn along(&self, size: Vec2) -> f32 {
         if self.is_vertical { size.y } else { size.x }
     }
 
     /// Lets the user drag what separates the two parts.
+    ///
+    /// It follows the pointer rather than its moves, which go on past the limits.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where to draw it, in the window.
+    /// * `id` - What tells it from the other parts.
     fn resize(&mut self, ui: &mut Ui, area: Rect, id: Id) {
         let [first, second] = self.areas(area);
         let (gap, cursor) = match self.is_vertical {
@@ -474,7 +614,6 @@ impl Split {
             ui.painter().rect_filled(line, 1.0, color);
         }
         if let Some(pointer) = handle.interact_pointer_pos().filter(|_| handle.dragged()) {
-            // Follows the pointer rather than its moves, which go on past the limits.
             let half = size::GAP / 2.0;
             let edge = match (self.is_vertical, self.is_first_fixed) {
                 (true, true) => pointer.y - area.top(),
@@ -495,6 +634,12 @@ impl Split {
 }
 
 /// Part of the window for something that is drawn inside of it.
+///
+/// # Arguments
+///
+/// * `ui` - What it is a part of.
+/// * `id` - What tells it from the other parts.
+/// * `area` - The part of the window.
 fn inside(ui: &mut Ui, id: Id, area: Rect) -> Ui {
     let mut inside = ui.new_child(UiBuilder::new().scope_id(id).max_rect(area));
     inside.set_clip_rect(area.intersect(ui.clip_rect()));
@@ -502,6 +647,11 @@ fn inside(ui: &mut Ui, id: Id, area: Rect) -> Ui {
 }
 
 /// The square around a point.
+///
+/// # Arguments
+///
+/// * `center` - The point.
+/// * `side` - The size of each side.
 fn square(center: Pos2, side: f32) -> Rect {
     Rect::from_center_size(center, Vec2::splat(side))
 }
@@ -511,6 +661,12 @@ mod tests {
     use super::*;
     use editor_api::egui::pos2;
 
+    /// A panel that has no size of its own.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Its id.
+    /// * `place` - Its place.
     fn placed(id: &'static str, place: Place) -> PlacedPanel {
         let size = None;
         PlacedPanel { id, place, size }
@@ -525,6 +681,12 @@ mod tests {
         layout
     }
 
+    /// The panels that are in the same stack as another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `layout` - Where the panels are.
+    /// * `panel` - The id of the other one.
     fn stack<'a>(layout: &'a Layout, panel: &str) -> &'a [String] {
         let stack = layout.root.as_ref().unwrap().find(panel);
         &stack.expect("the panel is open").panels
