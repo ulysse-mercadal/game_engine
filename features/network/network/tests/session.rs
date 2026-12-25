@@ -1,0 +1,373 @@
+use engine::Engine;
+use engine_api::ecs::{Entity, Value};
+use engine_api::{Assets, Key, Launch};
+use glam::Vec3;
+use network_types::{
+    Direction, LinkConditions, LinkState, NetworkGame, NetworkPlayer, NetworkStatus,
+};
+use scene_types::Transform;
+use std::path::Path;
+use std::time::Duration;
+use tempfile::TempDir;
+
+const FRAME: Duration = Duration::from_millis(10);
+const ANY_PORT: &str = "127.0.0.1:0";
+/// The one of the example.
+const EXAMPLE: &str = include_str!("../../../../assets/network/move.lua");
+
+/// Games that run together, the server first.
+struct Party {
+    games: Vec<Engine>,
+    folder: TempDir,
+}
+
+fn status(game: &Engine) -> NetworkStatus {
+    game.world().resource::<NetworkStatus>().unwrap().clone()
+}
+
+fn position(game: &Engine, player: u32) -> Vec3 {
+    let players = game.world().query::<(&NetworkPlayer, &Transform)>();
+    let mut players = players.iter();
+    let (_, transform) = players.find(|(it, _)| it.number == player).unwrap();
+    transform.translation
+}
+
+fn messages(game: &Engine, name: &str, direction: Direction) -> Vec<Value> {
+    let messages = status(game).messages.into_iter();
+    let wanted = messages.filter(|it| it.name == name && it.direction == direction);
+    wanted.map(|it| it.values).collect()
+}
+
+fn texts(game: &Engine) -> Vec<String> {
+    status(game)
+        .problems
+        .into_iter()
+        .map(|it| it.text)
+        .collect()
+}
+
+impl Party {
+    fn new(script: &str) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("game.lua"), script).unwrap();
+        let mut party = Self {
+            games: Vec::new(),
+            folder,
+        };
+        party.add(Launch::Host(ANY_PORT.to_owned()));
+        party.run(1);
+        party
+    }
+
+    fn with_clients(script: &str, count: usize) -> Self {
+        let mut party = Self::new(script);
+        for _ in 0..count {
+            party.join();
+        }
+        party
+    }
+
+    fn add(&mut self, launch: Launch) {
+        self.games.push(game(self.folder.path(), launch));
+    }
+
+    /// Adds a client, and waits until it plays.
+    fn join(&mut self) {
+        self.add(Launch::Join(status(&self.games[0]).address));
+        for _ in 0..500 {
+            self.run(1);
+            if status(self.games.last().unwrap()).state == LinkState::Connected {
+                return;
+            }
+        }
+        panic!("{:?}", self.games.iter().map(status).collect::<Vec<_>>());
+    }
+
+    fn run(&mut self, frames: usize) {
+        for _ in 0..frames {
+            for game in &mut self.games {
+                assert!(game.update(FRAME).is_empty());
+            }
+            // The system may take a moment to give packets, even on the same computer.
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn simulate(&mut self, amounts: &[(&str, f32)]) {
+        for game in &self.games[1..] {
+            let mut conditions = game.world().resource_mut::<LinkConditions>().unwrap();
+            let amounts = amounts
+                .iter()
+                .map(|(id, amount)| ((*id).to_owned(), *amount));
+            conditions.amounts = amounts.collect();
+        }
+    }
+}
+
+fn game(folder: &Path, launch: Launch) -> Engine {
+    let mut game = Engine::default();
+    let plugins = [
+        &scene::ENGINE_PLUGIN,
+        &network::ENGINE_PLUGIN,
+        &network_effects::ENGINE_PLUGIN,
+        &network_library::ENGINE_PLUGIN,
+        &network_sockets::ENGINE_PLUGIN,
+    ];
+    let plugins = plugins.iter().map(|plugin| (plugin.create)());
+    game.install(plugins.collect()).expect("the plugins start");
+    let world = game.world_mut();
+    world.resource_mut::<Assets>().unwrap().folder = folder.to_owned();
+    world.insert_resource(launch);
+    let script = NetworkGame {
+        script: "game.lua".to_owned(),
+    };
+    world.spawn(script).unwrap();
+    for number in [1, 2] {
+        let player = (NetworkPlayer { number }, Transform::default());
+        world.spawn(player).unwrap();
+    }
+    // Gives the same numbers in all games.
+    world.save_scene().unwrap();
+    game
+}
+
+const RELIABLE: &str = r#"
+    rate(50)
+    message("count", { from = "server", reliable = true, ordered = true,
+        fields = { { "number", "u16" } } })
+    local number = 0
+    on_tick("server", function()
+        if #players() > 0 and number < 60 then
+            send("count", { number = number })
+            number = number + 1
+        end
+    end)
+"#;
+
+#[test]
+fn players_move_in_all_games() {
+    let mut party = Party::with_clients(EXAMPLE, 2);
+    assert_eq!(status(&party.games[0]).state, LinkState::Listening);
+    let players = party.games.iter().map(|game| status(game).player);
+    assert_eq!(players.collect::<Vec<_>>(), [None, Some(1), Some(2)]);
+
+    party.games[2].input().keys.press(Key::Right);
+    party.run(100);
+    party.games[2].input().keys.release(Key::Right);
+    party.run(100);
+    for game in &party.games {
+        assert_eq!(texts(game), Vec::<String>::new());
+        assert_eq!(position(game, 1), Vec3::ZERO);
+        let x = position(game, 2).x;
+        assert!((2.5..3.5).contains(&x), "{x}");
+    }
+    let places = party.games.iter().map(|game| position(game, 2).x);
+    let places: Vec<_> = places.collect();
+    assert!((places[0] - places[1]).abs() < 0.01, "{places:?}");
+}
+
+#[test]
+fn reliable_messages_survive_a_bad_link() {
+    for transport in ["udp", "tcp"] {
+        let script = format!("transport \"{transport}\"\n{RELIABLE}");
+        let mut party = Party::with_clients(&script, 1);
+        party.simulate(&[("loss", 30.0), ("delay", 40.0), ("jitter", 30.0)]);
+        party.run(700);
+        let received = messages(&party.games[1], "count", Direction::Received);
+        let numbers = received.iter().map(|it| it["number"].as_u64().unwrap());
+        assert!(numbers.eq(0..60), "{transport}: {received:?}");
+    }
+}
+
+#[test]
+fn delay_shows_in_the_ping_and_loss_is_measured() {
+    let mut party = Party::with_clients(EXAMPLE, 1);
+    party.simulate(&[("delay", 50.0), ("loss", 20.0)]);
+    party.run(600);
+    let peer = status(&party.games[1]).peers.into_values().next().unwrap();
+    let ping = peer.ping.unwrap().as_millis();
+    assert!((100..180).contains(&ping), "{ping}");
+    let loss = peer.loss.unwrap();
+    assert!((0.1..0.5).contains(&loss), "{loss}");
+    assert!(peer.sent.rate > 0.0 && peer.received.rate > 0.0);
+}
+
+#[test]
+fn a_client_with_another_protocol_is_refused() {
+    let mut party = Party::new(EXAMPLE);
+    let other = EXAMPLE.replace("i8", "f32");
+    std::fs::write(party.folder.path().join("game.lua"), other).unwrap();
+    party.add(Launch::Join(status(&party.games[0]).address));
+    party.run(50);
+    let LinkState::Failed(reason) = status(&party.games[1]).state else {
+        panic!("it was accepted");
+    };
+    assert!(reason.contains("another version"), "{reason}");
+    assert_eq!(status(&party.games[0]).peers.len(), 0);
+}
+
+#[test]
+fn a_player_who_leaves_gives_its_number_back() {
+    let script = r#"
+        on_join(function(player) log("in " .. player) end)
+        on_leave(function(player) log("out " .. player) end)
+    "#;
+    let mut party = Party::with_clients(script, 2);
+    party.games.remove(1);
+    party.run(20);
+    party.join();
+    assert_eq!(texts(&party.games[0]), ["in 1", "in 2", "out 1", "in 1"]);
+    // When the server stops, the others know it at once.
+    party.games.remove(0);
+    party.run(20);
+    for game in &party.games {
+        let expected = LinkState::Failed("the server stopped".to_owned());
+        assert_eq!(status(game).state, expected);
+    }
+}
+
+#[test]
+fn a_game_starts_again_from_nothing() {
+    let mut party = Party::with_clients(EXAMPLE, 1);
+    party.games[1].restart();
+    assert_eq!(status(&party.games[1]).state, LinkState::Off);
+    party.run(50);
+    assert_eq!(status(&party.games[1]).state, LinkState::Connected);
+    assert_eq!(status(&party.games[0]).peers.len(), 1);
+}
+
+#[test]
+fn a_game_played_alone_opens_nothing() {
+    let mut game = game(Path::new("missing"), Launch::Alone);
+    game.update(FRAME);
+    assert_eq!(status(&game).state, LinkState::Off);
+}
+
+/// Starts a server with a script. Gives why it stopped, or what went wrong.
+fn problem_of(script: &str) -> String {
+    let mut party = Party::new(script);
+    party.run(3);
+    match status(&party.games[0]).state {
+        LinkState::Failed(reason) => reason,
+        _ => texts(&party.games[0]).join("\n"),
+    }
+}
+
+#[test]
+fn problems_tell_where_they_are() {
+    let start = |body: &str| format!("\non_start(\"server\", function() {body} end)");
+    let sent = "message(\"a\", { from = \"server\", fields = { { \"x\", \"u8\" } } })";
+    let send = |values: &str| sent.to_owned() + &start(&format!("send(\"a\", {values})"));
+    let cases = [
+        ("a b".to_owned(), "game.lua:1: "),
+        ("\nerror(\"no\")".to_owned(), "game.lua:2: no"),
+        ("transport \"pigeon\"".to_owned(), "no transport `pigeon`"),
+        ("rate(0)".to_owned(), "the rate must be"),
+        (
+            "message(\"a\", { fields = { { \"x\", \"odd\" } } })".to_owned(),
+            "`a.x`",
+        ),
+        (
+            "message(\"a\", { form = \"server\" })".to_owned(),
+            "game.lua:1: `a` has an unknown option `form`",
+        ),
+        (
+            "on_receive(\"a\", function() end)".to_owned(),
+            "there is no `a`",
+        ),
+        (
+            "on_tick(\"sever\", function() end)".to_owned(),
+            "there is no `sever`",
+        ),
+        (
+            start("missing()"),
+            "game.lua:2: attempt to call a nil value",
+        ),
+        (
+            start("get(99, \"scene.transform\")"),
+            "game.lua:2: get: there is no object 99",
+        ),
+        (
+            start("rate(3)"),
+            "game.lua:2: it can only be declared at the start",
+        ),
+        (send("{ x = 300 }"), "`a.x`: "),
+        (send("{ y = 1 }"), "no field `y`"),
+        (
+            start("while true do end"),
+            "game.lua:2: the script never ends",
+        ),
+        ("while true do end".to_owned(), "the script never ends"),
+        (start("local t = {} t.t = t log(t)"), "too deep"),
+        (
+            start("local s = \"x\" while true do s = s .. s end"),
+            "memory",
+        ),
+        (
+            "get(1, \"scene.transform\")".to_owned(),
+            "only works inside",
+        ),
+    ];
+    for (script, expected) in cases {
+        let problem = problem_of(&script);
+        assert!(problem.contains(expected), "{script}\n→ {problem}");
+    }
+}
+
+#[test]
+fn a_script_cannot_leave_its_box() {
+    for name in [
+        "os", "io", "require", "load", "dofile", "pcall", "debug", "package",
+    ] {
+        assert_eq!(problem_of(&format!("assert({name} == nil)")), "", "{name}");
+    }
+}
+
+#[test]
+fn a_server_does_not_trust_messages() {
+    let script = r#"
+        message("order", { from = "server", reliable = true })
+        on_receive("order", function() log("obeyed") end)
+        on_start("client", function() send("order", {}) end)
+    "#;
+    let mut party = Party::with_clients(script, 1);
+    party.run(20);
+    assert!(texts(&party.games[1])[0].contains("the client may not send `order`"));
+    assert_eq!(texts(&party.games[0]), Vec::<String>::new());
+}
+
+#[test]
+fn noise_does_not_disturb_the_server() {
+    let mut party = Party::with_clients(EXAMPLE, 1);
+    let socket = std::net::UdpSocket::bind(ANY_PORT).unwrap();
+    let address = status(&party.games[0]).address;
+    for size in 0..200_u8 {
+        let noise: Vec<u8> = (0..size).map(|it| it.wrapping_mul(size)).collect();
+        socket.send_to(&noise, &address).unwrap();
+    }
+    party.run(20);
+    let status = status(&party.games[0]);
+    assert_eq!(
+        (status.state, status.peers.len()),
+        (LinkState::Listening, 1)
+    );
+}
+
+#[test]
+fn an_object_that_is_gone_is_an_error_of_the_script() {
+    let script = "on_tick(\"server\", function() set(1, \"scene.transform\", \"scale.x\", 2) end)";
+    let mut party = Party::new(script);
+    party.run(5);
+    let world = party.games[0].world_mut();
+    let entities: Vec<Entity> = world.entities().collect();
+    let scale = |entity: &Entity| world.get::<Transform>(*entity).map(|it| it.scale.x);
+    assert!(entities.iter().filter_map(scale).any(|scale| scale == 2.0));
+    for entity in &entities[1..] {
+        world.despawn(*entity);
+    }
+    party.run(20);
+    assert_eq!(
+        texts(&party.games[0]),
+        ["game.lua:1: set: there is no object 1"]
+    );
+}
