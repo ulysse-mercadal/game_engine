@@ -116,7 +116,8 @@ impl<T: Target> PluginHost<T> {
     ///
     /// # Errors
     ///
-    /// Fails if the library cannot be loaded, or if the target refuses the plugin.
+    /// Fails if the library cannot be loaded, if the plugin panics when it is created, if its
+    /// id belongs to another library, or if the target refuses it.
     pub fn load(&mut self, target: &mut T, name: &str) -> Result<(), HostError> {
         let seen = Stamp::of(&self.library_path(name)).ok();
         match self.watched.iter_mut().find(|known| known.name == name) {
@@ -214,7 +215,7 @@ impl<T: Target> PluginHost<T> {
     ///
     /// # Arguments
     ///
-    /// * `errors` - Receives an error for each file that cannot be read.
+    /// * `errors` - Receives an error for each file that is there but cannot be read.
     fn look_for_changes(&mut self, errors: &mut Vec<HostError>) -> bool {
         let mut changed = false;
         for index in 0..self.watched.len() {

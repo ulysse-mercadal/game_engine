@@ -48,7 +48,7 @@ pub fn check(paths: &[PathBuf]) -> io::Result<Vec<Checked>> {
     files.into_iter().map(check_file).collect()
 }
 
-/// Lists the Rust files at a path, without what builds leave.
+/// Lists the Rust files at a path, without what builds leave and without following links.
 ///
 /// # Arguments
 ///
@@ -60,10 +60,12 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
         return Ok(());
     }
     for entry in fs::read_dir(path)? {
-        let path = entry?.path();
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
         let is_rust = path.extension().is_some_and(|extension| extension == "rs");
         let is_built = path.join(BUILD_MARK).exists();
-        if is_rust || (path.is_dir() && !is_built) {
+        if (kind.is_file() && is_rust) || (kind.is_dir() && !is_built) {
             collect(&path, files)?;
         }
     }

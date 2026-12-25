@@ -65,15 +65,15 @@ impl<'ast> Visit<'ast> for Depth {
     }
 
     fn visit_expr_match(&mut self, choice: &'ast ExprMatch) {
+        self.visit_expr(&choice.expr);
         self.enter(choice.span(), |depth| {
-            visit::visit_expr_match(depth, choice)
+            choice.arms.iter().for_each(|arm| depth.visit_arm(arm));
         });
     }
 
     fn visit_expr_for_loop(&mut self, repeated: &'ast ExprForLoop) {
-        self.enter(repeated.span(), |depth| {
-            visit::visit_expr_for_loop(depth, repeated)
-        });
+        self.visit_expr(&repeated.expr);
+        self.enter(repeated.span(), |depth| depth.visit_block(&repeated.body));
     }
 
     fn visit_expr_while(&mut self, repeated: &'ast ExprWhile) {

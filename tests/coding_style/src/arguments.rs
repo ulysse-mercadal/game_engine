@@ -26,7 +26,8 @@ struct Names {
 impl<'ast> Visit<'ast> for Names {
     fn visit_pat_ident(&mut self, name: &'ast PatIdent) {
         let name = name.ident.to_string();
-        self.found.push(name.trim_start_matches('_').to_string());
+        let name = name.trim_start_matches("r#").trim_start_matches('_');
+        self.found.push(name.to_string());
     }
 }
 
