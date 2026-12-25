@@ -1,14 +1,13 @@
 //! Adds the files of the project that are dropped on the scene.
 
-use asset_editor_types::{name_of, spawn};
+use crate::actions::AddFile;
+use asset_editor_types::spawn;
 use editor_api::egui::{Response, StrokeKind, Ui};
-use editor_api::ui_kit::{size, tr_with, view};
+use editor_api::ui_kit::{size, view};
 use editor_api::{DraggedFile, PanelContext};
-use engine_api::Spawn;
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::Entity;
 use glam::Vec3;
 use scene_editor_types::{Projection, Ray};
-use scene_types::Transform;
 
 /// Where the ground is too far.
 const FARTHEST: f32 = 1000.0;
@@ -21,15 +20,13 @@ pub fn is_target(response: &Response, ctx: &PanelContext) -> bool {
 
 /// Adds the file that is dropped on a row of the hierarchy, below its entity.
 pub fn drop_below(response: &Response, ctx: &mut PanelContext, parent: Option<Entity>) {
-    let Some((name, mut object)) = take_dropped(response, ctx) else {
-        return;
-    };
-    object = object.with(&Transform::default());
-    if let Some(parent) = parent {
-        object = object.with(&ChildOf(parent));
+    if let Some(path) = take_dropped(response, ctx) {
+        ctx.commands.act(&AddFile {
+            path,
+            parent,
+            ..AddFile::default()
+        });
     }
-    ctx.commands
-        .run(tr_with("Add {name}", &[("name", &name)]), object);
 }
 
 /// Adds the file that is dropped on the view, where the mouse is. `distance` finds what
@@ -52,7 +49,7 @@ pub fn drop_in_view(
     let Some(pointer) = pointer else {
         return;
     };
-    let Some((name, object)) = take_dropped(response, ctx) else {
+    let Some(path) = take_dropped(response, ctx) else {
         return;
     };
     let ray = projection.ray(pointer);
@@ -66,24 +63,21 @@ pub fn drop_in_view(
             None => stepped,
         };
     }
-    let place = Transform {
+    ctx.commands.act(&AddFile {
+        path,
+        parent: None,
         translation,
-        ..Transform::default()
-    };
-    let object = object.with(&place);
-    ctx.commands
-        .run(tr_with("Add {name}", &[("name", &name)]), object);
+    });
 }
 
-/// The name of the file, and the object that it becomes.
-fn take_dropped(response: &Response, ctx: &PanelContext) -> Option<(String, Spawn)> {
+/// The path of the file, once it is dropped.
+fn take_dropped(response: &Response, ctx: &PanelContext) -> Option<String> {
     // Only taken by those that can use it.
     if !is_target(response, ctx) {
         return None;
     }
     let file = response.dnd_release_payload::<DraggedFile>()?;
-    let object = spawn(ctx.extensions, ctx.world, &file.path)?;
-    Some((name_of(&file.path).to_owned(), object))
+    Some(file.path.clone())
 }
 
 /// Distance to the plane of the grid.
