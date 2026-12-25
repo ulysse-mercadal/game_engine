@@ -1,6 +1,6 @@
 use edit_mesh_types::{Domain, Topology, names};
 use mesh_testing::{cube, grid};
-use mesh_tools_types::{Selection, edge_loop, edge_ring};
+use mesh_tools_types::{Selection, active, edge_loop, edge_ring, pick, picks};
 
 #[test]
 fn what_is_selected_goes_together() {
@@ -35,6 +35,26 @@ fn what_is_hidden_is_not_selected() {
     let all = Selection::of_vertices(&cube, |_| true);
     assert_eq!(all.elements(Domain::Vertex).count(), 7);
     assert_eq!(all.elements(Domain::Face).count(), 3);
+}
+
+#[test]
+fn picked_elements_are_in_order_until_they_are_left_out() {
+    let mut cube = cube();
+    let select = |mesh: &mut _, vertices: &[u32]| {
+        Selection::of_vertices(mesh, |vertex| vertices.contains(&vertex)).write(mesh);
+    };
+    select(&mut cube, &[1, 4, 6]);
+    pick(&mut cube, Domain::Vertex, &[6, 1]);
+    pick(&mut cube, Domain::Vertex, &[4]);
+    assert_eq!(picks(&cube, Domain::Vertex), [6, 1, 4]);
+    pick(&mut cube, Domain::Vertex, &[6]);
+    assert_eq!(active(&cube, Domain::Vertex), Some(6));
+    select(&mut cube, &[1, 4]);
+    select(&mut cube, &[1, 4, 6]);
+    assert_eq!(picks(&cube, Domain::Vertex), [1, 4]);
+    select(&mut cube, &[]);
+    let order = cube.values::<i32>(Domain::Vertex, names::PICKED);
+    assert!(order.is_none(), "nothing is left to keep");
 }
 
 /// The line goes from left to right, in the second row of the grid.

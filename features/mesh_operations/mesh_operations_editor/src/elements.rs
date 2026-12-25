@@ -2,6 +2,7 @@
 
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
+use modeling_editor_types::{OperationEntry, OperationLook};
 
 pub const ELEMENTS: &[(&str, &str)] = &[
     ("Vertices", "Vertices"),
@@ -19,4 +20,25 @@ pub const BY_ELEMENTS: [(&str, Domain); 3] = [
 /// The choice of the elements that an operation is for.
 pub fn what() -> FieldLook {
     FieldLook::new("what", "Elements").variants(ELEMENTS)
+}
+
+/// How a number must be from another one.
+pub const COMPARE: &[(&str, &str)] = &[
+    ("Equal", "Equal to"),
+    ("Different", "Different from"),
+    ("More", "More than"),
+    ("Less", "Less than"),
+];
+
+/// Adds the same line for each kind of element that the user can select. The setting `what` says
+/// which one.
+///
+/// # Arguments
+///
+/// * `look` - The operation.
+/// * `entry` - The line.
+pub fn for_each(look: OperationLook, entry: &OperationEntry) -> OperationLook {
+    let entries = BY_ELEMENTS.into_iter();
+    let entries = entries.map(|(what, selects)| entry.clone().with("what", what).only_for(selects));
+    entries.fold(look, OperationLook::entry)
 }

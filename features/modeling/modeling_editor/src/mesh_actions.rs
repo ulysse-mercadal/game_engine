@@ -11,7 +11,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity, Value};
 use glam::Vec3;
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Selection, active, pick};
 use modeling_editor_types::{AddMesh, ChangeLast, MakeMeshEditable, MeshToChange, Operate, counts};
 use modeling_types::{MakeEditable, ModifiedMeshes, OwnMeshes};
 use serde_json::json;
@@ -239,7 +239,8 @@ fn check_elements(mesh: &EditMesh, domain: Domain, elements: &[u32]) -> Result<(
 
 /// Selects vertices, edges or faces of a mesh, for the operations that come next. They are chosen by
 /// their numbers, by where they are, by where they face, or with all of these at once. The answer
-/// tells how many are selected. There are also operations that select, such as `mesh.select_linked`.
+/// tells how many are selected. The last number that is given is the active element, which operations
+/// such as `mesh.select_path` start from. There are also operations that select, such as `mesh.select_linked`.
 #[derive(Component, Reflect, Clone, Debug)]
 #[component(id = "mesh.select")]
 pub struct SelectElements {
@@ -301,6 +302,7 @@ impl Action for SelectElements {
         target.check_version(self.version.as_deref())?;
         let mesh = &target.mesh;
         let domain = self.parts.domain();
+        let is_picked = self.elements.is_some() && self.mode != Mode::Remove;
         let mut found = match self.elements {
             Some(elements) => elements,
             None => (0..mesh.count(domain) as u32).collect(),
@@ -321,9 +323,15 @@ impl Action for SelectElements {
             found.retain(|face| mesh.face_normal(*face).dot(direction) >= limit);
         }
         let selection = selected(mesh, domain, &found, self.mode);
+        let is_new = selection.is_some();
         let mut new = EditMesh::clone(mesh);
-        if let Some(selection) = selection {
-            selection.write(&mut new);
+        let selection = selection.unwrap_or_else(|| Selection::of(mesh));
+        selection.write(&mut new);
+        if is_picked {
+            found.retain(|element| selection.list(domain)[*element as usize]);
+            pick(&mut new, domain, &found);
+        }
+        if is_new || active(&new, domain) != active(mesh, domain) {
             let change = replace(&target.path, Arc::new(new.clone()));
             ctx.commands.run(tr("Select"), change);
         }

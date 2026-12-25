@@ -23,6 +23,9 @@ pub mod names {
     pub const MATERIAL: &str = "material";
     /// Vertices, edges and faces, `bool`: what tools work on.
     pub const SELECTED: &str = ".selected";
+    /// Vertices, edges and faces, `i32` above zero for those that the user picked one by one: the
+    /// last one has the largest number.
+    pub const PICKED: &str = ".picked";
     /// Vertices, edges and faces, `bool`: what the user put away to work on the rest.
     pub const HIDDEN: &str = ".hidden";
     /// The usual name for the first texture coordinates: corners, `Vec2`.

@@ -4,12 +4,8 @@ use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{OperationEntry, OperationLook, OperationMenu};
 
-pub const MENU: OperationMenu = OperationMenu {
-    id: "uv.menu",
-    label: "UV",
-    order: 80,
-    shortcuts: &[KeyboardShortcut::new(Modifiers::NONE, Key::U)],
-};
+pub const MENU: OperationMenu = OperationMenu::new("uv.menu", "UV", 80)
+    .opened_with(&[KeyboardShortcut::new(Modifiers::NONE, Key::U)]);
 
 /// How the settings of each operation are shown, and its lines in the menu.
 pub fn looks() -> Vec<OperationLook> {

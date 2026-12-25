@@ -5,7 +5,7 @@ use crate::operations::{Choice, menus as menus_of};
 use edit_mesh_types::Domain;
 use editor_api::egui::{Align, Layout, Rect, Response, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{Button, Entry, menu, size, tr};
-use modeling_editor_types::menus;
+use modeling_editor_types::{OperationMenu, menus};
 
 /// The room that the axes of the view take on the right.
 const AXES: f32 = 80.0;
@@ -45,7 +45,8 @@ pub fn button(ui: &mut Ui, label: &str) -> Response {
 /// * `choices` - The operations.
 pub fn buttons(ui: &mut Ui, choices: &[Choice]) -> Option<Choice> {
     let mut chosen = None;
-    for shown in menus_of(choices) {
+    let menus = menus_of(choices).into_iter();
+    for shown in menus.filter(|menu| menu.inside.is_none()) {
         menu(&button(ui, shown.label), |ui| {
             chosen = entries(ui, choices, shown.id).or(chosen.take());
         });
@@ -53,7 +54,7 @@ pub fn buttons(ui: &mut Ui, choices: &[Choice]) -> Option<Choice> {
     chosen
 }
 
-/// Shows the lines of a menu, and returns the one that the user clicks.
+/// Shows the lines of a menu, then the menus that are in it, and returns the one that the user clicks.
 ///
 /// # Arguments
 ///
@@ -72,6 +73,13 @@ pub fn entries(ui: &mut Ui, choices: &[Choice], menu: &str) -> Option<Choice> {
         if entry.show(ui).clicked() {
             chosen = Some(choice.clone());
         }
+    }
+    let menus = menus_of(choices).into_iter();
+    let is_below = |it: &&OperationMenu| it.inside.is_some_and(|above| above.id == menu);
+    for below in menus.filter(is_below) {
+        Entry::new(tr(below.label)).show_menu(ui, |ui| {
+            chosen = entries(ui, choices, below.id).or(chosen.take());
+        });
     }
     chosen
 }

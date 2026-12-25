@@ -2,7 +2,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use edit_mesh_types::{Domain, EditMesh, names, triangulate};
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Selection, active};
 
 /// A vertex, or the middle of a face.
 #[repr(C)]
@@ -16,6 +16,7 @@ pub struct Point {
 pub const SELECTED: u32 = 1;
 pub const SEAM: u32 = 2;
 pub const SHARP: u32 = 4;
+pub const ACTIVE: u32 = 8;
 
 /// Tells which elements are hidden.
 ///
@@ -46,7 +47,7 @@ pub fn fills(mesh: &EditMesh, selection: &Selection) -> Vec<[[f32; 3]; 3]> {
 }
 
 /// The two ends of each edge. The selection goes smoothly from one to the other when the user
-/// selects vertices.
+/// selects vertices. The last edge that they picked has its own mark.
 ///
 /// # Arguments
 ///
@@ -57,6 +58,7 @@ pub fn lines(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<[Po
     let is_hidden = hidden(mesh, Domain::Edge);
     let marks = [(names::SEAM, SEAM), (names::SHARP, SHARP)];
     let marks = marks.map(|(name, flag)| (mesh.values::<bool>(Domain::Edge, name), flag));
+    let active = active(mesh, Domain::Edge).filter(|_| selects == Domain::Edge);
     let edges = (0..).zip(mesh.edges());
     let lines = edges.filter(|(edge, _)| !is_hidden(*edge));
     let lines = lines.map(|(edge, ends)| {
@@ -64,7 +66,8 @@ pub fn lines(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<[Po
             let is_marked = marked.is_some_and(|marked| marked[edge as usize]);
             is_marked.then_some(*flag)
         });
-        let marks: u32 = marks.sum();
+        let is_active = active == Some(edge);
+        let marks = marks.sum::<u32>() | if is_active { ACTIVE } else { 0 };
         ends.map(|end| {
             let is_selected = match selects {
                 Domain::Vertex => selection.vertices[end as usize],
@@ -97,9 +100,14 @@ pub fn points(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<Po
     let is_hidden = hidden(mesh, selects);
     let points = (0..).zip(selection.list(selects));
     let points = points.filter(|(index, _)| !is_hidden(*index));
+    let active = active(mesh, selects);
     let points = points.map(|(index, is_selected)| Point {
         position: place(index).to_array(),
-        flags: if *is_selected { SELECTED } else { 0 },
+        flags: match is_selected {
+            true if active == Some(index) => SELECTED | ACTIVE,
+            true => SELECTED,
+            false => 0,
+        },
     });
     points.collect()
 }
@@ -108,6 +116,7 @@ pub fn points(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<Po
 mod tests {
     use super::*;
     use glam::Vec3;
+    use mesh_tools_types::pick;
 
     fn square() -> EditMesh {
         let corners = [Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 1.0), Vec3::X];
@@ -133,6 +142,21 @@ mod tests {
         assert!(fills(&mesh, &selection).is_empty());
         let all = Selection::of_vertices(&mesh, |_| true);
         assert_eq!(fills(&mesh, &all).len(), 2);
+    }
+
+    #[test]
+    fn the_last_element_that_was_picked_is_marked() {
+        let mut mesh = square();
+        let selection = Selection::of_vertices(&mesh, |_| true);
+        selection.write(&mut mesh);
+        pick(&mut mesh, Domain::Vertex, &[2, 1]);
+        pick(&mut mesh, Domain::Edge, &[3]);
+        let points = points(&mesh, &selection, Domain::Vertex);
+        let flags: Vec<_> = points.iter().map(|point| point.flags).collect();
+        assert_eq!(flags, [SELECTED, SELECTED | ACTIVE, SELECTED, SELECTED]);
+        let line = |selects| lines(&mesh, &selection, selects)[3][0].flags;
+        assert_eq!(line(Domain::Edge), SELECTED | ACTIVE);
+        assert_eq!(line(Domain::Vertex), SELECTED);
     }
 
     #[test]

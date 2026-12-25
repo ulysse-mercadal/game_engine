@@ -24,6 +24,37 @@ impl Elements {
     }
 }
 
+/// How a number must be for an element to be found.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Compare {
+    /// The same as the other number.
+    #[default]
+    Equal,
+    /// Not the same.
+    Different,
+    /// Larger than the other number.
+    More,
+    /// Smaller than the other number.
+    Less,
+}
+
+impl Compare {
+    /// Whether a number is as it must be.
+    ///
+    /// # Arguments
+    ///
+    /// * `number` - The number.
+    /// * `other` - The one to compare it with.
+    pub fn accepts<T: PartialOrd>(self, number: T, other: T) -> bool {
+        match self {
+            Self::Equal => number == other,
+            Self::Different => number != other,
+            Self::More => number > other,
+            Self::Less => number < other,
+        }
+    }
+}
+
 /// What to work on, if there is something.
 ///
 /// # Arguments
@@ -71,6 +102,97 @@ pub fn selected_faces(mesh: &EditMesh) -> Result<Selection, OperationError> {
 pub fn with_selection(mut mesh: EditMesh, selection: &Selection) -> EditMesh {
     selection.write(&mut mesh);
     mesh
+}
+
+/// A mesh with these elements selected, and what goes with them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `what` - The kind of the elements.
+/// * `adds` - Whether what was selected stays so.
+/// * `is_found` - Tells whether to select each element.
+pub fn with_found(
+    mesh: &EditMesh,
+    what: Elements,
+    adds: bool,
+    is_found: impl Fn(u32) -> bool,
+) -> EditMesh {
+    let domain = what.domain();
+    if !adds {
+        let selection = Selection::of_elements(mesh, domain, is_found);
+        return with_selection(mesh.clone(), &selection);
+    }
+    let old = Selection::of(mesh);
+    let was_selected = |it: u32| old.list(domain)[it as usize];
+    let mut new = Selection::of_elements(mesh, domain, |it| was_selected(it) || is_found(it));
+    let lists = [
+        (&mut new.vertices, &old.vertices),
+        (&mut new.edges, &old.edges),
+        (&mut new.faces, &old.faces),
+    ];
+    for (new, old) in lists {
+        for (is_selected, was_selected) in new.iter_mut().zip(old) {
+            *is_selected |= was_selected;
+        }
+    }
+    with_selection(mesh.clone(), &new)
+}
+
+/// The middle of an element.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `what` - The kind of the element.
+/// * `element` - The element.
+///
+/// # Panics
+///
+/// Panics if the mesh does not have this element.
+pub fn middle(mesh: &EditMesh, what: Elements, element: u32) -> Vec3 {
+    match what {
+        Elements::Vertices => mesh.position(element),
+        Elements::Edges => {
+            let [a, b] = mesh.edges()[element as usize].map(|end| mesh.position(end));
+            a.midpoint(b)
+        }
+        Elements::Faces => mesh.face_center(element),
+    }
+}
+
+/// The elements that touch one: the other ends of the edges of a vertex, the edges that share an
+/// end, or the faces on the other side of the edges. An element can come twice.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `what` - The kind of the elements.
+/// * `element` - The element.
+///
+/// # Panics
+///
+/// Panics if the mesh does not have this element.
+pub fn beside(mesh: &EditMesh, topology: &Topology, what: Elements, element: u32) -> Vec<u32> {
+    let is_other = |it: &u32| *it != element;
+    match what {
+        Elements::Vertices => {
+            let edges = topology.vertex_edges(element).iter();
+            let ends = edges.flat_map(|edge| mesh.edges()[*edge as usize]);
+            ends.filter(is_other).collect()
+        }
+        Elements::Edges => {
+            let ends = mesh.edges()[element as usize].into_iter();
+            let edges = ends.flat_map(|end| topology.vertex_edges(end)).copied();
+            edges.filter(is_other).collect()
+        }
+        Elements::Faces => {
+            let face = mesh.face(element);
+            let faces = face.edges().flat_map(|edge| topology.edge_faces(edge));
+            faces.filter(is_other).collect()
+        }
+    }
 }
 
 /// A mesh whose vertices kept their selection, with edges and faces that follow them.
