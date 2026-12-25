@@ -324,15 +324,19 @@ fn a_mesh_that_can_be_edited_is_painted_one_material_at_a_time() {
     no_message(&window);
 }
 
-/// Everything that the mouse does during a single frame, as when the computer is busy. The left
-/// button goes down at the first place of each stroke, and up at the last one.
-fn draw_in_a_frame(window: &mut Window, strokes: &[&[Pos2]]) {
-    let button = |pos: Pos2, pressed: bool| Event::PointerButton {
+/// The left button goes down or up.
+fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
         pos,
         button: PointerButton::Primary,
         pressed,
         modifiers: Modifiers::NONE,
-    };
+    }
+}
+
+/// Everything that the mouse does during a single frame, as when the computer is busy. The left
+/// button goes down at the first place of each stroke, and up at the last one.
+fn draw_in_a_frame(window: &mut Window, strokes: &[&[Pos2]]) {
     let events = &mut window.input_mut().events;
     for stroke in strokes {
         events.push(Event::PointerMoved(stroke[0]));
@@ -402,4 +406,93 @@ fn a_stroke_can_start_on_another_object() {
     assert!(changed(&before, &pixels(&window, object)) > 10);
     assert_eq!(window.state_mut().selection().main(), Some(object));
     no_message(&window);
+}
+
+/// Where another object than the painted one is, and where the painted one is.
+fn other_and_own(window: &mut Window, object: Entity) -> [Pos2; 2] {
+    let center = below_tab(window, "Scène");
+    let mut places = [vec2(80.0, 0.0), vec2(-110.0, 260.0)].map(|place| center + place);
+    window.hover_at(places[0]);
+    window.run_steps(2);
+    if window.state_mut().selection().hovered() == Some(object) {
+        places.reverse();
+    }
+    places
+}
+
+/// The stroke ends and the click comes in the same frame.
+#[test]
+fn a_click_right_after_a_stroke_still_selects() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let [other, own] = other_and_own(&mut window, object);
+    draw_in_a_frame(&mut window, &[&[own], &[other]]);
+    assert_ne!(window.state_mut().selection().main(), Some(object));
+
+    window.state_mut().selection().select(object);
+    window.run_steps(2);
+    let before = pixels(&window, object);
+    window.hover_at(own);
+    window.drag_at(own);
+    window.run_steps(2);
+    let events = &mut window.input_mut().events;
+    events.push(button(own, false));
+    events.push(Event::PointerMoved(other));
+    events.push(button(other, true));
+    window.run_steps(3);
+    let after = pixels(&window, object);
+    assert!(changed(&before, &after) > 0);
+    window.input_mut().events.push(button(other, false));
+    window.run_steps(3);
+    assert_ne!(window.state_mut().selection().main(), Some(object));
+    assert_eq!(pixels(&window, object), after);
+}
+
+/// The image is so large that it goes under the buttons of its panel.
+#[test]
+fn nothing_is_painted_under_a_button() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Image");
+    window.hover_at(center);
+    window.run_steps(1);
+    window.input_mut().events.push(Event::Zoom(4.0));
+    window.run_steps(3);
+    let toggle = window.get_by_role_and_label(Role::Button, "Carte UV");
+    let on_button = toggle.rect().center();
+    let before = pixels(&window, object);
+
+    draw_in_a_frame(&mut window, &[&[on_button]]);
+    draw_in_a_frame(&mut window, &[&[on_button, center]]);
+    assert_eq!(pixels(&window, object), before);
+
+    draw_in_a_frame(&mut window, &[&[center]]);
+    let dot = pixels(&window, object);
+    assert!(changed(&before, &dot) > 0);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&window, object), before);
+
+    for strokes in [[center, on_button], [on_button, center]] {
+        draw_in_a_frame(&mut window, &strokes.each_ref().map(std::slice::from_ref));
+        assert_eq!(pixels(&window, object), dot);
+        press(&mut window, Modifiers::COMMAND, Key::Z);
+        assert_eq!(pixels(&window, object), before);
+    }
+}
+
+#[test]
+fn two_strokes_of_a_frame_are_undone_one_after_the_other() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let center = below_tab(&window, "Image");
+    let before = pixels(&window, object);
+    draw_in_a_frame(&mut window, &[&[center]]);
+    let first = pixels(&window, object);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    draw_in_a_frame(&mut window, &[&[center], &[center + vec2(90.0, 0.0)]]);
+    assert!(changed(&first, &pixels(&window, object)) > 0);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&window, object), first);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&window, object), before);
 }
