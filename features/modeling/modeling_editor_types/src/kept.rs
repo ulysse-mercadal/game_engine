@@ -11,6 +11,11 @@ pub struct KeptSettings(pub HashMap<String, Value>);
 
 impl KeptSettings {
     /// Starts an operation with what was kept from the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings of the operation.
+    /// * `names` - Those to share with the other operations.
     pub fn fill(&self, settings: &mut Value, names: &[&'static str]) {
         for name in names {
             if let (Some(kept), Some(field)) = (self.0.get(*name), settings.get_mut(*name)) {

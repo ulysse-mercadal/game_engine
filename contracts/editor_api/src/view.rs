@@ -39,7 +39,12 @@ pub struct ViewRequest {
 }
 
 impl ViewRequest {
-    /// The size is in pixels of the screen, not in points of egui.
+    /// A view of the scene, or of a game.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The size, in pixels of the screen and not in points of egui.
+    /// * `viewpoint` - Where to look from. `None` for the camera of the scene.
     pub fn new(size: [u32; 2], viewpoint: Option<Viewpoint>) -> Self {
         Self {
             size,
@@ -56,6 +61,10 @@ impl View {
     /// Asks for an image, to call at each frame. The texture gets its content after the
     /// panel is drawn and before the window shows it, so there is no delay. `None` until
     /// there is a first image.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - What to draw.
     pub fn draw(&mut self, request: ViewRequest) -> Option<TextureId> {
         self.request = Some(request);
         self.texture
@@ -69,18 +78,35 @@ impl View {
     /// Lets the user play over the image, to call at each frame while the game runs. The
     /// keyboard and the mouse are for the game from the first call until the user clicks
     /// somewhere else, and again after a click there.
+    ///
+    /// # Arguments
+    ///
+    /// * `response` - What the user does with the image.
     pub fn play(&mut self, response: &Response) {
         self.play_in(response, None, self.player.is_none());
     }
 
     /// Same as [`play`](Self::play), for a game of the [`Party`](crate::Party). Of the views
     /// that show one, the first gets the keyboard when it starts.
+    ///
+    /// # Arguments
+    ///
+    /// * `response` - What the user does with the image.
+    /// * `game` - The position of the game.
     pub fn play_party(&mut self, response: &Response, game: usize) {
         let is_first = response.ctx.memory(|memory| memory.focused().is_none());
         let is_new = self.player.is_none();
         self.play_in(response, Some(game), is_new && is_first);
     }
 
+    /// Gives the keyboard and the mouse to a game while the image has the focus. The
+    /// game also gets the keys that usually move the focus.
+    ///
+    /// # Arguments
+    ///
+    /// * `response` - What the user does with the image.
+    /// * `game` - The position of the game in the party. `None` for the one of the editor.
+    /// * `starts` - Whether to take the focus without a click.
     fn play_in(&mut self, response: &Response, game: Option<usize>, starts: bool) {
         if starts || response.clicked() {
             response.request_focus();
@@ -90,7 +116,6 @@ impl View {
             area: response.rect,
             game,
         });
-        // The game uses them too.
         let filter = EventFilter {
             tab: true,
             horizontal_arrows: true,
@@ -130,6 +155,12 @@ impl View {
         self.player = None;
     }
 
+    /// Gives the image that was asked for. For the editor.
+    ///
+    /// # Arguments
+    ///
+    /// * `texture` - The image, if there is one.
+    /// * `errors` - What went wrong.
     pub fn finish(&mut self, texture: Option<TextureId>, errors: Vec<String>) {
         self.texture = texture;
         self.errors = errors;

@@ -24,6 +24,14 @@ type Boxes = Vec<Option<[Vec3; 2]>>;
 const MOST_KNOWN: usize = 256;
 
 impl BentShapes {
+    /// The boxes around what each bone moves. They are only computed once for each
+    /// mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - What tells the mesh from the others.
+    /// * `mesh` - The mesh.
+    /// * `influences` - How much each bone moves each vertex.
     fn boxes(&self, key: Key, mesh: &Mesh, influences: &Influences) -> Arc<Boxes> {
         let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if known.len() > MOST_KNOWN {
@@ -58,6 +66,15 @@ impl MeshShape for BentShapes {
 }
 
 /// Calls `use_them` with what bends an object, if something does.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `entity` - The object.
+/// * `name` - The name of its mesh.
+/// * `mesh` - The mesh.
+/// * `use_them` - Gets how much each bone moves each vertex, how the bones moved, and the
+///   revisions of the mesh and of the first.
 fn with_moves<R>(
     world: WorldView,
     entity: Entity,

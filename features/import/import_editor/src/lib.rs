@@ -100,6 +100,11 @@ impl AssetKind for ModelFiles {
 }
 
 /// The plugin that knows the format of a file.
+///
+/// # Arguments
+///
+/// * `extensions` - Where the importers are.
+/// * `file` - The file.
 fn find_importer<'a>(
     extensions: &'a Extensions,
     file: &Path,
@@ -111,6 +116,11 @@ fn find_importer<'a>(
     known.find(|importer| importer.call(reads) == Some(true))
 }
 
+/// The same names, as texts that are owned.
+///
+/// # Arguments
+///
+/// * `names` - The names.
 fn to_texts(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
@@ -143,6 +153,13 @@ impl Panel for ReportsPanel {
     }
 }
 
+/// Writes what became of a file.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `path` - The file.
+/// * `report` - What became of it.
 fn report_ui(ui: &mut Ui, path: &str, report: &ImportReport) {
     match report {
         ImportReport::Reading => row(
@@ -163,6 +180,13 @@ fn report_ui(ui: &mut Ui, path: &str, report: &ImportReport) {
     }
 }
 
+/// Writes a line with an icon. The whole text is in a tooltip if it is cut.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `level` - How serious it is.
+/// * `text` - The text.
 fn row(ui: &mut Ui, level: Level, text: &str) {
     let theme = Theme::of(ui);
     let (icon, color) = match level {

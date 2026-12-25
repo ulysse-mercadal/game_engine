@@ -27,6 +27,17 @@ pub struct Drag {
 }
 
 impl Drag {
+    /// Starts to hold a handle.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the tool does.
+    /// * `drawn` - The handle.
+    /// * `gizmo` - The gizmo that it is a part of.
+    /// * `objects` - The objects, as they are before.
+    /// * `start` - Where the mouse is.
+    /// * `projection` - Where things are on the screen.
+    /// * `frame` - The number of the frame.
     pub fn start(
         kind: Kind,
         drawn: &Drawn,
@@ -50,11 +61,22 @@ impl Drag {
         }
     }
 
+    /// Whether this is a drag of a tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - What the tool does.
     pub fn is_of(&self, kind: Kind) -> bool {
         self.kind == kind
     }
 
     /// What was done since the start. `None` where the mouse shows no point.
+    ///
+    /// # Arguments
+    ///
+    /// * `pointer` - Where the mouse is.
+    /// * `projection` - Where things are on the screen.
+    /// * `steps` - What to round to, if the user wants steps.
     pub fn change(
         &self,
         pointer: Pos2,

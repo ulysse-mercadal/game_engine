@@ -30,6 +30,12 @@ pub enum Import {
 pub struct Work<T>(Arc<OnceLock<Result<T, String>>>);
 
 impl<T: Send + Sync + 'static> Work<T> {
+    /// Starts some work in the background. The window is drawn again once it is done.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `run` - The work.
     fn start(ctx: &Context, run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Self {
         let result = Arc::new(OnceLock::new());
         let (filled, ctx) = (result.clone(), ctx.clone());
@@ -47,6 +53,10 @@ impl<T: Send + Sync + 'static> Work<T> {
 }
 
 /// Opens the window of the system to choose files.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
 pub fn ask(ctx: &mut PanelContext) {
     let kinds = kinds(ctx.extensions, ctx.world).into_iter();
     ctx.files.ask(FileQuestion {
@@ -57,11 +67,17 @@ pub fn ask(ctx: &mut PanelContext) {
 }
 
 impl Import {
-    /// Goes on with the import, and starts one when the user chose files or dropped some
-    /// on the window. They go in `folder`, a folder of `assets`.
+    /// Goes on with the import, and starts one when the user chose files or dropped
+    /// some on the window. Those wait until the ones before are copied.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Any part of the window.
+    /// * `ctx` - What the panel can read and change.
+    /// * `assets` - The folder of the assets, on the disk.
+    /// * `folder` - Where to put the files, from the folder of the assets.
     pub fn update(&mut self, ui: &Ui, ctx: &mut PanelContext, assets: &Path, folder: &str) {
         *self = match std::mem::take(self) {
-            // Files wait until the ones before are copied.
             Self::Idle => {
                 let mut files = ctx.files.take_answer(QUESTION).unwrap_or_default();
                 files.append(&mut ctx.files.take_dropped());
@@ -89,6 +105,15 @@ impl Import {
     }
 }
 
+/// Starts to import files, and tells which ones cannot be.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `ctx` - What the panel can read and change.
+/// * `files` - The files that the user chose.
+/// * `assets` - The folder of the assets, on the disk.
+/// * `folder` - Where to put the files, from the folder of the assets.
 fn start(
     ui: &Ui,
     ctx: &mut PanelContext,
@@ -117,15 +142,29 @@ fn start(
     Import::Checking(copies, work)
 }
 
+/// Starts to copy the files in the background.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `copies` - The files to copy.
+/// * `assets` - The folder of the assets, on the disk.
 fn copy(ui: &Ui, copies: Vec<FileCopy>, assets: &Path) -> Import {
     let (copied, assets) = (copies.clone(), assets.to_owned());
     let work = Work::start(ui.ctx(), move || copy_all(&copied, &assets));
     Import::Copying(copies, work)
 }
 
+/// Tells the user that the files are copied, or why they are not. Even after an error,
+/// some of them may be there.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `copies` - The files to copy.
+/// * `result` - What the copy gave.
 fn finish(ctx: &mut PanelContext, copies: &[FileCopy], result: &Result<(), String>) -> Import {
     ctx.session.get_or_default::<AssetFiles>().refresh();
-    // Even after an error, since some may be there.
     let paths = copies.iter().map(|copy| shown(&copy.to));
     ctx.commands.files_changed(paths);
     if let Err(error) = result {
@@ -139,6 +178,12 @@ fn finish(ctx: &mut PanelContext, copies: &[FileCopy], result: &Result<(), Strin
     Import::Idle
 }
 
+/// Stops the import, and tells why.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `error` - What went wrong.
 fn fail(ctx: &mut PanelContext, error: &str) -> Import {
     let text = tr_with("The import stopped. {error}", &[("error", &error)]);
     ctx.messages.add(Level::Error, "assets", text);
@@ -146,6 +191,11 @@ fn fail(ctx: &mut PanelContext, error: &str) -> Import {
 }
 
 /// Asks whether to replace files. `None` until the user answers.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `replaced` - The files that would be lost.
 fn confirm(ui: &Ui, replaced: &[String]) -> Option<bool> {
     let frame = Frame::popup(ui.style()).inner_margin(16.0);
     let modal = Modal::new(Id::unique("asset import")).frame(frame);

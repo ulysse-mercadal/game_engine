@@ -17,7 +17,13 @@ pub trait ToolbarPart: Send + Sync {
         None
     }
 
-    /// Called at each frame. Controls follow each other from left to right. What the user
-    /// chooses there is usually kept in [`ActionContext::session`].
+    /// Draws the controls. Called at each frame. They follow each other from left to
+    /// right. What the user chooses there is usually kept in
+    /// [`ActionContext::session`].
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the controls can read and change.
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext);
 }

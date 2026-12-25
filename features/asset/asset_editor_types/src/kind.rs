@@ -18,13 +18,22 @@ pub trait AssetKind: Send + Sync {
     /// What the user reads, in the plural.
     fn label(&self) -> &'static str;
 
+    /// The icon of the files that have no picture.
     fn icon(&self) -> Icon;
 
     /// Names of the files end with one of these, in lower case and without the dot.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
     fn extensions(&self, world: WorldView) -> Vec<String>;
 
-    /// The object that a file becomes in the scene, without its place. `None` for a file
-    /// that is not an object. `path` starts from the folder of the assets.
+    /// The object that a file becomes in the scene, without its place. `None` for a
+    /// file that is not an object.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
     fn spawn(&self, path: &str) -> Option<Spawn> {
         _ = path;
         None
@@ -36,18 +45,37 @@ pub trait AssetKind: Send + Sync {
     }
 
     /// Opens a file, such as a scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
+    /// * `commands` - What opens it.
     fn open(&self, path: &str, commands: &mut Commands) {
         _ = (path, commands);
     }
 
     /// What draws a small picture of a file. Without one, the user sees the icon.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `path` - The file, from the folder of the assets.
     fn thumbnail(&self, world: WorldView, path: &str) -> Option<Box<dyn Thumbnail>> {
         _ = (world, path);
         None
     }
 
-    /// Paths of the files that this one needs, from its own folder. They are copied along
-    /// with it. `file` can be anywhere on the disk.
+    /// Paths of the files that this one needs, from its own folder. They are copied
+    /// along with it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `file` - The file, which can be anywhere on the disk.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read.
     fn related(&self, world: WorldView, file: &Path) -> Result<Vec<String>, String> {
         _ = (world, file);
         Ok(Vec::new())
@@ -64,6 +92,11 @@ pub struct KindInfo {
 }
 
 impl KindInfo {
+    /// Whether a file is of this kind.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file, from the folder of the assets.
     pub fn includes(&self, path: &str) -> bool {
         let extension = extension_of(path);
         self.extensions.contains(&extension)
@@ -71,6 +104,11 @@ impl KindInfo {
 }
 
 /// Every kind, in the order of their names.
+///
+/// # Arguments
+///
+/// * `extensions` - Where the kinds are.
+/// * `world` - The scene.
 pub fn kinds(extensions: &Extensions, world: WorldView) -> Vec<KindInfo> {
     let kinds = extensions.get::<AssetKinds>().filter_map(|kind| {
         kind.call(|kind| KindInfo {
@@ -86,27 +124,56 @@ pub fn kinds(extensions: &Extensions, world: WorldView) -> Vec<KindInfo> {
 }
 
 /// The one of a file.
+///
+/// # Arguments
+///
+/// * `kinds` - The kinds to look in.
+/// * `path` - The file, from the folder of the assets.
 pub fn kind_of<'a>(kinds: &'a [KindInfo], path: &str) -> Option<&'a KindInfo> {
     kinds.iter().find(|kind| kind.includes(path))
 }
 
 /// See [`AssetKind::spawn`].
+///
+/// # Arguments
+///
+/// * `extensions` - Where the kinds are.
+/// * `world` - The scene.
+/// * `path` - The file, from the folder of the assets.
 pub fn spawn(extensions: &Extensions, world: WorldView, path: &str) -> Option<Spawn> {
     with_kind(extensions, world, path, |kind| kind.spawn(path)).flatten()
 }
 
 /// See [`AssetKind::can_open`].
+///
+/// # Arguments
+///
+/// * `extensions` - Where the kinds are.
+/// * `world` - The scene.
+/// * `path` - The file, from the folder of the assets.
 pub fn can_open(extensions: &Extensions, world: WorldView, path: &str) -> bool {
     with_kind(extensions, world, path, |kind| kind.can_open()).unwrap_or(false)
 }
 
 /// See [`AssetKind::open`].
+///
+/// # Arguments
+///
+/// * `extensions` - Where the kinds are.
+/// * `world` - The scene.
+/// * `path` - The file, from the folder of the assets.
+/// * `commands` - What opens it.
 pub fn open(extensions: &Extensions, world: WorldView, path: &str, commands: &mut Commands) {
     with_kind(extensions, world, path, |kind| kind.open(path, commands));
 }
 
 /// The picture of a file, to call at each frame where it is shown. See
 /// [`AssetKind::thumbnail`].
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read and change.
+/// * `path` - The file, from the folder of the assets.
 pub fn picture(ctx: &mut PanelContext, path: &str) -> Option<TextureId> {
     let (extensions, world) = (ctx.extensions, ctx.world);
     ctx.thumbnails.get(path, || {
@@ -115,6 +182,16 @@ pub fn picture(ctx: &mut PanelContext, path: &str) -> Option<TextureId> {
 }
 
 /// See [`AssetKind::related`].
+///
+/// # Arguments
+///
+/// * `extensions` - Where the kinds are.
+/// * `world` - The scene.
+/// * `file` - The file, which can be anywhere on the disk.
+///
+/// # Errors
+///
+/// Fails if the file cannot be read.
 pub fn related(
     extensions: &Extensions,
     world: WorldView,
@@ -125,7 +202,14 @@ pub fn related(
     related.unwrap_or_else(|| Ok(Vec::new()))
 }
 
-/// `None` if no kind has this file.
+/// Asks something to the kind of a file. `None` if no kind has this file.
+///
+/// # Arguments
+///
+/// * `extensions` - Where the kinds are.
+/// * `world` - The scene.
+/// * `path` - The file, from the folder of the assets.
+/// * `run` - What to ask.
 fn with_kind<R>(
     extensions: &Extensions,
     world: WorldView,
@@ -139,6 +223,11 @@ fn with_kind<R>(
     kind.call(run)
 }
 
+/// What comes after the last dot, in lower case.
+///
+/// # Arguments
+///
+/// * `path` - The file, from the folder of the assets.
 fn extension_of(path: &str) -> String {
     let extension = Path::new(path).extension().unwrap_or_default();
     extension.to_string_lossy().to_lowercase()
