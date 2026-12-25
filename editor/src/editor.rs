@@ -22,12 +22,12 @@ use editor_api::ui_kit::{
 };
 use editor_api::{
     Commands, EditorPlugin, FilePicker, Level, Messages, PanelContext, Party, PartyRequest,
-    Request, Selection, Stats, Thumbnails, WorldView,
+    Request, Selection, Stats, Thumbnails, WorldView, set_busy,
 };
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks};
+use engine_api::{Assets, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
 use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
@@ -201,6 +201,7 @@ impl Editor {
         self.keep_changes(ui.ctx());
         // Before the shortcuts, which would take its keys.
         self.read_game_input(ui.ctx());
+        set_busy(ui.ctx(), self.panels.are_busy());
         self.shortcuts(ui);
         let window = ui.max_rect();
         ui.painter()
@@ -222,6 +223,12 @@ impl Editor {
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
+        for preview in commands.take_previews() {
+            if let Err(error) = apply_safely(preview, self.engine.world_mut()) {
+                self.report("scene", error.to_string());
+            }
+            ui.request_repaint();
+        }
         let requests = commands.take();
         let has_requests = !requests.is_empty();
         for request in requests {
@@ -369,6 +376,7 @@ impl Editor {
             party,
             ..
         } = self;
+        panels.forget_areas();
         let mut commands = Commands::default();
         let mut party_requests = Vec::new();
         let mut repairs = Vec::new();

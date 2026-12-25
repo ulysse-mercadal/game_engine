@@ -2,7 +2,7 @@ use crate::{
     Commands, FilePicker, Looks, Messages, Party, Selection, Stats, Thumbnails, View, Workspace,
     WorldView,
 };
-use egui::Ui;
+use egui::{KeyboardShortcut, Ui};
 use engine_api::{Extensions, ResourceMap};
 use ui_kit::Icon;
 
@@ -25,6 +25,18 @@ pub trait Panel: Send {
     /// Whether files that are dropped on the window are for this panel, which is then shown.
     /// See [`FilePicker::take_dropped`].
     fn takes_files(&self) -> bool {
+        false
+    }
+
+    /// The keys that the panel uses while the mouse is over it. The menus do not get them then,
+    /// so that the same key can delete an object or what the panel shows. Asked at each frame.
+    fn shortcuts(&self) -> Vec<KeyboardShortcut> {
+        Vec::new()
+    }
+
+    /// The user is in the middle of something that no shortcut of the menus may interrupt, such
+    /// as moving what they did not accept yet: undoing or saving would mix both.
+    fn is_busy(&self) -> bool {
         false
     }
 

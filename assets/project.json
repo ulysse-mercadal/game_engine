@@ -10,7 +10,11 @@
     "network",
     "network_effects",
     "network_library",
-    "network_sockets"
+    "network_sockets",
+    "animation",
+    "easing",
+    "curve_modifiers",
+    "material"
   ],
   "editor_logic": ["overlay", "debug_view"],
   "editor_plugins": [
@@ -23,7 +27,11 @@
     "asset_editor",
     "stats_editor",
     "import_editor",
-    "network_editor"
+    "network_editor",
+    "animation_editor",
+    "material_editor",
+    "brushes_editor",
+    "paint_editor"
   ],
   "pipeline": "pipelines/forward.json",
   "scene": "scenes/start.scene"

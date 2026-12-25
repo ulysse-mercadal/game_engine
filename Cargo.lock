@@ -220,6 +220,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
 
 [[package]]
+name = "animation"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "bevy_reflect",
+ "curve_modifiers",
+ "easing",
+ "engine",
+ "engine_api",
+ "glam",
+ "light_types",
+ "scene_types",
+]
+
+[[package]]
+name = "animation_editor"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "scene_types",
+]
+
+[[package]]
+name = "animation_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "engine_api",
+ "glam",
+]
+
+[[package]]
 name = "anstyle"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -758,6 +793,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "brushes_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "glam",
+ "paint_editor_types",
+ "paint_types",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1200,6 +1246,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "curve_modifiers"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "engine_api",
+]
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1355,6 +1409,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
+name = "easing"
+version = "0.1.0"
+dependencies = [
+ "animation_types",
+ "engine_api",
+]
+
+[[package]]
 name = "ecolor"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1396,13 +1458,19 @@ name = "editor"
 version = "0.1.0"
 dependencies = [
  "ai_link",
+ "animation",
+ "animation_editor",
+ "animation_types",
  "asset_editor",
  "asset_editor_types",
  "base64",
  "bevy_reflect",
+ "brushes_editor",
  "chrono",
+ "curve_modifiers",
  "debug_view",
  "debug_view_editor",
+ "easing",
  "ecs",
  "editor_api",
  "eframe",
@@ -1423,6 +1491,9 @@ dependencies = [
  "light",
  "light_editor",
  "light_types",
+ "material",
+ "material_editor",
+ "material_types",
  "muda",
  "network",
  "network_editor",
@@ -1432,6 +1503,7 @@ dependencies = [
  "network_types",
  "overlay",
  "overlay_editor",
+ "paint_editor",
  "plugin_host",
  "pollster 0.4.0",
  "project",
@@ -2953,6 +3025,58 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
+name = "material"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "engine_api",
+ "glam",
+ "import_types",
+ "material_types",
+ "scene",
+ "scene_types",
+ "tempfile",
+]
+
+[[package]]
+name = "material_editor"
+version = "0.1.0"
+dependencies = [
+ "asset_editor_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "material_editor_types",
+ "material_types",
+ "scene_types",
+]
+
+[[package]]
+name = "material_editor_types"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+ "glam",
+ "material_types",
+ "scene_types",
+ "tempfile",
+]
+
+[[package]]
+name = "material_types"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+ "glam",
+ "image",
+ "import_types",
+ "scene_types",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "maybe-dangling"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3713,6 +3837,39 @@ checksum = "30d5b2194ed13191c1999ae0704b7839fb18384fa22e49b57eeaa97d79ce40da"
 dependencies = [
  "libc",
  "winapi",
+]
+
+[[package]]
+name = "paint_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "glam",
+ "material_editor_types",
+ "material_types",
+ "paint_editor_types",
+ "paint_types",
+ "scene_editor_types",
+ "scene_types",
+]
+
+[[package]]
+name = "paint_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "paint_types",
+]
+
+[[package]]
+name = "paint_types"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "material_types",
+ "scene_types",
 ]
 
 [[package]]

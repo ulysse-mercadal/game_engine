@@ -45,6 +45,11 @@ render = { path = "core/render" }
 render_api = { path = "contracts/render_api" }
 ui_kit = { path = "contracts/ui_kit" }
 
+animation = { path = "features/animation/animation" }
+animation_editor = { path = "features/animation/animation_editor" }
+animation_types = { path = "features/animation/animation_types" }
+curve_modifiers = { path = "features/animation/curve_modifiers" }
+easing = { path = "features/animation/easing" }
 asset_editor = { path = "features/asset/asset_editor" }
 asset_editor_types = { path = "features/asset/asset_editor_types" }
 forward = { path = "features/forward/forward" }
@@ -61,6 +66,14 @@ shadow = { path = "features/shadow/shadow" }
 debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
+material = { path = "features/material/material" }
+material_editor = { path = "features/material/material_editor" }
+material_editor_types = { path = "features/material/material_editor_types" }
+material_types = { path = "features/material/material_types" }
+brushes_editor = { path = "features/paint/brushes_editor" }
+paint_editor = { path = "features/paint/paint_editor" }
+paint_editor_types = { path = "features/paint/paint_editor_types" }
+paint_types = { path = "features/paint/paint_types" }
 network = { path = "features/network/network" }
 network_editor = { path = "features/network/network_editor" }
 network_editor_types = { path = "features/network/network_editor_types" }
@@ -140,6 +153,13 @@ opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+opt-level = 3
+
+# These two go through all the pixels of large images.
+[profile.dev.package.paint_types]
+opt-level = 3
+
+[profile.dev.package.material_types]
 opt-level = 3
 
 [profile.release]

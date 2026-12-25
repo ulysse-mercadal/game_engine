@@ -10,6 +10,7 @@ use editor_api::{
     SavedFiles, SavesFiles, Workspace, WorldView,
 };
 use egui_kittest::kittest::Queryable;
+use engine_api::ecs::{Resource, World};
 use engine_api::{Manifest, Spawn};
 use scene_types::Name;
 
@@ -27,8 +28,8 @@ impl EditorPlugin for Paint {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.workspace(
             Workspace::new("test.paint", "Painting", Icon::Texture)
-                // Just after the one of the scene.
-                .order(1)
+                // Right after the scene.
+                .order(10)
                 .panel("scene.viewport", Place::Center)
                 .wide_panel("test.brushes", Place::Left, 400.0)
                 .with_own_tools(),
@@ -57,6 +58,11 @@ fn add(ctx: &mut ActionContext, name: &str) {
     ctx.commands.run(name, object);
 }
 
+/// What the file has, as far as the plugin knows.
+#[derive(Resource)]
+#[resource(id = "test.saved_count")]
+struct SavedCount(Option<String>);
+
 /// A file with the number of objects.
 struct Painting;
 
@@ -67,6 +73,15 @@ impl SavesFiles for Painting {
             path: "paintings/count.txt".into(),
             content: count.to_string().into_bytes(),
         }])
+    }
+
+    fn saved(&self, world: &mut World, files: &[SavedFile]) {
+        let count = String::from_utf8(files[0].content.clone()).unwrap();
+        world.insert_resource(SavedCount(Some(count)));
+    }
+
+    fn forget_changes(&self, world: &mut World) {
+        world.insert_resource(SavedCount(None));
     }
 }
 
@@ -169,6 +184,13 @@ fn what_a_plugin_keeps_is_saved_with_the_scene() {
     let count = window.state().world().query::<&Name>().iter().count();
     let file = copy.0.path().join("paintings/count.txt");
     assert_eq!(std::fs::read_to_string(file).unwrap(), count.to_string());
+    let known = |window: &Window| {
+        let known = window.state().world().resource::<SavedCount>().unwrap();
+        known.0.clone()
+    };
+    assert_eq!(known(&window), Some(count.to_string()));
+    press(&mut window, Modifiers::COMMAND, Key::N);
+    assert_eq!(known(&window), None);
 }
 
 #[test]
@@ -178,7 +200,7 @@ fn the_current_workspace_is_shown_even_in_a_small_window() {
     window.set_size(Vec2::new(620.0, 560.0));
     window.run_steps(3);
     assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
-    click(&mut window, "2 autres onglets");
+    click(&mut window, "4 autres onglets");
     // There is a menu with the same name.
     let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
     entries.last().expect("it is in the list").click();
