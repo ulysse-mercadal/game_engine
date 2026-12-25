@@ -530,6 +530,8 @@ fn nothing_starts_while_actions_are_run() {
     assert_eq!(waits(window), 0);
     click(window, "Crates");
     press(window, Modifiers::NONE, Key::Delete);
+    let lift = window.get_by_label("Dig and lift").rect().center();
+    click_at(window, lift);
     let place = hold(window, "Hold to lift");
     assert_eq!(height(window), before + 5.0);
     window.drop_at(place);
