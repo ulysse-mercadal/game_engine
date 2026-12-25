@@ -1,5 +1,5 @@
 use crate::paint::{line_text, pill, text_width};
-use crate::{Icon, Theme, fonts};
+use crate::{Icon, Theme, fonts, size};
 use egui::{
     Align, Align2, Color32, FontId, Frame, Label, Layout, Margin, Pos2, Rect, RichText, ScrollArea,
     Ui, UiBuilder, vec2,
@@ -26,6 +26,21 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, help: &str) {
 pub fn caption(ui: &mut Ui, text: &str) {
     let color = Theme::of(ui).muted;
     ui.label(RichText::new(text).small().color(color));
+}
+
+/// A field that has nothing to change yet, with the reason in it.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is drawn.
+/// * `text` - In the language of the user.
+pub fn placeholder(ui: &mut Ui, text: &str) {
+    let theme = Theme::of(ui);
+    let (_, area) = ui.allocate_space(vec2(ui.available_width(), size::FIELD));
+    pill(ui, area, theme.disabled_fill);
+    let inside = area.shrink2(vec2(12.0, 0.0));
+    let font = FontId::proportional(11.5);
+    line_text(ui, inside, text, font, theme.muted, Align2::LEFT_CENTER);
 }
 
 /// What a program says about an error. It can be selected and copied, and scrolls when it

@@ -10,10 +10,10 @@ mod list_change;
 mod numbers;
 mod objects;
 mod proportions;
+mod summary;
 mod values;
 
 use asset_editor_types::AssetKinds;
-use bevy_reflect::TypeInfo;
 use clipboard::Copied;
 use editor_api::egui::{Align, Id, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{
@@ -56,6 +56,8 @@ impl EditorPlugin for InspectorEditor {
 
 /// Comparing more objects than this at each frame would be slow.
 const MAX_ENTITIES: usize = 500;
+/// What the name takes of the first line, beside the layer.
+const NAME_SHARE: f32 = 0.54;
 
 struct Inspector;
 
@@ -94,8 +96,6 @@ impl Panel for Inspector {
 /// for all of them.
 fn entities_ui(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     title(ui, ctx, entities);
-    ui.add_space(4.0);
-    placement(ui, ctx, entities);
     ui.add_space(8.0);
     let shared = shared_components(ctx.world, entities);
     let looks = ctx.looks;
@@ -156,7 +156,7 @@ fn activity_box(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     }
 }
 
-/// The icon and the name of what is selected, and what can be done with it.
+/// The icon, the name and the layer of what is selected, and what can be done with it.
 fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     let space = vec2(ui.available_width(), size::SEARCH);
     let (area, _) = ui.allocate_exact_size(space, Sense::hover());
@@ -171,14 +171,19 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
     activity_box(&mut part(ui, first), ctx, entities);
     let center = area.left_center() + vec2(35.0, 0.0);
     icon.paint(ui, center, SMALL, Theme::of(ui).secondary);
-    let field = beside_icon(area);
+    let fields = area
+        .with_min_x(area.left() + 52.0)
+        .with_max_x(area.right() - 34.0);
+    let (name, layer) = fields.split_left_right_at_fraction(NAME_SHARE);
+    let name = name.with_max_x(name.right() - size::GAP);
     match entities {
-        [entity] => name_field(&mut part(ui, field), ctx, *entity),
+        [entity] => name_field(&mut part(ui, name), ctx, *entity),
         _ => {
             let count = tr_with("{count} objects", &[("count", &entities.len())]);
-            part(ui, field).label(RichText::new(count).font(semibold(12.0)));
+            part(ui, name).label(RichText::new(count).font(semibold(12.0)));
         }
     }
+    layer_field(&mut part(ui, layer), ctx, entities);
     let button = area.with_min_x(area.right() - 28.0);
     let button = icon_button(
         &mut part(ui, button),
@@ -197,19 +202,6 @@ fn title(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
             ctx.commands.run(tr("Delete"), delete);
         }
     });
-}
-
-/// What the entities belong to, below their name.
-fn placement(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity]) {
-    let space = vec2(ui.available_width(), size::FIELD);
-    let (area, _) = ui.allocate_exact_size(space, Sense::hover());
-    layer_field(&mut part(ui, beside_icon(area)), ctx, entities);
-}
-
-/// Between the icon and the button of the title.
-fn beside_icon(line: Rect) -> Rect {
-    line.with_min_x(line.left() + 52.0)
-        .with_max_x(line.right() - 34.0)
 }
 
 fn name_field(ui: &mut Ui, ctx: &mut PanelContext, entity: Entity) {
@@ -257,7 +249,7 @@ fn component_ui(
         ui,
         id,
         icon,
-        name(component),
+        ctx.looks.title(component),
         can_change.then_some(is_enabled),
     );
     if title.is_toggled {
@@ -271,7 +263,7 @@ fn component_ui(
             component: component.id.to_owned(),
             enabled: !is_enabled,
         });
-        run_all(ctx, label(action, component), changes);
+        run_all(ctx, label(ctx, action, component), changes);
     }
     menu(&title.options, |ui| {
         component_menu(ui, ctx, entities, component);
@@ -320,7 +312,7 @@ fn component_menu(
             entity: *entity,
             component: component.id.to_owned(),
         });
-        run_all(ctx, label(tr("Remove"), component), changes);
+        run_all(ctx, label(ctx, tr("Remove"), component), changes);
     }
 }
 
@@ -336,7 +328,7 @@ fn set_all(
         component: component.id.to_owned(),
         value: value.clone(),
     });
-    run_all(ctx, label(action, component), changes);
+    run_all(ctx, label(ctx, action, component), changes);
 }
 
 fn value_ui(
@@ -360,7 +352,8 @@ fn value_ui(
     let mixed = differences(main, others);
     let default = (component.default_value)().ok();
     let info = Some((component.type_info)());
-    let options = Options::read(ui, ctx, look, main);
+    let id = Id::unique(("inspector.fields", component.id));
+    let options = Options::read(ui, ctx, id, look, main);
     let edit = fields::edit(ui, main, info, default.as_ref(), look, &mixed, &options);
     let links_scale = options.links_scale.get();
     let settings = ctx.session.get_or_default::<ToolSettings>();
@@ -378,7 +371,7 @@ fn value_ui(
         component: component.id.to_owned(),
         value,
     }));
-    let label = label(tr("Change"), component);
+    let label = label(ctx, tr("Change"), component);
     match edit.gesture {
         None => ctx.commands.run(label, changes),
         Some(gesture) => ctx.commands.drag(gesture, label, changes),
@@ -450,11 +443,15 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, entities: &[Entity], present: &
         let missing = missing.filter(is_visible);
         let is_in_menu = |look: Option<&ComponentLook>| look.is_none_or(|look| look.is_in_menu);
         let mut missing: Vec<_> = missing.filter(|(_, look)| is_in_menu(*look)).collect();
-        missing.sort_by_key(|(component, _)| name(component));
+        missing.sort_by_key(|(component, _)| looks.title(component).to_lowercase());
         ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
             for (component, look) in missing {
                 let icon = look.map_or(Icon::Plugin, |look| look.icon);
-                if Entry::new(name(component)).icon(icon).show(ui).clicked() {
+                if Entry::new(looks.title(component))
+                    .icon(icon)
+                    .show(ui)
+                    .clicked()
+                {
                     add(ctx, entities, component);
                 }
             }
@@ -471,12 +468,13 @@ fn add(ctx: &mut PanelContext, entities: &[Entity], component: &ComponentDescrip
     set_all(ctx, &entities, component, tr("Add"), &value);
 }
 
-/// Name of the Rust type.
-fn name(component: &ComponentDescriptor) -> &'static str {
-    let info: &'static TypeInfo = (component.type_info)();
-    info.type_path_table().short_path()
-}
-
-fn label(action: &str, component: &ComponentDescriptor) -> String {
-    format!("{action} {}", name(component))
+/// What the user did, for the list of changes.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the panel.
+/// * `action` - In the language of the user.
+/// * `component` - The one that changed.
+fn label(ctx: &PanelContext, action: &str, component: &ComponentDescriptor) -> String {
+    format!("{action} {}", ctx.looks.title(component))
 }
