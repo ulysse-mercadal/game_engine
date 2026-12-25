@@ -1,5 +1,6 @@
 //! The editor, without its window: a world, and the panels that show it.
 
+mod actions;
 mod assistant;
 mod bars;
 mod dialogs;

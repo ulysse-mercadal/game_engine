@@ -14,6 +14,8 @@ pub struct History {
     undone: Vec<Entry>,
     /// The last change can still be extended by the next one.
     is_open: bool,
+    /// How many [groups](Group) are not ended yet, one inside the other.
+    groups: usize,
     /// Number of the last change that was made, and of the one after which the world was
     /// saved. 0 is the state from before every change that is still known.
     last_number: u64,
@@ -28,6 +30,16 @@ struct Entry {
     commands: Vec<Box<dyn Command>>,
 }
 
+/// Changes that will be undone as one, or taken back if one of them fails. See [`History::begin`].
+#[must_use]
+pub struct Group {
+    /// Number of the last change before them.
+    before: u64,
+    /// What the user could make again.
+    undone: Vec<Entry>,
+    was_open: bool,
+}
+
 impl Default for History {
     /// The world is saved as it is.
     fn default() -> Self {
@@ -35,6 +47,7 @@ impl Default for History {
             done: Vec::new(),
             undone: Vec::new(),
             is_open: false,
+            groups: 0,
             last_number: 0,
             saved: Some(0),
         }
@@ -88,10 +101,99 @@ impl History {
                 commands: vec![inverse],
             }),
         }
+        self.trim();
+        Ok(targets)
+    }
+
+    /// Forgets the oldest changes when there are too many. Not in a group, which may have to be
+    /// taken back.
+    fn trim(&mut self) {
+        if self.groups > 0 {
+            return;
+        }
         while self.done.len() > MAX_LENGTH || (self.done.len() > 1 && self.bytes() > MAX_BYTES) {
             self.forget_oldest();
         }
-        Ok(targets)
+    }
+
+    /// Starts to gather the changes that follow, until [`History::end`] or [`History::cancel`].
+    pub fn begin(&mut self) -> Group {
+        self.groups += 1;
+        Group {
+            before: self.last_number,
+            undone: std::mem::take(&mut self.undone),
+            was_open: std::mem::take(&mut self.is_open),
+        }
+    }
+
+    /// Makes a single change of those of a group.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - What [`History::begin`] gave.
+    /// * `label` - What the user reads, or `None` for the label of the first change.
+    /// * `gesture` - The one that they are a part of, see
+    ///   [`Commands::drag`](editor_api::Commands::drag).
+    pub fn end(&mut self, group: Group, label: Option<String>, gesture: Option<Id>) {
+        self.groups -= 1;
+        let entries = self.take_group(&group);
+        let Some((number, first)) = entries.last().map(|it| it.number).zip(entries.first()) else {
+            self.undone = group.undone;
+            self.is_open = group.was_open;
+            return;
+        };
+        group.undone.into_iter().for_each(drop_safely);
+        let label = label.unwrap_or_else(|| first.label.clone());
+        let commands = entries.into_iter().flat_map(|entry| entry.commands);
+        match self.done.last_mut() {
+            Some(last) if group.was_open && gesture.is_some() && last.gesture == gesture => {
+                last.commands.extend(commands);
+            }
+            _ => self.done.push(Entry {
+                number,
+                label,
+                gesture,
+                commands: commands.collect(),
+            }),
+        }
+        self.is_open = gesture.is_some();
+        self.trim();
+    }
+
+    /// Takes back every change of a group, as if it never started.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - What [`History::begin`] gave.
+    /// * `world` - What was changed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a change cannot be taken back.
+    pub fn cancel(&mut self, group: Group, world: &mut World) -> Result<(), CommandError> {
+        self.groups -= 1;
+        self.is_open = group.was_open;
+        let mut entries = self.take_group(&group);
+        let mut gone = Vec::new();
+        self.undone = group.undone;
+        while !entries.is_empty() {
+            let result = play(&mut entries, &mut gone, world);
+            self.check_saved(result)?;
+        }
+        gone.into_iter().for_each(drop_safely);
+        Ok(())
+    }
+
+    /// Takes the changes of a group out of the history.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - The group.
+    fn take_group(&mut self, group: &Group) -> Vec<Entry> {
+        let first = self
+            .done
+            .partition_point(|entry| entry.number <= group.before);
+        self.done.split_off(first)
     }
 
     /// Makes a change that is undone with the last one.
@@ -214,6 +316,56 @@ mod tests {
         assert!(history.is_changed());
         history.undo(&mut world).unwrap();
         assert!(history.is_changed());
+    }
+
+    #[test]
+    fn a_group_is_undone_as_one_change() {
+        let (mut history, mut world) = (History::default(), World::new());
+        change(&mut history, &mut world);
+        let group = history.begin();
+        change(&mut history, &mut world);
+        let inside = history.begin();
+        change(&mut history, &mut world);
+        history.end(inside, None, None);
+        history.end(group, Some("both".to_owned()), None);
+        assert_eq!(history.next_undo(), Some("both"));
+        assert_eq!(world.entity_count(), 3);
+        history.undo(&mut world).unwrap();
+        assert_eq!(world.entity_count(), 1);
+        history.redo(&mut world).unwrap();
+        assert_eq!(world.entity_count(), 3);
+    }
+
+    #[test]
+    fn a_group_that_is_given_up_leaves_the_rest_as_it_was() {
+        let (mut history, mut world) = (History::default(), World::new());
+        change(&mut history, &mut world);
+        change(&mut history, &mut world);
+        history.mark_saved();
+        history.undo(&mut world).unwrap();
+        let group = history.begin();
+        change(&mut history, &mut world);
+        change(&mut history, &mut world);
+        history.cancel(group, &mut world).unwrap();
+        assert_eq!(world.entity_count(), 1);
+        history.redo(&mut world).unwrap();
+        assert_eq!(world.entity_count(), 2);
+        assert!(!history.is_changed());
+        let empty = history.begin();
+        history.end(empty, None, None);
+        assert!(!history.is_changed());
+    }
+
+    #[test]
+    fn the_groups_of_a_gesture_go_together() {
+        let (mut history, mut world) = (History::default(), World::new());
+        for _ in 0..3 {
+            let group = history.begin();
+            change(&mut history, &mut world);
+            history.end(group, None, Some(Id::unique("gesture")));
+        }
+        history.undo(&mut world).unwrap();
+        assert_eq!(world.entity_count(), 0);
     }
 
     #[test]
