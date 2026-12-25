@@ -3,6 +3,7 @@
 //! Calls come from other threads and are answered between two frames, one after the other.
 //! Some take several frames, such as a click.
 
+mod actions;
 mod hands;
 mod picture;
 mod project;
@@ -246,6 +247,13 @@ impl Editor {
             Call::ListComponents { search } => Ok(self.list_components(search.as_deref()).into()),
             Call::ChangeScene { label, changes } => {
                 self.change_scene(label, changes).map(Outcome::Now)
+            }
+            Call::SearchActions { words } => {
+                self.search_actions(words.as_deref()).map(Outcome::Now)
+            }
+            Call::DescribeActions { actions } => self.describe_actions(&actions).map(Outcome::Now),
+            Call::RunActions { label, actions } => {
+                self.run_actions(ctx, &label, &actions).map(Outcome::Now)
             }
             Call::SelectObjects { objects } => self.select_objects(&objects).map(Outcome::Now),
             Call::ListMenus {} => Ok(self.list_menus().into()),
