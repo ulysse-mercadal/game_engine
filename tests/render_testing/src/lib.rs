@@ -6,16 +6,17 @@ pub use images::compare;
 
 use render::Gpu;
 use render_api::wgpu::Backends;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// The machine seen through each graphics API that works here.
 ///
 /// Every test of a program shares them, as a game would. Some versions of the Vulkan
 /// loader crash when a thread opens Vulkan while another one uses it.
 ///
-/// Direct3D 12 is the exception: each thread, so each test, has its own device. Before
-/// version 31, wgpu frees a compiled shader too early when several threads create
-/// pipelines from it on the same device: <https://github.com/gfx-rs/wgpu/pull/10805>.
+/// Direct3D 12 is the exception: two threads, so two tests, never have the same device
+/// at the same time. Before version 31, wgpu frees a compiled shader too early when
+/// several threads create pipelines from it on the same device:
+/// <https://github.com/gfx-rs/wgpu/pull/10805>.
 ///
 /// # Panics
 ///
@@ -23,14 +24,39 @@ use std::sync::LazyLock;
 /// it loses one. At least one API must work.
 pub fn all() -> &'static [Gpu] {
     thread_local! {
-        static GPUS: &'static [Gpu] = Box::leak(open().into_boxed_slice());
+        static LOAN: Loan = Loan::new();
     }
-    GPUS.with(|gpus| *gpus)
+    LOAN.with(|loan| loan.gpus)
 }
 
 /// One of them, for tests that do not depend on the API.
 pub fn any() -> &'static Gpu {
     &all()[0]
+}
+
+/// The graphics cards of a thread, that another one takes when it ends.
+///
+/// A device for each test would use all the memory of a machine without a graphics card.
+struct Loan {
+    gpus: &'static [Gpu],
+}
+
+/// Those that no thread uses.
+static FREE: Mutex<Vec<&'static [Gpu]>> = Mutex::new(Vec::new());
+
+impl Loan {
+    fn new() -> Self {
+        let free = FREE.lock().unwrap_or_else(PoisonError::into_inner).pop();
+        let gpus = free.unwrap_or_else(|| Box::leak(open().into_boxed_slice()));
+        Self { gpus }
+    }
+}
+
+impl Drop for Loan {
+    fn drop(&mut self) {
+        let mut free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
+        free.push(self.gpus);
+    }
 }
 
 fn open() -> Vec<Gpu> {
@@ -53,7 +79,7 @@ fn open() -> Vec<Gpu> {
     gpus
 }
 
-/// A device of this thread for Direct3D 12, and the one of the whole program for the others.
+/// A new device for Direct3D 12, and the one of the whole program for the others.
 ///
 /// # Arguments
 ///
