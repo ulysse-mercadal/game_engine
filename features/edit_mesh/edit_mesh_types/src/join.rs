@@ -1,6 +1,7 @@
 use crate::mesh::Corner;
 use crate::{Attribute, Domain, EditMesh, Mix, Weight, Weights, names};
-use glam::Affine3A;
+use glam::{Affine3A, Vec3};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 impl EditMesh {
@@ -50,9 +51,7 @@ impl EditMesh {
             true => self.turned_over(),
             false => self.clone(),
         };
-        for position in placed.positions_mut() {
-            *position = place.transform_point3(*position);
-        }
+        placed.transform(place, |_| true);
         placed
     }
 
@@ -74,6 +73,11 @@ impl EditMesh {
             if attribute.domain == Domain::Corner {
                 attribute.values = Arc::new(attribute.values.mixed(&mixes));
             }
+        }
+        if self.values::<Vec3>(Domain::Corner, names::NORMAL).is_some() {
+            let faces = 0..self.count(Domain::Face) as u32;
+            let faces: Vec<_> = faces.map(Mix::copy).collect();
+            turned.take_normals(self, &mixes, &faces, &HashMap::new());
         }
         turned
     }
