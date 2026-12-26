@@ -243,7 +243,7 @@ The menus over the view and the tab `Mask` change the whole mesh at once:
 | Page Up, Page Down | Show more, or less |
 
 The tools of the toolbar work on a part of the view, all through the mesh: they protect it, hide it, put it in a group,
-or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
+cut it off, or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
 
 | Key | While drawing |
 | --- | --- |
@@ -253,6 +253,10 @@ or flatten what is beside a line. The user draws a box, a lasso, a line or a pol
 | Ctrl | Turn a line step by step |
 | Enter, Backspace | Close a polygon, or take its last point back |
 | Escape | Give it up |
+
+The tool `Cut` can also add the volume that is drawn, or join it without mixing the two surfaces. It goes through the
+whole mesh or only around the place where the user starts, straight from the view or from the surface. The mesh must be
+closed, except to join a volume.
 
 A plugin adds such a tool with the extension point `SculptAreaTools`, and the ones that come with the editor are in
 `sculpt_areas_editor`.

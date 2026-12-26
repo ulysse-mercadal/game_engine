@@ -8,7 +8,7 @@ use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
 use sculpt_types::{Dab, Footprint, Mark, Reach, SculptEffect, SculptPlane, SculptSample};
 
-pub use area_tool::{AreaChange, AreaShape, AreaTool, SculptAreaTools, area_tools};
+pub use area_tool::{AreaChange, AreaOption, AreaShape, AreaTool, SculptAreaTools, area_tools};
 pub use command::{
     CommandChange, CommandKind, CommandMenu, SculptCommand, SculptCommands, sculpt_commands,
 };

@@ -150,6 +150,13 @@ fn apply(mesh: &mut EditMesh, topology: &Topology, edit: SculptEdit) {
         }
         SculptEdit::Groups(groups) => store(mesh, Domain::Face, names::GROUP, groups),
         SculptEdit::Hidden(hidden) => hide(mesh, topology, &hidden),
+        SculptEdit::Mesh(new) => {
+            *mesh = *new;
+            let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
+            if let Some(hidden) = hidden.map(<[bool]>::to_vec) {
+                hide(mesh, &Topology::new(mesh), &hidden);
+            }
+        }
         SculptEdit::Places(places) => mesh.positions_mut().copy_from_slice(&places),
     }
 }

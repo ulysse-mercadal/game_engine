@@ -117,6 +117,15 @@ impl Space {
         }
     }
 
+    /// Where a surface of the mesh looks, with a length of 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `normal` - Where it looks in the world.
+    pub fn normal(&self, normal: Vec3) -> Vec3 {
+        (self.to_world.matrix3.transpose() * normal).normalize_or_zero()
+    }
+
     /// The same length in the mesh.
     ///
     /// # Arguments

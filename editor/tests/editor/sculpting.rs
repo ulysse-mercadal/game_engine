@@ -123,7 +123,7 @@ fn choose_way(window: &mut Window, way: &str) {
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn volume(mesh: &EditMesh) -> f32 {
+pub fn volume(mesh: &EditMesh) -> f32 {
     let faces = 0..mesh.count(Domain::Face) as u32;
     let parts = faces.map(|face| mesh.face_center(face).dot(mesh.face_area_normal(face)));
     parts.sum::<f32>() / 6.0

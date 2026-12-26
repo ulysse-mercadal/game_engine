@@ -1,10 +1,11 @@
 use crate::area::SculptArea;
-use crate::gesture::{Gesture, Use, follow};
+use crate::gesture::{Drawn, Gesture, Use, follow};
 use crate::hand::Hand;
 use crate::size::BrushSize;
-use editor_api::egui::{Color32, Mesh, Painter, Pos2, Shape, Stroke, Ui, Vec2};
+use editor_api::egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 use editor_api::ui_kit::{tr, view};
 use sculpt_editor_types::{AreaShape, AreaTool};
+use sculpt_types::AreaStart;
 
 /// How far from a line the side that counts is lit.
 const LIT: f32 = 48.0;
@@ -29,7 +30,9 @@ impl Hand<'_, '_> {
         let was_drawing = gesture.is_some();
         if let Some(drawn) = follow(ui, self.ctx.view, use_of, gesture) {
             let is_line = shape == AreaShape::Line;
+            let start = self.start_of(tool, &drawn);
             let settings = &self.settings.area;
+            let options = settings.options(tool).iter();
             let points = drawn.outline.iter().map(|point| {
                 let ray = self.ctx.projection.ray(*point);
                 ray.origin + ray.direction
@@ -41,7 +44,9 @@ impl Hand<'_, '_> {
                 view: self.view(),
                 is_limited: is_line && settings.is_limited,
                 is_outside: !is_line && settings.is_outside,
-                is_front_only: settings.is_front_only,
+                is_front_only: settings.is_front_only && !tool.is_volume,
+                start,
+                options: options.map(|it| *it as u32).collect(),
                 is_opposite: drawn.is_opposite,
                 symmetry: self.settings.symmetry,
             };
@@ -55,6 +60,29 @@ impl Hand<'_, '_> {
         let painter = ui.painter_at(self.ctx.view.rect);
         draw(&painter, gesture, self.settings.area.is_limited);
         true
+    }
+
+    /// Where the user started to draw on the surface, for a tool that uses it. If they started beside it, it is in the
+    /// middle of the outline, or at its first point that is on the surface. It reaches as far as the brush.
+    ///
+    /// # Arguments
+    ///
+    /// * `tool` - The tool.
+    /// * `drawn` - What they drew.
+    fn start_of(&mut self, tool: &AreaTool, drawn: &Drawn) -> Option<AreaStart> {
+        let brush = self.settings.kind(self.ctx.extensions);
+        let brush = brush.filter(|_| tool.is_volume)?;
+        let size = self.settings.size(&brush);
+        let middle = Rect::from_points(&drawn.outline).center();
+        let mut places = [drawn.start, middle]
+            .into_iter()
+            .chain(drawn.outline.iter().copied());
+        let cursor = places.find_map(|place| self.cursor(place, &size))?;
+        Some(AreaStart {
+            place: cursor.center,
+            normal: cursor.normal,
+            reach: cursor.radius,
+        })
     }
 
     /// Remembers the face below the mouse, and does the commands whose shortcuts were just pressed.
