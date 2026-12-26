@@ -83,8 +83,7 @@ pub fn use_handles(ui: &Ui, ctx: &mut MeshToolContext, handles: &[Handle]) -> To
     let under = pointer.and_then(|pointer| under(handles, ctx.tool.projection, pointer));
     for (index, handle) in handles.iter().enumerate() {
         let is_lit = under == Some(index);
-        let color = if is_lit { Sketch::DRAWN } else { handle.color };
-        handle.show(&Sketch::new(ui, ctx.tool, color));
+        handle.show(&Sketch::new(ui, ctx.tool, handle.color_when(is_lit)));
     }
     let pressed = ctx.press(ui, false);
     let pressed = pressed.and_then(|place| self::under(handles, ctx.tool.projection, place));
@@ -129,6 +128,19 @@ impl Handle {
         center.is_some_and(|center| self.distance(projection, center) >= CLOSEST)
     }
 
+    /// Its color once the mouse may be over it.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_lit` - Whether the mouse is over it.
+    fn color_when(&self, is_lit: bool) -> Color32 {
+        match self.color {
+            color if !is_lit => color,
+            Sketch::STILL => Sketch::DRAWN,
+            color => color.lerp_to_gamma(Color32::WHITE, 0.6),
+        }
+    }
+
     /// Draws it.
     ///
     /// # Arguments
@@ -143,13 +155,15 @@ impl Handle {
         }
     }
 
-    /// How far it is from the mouse, on the screen.
+    /// How far it is from the mouse, on the screen. All arrows start from the same point, so this point is not
+    /// one where they are held.
     ///
     /// # Arguments
     ///
     /// * `projection` - How the view shows the world.
     /// * `pointer` - Where the mouse is.
     fn distance(&self, projection: &Projection, pointer: Pos2) -> f32 {
+        const APART: f32 = 0.1;
         let to_line = |ends: &[Vec3]| {
             let ends = projection.line([ends[0], ends[1]]);
             ends.map_or(f32::INFINITY, |ends| distance_to_line(pointer, ends))
@@ -158,7 +172,7 @@ impl Handle {
             |points: &[Vec3]| points.windows(2).map(to_line).fold(f32::INFINITY, f32::min);
         match &self.shape {
             Shape::Path(points) => to_path(points),
-            Shape::Arrow(ends) => to_path(ends),
+            Shape::Arrow([start, end]) => to_path(&[start.lerp(*end, APART), *end]),
             Shape::Area(corners) => {
                 let middle = corners.iter().sum::<Vec3>() / corners.len() as f32;
                 to_path(corners).min(to_line(&[middle, middle]))

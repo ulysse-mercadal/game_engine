@@ -73,21 +73,23 @@ impl<'a> Sketch<'a> {
         self.lines(&lines.collect::<Vec<_>>());
     }
 
-    /// Draws a line with an arrow at its end.
+    /// Draws a thick line with an arrow at its end, as the handles of the objects of a scene.
     ///
     /// # Arguments
     ///
     /// * `ends` - Its ends.
     pub fn arrow(&self, ends: [Vec3; 2]) {
         const LENGTH: f32 = 14.0;
-        const HALF: f32 = 5.0;
+        const HALF: f32 = 5.6;
+        const WIDTH: f32 = 2.5;
         let Some([start, end]) = self.projection.line(ends) else {
             return;
         };
         let forward = (end - start).normalized() * LENGTH;
         let side = forward.rot90() * (HALF / LENGTH);
         let base = end - forward;
-        self.on_screen([start, base]);
+        let line = Stroke::new(WIDTH, self.color);
+        self.painter.line_segment([start, base], line);
         self.fill(vec![end, base + side, base - side], self.color);
     }
 

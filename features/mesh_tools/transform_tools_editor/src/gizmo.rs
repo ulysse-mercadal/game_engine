@@ -80,6 +80,10 @@ impl MeshTool for GizmoTool {
             is_local,
             grows_local: is_local || ctx.edited.is_none(),
         };
-        use_handles(ui, ctx, &gizmo.handles_of(self.operation()))
+        let mut handles = gizmo.handles_of(self.operation());
+        if *self == Self::Move {
+            handles.push(gizmo.middle());
+        }
+        use_handles(ui, ctx, &handles)
     }
 }
