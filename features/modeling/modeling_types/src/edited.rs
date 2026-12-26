@@ -15,6 +15,44 @@ pub struct EditedMesh {
     pub sees_through: bool,
     /// Pixels in a point of the screen, to draw lines and vertices as large everywhere.
     pub scale: f32,
+    pub details: MeshDetails,
+}
+
+/// What is drawn on the mesh that the user edits, apart from its vertices, its edges and its faces. An edge
+/// with several marks has the color of the first one of these that is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshDetails {
+    /// The edges where texture coordinates are cut.
+    pub seams: bool,
+    /// The edges that are never smooth.
+    pub sharp_edges: bool,
+    /// The edges that a subdivision keeps.
+    pub creases: bool,
+    /// The edges that a bevel modifier follows.
+    pub bevel_weights: bool,
+    /// A line where each vertex looks.
+    pub vertex_normals: bool,
+    /// A line where light sees that each corner of a face looks.
+    pub corner_normals: bool,
+    /// A line where each face looks.
+    pub face_normals: bool,
+    /// The length of these lines, in meters.
+    pub normal_length: f32,
+}
+
+impl Default for MeshDetails {
+    fn default() -> Self {
+        Self {
+            seams: true,
+            sharp_edges: true,
+            creases: true,
+            bevel_weights: true,
+            vertex_normals: false,
+            corner_normals: false,
+            face_normals: false,
+            normal_length: 0.1,
+        }
+    }
 }
 
 /// The mesh that the user edits, by path. What they hid of it is not drawn.

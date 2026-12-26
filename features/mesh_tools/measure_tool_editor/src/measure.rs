@@ -1,10 +1,11 @@
-use crate::ruler::{HeldPart, Part, Ruler, Rulers, length};
+use crate::ruler::{HeldPart, Part, Ruler, Rulers};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use glam::Vec3;
 use modeling_editor_types::{
-    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, sections,
+    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, readable_length,
+    sections,
 };
 use scene_editor_types::ToolContext;
 
@@ -220,7 +221,7 @@ fn show(ui: &Ui, ctx: &ToolContext, rulers: &Rulers) {
         sketch.text(ruler.place(Part::Middle), &ruler.text());
         for ends in line.windows(2).filter(|_| ruler.bend.is_some()) {
             let place = ends[0].midpoint(ends[1]);
-            sketch.text(place, &length(ends[0].distance(ends[1])));
+            sketch.text(place, &readable_length(ends[0].distance(ends[1])));
         }
     }
 }

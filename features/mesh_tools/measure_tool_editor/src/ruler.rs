@@ -1,6 +1,7 @@
 use editor_api::egui::Pos2;
 use engine_api::ecs::Resource;
 use glam::Vec3;
+use modeling_editor_types::readable_length;
 
 /// A distance, or an angle once the user bent it. Places are in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,22 +87,8 @@ impl Ruler {
                 let angle = (start - bend).angle_between(end - bend).to_degrees();
                 format!("{angle:.1}°")
             }
-            None => length(start.distance(end)),
+            None => readable_length(start.distance(end)),
         }
-    }
-}
-
-/// A length, in the unit that is the easiest to read.
-///
-/// # Arguments
-///
-/// * `meters` - The length.
-pub fn length(meters: f32) -> String {
-    match meters {
-        ..0.01 => format!("{:.2} mm", meters * 1000.0),
-        ..1.0 => format!("{:.2} cm", meters * 100.0),
-        ..1000.0 => format!("{meters:.3} m"),
-        _ => format!("{:.3} km", meters / 1000.0),
     }
 }
 
@@ -120,11 +107,5 @@ mod tests {
         ruler.move_part(Part::Middle, Vec3::ZERO);
         assert_eq!(ruler.text(), "90.0°");
         assert_eq!(ruler.line(), [Vec3::X, Vec3::ZERO, Vec3::Z]);
-    }
-
-    #[test]
-    fn a_length_has_the_unit_that_fits() {
-        let texts = [0.0015, 0.25, 2.5, 2500.0].map(length);
-        assert_eq!(texts, ["1.50 mm", "25.00 cm", "2.500 m", "2.500 km"]);
     }
 }

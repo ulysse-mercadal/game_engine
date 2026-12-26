@@ -7,9 +7,7 @@ use editor_api::egui::{Align, Id, KeyboardShortcut, Layout, Rect, Response, Ui, 
 use editor_api::ui_kit::{Button, Entry, Icon, menu, menu_at_pointer, size, tr};
 use engine_api::Extensions;
 use modeling_editor_types::{MenuAction, MenuActions, OperationMenu, WorkOn, menus};
-
-/// The room that the axes of the view take on the right.
-const AXES: f32 = 80.0;
+use scene_editor_types::{ToolContext, ViewBar};
 
 /// Buttons over the image, below those of the view. They go to the next line when the view is
 /// narrow.
@@ -17,10 +15,12 @@ const AXES: f32 = 80.0;
 /// # Arguments
 ///
 /// * `ui` - The one of the view.
-/// * `view` - Where the image is.
-pub fn bar(ui: &mut Ui, view: Rect) -> Ui {
-    let space = vec2(view.width() - 20.0 - AXES, size::FIELD);
-    let place = Rect::from_min_size(view.min + vec2(10.0, 46.0), space);
+/// * `ctx` - Where the image is.
+pub fn bar(ui: &mut Ui, ctx: &mut ToolContext) -> Ui {
+    let view = ctx.view.rect;
+    let above = ctx.session.get_or_default::<ViewBar>().height;
+    let space = vec2(view.width() - 20.0 - ViewBar::AXES, size::FIELD);
+    let place = Rect::from_min_size(view.min + vec2(10.0, above), space);
     let layout = Layout::left_to_right(Align::Center).with_main_wrap(true);
     let mut bar = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
     bar.spacing_mut().item_spacing = vec2(4.0, 4.0);

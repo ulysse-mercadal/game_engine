@@ -1,11 +1,11 @@
-use crate::elements::{fills, lines, points};
+use crate::elements::{fills, lines, normals, points};
 use bytemuck::{Pod, Zeroable};
 use edit_mesh_types::{Domain, EditableMesh, StoredMesh};
 use engine_api::Assets;
 use engine_api::ecs::{Definition, Resource};
 use glam::Mat4;
 use mesh_tools_types::Selection;
-use modeling_types::EditedMesh;
+use modeling_types::{EditedMesh, MeshDetails};
 use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
 use render_api::wgpu::{Buffer, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, RenderError};
@@ -17,13 +17,15 @@ use scene_types::GlobalTransform;
 pub struct Cage(pub Option<CageBuffers>);
 
 pub struct CageBuffers {
-    /// Revision of the mesh, and what the user selects.
-    source: (u64, Domain),
+    /// Revision of the mesh, what the user selects and what they see of it.
+    source: (u64, Domain, MeshDetails),
     /// Holds a [`CageUniform`].
     pub uniform: Buffer,
     pub fills: Option<Elements>,
     pub lines: Option<Elements>,
     pub points: Option<Elements>,
+    /// They are drawn as lines, with a direction in place of their end.
+    pub normals: Option<Elements>,
 }
 
 pub struct Elements {
@@ -39,7 +41,9 @@ struct CageUniform {
     scale: f32,
     /// How much of what is behind the surface is shown.
     behind: f32,
-    padding: [f32; 2],
+    /// In meters.
+    normal_length: f32,
+    padding: f32,
 }
 
 pub struct ExtractCage;
@@ -58,7 +62,8 @@ impl Extractor for ExtractCage {
 }
 
 /// Prepares the cage of the mesh that is edited. `None` if there is none. The elements are
-/// kept if neither the mesh nor the kind of the elements that the user selects has changed.
+/// kept if neither the mesh, nor the kind of the elements that the user selects, nor what they see of it has
+/// changed.
 ///
 /// # Arguments
 ///
@@ -74,9 +79,14 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
         place: Mat4::from(place.affine).to_cols_array_2d(),
         scale: edited.scale,
         behind: if edited.sees_through { 0.4 } else { 0.0 },
-        padding: [0.0; 2],
+        normal_length: edited.details.normal_length,
+        padding: 0.0,
     };
-    let source = (revision, edited.selects);
+    let details = MeshDetails {
+        normal_length: 0.0,
+        ..edited.details
+    };
+    let source = (revision, edited.selects, details);
     if let Some(old) = old.filter(|old| old.source == source) {
         let bytes = bytemuck::bytes_of(&uniform);
         ctx.queue.write_buffer(&old.uniform, 0, bytes);
@@ -92,8 +102,12 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
         }),
         fills: upload(device, &fills(&mesh.0, &selection)),
-        lines: upload(device, &lines(&mesh.0, &selection, edited.selects)),
+        lines: upload(
+            device,
+            &lines(&mesh.0, &selection, edited.selects, &details),
+        ),
         points: upload(device, &points(&mesh.0, &selection, edited.selects)),
+        normals: upload(device, &normals(&mesh.0, &details)),
     })
 }
 
