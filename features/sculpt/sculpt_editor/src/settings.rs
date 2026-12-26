@@ -1,7 +1,7 @@
 use crate::area_settings::AreaSettings;
 use crate::axes::AxesOf;
 use crate::detail::DetailSettings;
-use crate::filter_settings::FilterSettings;
+use crate::filter_settings::{FilterSettings, Filtered};
 use crate::guards::GuardInUse;
 use crate::pivot::PivotSettings;
 use crate::size::BrushSize;
@@ -48,13 +48,15 @@ pub struct SculptSettings {
     pub adjusting: Option<Adjusting>,
     pub held: Held,
     pub area: AreaSettings,
-    pub filter: FilterSettings,
+    filters: [FilterSettings; 2],
     /// What the filters and the handles work around.
     pub pivot: PivotSettings,
     /// Which way the handles go.
     pub transform_axes: AxesOf,
     /// The thickness of what is copied into another object, in meters.
     pub thickness: f32,
+    /// How far from a color another one can be to count as the same, from 0 to 1.
+    pub tolerance: f32,
 }
 
 /// What the user holds.
@@ -64,8 +66,8 @@ pub enum Held {
     Brush,
     /// A tool that works on a part of the view, by id.
     Area(String),
-    /// The current filter of the shape.
-    Filter,
+    /// The current filter of the shape, or of the colors.
+    Filter(Filtered),
     /// Handles on what is free.
     Transform(TransformTool),
 }
@@ -120,10 +122,11 @@ impl Default for SculptSettings {
             adjusting: None,
             held: Held::default(),
             area: AreaSettings::default(),
-            filter: FilterSettings::default(),
+            filters: Filtered::ALL.map(FilterSettings::new),
             pivot: PivotSettings::default(),
             transform_axes: AxesOf::World,
             thickness: 0.1,
+            tolerance: 0.2,
         }
     }
 }
@@ -311,14 +314,35 @@ impl SculptSettings {
     /// * `extensions` - What the plugins provide.
     pub fn held_filter(&self, extensions: &Extensions) -> Option<SculptFilterKind> {
         match self.held {
-            Held::Filter => self.filter.kind(extensions),
+            Held::Filter(filtered) => self.filter(filtered).kind(extensions),
             Held::Brush | Held::Area(_) | Held::Transform(_) => None,
         }
     }
 
+    /// What the user chose for the filters of a tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `filtered` - What they change.
+    pub fn filter(&self, filtered: Filtered) -> &FilterSettings {
+        &self.filters[filtered as usize]
+    }
+
+    /// The same, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `filtered` - What they change.
+    pub fn filter_mut(&mut self, filtered: Filtered) -> &mut FilterSettings {
+        &mut self.filters[filtered as usize]
+    }
+
     /// Whether what the user holds can work around the pivot.
     pub fn may_use_pivot(&self) -> bool {
-        matches!(self.held, Held::Filter | Held::Transform(_))
+        matches!(
+            self.held,
+            Held::Filter(Filtered::Shape) | Held::Transform(_)
+        )
     }
 
     /// The current brush, or `None` while no plugin has one.

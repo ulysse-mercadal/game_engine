@@ -1,6 +1,7 @@
 use crate::WORKSPACE;
 use crate::actions::Known;
 use crate::area_view;
+use crate::colors;
 use crate::filter_view;
 use crate::hand::{Hand, Sculpting};
 use crate::sculptor::Sculptor;
@@ -44,7 +45,7 @@ impl ViewTool for SculptTool {
     }
 
     fn keys(&self, view: &ToolView) -> Vec<ToolKey> {
-        let mut keys = BRUSH_KEYS.to_vec();
+        let mut keys = [&BRUSH_KEYS[..], &colors::KEYS].concat();
         let commands = sculpt_commands(view.extensions).into_iter();
         keys.extend(commands.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
         let areas = area_tools(view.extensions).into_iter();

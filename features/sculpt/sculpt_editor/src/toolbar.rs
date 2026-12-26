@@ -1,10 +1,11 @@
 use crate::WORKSPACE;
+use crate::filter_settings::Filtered;
 use crate::settings::{Held, SculptSettings};
 use crate::transform_view::TransformTool;
 use editor_api::egui::{Response, Ui, vec2};
 use editor_api::ui_kit::{Icon, segments, semibold, size, text_width, tool_line, tool_toggle, tr};
 use editor_api::{ActionContext, ToolbarPart};
-use sculpt_editor_types::{AreaShape, AreaTool, area_tools, sculpt_filters};
+use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
 
 /// The room of each shape.
 const SHAPE_WIDTH: f32 = 59.0;
@@ -15,7 +16,7 @@ const AROUND_NAME: f32 = 38.0;
 /// The room of a button without a name, with what is between two of them.
 const ICON_WIDTH: f32 = 38.0;
 
-/// The brush, the tools that work on a part of the view, and the filters of the shape.
+/// The brush, the tools that work on a part of the view, and the filters.
 pub struct SculptButtons;
 
 impl ToolbarPart for SculptButtons {
@@ -29,11 +30,16 @@ impl ToolbarPart for SculptButtons {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let tools = area_tools(ctx.extensions);
-        let filters = sculpt_filters(ctx.extensions);
-        let names = tools.iter().map(|tool| tool.label);
-        let names = names.chain(filters.first().map(|_| "Filter"));
-        let has_names = has_room(ui, names.map(tr));
         let settings = ctx.session.get_or_default::<SculptSettings>();
+        let current = |filtered| settings.filter(filtered).kind(ctx.extensions);
+        let filters = Filtered::ALL.map(|filtered| (filtered, current(filtered)));
+        let filters = filters
+            .into_iter()
+            .filter_map(|(filtered, kind)| Some((filtered, kind?)));
+        let filters: Vec<_> = filters.collect();
+        let names = tools.iter().map(|tool| tool.label);
+        let names = names.chain(filters.iter().map(|(filtered, _)| filtered.label()));
+        let has_names = has_room(ui, names.map(tr));
         let brush = tr("Brush");
         let button = tool_toggle(ui, Icon::Brush, brush, settings.held == Held::Brush);
         if button.on_hover_text(brush).clicked() {
@@ -48,13 +54,13 @@ impl ToolbarPart for SculptButtons {
                 has_names,
             );
         }
-        if let Some(filter) = settings.filter.kind(ctx.extensions) {
-            let is_held = settings.held == Held::Filter;
-            if tool_button(ui, Icon::Filter, tr("Filter"), is_held, has_names)
-                .on_hover_text(tr(filter.help))
-                .clicked()
-            {
-                settings.held = if is_held { Held::Brush } else { Held::Filter };
+        for (filtered, kind) in filters {
+            let this = Held::Filter(filtered);
+            let is_held = settings.held == this;
+            let name = tr(filtered.label());
+            let button = tool_button(ui, filtered.icon(), name, is_held, has_names);
+            if button.on_hover_text(tr(kind.help)).clicked() {
+                settings.held = if is_held { Held::Brush } else { this };
             }
         }
         for tool in TransformTool::ALL {

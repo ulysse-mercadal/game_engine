@@ -2,7 +2,7 @@ use editor_api::ui_kit::Icon;
 use glam::Vec3;
 use mesh_tools_types::random_part;
 use sculpt_editor_types::SculptFilterKind;
-use sculpt_types::{FilterInput, FilterWay};
+use sculpt_types::{FilterEffect, FilterInput, FilterWay};
 
 /// How far an amount of 1 moves the surface, as a part of the size of the mesh.
 const REACH: f32 = 0.25;
@@ -17,7 +17,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
-        effect: |input| along_normals(input, |_| 1.0),
+        effect: FilterEffect::Shape(|input| along_normals(input, |_| 1.0)),
     },
     SculptFilterKind {
         id: "sculpt.filter_scale",
@@ -27,12 +27,12 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: true,
         way: FilterWay::AtOnce,
-        effect: |input| {
+        effect: FilterEffect::Shape(|input| {
             input.each(|vertex| {
                 let place = input.places[vertex as usize];
                 place + (place - input.center) * input.amount
             })
-        },
+        }),
     },
     SculptFilterKind {
         id: "sculpt.filter_sphere",
@@ -42,7 +42,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: true,
         way: FilterWay::AtOnce,
-        effect: toward_sphere,
+        effect: FilterEffect::Shape(toward_sphere),
     },
     SculptFilterKind {
         id: "sculpt.filter_random",
@@ -52,7 +52,9 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
-        effect: |input| along_normals(input, |vertex| random_part(vertex, input.seed) - 0.5),
+        effect: FilterEffect::Shape(|input| {
+            along_normals(input, |vertex| random_part(vertex, input.seed) - 0.5)
+        }),
     },
 ];
 

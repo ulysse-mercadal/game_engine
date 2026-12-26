@@ -1,4 +1,5 @@
 use crate::actions::unknown;
+use crate::colors::cover;
 use crate::sculptor::Sculptor;
 use crate::target::Target;
 use crate::whole::{Changed, Job, edited};
@@ -8,14 +9,15 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prepared};
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
+use glam::{Vec3, Vec4};
 use sculpt_editor_types::{SculptCommand, sculpt_commands};
 use sculpt_types::{SculptEdit, SculptInput};
 
 /// The most times that a command can be done at once.
 const MOST_TIMES: u32 = 100;
 
-/// Changes a whole sculpture at once: what is protected from the brushes, its groups of faces, or what is put
-/// away. It can also take a part of it away, or copy it into another object.
+/// Changes a whole sculpture at once: what is protected from the brushes, its groups of faces, its colors, or what is
+/// put away. It can also take a part of it away, or copy it into another object.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "sculpt.change")]
 pub struct ChangeSculpture {
@@ -23,13 +25,15 @@ pub struct ChangeSculpture {
     pub object: Option<Entity>,
     /// What to do. For the mask: `mask_all`, `mask_none`, `mask_invert`, `mask_smooth`, `mask_sharpen`, `mask_grow`,
     /// `mask_shrink`, `mask_more_contrast`, `mask_less_contrast`, or a new one from `mask_hollows`, `mask_borders`,
-    /// `mask_group_borders`, `mask_random`, `mask_random_groups`, `mask_random_parts`. A new group of faces from
-    /// `group_mask`, `group_visible`, `group_selected`. The group of `face`: `group_grow`, `group_shrink`. All the groups
-    /// again: `group_parts`, `group_borders`, `group_materials`, `group_normals`, `group_seams`, `group_creases`,
-    /// `group_bevels`, `group_sharp`, `group_colors`. What is visible: `show_all`, `show_group`, `hide_group`,
-    /// `show_others`, `hide_masked`, `show_more`, `show_less`. What takes a part of the mesh: `mask_extract` and
-    /// `group_extract` copy it into another object, `mask_split` moves it there, `mask_slice` removes it, and
-    /// `mask_slice_closed` also closes the holes. They all start with `sculpt.`. Other plugins can add more.
+    /// `mask_group_borders`, `mask_random`, `mask_random_groups`, `mask_random_parts`, and `mask_color` that protects
+    /// what has the color of `face`. A new group of faces from `group_mask`, `group_visible`, `group_selected`. The
+    /// group of `face`: `group_grow`, `group_shrink`. All the groups again: `group_parts`, `group_borders`,
+    /// `group_materials`, `group_normals`, `group_seams`, `group_creases`, `group_bevels`, `group_sharp`,
+    /// `group_colors`. What is visible: `show_all`, `show_group`, `hide_group`, `show_others`, `hide_masked`,
+    /// `show_more`, `show_less`. What takes a part of the mesh: `mask_extract` and `group_extract` copy it into another
+    /// object, `mask_split` moves it there, `mask_slice` removes it, and `mask_slice_closed` also closes the holes. For
+    /// the colors: `colors_fill` covers what the mask leaves free with `color`, and `colors_none` uncovers it. They all
+    /// start with `sculpt.`. Other plugins can add more.
     pub command: String,
     /// The face whose group counts, for what needs one. Without it, the last one that the user pointed at.
     pub face: Option<u32>,
@@ -40,6 +44,21 @@ pub struct ChangeSculpture {
     /// How thick what is copied into another object is, in meters. 0 for only a surface. If the object is not scaled the
     /// same along each axis, it is so on average.
     pub thickness: f32,
+    /// What a command lays if it adds a color, as red, green and blue on a screen, from 0 to 1. Without it, what the user chose.
+    pub color: Option<Vec3>,
+    /// How far from a color another one can be to count as the same, from 0 to 1.
+    pub tolerance: f32,
+}
+
+/// What a command needs that the action finds first.
+#[derive(Clone, Copy)]
+struct Given {
+    /// The one that the user points at.
+    face: Option<u32>,
+    /// The one of what is copied, in the mesh.
+    thickness: f32,
+    /// What covers the mesh, see [`cover`].
+    color: Vec4,
 }
 
 impl Default for ChangeSculpture {
@@ -51,6 +70,8 @@ impl Default for ChangeSculpture {
             times: 1,
             seed: 0,
             thickness: 0.1,
+            color: None,
+            tolerance: 0.2,
         }
     }
 }
@@ -62,6 +83,7 @@ pub fn look() -> ActionLook<ChangeSculpture> {
     ActionLook::new("Change the sculpture")
         .field(times)
         .field(thickness)
+        .field(FieldLook::new("tolerance", "Tolerance").limits(0.0, 1.0))
 }
 
 impl ChangeSculpture {
@@ -127,13 +149,15 @@ impl ChangeSculpture {
         let (target, command) = self.target(ctx)?;
         let face = self.pointed(ctx, &target);
         let action = self.clone();
-        let thickness = target.space.length(self.thickness);
+        let given = Given {
+            face,
+            thickness: target.space.length(self.thickness),
+            color: cover(self.color, ctx.session),
+        };
         Ok(Job {
             target,
             label: command.label,
-            work: Box::new(move |mesh, topology| {
-                action.changed(mesh, topology, command, face, thickness)
-            }),
+            work: Box::new(move |mesh, topology| action.changed(mesh, topology, command, given)),
         })
     }
 
@@ -144,8 +168,7 @@ impl ChangeSculpture {
     /// * `mesh` - The mesh.
     /// * `topology` - What is around each element of the mesh.
     /// * `command` - What to do.
-    /// * `face` - The one that the user points at.
-    /// * `thickness` - The one of what is copied, in the mesh.
+    /// * `given` - What the command can need.
     ///
     /// # Errors
     ///
@@ -155,8 +178,7 @@ impl ChangeSculpture {
         mesh: &EditMesh,
         topology: &Topology,
         command: SculptCommand,
-        face: Option<u32>,
-        thickness: f32,
+        given: Given,
     ) -> Result<Changed, &'static str> {
         let mut mesh = mesh.clone();
         let mut object = None;
@@ -164,9 +186,11 @@ impl ChangeSculpture {
         for time in 0..self.times {
             let edited = edited(&mut mesh, topology, |input| {
                 let edit = (command.change)(&SculptInput {
-                    face,
+                    face: given.face,
                     seed: self.seed,
-                    thickness,
+                    thickness: given.thickness,
+                    color: given.color,
+                    tolerance: self.tolerance,
                     ..input
                 })?;
                 is_replaced = matches!(edit, SculptEdit::Mesh(_) | SculptEdit::Split { .. });

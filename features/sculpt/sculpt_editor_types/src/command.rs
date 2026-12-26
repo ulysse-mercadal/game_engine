@@ -50,6 +50,8 @@ pub struct SculptCommand {
     pub order: i32,
     /// While the mouse is over the view.
     pub shortcut: Option<KeyboardShortcut>,
+    /// Whether [`tolerance`](SculptInput::tolerance) counts for it.
+    pub uses_tolerance: bool,
     pub change: CommandChange,
 }
 
@@ -77,6 +79,7 @@ impl SculptCommand {
             kind,
             order: 0,
             shortcut: None,
+            uses_tolerance: false,
             change,
         }
     }

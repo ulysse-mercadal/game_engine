@@ -1,3 +1,4 @@
+use crate::filter_settings::Filtered;
 use crate::guards;
 use crate::plane;
 use crate::settings::{BrushSettings, Held, SculptSettings, color_modes};
@@ -43,11 +44,17 @@ impl Panel for BrushPanel {
         if let Some(tool) = settings.held_area(ctx.extensions) {
             return area_fields(ui, &tool, settings);
         }
-        if let Some(filter) = settings.held_filter(ctx.extensions) {
+        if let Held::Filter(filtered) = settings.held
+            && let Some(filter) = settings.held_filter(ctx.extensions)
+        {
             let id = ui.scope_id().with("filter");
-            Block::new(id, Icon::Filter, tr("Filter of the shape")).show(ui, |ui| {
+            Block::new(id, filtered.icon(), tr(filtered.title())).show(ui, |ui| {
                 caption(ui, tr(filter.help));
-                settings.filter.fields(ui, ctx.extensions, &filter);
+                let filters = settings.filter_mut(filtered);
+                filters.fields(ui, ctx.extensions, &filter);
+                if filtered == Filtered::Color {
+                    color_pair(ui, settings);
+                }
                 if filter.uses_pivot {
                     settings.pivot.field(ui, ctx.extensions, object);
                 }
@@ -274,17 +281,7 @@ fn color_fields(
     kind: &SculptBrushKind,
     settings: &mut SculptSettings,
 ) {
-    let label = tr("Color");
-    let pair = ColorPair {
-        names: [label, tr("Other color")],
-        swap: tr("Swap"),
-        values: settings.colors,
-    };
-    match Property::new(label).show(ui, |ui| pair.show(ui)).0 {
-        Some(PairChange::Color(index, edited)) => settings.colors[index] = edited.value,
-        Some(PairChange::Swap) => settings.colors.reverse(),
-        None => {}
-    }
+    color_pair(ui, settings);
     let own = settings.of_mut(kind);
     let Some(current) = own.blend(extensions) else {
         return;
@@ -295,6 +292,26 @@ fn color_fields(
     let field = |ui: &mut Ui| choice(ui, label, Some(tr(current.label)), &names);
     if let Some(chosen) = Property::new(label).show(ui, field).0 {
         own.blend = all[chosen].id.to_owned();
+    }
+}
+
+/// The two colors that the user paints with.
+///
+/// # Arguments
+///
+/// * `ui` - What draws them.
+/// * `settings` - Has them.
+fn color_pair(ui: &mut Ui, settings: &mut SculptSettings) {
+    let label = tr("Color");
+    let pair = ColorPair {
+        names: [label, tr("Other color")],
+        swap: tr("Swap"),
+        values: settings.colors,
+    };
+    match Property::new(label).show(ui, |ui| pair.show(ui)).0 {
+        Some(PairChange::Color(index, edited)) => settings.colors[index] = edited.value,
+        Some(PairChange::Swap) => settings.colors.reverse(),
+        None => {}
     }
 }
 

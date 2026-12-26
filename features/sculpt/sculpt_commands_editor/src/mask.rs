@@ -1,7 +1,9 @@
+use crate::shared::NO_FACE;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Icon;
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use mesh_tools_types::{in_parallel, parts, random_part};
+use scene_types::color_of;
 use sculpt_editor_types::{CommandChange, CommandKind, CommandMenu, SculptCommand};
 use sculpt_types::{SculptEdit, SculptInput, depth};
 
@@ -16,7 +18,7 @@ pub const MENU: CommandMenu = CommandMenu {
 const CONTRAST: f32 = 1.5;
 
 /// The commands of the mask.
-pub const ALL: [SculptCommand; 15] = [
+pub const ALL: [SculptCommand; 16] = [
     whole("sculpt.mask_all", "Protect everything", |input| {
         each(input, |_, _| 1.0)
     }),
@@ -58,6 +60,14 @@ pub const ALL: [SculptCommand; 15] = [
             })
         },
     ),
+    SculptCommand {
+        uses_tolerance: true,
+        ..from_shape(
+            "sculpt.mask_color",
+            "From the color under the mouse",
+            same_color,
+        )
+    },
     at_random("sculpt.mask_random", "At random, by vertex", |input| {
         each(input, |vertex, _| random_part(vertex, input.seed))
     }),
@@ -171,6 +181,48 @@ fn at_edges(
         });
         f32::from(u8::from(is_found))
     })
+}
+
+/// Protects what has the color of the face that the user points at. A vertex whose corners have their own colors is
+/// protected if one of them does.
+///
+/// # Arguments
+///
+/// * `input` - The mesh, with its colors.
+///
+/// # Errors
+///
+/// Fails if they point at nothing.
+fn same_color(input: &SculptInput) -> Result<SculptEdit, &'static str> {
+    /// How far two colors can be: a white that hides the material, and no color at all.
+    const FARTHEST: f32 = 2.0;
+    /// What rounding can add.
+    const CLOSE: f32 = 1e-4;
+    let face = input.mesh.face(input.face.ok_or(NO_FACE)?);
+    let paint = input.mesh.paint();
+    let color = |corner: u32, vertex: u32| {
+        paint.map_or(Vec4::ZERO, |paint| on_screen(paint.at(corner, vertex)))
+    };
+    let corners = face.indices().zip(face.vertices());
+    let sum: Vec4 = corners.map(|(corner, vertex)| color(corner, vertex)).sum();
+    let wanted = sum / face.len() as f32;
+    let farthest = input.tolerance * FARTHEST + CLOSE;
+    each(input, |vertex, _| {
+        let mut corners = input.topology.vertex_corners(vertex).iter();
+        let is_close = |corner: &u32| color(*corner, vertex).distance(wanted) <= farthest;
+        f32::from(u8::from(corners.any(is_close)))
+    })
+}
+
+/// A color as the eye sees it, for a step to look the same in the dark and in the light.
+///
+/// # Arguments
+///
+/// * `color` - The color, already multiplied by how much it covers.
+fn on_screen(color: Vec4) -> Vec4 {
+    let light = color.truncate() / color.w.max(f32::MIN_POSITIVE);
+    let levels = Vec3::from(color_of(light).map(f32::from)) / 255.0;
+    (levels * color.w).extend(color.w)
 }
 
 /// Protects what is lower than the surface around.

@@ -1,8 +1,8 @@
 use edit_mesh_types::{Domain, EditMesh, Topology};
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Vec3, Vec4};
 use mesh_testing::{ball, cube, grid, volume};
 use sculpt_filters_editor::filters;
-use sculpt_types::{FilterWork, SculptFilter};
+use sculpt_types::{FilterWork, SculptEdit, SculptFilter};
 use std::sync::Arc;
 
 /// A filter around the origin that nothing holds back.
@@ -18,6 +18,7 @@ fn filter(id: &str, mesh: &EditMesh) -> SculptFilter {
         effect: kind.effect,
         way: kind.way,
         center: Vec3::ZERO,
+        color: Vec4::ZERO,
         seed: 3,
         axes: [true; 3],
         to_axes: Mat3::IDENTITY,
@@ -37,6 +38,19 @@ fn work(filter: SculptFilter, mesh: &EditMesh) -> FilterWork {
     FilterWork::new(filter, Arc::new(mesh.clone()), topology)
 }
 
+/// Where the vertices are after a filter of the shape.
+///
+/// # Arguments
+///
+/// * `work` - The filter.
+/// * `amount` - How strong it is.
+fn places(work: &mut FilterWork, amount: f32) -> Vec<Vec3> {
+    match work.go_to(amount) {
+        SculptEdit::Places(places) => places,
+        other => panic!("{other:?}"),
+    }
+}
+
 /// A mesh once it is filtered.
 ///
 /// # Arguments
@@ -45,7 +59,7 @@ fn work(filter: SculptFilter, mesh: &EditMesh) -> FilterWork {
 /// * `mesh` - The mesh.
 /// * `amount` - How strong the filter is.
 fn filtered(id: &str, mesh: &EditMesh, amount: f32) -> EditMesh {
-    let places = work(filter(id, mesh), mesh).go_to(amount);
+    let places = places(&mut work(filter(id, mesh), mesh), amount);
     with_places(mesh, &places)
 }
 
@@ -102,7 +116,7 @@ fn rough() -> EditMesh {
 #[test]
 fn every_filter_starts_from_nothing_and_leaves_what_is_protected() {
     let mesh = rough();
-    for kind in filters() {
+    for kind in filters().filter(|kind| !kind.changes_colors()) {
         let id = kind.id.strip_prefix("sculpt.filter_").unwrap();
         let mut held = filter(id, &mesh);
         let is_left = |face: u32| mesh.face_center(face).x < 0.0;
@@ -111,8 +125,8 @@ fn every_filter_starts_from_nothing_and_leaves_what_is_protected() {
         held.free[..100].fill(0.0);
         held.free[100..200].fill(0.5);
         let mut work = work(held.clone(), &mesh);
-        assert_eq!(work.go_to(0.0), mesh.positions(), "{id}");
-        let after = work.go_to(0.1);
+        assert_eq!(places(&mut work, 0.0), mesh.positions(), "{id}");
+        let after = places(&mut work, 0.1);
         assert_eq!(after[..100], mesh.positions()[..100], "{id}");
         assert_ne!(after[100..], mesh.positions()[100..], "{id}");
         assert!(after.iter().all(|place| place.is_finite()), "{id}");
@@ -124,11 +138,11 @@ fn an_amount_gives_the_same_whatever_came_before() {
     let mesh = rough();
     for id in ["smooth", "smooth_surface", "relax", "scale"] {
         let mut work = work(filter(id, &mesh), &mesh);
-        let first = work.go_to(0.35);
-        work.go_to(0.5);
-        work.go_to(-1.0);
-        work.go_to(0.2);
-        assert_eq!(work.go_to(0.35), first, "{id}");
+        let first = places(&mut work, 0.35);
+        places(&mut work, 0.5);
+        places(&mut work, -1.0);
+        places(&mut work, 0.2);
+        assert_eq!(places(&mut work, 0.35), first, "{id}");
     }
 }
 
@@ -137,12 +151,12 @@ fn a_vertex_only_goes_along_the_axes_that_are_on() {
     let mesh = ball(12);
     let mut held = filter("inflate", &mesh);
     held.axes = [true, false, false];
-    let after = work(held.clone(), &mesh).go_to(1.0);
+    let after = places(&mut work(held.clone(), &mesh), 1.0);
     for (before, after) in mesh.positions().iter().zip(&after) {
         assert!((after - before).with_x(0.0).length() < 1e-5);
     }
     held.to_axes = Mat3::from_rotation_z(std::f32::consts::FRAC_PI_2);
-    let after = work(held, &mesh).go_to(1.0);
+    let after = places(&mut work(held, &mesh), 1.0);
     for (before, after) in mesh.positions().iter().zip(&after) {
         assert!((after - before).with_y(0.0).length() < 1e-5);
     }
@@ -206,8 +220,8 @@ fn relaxing_evens_the_faces_and_keeps_the_shape() {
 fn relaxing_keeps_a_wave_and_its_corners() {
     let mesh = wave();
     let off = |id: &str| {
-        let places = filtered(id, &mesh, 2.0);
-        let off = places
+        let after = filtered(id, &mesh, 2.0);
+        let off = after
             .positions()
             .iter()
             .map(|it| (it.y - (it.x * 3.0).sin() * 0.4).abs());
@@ -237,9 +251,9 @@ fn a_filter_that_does_the_opposite_stops_at_the_smooth_surface() {
 fn a_vertex_that_is_nowhere_does_not_spoil_the_others() {
     let mut mesh = ball(12);
     mesh.positions_mut()[0] = Vec3::NAN;
-    for kind in filters() {
+    for kind in filters().filter(|kind| !kind.changes_colors()) {
         let id = kind.id.strip_prefix("sculpt.filter_").unwrap();
-        let after = work(filter(id, &mesh), &mesh).go_to(0.5);
+        let after = places(&mut work(filter(id, &mesh), &mesh), 0.5);
         assert!(after[1..].iter().all(|place| place.is_finite()), "{id}");
     }
 }
@@ -258,7 +272,7 @@ fn only_the_borders_of_the_groups_are_relaxed() {
         *group = i32::from(center(face).x > step);
     }
     let groups = held.groups.clone();
-    let after = work(held, &mesh).go_to(0.5);
+    let after = places(&mut work(held, &mesh), 0.5);
     let topology = Topology::new(&mesh);
     let places = mesh.positions().iter().zip(&after);
     let mut moved = 0;
@@ -286,7 +300,7 @@ fn the_whole_shape_changes_around_the_pivot() {
     assert!((volume(&larger) / volume(&mesh) - 8.0).abs() < 1e-3);
     let mut held = filter("scale", &mesh);
     held.center = mesh.position(0);
-    assert_eq!(work(held, &mesh).go_to(0.5)[0], mesh.position(0));
+    assert_eq!(places(&mut work(held, &mesh), 0.5)[0], mesh.position(0));
     let long = with_places(
         &ball(12),
         &ball(12)
