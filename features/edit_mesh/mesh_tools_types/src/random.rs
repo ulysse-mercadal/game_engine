@@ -37,3 +37,23 @@ pub fn random_direction(element: u32, seeds: [u32; 2]) -> Vec3 {
     let side = Vec2::from_angle(turn * TAU) * (1.0 - height * height).max(0.0).sqrt();
     Vec3::new(side.x, side.y, height)
 }
+
+/// A smooth number that looks random, from 0 to 1, always the same at the same place. It changes over a length
+/// of 1.
+///
+/// # Arguments
+///
+/// * `place` - The place.
+pub fn random_bumps(place: Vec3) -> f32 {
+    let low = place.floor();
+    let share = place - low;
+    let share = share * share * (3.0 - 2.0 * share);
+    let corners = (0..8_u32).map(|corner| {
+        let step = [0, 1, 2].map(|axis| (corner >> axis & 1) as f32);
+        let step = Vec3::from(step);
+        let [x, y, z] = (low + step).as_ivec3().to_array().map(|it| it as u32);
+        let near = share * step + (1.0 - share) * (1.0 - step);
+        random_part(x, y.wrapping_mul(7919) ^ z.wrapping_mul(104_729)) * near.element_product()
+    });
+    corners.sum()
+}

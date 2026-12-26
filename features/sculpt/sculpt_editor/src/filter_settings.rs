@@ -1,15 +1,19 @@
 use crate::axes::AxesOf;
 use crate::brush_panel::{number_field, switch};
+use crate::cloth_panel;
 use crate::symmetry_panel::axes;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Icon, Number, Property, choice, tr};
 use engine_api::Extensions;
 use sculpt_editor_types::{SculptFilterKind, sculpt_filters};
+use sculpt_types::{ClothFeel, ClothFilter, FilterEffect};
 
 /// What the filters of a tool change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filtered {
     Shape,
+    /// The shape, that moves as cloth.
+    Cloth,
     Color,
 }
 
@@ -21,6 +25,8 @@ pub struct FilterSettings {
     filter: String,
     /// How much of it comes with the same motion of the mouse.
     pub strength: f32,
+    /// What the cloth is made of.
+    pub cloth: ClothFeel,
     pub axes: [bool; 3],
     pub axes_of: AxesOf,
     /// Whether only the group where the user starts changes.
@@ -29,12 +35,26 @@ pub struct FilterSettings {
 
 impl Filtered {
     /// Every one, in the order of the toolbar.
-    pub const ALL: [Self; 2] = [Self::Shape, Self::Color];
+    pub const ALL: [Self; 3] = [Self::Shape, Self::Cloth, Self::Color];
+
+    /// What a filter changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The filter.
+    pub fn of(kind: &SculptFilterKind) -> Self {
+        match kind.effect {
+            FilterEffect::Shape(_) => Self::Shape,
+            FilterEffect::Cloth(_) => Self::Cloth,
+            FilterEffect::Color(_) => Self::Color,
+        }
+    }
 
     /// What the user reads for the tool. English.
     pub fn label(self) -> &'static str {
         match self {
             Self::Shape => "Filter",
+            Self::Cloth => "Cloth filter",
             Self::Color => "Color filter",
         }
     }
@@ -43,6 +63,7 @@ impl Filtered {
     pub fn title(self) -> &'static str {
         match self {
             Self::Shape => "Filter of the shape",
+            Self::Cloth => "Cloth filter",
             Self::Color => "Color filter",
         }
     }
@@ -51,6 +72,7 @@ impl Filtered {
     pub fn icon(self) -> Icon {
         match self {
             Self::Shape => Icon::Filter,
+            Self::Cloth => Icon::Grid,
             Self::Color => Icon::Material,
         }
     }
@@ -62,7 +84,7 @@ impl Filtered {
     /// * `extensions` - What the plugins provide.
     fn kinds(self, extensions: &Extensions) -> Vec<SculptFilterKind> {
         let mut all = sculpt_filters(extensions);
-        all.retain(|kind| kind.changes_colors() == (self == Self::Color));
+        all.retain(|kind| Self::of(kind) == self);
         all
     }
 }
@@ -78,6 +100,7 @@ impl FilterSettings {
             filtered,
             filter: String::new(),
             strength: 1.0,
+            cloth: ClothFeel::USUAL,
             axes: [true; 3],
             axes_of: AxesOf::default(),
             is_group_only: false,
@@ -116,7 +139,11 @@ impl FilterSettings {
             ..Number::default()
         };
         number_field(ui, tr("Strength"), &mut self.strength, &strength);
-        if self.filtered == Filtered::Shape {
+        if self.filtered == Filtered::Cloth {
+            let is_pushed = matches!(kind.effect, FilterEffect::Cloth(ClothFilter::Push(_)));
+            cloth_panel::matter_fields(ui, is_pushed, &mut self.cloth);
+        }
+        if self.filtered != Filtered::Color {
             axes(ui, tr("Axes"), &mut self.axes);
             self.axes_of.field(ui);
         }

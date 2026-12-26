@@ -2,7 +2,7 @@ use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::{Mat3, Vec3, Vec4};
 use mesh_testing::grid;
 use sculpt_filters_editor::filters;
-use sculpt_types::{FilterWork, SculptEdit, SculptFilter};
+use sculpt_types::{ClothFeel, FilterWork, SculptEdit, SculptFilter};
 use std::sync::Arc;
 
 const RED: Vec4 = Vec4::new(1.0, 0.0, 0.0, 1.0);
@@ -37,6 +37,8 @@ fn work(id: &str, mesh: &EditMesh, free: Vec<f32>) -> FilterWork {
         way: kind.way,
         center: Vec3::ZERO,
         color: RED,
+        cloth: ClothFeel::USUAL,
+        down: Vec3::NEG_Y,
         seed: 0,
         axes: [true; 3],
         to_axes: Mat3::IDENTITY,

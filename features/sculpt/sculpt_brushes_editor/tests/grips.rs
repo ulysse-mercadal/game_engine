@@ -87,6 +87,7 @@ fn held(id: &str, own: [f32; 2], strength: f32) -> SculptBrush {
         reach: kind.reach,
         footprint: kind.footprint,
         grip: kind.grip,
+        cloth: kind.cloth,
         mark: None,
         passes: 1,
         falloff: |distance| 1.0 - distance,

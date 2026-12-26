@@ -2,7 +2,7 @@ use crate::SculptSurface;
 use crate::grip::Hinge;
 use crate::plane::SculptPlane;
 use crate::symmetry::Side;
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 
 /// Where a brush touches the surface, in the space of the mesh.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +74,9 @@ pub struct Dab {
     /// 1 along the axes of the mesh where the surface can move, and 0 along those that are locked. What an effect gives
     /// is multiplied by it, so it is only for those that measure what is already done.
     pub free: Vec3,
+    /// Goes from the directions of the side where the user is to those of this side of the symmetry. An effect that
+    /// changes from place to place uses it to be the same on all of them.
+    pub turn: Mat3,
 }
 
 impl Dab {

@@ -25,6 +25,11 @@ pub struct SculptFilterKind {
 }
 
 impl SculptFilterKind {
+    /// Whether it does the opposite below 0.
+    pub fn goes_both_ways(&self) -> bool {
+        self.way != FilterWay::ByPasses
+    }
+
     /// Whether it changes the colors, and not the shape.
     pub fn changes_colors(&self) -> bool {
         matches!(self.effect, FilterEffect::Color(_))

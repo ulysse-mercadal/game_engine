@@ -15,6 +15,7 @@ const SLIDE: SculptBrush = SculptBrush {
     reach: Reach::Below,
     footprint: Footprint::Ball,
     grip: None,
+    cloth: None,
     passes: 1,
     hardness: 1.0,
     smoothing: 0.0,

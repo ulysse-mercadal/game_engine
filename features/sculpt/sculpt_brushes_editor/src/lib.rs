@@ -1,6 +1,7 @@
 //! The brushes that sculpt.
 
 mod border;
+mod cloth;
 mod limb;
 mod mark;
 mod paint;
@@ -39,5 +40,6 @@ impl EditorPlugin for SculptBrushesEditor {
 pub fn brushes() -> impl Iterator<Item = SculptBrushKind> {
     let all = volume::ALL.into_iter().chain(smooth::ALL);
     let all = all.chain(pull::ALL).chain(tidy::ALL);
-    all.chain(mark::ALL).chain(paint::ALL)
+    let all = all.chain(mark::ALL).chain(paint::ALL);
+    all.chain(cloth::ALL)
 }

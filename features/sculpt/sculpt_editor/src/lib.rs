@@ -8,6 +8,7 @@ mod axes;
 mod brush_panel;
 mod brushes_panel;
 mod change;
+mod cloth_panel;
 mod colors;
 mod command_menu;
 mod cursor;
