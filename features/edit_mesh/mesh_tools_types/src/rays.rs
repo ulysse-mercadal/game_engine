@@ -221,7 +221,8 @@ impl MeshRays {
             match &bounds.inside {
                 Inside::Halves(second) => waiting.extend([*second, index + 1]),
                 Inside::Triangles(range) => {
-                    if let Some(hit) = self.closest(ray, range, distances.start..end) {
+                    let hits = self.hits_in(ray, range, distances.start..end);
+                    if let Some(hit) = hits.min_by(|a, b| a.distance.total_cmp(&b.distance)) {
                         end = hit.distance;
                         nearest = Some(hit);
                     }
@@ -229,6 +230,33 @@ impl MeshRays {
             }
         }
         nearest
+    }
+
+    /// All the faces that a ray meets, on either side, in no order. A face is there once for each of its
+    /// triangles that the ray meets.
+    ///
+    /// # Arguments
+    ///
+    /// * `origin` - Where the ray starts.
+    /// * `direction` - Where it goes. Distances are counted in its length.
+    /// * `distances` - The distances to look at.
+    pub fn all_hits(&self, origin: Vec3, direction: Vec3, distances: Range<f32>) -> Vec<RayHit> {
+        let ray = Ray { origin, direction };
+        let mut hits = Vec::new();
+        let mut waiting: Vec<_> = (0..self.boxes.len().min(1)).collect();
+        while let Some(index) = waiting.pop() {
+            let bounds = &self.boxes[index];
+            if !ray.crosses(bounds, distances.clone()) {
+                continue;
+            }
+            match &bounds.inside {
+                Inside::Halves(second) => waiting.extend([*second, index + 1]),
+                Inside::Triangles(range) => {
+                    hits.extend(self.hits_in(ray, range, distances.clone()))
+                }
+            }
+        }
+        hits
     }
 
     /// The closest place of the surface. `None` if nothing is near enough.
@@ -275,22 +303,28 @@ impl MeshRays {
         nearest
     }
 
-    /// The first triangle that a ray meets among those of a box.
+    /// The triangles that a ray meets among those of a box.
     ///
     /// # Arguments
     ///
     /// * `ray` - The ray.
     /// * `range` - The positions of the triangles.
     /// * `distances` - The distances to look at.
-    fn closest(&self, ray: Ray, range: &Range<usize>, distances: Range<f32>) -> Option<RayHit> {
-        let hits = self.triangles[range.clone()].iter().filter_map(|triangle| {
-            let distance = ray.distance_to(triangle.corners)?;
-            let face = triangle.face;
-            distances
-                .contains(&distance)
-                .then_some(RayHit { face, distance })
-        });
-        hits.min_by(|a, b| a.distance.total_cmp(&b.distance))
+    fn hits_in(
+        &self,
+        ray: Ray,
+        range: &Range<usize>,
+        distances: Range<f32>,
+    ) -> impl Iterator<Item = RayHit> {
+        self.triangles[range.clone()]
+            .iter()
+            .filter_map(move |triangle| {
+                let distance = ray.distance_to(triangle.corners)?;
+                let face = triangle.face;
+                distances
+                    .contains(&distance)
+                    .then_some(RayHit { face, distance })
+            })
     }
 }
 

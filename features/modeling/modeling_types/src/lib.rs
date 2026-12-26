@@ -1,6 +1,7 @@
 //! Contract between the modeling plugin and those that bring a modifier or an operation, or
 //! that show the mesh.
 
+mod check;
 mod edited;
 mod files;
 mod memory;
@@ -14,6 +15,7 @@ mod recipe;
 mod space;
 mod step;
 
+pub use check::{Findings, MeshCheck, MeshCheckKind, MeshChecks, provide_check};
 pub use edited::{EditedMesh, MeshDetails, MeshInEdit};
 pub use files::{MeshFile, MeshFiles};
 pub use memory::Memory;

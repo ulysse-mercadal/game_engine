@@ -1,5 +1,6 @@
 //! What the mouse and the keys do in the view of the workspace.
 
+use crate::analysis::{self, Analysis};
 use crate::area::{self, Mode};
 use crate::cursor_tool::{self, is_for_cursor};
 use crate::display::Display;
@@ -87,12 +88,14 @@ impl ViewTool for ModelingTool {
         };
         if let Some(edited) = state.edited(ctx.world, ctx.selection.main()) {
             let details = ctx.session.get::<Display>().map(|it| it.details);
+            let analysis = ctx.session.get::<Analysis>();
             settings.insert(EditedMesh {
                 object: edited.object,
                 selects: state.selects,
                 sees_through: state.sees_through,
                 scale: state.scale,
                 details: details.unwrap_or_default(),
+                findings: analysis.and_then(Analysis::findings),
             });
         }
     }
@@ -109,6 +112,7 @@ impl ViewTool for ModelingTool {
             shield(ui);
         }
         let edited = state.edited(ctx.world, ctx.selection.main());
+        analysis::follow(ui, ctx, edited.as_ref());
         show_as_edited(ctx, edited.map(|edited| edited.path));
         ctx.session.insert(state);
         is_taken
