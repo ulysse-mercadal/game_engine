@@ -2,10 +2,12 @@
 
 mod area;
 mod area_volume;
+mod around;
 mod change;
 mod dab;
 mod drawn;
 mod drawn_values;
+mod filter;
 mod footprint;
 mod groups;
 mod guard;
@@ -29,6 +31,7 @@ pub use change::SculptChange;
 pub use dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape};
 pub use drawn::{DrawnSource, DrawnSurface};
 pub use drawn_values::DrawnValues;
+pub use filter::{FilterEffect, FilterInput, FilterWay, FilterWork, SculptFilter};
 pub use footprint::Footprint;
 pub use groups::{ShownGroups, group_color, groups_of, new_group};
 pub use guard::{Free, Guard, GuardEffect, GuardInput, depth};
