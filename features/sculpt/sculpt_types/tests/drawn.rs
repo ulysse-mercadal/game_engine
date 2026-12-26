@@ -114,3 +114,26 @@ fn a_fold_keeps_its_vertices_when_it_opens() {
     assert_eq!(vertices[0], vertices[1]);
     assert_eq!(vertices[0].len(), 4);
 }
+
+#[test]
+fn the_mask_that_is_drawn_follows_the_surface() {
+    let mesh = mixed(cube());
+    let mut surface = SculptSurface::new(&mesh);
+    let parts = mesh.parts_to_move(|_| true);
+    let given: Vec<_> = parts.iter().map(|part| &part.corners[..]).collect();
+    let drawn = DrawnSurface::new(&surface, &given);
+    let start = vec![0.0; mesh.count(Domain::Vertex)];
+    let mut masks = drawn.masks(&start);
+    surface.set_mask(&[(2, 0.25), (5, 1.0)]);
+    let mask = surface.mask().unwrap();
+    for (values, changes) in masks.iter_mut().zip(drawn.redraw_mask(mask, &[2, 5])) {
+        for (index, value) in changes {
+            values[index as usize] = value;
+        }
+    }
+    assert_eq!(masks, drawn.masks(mask));
+    for (values, part) in masks.iter().zip(&parts) {
+        let expected = part.vertices.iter().map(|vertex| mask[*vertex as usize]);
+        assert_eq!(*values, expected.collect::<Vec<_>>());
+    }
+}

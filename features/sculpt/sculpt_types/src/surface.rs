@@ -1,8 +1,9 @@
+use crate::SculptChange;
 use crate::dab::VertexShape;
 use crate::marks::Marks;
 use crate::pieces::{Piece, cut};
 use crate::places::{Bounds, Places};
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::Vec3;
 use mesh_tools_types::{Ray, in_parallel};
 use std::ops::Range;
@@ -75,7 +76,7 @@ impl SculptSurface {
     }
 
     /// What is around each element.
-    pub fn topology(&self) -> &Topology {
+    pub fn topology(&self) -> &Arc<Topology> {
         &self.topology
     }
 
@@ -134,6 +135,38 @@ impl SculptSurface {
         }
     }
 
+    /// How much each vertex is kept from being sculpted, from 0 to 1. `None` if all of them are free.
+    pub fn mask(&self) -> Option<&[f32]> {
+        self.mesh.values(Domain::Vertex, names::MASK)
+    }
+
+    /// Changes how much vertices are kept from being sculpted.
+    ///
+    /// # Arguments
+    ///
+    /// * `changes` - The vertices, each one with its new value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have one of the vertices.
+    pub fn set_mask(&mut self, changes: &[(u32, f32)]) {
+        if changes.is_empty() {
+            return;
+        }
+        let mask = self.mesh.values_mut::<f32>(Domain::Vertex, names::MASK);
+        for (vertex, value) in changes {
+            mask[*vertex as usize] = *value;
+        }
+    }
+
+    /// Forgets the mask if all the vertices are free.
+    pub fn tidy_mask(&mut self) {
+        let mask = self.mask();
+        if mask.is_some_and(|mask| mask.iter().all(|value| *value == 0.0)) {
+            self.mesh.remove_values(Domain::Vertex, names::MASK);
+        }
+    }
+
     /// Where the surface looks at each vertex.
     pub(crate) fn normals(&self) -> &[Vec3] {
         &self.normals
@@ -164,8 +197,7 @@ impl SculptSurface {
         }
     }
 
-    /// Moves the vertices that are not where another mesh has them, such as the same one before a stroke. Returns
-    /// the same as [`move_vertices`](Self::move_vertices).
+    /// Becomes another version of the same mesh, such as the one before a stroke. Returns what is drawn in another way.
     ///
     /// # Arguments
     ///
@@ -174,11 +206,37 @@ impl SculptSurface {
     /// # Panics
     ///
     /// Panics if the mesh has fewer vertices.
-    pub fn move_to(&mut self, mesh: &EditMesh) -> Vec<u32> {
+    pub fn move_to(&mut self, mesh: &EditMesh) -> SculptChange {
         let places = (0..).zip(mesh.positions());
         let moves = places.filter(|(vertex, place)| self.position(*vertex) != **place);
         let moves: Vec<_> = moves.map(|(vertex, place)| (vertex, *place)).collect();
-        self.move_vertices(&moves)
+        SculptChange {
+            moved: self.move_vertices(&moves),
+            masked: self.take_mask(mesh),
+        }
+    }
+
+    /// Takes the mask of another version of the same mesh. Returns the vertices that have another one now.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The other version.
+    fn take_mask(&mut self, mesh: &EditMesh) -> Vec<u32> {
+        let new = mesh.values::<f32>(Domain::Vertex, names::MASK);
+        let value = |mask: Option<&[f32]>, vertex: u32| mask.map_or(0.0, |it| it[vertex as usize]);
+        let old = self.mask();
+        if old.is_none() && new.is_none() {
+            return Vec::new();
+        }
+        let vertices = 0..mesh.count(Domain::Vertex) as u32;
+        let changed = vertices.filter(|vertex| value(old, *vertex) != value(new, *vertex));
+        let changed: Vec<_> = changed.collect();
+        let values: Vec<_> = changed.iter().map(|it| (*it, value(new, *it))).collect();
+        match new {
+            Some(_) => self.set_mask(&values),
+            None => _ = self.mesh.remove_values(Domain::Vertex, names::MASK),
+        }
+        changed
     }
 
     /// The first visible face that a ray meets, on either side. `None` if it meets none.

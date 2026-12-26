@@ -88,6 +88,40 @@ impl DrawnSurface {
         parts
     }
 
+    /// The mask of each mesh, in the order that they were given in.
+    ///
+    /// # Arguments
+    ///
+    /// * `mask` - The value of each vertex of the surface.
+    pub fn masks(&self, mask: &[f32]) -> Vec<Vec<f32>> {
+        let mut masks = vec![Vec::new(); self.parts];
+        for vertex in 0..self.ends.len() as u32 {
+            for drawn in self.of(vertex) {
+                let values: &mut Vec<f32> = &mut masks[drawn.part as usize];
+                let index = drawn.index as usize;
+                values.resize(values.len().max(index + 1), 0.0);
+                values[index] = mask[vertex as usize];
+            }
+        }
+        masks
+    }
+
+    /// What to change in the mask of each mesh, as each vertex that is drawn with its new value.
+    ///
+    /// # Arguments
+    ///
+    /// * `mask` - The value of each vertex of the surface.
+    /// * `vertices` - Those that changed.
+    pub fn redraw_mask(&self, mask: &[f32], vertices: &[u32]) -> Vec<Vec<(u32, f32)>> {
+        let mut parts = vec![Vec::new(); self.parts];
+        for vertex in vertices {
+            for drawn in self.of(*vertex) {
+                parts[drawn.part as usize].push((drawn.index, mask[*vertex as usize]));
+            }
+        }
+        parts
+    }
+
     /// What is drawn for a vertex.
     ///
     /// # Arguments
