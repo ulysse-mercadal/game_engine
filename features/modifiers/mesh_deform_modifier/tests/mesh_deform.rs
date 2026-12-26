@@ -128,3 +128,12 @@ fn other_faces_on_the_same_vertices_are_followed() {
         assert!(end.distance(small.position(0)) < 2e-3, "{end}");
     }
 }
+
+#[test]
+fn a_cage_with_too_many_vertices_is_refused() {
+    let cage = ball(50);
+    let deform = MeshDeform::bound(CAGE, cage.positions().to_vec());
+    let places = Places::default().with(CAGE, Affine3A::IDENTITY);
+    let places = places.with_mesh(CAGE, Arc::new(cage));
+    assert!(deform.apply(&ball(100), &places).is_err());
+}
