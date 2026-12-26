@@ -1,0 +1,22 @@
+{
+  "Accentuate": "Accentuer",
+  "At random": "Au hasard",
+  "Bring out details": "Renforcer le détail",
+  "Brings the surface to a sphere around the pivot": "Amène la surface à une sphère autour du pivot",
+  "Evens the faces and keeps the shape": "Égalise les faces et garde la forme",
+  "Inflate": "Gonfler",
+  "Makes only the smallest relief stronger": "Marque davantage le plus petit relief",
+  "Makes ridges and hollows stronger": "Marque davantage les bosses et les creux",
+  "Moves each vertex in or out by chance": "Déplace chaque sommet au hasard",
+  "Moves the surface away from the pivot": "Éloigne la surface du pivot",
+  "Moves the surface outward": "Pousse la surface vers l'extérieur",
+  "Relax": "Détendre",
+  "Relax the borders": "Détendre les limites",
+  "Resize": "Redimensionner",
+  "Smooth out": "Lisser",
+  "Smooth the surface": "Lisser la surface",
+  "Softens the borders of the groups of faces": "Adoucit les limites des groupes de faces",
+  "Softens the details and keeps the volume": "Adoucit les détails et garde le volume",
+  "Softens the whole surface": "Adoucit toute la surface",
+  "Toward a sphere": "Vers une sphère"
+}

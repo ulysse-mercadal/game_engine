@@ -22,7 +22,7 @@ pub struct Target {
 #[derive(Clone, Copy, Debug)]
 pub struct Space {
     pub to_world: Affine3A,
-    to_mesh: Affine3A,
+    pub to_mesh: Affine3A,
     /// The length in the world of a length of 1 in the mesh. The mean of its axes, if they are not the same.
     scale: f32,
 }

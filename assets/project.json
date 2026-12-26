@@ -136,6 +136,7 @@
     "sculpt_areas_editor",
     "sculpt_brushes_editor",
     "sculpt_commands_editor",
+    "sculpt_filters_editor",
     "sculpt_guards_editor",
     "sculpt_editor",
     "paint_editor",

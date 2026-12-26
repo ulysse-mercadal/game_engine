@@ -1,4 +1,4 @@
-use crate::settings::SculptSettings;
+use crate::settings::{Held, SculptSettings};
 use editor_api::egui::{ScrollArea, Ui, vec2};
 use editor_api::ui_kit::{Icon, caption, search, section, tool_line, tr};
 use editor_api::{Panel, PanelContext};
@@ -23,7 +23,7 @@ impl Panel for BrushesPanel {
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let mut all = sculpt_brushes(ctx.extensions);
         let settings = ctx.session.get_or_default::<SculptSettings>();
-        let is_held = settings.area.held(ctx.extensions).is_none();
+        let is_held = settings.held == Held::Brush;
         let current = settings.kind(ctx.extensions).filter(|_| is_held);
         let current = current.map(|kind| kind.id);
         search(ui, tr("Search for a brush"), &mut self.wanted);
@@ -42,7 +42,7 @@ impl Panel for BrushesPanel {
                 let chosen = section(ui, id, tr(look.label), 0.0, content).flatten();
                 if let Some(chosen) = chosen {
                     settings.brush = chosen.to_owned();
-                    settings.area.tool = None;
+                    settings.held = Held::Brush;
                 }
             }
         });

@@ -1,6 +1,7 @@
 use crate::WORKSPACE;
 use crate::actions::Known;
 use crate::area_view;
+use crate::filter_view;
 use crate::hand::{Hand, Sculpting};
 use crate::sculptor::Sculptor;
 use crate::settings::SculptSettings;
@@ -9,7 +10,7 @@ use crate::texture::BrushImages;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
-use engine_api::ResourceMap;
+use engine_api::{Extensions, ResourceMap};
 use paint_editor_types::BRUSH_KEYS;
 use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
 use sculpt_editor_types::{area_tools, sculpt_commands};
@@ -84,12 +85,7 @@ impl ViewTool for SculptTool {
                 let faces = tr_with("{count} faces", &[("count", &faces)]);
                 let help = match sculptor.is_waiting() {
                     true => tr("The mesh is being prepared."),
-                    false => match settings.area.held(ctx.extensions) {
-                        Some(tool) => area_view::help(&tool, tool.shape(settings.area.shape)),
-                        None => {
-                            tr("Shift smooths, Ctrl does the opposite, F size, Shift + F strength")
-                        }
-                    },
+                    false => help(&settings, ctx.extensions),
                 };
                 view_hint(ui, ctx.view.rect, &faces, help, muted);
                 is_taken
@@ -109,6 +105,22 @@ impl ViewTool for SculptTool {
         ctx.session.insert(images);
         is_taken
     }
+}
+
+/// What the mouse and the keys do with what the user holds.
+///
+/// # Arguments
+///
+/// * `settings` - What they chose.
+/// * `extensions` - What the plugins provide.
+fn help(settings: &SculptSettings, extensions: &Extensions) -> &'static str {
+    if let Some(tool) = settings.held_area(extensions) {
+        return area_view::help(&tool, tool.shape(settings.area.shape));
+    }
+    if let Some(filter) = settings.held_filter(extensions) {
+        return filter_view::help(&filter);
+    }
+    tr("Shift smooths, Ctrl does the opposite, F size, Shift + F strength")
 }
 
 /// The key that a shortcut of a plugin takes in the view.

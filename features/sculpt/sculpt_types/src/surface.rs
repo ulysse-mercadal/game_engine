@@ -1,4 +1,5 @@
 use crate::SculptChange;
+use crate::around::{is_on_border, middle_along_groups, middle_around};
 use crate::dab::VertexShape;
 use crate::marks::Marks;
 use crate::nearby::distance_to_triangle;
@@ -222,8 +223,7 @@ impl SculptSurface {
     ///
     /// * `vertex` - The vertex.
     pub fn is_on_border(&self, vertex: u32) -> bool {
-        let mut edges = self.topology.vertex_edges(vertex).iter();
-        edges.any(|edge| self.topology.edge_faces(*edge).count() == 1)
+        is_on_border(&self.topology, vertex)
     }
 
     /// Whether a vertex is between two groups.
@@ -271,23 +271,8 @@ impl SculptSurface {
     ///
     /// * `vertex` - The vertex.
     pub fn along_groups(&self, vertex: u32) -> Option<Vec3> {
-        let groups = self.groups()?;
-        let edges = self.topology.vertex_edges(vertex).iter();
-        if self.is_on_border(vertex) {
-            return None;
-        }
-        let on_border = edges.filter(|edge| {
-            let mut faces = self.topology.edge_faces(**edge);
-            let first = faces.next().map(|face| groups[face as usize]);
-            faces.any(|face| Some(groups[face as usize]) != first)
-        });
-        let (mut sum, mut count) = (Vec3::ZERO, 0.0);
-        for edge in on_border {
-            let [a, b] = self.mesh.edges()[*edge as usize];
-            sum += self.position(if a == vertex { b } else { a });
-            count += 1.0;
-        }
-        (count > 0.0).then(|| sum / count)
+        let places = self.mesh.positions();
+        middle_along_groups(&self.mesh, &self.topology, self.groups()?, vertex, places)
     }
 
     /// Forgets the mask if all the vertices are free, and the groups if no face is in one.
@@ -315,21 +300,7 @@ impl SculptSurface {
     /// * `vertex` - The vertex.
     /// * `positions` - Where each vertex is.
     pub(crate) fn around(&self, vertex: u32, positions: &[Vec3]) -> Option<Vec3> {
-        let mut sums = [(Vec3::ZERO, 0); 2];
-        for edge in self.topology.vertex_edges(vertex) {
-            let faces = self.topology.edge_faces(*edge).count();
-            let [a, b] = self.mesh.edges()[*edge as usize];
-            let other = positions[if a == vertex { b } else { a } as usize];
-            let (sum, count) = &mut sums[usize::from(faces == 1)];
-            if faces > 0 {
-                *sum += other;
-                *count += 1;
-            }
-        }
-        match sums {
-            [(_, 0), (_, 0..=2)] => None,
-            [(sum, count), (_, 0)] | [_, (sum, count)] => Some(sum / count as f32),
-        }
+        middle_around(&self.mesh, &self.topology, vertex, positions)
     }
 
     /// Becomes another version of the same mesh, such as the one before a stroke. Returns what is drawn in another way.
