@@ -25,8 +25,8 @@ pub struct Whole {
 }
 
 pub enum WholeChange {
-    Filter(Filtering),
-    Transform(Transforming),
+    Filter(Box<Filtering>),
+    Transform(Box<Transforming>),
 }
 
 impl Hand<'_, '_> {

@@ -12,7 +12,7 @@ const SAME_WAY: f32 = 0.5;
 
 /// What the brush does with a border.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Change {
+pub enum Change {
     Bend,
     Twist,
     Enlarge,
@@ -61,11 +61,21 @@ pub const OWN: [OwnSetting; 1] = [OwnSetting {
 ///
 /// * `input` - Where the brush is.
 pub fn grip(input: &GripInput) -> Vec<Gripped> {
+    held(input, Change::of(input.own))
+}
+
+/// The same, for what the brush does with it.
+///
+/// # Arguments
+///
+/// * `input` - Where the brush is.
+/// * `change` - What it does.
+pub fn held(input: &GripInput, change: Change) -> Vec<Gripped> {
     let GripInput {
         surface,
         center,
         radius,
-        own,
+        ..
     } = *input;
     let Some(first) = nearest_on_border(surface, center, radius) else {
         return Vec::new();
@@ -73,7 +83,6 @@ pub fn grip(input: &GripInput) -> Vec<Gripped> {
     let border = border_from(surface, first);
     let inward = inward(surface, &border);
     let whole = whole(surface, &border, &inward);
-    let change = Change::of(own);
     let hinge = |vertex: &u32| {
         let hinge = match change {
             Change::Twist => whole,
@@ -168,6 +177,17 @@ fn spread(
 /// * `sample` - The vertex.
 /// * `dab` - Where the brush is.
 pub fn change(sample: &SculptSample, dab: &Dab) -> Vec3 {
+    changed(sample, dab, Change::of(dab.own))
+}
+
+/// Does something with the border.
+///
+/// # Arguments
+///
+/// * `sample` - The vertex.
+/// * `dab` - Where the brush is.
+/// * `change` - What to do.
+pub fn changed(sample: &SculptSample, dab: &Dab, change: Change) -> Vec3 {
     let Hinge {
         center,
         axis,
@@ -179,7 +199,7 @@ pub fn change(sample: &SculptSample, dab: &Dab) -> Vec3 {
         let turn = Quat::from_axis_angle(axis, angle * sample.weight);
         (turn * offset - offset) / sample.weight
     };
-    match Change::of(dab.own) {
+    match change {
         Change::Bend | Change::Twist if axis == Vec3::ZERO => Vec3::ZERO,
         Change::Bend => turned(drag.dot(dab.normal) / dab.place.radius),
         Change::Twist => turned(dab.turn_around(axis) * dab.strength),

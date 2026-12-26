@@ -666,7 +666,7 @@ impl Hand<'_, '_> {
     }
 
     /// Takes along what the brush touched first, at the same distance from the eye. Only the last place of a frame
-    /// counts.
+    /// counts. Cloth depends on all of those before it too, so they are kept for it.
     ///
     /// # Arguments
     ///
@@ -689,7 +689,9 @@ impl Hand<'_, '_> {
             );
         }
         active.action.turn = active.turn;
-        active.action.go_back(1);
+        if active.action.cloth.is_none() {
+            active.action.go_back(1);
+        }
         self.touch(active, &Cursor { center, ..start }, active.pressure);
     }
 
