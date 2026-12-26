@@ -2,23 +2,30 @@ use crate::common::{membership, selected, with_selection};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
-use mesh_tools_types::{Selection, edge_ring};
+use glam::Vec3;
+use mesh_tools_types::{Selection, edge_ring, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) const MAX_CUTS: u32 = 500;
 
-/// Cuts the selected edges, and the faces between them.
+/// Cuts the selected edges, and the faces between them, which can become round.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.subdivide")]
 pub struct Subdivide {
     /// How many times each edge is cut.
     pub cuts: u32,
+    /// How much the new vertices follow a round surface that goes through the old ones: 0 for the flat faces as
+    /// they were, 1 for about a ball from a cube. Faces with more than four sides only follow at their border.
+    pub smoothness: f32,
 }
 
 impl Default for Subdivide {
     fn default() -> Self {
-        Self { cuts: 1 }
+        Self {
+            cuts: 1,
+            smoothness: 0.0,
+        }
     }
 }
 
@@ -30,7 +37,11 @@ impl Operation for Subdivide {
         }
         let cuts = self.cuts.clamp(1, MAX_CUTS);
         let part = |_, cut: u32| (cut + 1) as f32 / (cuts + 1) as f32;
-        let cut = cut_edges(mesh, &selection.edges, cuts, part)?;
+        let cut = cut_and_shape(mesh, &selection.edges, cuts, part, |builder| {
+            if self.smoothness != 0.0 {
+                make_round(builder, self.smoothness);
+            }
+        })?;
         let edges = [cut.pieces, cut.lines].concat();
         let edges = membership(cut.mesh.count(Domain::Edge), edges);
         let selection = Selection::of_edges(&cut.mesh, |edge| edges[edge as usize]);
@@ -102,6 +113,39 @@ impl Operation for LoopCut {
     }
 }
 
+/// Moves the new vertices of a mesh towards a round surface. Each one goes to the middle of the planes that touch
+/// the surface at the old vertices that it comes from, so faces that are side by side stay together. Edges
+/// without a face stay straight.
+///
+/// # Arguments
+///
+/// * `builder` - The mesh, which starts with the vertices of its source.
+/// * `smoothness` - How far they go. 1 for all the way.
+fn make_round(builder: &mut MeshBuilder, smoothness: f32) {
+    let mesh = builder.source();
+    let topology = Topology::new(mesh);
+    let is_wire = |(edge, _): &(u32, _)| topology.edge_corners(*edge).is_empty();
+    let wires = (0..).zip(mesh.edges()).filter(is_wire);
+    let wires: HashSet<_> = wires.flat_map(|(_, [a, b])| [[*a, *b], [*b, *a]]).collect();
+    let normals = thickness_directions(mesh, &topology, |_| true);
+    let normals = normals.into_iter().map(Vec3::normalize_or_zero);
+    let normals: Vec<_> = normals.collect();
+    for vertex in mesh.count(Domain::Vertex)..builder.vertex_count() {
+        let vertex = vertex as u32;
+        let place = builder.position(vertex);
+        let source = builder.vertex_source(vertex);
+        let ends: Vec<_> = source.parts().map(|(end, _)| end).collect();
+        if <[u32; 2]>::try_from(ends).is_ok_and(|ends| wires.contains(&ends)) {
+            continue;
+        }
+        let moved = source.sum(|old| {
+            let normal = normals[old];
+            normal * (mesh.position(old as u32) - place).dot(normal)
+        });
+        builder.set_position(vertex, place + moved * smoothness);
+    }
+}
+
 pub(crate) struct Cut {
     pub mesh: EditMesh,
     /// What the edges that were cut became.
@@ -131,6 +175,29 @@ pub(crate) fn cut_edges(
     edges: &[bool],
     cuts: u32,
     part: impl Fn(u32, u32) -> f32,
+) -> Result<Cut, OperationError> {
+    cut_and_shape(mesh, edges, cuts, part, |_| {})
+}
+
+/// The same as [`cut_edges`], and moves the new vertices.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `edges` - Whether to cut each edge.
+/// * `cuts` - How many times to cut each of them.
+/// * `part` - Gives where each cut is on an edge, from 0 to 1.
+/// * `shape` - Moves them. The first vertices are those of the mesh.
+///
+/// # Errors
+///
+/// Fails if the mesh would be too large.
+fn cut_and_shape(
+    mesh: &EditMesh,
+    edges: &[bool],
+    cuts: u32,
+    part: impl Fn(u32, u32) -> f32,
+    shape: impl FnOnce(&mut MeshBuilder),
 ) -> Result<Cut, OperationError> {
     if size_once_cut(mesh, edges, cuts as usize) > LARGEST {
         return Err(OperationError::too_large());
@@ -164,6 +231,7 @@ pub(crate) fn cut_edges(
             _ => cutter.polygon(index),
         }
     }
+    shape(&mut cutter.builder);
     Ok(Cut {
         lines: cutter.new,
         mesh: cutter.builder.finish(),
