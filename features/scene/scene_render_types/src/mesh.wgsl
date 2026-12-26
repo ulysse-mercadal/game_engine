@@ -10,6 +10,8 @@ struct Vertex {
     @location(5) row_z: vec4f,
     /// Bit of the layer of the object.
     @location(6) layer: u32,
+    /// As it is written for a screen.
+    @location(7) color: vec4f,
 }
 
 struct Fragment {
@@ -18,6 +20,19 @@ struct Fragment {
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
     @location(3) @interpolate(flat, either) layer: u32,
+    /// Multiplies the light that the material gives back.
+    @location(4) color: vec3f,
+}
+
+/// How the numbers of a color look on a screen, as light.
+///
+/// # Arguments
+///
+/// * `color` - The numbers, from 0 to 1.
+fn to_linear(color: vec3f) -> vec3f {
+    let low = color / 12.92;
+    let high = pow((color + 0.055) / 1.055, vec3f(2.4));
+    return select(high, low, color <= vec3f(0.04045));
 }
 
 /// Places a vertex in the world. Normals follow the cofactors of the matrix, so that they stay
@@ -34,7 +49,7 @@ fn vertex(in: Vertex) -> Fragment {
         dot(cross(in.row_x.xyz, in.row_y.xyz), in.normal),
     );
     let clip = view.projection * vec4f(position, 1.0);
-    return Fragment(clip, position, normal, in.uv, in.layer);
+    return Fragment(clip, position, normal, in.uv, in.layer, to_linear(in.color.rgb));
 }
 
 /// Gives a normal a length of 1. A mesh can have vertices without a normal: it stays 0, and

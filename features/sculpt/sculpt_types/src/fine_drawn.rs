@@ -1,6 +1,6 @@
 use crate::surface::compute;
 use crate::{DrawnSource, DrawnValues, FineSurface, group_color};
-use edit_mesh_types::{Domain, names};
+use edit_mesh_types::{Domain, drawn_color, names};
 use glam::Vec3;
 use mesh_detail_types::CornerLook;
 use scene_types::{Mesh, MeshChange, Vertex};
@@ -303,6 +303,7 @@ fn vertex(corner: (Vec3, CornerLook)) -> Vertex {
         position: place.to_array(),
         normal: look.normal.to_array(),
         uv: look.uv.to_array(),
+        color: drawn_color(look.color),
     }
 }
 

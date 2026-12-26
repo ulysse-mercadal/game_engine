@@ -13,6 +13,8 @@ const LARGEST_TURN: f32 = 0.7;
 const MOST_TRIANGLES: usize = 64;
 /// How much a normal that turns counts, next to a surface that moves by the length of the edge.
 const SHADING: f32 = 0.25;
+/// The same for a color that becomes its opposite.
+const COLORING: f32 = 0.5;
 /// Prefers short edges where nothing changes, so that triangles do not become thin.
 const LENGTH: f32 = 1e-4;
 
@@ -359,7 +361,9 @@ impl<'a> Surface<'a> {
                 };
                 let slide = (Vec2::from(point.uv) - Vec2::from(there.uv)) * texture;
                 let turn = Vec3::from(point.normal).distance(there.normal.into());
-                let change = distance.max(slide.length()).max(turn * length * SHADING);
+                let tint = tint(point.color, there.color);
+                let look = (turn * SHADING).max(tint * COLORING) * length;
+                let change = distance.max(slide.length()).max(look);
                 largest = largest.max(change);
                 if largest >= most {
                     return largest;
@@ -463,6 +467,17 @@ fn length_of_texture(triangles: &[Triangle]) -> Vec2 {
         .into()
 }
 
+/// How different two colors are on a screen, from 0 to 1.
+///
+/// # Arguments
+///
+/// * `one` - The first color.
+/// * `other` - The other one.
+fn tint(one: [u8; 4], other: [u8; 4]) -> f32 {
+    let differences = one.iter().zip(other).map(|(a, b)| a.abs_diff(b));
+    f32::from(differences.max().unwrap_or_default()) / 255.0
+}
+
 /// For each item, the first one that is the same.
 ///
 /// # Arguments
@@ -495,6 +510,7 @@ fn vertex_bytes(vertex: Vertex) -> [u8; size_of::<Vertex>()] {
         position: vertex.position.map(|value| value + 0.0),
         normal: vertex.normal.map(|value| value + 0.0),
         uv: vertex.uv.map(|value| value + 0.0),
+        color: vertex.color,
     };
     let mut bytes = [0; size_of::<Vertex>()];
     bytes.copy_from_slice(bytes_of(&vertex));

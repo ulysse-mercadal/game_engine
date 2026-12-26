@@ -12,7 +12,7 @@ struct Pass {
 @fragment
 fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
     let width = max(length(dpdx(in.position)), length(dpdy(in.position)));
-    var point = surface(SurfaceInput(in.position, unit(in.normal), in.uv));
+    var point = surface(SurfaceInput(in.position, unit(in.normal), in.uv, in.color));
     if !point.visible {
         discard;
     }

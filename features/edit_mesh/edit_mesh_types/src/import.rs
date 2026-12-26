@@ -2,7 +2,7 @@ use crate::{
     Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, Topology, Weights, names,
 };
 use glam::{Vec2, Vec3};
-use scene_types::Mesh;
+use scene_types::{Mesh, Vertex, light_of};
 
 /// Vertices this close are at the same place, for a mesh with a size of one.
 const SAME_PLACE: f32 = 1e-6;
@@ -77,6 +77,13 @@ impl EditMesh {
         let uvs: Vec<_> = vertices.clone().map(|it| Vec2::from(it.uv)).collect();
         if uvs.iter().any(|uv| *uv != Vec2::ZERO) {
             result.store(Domain::Corner, names::UV, uvs);
+        }
+        if vertices.clone().any(|it| it.color != Vertex::WHITE) {
+            let colors = vertices.clone().map(|it| {
+                let [red, green, blue, _] = it.color;
+                light_of([red, green, blue]).extend(1.0)
+            });
+            result.store(Domain::Corner, names::COLOR, colors.collect::<Vec<_>>());
         }
         let normals: Vec<_> = vertices.map(|it| Vec3::from(it.normal)).collect();
         result.read_smoothness(&normals);

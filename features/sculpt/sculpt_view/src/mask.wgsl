@@ -7,7 +7,7 @@ struct Vertex {
     @location(4) row_y: vec4f,
     @location(5) row_z: vec4f,
     @location(6) layer: u32,
-    @location(7) mask: f32,
+    @location(8) mask: f32,
 }
 
 struct Fragment {

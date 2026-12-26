@@ -1,3 +1,4 @@
+use crate::paint::drawn_color;
 use crate::polygon::along_diagonal;
 use crate::{Domain, EditMesh, Topology, names, newell_normal, triangulate};
 use glam::{Vec2, Vec3};
@@ -29,7 +30,7 @@ struct PartBuilder {
     sources: Vec<u32>,
     faces: Vec<u32>,
     corners: Vec<u32>,
-    known: HashMap<(Source, [u32; 5]), u32>,
+    known: HashMap<(Source, [u32; 6]), u32>,
 }
 
 impl EditMesh {
@@ -154,6 +155,7 @@ impl EditMesh {
     ) -> Vec<MeshPart> {
         let uvs = self.drawn_uv();
         let uvs = uvs.and_then(|name| self.values::<Vec2>(Domain::Corner, name));
+        let paint = self.paint();
         let mut parts: BTreeMap<usize, PartBuilder> = BTreeMap::new();
         for (index, corners) in self.faces().enumerate() {
             let face = index as u32;
@@ -165,9 +167,15 @@ impl EditMesh {
             let drawn = corners.indices().map(|corner| {
                 let corner = corner as usize;
                 let vertex = vertices[corner - corners.indices().start as usize];
-                let uv = uvs.map_or(Vec2::ZERO, |uvs| uvs[corner]);
+                let color = paint.map(|paint| paint.at(corner as u32, vertex));
                 let source = (vertex, smooth.map(|smooth| smooth[corner]));
-                let index = part.vertex(source, self.position(vertex), normals[corner], uv);
+                let drawn = Vertex {
+                    position: self.position(vertex).to_array(),
+                    normal: normals[corner].to_array(),
+                    uv: uvs.map_or(Vec2::ZERO, |uvs| uvs[corner]).to_array(),
+                    color: color.map_or(Vertex::WHITE, drawn_color),
+                };
+                let index = part.vertex(source, drawn);
                 if smooth.is_some() && index as usize == part.corners.len() {
                     part.corners.push(corner as u32);
                 }
@@ -213,25 +221,20 @@ impl PartBuilder {
     /// # Arguments
     ///
     /// * `source` - What it comes from.
-    /// * `position` - Where it is.
-    /// * `normal` - The direction that light sees there.
-    /// * `uv` - The texture coordinates there.
-    fn vertex(&mut self, source: Source, position: Vec3, normal: Vec3, uv: Vec2) -> u32 {
+    /// * `vertex` - The vertex.
+    fn vertex(&mut self, source: Source, vertex: Vertex) -> u32 {
         let look = match source.1 {
-            Some(_) => Vec3::ZERO,
-            None => normal,
+            Some(_) => [0.0; 3],
+            None => vertex.normal,
         };
-        let [x, y, z] = look.to_array().map(f32::to_bits);
-        let [u, v] = uv.to_array().map(f32::to_bits);
+        let [x, y, z] = look.map(f32::to_bits);
+        let [u, v] = vertex.uv.map(f32::to_bits);
+        let look = [x, y, z, u, v, u32::from_le_bytes(vertex.color)];
         let next = self.vertices.len() as u32;
-        let index = *self.known.entry((source, [x, y, z, u, v])).or_insert(next);
+        let index = *self.known.entry((source, look)).or_insert(next);
         if index == next {
             self.sources.push(source.0);
-            self.vertices.push(Vertex {
-                position: position.to_array(),
-                normal: normal.to_array(),
-                uv: uv.to_array(),
-            });
+            self.vertices.push(vertex);
         }
         index
     }
