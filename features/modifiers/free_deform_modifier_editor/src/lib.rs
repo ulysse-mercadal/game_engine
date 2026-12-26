@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_choices};
 
 const COMPONENT: &str = "modifier.free_deform";
 
@@ -33,7 +33,7 @@ fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Handle)
         .named("Free deformation")
         .added_elsewhere()
-        .field(FieldLook::new("anchors", "Group of the anchors"))
+        .field(FieldLook::new("anchors", "Group of the anchors").choices(group_choices))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 200.0))
         .main(&["anchors"])
 }

@@ -6,7 +6,9 @@ use bound::BoundArmature;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierBinding, ModifierBindings, ModifierLook, ModifierLooks};
+use modeling_editor_types::{
+    ModifierBinding, ModifierBindings, ModifierLook, ModifierLooks, group_field,
+};
 
 const COMPONENT: &str = "modifier.armature";
 
@@ -50,6 +52,6 @@ fn look() -> ComponentLook {
                 .at_least(0.0),
         )
         .field(FieldLook::new("keeps_volume", "Keep the volume"))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["skeleton"])
 }
