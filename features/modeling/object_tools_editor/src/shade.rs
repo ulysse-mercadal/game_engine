@@ -2,6 +2,7 @@ use crate::targets::with_mesh;
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, names};
+use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
 use mesh_tools_types::sharp_edges;
