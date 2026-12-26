@@ -1111,41 +1111,69 @@ fn edges_slide_when_the_key_is_pressed_twice() {
     }
 }
 
-/// The user cuts a cube along what they see of a ball inside of it.
-#[test]
-fn a_mesh_is_cut_along_the_outline_of_another_object() {
-    let mut window = open_modeling();
-    press(&mut window, Modifiers::SHIFT, Key::A);
-    click(&mut window, "Sphère");
-    wait(&mut window);
-    let ball = main_object(&mut window);
-    let world = window.state_mut().world_mut();
-    world.get_mut::<Transform>(ball).unwrap().scale = Vec3::splat(0.4);
+/// Adds a shape at the origin, and returns it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the user clicks to add it.
+fn add_shape(window: &mut Window, name: &str) -> Entity {
     window.hover_at(OVER);
-    press(&mut window, Modifiers::SHIFT, Key::A);
-    click(&mut window, "Cube");
-    wait(&mut window);
-    let cube = main_object(&mut window);
-    window.hover_at(OVER);
-    press(&mut window, Modifiers::NONE, Key::Period);
-    window.state_mut().selection().select_all([ball, cube]);
-    press(&mut window, Modifiers::NONE, Key::Tab);
-    press(&mut window, Modifiers::NONE, Key::Num3);
-    let before = mesh(&mut window);
-    click(&mut window, "Maillage");
-    click(&mut window, "Couper le long du contour des autres objets");
-    let after = mesh(&mut window);
+    press(window, Modifiers::SHIFT, Key::A);
+    click(window, name);
+    wait(window);
+    main_object(window)
+}
+
+/// Cuts the mesh of the last object along the others, and returns the area of what is inside. Then the
+/// cut is undone.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `objects` - The objects.
+fn area_in_outlines(window: &mut Window, objects: &[Entity]) -> f32 {
+    window
+        .state_mut()
+        .selection()
+        .select_all(objects.iter().copied());
+    window.run_steps(1);
+    let before = mesh(window);
+    click(window, "Maillage");
+    click(window, "Couper le long du contour des autres objets");
+    let after = mesh(window);
     let inside: Vec<_> = Selection::of(&after).elements(Domain::Face).collect();
-    assert!(!inside.is_empty());
     assert_eq!(
         after.count(Domain::Face),
         before.count(Domain::Face) + inside.len()
     );
-    let area = |faces: &[u32]| -> f32 {
-        let areas = faces.iter().map(|it| after.face_area_normal(*it));
-        areas.map(|area| area.length() / 2.0).sum()
+    undo(window);
+    assert!(Arc::ptr_eq(&mesh(window), &before));
+    let areas = inside.iter().map(|it| after.face_area_normal(*it));
+    areas.map(|area| area.length() / 2.0).sum()
+}
+
+/// The user cuts a cube along what they see of a ball inside of it, then of two balls that overlap. One
+/// of them is mirrored.
+#[test]
+fn a_mesh_is_cut_along_the_outline_of_other_objects() {
+    let mut window = open_modeling();
+    let ball = add_shape(&mut window, "Sphère");
+    let mirrored = add_shape(&mut window, "Icosphère");
+    let world = window.state_mut().world_mut();
+    world.get_mut::<Transform>(ball).unwrap().scale = Vec3::splat(0.4);
+    *world.get_mut::<Transform>(mirrored).unwrap() = Transform {
+        translation: Vec3::Y * 0.05,
+        scale: Vec3::new(-0.4, 0.4, 0.4),
+        ..Transform::default()
     };
-    assert!(area(&inside) < 1.0);
-    undo(&mut window);
-    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    let cube = add_shape(&mut window, "Cube");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Period);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    let one = area_in_outlines(&mut window, &[ball, cube]);
+    assert!(one > 0.0 && one < 1.0, "{one}");
+    let both = area_in_outlines(&mut window, &[ball, mirrored, cube]);
+    assert!(both > one && both < one * 1.5, "{both} is not over {one}");
 }
