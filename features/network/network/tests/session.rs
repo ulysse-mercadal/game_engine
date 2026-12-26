@@ -79,13 +79,23 @@ impl Party {
     ///
     /// * `script` - Text of the script.
     fn new(script: &str) -> Self {
+        Self::at(ANY_PORT, script)
+    }
+
+    /// A server alone, at an address.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - Where it listens.
+    /// * `script` - Text of the script.
+    fn at(address: &str, script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("game.lua"), script).unwrap();
         let mut party = Self {
             games: Vec::new(),
             folder,
         };
-        party.add(Launch::Host(ANY_PORT.to_owned()));
+        party.add(Launch::Host(address.to_owned()));
         party.run(1);
         party
     }
@@ -430,8 +440,11 @@ fn a_client_starts_before_its_first_message() {
 
 #[test]
 fn a_new_script_can_choose_another_transport() {
-    let mut party = Party::with_clients(EXAMPLE, 2);
+    let (mut party, other) = party_and_listener();
+    drop(other);
+    party.join();
     change_script(&mut party, &EXAMPLE.replace("udp", "tcp"));
+    assert_eq!(status(&party.games[0]).protocol.unwrap().transport, "tcp");
     for client in &party.games[1..] {
         assert_eq!(status(client).state, LinkState::Connected);
     }
@@ -440,15 +453,22 @@ fn a_new_script_can_choose_another_transport() {
 }
 
 /// A party that plays over UDP, and another program that listens over TCP at the address of
-/// the server. Windows keeps some TCP ports for itself, even if they are free over UDP, so
-/// several parties may be needed.
+/// the server. The system chooses the port over TCP, because Windows keeps many ports for
+/// itself there, even if they are free over UDP. The other way around happens too: the ports
+/// that do not work stay taken, for the system to give another one.
 fn party_and_listener() -> (Party, TcpListener) {
-    let parties = (0..20).map(|_| Party::with_clients(EXAMPLE, 1));
-    let mut found = parties.filter_map(|party| {
-        let listener = TcpListener::bind(status(&party.games[0]).address).ok()?;
-        Some((party, listener))
-    });
-    found.next().expect("some port is free over TCP")
+    let mut taken = Vec::new();
+    for _ in 0..100 {
+        let listener = TcpListener::bind(ANY_PORT).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let mut party = Party::at(&address, EXAMPLE);
+        if status(&party.games[0]).state == LinkState::Listening {
+            party.join();
+            return (party, listener);
+        }
+        taken.push(listener);
+    }
+    panic!("no port is free over both");
 }
 
 /// Another program listens at the address that the new transport needs. Nobody waits
