@@ -1,3 +1,4 @@
+use crate::lightener::Lightener;
 use crate::mipmaps::Mipmapper;
 use crate::objects::Objects;
 use crate::uploads::Uploader;
@@ -5,9 +6,10 @@ use bytemuck::cast_slice;
 use engine_api::ecs::Definition;
 use engine_api::{Assets, Extensions};
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
-use render_api::{ExtractContext, Extractor, RenderError};
+use render_api::{ExtractContext, Extractor, RenderError, Viewpoint};
 use scene_render_types::{
-    Batch, DeformedMeshes, Frustum, InstanceData, MeshDeformers, SceneMeshes, viewpoint,
+    Batch, DeformedMeshes, Detail, Frustum, InstanceData, MeshDeformers, SceneMeshes, Sharpness,
+    viewpoint,
 };
 use scene_types::DRAWN_OBJECTS;
 use std::ops::Range;
@@ -29,12 +31,23 @@ impl Extractor for ExtractMeshes {
         let sending = std::mem::take(ctx.sending);
         let uploads = uploads.unwrap_or_default();
         let mut mipmapper = ctx.inputs.remove::<Mipmapper>();
-        let mut uploader = Uploader::new(ctx.device, ctx.queue, sending, uploads, &mut mipmapper);
+        let mut lightener = ctx.inputs.remove::<Lightener>().unwrap_or_default();
+        lightener.follow(ctx.world);
+        let mut uploader = Uploader::new(
+            ctx.device,
+            ctx.queue,
+            sending,
+            uploads,
+            &mut mipmapper,
+            &mut lightener,
+        );
 
         let mut objects = ctx.inputs.remove::<Objects>().unwrap_or_default();
         let changed = objects.update(ctx, &deformed, |name| uploader.mesh(&assets, name));
         let [width, height] = ctx.size.map(|side| side.max(1) as f32);
-        let frustum = viewpoint(ctx).map(|eye| Frustum::new(&eye, width / height));
+        let eye = viewpoint(ctx);
+        let frustum = eye.map(|eye| Frustum::new(&eye, width / height));
+        let levels = eye.map(|eye| choose_levels(ctx, &objects, &eye));
         let mut drawn = 0;
         let batches = objects.groups.iter().filter_map(|group| {
             let all = group.instances.clone();
@@ -57,17 +70,42 @@ impl Extractor for ExtractMeshes {
         if let Some(mipmapper) = mipmapper {
             ctx.inputs.insert(mipmapper);
         }
+        ctx.inputs.insert(lightener);
         ctx.counts.insert(DRAWN_OBJECTS, drawn as u64);
         ctx.inputs.insert(SceneMeshes {
             instances: write_instances(ctx, buffer, &objects.instances, changed),
             entities: objects.entities.clone(),
             bounds: objects.bounds.clone(),
+            levels: levels.unwrap_or_default(),
             batches,
             uploads,
         });
         ctx.inputs.insert(objects);
         Ok(())
     }
+}
+
+/// Which version of its mesh each instance shows. The last ones are left out if they show the whole one.
+///
+/// # Arguments
+///
+/// * `ctx` - The settings and the size of the view.
+/// * `objects` - What there is to draw.
+/// * `eye` - Where it is seen from.
+fn choose_levels(ctx: &ExtractContext, objects: &Objects, eye: &Viewpoint) -> Vec<u8> {
+    let detail = ctx.settings.get::<Detail>().copied().unwrap_or_default();
+    let sharpness = Sharpness::new(eye, ctx.size[1], detail);
+    let mut levels = Vec::new();
+    for group in &objects.groups {
+        let Some(mesh) = group.uploaded.as_ref().filter(|it| it.levels.len() > 1) else {
+            continue;
+        };
+        let instances = group.instances.start as usize..group.instances.end as usize;
+        levels.resize(instances.start, 0);
+        let bounds = objects.bounds[instances].iter();
+        levels.extend(bounds.map(|bounds| sharpness.level(mesh, *bounds)));
+    }
+    levels
 }
 
 /// The meshes that plugins replace. If several plugins replace meshes of the same

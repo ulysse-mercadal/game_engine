@@ -9,6 +9,7 @@ use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
 use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
+use scene_render_types::Detail;
 use scene_types::{
     Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, Image, Layer, Material,
     MaterialImages, Mesh, MeshInstance, Transform, Transparency,
@@ -221,6 +222,48 @@ fn the_closest_object_hides_the_others() {
         front.unwrap().translation = Vec3::Z * -3.0;
         let [r, g, _] = studio.center();
         assert!(g > 150 && r == 0, "{r} {g}");
+    });
+}
+
+/// The triangles that a frame draws, once every version of the meshes is there.
+///
+/// # Arguments
+///
+/// * `studio` - What draws.
+fn triangles(studio: &mut Studio) -> u64 {
+    studio.render();
+    let failures = studio.engine.settle();
+    assert!(failures.is_empty(), "{failures:?}");
+    studio.render();
+    studio.renderer.stats().triangles()
+}
+
+#[test]
+fn small_objects_are_lighter_and_look_the_same() {
+    with_every_api(|studio| {
+        studio.sun(Vec3::new(-1.0, -1.0, -1.0), 3.0);
+        studio.material("white", matte(Vec3::ONE));
+        let camera = studio.camera(Vec3::Z * 0.8);
+        let ball = studio.object("ball", "white", Transform::default());
+        let whole = triangles(studio);
+        let place = studio.engine.world_mut().get_mut::<Transform>(camera);
+        place.unwrap().translation = Vec3::Z * 15.0;
+        let light = triangles(studio);
+        assert!(light * 8 < whole, "{light} {whole}");
+        let image = studio.render();
+        studio.renderer.settings.insert(Detail { error: 0.0 });
+        let sharp = studio.render();
+        assert_eq!(studio.renderer.stats().triangles(), whole);
+        let differences = image.iter().zip(&sharp).filter(|(a, b)| {
+            let mut sides = a.iter().zip(*b);
+            sides.any(|(a, b)| a.abs_diff(*b) > 40)
+        });
+        assert!(differences.count() <= 12);
+        studio.renderer.settings.remove::<Detail>();
+        let place = studio.engine.world_mut().get_mut::<Transform>(ball);
+        place.unwrap().scale = Vec3::splat(15.0);
+        studio.render();
+        assert!(studio.renderer.stats().triangles() > light);
     });
 }
 

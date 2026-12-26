@@ -1,4 +1,5 @@
 use crate::images::{missing_areas, update_image, upload_image};
+use crate::lightener::Lightener;
 use crate::mipmaps::Mipmapper;
 use bytemuck::{bytes_of, cast_slice};
 use engine_api::Assets;
@@ -9,8 +10,8 @@ use render_api::wgpu::{
     Device, Queue,
 };
 use scene_render_types::{
-    GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, Sphere,
-    Uploads, material_layout,
+    GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, Levels, MaterialKey, MaterialUniform,
+    Sphere, Uploads, material_layout,
 };
 use scene_types::{Image, Material, Mesh, Transparency, Vertex};
 use std::collections::HashMap;
@@ -29,6 +30,7 @@ pub struct Uploader<'a> {
     layout: BindGroupLayout,
     /// Made once, when the first image is sent.
     mipmapper: &'a mut Option<Mipmapper>,
+    lightener: &'a mut Lightener,
 }
 
 impl<'a> Uploader<'a> {
@@ -41,12 +43,14 @@ impl<'a> Uploader<'a> {
     /// * `sending` - How much can be sent in this frame.
     /// * `old` - What the frame before used.
     /// * `mipmapper` - Kept from one frame to the next. It is made when it is first needed.
+    /// * `lightener` - Kept from one frame to the next too.
     pub fn new(
         device: &'a Device,
         queue: &'a Queue,
         sending: Sending,
         old: Uploads,
         mipmapper: &'a mut Option<Mipmapper>,
+        lightener: &'a mut Lightener,
     ) -> Self {
         Self {
             device,
@@ -56,6 +60,7 @@ impl<'a> Uploader<'a> {
             used: Uploads::default(),
             layout: material_layout(device),
             mipmapper,
+            lightener,
         }
     }
 
@@ -81,6 +86,12 @@ impl<'a> Uploader<'a> {
             && let Some(updated) = update_mesh(self.queue, &mut self.sending, sent, mesh)
         {
             *sent = Arc::new(updated);
+            used.insert(origin, sent.clone());
+        }
+        if let Some(sent) = &mut sent
+            && let Some(levels) = self.lightener.levels(origin, mesh, &mut self.sending)
+        {
+            *sent = Arc::new(with_levels(self.device, name, sent, levels));
             used.insert(origin, sent.clone());
         }
         let (named, before) = (&mut self.used.named_meshes, &self.old.named_meshes);
@@ -206,6 +217,8 @@ impl<'a> Uploader<'a> {
 
     /// What was used, and whether something waits.
     pub fn finish(self) -> (Uploads, Sending) {
+        self.lightener
+            .forget(|origin| !self.used.meshes.contains_key(&origin));
         (self.used, self.sending)
     }
 }
@@ -357,13 +370,35 @@ fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, origin: u64) -> GpuMesh
         ),
         indices: buffer(cast_slice(mesh.indices()), BufferUsages::INDEX),
         index_count: mesh.indices().len() as u32,
+        levels: Arc::default(),
         bounds: bounds(mesh),
         revision: origin,
         edits: mesh.edits(),
     }
 }
 
-/// Sends the vertices that changed since the last time. `None` if there are none, or if they have to wait.
+/// Sends the lighter versions of a mesh, and returns it with them.
+///
+/// # Arguments
+///
+/// * `device` - The device.
+/// * `name` - Name of the asset.
+/// * `sent` - What is on the card.
+/// * `levels` - Every version of the mesh.
+fn with_levels(device: &Device, name: &str, sent: &GpuMesh, levels: Levels) -> GpuMesh {
+    GpuMesh {
+        vertices: sent.vertices.clone(),
+        indices: device.create_buffer_init(&BufferInitDescriptor {
+            label: Some(name),
+            contents: cast_slice(&levels.indices),
+            usage: BufferUsages::INDEX,
+        }),
+        levels: levels.all.into(),
+        ..*sent
+    }
+}
+
+/// Sends the vertices that changed since the last time. The lighter versions of before do not fit them. `None` if there are none, or if they have to wait.
 ///
 /// # Arguments
 ///
@@ -394,6 +429,7 @@ fn update_mesh(
         vertices: sent.vertices.clone(),
         indices: sent.indices.clone(),
         index_count: sent.index_count,
+        levels: Arc::default(),
         bounds: bounds(mesh),
         revision: sent.revision,
         edits: mesh.edits(),
