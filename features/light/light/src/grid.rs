@@ -7,14 +7,18 @@ use render_api::Lens;
 use scene_render_types::Sphere;
 use std::ops::Range;
 
-/// Lights closer than that are all in the first slice. It is also the closest that an eye sees.
+/// In perspective, everything closer than that is in the first slice.
 const NEAREST: f32 = 0.1;
+/// Nothing is drawn closer than that in perspective.
+const CLOSEST: f32 = 1e-4;
+/// A light that goes further than that from the eye reaches everything.
+const FURTHEST: f32 = 1e9;
 
 /// The space in front of an eye, cut in cells. There are as many columns, rows and slices as [`GRID`] says.
 ///
 /// In perspective, slices are thicker further away, as pixels are.
 #[derive(Clone, Copy, Debug)]
-pub struct Grid {
+struct Grid {
     position: Vec3,
     /// Towards the right of the image, its top and its middle.
     axes: [Vec3; 3],
@@ -25,59 +29,114 @@ pub struct Grid {
     ends: [f32; 2],
 }
 
-/// The lights of each cell.
-#[derive(Debug, Default, PartialEq)]
-pub struct Cells {
-    /// Where the lights of each cell start and stop in `lights`. The cells of a row follow each other, then the
-    /// rows, then the slices.
-    pub ends: Vec<[u32; 2]>,
-    pub lights: Vec<u32>,
+/// Which lights to look at for each point.
+#[derive(Clone, Debug)]
+pub struct Shares {
+    /// For each light, whether to look at it everywhere. The others are in the cells.
+    pub is_everywhere: Vec<bool>,
+    /// How to find the cell of a point.
+    pub grid: GridUniform,
+    /// Where the lights of each cell start and stop, then the lights of all the cells. The cells of a row follow
+    /// each other, then the rows, then the slices.
+    pub cells: Vec<u32>,
+}
+
+/// Finds which lights reach each cell. A light can be in a few cells that it does not reach, but is in all those that
+/// it does. One that is in most of the cells is looked at everywhere instead.
+///
+/// # Arguments
+///
+/// * `eye` - What the camera sees.
+/// * `reaches` - What each light reaches.
+/// * `suns` - How many lights are looked at everywhere, before these.
+pub fn share_out(eye: Eye, reaches: &[Sphere], suns: usize) -> Shares {
+    let grid = Grid::new(eye);
+    let (near, _): (Vec<_>, Vec<_>) = reaches.iter().partition(|it| grid.is_near(**it));
+    let first_try = grid.around(&near);
+    let is_everywhere = reaches.iter().map(|reach| {
+        let mut count = 0;
+        if grid.is_near(*reach) {
+            first_try.visit(*reach, |run| count += run.len());
+        }
+        !grid.is_near(*reach) || count > cell_count() / 2
+    });
+    let is_everywhere: Vec<_> = is_everywhere.collect();
+    let others = reaches.iter().zip(&is_everywhere);
+    let others: Vec<_> = others.filter(|(_, it)| !**it).map(|(it, _)| *it).collect();
+    let grid = grid.around(&others);
+    let suns = suns + reaches.len() - others.len();
+    Shares {
+        is_everywhere,
+        grid: grid.uniform(suns),
+        cells: grid.cells(&others, suns as u32),
+    }
+}
+
+/// How many cells there are.
+fn cell_count() -> usize {
+    GRID.iter().product::<u32>() as usize
 }
 
 impl Grid {
-    /// A grid that goes as far as the lights.
+    /// A grid that has no depth yet.
     ///
     /// # Arguments
     ///
     /// * `eye` - What the camera sees.
-    /// * `reaches` - What each light reaches.
-    pub fn new(eye: Eye, reaches: &[Sphere]) -> Self {
-        let place = eye.viewpoint.place;
-        let axis = |axis: Vec3| place.transform_vector3(axis).normalize_or(axis);
+    fn new(eye: Eye) -> Self {
+        let to_eye = eye.viewpoint.to_eye();
+        let axis = |row| to_eye.row(row).truncate();
         let (is_perspective, height) = match eye.viewpoint.lens {
             Lens::Perspective { field_of_view } => (true, (field_of_view / 2.0).tan()),
             Lens::Orthographic { height, .. } => (false, height / 2.0),
         };
-        let mut grid = Self {
-            position: place.translation.into(),
-            axes: [axis(Vec3::X), axis(Vec3::Y), axis(Vec3::NEG_Z)],
+        Self {
+            position: eye.viewpoint.place.translation.into(),
+            axes: [axis(0), axis(1), -axis(2)],
             half: Vec2::new(height * eye.ratio, height),
             is_perspective,
-            ends: [f32::INFINITY, f32::NEG_INFINITY],
-        };
-        for reach in reaches {
-            let [start, end] = grid.depths(*reach);
-            grid.ends = [grid.ends[0].min(start), grid.ends[1].max(end)];
+            ends: [1.0, 2.0],
         }
-        let nearest = if is_perspective {
-            NEAREST
+    }
+
+    /// Whether a sphere is close enough to the eye for the numbers to be precise.
+    ///
+    /// # Arguments
+    ///
+    /// * `sphere` - In the world.
+    fn is_near(&self, sphere: Sphere) -> bool {
+        sphere.center.distance(self.position) + sphere.radius < FURTHEST
+    }
+
+    /// The same grid, that goes as far as some lights.
+    ///
+    /// # Arguments
+    ///
+    /// * `reaches` - What each light reaches.
+    fn around(self, reaches: &[Sphere]) -> Self {
+        let depths = reaches.iter().map(|reach| self.depths(*reach));
+        let both = |a: [f32; 2], b: [f32; 2]| [a[0].min(b[0]), a[1].max(b[1])];
+        let Some([start, end]) = depths.reduce(both) else {
+            return self;
+        };
+        let start = if self.is_perspective {
+            start.max(NEAREST)
         } else {
-            f32::NEG_INFINITY
+            start
         };
-        let start = grid.ends[0].max(nearest);
-        grid.ends = match start.is_finite() && grid.ends[1].is_finite() {
-            true => [start, grid.ends[1].max(start * 1.01).max(start + 0.01)],
-            false => [1.0, 2.0],
-        };
-        grid
+        let least = (start.abs() * 0.01).max(0.01);
+        Self {
+            ends: [start, end.max(start + least)],
+            ..self
+        }
     }
 
     /// What the shaders need to find the cell of a point.
     ///
     /// # Arguments
     ///
-    /// * `suns` - How many lights reach everything. They are before the others.
-    pub fn uniform(&self, suns: usize) -> GridUniform {
+    /// * `suns` - How many lights are looked at everywhere. They are before the others.
+    fn uniform(&self, suns: usize) -> GridUniform {
         let [start, end] = self.ends.map(|depth| self.scaled(depth));
         GridUniform {
             start,
@@ -87,20 +146,18 @@ impl Grid {
         }
     }
 
-    /// Finds the lights of each cell. A light can be in a few cells that it does not reach, but is in all those that
-    /// it does.
+    /// The lights of each cell, as [`Shares`] has them.
     ///
     /// # Arguments
     ///
     /// * `reaches` - What each light reaches.
     /// * `first` - The number of the first of these lights.
-    pub fn cells(&self, reaches: &[Sphere], first: u32) -> Cells {
-        let [columns, rows, slices] = GRID.map(|count| count as usize);
-        let mut ends = vec![[0; 2]; columns * rows * slices];
+    fn cells(&self, reaches: &[Sphere], first: u32) -> Vec<u32> {
         let mut runs = Vec::new();
         for (light, reach) in (first..).zip(reaches) {
             self.visit(*reach, |run| runs.push((light, run)));
         }
+        let mut ends = vec![[0; 2]; cell_count()];
         for (_, run) in &runs {
             ends[run.clone()].iter_mut().for_each(|cell| cell[1] += 1);
         }
@@ -110,14 +167,16 @@ impl Grid {
             count += cell[1];
             *cell = [start; 2];
         }
-        let mut lights = vec![0; count as usize];
+        let mut numbers = vec![0; ends.len() * 2 + count as usize];
+        let (places, lights) = numbers.split_at_mut(ends.len() * 2);
         for (light, run) in runs {
             for cell in &mut ends[run] {
                 lights[cell[1] as usize] = light;
                 cell[1] += 1;
             }
         }
-        Cells { ends, lights }
+        places.copy_from_slice(ends.as_flattened());
+        numbers
     }
 
     /// Gives the cells that a sphere touches, as parts of rows.
@@ -129,9 +188,6 @@ impl Grid {
     fn visit(&self, sphere: Sphere, mut see: impl FnMut(Range<usize>)) {
         let [columns, rows, _] = GRID.map(|count| count as usize);
         let [start, end] = self.depths(sphere);
-        if !(end > self.ends[0] && start < self.ends[1]) {
-            return;
-        }
         let offset = sphere.center - self.position;
         let [x, y, middle] = self.axes.map(|axis| axis.dot(offset));
         for slice in self.slice(start)..=self.slice(end) {
@@ -165,11 +221,12 @@ impl Grid {
         count: usize,
     ) -> Range<usize> {
         let sizes = match self.is_perspective {
-            true => depths.map(|depth| depth.max(NEAREST * 1e-3) * half),
+            true => depths.map(|depth| depth.max(CLOSEST) * half),
             false => [half; 2],
         };
-        let low = (places[0] / sizes[0]).min(places[0] / sizes[1]);
-        let high = (places[1] / sizes[0]).max(places[1] / sizes[1]);
+        let [a, b] = sizes.map(|size| places.map(|place| place / size));
+        let low = a[0].min(a[1]).min(b[0]).min(b[1]);
+        let high = a[0].max(a[1]).max(b[0]).max(b[1]);
         let cell = |place: f32| (place * 0.5 + 0.5) * count as f32;
         let (low, high) = (cell(low).floor(), cell(high).floor() + 1.0);
         low.clamp(0.0, count as f32) as usize..high.clamp(0.0, count as f32) as usize
@@ -230,21 +287,30 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::{Affine3A, Quat};
+    use glam::{Affine3A, EulerRot, Quat};
+    use light_render_types::MAX_LIGHTS;
     use render_api::Viewpoint;
+
+    const WIDE: Lens = Lens::Perspective { field_of_view: 1.2 };
+    const PLAN: Lens = Lens::Orthographic {
+        height: 30.0,
+        far: 100.0,
+    };
 
     /// An eye that is not at the origin, and looks somewhere.
     ///
     /// # Arguments
     ///
     /// * `lens` - How it sees.
-    fn eye(lens: Lens) -> Eye {
-        let turn = Quat::from_euler(glam::EulerRot::YXZ, 0.7, -0.4, 0.2);
+    /// * `stretch` - What is applied to it after it turned, as a parent does.
+    fn eye(lens: Lens, stretch: Vec3) -> Eye {
+        let turn = Quat::from_euler(EulerRot::YXZ, 0.7, -0.4, 0.2);
+        let place = Affine3A::from_scale(stretch) * Affine3A::from_quat(turn);
         Eye {
             viewpoint: Viewpoint {
-                place: Affine3A::from_rotation_translation(turn, Vec3::new(3.0, 2.0, 1.0)),
+                place: Affine3A::from_translation(Vec3::new(3.0, 2.0, 1.0)) * place,
                 lens,
-                near: 0.1,
+                near: 1e-4,
             },
             ratio: 1.6,
         }
@@ -254,94 +320,184 @@ mod tests {
     ///
     /// # Arguments
     ///
-    /// * `index` - Another number for each index.
+    /// * `index` - Another place for each index.
     fn random(index: u32) -> Vec3 {
         let steps = [0.819_172_5, 0.671_043_6, 0.549_700_5];
         let place = steps.map(|step: f64| (0.5 + f64::from(index) * step).fract() as f32);
         place.into()
     }
 
-    /// The cell of a point, found as the shader does. `None` if there is nothing to find.
+    /// The numbers of the lights to look at for a point, found as the shader does. `None` if the eye does not see the
+    /// point.
     ///
     /// # Arguments
     ///
-    /// * `grid` - The grid.
+    /// * `shares` - The lights.
     /// * `eye` - What the grid was made for.
     /// * `point` - The point, in the world.
-    fn cell(grid: &Grid, eye: Eye, point: Vec3) -> Option<usize> {
+    fn around(shares: &Shares, eye: Eye, point: Vec3) -> Option<Vec<u32>> {
         let clip = eye.viewpoint.projection(eye.ratio) * point.extend(1.0);
         let place = Vec2::new(clip.x, clip.y) / clip.w;
-        let depth = eye.viewpoint.forward().dot(point - grid.position);
-        if place.abs().max_element() > 1.0 || clip.w <= 0.0 || depth < 0.1 {
+        let from: Vec3 = eye.viewpoint.place.translation.into();
+        let depth = eye.viewpoint.forward().dot(point - from);
+        let is_perspective = matches!(eye.viewpoint.lens, Lens::Perspective { .. });
+        if !(place.abs().max_element() <= 1.0 && clip.w > 0.0) || is_perspective && depth < CLOSEST
+        {
             return None;
         }
-        let uniform = grid.uniform(0);
-        let scaled = if grid.is_perspective {
-            depth.ln()
-        } else {
-            depth
+        let scaled = if is_perspective { depth.ln() } else { depth };
+        let slice = ((scaled - shares.grid.start) * shares.grid.scale).max(0.0) as u32;
+        let mut lights: Vec<_> = (0..shares.grid.suns).collect();
+        if slice < GRID[2] {
+            let across = (place * 0.5 + 0.5) * Vec2::new(GRID[0] as f32, GRID[1] as f32);
+            let column = (across.x as u32).min(GRID[0] - 1);
+            let row = (across.y as u32).min(GRID[1] - 1);
+            let cell = ((slice * GRID[1] + row) * GRID[0] + column) as usize;
+            let ends = [shares.cells[2 * cell], shares.cells[2 * cell + 1]];
+            let [start, end] = ends.map(|end| end as usize + 2 * cell_count());
+            lights.extend(&shares.cells[start..end]);
+        }
+        Some(lights)
+    }
+
+    /// Looks at points around the eye, and checks that they find every light that reaches them. Gives how many points
+    /// the eye sees, how many lights they look at, and how many reach them.
+    ///
+    /// # Arguments
+    ///
+    /// * `eye` - What the camera sees.
+    /// * `reaches` - What each light reaches.
+    /// * `size` - How far the points are.
+    fn check(eye: Eye, reaches: &[Sphere], size: f32) -> [usize; 3] {
+        const SUNS: usize = 3;
+        let shares = share_out(eye, reaches, SUNS);
+        let mut lights: Vec<_> = reaches.iter().zip(&shares.is_everywhere).collect();
+        lights.sort_by_key(|(_, is_everywhere)| !**is_everywhere);
+        let from: Vec3 = eye.viewpoint.place.translation.into();
+        let mut counts = [0; 3];
+        for index in 0..20_000 {
+            let point = from + (random(index * 7 + 3) - 0.5) * size;
+            let Some(found) = around(&shares, eye, point) else {
+                continue;
+            };
+            counts[0] += 1;
+            counts[1] += found.len();
+            for (number, (light, _)) in (SUNS as u32..).zip(&lights) {
+                if light.center.distance(point) < light.radius * 0.9999 {
+                    assert!(
+                        found.contains(&number),
+                        "{point} {light:?} {:?}",
+                        eye.viewpoint
+                    );
+                    counts[2] += 1;
+                }
+            }
+        }
+        counts
+    }
+
+    /// Lights of many sizes around the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `eye` - What the camera sees.
+    /// * `size` - How far they are.
+    fn lamps(eye: Eye, size: f32) -> Vec<Sphere> {
+        let from: Vec3 = eye.viewpoint.place.translation.into();
+        let lamp = |index| Sphere {
+            center: from + (random(index) - 0.5) * size,
+            radius: size * (0.02 + 0.15 * random(index * 3 + 1000).x.powi(2)),
         };
-        let slice = ((scaled - uniform.start) * uniform.scale).max(0.0) as u32;
-        let across = (place * 0.5 + 0.5) * Vec2::new(GRID[0] as f32, GRID[1] as f32);
-        let column = (across.x as u32).min(GRID[0] - 1);
-        let row = (across.y as u32).min(GRID[1] - 1);
-        (slice < GRID[2]).then(|| ((slice * GRID[1] + row) * GRID[0] + column) as usize)
+        (0..200).map(lamp).collect()
     }
 
     #[test]
     fn a_point_finds_every_light_that_reaches_it() {
-        let lenses = [
-            Lens::Perspective { field_of_view: 1.2 },
-            Lens::Orthographic {
-                height: 30.0,
-                far: 100.0,
-            },
+        let stretches = [
+            Vec3::ONE,
+            Vec3::new(-1.0, 1.0, 1.0),
+            Vec3::new(1.0, 1.0, 1.5),
+            Vec3::splat(2.0),
         ];
-        for eye in lenses.map(eye) {
-            let lights = (0..200).map(|index| Sphere {
-                center: (random(index) - 0.5) * 60.0,
-                radius: 0.2 + 12.0 * random(index + 1000).x.powi(3),
-            });
-            let lights: Vec<_> = lights.collect();
-            let grid = Grid::new(eye, &lights);
-            let cells = grid.cells(&lights, 5);
-            let (mut looked, mut listed, mut reached) = (0, 0, 0);
-            for index in 0..20_000 {
-                let point = (random(index * 7 + 3) - 0.5) * 60.0;
-                let around = |light: &Sphere| light.center.distance(point) < light.radius * 0.9999;
-                let found = cell(&grid, eye, point).map(|cell| cells.ends[cell]);
-                let Some([start, end]) = found else {
-                    continue;
-                };
-                let found = &cells.lights[start as usize..end as usize];
-                looked += 1;
-                listed += found.len();
-                for (number, _) in (5..).zip(&lights).filter(|(_, light)| around(light)) {
-                    assert!(found.contains(&number), "{point} {number}");
-                    reached += 1;
-                }
-            }
-            assert!(looked > 1000 && reached > 100, "{looked} {reached}");
-            assert!(listed < looked * 20, "{listed} for {looked}");
+        for (lens, stretch) in [WIDE, PLAN]
+            .into_iter()
+            .flat_map(|lens| stretches.map(|stretch| (lens, stretch)))
+        {
+            let eye = eye(lens, stretch);
+            let [seen, looked, reached] = check(eye, &lamps(eye, 60.0), 60.0);
+            assert!(seen > 1000 && reached > 1000, "{seen} {reached}");
+            assert!(looked < seen * 20, "{looked} for {seen}");
         }
     }
 
     #[test]
-    fn strange_lights_do_not_break_the_grid() {
-        let eye = eye(Lens::Perspective { field_of_view: 1.0 });
-        let around = |radius: f32| Sphere {
-            center: eye.viewpoint.place.translation.into(),
-            radius,
-        };
-        for radius in [1e-6, 0.05, 1.0, 1e6, f32::MAX, f32::INFINITY, f32::NAN] {
-            let lights = [around(radius), around(2.0)];
-            let grid = Grid::new(eye, &lights);
-            let cells = grid.cells(&lights, 0);
-            assert_eq!(cells.ends.last().unwrap()[1] as usize, cells.lights.len());
-            let uniform = grid.uniform(2);
-            assert!(uniform.start.is_finite() && uniform.scale.is_finite());
+    fn tiny_scenes_have_lights() {
+        let eye = eye(WIDE, Vec3::ONE);
+        let [seen, _, reached] = check(eye, &lamps(eye, 0.05), 0.05);
+        assert!(seen > 1000 && reached > 1000, "{seen} {reached}");
+    }
+
+    #[test]
+    fn a_huge_light_does_not_hide_the_others() {
+        for eye in [WIDE, PLAN].map(|lens| eye(lens, Vec3::ONE)) {
+            for radius in [1e5, 1e12, f32::MAX, f32::INFINITY] {
+                let mut lights = lamps(eye, 60.0);
+                lights[7].radius = radius;
+                let [seen, looked, _] = check(eye, &lights, 60.0);
+                assert!(looked < seen * 20, "{looked} for {seen}");
+            }
         }
-        let nothing = Grid::new(eye, &[]).cells(&[], 0);
-        assert!(nothing.lights.is_empty() && nothing.ends.len() == 16 * 9 * 24);
+    }
+
+    #[test]
+    fn strange_eyes_have_lights() {
+        let angles = [-1.0, 4.0, 60.0].map(|field_of_view| Lens::Perspective { field_of_view });
+        let flipped = Lens::Orthographic {
+            height: -30.0,
+            far: 100.0,
+        };
+        for eye in angles
+            .into_iter()
+            .chain([flipped])
+            .map(|lens| eye(lens, Vec3::ONE))
+        {
+            let [seen, ..] = check(eye, &lamps(eye, 60.0), 60.0);
+            assert!(seen > 100, "{seen}");
+        }
+    }
+
+    #[test]
+    fn nothing_breaks_the_grid() {
+        let numbers = [0.0, f32::NAN, f32::INFINITY, -1.0, 1e-30, 1e8];
+        for number in numbers {
+            let lens = Lens::Perspective {
+                field_of_view: number,
+            };
+            for eye in [lens, WIDE, PLAN].map(|lens| eye(lens, Vec3::ONE)) {
+                let light = Sphere {
+                    center: eye.viewpoint.place.translation.into(),
+                    radius: number,
+                };
+                let shares = share_out(eye, &[light], 0);
+                assert!(shares.grid.start.is_finite() && shares.grid.scale.is_finite());
+            }
+        }
+        let nothing = share_out(eye(PLAN, Vec3::ONE), &[], 2);
+        assert_eq!(
+            (nothing.grid.suns, nothing.cells.len()),
+            (2, 2 * cell_count())
+        );
+    }
+
+    #[test]
+    fn lights_that_fill_the_image_are_not_in_every_cell() {
+        let eye = eye(WIDE, Vec3::ONE);
+        let light = Sphere {
+            center: eye.viewpoint.place.translation.into(),
+            radius: 50.0,
+        };
+        let shares = share_out(eye, &[light; MAX_LIGHTS], 0);
+        assert_eq!(shares.grid.suns as usize, MAX_LIGHTS);
+        assert_eq!(shares.cells.len(), 2 * cell_count());
     }
 }
