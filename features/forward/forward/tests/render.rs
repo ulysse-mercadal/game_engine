@@ -897,6 +897,7 @@ fn change(world: &mut World, objects: &mut Vec<Entity>, numbers: [usize; 3]) {
 }
 
 /// What is kept from one frame to the next gives the same image as a world that is read from nothing.
+/// Lighter meshes are left out, because they do not come at the same time in both.
 #[test]
 fn what_changes_is_drawn_as_in_a_new_world() {
     with_every_api(|studio| {
@@ -911,6 +912,9 @@ fn what_changes_is_drawn_as_in_a_new_world() {
         let mut objects = vec![studio.object("cube", "red", Transform::at(Vec3::Y * 4.5))];
         let mut other = new_renderer(studio.gpu, &studio.engine);
         let nothing = World::new();
+        for renderer in [&mut studio.renderer, &mut other] {
+            renderer.settings.insert(Detail { error: 0.0 });
+        }
         let mut seed = 7_u64;
         let mut random = || {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
