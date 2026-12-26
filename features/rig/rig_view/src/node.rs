@@ -153,8 +153,10 @@ fn draw(
     pass.set_vertex_buffer(1, meshes.instances.slice(..));
     pass.set_vertex_buffer(2, weights.slice(..));
     pass.set_index_buffer(mesh.indices.slice(..), IndexFormat::Uint32);
-    pass.draw_indexed(0..mesh.index_count, 0, instance..instance + 1);
-    u64::from(mesh.index_count / 3)
+    let triangles = mesh.triangles(meshes.level(instance));
+    let count = triangles.len() as u64 / 3;
+    pass.draw_indexed(triangles, 0, instance..instance + 1);
+    count
 }
 
 /// The image of an input.

@@ -123,21 +123,23 @@ impl Objects {
         self.deformed == sides(deformed)
     }
 
-    /// Whether the meshes on the card are the same as before.
+    /// Whether the meshes on the card are the same as before. They can have new versions, that are taken.
     ///
     /// # Arguments
     ///
     /// * `mesh` - Finds the meshes that are on the card.
-    fn has_same_meshes(&self, mut mesh: impl FindMesh) -> bool {
+    fn has_same_meshes(&mut self, mut mesh: impl FindMesh) -> bool {
         let look = |mesh: &GpuMesh| (mesh.revision, mesh.bounds);
-        let mut groups = self.groups.iter();
+        let mut groups = self.groups.iter_mut();
         groups.all(|group| {
             let is_bent = group.deformed.is_some();
             let mesh = mesh(&group.mesh, group.deformed);
-            match (&group.uploaded, &mesh) {
+            let is_same = match (&group.uploaded, &mesh) {
                 (Some(old), Some(new)) if is_bent => old.revision == new.revision,
                 (old, new) => old.as_deref().map(look) == new.as_deref().map(look),
-            }
+            };
+            group.uploaded = mesh;
+            is_same
         })
     }
 
@@ -382,8 +384,8 @@ fn is_mirrored(place: &Affine3A) -> bool {
     place.matrix3.determinant() < 0.0
 }
 
-/// A sphere around an object, from the one around its mesh. It can be larger than
-/// needed, because the scale may go along any direction between the axes.
+/// A sphere around an object, from the one around its mesh. It is only larger than needed
+/// if the scale goes along a direction between the axes.
 ///
 /// # Arguments
 ///
@@ -391,10 +393,10 @@ fn is_mirrored(place: &Affine3A) -> bool {
 /// * `place` - The place of the object.
 fn moved_sphere(mesh: Sphere, place: &Affine3A) -> Sphere {
     let axes = [place.x_axis, place.y_axis, place.z_axis];
-    let scale = axes.map(|axis| axis.length_squared());
+    let scale = axes.map(|axis| axes.iter().map(|it| it.dot(axis).abs()).sum::<f32>());
     Sphere {
         center: place.transform_point3(mesh.center),
-        radius: mesh.radius * scale.iter().sum::<f32>().sqrt(),
+        radius: mesh.radius * scale[0].max(scale[1]).max(scale[2]).sqrt(),
     }
 }
 
