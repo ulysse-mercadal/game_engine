@@ -218,7 +218,7 @@ fn two_bones_with_the_same_name_are_refused() {
         bone: high,
     };
     let error = fixture.run(command).err().unwrap();
-    assert!(error.to_string().contains("low"));
+    assert_eq!(error.to_string(), "several bones have the same name");
     assert!(fixture.world().has::<MeshInstance>(fixture.post));
 }
 
