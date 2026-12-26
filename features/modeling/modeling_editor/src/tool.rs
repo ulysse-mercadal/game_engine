@@ -30,6 +30,7 @@ use engine_api::ecs::Entity;
 use modeling_editor_types::{MODELING, StartMotion, ToolStep};
 use modeling_types::{EditedMesh, MeshInEdit};
 use scene_editor_types::{ToolContext, ToolSettings, ToolView, ViewTool};
+use scene_render_types::Highlight;
 
 /// Turns the edition of the mesh on and off.
 pub const TOGGLE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Tab);
@@ -91,6 +92,7 @@ impl ViewTool for ModelingTool {
         if let Some(edited) = state.edited(ctx.world, ctx.selection.main()) {
             let details = ctx.session.get::<Display>().map(|it| it.details);
             let analysis = ctx.session.get::<Analysis>();
+            settings.get_or_default::<Highlight>().without = Some(edited.object);
             settings.insert(EditedMesh {
                 object: edited.object,
                 selects: state.selects,
