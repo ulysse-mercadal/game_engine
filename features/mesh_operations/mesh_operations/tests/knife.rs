@@ -14,7 +14,7 @@ use modeling_types::Operation;
 /// * `points` - The points of the line.
 fn knife(points: &[Vec3]) -> Knife {
     Knife {
-        lines: vec![KnifeLine {
+        lines: vec![DrawnLine {
             points: points.to_vec(),
         }],
         direction: Vec3::NEG_Y,
@@ -80,7 +80,7 @@ fn outlines_cut_a_frame() {
     let square = |half: f32, height: f32, order: [usize; 2]| {
         let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
         let corners = corners.map(|[x, z]| Vec3::new(x, height, z));
-        [3, 0, 2, 1].map(|side| KnifeLine {
+        [3, 0, 2, 1].map(|side| DrawnLine {
             points: order.map(|end| corners[(side + end) % 4]).to_vec(),
         })
     };
@@ -242,7 +242,7 @@ fn outlines_that_overlap_are_filled_together() {
             [low, high],
             [low, low],
         ];
-        KnifeLine {
+        DrawnLine {
             points: corners.map(|[x, z]| Vec3::new(x, 0.0, z)).to_vec(),
         }
     };
@@ -268,7 +268,7 @@ fn outlines_that_overlap_are_filled_together() {
 #[test]
 fn a_hollow_shape_is_filled_around_its_hole() {
     let hollow = Knife {
-        lines: vec![KnifeLine {
+        lines: vec![DrawnLine {
             points: [
                 [-0.5, -0.5],
                 [0.5, -0.5],

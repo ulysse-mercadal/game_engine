@@ -14,6 +14,7 @@ pub fn looks() -> Vec<OperationLook> {
         space_loops(),
         relax_loops(),
         curve_loops(),
+        follow_lines(),
         warp(),
         snap_to_grid(),
         snap_to(),
@@ -93,6 +94,20 @@ fn curve_loops() -> OperationLook {
         .field(is_even())
         .field(strength())
         .entry(line("Curve between two loops"))
+}
+
+/// The lines come from elsewhere, such as from notes.
+fn follow_lines() -> OperationLook {
+    let spreads = &[
+        ("AsBefore", "The same shares as before"),
+        ("Even", "The same distance"),
+        ("Closest", "At the closest point"),
+    ];
+    OperationLook::new("mesh.follow_lines")
+        .field(FieldLook::new("lines", "Lines").closed())
+        .field(FieldLook::new("spread", "Between the vertices").variants(spreads))
+        .field(strength())
+        .entry(OperationEntry::hidden("Follow a line"))
 }
 
 fn warp() -> OperationLook {
