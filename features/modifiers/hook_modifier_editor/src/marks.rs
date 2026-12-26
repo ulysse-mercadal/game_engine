@@ -1,7 +1,6 @@
 use crate::bound::BoundHook;
 use editor_api::WorldView;
 use engine_api::ecs::{ChildOf, Entity, component_from};
-use glam::Vec3;
 use modeling_types::StackedModifier;
 use scene_editor_types::{Mark, ViewMark};
 use scene_types::{GlobalTransform, MeshInstance};
@@ -18,14 +17,8 @@ impl ViewMark for HookMarks {
         let hooks = hooks(world).into_iter();
         let hooks = hooks.filter(|hook| world.get::<MeshInstance>(*hook).is_none());
         let marks = hooks.filter_map(|entity| {
-            let place = world.get::<GlobalTransform>(entity)?.affine;
-            let ends = Vec3::AXES.map(|axis| [-axis, axis].map(|end| end * SIZE));
-            let lines = ends.map(|ends| ends.map(|end| place.transform_point3(end)));
-            Some(Mark {
-                entity,
-                color: None,
-                lines: lines.to_vec(),
-            })
+            let place = world.get::<GlobalTransform>(entity)?;
+            Some(Mark::cross(entity, &place, SIZE))
         });
         marks.collect()
     }
