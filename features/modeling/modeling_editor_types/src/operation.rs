@@ -1,4 +1,4 @@
-use crate::{KeptSettings, MeshToolLook, WorkOn};
+use crate::{KeptSettings, MeshToolLook, Switch, WorkOn};
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton};
 use editor_api::ui_kit::Icon;
@@ -71,6 +71,8 @@ pub struct OperationEntry {
     /// The names of the settings that the mouse gives, once the user holds the operation as a tool or draws
     /// the shape. They are not in the panel of the tool.
     pub by_mouse: &'static [&'static str],
+    /// Keys that change a setting while the mouse moves.
+    pub switches: &'static [Switch],
     /// What the user can hold in the view to start it, once it is their tool. `None` for nothing: they drag
     /// anywhere.
     pub handle: Option<MotionHandle>,
@@ -338,6 +340,7 @@ impl OperationEntry {
             tool: None,
             way_of: None,
             by_mouse: &[],
+            switches: &[],
             handle: None,
         }
     }
@@ -502,6 +505,17 @@ impl OperationEntry {
     #[must_use]
     pub fn by_mouse(mut self, names: &'static [&'static str]) -> Self {
         self.by_mouse = names;
+        self
+    }
+
+    /// See [`switches`](Self::switches).
+    ///
+    /// # Arguments
+    ///
+    /// * `switches` - The keys, with their settings.
+    #[must_use]
+    pub fn switched_by(mut self, switches: &'static [Switch]) -> Self {
+        self.switches = switches;
         self
     }
 

@@ -48,7 +48,7 @@ pub use add::{
     AddRoundCube, AddSphere, AddTorus, Placement,
 };
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
-pub use bevel::{BevelEdges, BevelVertices};
+pub use bevel::{BevelEdges, BevelVertices, BevelWidth};
 pub use bisect::{Bisect, SeenFrom};
 pub use build::{BuildFace, PlaceVertex, RemoveElement};
 pub use clean::{

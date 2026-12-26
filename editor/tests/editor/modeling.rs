@@ -2694,6 +2694,28 @@ fn a_bevel_is_for_edges_or_for_vertices() {
     assert_eq!(counts(&mut window), [10, 15, 7]);
 }
 
+/// With O, the band goes on the sides of the cube instead of the front.
+#[test]
+fn a_key_changes_what_follows_the_mouse() {
+    for (keys, in_front) in [(&[][..], 8), (&[Key::O], 4), (&[Key::O, Key::O], 8)] {
+        let mut window = hold_on_front("Boîte");
+        window.hover_at(OVER);
+        press(&mut window, Modifiers::NONE, Key::I);
+        window.hover_at(OVER - vec2(60.0, -40.0));
+        window.run_steps(2);
+        for key in keys {
+            press(&mut window, Modifiers::NONE, *key);
+        }
+        press(&mut window, Modifiers::NONE, Key::Enter);
+        wait(&mut window);
+        assert_eq!(counts(&mut window), [12, 20, 10]);
+        let mesh = mesh(&mut window);
+        let is_in_front = |place: &&Vec3| (place.z - 0.5).abs() < 1e-5;
+        let front = mesh.positions().iter().filter(is_in_front).count();
+        assert_eq!(front, in_front, "{keys:?}");
+    }
+}
+
 /// Each arrow pulls the face along its own direction only.
 #[test]
 fn the_arrows_of_an_extrusion_hold_it_to_an_axis() {
