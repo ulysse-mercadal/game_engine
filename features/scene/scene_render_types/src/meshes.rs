@@ -28,8 +28,8 @@ pub struct Sphere {
     pub radius: f32,
 }
 
-/// What the batches use, by revision of the assets, or by origin for those that change in place. The next frame takes it from here
-/// instead of sending it again.
+/// What the batches use, by revision of the assets, or by origin for those that change in place.
+/// The next frame takes it from here instead of sending it again.
 #[derive(Default)]
 pub struct Uploads {
     pub meshes: HashMap<u64, Arc<GpuMesh>>,
