@@ -68,18 +68,6 @@ impl Sharpness {
         lightest(&mesh.levels, self.largest_error(bounds) / scale)
     }
 
-    /// Whether a shape that is not exactly the one of a mesh looks the same.
-    ///
-    /// # Arguments
-    ///
-    /// * `error` - How far it is from the mesh.
-    /// * `mesh` - The mesh.
-    /// * `bounds` - Around the object, in the world.
-    pub fn accepts(&self, error: f32, mesh: &GpuMesh, bounds: Sphere) -> bool {
-        let scale = bounds.radius / mesh.bounds.radius;
-        error <= 0.0 || error * scale <= self.largest_error(bounds)
-    }
-
     /// The radius of an object, as a part of its distance, or of the height of a plan.
     ///
     /// # Arguments
