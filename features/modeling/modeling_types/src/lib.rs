@@ -6,6 +6,7 @@ mod files;
 mod memory;
 mod modified;
 mod modifier;
+mod modifier_files;
 mod operation;
 mod own;
 mod ready;
@@ -21,6 +22,7 @@ pub use modifier::{
     Modifier, ModifierError, ModifierKind, ModifierSettings, Modifiers, Places, StackedModifier,
     provide_modifier,
 };
+pub use modifier_files::{FileContent, ModifierFiles};
 pub use operation::{
     Gesture, Limit, Operation, OperationError, OperationKind, Operations, provide_operation,
 };
