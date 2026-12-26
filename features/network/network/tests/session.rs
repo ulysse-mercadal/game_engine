@@ -440,8 +440,11 @@ fn a_client_starts_before_its_first_message() {
 
 #[test]
 fn a_new_script_can_choose_another_transport() {
-    let mut party = Party::with_clients(EXAMPLE, 2);
+    let (mut party, other) = party_and_listener();
+    drop(other);
+    party.join();
     change_script(&mut party, &EXAMPLE.replace("udp", "tcp"));
+    assert_eq!(status(&party.games[0]).protocol.unwrap().transport, "tcp");
     for client in &party.games[1..] {
         assert_eq!(status(client).state, LinkState::Connected);
     }
@@ -450,8 +453,9 @@ fn a_new_script_can_choose_another_transport() {
 }
 
 /// A party that plays over UDP, and another program that listens over TCP at the address of
-/// the server. The system chooses the port over TCP, because Windows keeps many of them for itself, even
-/// if they are free over UDP. The other way around happens too, so several ports may be needed.
+/// the server. The system chooses the port over TCP, because Windows keeps many ports for
+/// itself there, even if they are free over UDP. The other way around happens too: the ports
+/// that do not work stay taken, for the system to give another one.
 fn party_and_listener() -> (Party, TcpListener) {
     let mut taken = Vec::new();
     for _ in 0..100 {
