@@ -3,7 +3,7 @@
 use crate::change::length;
 use crate::elements::{for_each, what};
 use edit_mesh_types::Domain;
-use editor_api::FieldLook;
+use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
 
 /// How to show these operations.
@@ -11,6 +11,7 @@ pub fn looks() -> Vec<OperationLook> {
     vec![
         convex_hull(),
         symmetrize(),
+        remesh_voxels(),
         snap_to_symmetry(),
         mirror(),
         set_attribute(),
@@ -37,6 +38,16 @@ fn symmetrize() -> OperationLook {
         .field(FieldLook::new("keeps", "Side to copy").variants(sides))
         .field(length("merge_closer_than", "Merge closer than").at_least(0.0))
         .entry(OperationEntry::new("Make symmetric", &menus::MIRROR))
+}
+
+fn remesh_voxels() -> OperationLook {
+    let angle = FieldLook::new("flattens", "Merge flat faces").kind(FieldKind::Angle);
+    let angle = angle.limits(0.0, 90.0).unit("°").decimals(1);
+    OperationLook::new("mesh.remesh_voxels")
+        .field(length("size", "Size").at_least(0.001))
+        .field(angle.starts_at(0.02).absent("Never"))
+        .field(FieldLook::new("keeps_volume", "Keep the volume"))
+        .entry(OperationEntry::hidden("Remesh with voxels"))
 }
 
 fn snap_to_symmetry() -> OperationLook {

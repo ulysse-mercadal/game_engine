@@ -91,7 +91,7 @@ impl Operation for Symmetrize {
         let away = |vertex: u32| cut.position(vertex)[axis] * self.keeps.sign();
         let half = without_side(&cut, away, |away| away < 0.0);
         if Selection::of(&half).is_empty() {
-            return Err(OperationError::new("nothing is selected on this side"));
+            return Err(OperationError::new("there is nothing on this side"));
         }
         Ok(agreeing(self.with_reflection(&half)))
     }
