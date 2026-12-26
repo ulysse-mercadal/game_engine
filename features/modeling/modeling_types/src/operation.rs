@@ -66,6 +66,8 @@ impl OperationError {
 pub struct Gesture {
     /// The middle of what is selected.
     pub center: Vec3,
+    /// Where the mouse started, as far from the user as the center.
+    pub start: Vec3,
     /// How far the mouse went, in the plane that faces the user.
     pub moved: Vec3,
     /// How far the mouse went away from the center. Below zero if it came closer.
@@ -99,6 +101,7 @@ impl Default for Gesture {
     fn default() -> Self {
         Self {
             center: Vec3::ZERO,
+            start: Vec3::ZERO,
             moved: Vec3::ZERO,
             away: 0.0,
             scale: 1.0,
@@ -131,6 +134,32 @@ impl Gesture {
             }
             (None, None) => self.moved,
         }
+    }
+
+    /// How far the mouse went along a way, as a part of it: 1 is its end. Nothing if it has no length.
+    ///
+    /// # Arguments
+    ///
+    /// * `way` - The way, from its start to its end.
+    pub fn share_of(&self, way: Vec3) -> f32 {
+        let length = way.length();
+        match way.try_normalize() {
+            Some(axis) => self.along(axis) / length,
+            None => 0.0,
+        }
+    }
+
+    /// How far a point is from the place where the mouse started, as the user sees them.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    pub fn from_start(&self, point: Vec3) -> f32 {
+        let lengths = self.lengths();
+        let away = point - self.start;
+        let view = self.view.normalize_or(Vec3::Z);
+        let seen = away - view * (away.dot(lengths * view) / view.dot(lengths * view));
+        seen.dot(lengths * seen).max(0.0).sqrt()
     }
 
     /// How far the mouse went along a direction. One that comes towards the user is as

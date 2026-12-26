@@ -8,6 +8,7 @@ mod patch;
 mod plane;
 mod smooth;
 
+pub(crate) use chain::{Chain, chains};
 pub use circle::ToCircle;
 pub use plane::{Flatten, FlattenAlong};
 pub use smooth::{CurveLoops, RelaxLoops, SpaceLoops};

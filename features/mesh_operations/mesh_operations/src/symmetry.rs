@@ -1,17 +1,15 @@
 //! What makes both sides of the middle of the object the same.
 
-mod plane;
-
 use crate::common::{agreeing, selected, with_selection};
 use crate::faces::turned;
+use crate::plane::{Plane, cut_along, without_side};
 use crate::select::Axis;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3, Vec3};
-use mesh_tools_types::{Kept, Nearest, Selection, swap_groups};
+use mesh_tools_types::{Nearest, Selection, swap_groups};
 use modeling_types::{Operation, OperationError};
-use plane::cut_at_origin;
 use std::collections::HashMap;
 
 /// What puts points on the other side of the origin.
@@ -81,8 +79,17 @@ impl Operation for Symmetrize {
                 *away = 0.0;
             }
         }
-        let cut = cut_at_origin(&mesh, &selection, axis);
-        let half = self.half_of(&cut);
+        let plane = Plane {
+            normal: Vec3::AXES[axis],
+            offset: 0.0,
+            near: 0.0,
+        };
+        let mut cut = cut_along(&mesh, &selection, plane).mesh;
+        for place in &mut cut.positions_mut()[mesh.count(Domain::Vertex)..] {
+            place[axis] = 0.0;
+        }
+        let away = |vertex: u32| cut.position(vertex)[axis] * self.keeps.sign();
+        let half = without_side(&cut, away, |away| away < 0.0);
         if Selection::of(&half).is_empty() {
             return Err(OperationError::new("nothing is selected on this side"));
         }
@@ -91,45 +98,11 @@ impl Operation for Symmetrize {
 }
 
 impl Symmetrize {
-    /// The mesh without what is selected on the side that leaves. Nothing goes through the mirror.
-    ///
-    /// # Arguments
-    ///
-    /// * `mesh` - The mesh.
-    fn half_of(&self, mesh: &EditMesh) -> EditMesh {
-        let selection = Selection::of(mesh);
-        let axis = self.axis as usize;
-        let away = |vertex: u32| mesh.position(vertex)[axis] * self.keeps.sign();
-        let is_beyond = |vertices: &mut dyn Iterator<Item = u32>| {
-            let farthest = vertices.map(away);
-            let farthest = farthest.max_by(|a, b| a.abs().total_cmp(&b.abs()));
-            farthest.is_some_and(|away| away < 0.0)
-        };
-        let faces = mesh.faces().zip(&selection.faces);
-        let faces: Vec<_> = faces
-            .map(|(face, is_selected)| !is_selected || !is_beyond(&mut face.vertices()))
-            .collect();
-        let edges = mesh.edges().iter().zip(&selection.edges);
-        let edges: Vec<_> = edges
-            .map(|(ends, is_selected)| !is_selected || !is_beyond(&mut ends.iter().copied()))
-            .collect();
-        let vertices = (0..).zip(&selection.vertices);
-        let vertices: Vec<_> = vertices
-            .map(|(vertex, is_selected)| !is_selected || away(vertex) >= 0.0)
-            .collect();
-        let kept = Kept {
-            vertices,
-            edges,
-            faces,
-        };
-        kept.with_needs(mesh).of(mesh)
-    }
-
     /// The mesh with the reflection of what is selected, on the other side of the mirror.
     ///
     /// # Arguments
     ///
-    /// * `mesh` - What [`half_of`](Self::half_of) gives.
+    /// * `mesh` - The half that stays.
     fn with_reflection(&self, mesh: &EditMesh) -> EditMesh {
         let selection = Selection::of(mesh);
         let axis = self.axis as usize;

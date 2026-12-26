@@ -48,7 +48,7 @@ impl Spread {
     /// # Arguments
     ///
     /// * `gesture` - What the user did.
-    fn follow(self, gesture: &Gesture) -> Self {
+    pub(crate) fn follow(self, gesture: &Gesture) -> Self {
         let radius = self.radius * 1.1_f32.powi(gesture.scrolled);
         Self { radius, ..self }
     }
@@ -138,19 +138,50 @@ fn move_vertices(
     place: Affine3A,
 ) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
-    let mut mesh = mesh.clone();
-    if spread.radius > 0.0 {
-        let weights = spread.weights(&mesh, &selection.vertices);
-        for (position, weight) in mesh.positions_mut().iter_mut().zip(weights) {
-            *position = position.lerp(place.transform_point3(*position), weight);
+    let mesh = match spread.radius > 0.0 {
+        true => moved(mesh, spread, |_, position| place.transform_point3(position))?,
+        false => {
+            let mut mesh = mesh.clone();
+            mesh.transform(place, |vertex| selection.vertices[vertex as usize]);
+            mesh
         }
-    } else {
-        mesh.transform(place, |vertex| selection.vertices[vertex as usize]);
-    }
+    };
     Ok(match merge_closer_than > 0.0 {
         true => merge_with_others(mesh, &selection, merge_closer_than),
         false => mesh,
     })
+}
+
+/// Gives another place to the selected vertices, and moves those around them as much as they follow.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `spread` - How the vertices around follow.
+/// * `place` - Gives the new place of a vertex, from its number and the old one.
+///
+/// # Errors
+///
+/// Fails if nothing is selected, or if a new place is not a number.
+pub(crate) fn moved(
+    mesh: &EditMesh,
+    spread: Spread,
+    place: impl Fn(u32, Vec3) -> Vec3,
+) -> Result<EditMesh, OperationError> {
+    let selection = selected(mesh)?;
+    let weights: Vec<_> = match spread.radius > 0.0 {
+        true => spread.weights(mesh, &selection.vertices),
+        false => selection.vertices.iter().map(|it| f32::from(*it)).collect(),
+    };
+    let mut mesh = mesh.clone();
+    let positions = (0..).zip(mesh.positions_mut()).zip(weights);
+    for ((vertex, position), weight) in positions.filter(|(_, weight)| *weight > 0.0) {
+        *position = position.lerp(place(vertex, *position), weight);
+        if !position.is_finite() {
+            return Err(OperationError::new("a setting is not a number"));
+        }
+    }
+    Ok(mesh)
 }
 
 /// Turns or stretches the places around a point.

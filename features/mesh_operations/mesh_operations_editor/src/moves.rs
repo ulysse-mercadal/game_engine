@@ -1,0 +1,136 @@
+//! What slides, leans, rounds and extrudes in other ways.
+
+use crate::change::{length, with_spread};
+use crate::faces::angle;
+use edit_mesh_types::Domain;
+use editor_api::FieldLook;
+use editor_api::egui::{Key, Modifiers};
+use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
+
+/// How to show these operations.
+pub fn looks() -> Vec<OperationLook> {
+    vec![
+        slide_edges(),
+        slide_vertices(),
+        offset_loops(),
+        extrude_manifold(),
+        extrude_along_normals(),
+        extrude_to(),
+        to_sphere(),
+        shear(),
+        push_pull(),
+        randomize(),
+    ]
+}
+
+/// A line of the menu that adjusts, which follows the mouse.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
+fn adjust(label: &'static str) -> OperationEntry {
+    OperationEntry::new(label, &menus::ALIGN).follows_mouse()
+}
+
+/// A part of something, from 0 to 1.
+///
+/// # Arguments
+///
+/// * `name` - The name of the setting.
+/// * `label` - What the user reads.
+fn part(name: &'static str, label: &'static str) -> FieldLook {
+    FieldLook::new(name, label).limits(0.0, 1.0).decimals(2)
+}
+
+/// The point to work around.
+fn center() -> FieldLook {
+    length("center", "Center")
+}
+
+fn slide_edges() -> OperationLook {
+    let slide = FieldLook::new("slide", "Slide").limits(-1.0, 1.0);
+    let entry = OperationEntry::new("Slide the edges", &menus::EDGE);
+    OperationLook::new("mesh.slide_edges")
+        .field(slide.decimals(3))
+        .field(FieldLook::new("is_even", "Evenly"))
+        .field(FieldLook::new("is_flipped", "Follow the other side"))
+        .entry(entry.follows_mouse())
+}
+
+fn slide_vertices() -> OperationLook {
+    let entry = OperationEntry::new("Slide the vertices", &menus::VERTEX);
+    let entry = entry.shortcut(Modifiers::SHIFT, Key::V);
+    OperationLook::new("mesh.slide_vertices")
+        .field(FieldLook::new("slide", "Slide").decimals(3))
+        .field(FieldLook::new("direction", "Direction").decimals(3))
+        .field(FieldLook::new("stays_on_edge", "Stop at the ends"))
+        .entry(entry.follows_mouse())
+}
+
+fn offset_loops() -> OperationLook {
+    let entry = OperationEntry::new("Cut on both sides", &menus::EDGE);
+    OperationLook::new("mesh.offset_loops")
+        .field(part("slide", "Slide").decimals(3))
+        .field(FieldLook::new("goes_around", "Go around the ends"))
+        .entry(entry.leaves(Domain::Edge).follows_mouse())
+}
+
+fn extrude_manifold() -> OperationLook {
+    let entry = OperationEntry::new("Extrude without extra edges", &menus::FACE);
+    OperationLook::new("mesh.extrude_manifold")
+        .field(length("offset", "Distance"))
+        .entry(entry.only_for(Domain::Face).follows_mouse())
+}
+
+fn extrude_along_normals() -> OperationLook {
+    let entry = OperationEntry::new("Extrude along the normals", &menus::FACE);
+    OperationLook::new("mesh.extrude_along_normals")
+        .field(length("distance", "Distance"))
+        .field(FieldLook::new("is_even", "Evenly"))
+        .entry(entry.only_for(Domain::Face).follows_mouse())
+}
+
+fn extrude_to() -> OperationLook {
+    let entry = OperationEntry::new("Extrude to the cursor", &menus::MESH);
+    OperationLook::new("mesh.extrude_to")
+        .field(length("point", "Point"))
+        .field(FieldLook::new("turns", "Turn the faces"))
+        .entry(entry.given("point", Given::Cursor))
+}
+
+fn to_sphere() -> OperationLook {
+    let keys = Modifiers::SHIFT.plus(Modifiers::ALT);
+    let look = OperationLook::new("mesh.to_sphere")
+        .field(part("strength", "Strength"))
+        .field(center());
+    with_spread(look).entry(adjust("To a sphere").shortcut(keys, Key::S))
+}
+
+fn shear() -> OperationLook {
+    let keys = Modifiers::SHIFT
+        .plus(Modifiers::ALT)
+        .plus(Modifiers::COMMAND);
+    let look = OperationLook::new("mesh.shear")
+        .field(angle("angle", "Angle").limits(-88.0, 88.0))
+        .field(FieldLook::new("is_vertical", "Vertical"))
+        .field(center())
+        .field(FieldLook::new("view", "Axes of the view").closed());
+    let entry = adjust("Shear").given("view", Given::View);
+    with_spread(look).entry(entry.shortcut(keys, Key::S))
+}
+
+fn push_pull() -> OperationLook {
+    let look = OperationLook::new("mesh.push_pull")
+        .field(length("distance", "Distance"))
+        .field(center());
+    with_spread(look).entry(adjust("Push or pull"))
+}
+
+fn randomize() -> OperationLook {
+    OperationLook::new("mesh.randomize")
+        .field(length("distance", "Distance"))
+        .field(part("evenness", "Evenness"))
+        .field(part("along_normals", "Along the normals"))
+        .field(FieldLook::new("seed", "Seed"))
+        .entry(adjust("Randomize"))
+}
