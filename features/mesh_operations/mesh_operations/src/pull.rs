@@ -2,6 +2,7 @@
 
 use crate::common::{selected_faces, with_selection};
 use crate::extrude::pull;
+use crate::slide::finite;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
@@ -31,6 +32,7 @@ impl Operation for ExtrudeManifold {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         selected_faces(mesh)?;
+        finite(self.offset.element_sum())?;
         Ok(without_flat_sides(&pull(mesh, self.offset)?.mesh))
     }
 }
@@ -64,6 +66,13 @@ fn without_flat_sides(mesh: &EditMesh) -> EditMesh {
         let sides = topology.edge_faces(edge).filter(|it| is_side[*it as usize]);
         sides.count() == 1
     };
+    let was_border: Vec<_> = (0..)
+        .zip(&selection.vertices)
+        .map(|(vertex, is_pulled)| {
+            let mut faces = topology.vertex_faces(vertex);
+            !is_pulled && faces.any(|face| is_side[face as usize])
+        })
+        .collect();
     let mut merger = FaceMerger::new(mesh, &topology);
     for edge in 0..mesh.count(Domain::Edge) as u32 {
         if !selection.edges[edge as usize] && is_border(edge) && is_flat(edge) {
@@ -73,7 +82,7 @@ fn without_flat_sides(mesh: &EditMesh) -> EditMesh {
     merger.finish(|vertex, _, others| {
         let [one, other] = others.map(|other| mesh.position(other) - mesh.position(vertex));
         let straight = one.normalize_or_zero().dot(other.normalize_or_zero());
-        !selection.vertices[vertex as usize] && straight.abs() > FLAT
+        was_border[vertex as usize] && straight.abs() > FLAT
     })
 }
 
@@ -99,8 +108,10 @@ impl Operation for ExtrudeAlongNormals {
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        selected_faces(mesh)?;
-        let mut pulled = pull(mesh, Vec3::ZERO)?.mesh;
+        let distance = finite(self.distance)?;
+        let faces = selected_faces(mesh)?.faces;
+        let faces = Selection::of_faces(mesh, |face| faces[face as usize]);
+        let mut pulled = pull(&with_selection(mesh.clone(), &faces), Vec3::ZERO)?.mesh;
         let selection = Selection::of(&pulled);
         let is_pulled = |face: u32| selection.faces[face as usize];
         let ways = thickness_directions(&pulled, &Topology::new(&pulled), is_pulled);
@@ -110,7 +121,7 @@ impl Operation for ExtrudeAlongNormals {
                 true => ways[vertex as usize],
                 false => ways[vertex as usize].normalize_or_zero(),
             };
-            positions[vertex as usize] += way * self.distance;
+            positions[vertex as usize] += way * distance;
         }
         Ok(pulled)
     }

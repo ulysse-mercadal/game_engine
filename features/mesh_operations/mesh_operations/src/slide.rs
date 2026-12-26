@@ -4,6 +4,7 @@ mod glide;
 mod rails;
 
 use crate::common::{selected, with_selection};
+use crate::into_face::along_edge;
 use crate::loops::chains;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
@@ -12,7 +13,7 @@ use glam::Vec3;
 use glide::{Glide, glided};
 use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Operation, OperationError};
-use rails::{Rails, all_rails};
+use rails::{Rail, Rails, all_rails};
 
 /// Slides the selected edges along those that they meet, to one side or to the other.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
@@ -28,14 +29,14 @@ pub struct SlideEdges {
 
 impl Operation for SlideEdges {
     fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
-        let mean = |side: usize| {
-            let rails = rails_of(mesh).unwrap_or_default();
-            let count = rails.len().max(1) as f32;
-            rails.iter().map(|it| it.way(side)).sum::<Vec3>() / count
-        };
-        let ways = [mean(0), mean(1)];
-        let side = usize::from(gesture.moved.dot(ways[0] - ways[1]) < 0.0);
-        let slide = share_of(gesture.moved, ways[side]) * [1.0, -1.0][side];
+        let rails = rails_of(mesh).unwrap_or_default().into_iter();
+        let rails = rails.filter(Rails::can_move);
+        let away = |rails: &Rails| gesture.from_start(mesh.position(rails.vertex()));
+        let held = rails.min_by(|a, b| away(a).total_cmp(&away(b)));
+        let slide = held.map_or(0.0, |rails| {
+            let [one, other] = [0, 1].map(|side| gesture.share_of(rails.way(side)));
+            if one >= other { one.max(0.0) } else { -other }
+        });
         Self {
             slide: gesture.typed.unwrap_or(slide).clamp(-1.0, 1.0),
             ..*self
@@ -103,10 +104,11 @@ impl Operation for SlideVertices {
         };
         let topology = Topology::new(mesh);
         let selection = Selection::of(mesh);
-        let ways = selection.elements(Domain::Vertex);
-        let ways = ways.filter_map(|vertex| next.edge(mesh, &topology, vertex));
-        let shares = ways.map(|(_, way)| share_of(gesture.moved, way));
-        let slide = shares.fold(0.0, f32::max);
+        let away = |vertex: &u32| gesture.from_start(mesh.position(*vertex));
+        let held = selection.elements(Domain::Vertex);
+        let held = held.min_by(|a, b| away(a).total_cmp(&away(b)));
+        let way = held.and_then(|vertex| next.edge(mesh, &topology, vertex));
+        let slide = way.map_or(0.0, |(_, way)| gesture.share_of(way).clamp(0.0, 1.0));
         Self {
             slide: gesture.typed.unwrap_or(slide),
             ..next
@@ -122,10 +124,10 @@ impl Operation for SlideVertices {
         };
         let glides = selection.elements(Domain::Vertex).filter_map(|vertex| {
             let (edge, way) = self.edge(mesh, &topology, vertex)?;
+            let parts = vec![along_edge(mesh, &topology, edge, vertex)];
             Some(Glide {
                 vertex,
-                edge: Some(edge),
-                way: way * slide,
+                rail: Rail { way, parts },
                 part: slide,
             })
         });
@@ -137,30 +139,19 @@ impl Operation for SlideVertices {
     }
 }
 
-/// How far a movement goes along a way, as a part of it.
-///
-/// # Arguments
-///
-/// * `moved` - The movement.
-/// * `way` - The way, from its start to its end.
-fn share_of(moved: Vec3, way: Vec3) -> f32 {
-    let share = moved.dot(way) / way.length_squared().max(f32::MIN_POSITIVE);
-    share.clamp(0.0, 1.0)
-}
-
 /// Refuses what is not a number.
 ///
 /// # Arguments
 ///
-/// * `slide` - The number.
+/// * `number` - The number.
 ///
 /// # Errors
 ///
 /// Fails if it is infinite or not a number.
-fn finite(slide: f32) -> Result<f32, OperationError> {
-    let is_finite = slide.is_finite();
+pub(crate) fn finite(number: f32) -> Result<f32, OperationError> {
+    let is_finite = number.is_finite();
     is_finite
-        .then_some(slide)
+        .then_some(number)
         .ok_or_else(|| OperationError::new("a setting is not a number"))
 }
 

@@ -80,6 +80,8 @@ pub enum Given {
     Cursor,
     /// The axes of the view, in the mesh: to the right, up and towards the user.
     View,
+    /// The normal of a level plane, in the mesh.
+    Up,
     /// Where the user looks from, in the mesh, or nothing in a view without perspective.
     Eye,
     /// The direction that the user looks to in the middle of the view, in the mesh.

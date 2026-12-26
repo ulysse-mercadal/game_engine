@@ -24,7 +24,8 @@ pub struct Shear {
     pub is_vertical: bool,
     /// The point that does not move, in the mesh. The middle of the selection without it.
     pub center: Option<Vec3>,
-    /// The axes to look along: to the right, up and towards the user.
+    /// The axes to look along: to the right, up and towards the user. Their lengths are those of a
+    /// meter of the world in the mesh.
     pub view: Mat3,
     /// What else moves around the selection.
     pub spread: Spread,
@@ -43,15 +44,21 @@ impl Default for Shear {
 }
 
 impl Shear {
-    /// The direction to slide along, and the one that makes it slide more.
+    /// The way to slide along, and what gives how high a place is when both are multiplied. The mesh
+    /// can be stretched by its object: both are for lengths that the user sees.
     fn ways(&self) -> [Vec3; 2] {
-        let right = self.view.x_axis.normalize_or(Vec3::X);
-        let up = self.view.y_axis.normalize_or(Vec3::Y);
+        let [right, up] = [self.view.x_axis, self.view.y_axis];
         if self.is_vertical {
-            [up, right]
+            [up, self.seen().x_axis]
         } else {
-            [right, up]
+            [right, self.seen().y_axis]
         }
+    }
+
+    /// What gives how far places are along the axes of the view, as the user sees them.
+    fn seen(&self) -> Mat3 {
+        let seen = self.view.inverse().transpose();
+        if seen.is_finite() { seen } else { self.view }
     }
 }
 
@@ -59,7 +66,8 @@ impl Operation for Shear {
     fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
         let is_vertical = match gesture.limit {
             Some(Limit::Axis(axis)) => {
-                axis.dot(self.view.y_axis).abs() > axis.dot(self.view.x_axis).abs()
+                let seen = self.seen();
+                axis.dot(seen.y_axis).abs() > axis.dot(seen.x_axis).abs()
             }
             _ => self.is_vertical,
         };
@@ -69,7 +77,13 @@ impl Operation for Shear {
             spread: self.spread.follow(gesture),
             ..self.clone()
         };
-        let [along, across] = next.ways();
+        let [_, across] = next.ways();
+        let seen = self.seen();
+        let along = if is_vertical {
+            seen.y_axis
+        } else {
+            seen.x_axis
+        };
         let selection = Selection::of(mesh);
         let far = selection.elements(Domain::Vertex);
         let far = far.map(|it| (mesh.position(it) - gesture.center).dot(across).abs());

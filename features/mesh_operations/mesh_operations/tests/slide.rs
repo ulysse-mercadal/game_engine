@@ -1,6 +1,6 @@
 //! Edges and vertices that slide on a surface, and other ways to move and extrude.
 
-use edit_mesh_types::{Domain, EditMesh, names};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, names};
 use glam::{Mat3, Vec2, Vec3};
 use mesh_operations::*;
 use mesh_testing::{all, assert_closed, ball, counts, cube, grid, select, volume};
@@ -319,4 +319,172 @@ fn a_selection_is_extruded_to_a_point() {
     let alone = to.apply(&select(grid(1), Domain::Vertex, |vertex| vertex == 0));
     assert_eq!(counts(&alone.unwrap()), [5, 5, 1]);
     assert_closed(&ToSphere::default().apply(&all(ball(4))).unwrap());
+}
+
+/// The square in the middle of a grid of four squares, whose sides are selected.
+fn ring() -> EditMesh {
+    let mesh = grid(4);
+    let is_inside = |vertex: u32| {
+        let place = mesh.position(vertex) - Vec3::new(2.0, 0.0, 2.0);
+        place.abs().max_element() == 1.0
+    };
+    select(mesh.clone(), Domain::Edge, |edge| {
+        let ends = mesh.edges()[edge as usize];
+        let middle = (mesh.position(ends[0]) + mesh.position(ends[1])) / 2.0;
+        let is_side = (middle - Vec3::new(2.0, 0.0, 2.0)).abs().max_element() == 1.0;
+        is_side && ends.into_iter().all(is_inside)
+    })
+}
+
+/// The mouse holds the edge that is the closest to it.
+#[test]
+fn a_closed_line_follows_the_mouse() {
+    let slide = |start: Vec3, moved: Vec3| {
+        let gesture = Gesture {
+            start,
+            moved,
+            view: Vec3::Y,
+            ..Gesture::default()
+        };
+        SlideEdges::default().follow(&ring(), &gesture).slide
+    };
+    let right = slide(Vec3::new(3.1, 0.0, 2.0), Vec3::X * 0.4);
+    assert!((right.abs() - 0.4).abs() < 1e-4, "{right}");
+    assert_eq!(slide(Vec3::new(3.1, 0.0, 2.0), Vec3::X * -0.4), -right);
+    assert_eq!(slide(Vec3::new(0.9, 0.0, 2.0), Vec3::X * -0.4), right);
+}
+
+/// The view is at 60° from the edge, and the mouse is at its end.
+#[test]
+fn an_edge_that_goes_away_follows_the_mouse() {
+    let view = Vec3::new(60_f32.to_radians().sin(), 60_f32.to_radians().cos(), 0.0);
+    let gesture = Gesture {
+        start: Vec3::new(2.0, 0.0, 2.0),
+        moved: Vec3::X.reject_from_normalized(view),
+        view,
+        ..Gesture::default()
+    };
+    let slide = SlideEdges::default().follow(&line(), &gesture).slide;
+    assert!((slide.abs() - 1.0).abs() < 1e-4, "{slide}");
+}
+
+/// A face with a hollow corner at (1, 1), and a vertex in the middle of the side at the left.
+fn hollow() -> EditMesh {
+    let ring = [[0, 0], [0, 1], [0, 2], [1, 2], [1, 1], [2, 1], [2, 0]];
+    let nothing = EditMesh::default();
+    let mut builder = MeshBuilder::new(&nothing);
+    let vertices = ring.map(|[x, z]| {
+        let place = Vec3::new(x as f32, 0.0, z as f32);
+        builder.vertex(place, Mix::nothing())
+    });
+    builder.face(vertices.map(|it| (it, Mix::nothing())), Mix::nothing());
+    builder.finish()
+}
+
+#[test]
+fn hollow_and_straight_corners_slide_inside_of_the_face() {
+    let mesh = hollow();
+    let with = |vertex: u32| {
+        select(mesh.clone(), Domain::Edge, |edge| {
+            mesh.edges()[edge as usize].contains(&vertex)
+        })
+    };
+    let slid = |mesh: &EditMesh, vertex: u32| {
+        let slides = [0.5, -0.5].map(|slide| {
+            let slide = SlideEdges {
+                slide,
+                ..SlideEdges::default()
+            };
+            slide.apply(mesh).unwrap().position(vertex)
+        });
+        let moved = slides.into_iter().find(|it| *it != mesh.position(vertex));
+        moved.unwrap()
+    };
+    let corner = slid(&with(4), 4);
+    assert!(corner.distance(Vec3::new(0.5, 0.0, 0.5)) < 1e-4, "{corner}");
+    let straight = slid(&with(1), 1);
+    assert!(
+        straight.distance(Vec3::new(0.5, 0.0, 1.0)) < 1e-4,
+        "{straight}"
+    );
+    let cut = OffsetLoops::default().apply(&with(4)).unwrap();
+    let area = |mesh: &EditMesh| -> f32 {
+        let faces = 0..mesh.count(Domain::Face) as u32;
+        faces
+            .map(|face| mesh.face_area_normal(face).length() / 2.0)
+            .sum()
+    };
+    assert!((area(&cut) - 3.0).abs() < 1e-4);
+}
+
+/// Corners and vertices between two edges keep their texture in place too.
+#[test]
+fn the_texture_stays_in_place_everywhere() {
+    let triangles = Triangulate.apply(&all(grid(4))).unwrap();
+    let is_on_it = |vertex: u32| triangles.position(vertex).x == 2.0;
+    let of_triangles = select(triangles.clone(), Domain::Edge, |edge| {
+        triangles.edges()[edge as usize].into_iter().all(is_on_it)
+    });
+    let one = grid(1);
+    let corner = select(one.clone(), Domain::Edge, |edge| {
+        one.edges()[edge as usize].contains(&0)
+    });
+    for mesh in [of_triangles, corner, ring()] {
+        for slide in [0.5, -0.5] {
+            let slide = SlideEdges {
+                slide,
+                ..SlideEdges::default()
+            };
+            assert_same_texture(&slide.apply(&mesh).unwrap());
+        }
+    }
+}
+
+/// An object that is four times as high leans as much as another one on the screen.
+#[test]
+fn a_shear_follows_the_shape_of_the_object() {
+    let object = Mat3::from_diagonal(Vec3::new(1.0, 4.0, 1.0)) * Mat3::from_rotation_z(0.4);
+    let shear = Shear {
+        angle: 45_f32.to_radians(),
+        view: object.inverse(),
+        ..Shear::default()
+    };
+    let leaning = shear.apply(&all(cube())).unwrap();
+    for (old, new) in cube().positions().iter().zip(leaning.positions()) {
+        let [old, new] = [*old, *new].map(|place| object * place);
+        assert!(new.distance(old + Vec3::X * old.y) < 1e-4);
+    }
+}
+
+#[test]
+fn an_extrusion_leaves_the_rest_as_it_is() {
+    let cube = cube();
+    let is_top = |vertex: u32| cube.position(vertex).y == 1.0;
+    let mut builder = MeshBuilder::new(&cube);
+    builder.copy_all(|place| place);
+    let ring = [[5, 0], [5, 1], [5, 2], [6, 2], [6, 0]].map(|[x, z]| {
+        let place = Vec3::new(x as f32, 0.0, z as f32);
+        (builder.vertex(place, Mix::nothing()), Mix::nothing())
+    });
+    builder.face(ring, Mix::nothing());
+    let mesh = select(builder.finish(), Domain::Vertex, |it| it < 8 && is_top(it));
+    let higher = ExtrudeManifold { offset: Vec3::Y };
+    assert_eq!(counts(&higher.apply(&mesh).unwrap()), counts(&mesh));
+    let bottom = |edge: u32| cube.edges()[edge as usize].iter().all(|it| !is_top(*it));
+    let first = (0..12).find(|edge| bottom(*edge)).unwrap();
+    let ends = cube.edges()[first as usize];
+    let mut selection = Selection::of(&mesh);
+    selection.edges[first as usize] = true;
+    ends.iter()
+        .for_each(|end| selection.vertices[*end as usize] = true);
+    let mut mesh = mesh;
+    selection.write(&mut mesh);
+    let extrude = |distance| ExtrudeAlongNormals {
+        distance,
+        is_even: false,
+    };
+    assert_eq!(counts(&extrude(1.0).apply(&mesh).unwrap())[2], 11);
+    assert!(extrude(f32::NAN).apply(&mesh).is_err());
+    let lost = ExtrudeManifold { offset: Vec3::NAN };
+    assert!(lost.apply(&mesh).is_err());
 }

@@ -8,7 +8,7 @@ use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
 use crate::pick::Picker;
 use crate::state::{Awaited, Edited, Modeling};
-use edit_mesh_types::Domain;
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::context_menu;
@@ -197,34 +197,23 @@ fn click(
     }
 }
 
-/// Starts the first of some operations that can be done, or the last one, which says why it cannot.
+/// The first of some operations that can be done. `None` if none can.
 ///
 /// # Arguments
 ///
-/// * `ui` - The view.
 /// * `ctx` - What the tool can read and change.
-/// * `state` - What the user is doing.
-/// * `edited` - The mesh that they change.
-/// * `operations` - The ids of the operations.
-pub fn start_first(
-    ui: &Ui,
-    ctx: &mut ToolContext,
-    state: &mut Modeling,
-    edited: &Edited,
-    operations: &[&str],
-) {
+/// * `next` - The mesh to change, with the ids of the operations.
+pub fn first_possible(ctx: &ToolContext, next: (&EditMesh, &[&str])) -> Option<Choice> {
+    let (mesh, operations) = next;
     let choices = choices(ctx.world, ctx.extensions);
     let known = operations.iter();
-    let known = known.filter_map(|id| choices.iter().find(|choice| choice.look.id() == *id));
-    let known: Vec<_> = known.collect();
-    let can_be_done = |choice: &&&Choice| {
+    let mut known = known.filter_map(|id| choices.iter().find(|choice| choice.look.id() == *id));
+    let can_be_done = |choice: &&Choice| {
         let settings = choice.settings(ctx.world, None);
-        let result = settings.map(|it| apply(ctx.world, choice.look.id(), &it, &edited.mesh));
+        let result = settings.map(|it| apply(ctx.world, choice.look.id(), &it, mesh));
         result.is_some_and(|result| result.is_ok())
     };
-    if let Some(choice) = known.iter().find(can_be_done).or(known.last()) {
-        start(ui, ctx, state, edited, (*choice).clone());
-    }
+    known.find(can_be_done).cloned()
 }
 
 /// Starts an operation, or does it at once if it does not follow the mouse.
@@ -236,7 +225,13 @@ pub fn start_first(
 /// * `state` - What the user is doing.
 /// * `edited` - The mesh that they change.
 /// * `choice` - The operation.
-fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, choice: Choice) {
+pub fn start(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    choice: Choice,
+) {
     let kept = ctx.session.get_or_default::<KeptSettings>();
     let Some(mut settings) = choice.settings(ctx.world, Some(kept)) else {
         return;

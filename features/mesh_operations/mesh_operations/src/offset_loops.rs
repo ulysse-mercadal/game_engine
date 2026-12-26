@@ -1,8 +1,10 @@
 use crate::common::selected;
 use crate::drawing::Drawing;
+use crate::into_face::into_face;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
+use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Operation, OperationError};
 
@@ -134,22 +136,34 @@ impl Beside<'_> {
         let vertex = self.mesh.corner_vertex(corner);
         let edge = self.mesh.corner_edge(side);
         if self.takes(side) {
-            let around = [self.topology.previous(corner), self.topology.next(corner)];
             let own = self.mesh.position(vertex);
-            let ways = around.map(|it| self.mesh.position(self.mesh.corner_vertex(it)) - own);
-            let half = self.slide / 2.0;
+            let into = into_face(self.mesh, self.topology, corner);
+            let is_shared = into.is_some_and(|into| {
+                let mut ends = into.end.iter().filter(|(_, much)| *much > 0.0);
+                ends.all(|(end, _)| self.is_on_line(self.mesh.corner_vertex(*end)))
+            });
+            let way = into.map_or(Vec3::ZERO, |into| into.way);
+            let part = self.part(is_shared);
             let face = self.topology.corner_face(corner);
-            return self.drawing.on_face(face, own + (ways[0] + ways[1]) * half);
+            return self.drawing.on_face(face, own + way * part);
         }
         let ends = self.mesh.edges()[edge as usize];
         let is_shared = ends.iter().all(|end| self.is_on_line(*end));
-        let part = if is_shared {
-            self.slide / 2.0
-        } else {
-            self.slide
-        };
+        let part = self.part(is_shared);
         let part = if ends[0] == vertex { part } else { 1.0 - part };
         self.drawing.on_edge(edge, part)
+    }
+
+    /// How far a line is on the way to what is opposite.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_shared` - Whether another line comes from there: both then stop half way.
+    fn part(&self, is_shared: bool) -> f32 {
+        match is_shared {
+            true => self.slide / 2.0,
+            false => self.slide,
+        }
     }
 
     /// Whether a selected edge ends at a vertex.

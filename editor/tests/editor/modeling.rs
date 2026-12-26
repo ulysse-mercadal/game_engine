@@ -1110,3 +1110,42 @@ fn edges_slide_when_the_key_is_pressed_twice() {
         assert_eq!(axes.filter(|along| *along > 1e-4).count(), 1, "{moved}");
     }
 }
+
+/// The user cuts a cube along what they see of a ball inside of it.
+#[test]
+fn a_mesh_is_cut_along_the_outline_of_another_object() {
+    let mut window = open_modeling();
+    press(&mut window, Modifiers::SHIFT, Key::A);
+    click(&mut window, "Sphère");
+    wait(&mut window);
+    let ball = main_object(&mut window);
+    let world = window.state_mut().world_mut();
+    world.get_mut::<Transform>(ball).unwrap().scale = Vec3::splat(0.4);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::SHIFT, Key::A);
+    click(&mut window, "Cube");
+    wait(&mut window);
+    let cube = main_object(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Period);
+    window.state_mut().selection().select_all([ball, cube]);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    let before = mesh(&mut window);
+    click(&mut window, "Maillage");
+    click(&mut window, "Couper le long du contour des autres objets");
+    let after = mesh(&mut window);
+    let inside: Vec<_> = Selection::of(&after).elements(Domain::Face).collect();
+    assert!(!inside.is_empty());
+    assert_eq!(
+        after.count(Domain::Face),
+        before.count(Domain::Face) + inside.len()
+    );
+    let area = |faces: &[u32]| -> f32 {
+        let areas = faces.iter().map(|it| after.face_area_normal(*it));
+        areas.map(|area| area.length() / 2.0).sum()
+    };
+    assert!(area(&inside) < 1.0);
+    undo(&mut window);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}

@@ -293,14 +293,19 @@ impl Drag {
         }
     }
 
-    /// Puts the mesh back as it was. Returns it, with the operations to try in place of this one.
+    /// The mesh as it was before, with the operations to try in place of this one.
+    pub fn next(&self) -> (&EditMesh, &'static [&'static str]) {
+        (&self.edited.mesh, self.choice.entry.again)
+    }
+
+    /// Puts the mesh back as it was, and returns it.
     ///
     /// # Arguments
     ///
     /// * `ctx` - What the tool can read and change.
-    pub fn give_up(mut self, ctx: &mut ToolContext) -> (Edited, &'static [&'static str]) {
+    pub fn give_up(mut self, ctx: &mut ToolContext) -> Edited {
         self.take_back(ctx);
-        (self.edited, self.choice.entry.again)
+        self.edited
     }
 
     /// What the user reads for the operation.

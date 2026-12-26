@@ -175,7 +175,7 @@ impl<P: Fn(u32) -> Vec2> View<P> {
         costs.into_iter().map(|(_, pair)| pair).find(is_free)
     }
 
-    /// Whether two lines meet somewhere else than at an end that they share.
+    /// Whether two lines are the same, or meet somewhere else than at an end that they share.
     ///
     /// # Arguments
     ///
@@ -192,6 +192,7 @@ impl<P: Fn(u32) -> Vec2> View<P> {
             let is_between = along > 0.0 && along < length;
             !line.contains(&vertex) && is_between && side(a, b, place).abs() <= ON_LINE * length
         };
-        crosses || wall.into_iter().zip([c, d]).any(is_on_line)
+        let is_same = wall.iter().all(|end| line.contains(end));
+        crosses || is_same || wall.into_iter().zip([c, d]).any(is_on_line)
     }
 }

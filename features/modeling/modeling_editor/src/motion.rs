@@ -222,13 +222,13 @@ impl Motion {
         let length = projection.length_at(self.center).unwrap_or(0.0);
         let axes = AXES.map(|axis| projection.direction(axis));
         let of_screen = |line: usize| Vec3::from(axes.map(|axis| axis[line]));
-        let moved = self.pointer - self.start;
-        let moved = (of_screen(0) * moved.x - of_screen(1) * moved.y) * length;
+        let in_world = |way: Vec2| (of_screen(0) * way.x - of_screen(1) * way.y) * length;
         let distance = (self.pointer - center).length();
         let distance_before = (self.start - center).length();
         let gesture = Gesture {
             center: self.center,
-            moved,
+            start: self.center + in_world(self.start - center),
+            moved: in_world(self.pointer - self.start),
             away: (distance - distance_before) * length,
             scale: distance / distance_before.max(1.0),
             angle: self.angle,
@@ -360,6 +360,7 @@ pub fn in_mesh(gesture: Gesture, place: &Affine3A) -> Gesture {
     let normal = |it: Vec3| (place.matrix3.transpose() * it).normalize_or(it);
     Gesture {
         center: to_mesh.transform_point3(gesture.center),
+        start: to_mesh.transform_point3(gesture.start),
         moved: to_mesh.transform_vector3(gesture.moved),
         away: gesture.away * size.abs().cbrt(),
         view: direction(gesture.view),

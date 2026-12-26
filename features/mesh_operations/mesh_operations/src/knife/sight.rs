@@ -3,8 +3,8 @@
 use glam::{Vec2, Vec3};
 use mesh_tools_types::MeshRays;
 
-/// Two points are at the same distance if they are closer than this part of it.
-const SAME: f32 = 1e-3;
+/// What is this close to a point does not hide it, as a part of the distances around it.
+const SAME: f32 = 1e-5;
 
 /// An eye, or a direction for a view without perspective.
 #[derive(Clone, Copy, Debug)]
@@ -14,12 +14,23 @@ pub struct Sight {
     direction: Vec3,
 }
 
-/// A line as it is seen: the plane through the eye that has it.
+/// A line as it is seen: a part of the plane that goes through the eye.
 #[derive(Clone, Copy, Debug)]
 pub struct Segment {
-    sight: Sight,
     ends: [Vec3; 2],
-    normal: Vec3,
+    /// Of the plane, with a length of 1.
+    pub normal: Vec3,
+    /// In the plane, away from what is seen before the first end and after the last one.
+    inwards: [Vec3; 2],
+}
+
+/// Where a part of a line stops.
+#[derive(Clone, Copy, Debug)]
+pub struct Stop {
+    /// 0 at the start of the line, and 1 at its end.
+    pub part: f32,
+    /// The end of what the user drew that is seen there. `None` if the line goes on.
+    pub at: Option<Vec3>,
 }
 
 impl Sight {
@@ -56,20 +67,46 @@ impl Sight {
         let [a, b] = ends;
         self.seen(a).and(self.seen(b))?;
         let normal = (b - a).cross(self.to(a)).try_normalize()?;
+        let before = self.to(a).cross(normal).normalize_or_zero();
+        let after = normal.cross(self.to(b)).normalize_or_zero();
         Some(Segment {
-            sight: *self,
             ends,
             normal,
+            inwards: [before, after],
         })
     }
 
-    /// Whether nothing hides a point of the surface.
+    /// The point of a face that is seen behind a point. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    /// * `triangles` - The triangles of the face.
+    pub fn on_face(&self, point: Vec3, triangles: &[[Vec3; 3]]) -> Option<Vec3> {
+        let way = self.to(point);
+        let outside = |[a, b, c]: &[Vec3; 3]| {
+            let normal = (b - a).cross(c - a);
+            let found = point + way * ((a - point).dot(normal) / way.dot(normal));
+            let sides = [[a, b], [b, c], [c, a]];
+            let parts = sides.map(|[from, to]| (to - from).cross(found - from).dot(normal));
+            let least = parts.into_iter().fold(f32::INFINITY, f32::min);
+            found
+                .is_finite()
+                .then(|| (least / normal.length_squared(), found))
+        };
+        let found = triangles.iter().filter_map(outside);
+        let best = found.max_by(|a, b| a.0.total_cmp(&b.0));
+        best.map(|(_, found)| found)
+    }
+
+    /// Whether nothing hides a point of a face.
     ///
     /// # Arguments
     ///
     /// * `rays` - The surface.
+    /// * `face` - The face, which hides nothing.
     /// * `point` - The point.
-    pub fn sees(&self, rays: &MeshRays, point: Vec3) -> bool {
+    pub fn sees(&self, rays: &MeshRays, face: u32, point: Vec3) -> bool {
         let (from, direction, distance, start) = match self.eye {
             Some(eye) => {
                 let distance = eye.distance(point);
@@ -81,7 +118,8 @@ impl Sight {
             .max(point.abs().max_element())
             .max(f32::MIN_POSITIVE)
             * SAME;
-        rays.hit(from, direction, start..distance - near).is_none()
+        let hit = rays.hit(from, direction, start..distance - near);
+        hit.is_none_or(|hit| hit.face == face)
     }
 
     /// Where a point is in the image. The size of the image does not matter. `None` if the point is
@@ -114,35 +152,29 @@ impl Segment {
         (point - self.ends[0]).dot(self.normal)
     }
 
-    /// How far along the line a point of the plane is seen: 0 is the start, and 1 the end. `None` if
-    /// it is behind the eye.
+    /// The part of a line of the plane that is seen between the ends. `None` if there is none.
     ///
     /// # Arguments
     ///
-    /// * `point` - The point.
-    pub fn along(&self, point: Vec3) -> Option<f32> {
-        let [a, b] = self.ends;
-        let way = self.sight.to(point);
-        let side = self.normal.cross(way);
-        let is_ahead = self.sight.eye.is_none() || way.dot(self.sight.to(a)) > 0.0 || {
-            way.dot(self.sight.to(b)) > 0.0
-        };
-        let along = (point - a).dot(side) / (b - a).dot(side);
-        (is_ahead && along.is_finite()).then_some(along)
-    }
-
-    /// The point of a flat surface that is seen behind a point of the line. `None` if there is none.
-    ///
-    /// # Arguments
-    ///
-    /// * `along` - Where the point is on the line, from 0 to 1.
-    /// * `origin` - A point of the surface.
-    /// * `normal` - Where the surface looks.
-    pub fn on_plane(&self, along: f32, origin: Vec3, normal: Vec3) -> Option<Vec3> {
-        let point = self.ends[0].lerp(self.ends[1], along);
-        let way = self.sight.to(point);
-        let far = (origin - point).dot(normal) / way.dot(normal);
-        let found = point + way * far;
-        found.is_finite().then_some(found)
+    /// * `line` - The ends of the line.
+    pub fn part_of(&self, line: [Vec3; 2]) -> Option<[Stop; 2]> {
+        let mut stops = [0.0, 1.0].map(|part| Stop { part, at: None });
+        for (end, inwards) in self.ends.iter().zip(self.inwards) {
+            let [from, to] = line.map(|it| (it - end).dot(inwards));
+            if from.max(to) <= 0.0 {
+                return None;
+            }
+            let stop = Stop {
+                part: from / (from - to),
+                at: Some(*end),
+            };
+            if from < 0.0 && stop.part > stops[0].part {
+                stops[0] = stop;
+            }
+            if to < 0.0 && stop.part < stops[1].part {
+                stops[1] = stop;
+            }
+        }
+        (stops[0].part < stops[1].part).then_some(stops)
     }
 }
