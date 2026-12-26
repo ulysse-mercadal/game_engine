@@ -40,7 +40,8 @@ pub const ALL: [SculptBrushKind; 10] = [
         help: "Raises or digs",
         plane_use: PlaneUse::Normal,
         icon: Icon::Bump,
-        effect: |_, dab| dab.normal * height(dab),
+        effect: |sample, dab| sample.relief.unwrap_or(dab.normal) * height(dab),
+        reads_relief: true,
         ..BASE
     },
     SculptBrushKind {
