@@ -1,3 +1,4 @@
+use crate::FileContent;
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditMesh;
 use engine_api::LogicRegistrar;
@@ -5,7 +6,7 @@ use engine_api::ecs::{Changed, Component, Entity, Moment, World};
 use glam::{Affine3A, Vec3};
 use scene_types::GlobalTransform;
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -34,6 +35,12 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
         Vec::new()
     }
 
+    /// The files that it needs, from the folder of the project. They are read again when they
+    /// change.
+    fn files(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Takes what the same modifier computed with the settings before, such as a
     /// [`Memory`](crate::Memory), if it can still be useful.
     ///
@@ -49,7 +56,8 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
     /// # Arguments
     ///
     /// * `mesh` - The one that comes out of the modifier before.
-    /// * `places` - What it asked for with [`Modifier::objects`] and [`Modifier::meshes`].
+    /// * `places` - What it asked for with [`Modifier::objects`], [`Modifier::meshes`] and
+    ///   [`Modifier::files`].
     ///
     /// # Errors
     ///
@@ -81,24 +89,31 @@ impl ModifierError {
 /// The part of a number that is lost after a few operations.
 const ROUNDING: f32 = 32.0 * f32::EPSILON;
 
-/// Where other objects are, from the one that has the modifier, and their meshes.
+/// Where other objects are, from the one that has the modifier, with their meshes, and what is in
+/// some files.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
     places: HashMap<Entity, Affine3A>,
     meshes: HashMap<Entity, Arc<EditMesh>>,
     edited: Option<Arc<EditMesh>>,
+    files: BTreeMap<String, FileContent>,
     /// How far a place can be from the right one, because numbers are rounded.
     margin: f32,
 }
 
 impl PartialEq for Places {
-    /// Meshes that are not the same one in memory count as different, without looking at them.
+    /// Meshes and files that are not the same ones in memory count as different, without looking
+    /// at them.
     /// Places are the same up to rounding: two objects that move together would seem to move from
     /// each other. The mesh that the user edits is not looked at.
     fn eq(&self, other: &Self) -> bool {
         let is_same = |(object, mesh): (&Entity, &Arc<EditMesh>)| {
             let other = other.meshes.get(object);
             other.is_some_and(|other| Arc::ptr_eq(mesh, other))
+        };
+        let is_same_file = |(path, content): (&String, &FileContent)| {
+            let other = other.files.get(path);
+            other.is_some_and(|other| Arc::ptr_eq(content, other))
         };
         let margin = self.margin.max(other.margin);
         let is_close = |(object, place): (&Entity, &Affine3A)| {
@@ -109,6 +124,8 @@ impl PartialEq for Places {
             && self.places.iter().all(is_close)
             && self.meshes.len() == other.meshes.len()
             && self.meshes.iter().all(is_same)
+            && self.files.len() == other.files.len()
+            && self.files.iter().all(is_same_file)
     }
 }
 
@@ -146,6 +163,7 @@ impl Places {
             places: found.filter(|(_, place)| place.is_finite()).collect(),
             meshes: HashMap::new(),
             edited: None,
+            files: BTreeMap::new(),
             margin: ROUNDING * from_world.translation.length(),
         }
     }
@@ -224,6 +242,35 @@ impl Places {
         edited.ok_or_else(|| {
             ModifierError::new("it needs the vertices that you edit: put it before what adds some")
         })
+    }
+
+    /// What is in a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - One of [`Modifier::files`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be read, or if it is not read yet: the modifier is then applied again
+    /// once it is.
+    pub fn file(&self, path: &str) -> Result<&[u8], ModifierError> {
+        let content = self.files.get(path);
+        let content = content.ok_or_else(|| ModifierError::new("the file is being read"))?;
+        let bytes = content.as_ref().as_ref();
+        bytes.map(Vec::as_slice).map_err(ModifierError::new)
+    }
+
+    /// The same with a file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - Its path, from the folder of the project.
+    /// * `content` - What is in it.
+    #[must_use]
+    pub fn with_file(mut self, path: impl Into<String>, content: FileContent) -> Self {
+        self.files.insert(path.into(), content);
+        self
     }
 
     /// The same with the mesh that the user edits.
@@ -318,6 +365,9 @@ pub trait ModifierSettings: Any + Send + Sync {
     /// See [`Modifier::meshes`].
     fn meshes(&self) -> Vec<Entity>;
 
+    /// See [`Modifier::files`].
+    fn files(&self) -> Vec<String>;
+
     /// See [`Modifier::apply`].
     ///
     /// # Arguments
@@ -350,6 +400,10 @@ impl<T: Modifier> ModifierSettings for T {
 
     fn meshes(&self) -> Vec<Entity> {
         Modifier::meshes(self)
+    }
+
+    fn files(&self) -> Vec<String> {
+        Modifier::files(self)
     }
 
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {

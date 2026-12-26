@@ -50,9 +50,11 @@ impl ReadyKey {
     pub fn with_steps(self, steps: &Description) -> Self {
         let meshes = steps.meshes.iter();
         let meshes = meshes.map(|mesh| mesh.as_ref().map_or(0, |mesh| Self::new(mesh).0));
-        meshes.fold(self.with(steps.text.as_bytes()), |key, mesh| {
+        let key = meshes.fold(self.with(steps.text.as_bytes()), |key, mesh| {
             key.with(&mesh.to_le_bytes())
-        })
+        });
+        let files = steps.files.iter().flatten();
+        files.fold(key, |key, file| key.with(file))
     }
 
     /// Mixes bytes in, with the FNV-1a hash. Unlike the one of the standard library, it never
@@ -75,6 +77,8 @@ pub struct Description {
     pub(crate) text: String,
     /// Those of the other objects. `None` for the ones that have no mesh.
     pub(crate) meshes: Vec<Option<Arc<EditMesh>>>,
+    /// What is in the files that they need. `None` for those that cannot be read.
+    pub(crate) files: Vec<Option<Vec<u8>>>,
 }
 
 /// Describes the modifiers of a recipe. `None` if one of them cannot be written.
@@ -367,6 +371,7 @@ mod tests {
         let steps = |text: &str, mesh: Option<EditMesh>| Description {
             text: text.to_owned(),
             meshes: vec![mesh.map(Arc::new)],
+            files: Vec::new(),
         };
         let all = [
             Description::default(),
@@ -374,11 +379,15 @@ mod tests {
             steps("b", None),
             steps("a", Some(triangle(1.0))),
             steps("a", Some(triangle(2.0))),
+            Description {
+                files: vec![Some(vec![1])],
+                ..steps("a", None)
+            },
         ];
         let mut keys = all.map(|steps| key(1.0).with_steps(&steps)).to_vec();
         keys.sort_unstable();
         keys.dedup();
-        assert_eq!(keys.len(), 5);
+        assert_eq!(keys.len(), 6);
     }
 
     #[test]
