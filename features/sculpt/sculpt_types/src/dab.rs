@@ -3,7 +3,7 @@ use crate::plane::SculptPlane;
 use glam::Vec3;
 
 /// Where a brush touches the surface, in the space of the mesh.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DabPlace {
     pub center: Vec3,
     pub radius: f32,
@@ -15,6 +15,22 @@ pub struct DabPlace {
     pub turn: f32,
     /// Toward the eye of the user, with a length of 1. Zero if nobody looks.
     pub view: Vec3,
+    /// How hard the user pushes the pen, from 0 to 1. 1 for a mouse.
+    pub pressure: f32,
+}
+
+impl Default for DabPlace {
+    fn default() -> Self {
+        Self {
+            center: Vec3::ZERO,
+            radius: 0.0,
+            motion: Vec3::ZERO,
+            drag: Vec3::ZERO,
+            turn: 0.0,
+            view: Vec3::ZERO,
+            pressure: 1.0,
+        }
+    }
 }
 
 impl DabPlace {
@@ -31,6 +47,7 @@ impl DabPlace {
             drag: self.drag * side,
             turn: self.turn * side.element_product(),
             view: self.view * side,
+            pressure: self.pressure,
         }
     }
 }

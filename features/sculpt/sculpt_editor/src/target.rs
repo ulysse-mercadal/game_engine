@@ -140,6 +140,7 @@ impl Space {
             drag: turned(place.drag),
             turn: place.turn * self.to_mesh.matrix3.determinant().signum(),
             view: turned(place.view).normalize_or_zero(),
+            pressure: place.pressure,
         }
     }
 }

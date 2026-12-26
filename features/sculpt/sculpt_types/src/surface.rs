@@ -1,6 +1,7 @@
 use crate::dab::VertexShape;
 use crate::marks::Marks;
 use crate::pieces::{Piece, cut};
+use crate::places::{Bounds, Places};
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec3;
 use mesh_tools_types::{Ray, in_parallel};
@@ -23,6 +24,8 @@ pub struct SculptSurface {
     /// Where the surface looks at each vertex.
     normals: Vec<Vec3>,
     pieces: Vec<Piece>,
+    /// The box of each piece.
+    bounds: Vec<Bounds>,
     /// `None` for those that are hidden.
     piece_of_face: Arc<[Option<u32>]>,
     seen_vertices: Marks,
@@ -58,6 +61,7 @@ impl SculptSurface {
             seen_vertices: Marks::new(vertices),
             seen_faces: Marks::new(faces),
             seen_pieces: Marks::new(pieces.len()),
+            bounds: in_parallel(pieces.len(), |piece| pieces[piece].bounds(mesh.positions())),
             pieces,
             piece_of_face: piece_of_face.into(),
         };
@@ -185,9 +189,9 @@ impl SculptSurface {
     /// * `distances` - The distances to look at.
     pub fn hit(&self, ray: Ray, distances: Range<f32>) -> Option<SculptHit> {
         let mut nearest: Option<(f32, u32)> = None;
-        for piece in &self.pieces {
+        for (piece, bounds) in self.pieces.iter().zip(&self.bounds) {
             let end = nearest.map_or(distances.end, |(distance, _)| distance);
-            if !piece.is_crossed(ray, distances.start..end) {
+            if !bounds.is_crossed(ray, distances.start..end) {
                 continue;
             }
             let hits = piece.faces.iter().filter_map(|face| {
@@ -227,8 +231,19 @@ impl SculptSurface {
     /// * `center` - The middle of the ball.
     /// * `radius` - Its radius.
     pub fn within(&self, center: Vec3, radius: f32) -> Vec<u32> {
-        let is_in = |position: Vec3| position.distance_squared(center) <= radius * radius;
-        self.find(|piece| piece.touches(center, radius), is_in)
+        self.places().within(center, radius)
+    }
+
+    /// The closest vertex to a point. `None` if there is none that close.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    /// * `radius` - How far to look.
+    pub fn nearest(&self, point: Vec3, radius: f32) -> Option<u32> {
+        let distance = |vertex: &u32| self.position(*vertex).distance_squared(point);
+        let vertices = self.within(point, radius).into_iter();
+        vertices.min_by(|a, b| distance(a).total_cmp(&distance(b)).then(a.cmp(b)))
     }
 
     /// The vertices around a line without an end. Those that no visible face uses are left out.
@@ -238,26 +253,16 @@ impl SculptSurface {
     /// * `line` - A point of the line, then its direction, with a length of 1.
     /// * `radius` - How far from the line to look.
     pub fn along_line(&self, line: [Vec3; 2], radius: f32) -> Vec<u32> {
-        let [point, direction] = line;
-        let is_in = |position: Vec3| {
-            let offset = position - point;
-            (offset - direction * offset.dot(direction)).length_squared() <= radius * radius
-        };
-        self.find(|piece| piece.is_around(line, radius), is_in)
+        self.places().along_line(line, radius)
     }
 
-    /// The vertices of some pieces that are at some places.
-    ///
-    /// # Arguments
-    ///
-    /// * `is_near` - Whether some vertices of a piece can be there.
-    /// * `is_in` - Whether a place is one of these.
-    fn find(&self, is_near: impl Fn(&Piece) -> bool, is_in: impl Fn(Vec3) -> bool) -> Vec<u32> {
-        let pieces = self.pieces.iter().filter(|piece| is_near(piece));
-        let vertices = pieces.flat_map(|piece| piece.own_vertices()).copied();
-        vertices
-            .filter(|vertex| is_in(self.position(*vertex)))
-            .collect()
+    /// Where the vertices are now.
+    pub(crate) fn places(&self) -> Places<'_> {
+        Places {
+            pieces: &self.pieces,
+            bounds: &self.bounds,
+            positions: self.mesh.positions(),
+        }
     }
 
     /// Moves vertices. Returns those that are drawn in another way: the ones that moved and those
@@ -287,7 +292,8 @@ impl SculptSurface {
             .iter()
             .filter_map(|face| self.piece_of_face[*face as usize]);
         for piece in self.seen_pieces.once(pieces) {
-            self.pieces[piece as usize].fit(self.mesh.positions());
+            let piece = piece as usize;
+            self.bounds[piece] = self.pieces[piece].bounds(self.mesh.positions());
         }
         let around = faces
             .iter()
