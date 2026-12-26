@@ -41,7 +41,7 @@ pub struct FaceCorners<'a> {
     corners: &'a [Corner],
 }
 
-impl FaceCorners<'_> {
+impl<'a> FaceCorners<'a> {
     /// How many corners the face has.
     pub fn len(&self) -> usize {
         self.corners.len()
@@ -60,7 +60,7 @@ impl FaceCorners<'_> {
     /// The vertex of each corner, in the order around the face.
     pub fn vertices(
         &self,
-    ) -> impl ExactSizeIterator<Item = u32> + DoubleEndedIterator + Clone + '_ {
+    ) -> impl ExactSizeIterator<Item = u32> + DoubleEndedIterator + Clone + use<'a> {
         self.corners.iter().map(|corner| corner.vertex)
     }
 

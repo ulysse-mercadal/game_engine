@@ -5,9 +5,9 @@ use engine_api::ecs::{ChildOf, Component, Entity, World};
 use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::Vec3;
 use modeling_types::{
-    ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
-    ModifierError, Places, ReadyKey, ReadyMeshes, Recipe, StackedModifier, describe,
-    provide_modifier, ready_path,
+    ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes,
+    Modifier, ModifierError, MoveDrawn, Places, ReadyKey, ReadyMeshes, Recipe, StackedModifier,
+    describe, provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -240,7 +240,7 @@ fn a_file_is_read_and_drawn() {
     let drawn = it.drawn(objects[0]);
     assert_eq!(drawn.len(), 1);
     assert_eq!(drawn, it.drawn(objects[1]), "the same mesh is sent once");
-    assert_eq!(it.modified(objects[0]).sources[&drawn[0]], [0, 1, 2]);
+    assert_eq!(it.modified(objects[0]).sources[&drawn[0]][..], [0, 1, 2]);
     let assets = it.engine.world().resource::<Assets>().unwrap();
     assert_eq!(assets.get::<Mesh>(&drawn[0]).unwrap().vertices().len(), 3);
     drop(assets);
@@ -489,6 +489,63 @@ fn hidden_faces_are_only_left_out_while_the_mesh_is_edited() {
     undo.apply(it.world()).unwrap();
     it.update();
     assert_eq!(it.drawn(object).len(), 1);
+}
+
+#[test]
+fn a_sculpted_mesh_has_no_modifiers() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.push(object, 0, 5.0);
+    it.update();
+    let pushed = it.x(object);
+    let sculpt = MeshInSculpt::new(Some(object));
+    let undo = Box::new(sculpt).apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.x(object), 0.0);
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.x(object), pushed);
+}
+
+/// The mesh of the renderer is not made again, or its origin would change.
+#[test]
+fn what_is_drawn_can_move_with_a_sculpted_mesh() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let sculpt = MeshInSculpt::new(Some(object));
+    Box::new(sculpt).apply(it.world()).unwrap();
+    it.update();
+    let name = it.drawn(object).remove(0);
+    let origin = |it: &mut Fixture| {
+        let assets = it.world().resource::<Assets>().unwrap();
+        let mesh = assets.get::<Mesh>(&name).unwrap();
+        let x = mesh.vertices()[0].position[0];
+        (assets.origin::<Mesh>(&name).unwrap(), x)
+    };
+    let (first, x) = origin(&mut it);
+    let result = Arc::new(triangle(3.0));
+    let moves = result.parts_to_move(|_| true)[0].mesh.vertices().to_vec();
+    let moves = (0..).zip(moves).map(|(index, vertex)| {
+        let look = [vertex.position, vertex.normal].map(Vec3::from);
+        (index, look)
+    });
+    let moved = MoveDrawn {
+        meshes: vec![(name.clone(), moves.collect())],
+        result: Some(result.clone()),
+    };
+    Box::new(moved).apply(it.world()).unwrap();
+    let replace = ReplaceMesh {
+        path: PATH.to_owned(),
+        mesh: Some(result.clone()),
+    };
+    let undo = Box::new(replace).apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(origin(&mut it), (first, x + 3.0));
+    assert!(Arc::ptr_eq(&it.modified(object).mesh, &result));
+    undo.apply(it.world()).unwrap();
+    it.update();
+    let (last, old) = origin(&mut it);
+    assert!(last != first && old == x);
 }
 
 /// An object pushed toward another one, that is 1 away.
