@@ -7,7 +7,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3, Vec3};
-use mesh_tools_types::{Fade, Nearest, smooth, smooth_in_place, thickness_directions};
+use mesh_tools_types::{Fade, Nearest, Selection, smooth, smooth_in_place, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
 
@@ -141,21 +141,22 @@ fn move_vertices(
 ) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
     let (spread, symmetry) = followers;
-    let mesh = match spread.radius > 0.0 {
-        true => moved(mesh, followers, |_, position| {
+    let (new, moved) = match spread.radius > 0.0 {
+        true => moved_with_others(mesh, followers, |_, position| {
             place.transform_point3(position)
         })?,
         false => {
             let mut new = mesh.clone();
             new.transform(place, |vertex| selection.vertices[vertex as usize]);
-            symmetry.follow(mesh, &mut new, &selection.vertices);
-            new
+            let moved = symmetry.follow(mesh, &mut new, &selection.vertices);
+            (new, moved)
         }
     };
-    Ok(match merge_closer_than > 0.0 {
-        true => merge_with_others(mesh, &selection, merge_closer_than),
-        false => mesh,
-    })
+    if merge_closer_than <= 0.0 {
+        return Ok(new);
+    }
+    let moved = Selection::of_vertices(&new, |vertex| moved[vertex as usize]);
+    Ok(merge_with_others(new, &moved, merge_closer_than))
 }
 
 /// Gives another place to the selected vertices, and moves those around them as much as they follow.
@@ -175,6 +176,26 @@ pub(crate) fn moved(
     (spread, symmetry): (Spread, Symmetry),
     place: impl Fn(u32, Vec3) -> Vec3,
 ) -> Result<EditMesh, OperationError> {
+    Ok(moved_with_others(mesh, (spread, symmetry), place)?.0)
+}
+
+/// Does the same as [`moved`]. Also gives the selected vertices with those of the other side that follow them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `spread` - How the vertices around follow.
+/// * `symmetry` - How those of the other side follow.
+/// * `place` - Gives the new place of a vertex, from its number and the old one.
+///
+/// # Errors
+///
+/// Fails if nothing is selected, or if a new place is not a number.
+fn moved_with_others(
+    mesh: &EditMesh,
+    (spread, symmetry): (Spread, Symmetry),
+    place: impl Fn(u32, Vec3) -> Vec3,
+) -> Result<(EditMesh, Vec<bool>), OperationError> {
     let selection = selected(mesh)?;
     let weights: Vec<_> = match spread.radius > 0.0 {
         true => spread.weights(mesh, &selection.vertices),
@@ -188,8 +209,8 @@ pub(crate) fn moved(
             return Err(OperationError::new("a setting is not a number"));
         }
     }
-    symmetry.follow(mesh, &mut new, &selection.vertices);
-    Ok(new)
+    let follow = symmetry.follow(mesh, &mut new, &selection.vertices);
+    Ok((new, follow))
 }
 
 /// Turns or stretches the places around a point.
