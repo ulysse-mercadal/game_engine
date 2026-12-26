@@ -303,7 +303,7 @@ fn a_place_that_cannot_go_in_the_mesh_is_refused() {
     let before = seen(&session, one);
     let apply = json!([{ "action": "mesh.apply_place", "settings": { "objects": all([one]) } }]);
     let refused = session.refused("run_actions", json!({ "label": "Non", "actions": apply }));
-    assert!(refused.contains("same mesh"), "{refused}");
+    assert!(refused.contains("le même maillage"), "{refused}");
     assert_same(&seen(&session, one), &before);
 }
 
