@@ -3,12 +3,14 @@ use crate::SculptSurface;
 use crate::dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape, plane_of, way_along};
 use crate::footprint::Footprint;
 use crate::groups::new_group;
+use crate::guard::{Guard, Guards};
 use crate::pen::PenUse;
 use crate::places::{Bounds, Places};
 use crate::plane::{Planes, SculptPlane};
 use crate::surface::compute;
 use crate::symmetry::{SculptSymmetry, Side, SideKey};
 use crate::texture::{SculptTexture, Trace};
+use edit_mesh_types::Domain;
 use glam::{Mat3, Vec3};
 use paint_types::Falloff;
 use std::collections::HashMap;
@@ -97,6 +99,13 @@ struct Held {
     vertices: Vec<(u32, SculptSample)>,
 }
 
+/// Where the brush is on one side of the symmetry.
+struct Placed {
+    key: SideKey,
+    side: Side,
+    dab: Dab,
+}
+
 /// What one side of the symmetry does to a vertex.
 struct Change<T> {
     vertex: u32,
@@ -136,6 +145,7 @@ pub struct SculptStroke {
     /// Where the brush puts the faces, once it touched one.
     group: Option<i32>,
     texture: Option<SculptTexture>,
+    guards: Guards,
     /// The first place of the brush, until the image that follows it knows where to go.
     waiting: Option<DabPlace>,
     /// `None` if the stroke is never taken back.
@@ -158,6 +168,7 @@ impl SculptStroke {
             trace: Trace::default(),
             group: None,
             texture: None,
+            guards: Guards::default(),
             waiting: None,
             before: None,
         }
@@ -184,6 +195,18 @@ impl SculptStroke {
         Self { texture, ..self }
     }
 
+    /// The same, that leaves a part of the surface as it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `guards` - What keeps it.
+    pub fn with_guards(self, guards: Vec<Guard>) -> Self {
+        Self {
+            guards: Guards::new(guards),
+            ..self
+        }
+    }
+
     /// Makes the surface what it was at the start, for the brush to touch another place instead. Returns what is drawn in
     /// another way.
     ///
@@ -196,6 +219,7 @@ impl SculptStroke {
         self.group = None;
         self.waiting = None;
         self.planes.clear();
+        self.guards.start_again();
         let Some(before) = &mut self.before else {
             return SculptChange::default();
         };
@@ -382,7 +406,14 @@ impl SculptStroke {
         };
         let trace = self.advance(&place);
         let sides = self.sides(surface, brush, place, trace);
-        let faces = sides.iter().flat_map(|(_, dab)| brush.faces(surface, dab));
+        let guards = &mut self.guards;
+        let faces = sides.iter().flat_map(|Placed { key, dab, .. }| {
+            let mut faces = brush.faces(surface, dab);
+            if let Some(free) = guards.free(surface, *key, dab, Domain::Face) {
+                faces.retain(|face| free[*face as usize] > 0.0);
+            }
+            faces
+        });
         let mut faces: Vec<_> = faces.collect();
         faces.sort_unstable();
         faces.dedup();
@@ -481,7 +512,7 @@ impl SculptStroke {
         brush: &SculptBrush,
         place: DabPlace,
         trace: Trace,
-    ) -> Vec<(Side, Dab)> {
+    ) -> Vec<Placed> {
         let symmetry = &brush.symmetry;
         let sides = symmetry.sides(&self.turns, &place, surface.limits());
         let dabs = sides.into_iter().filter_map(|(key, side)| {
@@ -499,7 +530,7 @@ impl SculptStroke {
                 own: brush.own,
                 free: symmetry.free(),
             };
-            Some((side, dab))
+            Some(Placed { key, side, dab })
         });
         dabs.collect()
     }
@@ -522,7 +553,8 @@ impl SculptStroke {
         };
         let sides = self.sides(surface, brush, held_at, trace);
         let (start, texture) = (self.start.as_ref(), self.texture.as_ref());
-        let held = sides.into_iter().map(|(side, dab)| {
+        let guards = &mut self.guards;
+        let held = sides.into_iter().map(|Placed { key, side, dab }| {
             let old = start.filter(|_| !brush.builds_up);
             let old = old.map(|start| {
                 (
@@ -541,11 +573,13 @@ impl SculptStroke {
                 .mask()
                 .filter(|_| !matches!(brush.mark, Some(Mark::Mask(_))));
             let laid = texture.map(|it| it.laid(side, held_at, dab.normal, trace));
+            let guarded = guards.free(surface, key, &dab, Domain::Vertex);
             let weights = compute(&vertices, |vertex| {
                 let index = vertex as usize;
                 let (position, normal) = (places.positions[index], normals[index]);
                 let free = mask.map_or(1.0, |mask| 1.0 - mask[index]);
-                let weight = brush.weight(seen, position, normal) * free;
+                let guarded = guarded.map_or(1.0, |all| all[index]);
+                let weight = brush.weight(seen, position, normal) * free * guarded;
                 let laid = laid.as_ref().filter(|_| weight > 0.0);
                 let (share, relief) = laid.map_or((1.0, None), |it| it.at(position, normal));
                 (vertex, weight * share, relief)

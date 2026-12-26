@@ -2,9 +2,9 @@ use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use mesh_testing::{ball, grid};
 use sculpt_types::{
-    DabPlace, DrawnSource, DrawnSurface, Facing, Footprint, Mark, PenUse, Reach, SculptBrush,
-    SculptPlane, SculptStroke, SculptSurface, SculptSymmetry, groups_of, is_same_sculpture,
-    mask_of, smooth,
+    DabPlace, DrawnSource, DrawnSurface, Facing, Footprint, Guard, Mark, PenUse, Reach,
+    SculptBrush, SculptPlane, SculptStroke, SculptSurface, SculptSymmetry, groups_of,
+    is_same_sculpture, mask_of, smooth,
 };
 
 /// Raises the surface.
@@ -748,4 +748,130 @@ fn what_is_protected_stays_in_its_group() {
         .fill(1.0);
     let place = at(Vec3::new(4.0, 0.0, 4.0), 2.0);
     assert_eq!(sculpt(&mesh, GROUP, &[place]), mesh);
+}
+
+/// A guard that only leaves what is up to a place along X.
+const LEFT: Guard = Guard {
+    effect: |input| {
+        let place = |vertex: u32| input.surface.position(vertex);
+        input.vertices(|vertex| f32::from(u8::from(place(vertex).x <= input.value)))
+    },
+    value: 4.0,
+};
+
+/// The first guard would stop as soon as the surface moves, if it was asked again.
+#[test]
+fn a_guard_keeps_the_same_part_for_the_whole_stroke() {
+    let mesh = grid(8);
+    let flat = Guard {
+        effect: |input| {
+            let place = |vertex: u32| input.surface.position(vertex);
+            input.vertices(|vertex| f32::from(u8::from(place(vertex).y == 0.0)))
+        },
+        value: 0.0,
+    };
+    let sculpted = |guards: Vec<Guard>| {
+        let mut surface = SculptSurface::new(&mesh);
+        let mut stroke = SculptStroke::new(RAISE).with_guards(guards);
+        for _ in 0..3 {
+            stroke.touch(&mut surface, at(Vec3::new(4.0, 0.0, 4.0), 2.5));
+        }
+        surface.mesh().clone()
+    };
+    let all = sculpted(Vec::new());
+    assert_eq!(sculpted(vec![flat]), all);
+    let left = sculpted(vec![flat, LEFT]);
+    let ends = mesh.positions().iter().zip(all.positions());
+    for ((before, all), left) in ends.zip(left.positions()) {
+        let has_moved = before.x <= 4.0 && all != before;
+        assert_eq!(left != before, has_moved, "{before}");
+    }
+}
+
+#[test]
+fn a_guard_keeps_faces_in_their_groups() {
+    let mesh = grid(8);
+    let mut surface = SculptSurface::new(&mesh);
+    let mut stroke = SculptStroke::new(GROUP).with_guards(vec![LEFT]);
+    stroke.touch(&mut surface, at(Vec3::new(4.0, 0.0, 4.0), 2.5));
+    let groups = groups_of(surface.mesh());
+    assert!(groups.contains(&1));
+    for (face, group) in (0..).zip(groups) {
+        assert!(group == 0 || mesh.face_center(face).x < 4.0);
+    }
+}
+
+/// Another group whose corners are all around the first one is still another group.
+#[test]
+fn a_guard_that_looks_at_faces_keeps_a_group_of_one_face() {
+    let mut mesh = grid(8);
+    let middle = Vec3::new(3.5, 0.0, 3.5);
+    let faces = 0..mesh.count(Domain::Face) as u32;
+    let is_there = |face: &u32| mesh.face_center(*face).distance(middle) < 0.1;
+    let other = faces.clone().find(is_there).unwrap() as usize;
+    mesh.values_mut::<i32>(Domain::Face, names::GROUP)[other] = 5;
+    let mut surface = SculptSurface::new(&mesh);
+    let same_group = Guard {
+        effect: |input| {
+            let own = input.surface.group(input.face);
+            input.faces(|face| input.surface.group(face) == own)
+        },
+        value: 0.0,
+    };
+    let mut stroke = SculptStroke::new(GROUP).with_guards(vec![same_group]);
+    stroke.touch(&mut surface, at(Vec3::new(5.5, 0.0, 3.5), 3.0));
+    let groups = groups_of(surface.mesh());
+    assert_eq!(groups[other], 5);
+    assert!(groups.iter().filter(|group| **group == 6).count() > 4);
+}
+
+/// Only leaves what is on the same side along X as where the stroke starts.
+const SAME_SIDE: Guard = Guard {
+    effect: |input| {
+        let own = input.surface.mesh().face_center(input.face).x;
+        input.vertices(|vertex| f32::from(u8::from(input.surface.position(vertex).x * own > 0.0)))
+    },
+    value: 0.0,
+};
+
+#[test]
+fn a_guard_starts_on_each_side_and_again_once_the_stroke_is_taken_back() {
+    let mesh = ball(16);
+    let brush = SculptBrush {
+        symmetry: mirror([true, false, false]),
+        ..RAISE
+    };
+    let place = at(Vec3::new(0.3, 0.9, 0.0), 0.5);
+    let mut surface = SculptSurface::new(&mesh);
+    let mut stroke = SculptStroke::new_with_return(brush).with_guards(vec![SAME_SIDE]);
+    stroke.touch(&mut surface, place);
+    let moved = |surface: &SculptSurface, side: f32| {
+        let ends = mesh.positions().iter().zip(surface.mesh().positions());
+        let moved = ends.filter(|(before, after)| before.x * side > 0.0 && before != after);
+        moved.count()
+    };
+    assert!(moved(&surface, 1.0) > 0);
+    assert_eq!(moved(&surface, 1.0), moved(&surface, -1.0));
+    let mut surface = SculptSurface::new(&mesh);
+    let mut stroke = SculptStroke::new_with_return(RAISE).with_guards(vec![SAME_SIDE]);
+    stroke.touch(&mut surface, place);
+    assert_eq!(moved(&surface, -1.0), 0);
+    stroke.take_back(&mut surface);
+    let place = at(Vec3::new(-0.3, 0.9, 0.0), 0.5);
+    stroke.touch(&mut surface, place);
+    assert_eq!(moved(&surface, 1.0), 0);
+    assert!(moved(&surface, -1.0) > 0);
+}
+
+#[test]
+fn two_guards_do_not_cancel_each_other() {
+    let mesh = grid(8);
+    let mut surface = SculptSurface::new(&mesh);
+    let nothing = Guard {
+        effect: |input| input.vertices(|_| -1.0),
+        value: 0.0,
+    };
+    let mut stroke = SculptStroke::new(RAISE).with_guards(vec![nothing; 2]);
+    stroke.touch(&mut surface, at(Vec3::new(4.0, 0.0, 4.0), 2.5));
+    assert_eq!(*surface.mesh(), mesh);
 }
