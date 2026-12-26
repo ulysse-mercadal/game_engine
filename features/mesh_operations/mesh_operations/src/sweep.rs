@@ -4,10 +4,11 @@ use crate::common::{membership, selected, with_selection};
 use crate::cut::cut_edges;
 use crate::extrude::{Extrude, Pulled, pull};
 use crate::patchwork::Patchwork;
+use crate::transform::turn;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Topology};
 use engine_api::ecs::Component;
-use glam::{Quat, Vec3};
+use glam::{Mat3, Vec3};
 use mesh_tools_types::{Selection, keep_faces, rebuild};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::HashSet;
@@ -71,6 +72,9 @@ pub struct Spin {
     pub center: Vec3,
     /// How far it goes along the axis for each full turn, in meters, as a screw does.
     pub height: f32,
+    /// How the object stretches the mesh, for a circle to be round in the world. Each line is where an
+    /// axis of the mesh goes.
+    pub stretch: Option<Mat3>,
 }
 
 impl Default for Spin {
@@ -81,22 +85,36 @@ impl Default for Spin {
             axis: Vec3::Y,
             center: Vec3::ZERO,
             height: 0.0,
+            stretch: None,
         }
     }
 }
 
 impl Operation for Spin {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        let (axis, angle) = gesture.turn();
+        Self {
+            angle,
+            axis,
+            center: gesture.center,
+            stretch: gesture.stretch(),
+            ..self.clone()
+        }
+    }
+
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
         let steps = self.steps.clamp(1, MOST_STEPS);
+        let angle = |step: u32| self.angle * step as f32 / steps as f32;
+        let turns = (0..=steps).map(|step| turn(axis, angle(step), self.stretch));
+        let turns: Vec<_> = turns.collect();
         let has_height = self.height != 0.0;
         let path = Path {
             steps,
             is_closed: !has_height && steps > 2 && (self.angle.abs() - TAU).abs() < 1e-4,
             place: |step, place| {
-                let angle = self.angle * step as f32 / steps as f32;
-                let turn = Quat::from_axis_angle(axis, angle);
-                self.center + turn * (place - self.center) + axis * self.height * angle / TAU
+                let raised = axis * self.height * angle(step) / TAU;
+                self.center + turns[step as usize] * (place - self.center) + raised
             },
             stays: |place: Vec3| {
                 let from_axis = (place - self.center).cross(axis);

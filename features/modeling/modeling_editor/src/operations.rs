@@ -1,12 +1,15 @@
 //! The operations that plugins bring, and what the last one did.
 
-use crate::outline::{eye, outlines, sight};
+use crate::outline::outlines;
+use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh, ReplaceMesh};
 use editor_api::WorldView;
+use editor_api::egui::Pos2;
 use editor_api::ui_kit::tr;
 use engine_api::Extensions;
 use engine_api::ecs::{ComponentDescriptor, Value};
-use glam::{Affine3A, Mat3, Vec3};
+use glam::{Mat3, Vec3};
+use mesh_tools_types::Selection;
 use modeling_editor_types::{
     CopiedNormal, Cursor, Given, KeptSettings, OperationEntry, OperationLook, OperationLooks,
     apply_operation, find_operation,
@@ -52,13 +55,24 @@ impl Choice {
 ///
 /// * `given` - What to give.
 /// * `ctx` - Where the user works.
-/// * `place` - Where the object of the mesh is.
-pub fn given(given: Given, ctx: &mut ToolContext, place: &Affine3A) -> Value {
+/// * `edited` - The mesh.
+/// * `pointer` - Where the mouse is.
+pub fn given(given: Given, ctx: &mut ToolContext, edited: &Edited, pointer: Pos2) -> Value {
+    let place = &edited.place;
     let to_mesh = place.inverse();
     match given {
         Given::Cursor => {
             let cursor = ctx.session.get_or_default::<Cursor>();
             json!(to_mesh.transform_point3(cursor.0))
+        }
+        Given::Pointer => {
+            let selection = Selection::of(&edited.mesh);
+            let depth = match selection.is_empty() {
+                true => ctx.session.get_or_default::<Cursor>().0,
+                false => place.transform_point3(selection.center(&edited.mesh)),
+            };
+            let point = ctx.projection.level_with(pointer, depth).unwrap_or(depth);
+            json!(to_mesh.transform_point3(point))
         }
         Given::View => {
             let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| ctx.projection.direction(axis));
@@ -66,8 +80,11 @@ pub fn given(given: Given, ctx: &mut ToolContext, place: &Affine3A) -> Value {
             json!(Mat3::from(to_mesh.matrix3) * view)
         }
         Given::Up => json!(Mat3::from(place.matrix3).transpose() * Vec3::Y),
-        Given::Eye => json!(eye(ctx.projection).map(|eye| to_mesh.transform_point3(eye))),
-        Given::Sight => json!(to_mesh.transform_vector3(sight(ctx.projection))),
+        Given::Eye => {
+            let eye = ctx.projection.eye_place();
+            json!(eye.map(|eye| to_mesh.transform_point3(eye)))
+        }
+        Given::Sight => json!(to_mesh.transform_vector3(ctx.projection.forward())),
         Given::Outlines => {
             let lines = outlines(ctx, place).into_iter();
             let lines = lines.map(|ends| json!({ "points": ends }));

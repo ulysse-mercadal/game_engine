@@ -3,7 +3,7 @@
 use crate::cursor::{CursorPlace, PlaceCursor};
 use crate::state::Modeling;
 use editor_api::egui::{Color32, Modifiers, PointerButton, Response, Stroke, Ui, Vec2, vec2};
-use glam::Vec3;
+use editor_api::ui_kit::is_pressed_on;
 use modeling_editor_types::Cursor;
 use scene_editor_types::ToolContext;
 
@@ -37,12 +37,12 @@ fn cursor_button(ui: &Ui, view: &Response, state: &Modeling) -> Option<PointerBu
         })
     };
     let is_new = |button: &PointerButton| {
-        let is_on_view = view.is_pointer_button_down_on() || view.clicked_by(*button);
-        is_on_view
-            && ui.input(|input| {
-                let is_pressed = input.pointer.button_pressed(*button);
-                is_pressed && is_for_cursor(*button, input.modifiers, state)
-            })
+        let pressed = ui.input(|input| {
+            let is_pressed = input.pointer.button_pressed(*button);
+            let is_meant = is_pressed && is_for_cursor(*button, input.modifiers, state);
+            input.pointer.interact_pos().filter(|_| is_meant)
+        });
+        pressed.is_some_and(|place| is_pressed_on(ui, view, place))
     };
     let buttons = [PointerButton::Primary, PointerButton::Secondary];
     let new = || buttons.into_iter().find(is_new);
@@ -64,14 +64,8 @@ pub fn follow_mouse(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
         return;
     };
     let known = ctx.session.get_or_default::<Cursor>().0;
-    let point = (ctx.surface)(pointer).or_else(|| {
-        let ray = ctx.projection.ray(pointer);
-        let view = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| ctx.projection.direction(axis).z);
-        let view = Vec3::from(view);
-        let far = (known - ray.origin).dot(view) / ray.direction.dot(view);
-        let point = ray.origin + ray.direction * far;
-        (far > ray.start && point.is_finite()).then_some(point)
-    });
+    let point = (ctx.surface)(pointer);
+    let point = point.or_else(|| ctx.projection.level_with(pointer, known));
     if let Some(point) = point.filter(|point| *point != known) {
         ctx.commands.act(&PlaceCursor {
             to: CursorPlace::Point,

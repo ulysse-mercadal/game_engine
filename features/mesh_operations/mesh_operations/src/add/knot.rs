@@ -1,4 +1,4 @@
-use super::{MAX_SIDES, Shape};
+use super::{MAX_SIDES, Placement, Shape};
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditMesh;
 use engine_api::ecs::Component;
@@ -23,6 +23,8 @@ pub struct AddKnot {
     pub segments: u32,
     /// How many sides the tube has.
     pub sides: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddKnot {
@@ -34,6 +36,7 @@ impl Default for AddKnot {
             loops: 3,
             segments: 128,
             sides: 12,
+            at: Placement::default(),
         }
     }
 }
@@ -67,7 +70,7 @@ impl Operation for AddKnot {
                 }));
             }
         }
-        shape.add_to(mesh)
+        shape.add_to(mesh, self.at)
     }
 }
 

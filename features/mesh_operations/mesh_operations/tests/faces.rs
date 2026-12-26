@@ -1,7 +1,7 @@
 //! Operations on faces and on the edges between them.
 
 use edit_mesh_types::{Domain, EditMesh, names};
-use glam::{EulerRot, Quat, Vec2, Vec3};
+use glam::{EulerRot, Mat3, Quat, Vec2, Vec3};
 use mesh_operations::*;
 use mesh_testing::{
     all, assert_ball, assert_closed, ball, counts, cube, edge, grid, mesh, select, sides, volume,
@@ -349,6 +349,26 @@ fn a_face_turns_into_a_ring() {
     assert_eq!(counts(&ring), [48, 96, 48]);
 }
 
+/// The object makes the mesh three times wider. What turns in it stays round in the world.
+#[test]
+fn a_spin_is_round_in_a_stretched_object() {
+    let line = all(mesh(&[[1.0, 0.0, 0.0], [1.0, 1.0, 0.0]], &[], &[[0, 1]]));
+    let stretch = Mat3::from_diagonal(Vec3::new(3.0, 1.0, 1.0));
+    let spin = Spin {
+        angle: TAU,
+        stretch: Some(stretch),
+        ..Spin::default()
+    };
+    let tube = spin.apply(&line).unwrap();
+    for place in tube.positions() {
+        let seen = stretch * *place;
+        assert!(
+            (Vec2::new(seen.x, seen.z).length() - 3.0).abs() < 1e-4,
+            "{seen}"
+        );
+    }
+}
+
 #[test]
 fn a_smoothed_ball_keeps_its_size() {
     let ball = all(ball(12));
@@ -666,4 +686,126 @@ fn a_chosen_diagonal_is_not_a_border() {
     let changed = ChangeDiagonal.apply(&one).unwrap();
     let flat = DissolveFlat::default().apply(&all(changed)).unwrap();
     assert_eq!(flat.count(Domain::Face), 1);
+}
+
+/// The edge between two places.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `one` - Where an end is.
+/// * `other` - Where the other end is.
+fn between(mesh: &EditMesh, one: Vec3, other: Vec3) -> u32 {
+    let ends = [one, other];
+    let is_it = |edge: &[u32; 2]| edge.iter().all(|end| ends.contains(&mesh.position(*end)));
+    mesh.edges().iter().position(is_it).unwrap() as u32
+}
+
+#[test]
+fn a_surface_is_built_point_by_point() {
+    let mesh = grid(1);
+    let border = between(&mesh, Vec3::X, Vec3::new(1.0, 0.0, 1.0));
+    let build = |edge: u32, point: Vec3| BuildFace {
+        edge,
+        point,
+        ..BuildFace::default()
+    };
+    let triangle = build(border, Vec3::new(2.0, 0.0, 0.5));
+    let triangle = triangle.apply(&mesh).unwrap();
+    assert_eq!(counts(&triangle), [5, 6, 2]);
+    assert!(triangle.face_normal(1).y > 0.99);
+    let side = between(&triangle, Vec3::X, Vec3::new(2.0, 0.0, 0.5));
+    let point = Vec3::new(2.0, 0.0, 0.0);
+    let joined = build(side, point).apply(&triangle).unwrap();
+    assert_eq!(counts(&joined), [6, 7, 2]);
+    assert_eq!(sides(&joined), [4, 4]);
+    let apart = BuildFace {
+        joins_triangles: false,
+        ..build(side, point)
+    };
+    assert_eq!(counts(&apart.apply(&triangle).unwrap()), [6, 8, 3]);
+    let hollow = build(side, Vec3::new(0.5, 0.0, -0.5));
+    assert_eq!(counts(&hollow.apply(&triangle).unwrap()), [6, 8, 3]);
+    assert!(build(border, Vec3::ONE).apply(&triangle).is_err());
+    assert!(build(99, Vec3::ONE).apply(&triangle).is_err());
+    assert!(build(side, Vec3::X).apply(&triangle).is_err());
+    let other_corner = Vec3::new(1.0, 0.0, 1.0);
+    assert!(build(side, other_corner).apply(&triangle).is_err());
+}
+
+#[test]
+fn a_face_is_built_on_a_vertex_that_is_there() {
+    let removed = RemoveElement {
+        what: Elements::Faces,
+        element: 0,
+    };
+    let open = removed.apply(&cube()).unwrap();
+    assert_eq!(counts(&open), [8, 12, 5]);
+    let topology = edit_mesh_types::Topology::new(&open);
+    let mut edges = 0..12;
+    let edge = edges.find(|edge| topology.edge_corners(*edge).len() == 1);
+    let edge = edge.unwrap();
+    let ends = open.edges()[edge as usize];
+    let is_beside = |other: &u32| {
+        let there = open.edges()[*other as usize];
+        *other != edge && topology.edge_corners(*other).len() == 1 && there.contains(&ends[0])
+    };
+    let other = (0..12).find(is_beside).unwrap();
+    let there = open.edges()[other as usize];
+    let point = if there[0] == ends[0] {
+        there[1]
+    } else {
+        there[0]
+    };
+    let build = BuildFace {
+        edge,
+        point: open.position(point),
+        ..BuildFace::default()
+    };
+    let built = build.apply(&open).unwrap();
+    assert_eq!(counts(&built), [8, 13, 6]);
+}
+
+#[test]
+fn an_edge_alone_gets_a_face_that_the_user_sees() {
+    let line = mesh(&[[0.0; 3], [1.0, 0.0, 0.0]], &[], &[[0, 1]]);
+    for direction in [Vec3::NEG_Y, Vec3::Y] {
+        let build = BuildFace {
+            edge: 0,
+            point: Vec3::Z,
+            direction,
+            ..BuildFace::default()
+        };
+        let built = build.apply(&line).unwrap();
+        assert_eq!(counts(&built), [3, 3, 1]);
+        assert!(built.face_normal(0).dot(direction) < -0.99);
+    }
+}
+
+#[test]
+fn an_element_is_moved_or_removed_whatever_is_selected() {
+    let place = PlaceVertex {
+        vertex: 3,
+        point: Vec3::splat(9.0),
+    };
+    let moved = place.apply(&all(cube())).unwrap();
+    assert_eq!(moved.position(3), Vec3::splat(9.0));
+    assert_eq!(moved.position(2), cube().position(2));
+    let remove = |what, element| RemoveElement { what, element };
+    let mesh = all(cube());
+    let after = |what| counts(&remove(what, 0).apply(&mesh).unwrap());
+    assert_eq!(after(Elements::Vertices), [7, 9, 3]);
+    assert_eq!(after(Elements::Edges), [8, 11, 4]);
+    assert_eq!(after(Elements::Faces), [8, 12, 5]);
+    assert!(remove(Elements::Faces, 6).apply(&mesh).is_err());
+    let mut hidden = mesh.clone();
+    for (domain, what) in [
+        (Domain::Vertex, Elements::Vertices),
+        (Domain::Edge, Elements::Edges),
+        (Domain::Face, Elements::Faces),
+    ] {
+        hidden.values_mut::<bool>(domain, names::HIDDEN)[0] = true;
+        assert!(remove(what, 0).apply(&hidden).is_err());
+        assert!(remove(what, 1).apply(&hidden).is_ok());
+    }
 }

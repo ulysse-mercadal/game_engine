@@ -83,6 +83,32 @@ impl Projection {
         &self.eye
     }
 
+    /// Where the user looks from, in the world. `None` without perspective.
+    pub fn eye_place(&self) -> Option<Vec3> {
+        let has_place = matches!(self.eye.lens, Lens::Perspective { .. });
+        has_place.then(|| self.eye.place.translation.into())
+    }
+
+    /// The direction that the user looks to in the middle of the view, in the world.
+    pub fn forward(&self) -> Vec3 {
+        self.eye.place.transform_vector3(Vec3::NEG_Z)
+    }
+
+    /// The point that the user sees at a place of the screen, as far from them as another one. `None` if
+    /// that is behind them.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The place of the screen.
+    /// * `depth` - The other point.
+    pub fn level_with(&self, point: Pos2, depth: Vec3) -> Option<Vec3> {
+        let ray = self.ray(point);
+        let view = self.forward();
+        let far = (depth - ray.origin).dot(view) / ray.direction.dot(view);
+        let found = ray.origin + ray.direction * far;
+        (far > ray.start && found.is_finite()).then_some(found)
+    }
+
     /// Where the image is on the screen.
     pub fn area(&self) -> Rect {
         self.area

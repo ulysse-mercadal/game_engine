@@ -11,6 +11,7 @@ mod marks;
 mod overlay;
 mod placing;
 mod projection;
+mod screen;
 mod state;
 mod tool;
 
@@ -29,5 +30,6 @@ pub use marks::{Mark, MeshShape, MeshShapes, ViewMark, ViewMarks};
 pub use overlay::{ViewMode, ViewModes, ViewOverlay, ViewOverlays};
 pub use placing::{Move, ObjectPlace, PlaceObjects, Resize, Turn};
 pub use projection::{Projection, Ray};
+pub use screen::distance_to_line;
 pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
 pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ToolView, ViewTool, ViewTools};

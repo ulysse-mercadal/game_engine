@@ -4,6 +4,7 @@ mod add;
 mod align;
 mod bevel;
 mod bisect;
+mod build;
 mod clean;
 mod common;
 mod connect_path;
@@ -43,16 +44,17 @@ mod vertex_groups;
 
 pub use add::{
     AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddIcosphere, AddKnot, AddPlane,
-    AddRoundCube, AddSphere, AddTorus,
+    AddRoundCube, AddSphere, AddTorus, Placement,
 };
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
 pub use bevel::{BevelEdges, BevelVertices};
 pub use bisect::Bisect;
+pub use build::{BuildFace, PlaceVertex, RemoveElement};
 pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
     SplitConcave, SplitNonPlanar,
 };
-pub use common::{Compare, Elements};
+pub use common::{Compare, DrawnLine, Elements};
 pub use connect_path::ConnectPath;
 pub use cut::{LoopCut, Subdivide};
 pub use deform::{PushPull, Randomize, Shear, ToSphere};
@@ -69,8 +71,10 @@ pub use fill::{Bridge, Fill};
 pub use hull::ConvexHull;
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};
-pub use knife::{Knife, KnifeLine};
-pub use loops::{CurveLoops, Flatten, FlattenAlong, RelaxLoops, SpaceLoops, ToCircle};
+pub use knife::Knife;
+pub use loops::{
+    CurveLoops, Flatten, FlattenAlong, FollowLines, LineSpread, RelaxLoops, SpaceLoops, ToCircle,
+};
 pub use marks::{
     BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
 };
@@ -143,6 +147,7 @@ impl LogicPlugin for MeshOperations {
             BevelWeight,
             Bisect,
             Bridge,
+            BuildFace,
             ChangeDiagonal,
             CombineVolumes,
             ConnectPairs,
@@ -168,6 +173,7 @@ impl LogicPlugin for MeshOperations {
             FillHoles,
             Flatten,
             Flip,
+            FollowLines,
             GridFill,
             Grow,
             HideSelected,
@@ -189,12 +195,14 @@ impl LogicPlugin for MeshOperations {
             Move,
             NormalsFromFaces,
             OffsetLoops,
+            PlaceVertex,
             PointNormals,
             Poke,
             PushAlongNormals,
             PushPull,
             Randomize,
             RelaxLoops,
+            RemoveElement,
             ResetNormals,
             Resize,
             ReverseUvs,

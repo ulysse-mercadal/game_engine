@@ -455,20 +455,39 @@ fn check(
     check_values(world, info, given, &look.settings.fields).map_err(ActionError::new)
 }
 
-/// Settings, with some of them replaced.
+/// Settings, with some of them replaced. Those that have settings of their own keep the ones that are
+/// not given.
 ///
 /// # Arguments
 ///
 /// * `settings` - All of them.
 /// * `given` - Those to replace.
-fn merged(settings: Value, given: &Value) -> Value {
-    match (settings, given) {
-        (Value::Object(mut settings), Value::Object(given)) => {
-            settings.extend(given.clone());
-            Value::Object(settings)
-        }
-        (settings, _) => settings,
+fn merged(mut settings: Value, given: &Value) -> Value {
+    let (Some(old), Some(given)) = (settings.as_object_mut(), given.as_object()) else {
+        return settings;
+    };
+    for (name, new) in given {
+        let before = old.get_mut(name).map(Value::take);
+        let is_part = before.as_ref().is_some_and(|before| is_part(before, new));
+        let value = match before {
+            Some(before) if is_part => merged(before, new),
+            _ => new.clone(),
+        };
+        old.insert(name.clone(), value);
     }
+    settings
+}
+
+/// Whether a value only has settings that another one has too. This is not so for the variants of a
+/// type, which have different names.
+///
+/// # Arguments
+///
+/// * `whole` - The other value.
+/// * `part` - The value.
+fn is_part(whole: &Value, part: &Value) -> bool {
+    let both = whole.as_object().zip(part.as_object());
+    both.is_some_and(|(whole, part)| part.keys().all(|name| whole.contains_key(name)))
 }
 
 /// The settings that are not as before. The others are not checked: a gesture can go past the limits
@@ -577,5 +596,13 @@ mod tests {
         let given = json!({ "a": 1, "b": 3 });
         assert_eq!(changed(&before, &given), json!({ "b": 3 }));
         assert_eq!(merged(before, &json!({ "b": 3 })), given);
+    }
+
+    #[test]
+    fn settings_in_others_are_kept_but_not_those_of_another_kind() {
+        let before = json!({ "at": { "center": 1, "turn": 2 }, "kind": { "Line": 1 } });
+        let given = json!({ "at": { "turn": 3 }, "kind": { "Curve": 2 } });
+        let after = json!({ "at": { "center": 1, "turn": 3 }, "kind": { "Curve": 2 } });
+        assert_eq!(merged(before, &given), after);
     }
 }

@@ -1,0 +1,19 @@
+{
+  "A note needs at least two points": "Une note a besoin d'au moins deux points",
+  "Change the notes": "Modifier les notes",
+  "Click to add corners, on the first one to close the line. Enter ends, Escape cancels.": "Cliquez pour ajouter des coins, sur le premier pour fermer la ligne. Entrée termine, Échap annule.",
+  "Color": "Couleur",
+  "Drag from an end to the other one. Escape cancels.": "Glissez d'un bout à l'autre. Échap annule.",
+  "Drag over the notes to erase them.": "Glissez sur les notes pour les effacer.",
+  "Drag to draw on what is under the mouse. Escape cancels.": "Glissez pour dessiner sur ce qui est sous la souris. Échap annule.",
+  "Draw a note": "Dessiner une note",
+  "Draw a note first": "Dessinez d'abord une note",
+  "Erase the notes": "Gommer les notes",
+  "Follow a note": "Suivre une note",
+  "Lines": "Lignes",
+  "Notes": "Notes",
+  "Polygon note": "Note en polygone",
+  "Straight note": "Note droite",
+  "The object has no notes": "L'objet n'a pas de notes",
+  "The object of the notes is flat": "L'objet des notes est plat"
+}

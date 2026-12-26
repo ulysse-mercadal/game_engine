@@ -3,7 +3,8 @@
 use crate::motion::{End, Motion};
 use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Entity;
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
+use modeling_editor_types::StartMotion;
 use modeling_types::Gesture;
 use scene_editor_types::{
     ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, Snap, ToolContext, place_objects,
@@ -27,6 +28,24 @@ pub struct ObjectDrag {
     motion: Motion,
     /// Of the main object.
     place: Affine3A,
+    /// Objects also go away from this point when they grow.
+    anchor: Option<Vec3>,
+}
+
+impl Kind {
+    /// What the same operation of a mesh does to objects. `None` for the other operations.
+    ///
+    /// # Arguments
+    ///
+    /// * `operation` - The id of the operation.
+    pub fn of(operation: &str) -> Option<Self> {
+        match operation {
+            "mesh.move" => Some(Self::Move),
+            "mesh.rotate" => Some(Self::Turn),
+            "mesh.resize" => Some(Self::Resize),
+            _ => None,
+        }
+    }
 }
 
 impl ObjectDrag {
@@ -63,7 +82,36 @@ impl ObjectDrag {
             objects,
             motion: Motion::new(center, pointer),
             place,
+            anchor: None,
         })
+    }
+
+    /// The same, for a handle that the user pressed.
+    ///
+    /// # Arguments
+    ///
+    /// * `asked` - What the handle does.
+    pub fn held_by(mut self, asked: &StartMotion) -> Self {
+        self.motion = self.motion.held_by(asked);
+        self.anchor = asked.center.filter(|_| self.kind == Kind::Resize);
+        self
+    }
+
+    /// Where an object goes with a gesture.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object, as it was.
+    /// * `gesture` - The gesture.
+    fn after(&self, object: &ObjectBefore, gesture: &Gesture) -> Transform {
+        let new = object.after(change(self.kind, gesture, &self.place));
+        let Some(anchor) = self.anchor else {
+            return new;
+        };
+        let moved = (gesture.factors() - Mat3::IDENTITY) * (object.position() - anchor);
+        let mut grown = *object;
+        grown.transform = new;
+        grown.after(ObjectChange::Move(moved))
     }
 
     /// Follows the mouse. `None` once it ended.
@@ -89,8 +137,8 @@ impl ObjectDrag {
         let is_local = is_local || self.kind == Kind::Resize;
         let end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
         let gesture = self.motion.gesture(ctx.projection, &self.place, steps);
-        let change = change(self.kind, &gesture, &self.place);
-        let new = self.objects.iter().map(|it| (it.entity, it.after(change)));
+        let new = self.objects.iter();
+        let new = new.map(|it| (it.entity, self.after(it, &gesture)));
         let new: Vec<(Entity, Transform)> = new.collect();
         let Some(end) = end else {
             if let Some(places) = place_objects(ctx.world, new) {

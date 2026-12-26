@@ -1,6 +1,6 @@
 use crate::KeptSettings;
 use edit_mesh_types::Domain;
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton};
 use editor_api::ui_kit::Icon;
 use editor_api::{ComponentLook, FieldLook};
 use engine_api::ecs::{ComponentDescriptor, Value};
@@ -40,9 +40,8 @@ pub struct OperationEntry {
     pub menu: Option<&'static OperationMenu>,
     /// While the mouse is over the view, and the user edits a mesh.
     pub shortcuts: Vec<KeyboardShortcut>,
-    /// Starts with a click while these keys are held. The operation needs a
-    /// [`target`](Self::target).
-    pub click: Option<Modifiers>,
+    /// Starts with a click of this button while these keys are held.
+    pub click: Option<(PointerButton, Modifiers)>,
     /// Only while the user selects these elements.
     pub selects: Option<Domain>,
     /// The settings that are not the usual ones.
@@ -78,6 +77,9 @@ pub enum Target {
 pub enum Given {
     /// Where the [cursor](crate::Cursor) is, in the mesh.
     Cursor,
+    /// Where the mouse is, in the mesh: as far from the user as the middle of the selection, or as the
+    /// [cursor](crate::Cursor) if nothing is selected.
+    Pointer,
     /// The axes of the view, in the mesh: to the right, up and towards the user.
     View,
     /// The normal of a level plane, in the mesh.
@@ -86,7 +88,7 @@ pub enum Given {
     Eye,
     /// The direction that the user looks to in the middle of the view, in the mesh.
     Sight,
-    /// The outlines of the other selected objects as the user sees them, as `KnifeLine`s of
+    /// The outlines of the other selected objects as the user sees them, as `DrawnLine`s of
     /// `mesh_operations`.
     Outlines,
     /// Where the object is, as an `ObjectSpace` of `modeling_types`.
@@ -315,10 +317,11 @@ impl OperationEntry {
     ///
     /// # Arguments
     ///
+    /// * `button` - The button of the mouse.
     /// * `modifiers` - The keys to hold during the click.
     #[must_use]
-    pub fn clicked_with(mut self, modifiers: Modifiers) -> Self {
-        self.click = Some(modifiers);
+    pub fn clicked_with(mut self, button: PointerButton, modifiers: Modifiers) -> Self {
+        self.click = Some((button, modifiers));
         self
     }
 

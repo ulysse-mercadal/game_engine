@@ -26,6 +26,10 @@ pub struct Modeling {
     pub drag: Option<Drag>,
     pub object_drag: Option<ObjectDrag>,
     pub area: Option<Area>,
+    /// The left button of the mouse is for a tool that a plugin brings, instead of selecting.
+    pub has_tool: bool,
+    /// The user is in the middle of something with this tool.
+    pub is_tool_busy: bool,
     /// The copies that were just asked for follow the mouse once they are selected.
     pub moves_copies: bool,
     /// The button of the mouse that ended something is not released yet.
@@ -37,6 +41,9 @@ pub struct Modeling {
     pub cursor_button: Option<PointerButton>,
     /// What to select once an operation is done.
     pub awaited: Option<Awaited>,
+    /// Where the buttons at the top of the view end, on the screen. They take several lines when it is
+    /// narrow.
+    pub bar_bottom: f32,
     /// Pixels in a point of the screen.
     pub scale: f32,
 }
@@ -50,12 +57,15 @@ impl Default for Modeling {
             drag: None,
             object_drag: None,
             area: None,
+            has_tool: false,
+            is_tool_busy: false,
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
             places_cursor: false,
             cursor_button: None,
             awaited: None,
+            bar_bottom: 0.0,
             scale: 1.0,
         }
     }
@@ -107,9 +117,14 @@ impl Modeling {
         Edited::of(world, main?).filter(|_| self.is_editing)
     }
 
+    /// Whether an operation or a zone follows the mouse.
+    pub fn is_moving(&self) -> bool {
+        self.drag.is_some() || self.object_drag.is_some() || self.area.is_some()
+    }
+
     /// Whether the mouse and the keys are for what already started.
     pub fn is_busy(&self) -> bool {
-        self.drag.is_some() || self.object_drag.is_some() || self.area.is_some()
+        self.is_tool_busy || self.is_moving()
     }
 }
 

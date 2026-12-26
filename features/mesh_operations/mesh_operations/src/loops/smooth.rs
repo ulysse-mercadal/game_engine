@@ -1,6 +1,6 @@
 use super::chain::{Chain, chains};
 use super::curve::Curve;
-use super::moved;
+use super::{moved, points, selected_lines};
 use crate::common::selected;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
@@ -51,7 +51,7 @@ impl Operation for SpaceLoops {
 ///
 /// * `count` - How many points there are.
 /// * `is_closed` - Whether the line comes back to the first point.
-fn even(count: usize, is_closed: bool) -> Vec<f32> {
+pub fn even(count: usize, is_closed: bool) -> Vec<f32> {
     let parts = (count - usize::from(!is_closed)).max(1);
     let shares = (0..count).map(|index| index as f32 / parts as f32);
     shares.collect()
@@ -352,34 +352,4 @@ impl Through {
         let [from, to] = [start, start + 1].map(|knot| self.curve.distance_to(knot));
         self.curve.at(from + (to - from) * share)
     }
-}
-
-/// The selected edges, in lines.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-///
-/// # Errors
-///
-/// Fails if no edge is selected.
-fn selected_lines(mesh: &EditMesh) -> Result<Vec<Chain>, OperationError> {
-    let selection = selected(mesh)?;
-    let topology = Topology::new(mesh);
-    let lines = chains(mesh, &topology, |edge| selection.edges[edge as usize]);
-    match lines.is_empty() {
-        true => Err(OperationError::new("no edge is selected")),
-        false => Ok(lines),
-    }
-}
-
-/// Where vertices are.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `vertices` - The vertices.
-fn points(mesh: &EditMesh, vertices: &[u32]) -> Vec<Vec3> {
-    let places = vertices.iter().map(|vertex| mesh.position(*vertex));
-    places.collect()
 }

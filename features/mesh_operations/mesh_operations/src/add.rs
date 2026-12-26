@@ -10,10 +10,46 @@ use crate::common::with_selection;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, names};
 use engine_api::ecs::Component;
-use glam::{Vec2, Vec3};
+use glam::{Affine3A, EulerRot, Mat3, Quat, Vec2, Vec3};
 use mesh_tools_types::Selection;
 use modeling_types::{Operation, OperationError};
 use std::f32::consts::{PI, TAU};
+
+/// Where a new shape goes, from its size and the center of the mesh.
+#[derive(Reflect, Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    /// Where its middle is.
+    pub center: Vec3,
+    /// How it is turned, in degrees: around X, then Y, then Z.
+    pub turn: Vec3,
+    /// How many times larger it is along each of its own axes.
+    pub scale: Vec3,
+    /// How the object stretches the mesh, for the shape to be turned and sized as in the world. Each
+    /// line is where an axis of the mesh goes.
+    pub stretch: Option<Mat3>,
+}
+
+impl Default for Placement {
+    fn default() -> Self {
+        Self {
+            center: Vec3::ZERO,
+            turn: Vec3::ZERO,
+            scale: Vec3::ONE,
+            stretch: None,
+        }
+    }
+}
+
+impl Placement {
+    /// From the shape to the mesh.
+    fn transform(self) -> Affine3A {
+        let [x, y, z] = self.turn.to_array().map(f32::to_radians);
+        let turn = Quat::from_euler(EulerRot::ZYX, z, y, x);
+        let to_mesh = self.stretch.unwrap_or(Mat3::IDENTITY).inverse();
+        let axes = to_mesh * Mat3::from_quat(turn) * Mat3::from_diagonal(self.scale);
+        Affine3A::from_mat3_translation(axes, self.center)
+    }
+}
 
 /// Faces with the texture coordinates of each of their corners.
 #[derive(Default)]
@@ -47,35 +83,58 @@ impl Shape {
         self.uv.extend(uv);
     }
 
+    /// Puts the shape somewhere else. Its faces still look outside when an axis goes the other way.
+    ///
+    /// # Arguments
+    ///
+    /// * `at` - Where it goes.
+    fn placed(mut self, at: Placement) -> Self {
+        let place = at.transform();
+        for position in &mut self.positions {
+            *position = place.transform_point3(*position);
+        }
+        if place.matrix3.determinant() < 0.0 {
+            let mut start = 0;
+            for face in &mut self.faces {
+                self.uv[start..start + face.len()].reverse();
+                start += face.len();
+                face.reverse();
+            }
+        }
+        self
+    }
+
     /// Adds the shape to a mesh, and selects it.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The mesh.
-    fn add_to(self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        if !self.positions.iter().all(|place| place.is_finite()) {
+    /// * `at` - Where it goes in the mesh.
+    fn add_to(self, mesh: &EditMesh, at: Placement) -> Result<EditMesh, OperationError> {
+        let shape = self.placed(at);
+        if !shape.positions.iter().all(|place| place.is_finite()) {
             return Err(OperationError::new("the size is not a number"));
         }
         let mut builder = MeshBuilder::new(mesh);
         builder.copy_all(|position| position);
         let first = builder.vertex_count() as u32;
-        for position in self.positions {
+        for position in shape.positions {
             builder.vertex(position, Mix::nothing());
         }
-        for face in self.faces {
+        for face in shape.faces {
             let corners = face
                 .into_iter()
                 .map(|vertex| (first + vertex, Mix::nothing()));
             builder.face(corners, Mix::nothing());
         }
-        for edge in self.edges {
+        for edge in shape.edges {
             builder.edge(edge.map(|vertex| first + vertex), Mix::nothing());
         }
         let mut new = builder.finish();
         let corners = mesh.count(Domain::Corner);
         if new.count(Domain::Corner) > corners {
             let name = mesh.drawn_uv().unwrap_or(names::UV).to_owned();
-            new.values_mut(Domain::Corner, &name)[corners..].copy_from_slice(&self.uv);
+            new.values_mut(Domain::Corner, &name)[corners..].copy_from_slice(&shape.uv);
         }
         let selection = Selection::of_vertices(&new, |vertex| vertex >= first);
         Ok(with_selection(new, &selection))
@@ -88,17 +147,22 @@ impl Shape {
 pub struct AddPlane {
     /// The length of its sides, in meters.
     pub size: f32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddPlane {
     fn default() -> Self {
-        Self { size: 1.0 }
+        Self {
+            size: 1.0,
+            at: Placement::default(),
+        }
     }
 }
 
 impl Operation for AddPlane {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        grid(self.size, 1, 1).add_to(mesh)
+        grid(self.size, 1, 1).add_to(mesh, self.at)
     }
 }
 
@@ -112,6 +176,8 @@ pub struct AddGrid {
     pub columns: u32,
     /// How many squares there are along Z.
     pub rows: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddGrid {
@@ -120,6 +186,7 @@ impl Default for AddGrid {
             size: 1.0,
             columns: 10,
             rows: 10,
+            at: Placement::default(),
         }
     }
 }
@@ -127,7 +194,7 @@ impl Default for AddGrid {
 impl Operation for AddGrid {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let [columns, rows] = [self.columns, self.rows].map(|count| count.clamp(1, 1000));
-        grid(self.size, columns, rows).add_to(mesh)
+        grid(self.size, columns, rows).add_to(mesh, self.at)
     }
 }
 
@@ -166,17 +233,22 @@ fn grid(size: f32, columns: u32, rows: u32) -> Shape {
 pub struct AddCube {
     /// The length of its sides, in meters.
     pub size: f32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddCube {
     fn default() -> Self {
-        Self { size: 1.0 }
+        Self {
+            size: 1.0,
+            at: Placement::default(),
+        }
     }
 }
 
 impl Operation for AddCube {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        cube(1, |place| place * self.size / 2.0).add_to(mesh)
+        cube(1, |place| place * self.size / 2.0).add_to(mesh, self.at)
     }
 }
 
@@ -188,6 +260,8 @@ pub struct AddRoundCube {
     pub radius: f32,
     /// Squares along each side of the cube that it is made from.
     pub segments: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddRoundCube {
@@ -195,6 +269,7 @@ impl Default for AddRoundCube {
         Self {
             radius: 0.5,
             segments: 8,
+            at: Placement::default(),
         }
     }
 }
@@ -207,7 +282,7 @@ impl Operation for AddRoundCube {
         let shape = cube(self.segments.clamp(1, 200), |place| {
             round(place) * self.radius
         });
-        shape.add_to(mesh)
+        shape.add_to(mesh, self.at)
     }
 }
 
@@ -271,6 +346,8 @@ pub struct AddCircle {
     pub vertices: u32,
     /// Whether there is a face inside of the line.
     pub is_filled: bool,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddCircle {
@@ -279,6 +356,7 @@ impl Default for AddCircle {
             radius: 0.5,
             vertices: 32,
             is_filled: false,
+            at: Placement::default(),
         }
     }
 }
@@ -317,7 +395,7 @@ impl Operation for AddCircle {
             true => shape.face((0..).zip(points.iter().map(|point| flat_uv(*point)))),
             false => shape.edges = (0..count).map(|step| [step, (step + 1) % count]).collect(),
         }
-        shape.add_to(mesh)
+        shape.add_to(mesh, self.at)
     }
 }
 
@@ -331,6 +409,8 @@ pub struct AddCylinder {
     pub height: f32,
     /// How many vertices each end has.
     pub vertices: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddCylinder {
@@ -339,13 +419,14 @@ impl Default for AddCylinder {
             radius: 0.5,
             height: 1.0,
             vertices: 32,
+            at: Placement::default(),
         }
     }
 }
 
 impl Operation for AddCylinder {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        tube(self.radius, self.radius, self.height, self.vertices).add_to(mesh)
+        tube(self.radius, self.radius, self.height, self.vertices).add_to(mesh, self.at)
     }
 }
 
@@ -361,6 +442,8 @@ pub struct AddCone {
     pub height: f32,
     /// How many vertices the bottom has.
     pub vertices: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddCone {
@@ -370,13 +453,14 @@ impl Default for AddCone {
             top_radius: 0.0,
             height: 1.0,
             vertices: 32,
+            at: Placement::default(),
         }
     }
 }
 
 impl Operation for AddCone {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        tube(self.radius, self.top_radius, self.height, self.vertices).add_to(mesh)
+        tube(self.radius, self.top_radius, self.height, self.vertices).add_to(mesh, self.at)
     }
 }
 
@@ -449,6 +533,8 @@ pub struct AddSphere {
     pub segments: u32,
     /// From one pole to the other.
     pub rings: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddSphere {
@@ -457,6 +543,7 @@ impl Default for AddSphere {
             radius: 0.5,
             segments: 32,
             rings: 16,
+            at: Placement::default(),
         }
     }
 }
@@ -500,7 +587,7 @@ impl Operation for AddSphere {
                 shape.face(corners);
             }
         }
-        shape.add_to(mesh)
+        shape.add_to(mesh, self.at)
     }
 }
 
@@ -516,6 +603,8 @@ pub struct AddTorus {
     pub segments: u32,
     /// Around the thickness.
     pub sides: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddTorus {
@@ -525,6 +614,7 @@ impl Default for AddTorus {
             thickness: 0.125,
             segments: 48,
             sides: 12,
+            at: Placement::default(),
         }
     }
 }
@@ -555,6 +645,6 @@ impl Operation for AddTorus {
                 }));
             }
         }
-        shape.add_to(mesh)
+        shape.add_to(mesh, self.at)
     }
 }
