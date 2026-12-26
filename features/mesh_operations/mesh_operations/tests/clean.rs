@@ -375,7 +375,7 @@ fn seams_stay_on_the_edges_that_replace_theirs() {
 
 #[test]
 fn a_line_is_not_straightened_where_a_seam_stops() {
-    let half = Subdivide { cuts: 1 }.apply(&all(cube())).unwrap();
+    let half = Subdivide::default().apply(&all(cube())).unwrap();
     let middle = half.edges().iter().find(|ends| ends[0] == 0).copied();
     let mesh = with_seam(all(half.clone()), middle.unwrap());
     let flat = DissolveFlat::default().apply(&mesh).unwrap();
