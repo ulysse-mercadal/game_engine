@@ -317,7 +317,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts. They stay for the
   next times.
 - After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
-  each edge. Changing one does the operation again.
+  each edge, and how round the result is. Changing one does the operation again.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 
