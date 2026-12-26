@@ -1,6 +1,7 @@
 //! What the user can do to a part of the view that they draw over a sculpture.
 
 mod tools;
+mod trim;
 
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};

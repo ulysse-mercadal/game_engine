@@ -1,12 +1,13 @@
+use crate::trim;
 use editor_api::egui::Key;
 use editor_api::ui_kit::Icon;
 use sculpt_editor_types::{AreaShape, AreaTool};
 use sculpt_types::{AreaInput, SculptEdit, new_group};
 
-const NOTHING: &str = "Nothing is in this area";
+pub const NOTHING: &str = "Nothing is in this area";
 
 /// What the plugin adds.
-pub const ALL: [AreaTool; 4] = [
+pub const ALL: [AreaTool; 5] = [
     AreaTool {
         id: "sculpt.area_mask",
         label: "Protect",
@@ -33,6 +34,16 @@ pub const ALL: [AreaTool; 4] = [
         ..TOOL
     },
     AreaTool {
+        id: "sculpt.area_trim",
+        label: "Cut",
+        help: "Removes or adds the volume of an area",
+        icon: Icon::Knife,
+        is_volume: true,
+        options: trim::OPTIONS,
+        change: trim::trim,
+        ..TOOL
+    },
+    AreaTool {
         id: "sculpt.area_flatten",
         label: "Flatten",
         help: "Lays on a line what is beside it",
@@ -54,6 +65,8 @@ const TOOL: AreaTool = AreaTool {
     shapes: &AreaShape::ALL,
     has_opposite: true,
     key: None,
+    is_volume: false,
+    options: &[],
     change: |_| Err(NOTHING),
 };
 

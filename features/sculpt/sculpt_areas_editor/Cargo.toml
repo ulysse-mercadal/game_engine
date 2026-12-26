@@ -12,12 +12,14 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+edit_mesh_types.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
+glam.workspace = true
+mesh_tools_types.workspace = true
+mesh_volumes_types.workspace = true
 sculpt_editor_types.workspace = true
 sculpt_types.workspace = true
 
 [dev-dependencies]
-edit_mesh_types.workspace = true
-glam.workspace = true
 mesh_testing.workspace = true

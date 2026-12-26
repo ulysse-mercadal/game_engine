@@ -1,6 +1,7 @@
 //! The mesh that the user sculpts, with what finds and changes a part of it fast, however large it is.
 
 mod area;
+mod area_volume;
 mod change;
 mod dab;
 mod drawn;
@@ -11,6 +12,7 @@ mod guard;
 mod marks;
 mod mask;
 mod nearby;
+mod outline_loops;
 mod pen;
 mod pieces;
 mod places;
@@ -22,6 +24,7 @@ mod symmetry;
 mod texture;
 
 pub use area::{Area, AreaInput, Outline};
+pub use area_volume::{AreaForm, AreaStart, NoVolume};
 pub use change::SculptChange;
 pub use dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape};
 pub use drawn::{DrawnSource, DrawnSurface};

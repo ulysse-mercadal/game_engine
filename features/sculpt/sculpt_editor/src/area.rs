@@ -5,13 +5,13 @@ use crate::texture::View;
 use crate::whole::{Job, edited};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, Topology};
-use editor_api::ui_kit::tr;
+use editor_api::ui_kit::{tr, tr_with};
 use editor_api::{Action, ActionContext, ActionError, ActionLook, Prepared};
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
 use glam::{Vec2, Vec3};
 use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
-use sculpt_types::{Area, AreaInput, Outline, SculptSymmetry};
+use sculpt_types::{Area, AreaInput, AreaStart, Outline, SculptSymmetry};
 
 /// Does something to the part of a sculpture that is behind an outline, such as protecting it. It goes through the whole
 /// mesh, however far its surface is.
@@ -21,7 +21,8 @@ pub struct SculptArea {
     /// The mesh, or the last selected object. It must be one that can be edited.
     pub object: Option<Entity>,
     /// What to do: `sculpt.area_mask` protects, `sculpt.area_hide` puts faces away, `sculpt.area_group` puts them in a new
-    /// group, and `sculpt.area_flatten` lays what is beside a line on it. Other plugins can add more.
+    /// group, `sculpt.area_trim` cuts the volume or adds it to the mesh, and `sculpt.area_flatten` lays what is beside a
+    /// line on it. Other plugins can add more.
     pub tool: String,
     /// The outline, in the world, in order. Two points make a line, and what is on its right counts. More points go
     /// around what counts.
@@ -32,10 +33,15 @@ pub struct SculptArea {
     pub is_limited: bool,
     /// Takes what is out of the outline instead. For a line, what is on its left.
     pub is_outside: bool,
-    /// Leaves out what does not face the user.
+    /// Leaves out what does not face the user. A tool that works on the volume, such as `sculpt.area_trim`, ignores it.
     pub is_front_only: bool,
-    /// Does the opposite: frees, shows again, or takes out of the groups.
+    /// Does the opposite: frees, shows again, takes out of the groups, or adds instead of cutting.
     pub is_opposite: bool,
+    /// A place on the surface, in the world, for a tool that follows the surface there or only works around it.
+    pub start: Option<AreaStart>,
+    /// What to choose for each option of the tool, in the order of its panel: the number of the choice, from 0. The first
+    /// one is taken for those that are left out. A wrong number is answered with the names of the choices.
+    pub options: Vec<u32>,
     /// Where else the same is done. Only its mirrors and its copies count.
     pub symmetry: SculptSymmetry,
 }
@@ -51,6 +57,8 @@ impl Default for SculptArea {
             is_outside: false,
             is_front_only: false,
             is_opposite: false,
+            start: None,
+            options: Vec::new(),
             symmetry: SculptSymmetry::NONE,
         }
     }
@@ -89,6 +97,18 @@ impl SculptArea {
             2 if !has_line => return Err(ActionError::new(tr("This tool does not use a line"))),
             3.. if !has_loop => return Err(ActionError::new(tr("This tool only uses a line"))),
             _ => {}
+        }
+        let options = self.options.iter().zip(tool.options);
+        for (chosen, option) in options {
+            if *chosen as usize >= option.choices.len() {
+                let choices = option.choices.iter().enumerate();
+                let choices = choices.map(|(index, name)| format!("{index} {}", tr(name)));
+                let choices = choices.collect::<Vec<_>>().join(", ");
+                return Err(ActionError::new(tr_with(
+                    "The option `{name}` is one of: {choices}",
+                    &[("name", &tr(option.label)), ("choices", &choices)],
+                )));
+            }
         }
         let object = ctx.object(self.object)?;
         let target = Target::find(ctx.world, Some(object));
@@ -136,6 +156,12 @@ impl SculptArea {
         area.is_outside = self.is_outside;
         area.is_front_only = self.is_front_only;
         let is_opposite = self.is_opposite && tool.has_opposite;
+        let start = self.start.map(|start| AreaStart {
+            place: to_mesh.transform_point3(start.place),
+            normal: target.space.normal(start.normal),
+            ..start
+        });
+        let options: Vec<_> = self.options.iter().map(|it| *it as usize).collect();
         let work = move |mesh: &EditMesh, topology: &Topology| {
             let mut mesh = mesh.clone();
             edited(&mut mesh, topology, |sculpture| {
@@ -143,6 +169,8 @@ impl SculptArea {
                     sculpture,
                     area: &area,
                     is_opposite,
+                    start,
+                    options: &options,
                 })
             })?;
             Ok(mesh)
