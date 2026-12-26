@@ -74,6 +74,7 @@ gizmo_editor = { path = "features/gizmo/gizmo_editor" }
 gizmo_editor_types = { path = "features/gizmo/gizmo_editor_types" }
 mesh_tools_types = { path = "features/edit_mesh/mesh_tools_types" }
 mesh_volumes_types = { path = "features/edit_mesh/mesh_volumes_types" }
+mesh_voxels_types = { path = "features/edit_mesh/mesh_voxels_types" }
 mesh_checks = { path = "features/mesh_checks/mesh_checks" }
 mesh_checks_editor = { path = "features/mesh_checks/mesh_checks_editor" }
 mesh_operations_editor = { path = "features/mesh_operations/mesh_operations_editor" }

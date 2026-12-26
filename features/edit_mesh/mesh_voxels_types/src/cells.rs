@@ -1,17 +1,21 @@
 use crate::samples::Samples;
-use crate::{Remesh, Shape};
+use crate::{Shape, VoxelError, Voxels};
 use edit_mesh_types::{EditMesh, LARGEST, MeshBuilder, Mix};
 use glam::{Mat3, Vec3};
-use modeling_types::ModifierError;
+use mesh_tools_types::{MeshRays, SurfacePoint};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// The cells between the points of the samples, that have a point at each of their eight corners.
 ///
 /// A corner has a bit for each axis where it is on the high side. An edge has the number of its axis times
 /// four, plus one if it is on the high side of the next axis, plus two for the one after.
 pub struct Cells<'a> {
+    mesh: &'a EditMesh,
+    /// Finds the closest place of the mesh, once a hole needs it.
+    rays: OnceLock<MeshRays>,
     samples: &'a Samples,
-    settings: &'a Remesh,
+    voxels: &'a Voxels,
     builder: MeshBuilder<'a>,
     /// For each choice of the corners that are inside.
     shapes: Vec<Shapes>,
@@ -71,11 +75,13 @@ impl<'a> Cells<'a> {
     ///
     /// * `mesh` - The first mesh.
     /// * `samples` - The points that are inside of it.
-    /// * `settings` - What to make.
-    pub fn new(mesh: &'a EditMesh, samples: &'a Samples, settings: &'a Remesh) -> Self {
+    /// * `voxels` - What to make.
+    pub fn new(mesh: &'a EditMesh, samples: &'a Samples, voxels: &'a Voxels) -> Self {
         Self {
+            mesh,
+            rays: OnceLock::new(),
             samples,
-            settings,
+            voxels,
             builder: MeshBuilder::new(mesh),
             shapes: (0..=u8::MAX).map(Shapes::new).collect(),
             vertices: HashMap::new(),
@@ -88,11 +94,11 @@ impl<'a> Cells<'a> {
     /// # Errors
     ///
     /// Fails if there are too many.
-    pub fn surface(mut self) -> Result<EditMesh, ModifierError> {
+    pub fn surface(mut self) -> Result<EditMesh, VoxelError> {
         let [columns, rows, layers] = self.samples.counts;
         for layer in 0..layers {
             if self.builder.face_count() * CORNERS > LARGEST {
-                return Err(ModifierError::too_large());
+                return Err(VoxelError::too_large());
             }
             for row in 0..rows {
                 for column in 0..columns {
@@ -127,11 +133,25 @@ impl<'a> Cells<'a> {
                 corners.reverse();
             }
             let hit = self.samples.hit(point, axis);
-            let from = hit.map(|hit| self.samples.triangles[hit.triangle as usize].face);
+            let face = hit.map(|hit| self.samples.triangles[hit.triangle as usize].face);
+            let face = face.or_else(|| {
+                let place = self.samples.place(point).midpoint(self.samples.place(next));
+                self.nearest(place).map(|nearest| nearest.face)
+            });
             let corners = corners.map(|corner| (corner, Mix::nothing()));
             self.builder
-                .face(corners, from.map_or(Mix::nothing(), Mix::copy));
+                .face(corners, face.map_or(Mix::nothing(), Mix::copy));
         }
+    }
+
+    /// The closest place of the mesh, for what closes a hole.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where to look from.
+    fn nearest(&self, place: Vec3) -> Option<SurfacePoint> {
+        let rays = self.rays.get_or_init(|| MeshRays::whole(self.mesh));
+        rays.nearest(place, f32::INFINITY)
     }
 
     /// The vertex of the sheet that goes through an edge of a cell.
@@ -149,7 +169,12 @@ impl<'a> Cells<'a> {
         let edges = (0..EDGES).filter(|other| sheets[*other] == sheets[edge]);
         let crossings: Vec<_> = edges.map(|edge| self.crossing(cell, edge)).collect();
         let place = self.place(cell, &crossings);
-        let from = Mix::blend(crossings.into_iter().map(|crossing| (crossing.from, 1.0)));
+        let mut from = Mix::blend(crossings.into_iter().map(|crossing| (crossing.from, 1.0)));
+        if from == Mix::nothing()
+            && let Some(nearest) = self.nearest(place)
+        {
+            from = Mix::weighted(nearest.vertices.into_iter().zip(nearest.shares));
+        }
         let vertex = self.builder.vertex(place, from);
         self.vertices.insert(key, vertex);
         vertex
@@ -228,11 +253,11 @@ impl<'a> Cells<'a> {
     fn place(&self, cell: [usize; 3], crossings: &[Crossing]) -> Vec3 {
         let low = self.samples.place(cell);
         let middle = crossings.iter().map(|it| it.place).sum::<Vec3>() / crossings.len() as f32;
-        match self.settings.shape {
+        match self.voxels.shape {
             Shape::Blocks => low + self.samples.size / 2.0,
             Shape::Smooth => middle,
             Shape::Sharp => {
-                let corner = corner(crossings, middle, self.settings.sharpness);
+                let corner = corner(crossings, middle, self.voxels.sharpness);
                 corner.clamp(low, low + self.samples.size)
             }
         }
