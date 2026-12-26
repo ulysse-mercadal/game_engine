@@ -275,13 +275,19 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 
 The panel `Modifiers` has a stack of changes that are computed again each time the mesh does,
-and that leave it as it is until they are applied.
+and that leave it as it is until they are applied. Some follow another object, and remember how it was
+when `Bind` was pressed: a cage, a surface, bones. Three commands make what they need:
+
+- `Vertices > Hooks` (Ctrl+H) makes the selected vertices follow an object.
+- `Object > Put in a soft cage` puts a cage around the selected objects, whose points deform them.
+- `Vertices > Attach objects to the vertices` (Ctrl+P) is the opposite: the other selected objects follow
+  one or three vertices, wherever the modifiers take them.
 
 Each modifier is a plugin, in `features/modifiers`, and so is the set of operations. The
 workspace only knows the traits `Modifier` and `Operation` of `modeling_types`. To add a
 modifier, write a component that implements `Modifier`, and register it with
 `provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
-`ModifierLook`. An operation is the same with `provide_operation` and `OperationLook`, which
+`ModifierLook`. One that remembers how another object was also gives a `BoundModifier`. An operation is the same with `provide_operation` and `OperationLook`, which
 also has its menus and its shortcuts.
 
 A tool of the view implements `MeshTool`, in the extension point `MeshTools` of `modeling_editor_types`.
