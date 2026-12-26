@@ -88,7 +88,7 @@ pub fn window_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut
 /// Shows a window that a click inside leaves open, even on a list that opens over it.
 ///
 /// Only one popup is open at a time, so the window gives its place to the list, and takes it back once the
-/// list is closed.
+/// list is closed. If the user opens something else instead, the window closes.
 ///
 /// # Arguments
 ///
@@ -96,10 +96,10 @@ pub fn window_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut
 /// * `content` - What is in it.
 fn show_window(popup: Popup, content: impl FnOnce(&mut Ui)) {
     let (ctx, id) = (popup.ctx().clone(), popup.get_id());
-    let under_a_list = id.with("under a list");
     let is_other_open = || Popup::is_any_open(&ctx) && !Popup::is_id_open(&ctx, id);
-    let was_under = ctx.data(|data| data.get_temp(under_a_list)) == Some(true);
-    let is_under = was_under && is_other_open();
+    let known = ctx.data(|data| data.get_temp::<UnderList>(id));
+    let known = known.unwrap_or_default();
+    let is_under = known.is_under && !known.is_left && is_other_open();
     let popup = popup.gap(4.0).layout(Layout::top_down(Align::Min));
     let popup = match is_under {
         true => popup
@@ -108,12 +108,26 @@ fn show_window(popup: Popup, content: impl FnOnce(&mut Ui)) {
         false => popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside),
     };
     let shown = popup.show(|ui| Frame::new().inner_margin(6).show(ui, content));
-    let stays = shown.is_some_and(|shown| is_under || !shown.response.should_close());
+    let shown = shown.map(|shown| shown.response);
+    let stays = shown
+        .as_ref()
+        .is_some_and(|it| is_under || !it.should_close());
     if is_under && !Popup::is_any_open(&ctx) {
         Popup::open_id(&ctx, id);
     }
-    let is_under = stays && is_other_open();
-    ctx.data_mut(|data| data.insert_temp(under_a_list, is_under));
+    let new = UnderList {
+        is_under: stays && is_other_open(),
+        is_left: is_under && shown.is_some_and(|it| it.clicked_elsewhere()),
+    };
+    ctx.data_mut(|data| data.insert_temp(id, new));
+}
+
+/// How a window is under a list that it opened.
+#[derive(Clone, Copy, Default)]
+struct UnderList {
+    is_under: bool,
+    /// The user clicked beside the window. If something is still open after that, it is not the list anymore.
+    is_left: bool,
 }
 
 /// Left above and below a menu that is as high as the window.
