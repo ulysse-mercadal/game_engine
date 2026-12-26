@@ -6,7 +6,7 @@ use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use modeling_editor_types::{
-    Carried, MeshToolLook, OperationEntry, OperationLook, menus, sections,
+    Carried, MeshToolLook, MotionHandle, OperationEntry, OperationLook, menus, sections,
 };
 
 /// How to show the operations that open or cut a surface.
@@ -29,6 +29,7 @@ pub fn looks() -> Vec<OperationLook> {
                 vertex("Rip and extend")
                     .shortcut(Modifiers::ALT, Key::D)
                     .held_as(extend)
+                    .handle(MotionHandle::Move)
                     .by_mouse(&["offset"])
                     .carries(Carried::Selection),
             ),
@@ -56,6 +57,7 @@ fn rip() -> OperationLook {
             vertex("Rip")
                 .key(Key::V)
                 .held_as(tool)
+                .handle(MotionHandle::Move)
                 .by_mouse(&["offset"])
                 .carries(Carried::Selection),
         )

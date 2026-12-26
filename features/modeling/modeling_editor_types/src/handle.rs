@@ -1,7 +1,7 @@
+use crate::{HeldAxis, MeshToolContext, Sketch, StartMotion, ToolStep};
 use editor_api::egui::{Color32, Pos2, Ui};
 use editor_api::ui_kit::view;
 use glam::Vec3;
-use modeling_editor_types::{HeldAxis, MeshToolContext, Sketch, StartMotion, ToolStep};
 use scene_editor_types::{Projection, ToolContext, distance_to_line};
 use std::f32::consts::TAU;
 
