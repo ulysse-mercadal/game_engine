@@ -12,6 +12,7 @@ pub fn looks() -> Vec<OperationLook> {
         convex_hull(),
         symmetrize(),
         remesh_voxels(),
+        even_detail(),
         snap_to_symmetry(),
         mirror(),
         set_attribute(),
@@ -48,6 +49,17 @@ fn remesh_voxels() -> OperationLook {
         .field(angle.starts_at(0.02).absent("Never"))
         .field(FieldLook::new("keeps_volume", "Keep the volume"))
         .entry(OperationEntry::hidden("Remesh with voxels"))
+}
+
+fn even_detail() -> OperationLook {
+    OperationLook::new("mesh.even_detail")
+        .field(length("longest", "Longest edge").at_least(0.001))
+        .field(FieldLook::new("cuts", "Cut"))
+        .field(FieldLook::new("merges", "Merge"))
+        .entry(OperationEntry::new(
+            "Same detail everywhere",
+            &menus::MESH_MORE,
+        ))
 }
 
 fn snap_to_symmetry() -> OperationLook {
