@@ -639,6 +639,56 @@ fn far_lights_are_left_out_first() {
     });
 }
 
+/// Each lamp only lights what is close to it, wherever that is on the image.
+#[test]
+fn hundreds_of_lamps_light_their_own_part() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 10.0);
+        studio.material("white", matte(Vec3::ONE));
+        let wall = Transform {
+            scale: Vec3::new(40.0, 40.0, 1.0),
+            ..Transform::default()
+        };
+        studio.object("cube", "white", wall);
+        let lamp = PointLight {
+            range: 0.6,
+            ..PointLight::default()
+        };
+        for index in 0..400 {
+            let [column, row] = [index % 20, index / 20].map(|it| it as f32 - 9.5);
+            let place = Transform::at(Vec3::new(column, row, 0.8));
+            studio
+                .engine
+                .world_mut()
+                .spawn((lamp.clone(), place))
+                .unwrap();
+        }
+        let image = studio.render();
+        let eye = Viewpoint {
+            place: Transform::at(Vec3::Z * 10.0).affine(),
+            lens: Lens::Perspective {
+                field_of_view: Camera::default().field_of_view,
+            },
+            near: 0.1,
+        };
+        let projection = eye.projection(SIZE[0] as f32 / SIZE[1] as f32);
+        let mut seen = 0;
+        for index in 0..400 {
+            let [column, row] = [index % 20, index / 20].map(|it| it as f32 - 9.5);
+            for (shift, is_lit) in [(0.0, true), (0.5, false)] {
+                let point = projection.project_point3(Vec3::new(column + shift, row + shift, 0.5));
+                if point.truncate().abs().max_element() < 0.95 {
+                    let color = at(&image, point.x * 0.5 + 0.5, 0.5 - point.y * 0.5);
+                    assert_eq!(color[0] > 60, is_lit, "{point} {color:?}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 100, "{seen}");
+    });
+}
+
 #[test]
 fn too_much_light_is_white() {
     with_every_api(|studio| {
