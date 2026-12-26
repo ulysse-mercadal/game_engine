@@ -77,7 +77,7 @@ impl Motion {
     /// * `pressed` - Where they pressed it.
     /// * `projection` - How the view shows the world.
     #[must_use]
-    pub fn from_press(mut self, pressed: Pos2, projection: &Projection) -> Self {
+    pub fn started_at(mut self, pressed: Pos2, projection: &Projection) -> Self {
         let moved = self.pointer - pressed;
         self.start = pressed;
         self.pointer = pressed;
