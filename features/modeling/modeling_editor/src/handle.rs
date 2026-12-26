@@ -7,7 +7,7 @@ use crate::object_mode::{OBJECT_ENTRIES, ObjectAction};
 use crate::operations::choices;
 use crate::state::{Edited, Modeling};
 use editor_api::egui::Ui;
-use modeling_editor_types::StartMotion;
+use modeling_editor_types::{HeldTool, StartMotion, ToolChoices};
 use scene_editor_types::ToolContext;
 
 /// Starts what the handle that the user just pressed does, if there is one.
@@ -27,6 +27,13 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
         let choice = choices
             .find(|choice| choice.look.id() == asked.operation && choice.entry.follows_mouse);
         if let Some(choice) = choice {
+            let held = ctx
+                .session
+                .get_or_default::<HeldTool>()
+                .id
+                .unwrap_or_default();
+            let choices = ctx.session.get_or_default::<ToolChoices>();
+            let choice = choice.with(choices.of(held));
             start(ui, ctx, state, edited, choice);
             let drag = state.drag.take().zip(pressed_at(ui));
             state.drag = drag.map(|(drag, at)| drag.held_by(&asked, at, ctx.projection));

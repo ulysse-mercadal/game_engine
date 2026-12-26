@@ -44,7 +44,7 @@ impl EditorPlugin for UvEditor {
                 .panel("scene.viewport", Place::Center)
                 .split_panel(PANEL, Place::Left, 0.5)
                 .panel("scene.hierarchy", Place::Right)
-                .split_panel("modeling.operation", Place::Below("scene.hierarchy"), 0.45)
+                .split_panel("modeling.tool", Place::Below("scene.hierarchy"), 0.45)
                 .panel("material.material", Place::Right),
         );
         registrar.workspace_panel(PANEL, UvPanel::default());

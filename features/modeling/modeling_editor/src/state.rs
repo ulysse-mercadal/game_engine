@@ -1,4 +1,4 @@
-use crate::area::Area;
+use crate::area::{Area, Mode};
 use crate::drag::Drag;
 use crate::object_drag::ObjectDrag;
 use crate::operations::Choice;
@@ -13,6 +13,7 @@ use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::LastOperation;
 use scene_types::GlobalTransform;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// What the user is doing in the workspace. It is in the session.
@@ -28,6 +29,10 @@ pub struct Modeling {
     pub drag: Option<Drag>,
     pub object_drag: Option<ObjectDrag>,
     pub area: Option<Area>,
+    /// What the tools that select do to the rest of the selection, without other keys.
+    pub effects: HashMap<OwnTool, Mode>,
+    /// The one of what the user holds now.
+    pub effect: Mode,
     /// The radius of the circle that selects, on the screen.
     pub circle: f32,
     /// The left button of the mouse is for a tool that a plugin brings, instead of selecting.
@@ -64,6 +69,8 @@ impl Default for Modeling {
             drag: None,
             object_drag: None,
             area: None,
+            effects: HashMap::new(),
+            effect: Mode::Replace,
             circle: 25.0,
             has_tool: false,
             is_tool_busy: false,

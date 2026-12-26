@@ -5,12 +5,17 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::Vec3;
 use modeling_editor_types::{
-    Aimed, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep, WorkOn,
-    sections,
+    Aimed, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolChoices,
+    ToolStep, WorkOn, sections,
 };
 use scene_editor_types::ToolContext;
 use serde_json::json;
 use std::sync::Arc;
+
+const ID: &str = "cut_tools.knife";
+const OPERATION: &str = "mesh.knife";
+/// The setting that a key changes for a single cut.
+const CUTS_THROUGH: &str = "cuts_through";
 
 /// Cuts the faces along lines that the user draws point by point.
 pub struct KnifeTool;
@@ -23,6 +28,7 @@ struct Drawn {
     mesh: Arc<EditMesh>,
     /// The last one goes on.
     lines: Vec<Vec<Vec3>>,
+    /// Starts as the user chose for every cut.
     cuts_through: bool,
     /// Lines only go in some directions on the screen.
     keeps_angles: bool,
@@ -30,7 +36,8 @@ struct Drawn {
 
 impl MeshTool for KnifeTool {
     fn look(&self) -> MeshToolLook {
-        MeshToolLook::new("cut_tools.knife", "Knife", Icon::Knife, &sections::CUT, 30)
+        MeshToolLook::new(ID, "Knife", Icon::Knife, &sections::CUT, 30)
+            .does(OPERATION, &["lines", "eye", "direction"])
             .shortcut(KeyboardShortcut::new(Modifiers::NONE, Key::K))
             .only_on(WorkOn::Mesh)
     }
@@ -50,6 +57,10 @@ impl MeshTool for KnifeTool {
             ..Drawn::default()
         });
         let was_busy = drawn.is_started();
+        if !was_busy {
+            let choices = ctx.tool.session.get_or_default::<ToolChoices>();
+            drawn.cuts_through = choices.is_on(ID, CUTS_THROUGH);
+        }
         let end = drawn.follow_keys(ui);
         let pointer = ui.input(|input| input.pointer.latest_pos());
         let aimed = pointer.and_then(|pointer| drawn.aim(ui, ctx.tool, &edited, pointer));
@@ -246,18 +257,20 @@ impl Drawn {
     ///
     /// * `ctx` - Where the user works.
     /// * `edited` - The mesh.
-    fn cut(&self, ctx: &ToolContext, edited: &MeshInView) -> Operate {
+    fn cut(&self, ctx: &mut ToolContext, edited: &MeshInView) -> Operate {
         let to_mesh = edited.place.inverse();
         let lines = self.lines.iter().filter(|line| line.len() > 1);
         let lines: Vec<_> = lines.map(|line| json!({ "points": line })).collect();
         let eye = ctx.projection.eye_place();
-        let settings = json!({
+        let mut settings = json!({
             "lines": lines,
             "eye": eye.map(|eye| to_mesh.transform_point3(eye)),
             "direction": to_mesh.transform_vector3(ctx.projection.forward()),
-            "cuts_through": self.cuts_through,
         });
-        edited.operate("mesh.knife", settings)
+        let choices = ctx.session.get_or_default::<ToolChoices>();
+        choices.fill(ID, &mut settings);
+        settings[CUTS_THROUGH] = self.cuts_through.into();
+        edited.operate(OPERATION, settings)
     }
 }
 

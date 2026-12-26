@@ -11,8 +11,8 @@ use engine_api::ecs::{ComponentDescriptor, Value};
 use glam::{Mat3, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    CopiedNormal, Cursor, Given, KeptSettings, OperationEntry, OperationLook, OperationLooks,
-    apply_operation, find_operation,
+    CopiedNormal, Cursor, Given, KeptSettings, MeshToolLook, OperationEntry, OperationLook,
+    OperationLooks, apply_operation, find_operation,
 };
 use modeling_types::{Gesture, ObjectSpace, OperationKind, Operations};
 use scene_editor_types::{ToolContext, ToolSettings};
@@ -35,6 +35,44 @@ impl Choice {
     /// * `selects` - The kind of the elements.
     pub fn is_for(&self, selects: Domain) -> bool {
         !self.entry.is_for_objects && self.entry.selects.is_none_or(|only| only == selects)
+    }
+
+    /// The operation of a tool that a plugin brings. `None` if it does none, or if its plugin is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins bring to the editor.
+    /// * `tool` - The tool.
+    pub fn of_tool(extensions: &Extensions, tool: &MeshToolLook) -> Option<Self> {
+        let operation = tool.operation?;
+        let entry = OperationEntry::hidden(tool.label);
+        Some(Self {
+            look: look(extensions, operation.id)?,
+            entry: entry.by_mouse(operation.by_mouse),
+        })
+    }
+
+    /// The same, with other settings to start with.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Their names in the code, and their values.
+    #[must_use]
+    pub fn with(mut self, settings: &[(&'static str, Value)]) -> Self {
+        self.entry.preset.extend_from_slice(settings);
+        self
+    }
+
+    /// Whether what the user does in the view gives a setting: they do not choose it before.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the setting.
+    pub fn is_found(&self, name: &str) -> bool {
+        let entry = &self.entry;
+        let target = entry.target.map(|target| target.setting().1);
+        let mut given = entry.given.iter().map(|(given, _)| *given);
+        entry.by_mouse.contains(&name) || target == Some(name) || given.any(|it| it == name)
     }
 
     /// The settings that the operation starts with. `None` if its plugin is gone.
@@ -118,6 +156,17 @@ pub fn set(settings: &mut Value, name: &str, value: Value) {
     if let Some(field) = settings.get_mut(name) {
         *field = value;
     }
+}
+
+/// How to show an operation. `None` if its plugin is gone.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+/// * `id` - The id of the operation.
+pub fn look(extensions: &Extensions, id: &str) -> Option<OperationLook> {
+    let mut looks = extensions.get::<OperationLooks>();
+    looks.find_map(|look| look.call(|look| (look.id() == id).then(|| look.clone()))?)
 }
 
 /// Every line whose operation is there, in the order of the plugins.
