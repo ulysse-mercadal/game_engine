@@ -322,6 +322,7 @@ impl Hand<'_> {
         if let Some((kind, value)) = kind.zip(Adjusted::asked(ui)) {
             self.settings.adjusting = Some(Adjusting {
                 value,
+                limits: value.limits(),
                 start: pointer,
                 old: match value {
                     Adjusted::Radius => self.settings.radius,

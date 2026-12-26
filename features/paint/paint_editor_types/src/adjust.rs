@@ -16,6 +16,8 @@ pub struct Adjusting {
     pub start: Pos2,
     /// Value to go back to.
     pub old: f32,
+    /// The smallest and the largest value.
+    pub limits: [f32; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +35,14 @@ pub struct Adjustment {
 }
 
 impl Adjusted {
+    /// The smallest and the largest value that a brush usually has.
+    pub fn limits(self) -> [f32; 2] {
+        match self {
+            Self::Radius => [*RADIUS.start(), *RADIUS.end()],
+            Self::Strength => [0.0, 1.0],
+        }
+    }
+
     /// What the user just asked to change: F for the size, and Shift+F for the strength.
     ///
     /// # Arguments
@@ -81,11 +91,29 @@ impl Adjusting {
     /// * `pointer` - where the mouse is
     fn at(&self, pointer: Pos2) -> f32 {
         let moved = pointer.x - self.start.x;
-        match self.value {
-            Adjusted::Radius => (self.old + moved).clamp(*RADIUS.start(), *RADIUS.end()),
-            Adjusted::Strength => (self.old + moved / WHOLE_STRENGTH).clamp(0.0, 1.0),
-        }
+        let value = match self.value {
+            Adjusted::Radius => self.old + moved,
+            Adjusted::Strength => self.old + moved / WHOLE_STRENGTH,
+        };
+        let [smallest, largest] = self.limits;
+        value.clamp(smallest, largest)
     }
+}
+
+/// How many times larger the user just asked the brush to be, with `[` or `]`. 1 if they did not.
+///
+/// # Arguments
+///
+/// * `ui` - what has the keyboard
+pub fn resizing(ui: &Ui) -> f32 {
+    let keys = [
+        (Key::OpenBracket, 1.0 / GROWTH),
+        (Key::CloseBracket, GROWTH),
+    ];
+    let pressed = keys
+        .into_iter()
+        .filter(|(key, _)| is_pressed(ui, Modifiers::NONE, *key));
+    pressed.map(|(_, factor)| factor).product()
 }
 
 /// The size of a brush once the user pressed `[` or `]`, if they did.
@@ -95,15 +123,7 @@ impl Adjusting {
 /// * `ui` - what has the keyboard
 /// * `radius` - the size now, in points
 pub fn resized(ui: &Ui, radius: f32) -> f32 {
-    let keys = [
-        (Key::OpenBracket, 1.0 / GROWTH),
-        (Key::CloseBracket, GROWTH),
-    ];
-    let pressed = keys
-        .into_iter()
-        .filter(|(key, _)| is_pressed(ui, Modifiers::NONE, *key));
-    let radius = pressed.fold(radius, |radius, (_, factor)| radius * factor);
-    radius.clamp(*RADIUS.start(), *RADIUS.end())
+    (radius * resizing(ui)).clamp(*RADIUS.start(), *RADIUS.end())
 }
 
 /// Whether the user just pressed a key with exactly these modifiers, not while writing nor
@@ -134,6 +154,7 @@ mod tests {
             value,
             start: pos2(100.0, 0.0),
             old,
+            limits: value.limits(),
         };
         let radius = adjusting(Adjusted::Radius, 25.0);
         assert_eq!(radius.at(pos2(110.0, 50.0)), 35.0);

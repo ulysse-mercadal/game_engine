@@ -414,6 +414,7 @@ impl Hand<'_> {
         if let Some(value) = Adjusted::asked(ui) {
             self.settings.adjusting = Some(Adjusting {
                 value,
+                limits: value.limits(),
                 start: pointer,
                 old: *self.settings.adjusted(value),
             });
