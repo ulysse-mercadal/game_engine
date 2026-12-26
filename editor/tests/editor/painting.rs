@@ -13,7 +13,7 @@ use glam::{Affine3A, Vec3};
 use scene_types::{Image, Material, Mesh, MeshInstance, Transform};
 use skeleton_types::{Binding, Bone, Influence, Influences, SkeletonBone, Skin};
 
-const TEXTURE: &str = "Espace de travail Texture";
+const TEXTURE: &str = "Texture";
 
 /// The texture of an object that fills the middle of the view. F brings the view to the object.
 ///
@@ -30,7 +30,7 @@ fn open_texture(copy: &Copy) -> (Window, Entity) {
     window.run_steps(2);
     window.hover_at(pos2(700.0, 400.0));
     press(&mut window, Modifiers::NONE, Key::F);
-    open_tab(&mut window, TEXTURE);
+    open_workspace(&mut window, TEXTURE);
     click(&mut window, "Créer la texture");
     (window, object)
 }
@@ -378,7 +378,7 @@ fn a_material_that_cannot_be_read_is_left_alone() {
         found.expect("it was saved").0
     };
     window.state_mut().selection().select(object);
-    open_tab(&mut window, TEXTURE);
+    open_workspace(&mut window, TEXTURE);
     let create = window.query_by_role_and_label(Role::Button, "Créer la texture");
     assert!(create.is_none());
 }
@@ -409,7 +409,7 @@ fn a_mesh_that_can_be_edited_is_painted_one_material_at_a_time() {
     settle(&mut window);
     window.hover_at(pos2(700.0, 400.0));
     press(&mut window, Modifiers::NONE, Key::F);
-    open_tab(&mut window, TEXTURE);
+    open_workspace(&mut window, TEXTURE);
     let materials = |window: &Window| mesh(window).materials().to_vec();
     click(&mut window, "Créer la texture");
     settle(&mut window);

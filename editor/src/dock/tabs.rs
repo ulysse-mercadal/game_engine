@@ -21,7 +21,7 @@ const PADDING: f32 = 9.0;
 const TITLE: f32 = PADDING + SMALL + 5.0;
 /// For the button of the menu, and the one of the hidden tabs.
 const BUTTON_SPACE: f32 = 32.0;
-pub const MORE_SPACE: f32 = 34.0;
+const MORE_SPACE: f32 = 34.0;
 
 /// Draws a stack: its tabs, and the panel that is in front.
 ///
@@ -127,7 +127,7 @@ fn tab(panel: &str, contents: &Contents) -> Tab {
 /// * `widths` - The width of each tab.
 /// * `active` - The position of the active one.
 /// * `room` - The width that they have together.
-pub fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
+fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
     let gaps = 2.0 * widths.len().saturating_sub(1) as f32;
     if widths.iter().sum::<f32>() + gaps <= room {
         return (0..widths.len()).collect();
@@ -151,7 +151,7 @@ pub fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
 ///
 /// * `ui` - Any part of the window.
 /// * `text` - The title.
-pub fn title_width(ui: &Ui, text: &str) -> f32 {
+fn title_width(ui: &Ui, text: &str) -> f32 {
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), semibold(12.0), Color32::WHITE);
@@ -294,7 +294,7 @@ fn close(ui: &Ui, area: Rect, id: Id, title: &str, fill: Color32) -> bool {
 /// * `ui` - The window.
 /// * `area` - Where its button is.
 /// * `hidden` - The tabs that do not fit, with their positions.
-pub fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<usize> {
+fn show_more(ui: &mut Ui, area: Rect, hidden: &[(usize, &Tab)]) -> Option<usize> {
     let theme = Theme::of(ui);
     let id = ui.scope_id().with("more");
     let place = Rect::from_center_size(area.center(), vec2(area.width() - 4.0, size::ROW));

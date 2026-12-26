@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use ui_kit::Icon;
 
 /// Panels arranged for a task, such as modeling. The user goes from one to another with the
-/// tabs at the top of the window, and each one keeps its own arrangement.
+/// button at the start of the toolbar, and each one keeps its own arrangement.
 ///
 /// ```
 /// # use editor_api::{Place, Workspace};
@@ -21,7 +21,10 @@ pub struct Workspace {
     pub id: &'static str,
     pub label: &'static str,
     pub icon: Icon,
-    /// The one with the smallest number comes first, and is the one that a new user sees.
+    /// See [`Workspace::group`].
+    pub group: WorkspaceGroup,
+    /// In its group, the one with the smallest number comes first. The first one of all is
+    /// the one that a new user sees.
     pub order: i32,
     /// The user can open the others from the menu.
     pub panels: Vec<PlacedPanel>,
@@ -35,6 +38,30 @@ pub struct Workspace {
     pub tools_of: Option<&'static str>,
     /// See [`Workspace::with_own_play`].
     pub has_own_play: bool,
+}
+
+/// What the user does in a workspace. The list of the workspaces has a column for each one, in
+/// this order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WorkspaceGroup {
+    /// Puts the game together, such as its scenes.
+    Game,
+    /// Makes what the game shows, such as meshes, textures and animations.
+    #[default]
+    Creation,
+    /// Tries the game, and looks at what it does.
+    Test,
+}
+
+impl WorkspaceGroup {
+    /// What the user reads above the column, in English.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Game => "Game",
+            Self::Creation => "Creation",
+            Self::Test => "Test",
+        }
+    }
 }
 
 /// Where a panel is until the user moves it.
@@ -62,12 +89,13 @@ impl Workspace {
     ///
     /// * `id` - A stable name, prefixed by the plugin.
     /// * `label` - What the user reads.
-    /// * `icon` - The icon of the tab.
+    /// * `icon` - The icon beside the label.
     pub fn new(id: &'static str, label: &'static str, icon: Icon) -> Self {
         Self {
             id,
             label,
             icon,
+            group: WorkspaceGroup::default(),
             order: 100,
             panels: Vec::new(),
             has_common_panels: false,
@@ -78,11 +106,22 @@ impl Workspace {
         }
     }
 
-    /// Chooses where the tab is.
+    /// Chooses the column of the list where the workspace is.
     ///
     /// # Arguments
     ///
-    /// * `order` - The tabs go from the smallest number to the largest. It is 100 for those
+    /// * `group` - What the user does in it. It is [`WorkspaceGroup::Creation`] for those that do
+    ///   not choose.
+    pub fn group(mut self, group: WorkspaceGroup) -> Self {
+        self.group = group;
+        self
+    }
+
+    /// Chooses where the workspace is in its group.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - The workspaces go from the smallest number to the largest. It is 100 for those
     ///   that do not choose.
     pub fn order(mut self, order: i32) -> Self {
         self.order = order;

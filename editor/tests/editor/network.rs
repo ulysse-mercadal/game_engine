@@ -35,7 +35,7 @@ fn open_network(copy: &Copy) -> Window {
         .open_scene(Path::new("scenes/network.scene"));
     opened.expect("the scene is valid");
     show_models(&mut window);
-    open_tab(&mut window, "Espace de travail Réseau");
+    open_workspace(&mut window, "Réseau");
     window
 }
 
@@ -332,7 +332,7 @@ fn games_can_be_paused_and_seen_one_frame_at_a_time() {
     );
     click(&mut window, "Reprendre");
     assert_eq!(window.state().party().state(), GameState::Running);
-    open_tab(&mut window, "Espace de travail Scène");
+    open_workspace(&mut window, "Scène");
     click(&mut window, "Lancer");
     assert!(window.state().party().games().is_empty());
 }
@@ -642,7 +642,7 @@ fn the_same_script_can_be_written_in_lua() {
 fn a_scene_gets_a_protocol() {
     let copy = Copy::new();
     let mut window = copy.open();
-    open_tab(&mut window, "Espace de travail Réseau");
+    open_workspace(&mut window, "Réseau");
     click(&mut window, "Créer un protocole");
     let text = script(&copy, "network/game.lua");
     assert!(text.contains("transport"));

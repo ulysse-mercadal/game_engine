@@ -364,7 +364,7 @@ impl Panels {
             let id = EditorPanels::PLUGIN;
             known.push(Workspace::new(id, "Panels", Icon::Plugin).with_common_panels());
         }
-        known.sort_by_key(|workspace| (workspace.order, workspace.id));
+        known.sort_by_key(|workspace| (workspace.group, workspace.order, workspace.id));
         for workspace in known.iter_mut().filter(|it| it.has_common_panels) {
             for panel in self.iter() {
                 if let Some(place) = panel.place {

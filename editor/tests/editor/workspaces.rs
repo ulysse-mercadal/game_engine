@@ -16,8 +16,8 @@ use engine_api::{Manifest, Spawn};
 use scene_types::Name;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const SCENE: &str = "Espace de travail Scène";
-const PAINT: &str = "Espace de travail Painting";
+const SCENE: &str = "Scène";
+const PAINT: &str = "Painting";
 
 /// A workspace with a panel of its own, and the view of the scene.
 struct Paint;
@@ -145,7 +145,7 @@ fn has_tab(window: &Window, title: &str) -> bool {
 fn a_workspace_only_shows_the_panels_that_it_names() {
     let mut window = open_with_paint();
     assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Pens"));
-    open_tab(&mut window, PAINT);
+    open_workspace(&mut window, PAINT);
     assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Pens"));
     let view = window.get_by_role_and_label(Role::Tab, "Scène");
     assert!(view.rect().left() > 400.0);
@@ -156,18 +156,18 @@ fn a_workspace_only_shows_the_panels_that_it_names() {
 #[test]
 fn each_workspace_keeps_its_own_arrangement() {
     let mut window = open_with_paint();
-    open_tab(&mut window, PAINT);
+    open_workspace(&mut window, PAINT);
     choose(&mut window, "Panneaux", "Hiérarchie");
     choose(&mut window, "Panneaux", "Pens");
     assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Pens"));
-    open_tab(&mut window, SCENE);
+    open_workspace(&mut window, SCENE);
     choose(&mut window, "Panneaux", "Hiérarchie");
     assert!(!has_tab(&window, "Hiérarchie"));
-    open_tab(&mut window, PAINT);
+    open_workspace(&mut window, PAINT);
     assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Pens"));
     choose(&mut window, "Panneaux", "Rétablir la disposition");
     assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Pens"));
-    open_tab(&mut window, SCENE);
+    open_workspace(&mut window, SCENE);
     assert!(!has_tab(&window, "Hiérarchie"));
     press(&mut window, Modifiers::COMMAND, Key::PageDown);
     assert!(has_tab(&window, "Hiérarchie"));
@@ -187,14 +187,14 @@ fn a_workspace_with_its_own_tools_turns_the_others_off() {
         magnet.is_some()
     };
     assert!(has_magnet(&window));
-    open_tab(&mut window, PAINT);
+    open_workspace(&mut window, PAINT);
     assert!(!has_magnet(&window));
     press(&mut window, Modifiers::NONE, Key::Delete);
     find(window.state().world(), "Paint");
     press(&mut window, Modifiers::ALT, Key::Delete);
     find(window.state().world(), "Fill");
     assert_eq!(count(&window), before + 2);
-    open_tab(&mut window, SCENE);
+    open_workspace(&mut window, SCENE);
     press(&mut window, Modifiers::ALT, Key::Delete);
     assert_eq!(count(&window), before + 2);
     press(&mut window, Modifiers::NONE, Key::Delete);
@@ -205,7 +205,7 @@ fn a_workspace_with_its_own_tools_turns_the_others_off() {
 fn what_a_plugin_keeps_is_saved_with_the_scene() {
     let copy = Copy::new();
     let mut window = open_project(&copy.project());
-    open_tab(&mut window, PAINT);
+    open_workspace(&mut window, PAINT);
     press(&mut window, Modifiers::NONE, Key::Delete);
     press(&mut window, Modifiers::COMMAND, Key::S);
     let count = window.state().world().query::<&Name>().iter().count();
@@ -302,21 +302,32 @@ fn a_stopped_plugin_that_fails_does_not_prevent_from_saving() {
     assert_eq!(messages.filter(|it| is_told(&it.text)).count(), 1);
 }
 
-/// A menu is also called "Scène", so the line of the list is the last button with this
-/// name.
 #[test]
 fn the_current_workspace_is_shown_even_in_a_small_window() {
     let mut window = open_with_paint();
-    open_tab(&mut window, PAINT);
-    window.set_size(Vec2::new(620.0, 560.0));
+    window.set_size(Vec2::new(900.0, 560.0));
+    open_workspace(&mut window, PAINT);
+    assert_eq!(workspace_name(&window), PAINT);
+    open_workspace(&mut window, SCENE);
+    assert_eq!(workspace_name(&window), SCENE);
+}
+
+/// The order of [`Workspace::order`] is only the one inside a group.
+#[test]
+fn the_workspaces_are_listed_by_group() {
+    let mut window = open_with_paint();
+    let list = window.get_by_role_and_label(Role::ComboBox, WORKSPACES);
+    list.click();
     window.run_steps(3);
-    assert!(has_tab(&window, PAINT) && !has_tab(&window, SCENE));
-    window.get_by_label_contains("autres onglets").click();
-    window.run_steps(3);
-    let entries = window.get_all_by_role_and_label(Role::Button, "Scène");
-    entries.last().expect("it is in the list").click();
-    window.run_steps(3);
-    assert!(has_tab(&window, SCENE) && !has_tab(&window, PAINT));
+    let place = |name: &str| {
+        let entries = window.get_all_by_role_and_label(Role::Button, name);
+        entries.last().expect("it is in the list").rect()
+    };
+    let [scene, modeling, paint, network] = [SCENE, "Modélisation", PAINT, "Réseau"].map(place);
+    assert!(scene.right() <= modeling.left() && modeling.right() <= network.left());
+    assert_eq!(modeling.left(), paint.left());
+    assert_eq!([scene.top(), network.top()], [modeling.top(); 2]);
+    assert!(paint.top() > modeling.top());
 }
 
 #[test]

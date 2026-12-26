@@ -14,7 +14,7 @@ use scene_types::Transform;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
-const WORKSPACE: &str = "Espace de travail UV";
+const WORKSPACE: &str = "UV";
 const PATH: &str = "models/square.mesh";
 
 /// Four squares that fill the image, with its middle at a corner of each.
@@ -56,7 +56,7 @@ pub fn editor_of(project: &Project, mesh: EditMesh) -> (Editor, Entity) {
 /// * `mesh` - The mesh.
 fn open_mesh(mesh: EditMesh) -> Window {
     let mut window = window(editor_of(&project(), mesh).0);
-    open_tab(&mut window, WORKSPACE);
+    open_workspace(&mut window, WORKSPACE);
     window
 }
 
@@ -518,6 +518,6 @@ fn what_is_seen_of_the_mesh_is_chosen_there_too() {
         button.is_some()
     };
     assert!(is_there(&window));
-    open_tab(&mut window, "Espace de travail Scène");
+    open_workspace(&mut window, "Scène");
     assert!(!is_there(&window));
 }
