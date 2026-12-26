@@ -15,6 +15,8 @@ use editor_api::{GameState, ToolbarPart, ToolbarParts};
 
 /// Between the buttons of a bar.
 const SPACING: f32 = 2.0;
+/// Between what plugins add to the toolbar and the buttons of the game.
+const GAP: f32 = 16.0;
 
 impl Editor {
     /// The bar at the top of the window: the menus, the workspaces and the name of the
@@ -99,9 +101,9 @@ impl Editor {
         let theme = Theme::of(ui);
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
-        self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
+        let end = self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
         if self.game_state() != GameState::Stopped || !self.workspace().has_own_play {
-            self.game_buttons(ui, area);
+            self.game_buttons(ui, area, end);
         }
         let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
         let undo = self.next_undo().map(str::to_owned);
@@ -155,13 +157,14 @@ impl Editor {
         }
     }
 
-    /// Starts and stops the game, in the middle of the toolbar.
+    /// Starts and stops the game, in the middle of the toolbar, or further if what plugins add needs the room.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
     /// * `area` - Where the bar is.
-    fn game_buttons(&mut self, ui: &mut Ui, area: Rect) {
+    /// * `end` - Where what plugins add ends.
+    fn game_buttons(&mut self, ui: &mut Ui, area: Rect, end: f32) {
         let state = self.game_state();
         let is_stopped = state == GameState::Stopped;
         let (icon, name, action) = match is_stopped {
@@ -171,7 +174,7 @@ impl Editor {
         let start = Button::new(name).icon(icon);
         let start = start.kind(ButtonKind::Main).large();
         let width = start.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING);
-        let left = area.center().x - width / 2.0;
+        let left = (area.center().x - width / 2.0).max(end + GAP);
         let mut row = row(ui, area.with_min_x(left), Align::Min);
         let is_paused = state == GameState::Paused;
         let (icon, name) = match is_paused {
@@ -192,13 +195,13 @@ impl Editor {
 }
 
 impl Editor {
-    /// What the plugins add on the left. One that panics is not shown anymore.
+    /// What the plugins add on the left. One that panics is not shown anymore. Returns where they end.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
     /// * `area` - Where the bar is.
-    fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) {
+    fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) -> f32 {
         let mut row = row(ui, area, Align::Min);
         let workspace = self.workspace();
         let window = ui.ctx().clone();
@@ -218,6 +221,7 @@ impl Editor {
         if let Err(error) = result {
             self.report("extension", error);
         }
+        row.min_rect().right()
     }
 }
 
