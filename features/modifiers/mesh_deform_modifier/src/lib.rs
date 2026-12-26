@@ -47,6 +47,9 @@ pub struct MeshDeform {
     links: Memory<Links>,
 }
 
+/// More links between a mesh and its cage than this would take too much memory.
+const MOST_LINKS: usize = 50_000_000;
+
 impl Default for MeshDeform {
     fn default() -> Self {
         Self {
@@ -95,6 +98,11 @@ impl Modifier for MeshDeform {
         };
         let (cage, place) = places.bound(object, &self.rest)?;
         let start = places.rest(mesh).unwrap_or(mesh.positions());
+        if start.len().saturating_mul(cage.positions().len()) > MOST_LINKS {
+            return Err(ModifierError::new(
+                "the cage has too many vertices for this mesh: a simple shape is enough",
+            ));
+        }
         let is_same = |links: &Links| links.is_for(start, &self.rest, cage);
         let links = self.links.get_or(is_same, || {
             let mut rest = EditMesh::clone(cage);

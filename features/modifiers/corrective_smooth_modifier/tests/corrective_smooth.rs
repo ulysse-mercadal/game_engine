@@ -12,11 +12,26 @@ use std::sync::Arc;
 /// * `edited` - The mesh that the user edits.
 /// * `change` - What moved each vertex.
 fn corrected(edited: &EditMesh, change: impl Fn(Vec3) -> Vec3) -> [EditMesh; 2] {
+    corrected_by(&CorrectiveSmooth::default(), edited, change)
+}
+
+/// The same with other settings.
+///
+/// # Arguments
+///
+/// * `smooth` - The settings.
+/// * `edited` - The mesh that the user edits.
+/// * `change` - What moved each vertex.
+fn corrected_by(
+    smooth: &CorrectiveSmooth,
+    edited: &EditMesh,
+    change: impl Fn(Vec3) -> Vec3,
+) -> [EditMesh; 2] {
     let mut moved = edited.clone();
     let places = moved.positions_mut().iter_mut();
     places.for_each(|place| *place = change(*place));
     let places = Places::default().with_edited(Arc::new(edited.clone()));
-    let result = CorrectiveSmooth::default().apply(&moved, &places);
+    let result = smooth.apply(&moved, &places);
     [moved, result.unwrap()]
 }
 
@@ -39,6 +54,27 @@ fn what_turns_without_folds_does_not_change() {
     for mesh in [cube(), ball(8), grid(3)] {
         let [moved, result] = corrected(&mesh, |place| turn * place + Vec3::X);
         assert!(gap(&moved, &result) < 1e-3, "{}", gap(&moved, &result));
+    }
+}
+
+#[test]
+fn many_steps_do_not_change_what_only_turned_either() {
+    let mut long = ball(12);
+    let places = long.positions_mut().iter_mut();
+    places.for_each(|place| place.y *= 3.0);
+    for mesh in [cube(), ball(6), ball(24), long] {
+        for (repeat, angle) in [(50, 0.5), (50, 3.1), (100, 2.0), (1000, 2.0)] {
+            let smooth = CorrectiveSmooth {
+                repeat,
+                ..CorrectiveSmooth::default()
+            };
+            let axis = Vec3::new(1.0, 2.0, -0.5).normalize();
+            let turn = Quat::from_axis_angle(axis, angle);
+            let change = |place| turn * place + Vec3::new(1.0, 2.0, 0.5);
+            let [moved, result] = corrected_by(&smooth, &mesh, change);
+            let gap = gap(&moved, &result);
+            assert!(gap < 2e-3, "{repeat} {angle} {gap}");
+        }
     }
 }
 
