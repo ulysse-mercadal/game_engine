@@ -5,8 +5,8 @@ use crate::overlay::{self, Repair, Turn};
 use crate::picking::{bounds_of_all, hit, pick};
 use crate::tools::{self, Item};
 use editor_api::egui::{
-    Align, Image, Key, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, vec2,
+    Align, Align2, Area, Frame, Image, Key, Layout, Order, PointerButton, Pos2, Rect, Response,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
 use editor_api::{
@@ -16,8 +16,8 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{
-    Projection, ToolContext, ToolSettings, ToolView, ViewBar, ViewButtons, ViewModes, ViewOverlays,
-    view_menu_button,
+    Projection, ToolContext, ToolSettings, ToolView, ViewBar, ViewBoxes, ViewButtons, ViewModes,
+    ViewOverlays, view_menu_button,
 };
 use scene_render_types::{Highlight, camera_viewpoint};
 use scene_types::Camera as SceneCamera;
@@ -138,6 +138,9 @@ impl Panel for SceneView {
             None => overlay::no_camera(&mut ui.new_child(UiBuilder::new().max_rect(area))),
         }
         self.controls(ui, area, ctx);
+        if ctx.game == GameState::Stopped {
+            plugin_boxes(ui, area, ctx);
+        }
         show_errors(ui, area, ctx);
     }
 }
@@ -648,6 +651,52 @@ fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
     for (_, button) in buttons {
         button.call(|button| button.ui(ui, ctx));
     }
+}
+
+/// The boxes that plugins put in the bottom right corner of the view, over the line that tells what a tool does.
+/// The mouse and the keys do nothing to the view there.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `ctx` - What they can read and change.
+fn plugin_boxes(ui: &Ui, area: Rect, ctx: &mut PanelContext) {
+    const WIDTH: f32 = 300.0;
+    const MARGIN: f32 = 10.0;
+    const HINT: f32 = 44.0;
+    const INSIDE: f32 = 6.0;
+    let extensions = ctx.extensions;
+    let is_there = |only| ctx.workspace.uses(Some(only));
+    let boxes = extensions.get::<ViewBoxes>().filter(|it| {
+        it.call(|it| it.workspace().is_none_or(is_there) && it.is_shown(ctx)) == Some(true)
+    });
+    let boxes: Vec<_> = boxes.collect();
+    let bar = ctx.session.get_or_default::<ViewBar>().height;
+    let space = vec2(
+        WIDTH.min(area.width() - 2.0 * MARGIN),
+        area.height() - bar - HINT,
+    );
+    if boxes.is_empty() || space.min_elem() <= 0.0 {
+        return;
+    }
+    let corner = Area::new(ui.scope_id().with("boxes"))
+        .order(Order::Middle)
+        .pivot(Align2::RIGHT_BOTTOM)
+        .fixed_pos(area.right_bottom() - vec2(MARGIN, HINT));
+    let frame = Frame::new()
+        .fill(Theme::of(ui).panel)
+        .corner_radius(10)
+        .inner_margin(INSIDE);
+    corner.show(ui.ctx(), |ui| {
+        for it in boxes {
+            frame.show(ui, |ui| {
+                ui.set_width(space.x - 2.0 * INSIDE);
+                let scroll = ScrollArea::vertical().max_height(space.y - 2.0 * INSIDE);
+                scroll.show(ui, |ui| it.call(|it| it.ui(ui, ctx)));
+            });
+        }
+    });
 }
 
 /// Selects what the user clicks. The command key or the shift key keeps the rest selected.
