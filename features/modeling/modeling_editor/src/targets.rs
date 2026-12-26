@@ -328,7 +328,7 @@ impl Still {
             Shape::Whole(mesh) => Some(with_everything(mesh)),
             Shape::Drawn(path) => known.get(path).cloned().or_else(|| {
                 let assets = world.resource::<Assets>()?;
-                let mesh = EditMesh::from_triangles(&*assets.get::<Mesh>(path)?);
+                let mesh = EditMesh::from_triangles(assets.get::<Mesh>(path)?);
                 Some(known.entry(path.clone()).or_insert(Arc::new(mesh)).clone())
             }),
         };
