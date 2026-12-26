@@ -1,10 +1,10 @@
 use crate::validate::{check_primitive, check_vertices};
 use crate::{FileContent, skins};
 use glam::Vec3;
+use gltf::Primitive;
 use gltf::mesh::Mode;
-use gltf::{Primitive, Semantic};
 use import_types::{ImportError, ImportedModel};
-use scene_types::{Mesh, Vertex};
+use scene_types::{Mesh, Vertex, color_of};
 
 /// Each primitive becomes a mesh, because it has its own material.
 ///
@@ -73,9 +73,6 @@ pub fn name(content: &FileContent, mesh: &gltf::Mesh, primitive: &Primitive) -> 
 /// * `model` - Where to add the warnings.
 /// * `primitive` - The primitive.
 fn warn_about_ignored(model: &mut ImportedModel, primitive: &Primitive) {
-    if primitive.get(&Semantic::Colors(0)).is_some() {
-        model.warn("colors of vertices are ignored");
-    }
     if primitive.morph_targets().len() > 0 {
         model.warn("morph targets are ignored");
     }
@@ -101,10 +98,16 @@ fn convert(
     let mut normals = normals.into_iter().flatten();
     let uvs = reader.read_tex_coords(0).map(|uvs| uvs.into_f32());
     let mut uvs = uvs.into_iter().flatten();
+    let colors = reader.read_colors(0).map(|colors| colors.into_rgb_f32());
+    let mut colors = colors.into_iter().flatten().map(|light| {
+        let [red, green, blue] = color_of(light.into());
+        [red, green, blue, u8::MAX]
+    });
     let vertices = positions.map(|position| Vertex {
         position,
         normal: normals.next().unwrap_or_default(),
         uv: uvs.next().unwrap_or_default(),
+        color: colors.next().unwrap_or(Vertex::WHITE),
     });
     let mut vertices: Vec<_> = vertices.collect();
     let indices = reader.read_indices();

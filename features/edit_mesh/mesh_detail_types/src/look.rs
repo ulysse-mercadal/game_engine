@@ -1,6 +1,6 @@
 use crate::DetailSurface;
 use edit_mesh_types::{Domain, EditMesh, names};
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec4};
 
 /// How a corner of a triangle is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -8,6 +8,8 @@ pub struct CornerLook {
     /// Where the light sees that the surface looks, with a length of 1.
     pub normal: Vec3,
     pub uv: Vec2,
+    /// The color over the material, see [`names::COLOR`].
+    pub color: Vec4,
 }
 
 /// What says how the light goes over a mesh.
@@ -41,12 +43,17 @@ impl DetailSurface {
         let own = self.triangles.get(triangle as usize)?.as_ref()?;
         let uvs = self.base.drawn_uv();
         let uvs = uvs.and_then(|name| self.base.values::<Vec2>(Domain::Corner, name));
+        let paint = self.base.paint();
         let flat = self.area_normal(triangle).normalize_or_zero();
         Some([0, 1, 2].map(|corner| {
-            let normal = self.light_normal(triangle, own.vertices[corner]);
+            let vertex = own.vertices[corner];
+            let from = &own.from[corner];
+            let normal = self.light_normal(triangle, vertex);
+            let color = paint.map(|paint| paint.mixed(from, self.from(vertex)));
             CornerLook {
                 normal: normal.normalize_or(flat),
-                uv: uvs.map_or(Vec2::ZERO, |uvs| own.from[corner].sum(|it| uvs[it])),
+                uv: uvs.map_or(Vec2::ZERO, |uvs| from.sum(|it| uvs[it])),
+                color: color.unwrap_or_default(),
             }
         }))
     }

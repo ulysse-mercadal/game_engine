@@ -7,7 +7,7 @@ use render_api::wgpu::{
 use scene_render_types::{Batch, VERTEX_BUFFERS};
 
 /// What each vertex has besides those of the scene.
-const VALUES: [VertexAttribute; 1] = vertex_attr_array![7 => Float32];
+const VALUES: [VertexAttribute; 1] = vertex_attr_array![8 => Float32];
 
 /// Makes what is protected from the brushes darker.
 pub struct Mask;

@@ -25,7 +25,7 @@ fn is_hole(place: vec2f, opacity: f32) -> bool {
 /// Only writes the depth of what the material shows, for the objects that the light reaches.
 @fragment
 fn fragment(in: Fragment) {
-    let point = surface(SurfaceInput(in.position, unit(in.normal), in.uv));
+    let point = surface(SurfaceInput(in.position, unit(in.normal), in.uv, in.color));
     if !point.visible || is_hole(in.clip.xy, point.opacity) || (in.layer & light_layers) == 0u {
         discard;
     }

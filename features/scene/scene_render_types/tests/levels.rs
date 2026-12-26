@@ -45,6 +45,7 @@ fn cut_square(side: u32) -> Mesh {
                 position: [place, 0.0, z / side as f32],
                 normal: [0.0, 1.0, 0.0],
                 uv: [half as f32 * 10.0 + place, 0.0],
+                color: Vertex::WHITE,
             });
         }
         for index in 0..side * side {
@@ -109,7 +110,7 @@ fn ground(change: impl Fn(&mut Vertex)) -> Mesh {
 }
 
 #[test]
-fn a_texture_that_bends_and_a_shading_that_waves_count_as_errors() {
+fn a_texture_a_shading_and_a_color_that_change_count_as_errors() {
     let plain = levels_of(&ground(|_| ()));
     assert!(plain.all[4].error < 1e-4, "{:?}", plain.all);
     let bent =
@@ -122,7 +123,11 @@ fn a_texture_that_bends_and_a_shading_that_waves_count_as_errors() {
         );
         vertex.normal = normal.normalize().to_array();
     });
-    for mesh in [bent, waves] {
+    let painted = ground(|vertex| {
+        let is_dark = (vertex.uv[0] * 20.0).sin() * (vertex.uv[1] * 20.0).sin() > 0.0;
+        vertex.color = if is_dark { [0; 4] } else { Vertex::WHITE };
+    });
+    for mesh in [bent, waves, painted] {
         let levels = levels_of(&mesh);
         assert!(levels.all[4].error > 5e-3, "{:?}", levels.all);
     }
@@ -237,6 +242,7 @@ fn the_tip_of_a_cone_does_not_take_long() {
         position,
         normal: [0.0, 1.0, 0.0],
         uv: [position[0], position[2]],
+        color: Vertex::WHITE,
     };
     let base = (0..around).map(|index| {
         let turn = f32::from(index) / f32::from(around);
@@ -276,6 +282,7 @@ fn hills(side: u32) -> Mesh {
             position: [x, height, z],
             normal: [0.0, 1.0, 0.0],
             uv: [x, z],
+            color: Vertex::WHITE,
         });
     }
     for index in 0..side * side {
