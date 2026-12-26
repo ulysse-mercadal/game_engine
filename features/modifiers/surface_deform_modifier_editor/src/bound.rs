@@ -1,7 +1,7 @@
 use bevy_reflect::Reflect;
 use editor_api::ActionError;
 use engine_api::ecs::{Component, Entity};
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use modeling_editor_types::{BindTarget, BoundModifier};
 
 /// The settings that tell what the modifier follows.
@@ -14,12 +14,11 @@ pub struct BoundSurface {
 }
 
 impl BoundModifier for BoundSurface {
+    const TARGET: &'static str = "object";
+    const REST: &'static str = "rest";
+
     fn target(&self) -> Option<Entity> {
         self.object
-    }
-
-    fn is_bound(&self) -> bool {
-        !self.rest.is_empty()
     }
 
     fn bind(&mut self, target: &BindTarget) -> Result<(), ActionError> {
@@ -29,5 +28,10 @@ impl BoundModifier for BoundSurface {
 
     fn release(&mut self) {
         self.rest.clear();
+    }
+
+    fn move_rest(&mut self, by: Affine3A) {
+        let rest = self.rest.iter_mut();
+        rest.for_each(|place| *place = by.transform_point3(*place));
     }
 }

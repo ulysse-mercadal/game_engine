@@ -1,9 +1,11 @@
 //! The modifiers that remember how the object that they follow was.
 
+use bevy_reflect::{PartialReflect, ReflectRef};
 use edit_mesh_types::EditMesh;
 use editor_api::ui_kit::tr;
 use editor_api::{ActionError, WorldView};
-use engine_api::ecs::{ChildOf, Component, Entity, Value, component_from, value_of};
+use engine_api::Extensions;
+use engine_api::ecs::{Component, Entity, Value, component_from, value_of};
 use glam::{Affine3A, Vec3};
 use modeling_types::ModifiedMeshes;
 use scene_types::GlobalTransform;
@@ -23,11 +25,15 @@ pub trait BoundModifier: Component + Default {
     /// for it otherwise.
     const BINDS_AT_ONCE: bool = false;
 
+    /// The name of the field with the other object, an `Option<Entity>`.
+    const TARGET: &'static str;
+
+    /// The name of the field that remembers how it was: an option or a list, empty while the modifier is
+    /// not bound.
+    const REST: &'static str;
+
     /// The other object.
     fn target(&self) -> Option<Entity>;
-
-    /// Whether it remembers something.
-    fn is_bound(&self) -> bool;
 
     /// Remembers how the other object is.
     ///
@@ -42,6 +48,14 @@ pub trait BoundModifier: Component + Default {
 
     /// Forgets it.
     fn release(&mut self);
+
+    /// Changes what it remembers when a tool moves the vertices of the mesh and puts the object
+    /// elsewhere, so that nothing changes in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `by` - How the vertices move.
+    fn move_rest(&mut self, by: Affine3A);
 }
 
 /// The object that a modifier is bound to.
@@ -61,12 +75,14 @@ pub struct ModifierBinding {
     pub binds_at_once: bool,
     /// See [`BoundModifier::target`].
     pub target: fn(&Value) -> Option<Entity>,
-    /// See [`BoundModifier::is_bound`].
-    pub is_bound: fn(&Value) -> bool,
-    /// Gives the settings to change to bind a modifier of the scene.
+    /// See [`BoundModifier::TARGET`] and [`BoundModifier::REST`].
+    fields: [&'static str; 2],
+    /// Gives the settings to change to bind a modifier of an object of the scene.
     pub bind: fn(WorldView, Entity, &Value) -> Result<Value, ActionError>,
     /// Gives those to change for a modifier to forget what it was bound to.
     pub release: fn(&Value) -> Result<Value, ActionError>,
+    /// Gives those to change as [`BoundModifier::move_rest`] tells.
+    pub move_rest: fn(&Value, Affine3A) -> Result<Value, ActionError>,
 }
 
 impl ModifierBinding {
@@ -76,10 +92,10 @@ impl ModifierBinding {
             component: T::ID,
             binds_at_once: T::BINDS_AT_ONCE,
             target: |settings| read::<T>(settings).ok()?.target(),
-            is_bound: |settings| read::<T>(settings).is_ok_and(|settings| settings.is_bound()),
-            bind: |world, modifier, settings| {
+            fields: [T::TARGET, T::REST],
+            bind: |world, object, settings| {
                 let mut settings = read::<T>(settings)?;
-                settings.bind(&BindTarget::of(world, modifier, settings.target())?)?;
+                settings.bind(&BindTarget::of(world, object, settings.target())?)?;
                 value_of(&settings).map_err(ActionError::new)
             },
             release: |settings| {
@@ -87,8 +103,81 @@ impl ModifierBinding {
                 settings.release();
                 value_of(&settings).map_err(ActionError::new)
             },
+            move_rest: |settings, by| {
+                let mut settings = read::<T>(settings)?;
+                settings.move_rest(by);
+                value_of(&settings).map_err(ActionError::new)
+            },
         }
     }
+
+    /// Those that the plugins bring.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins bring to the editor.
+    pub fn all(extensions: &Extensions) -> Vec<Self> {
+        let bindings = extensions.get::<ModifierBindings>();
+        bindings
+            .filter_map(|binding| binding.call(|binding| *binding))
+            .collect()
+    }
+
+    /// Whether settings that the user gives say what the modifier remembers.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings. Some can be missing.
+    pub fn has_rest(&self, settings: &Value) -> bool {
+        settings
+            .get(self.fields[1])
+            .is_some_and(|rest| !rest.is_null())
+    }
+
+    /// Whether a modifier follows an object, and is bound to it. It can remember a lot, so its settings
+    /// are not copied.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `modifier` - The modifier.
+    pub fn state(&self, world: WorldView, modifier: Entity) -> [bool; 2] {
+        let mut state = [false; 2];
+        world.inspect(modifier, self.component, |settings| {
+            if let ReflectRef::Struct(settings) = settings.reflect_ref() {
+                state = self
+                    .fields
+                    .map(|field| settings.field(field).is_some_and(is_filled));
+            }
+        });
+        state
+    }
+}
+
+/// Whether an option or a list has something inside.
+///
+/// # Arguments
+///
+/// * `value` - The option or the list.
+fn is_filled(value: &dyn PartialReflect) -> bool {
+    match value.reflect_ref() {
+        ReflectRef::Enum(option) => option.variant_name() == "Some",
+        ReflectRef::List(list) => !list.is_empty(),
+        _ => false,
+    }
+}
+
+/// Settings once some of them changed.
+///
+/// # Arguments
+///
+/// * `settings` - All of them.
+/// * `change` - The new ones.
+pub fn with_settings(mut settings: Value, change: Value) -> Value {
+    if let (Some(settings), Value::Object(change)) = (settings.as_object_mut(), change) {
+        settings.extend(change);
+    }
+    settings
 }
 
 /// Reads the settings of a modifier.
@@ -106,17 +195,16 @@ impl<'a> BindTarget<'a> {
     /// # Arguments
     ///
     /// * `world` - The scene.
-    /// * `modifier` - The modifier.
+    /// * `object` - What has the modifier.
     /// * `target` - What it follows, if the user chose it.
     fn of(
         world: WorldView<'a>,
-        modifier: Entity,
+        object: Entity,
         target: Option<Entity>,
     ) -> Result<Self, ActionError> {
         let no_target = || ActionError::new(tr("Choose the object to follow first"));
         let entity = target.ok_or_else(no_target)?;
-        let object = world.get::<ChildOf>(modifier).map(|parent| parent.0);
-        let place = object.and_then(|object| world.get::<GlobalTransform>(object));
+        let place = world.get::<GlobalTransform>(object);
         let to_mesh = place.map_or(Affine3A::IDENTITY, |place| place.affine.inverse());
         if !to_mesh.is_finite() {
             return Err(ActionError::new(tr("The object is flat")));

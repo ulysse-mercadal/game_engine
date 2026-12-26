@@ -11,7 +11,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{ActionSettings, GameState, Looks, Panel, PanelContext, WorldView};
 use engine_api::Extensions;
-use engine_api::ecs::{ChildOf, Entity, Value};
+use engine_api::ecs::{ChildOf, Entity};
 use inspector_editor_types::{About, edit_value, object_title, value_summary};
 use modeling_editor_types::{MakeMeshEditable, ModifierLook, ModifierLooks};
 use modeling_types::{MeshFile, MeshFiles, ModifiedMeshes, Modifiers, StackedModifier};
@@ -403,7 +403,7 @@ fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'st
         look: ctx.looks.get(component),
     };
     let change = edit_value(ui, ctx, &mut value, about);
-    bind_button(ui, ctx, modifier, component, &value);
+    bind_button(ui, ctx, modifier, component);
     let Some(change) = change else {
         return;
     };
@@ -425,21 +425,14 @@ fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'st
 /// * `ctx` - What the panel can read and change.
 /// * `modifier` - The modifier.
 /// * `component` - The component that holds its settings.
-/// * `settings` - Its settings.
-fn bind_button(
-    ui: &mut Ui,
-    ctx: &mut PanelContext,
-    modifier: Entity,
-    component: &str,
-    settings: &Value,
-) {
+fn bind_button(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &str) {
     let Some(binding) = binding(ctx.extensions, component) else {
         return;
     };
-    if (binding.target)(settings).is_none() {
+    let [has_target, is_bound] = binding.state(ctx.world, modifier);
+    if !has_target {
         return caption(ui, tr("Choose the object to follow first"));
     }
-    let is_bound = (binding.is_bound)(settings);
     let label = if is_bound { tr("Unbind") } else { tr("Bind") };
     ui.add_space(4.0);
     if Button::new(label)

@@ -1,11 +1,11 @@
 use bevy_reflect::Reflect;
-use edit_mesh_types::Domain;
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{ChildOf, Component, Entity};
 use engine_api::{CommandError, Spawn};
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Nearest, Selection};
 use modeling_editor_types::{InSteps, MenuAction, MenuActions, MeshToChange, Steps, WorkOn, menus};
 use modeling_types::ModifiedMeshes;
 use scene_types::{Name, Transform};
@@ -24,7 +24,8 @@ pub fn register(registrar: &mut EditorRegistrar) {
     registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Mesh)));
 }
 
-/// Makes objects follow one or three vertices of a mesh, even when its modifiers move them. It adds a
+/// Makes objects follow one or three vertices of a mesh, even when its modifiers move them. If the
+/// modifiers add or remove vertices, the objects follow the closest ones of the result. It adds a
 /// point to the mesh, with the component `vertex_points.point`, and puts the objects inside. With three
 /// vertices, the objects turn too.
 #[derive(Component, Reflect, Clone, Debug, Default)]
@@ -74,26 +75,52 @@ impl AttachToVertices {
         if ![1, 3].contains(&vertices.len()) {
             return Err(ActionError::new(tr("Select one or three vertices")));
         }
-        let point = VertexPoint { vertices };
         let mut objects = ctx.objects(&self.objects)?;
         objects.retain(|object| *object != target.object);
         if objects.is_empty() {
             return Err(ActionError::new(tr("Select the objects to attach too")));
         }
         let meshes = ctx.world.resource::<ModifiedMeshes>();
-        let modified = meshes
-            .as_ref()
-            .and_then(|meshes| meshes.0.get(&target.object));
-        let place = modified.and_then(|modified| point.place(&modified.mesh));
+        let shown = meshes.and_then(|meshes| Some(meshes.0.get(&target.object)?.mesh.clone()));
         let not_ready = || ActionError::new(tr("The mesh is not ready yet"));
+        let shown = shown.ok_or_else(not_ready)?;
+        let vertices = vertices.into_iter();
+        let vertices = vertices.map(|vertex| shown_vertex(&target.mesh, &shown, vertex));
+        let point = VertexPoint {
+            vertices: vertices.collect::<Result<_, _>>()?,
+        };
         Ok(Found {
             mesh: target.object,
-            place: place.ok_or_else(not_ready)?,
+            place: point.place(&shown).ok_or_else(not_ready)?,
             point,
             name: tr("Point").to_owned(),
             objects,
         })
     }
+}
+
+/// The number of a vertex once the modifiers are applied. If they add or remove vertices, it is the closest
+/// one.
+///
+/// # Arguments
+///
+/// * `edited` - The mesh without the modifiers.
+/// * `shown` - The one with them.
+/// * `vertex` - The vertex of the first one.
+///
+/// # Errors
+///
+/// Fails if there is no such vertex.
+fn shown_vertex(edited: &EditMesh, shown: &EditMesh, vertex: u32) -> Result<u32, ActionError> {
+    let place = edited.positions().get(vertex as usize).copied();
+    let missing = || ActionError::new(tr("The mesh does not have this element"));
+    let place = place.ok_or_else(missing)?;
+    if edited.positions().len() == shown.positions().len() {
+        return Ok(vertex);
+    }
+    let points = shown.positions().iter().copied().zip(0..);
+    let closest = Nearest::new(points.collect()).find(place, f32::MAX.sqrt());
+    closest.ok_or_else(missing)
 }
 
 /// The numbers of the selected vertices.

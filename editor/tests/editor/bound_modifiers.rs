@@ -1,7 +1,7 @@
 //! The modifiers that follow other objects from where these were at some point.
 
 use crate::assistant::Session;
-use crate::object_tools::{add_cube, all, place, run};
+use crate::object_tools::{add_cube, all, mesh, objects, place, put_below, run};
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ui_kit::tr;
@@ -11,6 +11,7 @@ use glam::Vec3;
 use modeling_types::{ModifiedMeshes, modifiers_of};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use vertex_points_types::VertexPoint;
 
 /// The mesh of an object, once its modifiers are applied.
 ///
@@ -130,7 +131,6 @@ fn choosing_another_object_hooks_to_it_at_once() {
     );
     let hook = json!({ "object": format!("{one:?}") });
     let hook = add(&mut session, cube, "modifier.hook", hook);
-    bind(&mut session, hook, true);
     scale(&mut session, one, [2.0, 2.0, 2.0]);
     let shape = shown(&mut session, cube);
     assert!(size(&shape).distance(Vec3::splat(2.0)) < 1e-4);
@@ -265,4 +265,169 @@ fn an_object_stays_on_the_vertex_that_it_is_attached_to() {
         (now - start).abs_diff_eq(moved.into(), 1e-4),
         "{now} {moved}"
     );
+}
+
+/// The vertices of an object as they are shown, in the world.
+///
+/// # Arguments
+///
+/// * `session` - The editor.
+/// * `object` - The object.
+fn seen(session: &mut Session, object: Entity) -> Vec<Vec3> {
+    let mesh = shown(session, object);
+    let place = place(session, object);
+    let vertices = mesh.positions().iter();
+    vertices.map(|it| place.transform_point3(*it)).collect()
+}
+
+/// Checks that vertices are at the same places.
+///
+/// # Arguments
+///
+/// * `some` - The vertices.
+/// * `others` - Where they have to be.
+fn assert_same(some: &[Vec3], others: &[Vec3]) {
+    assert_eq!(some.len(), others.len());
+    for (one, other) in some.iter().zip(others) {
+        assert!(one.distance(*other) < 2e-2, "{one} {other}");
+    }
+}
+
+/// An object that follows another one, that moved since.
+///
+/// # Arguments
+///
+/// * `session` - The editor.
+/// * `kind` - The modifier.
+/// * `field` - The setting with the other object.
+fn follower(session: &mut Session, kind: &str, field: &str) -> Entity {
+    let turned = json!({
+        "translation": [3.0, 1.0, 0.0], "rotation": [0.0, 0.0, 0.6, 0.8], "scale": [2.0, 2.0, 2.0],
+    });
+    let small = add_cube(session, "Small", turned);
+    let around = json!({ "translation": [3.0, 1.0, 0.0], "scale": [4.0, 4.0, 4.0] });
+    let large = add_cube(session, "Large", around);
+    let modifier = add(session, small, kind, json!({ field: format!("{large:?}") }));
+    bind(session, modifier, true);
+    scale(session, large, [4.0, 7.0, 3.0]);
+    small
+}
+
+#[test]
+fn a_bound_mesh_stays_where_it_is_when_its_place_or_its_origin_changes() {
+    for (kind, field) in [
+        ("modifier.hook", "object"),
+        ("modifier.mesh_deform", "cage"),
+        ("modifier.surface_deform", "object"),
+    ] {
+        let mut session = Session::new();
+        let small = follower(&mut session, kind, field);
+        let before = seen(&mut session, small);
+        let applied = json!({
+            "objects": all([small]), "position": true, "rotation": true, "scale": true,
+        });
+        run(&mut session, &[("mesh.apply_place", applied)]);
+        assert_same(&seen(&mut session, small), &before);
+        let cursor = json!({ "to": "Point", "point": [3.5, 1.0, 0.5] });
+        let origin = json!({ "objects": all([small]), "to": "Cursor" });
+        run(
+            &mut session,
+            &[
+                ("modeling.place_cursor", cursor),
+                ("mesh.set_origin", origin),
+            ],
+        );
+        assert_same(&seen(&mut session, small), &before);
+    }
+}
+
+#[test]
+fn the_copy_of_a_bound_mesh_is_bound_too() {
+    let mut session = Session::new();
+    let small = follower(&mut session, "modifier.mesh_deform", "cage");
+    let before = seen(&mut session, small);
+    let known = objects(&session);
+    let copy = json!({ "objects": all([small]) });
+    run(&mut session, &[("scene.duplicate", copy)]);
+    let new = objects(&session).into_iter().find(|it| !known.contains(it));
+    assert_same(&seen(&mut session, new.unwrap()), &before);
+}
+
+#[test]
+fn a_bound_mesh_can_be_in_a_mirrored_object() {
+    let mut session = Session::new();
+    let group = json!({
+"name": "Group" });
+    run(&mut session, &[("scene.add_entity", group)]);
+    let group = find(session.window.state().world(), "Group");
+    scale(&mut session, group, [-2.0, 1.0, 1.0]);
+    let small = add_cube(&mut session, "Small", json!({}));
+    put_below(&mut session, small, group);
+    let large = add_cube(&mut session, "Large", json!({ "scale": [9.0, 9.0, 9.0] }));
+    let before = seen(&mut session, small);
+    let target = json!({ "cage": format!("{large:?}") });
+    let modifier = add(&mut session, small, "modifier.mesh_deform", target);
+    bind(&mut session, modifier, true);
+    let up = json!({ "objects": all([large]), "by": [0.0, 1.0, 0.0] });
+    run(&mut session, &[("scene.move", up)]);
+    let expected: Vec<_> = before.iter().map(|it| *it + Vec3::Y).collect();
+    assert_same(&seen(&mut session, small), &expected);
+}
+
+#[test]
+fn an_object_stays_on_its_vertex_when_meshes_are_joined() {
+    let mut session = Session::new();
+    let one = add_cube(
+        &mut session,
+        "One",
+        json!({ "translation": [5.0, 0.0, 0.0] }),
+    );
+    let two = add_cube(&mut session, "Two", json!({}));
+    let hat = add_cube(
+        &mut session,
+        "Hat",
+        json!({ "translation": [0.0, 5.0, 0.0] }),
+    );
+    let attach = json!({ "mesh": format!("{one:?}"), "objects": all([hat]), "vertices": [3] });
+    run(&mut session, &[("mesh.attach_objects", attach)]);
+    let start = place(&session, hat).translation;
+    run(
+        &mut session,
+        &[("mesh.join", json!({ "objects": all([one, two]) }))],
+    );
+    shown(&mut session, two);
+    let now = place(&session, hat).translation;
+    assert!(now.abs_diff_eq(start, 1e-4), "{now} {start}");
+}
+
+#[test]
+fn objects_are_attached_to_what_the_modifiers_give() {
+    let mut session = Session::new();
+    let cube = add_cube(&mut session, "One", json!({}));
+    let hat = add_cube(&mut session, "Hat", json!({}));
+    add(&mut session, cube, "modifier.bevel", json!({}));
+    let shape = shown(&mut session, cube);
+    let vertices = json!({ "mesh": format!("{cube:?}"), "objects": all([hat]), "vertices": [99] });
+    let actions = json!([{ "action": "mesh.attach_objects", "settings": vertices }]);
+    session.refused("run_actions", json!({ "label": "Non", "actions": actions }));
+    let attach = json!({ "mesh": format!("{cube:?}"), "objects": all([hat]), "vertices": [0] });
+    run(&mut session, &[("mesh.attach_objects", attach)]);
+    let world = session.window.state().world();
+    let points = world.query::<&VertexPoint>();
+    let vertex = points.iter().next().unwrap().vertices[0];
+    let corner = mesh(&session, cube).position(0);
+    assert!(shape.count(Domain::Vertex) > 8);
+    assert!(shape.position(vertex).distance(corner) < 0.3);
+}
+
+#[test]
+fn the_points_of_a_new_cage_can_be_changed_after() {
+    let mut session = Session::new();
+    let cube = add_cube(&mut session, "One", json!({}));
+    let cage = json!({ "objects": all([cube]) });
+    run(&mut session, &[("lattice.add_cage", cage)]);
+    let more = json!({ "settings": { "columns": 5 } });
+    run(&mut session, &[("mesh.change_last", more)]);
+    let cage = find(session.window.state().world(), "Cage");
+    assert_eq!(shown(&mut session, cage).count(Domain::Vertex), 5 * 3 * 3);
 }

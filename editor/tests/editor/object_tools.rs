@@ -59,7 +59,7 @@ pub fn all<const N: usize>(objects: [Entity; N]) -> Vec<String> {
 ///
 /// * `session` - The editor.
 /// * `object` - The object.
-fn mesh(session: &Session, object: Entity) -> Arc<EditMesh> {
+pub fn mesh(session: &Session, object: Entity) -> Arc<EditMesh> {
     let world = session.window.state().world();
     let path = world.get::<EditableMesh>(object).unwrap().path.clone();
     let assets = world.resource::<Assets>().unwrap();
@@ -107,7 +107,7 @@ fn assert_same(some: &[Vec3], others: &[Vec3]) {
 /// # Arguments
 ///
 /// * `session` - The editor.
-fn objects(session: &Session) -> Vec<Entity> {
+pub fn objects(session: &Session) -> Vec<Entity> {
     let world = session.window.state().world();
     let objects = world.query::<(Entity, &EditableMesh)>();
     objects.iter().map(|(object, _)| object).collect()
@@ -425,7 +425,7 @@ fn center(session: &Session, object: Entity) -> Vec3 {
 /// * `session` - The editor.
 /// * `child` - The one that goes below.
 /// * `parent` - The other one.
-fn put_below(session: &mut Session, child: Entity, parent: Entity) {
+pub fn put_below(session: &mut Session, child: Entity, parent: Entity) {
     let below = json!({ "objects": all([child]), "parent": format!("{parent:?}") });
     run(session, &[("scene.set_parent", below)]);
 }

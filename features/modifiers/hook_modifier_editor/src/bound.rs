@@ -15,13 +15,11 @@ pub struct BoundHook {
 
 impl BoundModifier for BoundHook {
     const BINDS_AT_ONCE: bool = true;
+    const TARGET: &'static str = "object";
+    const REST: &'static str = "rest";
 
     fn target(&self) -> Option<Entity> {
         self.object
-    }
-
-    fn is_bound(&self) -> bool {
-        self.rest.is_some()
     }
 
     fn bind(&mut self, target: &BindTarget) -> Result<(), ActionError> {
@@ -31,5 +29,9 @@ impl BoundModifier for BoundHook {
 
     fn release(&mut self) {
         self.rest = None;
+    }
+
+    fn move_rest(&mut self, by: Affine3A) {
+        self.rest = self.rest.map(|rest| by * rest);
     }
 }

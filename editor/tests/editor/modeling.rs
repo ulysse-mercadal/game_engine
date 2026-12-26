@@ -794,7 +794,7 @@ fn vertices_are_hooked_with_keys_and_a_button_takes_it_back() {
     let mut window = edit_cube();
     let object = main_object(&mut window);
     press(&mut window, Modifiers::NONE, Key::A);
-    press(&mut window, Modifiers::COMMAND, Key::H);
+    press(&mut window, Modifiers::CTRL | Modifiers::COMMAND, Key::H);
     click(&mut window, "Accrocher à un nouvel objet");
     wait(&mut window);
     assert_eq!(main_object(&mut window), object);

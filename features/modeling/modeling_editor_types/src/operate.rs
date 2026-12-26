@@ -176,6 +176,41 @@ impl Action for AddMesh {
     }
 }
 
+/// Makes a mesh with an operation that starts from nothing. Once the mesh is in the scene and this is in the
+/// session, the user can change the settings.
+///
+/// # Arguments
+///
+/// * `ctx` - What the action knows.
+/// * `kind` - The operation.
+/// * `label` - What the user reads for it.
+/// * `given` - Its settings. The others are the usual ones.
+/// * `path` - Where the mesh will be.
+///
+/// # Errors
+///
+/// Fails if there is no such operation, or if it cannot have these settings.
+pub fn new_mesh(
+    ctx: &ActionContext,
+    kind: &str,
+    label: &'static str,
+    given: &Value,
+    path: String,
+) -> Result<LastOperation, ActionError> {
+    let (look, settings) = described(ctx, kind, given)?;
+    let base = Arc::default();
+    let result = apply(ctx.world, kind, &settings, &base, None)?;
+    Ok(LastOperation {
+        look,
+        label,
+        settings,
+        base,
+        result,
+        before: None,
+        path,
+    })
+}
+
 /// Does the last operation on a mesh again from its start, with other settings, instead of adding to
 /// it. Nothing else can have changed the mesh since then.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]

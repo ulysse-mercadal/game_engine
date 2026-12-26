@@ -7,14 +7,14 @@ use engine_api::ecs::{ChildOf, Component, Entity};
 use engine_api::{Assets, CommandError, Spawn};
 use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
-    InSteps, MenuAction, MenuActions, NewModifier, Steps, WorkOn, apply_operation, find_operation,
-    menus, missing,
+    InSteps, MenuAction, MenuActions, NewModifier, Steps, WorkOn, menus, new_mesh,
 };
 use modeling_types::{ModifiedMeshes, free_path};
 use scene_types::{Name, Transform};
 use serde_json::json;
 use std::sync::Arc;
 
+const LABEL: &str = "Put in a soft cage";
 /// The operation that makes a cage.
 pub const MAKE_CAGE: &str = "mesh.make_cage";
 /// The thinnest side of a cage, compared to its longest one: nothing can be placed in a flat one.
@@ -26,7 +26,6 @@ const THINNEST: f32 = 0.01;
 ///
 /// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
-    const LABEL: &str = "Put in a soft cage";
     registrar.action(ActionLook::<AddCage>::new(LABEL));
     let line = MenuAction::new(LABEL, &menus::OBJECT, AddCage::default());
     registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Objects)));
@@ -68,22 +67,22 @@ impl Action for AddCage {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let meshes = self.meshes(ctx)?;
-        let kind = find_operation(ctx.world, MAKE_CAGE);
-        let gone = || ActionError::new(missing());
         let size = json!({ "columns": self.columns, "rows": self.rows, "layers": self.layers });
-        let cage = apply_operation(&kind.ok_or_else(gone)?, &size, &EditMesh::default(), None);
         let name = tr("Cage").to_owned();
+        let path = free_path(ctx.world.resource::<Assets>().as_deref(), &name, &[]);
+        let made = new_mesh(ctx, MAKE_CAGE, LABEL, &size, path.clone())?;
         let cage = NewCage {
-            path: free_path(ctx.world.resource::<Assets>().as_deref(), &name, &[]),
-            mesh: cage.map_err(ActionError::new)?,
+            path,
+            mesh: made.result.clone(),
             name,
             modifier: tr("Soft cage").to_owned(),
         };
+        ctx.session.insert(made);
         let change = InSteps {
             objects: Vec::new(),
             change: move |steps: &mut Steps| cage.add(steps, &meshes),
         };
-        ctx.commands.run(tr("Put in a soft cage"), change);
+        ctx.commands.run(tr(LABEL), change);
         Ok(())
     }
 }

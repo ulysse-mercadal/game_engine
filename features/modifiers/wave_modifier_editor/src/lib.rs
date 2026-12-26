@@ -44,7 +44,7 @@ fn look() -> ComponentLook {
                 .limits(0.0, 10.0)
                 .decimals(2),
         )
-        .field(meters("speed", "Speed").unit("m/s"))
+        .field(meters("speed", "Speed").unit("m/s").at_least(0.0))
         .field(seconds("moment", "Moment"))
         .field(seconds("starts_at", "Start"))
         .field(ends)

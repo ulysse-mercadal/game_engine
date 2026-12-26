@@ -1,4 +1,4 @@
-use crate::Quiet;
+use crate::{ModifierBinding, Quiet, with_settings};
 use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
 use engine_api::ecs::{ChildOf, Entity, Value, World};
 use engine_api::{
@@ -250,6 +250,45 @@ impl Steps<'_> {
             self.run(SetComponent::new(object, &ChildOf(parent)))?;
         } else if is_inside {
             self.run(RemoveComponent::new::<ChildOf>(object))?;
+        }
+        Ok(())
+    }
+
+    /// Changes what the modifiers of an object remember, when its vertices move and the object goes
+    /// elsewhere for them to stay at the same place in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `by` - How the vertices move.
+    /// * `bindings` - Those that the plugins bring.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the settings of a modifier cannot be read.
+    pub fn move_bound(
+        &mut self,
+        object: Entity,
+        by: Affine3A,
+        bindings: &[ModifierBinding],
+    ) -> Result<(), CommandError> {
+        for modifier in modifiers_of(self.world, object) {
+            let components = self.world.component_ids(modifier);
+            let mut known = bindings.iter();
+            let binding = known.find(|binding| components.contains(&binding.component));
+            let settings =
+                binding.and_then(|it| Some((it, self.world.value(modifier, it.component)?)));
+            let Some((binding, settings)) = settings else {
+                continue;
+            };
+            let settings = settings.map_err(CommandError::new)?;
+            let change = (binding.move_rest)(&settings, by);
+            let change = change.map_err(|error| CommandError::new(error.to_string()))?;
+            self.run(SetComponent {
+                entity: modifier,
+                component: binding.component.to_owned(),
+                value: with_settings(settings, change),
+            })?;
         }
         Ok(())
     }

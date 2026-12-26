@@ -287,8 +287,8 @@ Each modifier is a plugin, in `features/modifiers`, and so is the set of operati
 workspace only knows the traits `Modifier` and `Operation` of `modeling_types`. To add a
 modifier, write a component that implements `Modifier`, and register it with
 `provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
-`ModifierLook`. One that remembers how another object was also gives a `BoundModifier`. An operation is the same with `provide_operation` and `OperationLook`, which
-also has its menus and its shortcuts.
+`ModifierLook`. One that remembers how another object was also gives a `BoundModifier`. An
+operation is the same with `provide_operation` and `OperationLook`, which also has its menus and its shortcuts.
 
 A tool of the view implements `MeshTool`, in the extension point `MeshTools` of `modeling_editor_types`.
 It only turns what the mouse does into settings, then runs an action. Those that come with the editor are

@@ -9,7 +9,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, SetComponent};
 use glam::Affine3A;
-use modeling_editor_types::{InSteps, OperationMenu, Steps, ancestors, menus};
+use modeling_editor_types::{InSteps, ModifierBinding, OperationMenu, Steps, ancestors, menus};
 use modeling_types::is_shared;
 use scene_types::Transform;
 
@@ -85,11 +85,12 @@ impl Action for ApplyPlace {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
         let changed = with_mesh(ctx, &self.objects)?;
+        let bindings = ModifierBinding::all(ctx.extensions);
         let change = move |steps: &mut Steps| {
             let mut objects = changed;
             objects.sort_by_cached_key(|object| ancestors(steps.world, *object).count());
             let mut objects = objects.into_iter();
-            objects.try_for_each(|object| self.apply_to(steps, object))
+            objects.try_for_each(|object| self.apply_to(steps, object, &bindings))
         };
         ctx.commands.run(tr("Apply"), InSteps { objects, change });
         Ok(())
@@ -103,7 +104,13 @@ impl ApplyPlace {
     ///
     /// * `steps` - What makes the changes.
     /// * `object` - The object.
-    fn apply_to(&self, steps: &mut Steps, object: Entity) -> Result<(), CommandError> {
+    /// * `bindings` - How modifiers remember other objects.
+    fn apply_to(
+        &self,
+        steps: &mut Steps,
+        object: Entity,
+        bindings: &[ModifierBinding],
+    ) -> Result<(), CommandError> {
         let stored = steps.mesh(object)?;
         if is_shared(&steps.world.query::<&EditableMesh>(), &stored.path) {
             return Err(CommandError::new("other objects use the same mesh"));
@@ -119,6 +126,7 @@ impl ApplyPlace {
             return Ok(());
         }
         steps.replace(&stored.path, stored.mesh.placed(applied))?;
+        steps.move_bound(object, applied, bindings)?;
         steps.run(SetComponent::new(object, &new))?;
         for child in steps.children(object) {
             steps.change_place(child, |place| applied * place)?;
