@@ -83,7 +83,7 @@ enum Purpose {
     Look,
     /// To edit it. What the user hid is not drawn.
     Edit,
-    /// The same, and its vertices are about to move.
+    /// The same without modifiers, and its vertices are about to move.
     Sculpt,
 }
 
@@ -209,10 +209,13 @@ impl Shapes {
         let sculpted = self.sculpted.object;
         let sculpted_path = sculpted.and_then(|object| world.get::<EditableMesh>(object));
         let sculpted_path = sculpted_path.map(|mesh| mesh.path.clone());
-        let purpose = |path: &String| match path {
-            path if sculpted_path.as_ref() == Some(path) => Purpose::Sculpt,
-            path if edited.as_ref() == Some(path) => Purpose::Edit,
-            _ => Purpose::Look,
+        let purpose = |path: &String, has_steps: bool| {
+            let is_sculpted = sculpted_path.as_ref() == Some(path);
+            match path {
+                _ if is_sculpted && !has_steps => Purpose::Sculpt,
+                _ if is_sculpted || edited.as_ref() == Some(path) => Purpose::Edit,
+                _ => Purpose::Look,
+            }
         };
         let mut before = std::mem::take(&mut self.shapes);
         let mut objects = Vec::new();
@@ -228,12 +231,13 @@ impl Shapes {
             };
             let shape = self.shapes.entry(name.clone());
             let shape = shape.or_insert_with(|| before.remove(&name).unwrap_or_default());
+            let purpose = purpose(&mesh.path, steps.is_some());
             shape.wanted = Stack {
                 recipe: Recipe {
                     source: source.0.clone(),
                     steps: steps.unwrap_or_default(),
                 },
-                purpose: purpose(&mesh.path),
+                purpose,
             };
             objects.push((object, name));
         }
