@@ -1,8 +1,6 @@
 use crate::sculptor::Sculptor;
 use crate::target::Target;
-use edit_mesh_types::{
-    AttributeValue, Domain, EditMesh, EditableMesh, ReplaceMesh, Topology, names,
-};
+use edit_mesh_types::{AttributeValue, Domain, EditMesh, EditableMesh, Topology, names};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, Prepared};
 use engine_api::ecs::{Entity, Resource};
@@ -10,7 +8,7 @@ use engine_api::{Assets, ResourceMap, SetComponent, Task};
 use glam::Vec4;
 use mesh_tools_types::hide_faces;
 use modeling_editor_types::{InSteps, Steps};
-use modeling_types::free_path;
+use modeling_types::{ReplaceSculpture, Sculpture, free_path};
 use scene_types::Name;
 use sculpt_types::{SculptEdit, SculptInput, groups_of, is_same_sculpture, is_same_view, mask_of};
 use std::any::Any;
@@ -46,6 +44,8 @@ struct Ready {
     object: Entity,
     before: Arc<EditMesh>,
     after: Result<Changed, &'static str>,
+    /// The same, if the user saw it already.
+    shown: Option<Sculpture>,
 }
 
 impl Ready {
@@ -76,16 +76,17 @@ pub fn know<A: Action + Clone + Sync>(
     action: &A,
     object: Entity,
     before: Arc<EditMesh>,
-    after: &EditMesh,
+    after: Sculpture,
 ) {
     session.insert(Ready {
         action: Box::new(action.clone()),
         object,
         before,
         after: Ok(Changed {
-            mesh: after.clone(),
+            mesh: EditMesh::clone(&after.mesh),
             object: None,
         }),
+        shown: Some(after),
     });
 }
 
@@ -108,6 +109,7 @@ impl Job {
                 object: self.target.object,
                 before,
                 after,
+                shown: None,
             };
             Box::new(move |session| session.insert(ready))
         })
@@ -145,11 +147,17 @@ impl Job {
             work,
         } = self;
         let ready = ctx.session.remove::<Ready>();
-        let changed = match ready.filter(|ready| ready.is_for(action, &target)) {
-            Some(ready) => ready.after,
-            None => work(&target.mesh, &Arc::new(Topology::new(&target.mesh))),
+        let (changed, shown) = match ready.filter(|ready| ready.is_for(action, &target)) {
+            Some(ready) => (ready.after, ready.shown),
+            None => {
+                let topology = Arc::new(Topology::new(&target.mesh));
+                (work(&target.mesh, &topology), None)
+            }
         };
         let Changed { mesh, object } = changed.map_err(|reason| ActionError::new(tr(reason)))?;
+        if object.is_some() {
+            target.check_faces()?;
+        }
         if let Some(piece) = object {
             divide(ctx, label, &target, mesh, piece);
             return Ok(());
@@ -157,9 +165,12 @@ impl Job {
         if is_same_sculpture(&mesh, &target.mesh) && is_same_view(&mesh, &target.mesh) {
             return Err(ActionError::new(tr("Nothing would change")));
         }
-        let change = ReplaceMesh {
-            path: target.path,
-            mesh: Some(Arc::new(mesh)),
+        let change = match shown {
+            Some(sculpture) => ReplaceSculpture {
+                path: target.path,
+                sculpture,
+            },
+            None => target.replace(mesh)?,
         };
         ctx.commands.run(tr(label), change);
         Ok(())

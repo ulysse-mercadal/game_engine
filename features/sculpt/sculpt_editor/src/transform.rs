@@ -121,8 +121,7 @@ impl TransformSculpture {
             return Err(ActionError::new(tr("The axis has no direction")));
         }
         let object = ctx.object(self.object)?;
-        let target = Target::find(ctx.world, Some(object));
-        let target = target.map_err(|missing| ActionError::new(missing.help()))?;
+        let target = Target::now(ctx.world, object)?;
         Ok((target, *kind))
     }
 

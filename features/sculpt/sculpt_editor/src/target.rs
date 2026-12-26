@@ -1,10 +1,10 @@
-use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
-use editor_api::WorldView;
+use edit_mesh_types::{EditMesh, EditableMesh};
 use editor_api::ui_kit::tr;
-use engine_api::Assets;
+use editor_api::{ActionError, WorldView};
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Ray;
+use modeling_types::{MeshInSculpt, ModifiedMeshes, Recipe, ReplaceSculpture, Sculpture};
 use scene_types::{DrawnMeshes, GlobalTransform, MeshInstance};
 use sculpt_types::{DabPlace, SculptSymmetry};
 use std::sync::Arc;
@@ -14,7 +14,10 @@ pub struct Target {
     pub object: Entity,
     /// The one of the mesh.
     pub path: String,
+    /// What the user sculpts, which can be finer than the mesh that is saved.
     pub mesh: Arc<EditMesh>,
+    /// The same, with where it comes from.
+    pub sculpture: Sculpture,
     pub space: Space,
 }
 
@@ -36,6 +39,10 @@ pub enum Missing {
     Editable(Entity),
     /// The mesh is not read yet.
     Mesh,
+    /// The one of a modifier is not computed yet.
+    Sculpture(Entity),
+    /// The modifier that the user sculpts this object through cannot change the mesh.
+    Modifier(Entity),
     /// The object has a side without a length.
     Flat,
 }
@@ -47,13 +54,23 @@ impl Missing {
             Self::Object => tr("Select an object that has a mesh"),
             Self::Editable(_) => tr("This mesh comes from a file. Make it editable to sculpt it."),
             Self::Mesh => tr("The mesh is not read yet."),
+            Self::Sculpture(_) => tr("The mesh is being prepared."),
+            Self::Modifier(_) => tr("The modifier to sculpt through does not work."),
             Self::Flat => tr("The object is flat. Give a size to all its sides."),
+        }
+    }
+
+    /// The object, if its mesh can be edited but not sculpted for now.
+    pub fn object(self) -> Option<Entity> {
+        match self {
+            Self::Sculpture(object) | Self::Modifier(object) => Some(object),
+            Self::Object | Self::Editable(_) | Self::Mesh | Self::Flat => None,
         }
     }
 }
 
 impl Target {
-    /// What the user sculpts: the last object that they selected.
+    /// What the user sculpts: the last object that they selected. The mesh of a modifier is computed in the background.
     ///
     /// # Arguments
     ///
@@ -64,6 +81,55 @@ impl Target {
     ///
     /// If nothing can be sculpted.
     pub fn find(world: WorldView, selected: Option<Entity>) -> Result<Self, Missing> {
+        Self::with(world, selected, |object, recipe| {
+            if let Some(sculpture) = Sculpture::find(world.world(), object, recipe) {
+                return Ok(sculpture);
+            }
+            let modified = world.resource::<ModifiedMeshes>();
+            let modified = modified.and_then(|all| all.0.get(&object).cloned());
+            let is_sculpted = world.resource::<MeshInSculpt>();
+            let is_sculpted = is_sculpted.is_some_and(|it| it.object == Some(object));
+            Err(match modified.is_some_and(|it| !it.errors.is_empty()) {
+                true if is_sculpted => Missing::Modifier(object),
+                _ => Missing::Sculpture(object),
+            })
+        })
+    }
+
+    /// The same for an action, that computes what is not known yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `object` - The object.
+    ///
+    /// # Errors
+    ///
+    /// If nothing can be sculpted.
+    pub fn now(world: WorldView, object: Entity) -> Result<Self, ActionError> {
+        let found = Self::with(world, Some(object), |object, recipe| {
+            let sculpture = Sculpture::now(world.world(), object, recipe);
+            sculpture.map_err(|_| Missing::Modifier(object))
+        });
+        found.map_err(|missing| ActionError::new(missing.help()))
+    }
+
+    /// Finds an object and what the user sculpts of it.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `selected` - The object.
+    /// * `sculpture` - Gives the mesh, from what it is made of.
+    ///
+    /// # Errors
+    ///
+    /// If nothing can be sculpted.
+    fn with(
+        world: WorldView,
+        selected: Option<Entity>,
+        sculpture: impl FnOnce(Entity, Recipe) -> Result<Sculpture, Missing>,
+    ) -> Result<Self, Missing> {
         let object = selected.ok_or(Missing::Object)?;
         let Some(mesh) = world.get::<EditableMesh>(object) else {
             let is_drawn = world.get::<MeshInstance>(object).is_some()
@@ -74,18 +140,53 @@ impl Target {
             });
         };
         let path = mesh.path.clone();
-        let assets = world.resource::<Assets>().ok_or(Missing::Mesh)?;
-        let mesh = assets.get::<StoredMesh>(&path).ok_or(Missing::Mesh)?;
-        let mesh = mesh.0.clone();
+        let recipe = Recipe::to_sculpt(world.world(), object).ok_or(Missing::Mesh)?;
+        let sculpture = sculpture(object, recipe)?;
         let place = world.get::<GlobalTransform>(object);
         let place = place.map_or(Affine3A::IDENTITY, |place| place.affine);
         Ok(Self {
             object,
             path,
-            mesh,
+            mesh: sculpture.mesh.clone(),
+            sculpture,
             space: Space::new(place).ok_or(Missing::Flat)?,
         })
     }
+
+    /// Checks that the faces can change.
+    ///
+    /// # Errors
+    ///
+    /// If a modifier that the user sculpts through keeps what they do on these faces.
+    pub fn check_faces(&self) -> Result<(), ActionError> {
+        match self.sculpture.has_modifier() {
+            true => Err(ActionError::new(kept_faces())),
+            false => Ok(()),
+        }
+    }
+
+    /// What makes a new mesh the one of the scene.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - What the user made of the mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a modifier that they sculpt through cannot keep it.
+    pub fn replace(self, mesh: EditMesh) -> Result<ReplaceSculpture, ActionError> {
+        let sculpture = self.sculpture.with(Arc::new(mesh));
+        let sculpture = sculpture.map_err(|error| ActionError::new(tr(&error.to_string())))?;
+        Ok(ReplaceSculpture {
+            path: self.path,
+            sculpture,
+        })
+    }
+}
+
+/// Why the faces cannot change.
+pub fn kept_faces() -> &'static str {
+    tr("The faces cannot change while a modifier keeps what you sculpt. Apply it first.")
 }
 
 impl Space {

@@ -13,7 +13,7 @@ use editor_api::{ActionSettings, GameState, Looks, Panel, PanelContext, WorldVie
 use engine_api::Extensions;
 use engine_api::ecs::{ChildOf, Entity};
 use inspector_editor_types::{About, edit_value, object_title, value_summary};
-use modeling_editor_types::{MakeMeshEditable, ModifierLook, ModifierLooks};
+use modeling_editor_types::{MakeMeshEditable, ModifierLook, ModifierLooks, ModifierParts};
 use modeling_types::{MeshFile, MeshFiles, ModifiedMeshes, Modifiers, StackedModifier};
 
 /// The height of what a plugin says about an error.
@@ -320,7 +320,10 @@ fn modifier_ui(
             error_details(ui, &error, ERROR_ROOM);
             ui.add_space(2.0);
         }
-        ui.add_enabled_ui(is_enabled, |ui| fields(ui, ctx, *entity, component));
+        ui.add_enabled_ui(is_enabled, |ui| {
+            fields(ui, ctx, *entity, component);
+            parts(ui, ctx, object, component);
+        });
     }
     asked
 }
@@ -423,6 +426,25 @@ fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'st
     match change.gesture {
         Some(gesture) => ctx.commands.act_during(gesture, &set),
         None => ctx.commands.act(&set),
+    }
+}
+
+/// What the plugins put below the settings of a modifier.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `object` - What has the modifier.
+/// * `component` - The component that holds its settings.
+fn parts(ui: &mut Ui, ctx: &mut PanelContext, object: Entity, component: &str) {
+    for part in ctx.extensions.get::<ModifierParts>() {
+        part.call(|part| {
+            if part.component() == component {
+                ui.add_space(4.0);
+                part.ui(ui, ctx, object);
+            }
+        });
     }
 }
 

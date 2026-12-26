@@ -21,6 +21,8 @@ pub enum EditMeshError {
     },
     #[error("the vertex {0} has a weight for a group that does not exist")]
     UnknownGroup(usize),
+    #[error("the details are not for a mesh with {0} corners")]
+    OtherRelief(usize),
     #[error("it is not a mesh of the editor")]
     NotAMesh,
     #[error("it was made by a more recent version of the editor")]

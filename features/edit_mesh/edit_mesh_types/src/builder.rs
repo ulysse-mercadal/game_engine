@@ -1,4 +1,5 @@
 use crate::mesh::Corner;
+use crate::relief::Taken;
 use crate::{Attribute, Domain, EditMesh, Mix};
 use glam::{Mat3, Vec3};
 use std::collections::HashMap;
@@ -276,6 +277,55 @@ impl<'a> MeshBuilder<'a> {
         self.faces.len()
     }
 
+    /// Where the details over each corner come from. They only stay on the faces that keep all their corners.
+    fn taken_corners(&self) -> Vec<Taken> {
+        let mut first = 0;
+        let mut taken = Vec::with_capacity(self.corners.len());
+        for (face, end) in (0..).zip(&self.face_ends) {
+            let corners = &self.corners[first..*end as usize];
+            let sources: Option<Vec<_>> = corners.iter().map(Mix::copied).collect();
+            let sources = sources.filter(|sources| self.is_whole_face(sources));
+            let turn = self.turns.get(&face);
+            let is_mirrored = turn.is_some_and(|turn| turn.determinant() < 0.0);
+            let is_turned = sources.as_ref().is_some_and(|it| self.is_turned(it));
+            taken.extend((0..corners.len()).map(|index| Taken {
+                corner: sources.as_ref().map(|sources| sources[index]),
+                is_turned,
+                is_inside_out: is_turned != is_mirrored,
+            }));
+            first = *end as usize;
+        }
+        taken
+    }
+
+    /// Whether some corners are all those of a face of the source.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - The corners.
+    fn is_whole_face(&self, corners: &[u32]) -> bool {
+        let Some(first) = corners.iter().min() else {
+            return false;
+        };
+        let ends = &self.source.face_ends;
+        let face = ends.partition_point(|end| end <= first);
+        let old = self.source.face(face as u32).indices();
+        old.len() == corners.len() && corners.iter().all(|corner| old.contains(corner))
+    }
+
+    /// Whether the corners of a face are in the other order than in the source.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - All the corners of the face of the source, as the new one has them.
+    fn is_turned(&self, corners: &[u32]) -> bool {
+        let first = corners.iter().min().copied().unwrap_or_default();
+        let count = corners.len() as u32;
+        let next = corners.iter().cycle().skip(1);
+        let mut pairs = corners.iter().zip(next);
+        pairs.all(|(corner, next)| first + (next + 1 - first) % count == *corner)
+    }
+
     /// The new mesh, with the materials of the source.
     ///
     /// # Panics
@@ -297,7 +347,10 @@ impl<'a> MeshBuilder<'a> {
                 values: Arc::new(attribute.values.mixed(mixes)),
             }
         });
+        let relief = self.source.relief.as_ref();
+        let relief = relief.map(|relief| relief.taken(&self.taken_corners()));
         let mut mesh = EditMesh {
+            relief,
             attributes: attributes.collect(),
             weights: Arc::new(self.source.weights.mixed(&self.vertices)),
             positions: Arc::new(self.positions),

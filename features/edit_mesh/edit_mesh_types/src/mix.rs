@@ -86,6 +86,14 @@ impl Mix {
         Self::weighted(parts)
     }
 
+    /// The element that this is a copy of. `None` if it is made from several, or from nothing.
+    pub fn copied(&self) -> Option<u32> {
+        match self.0 {
+            Parts::One(index) => Some(index),
+            _ => None,
+        }
+    }
+
     /// The elements, with weights that add up to one.
     pub fn parts(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
         let (one, more) = match &self.0 {

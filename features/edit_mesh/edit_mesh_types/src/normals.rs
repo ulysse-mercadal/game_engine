@@ -143,7 +143,7 @@ impl EditMesh {
         result
     }
 
-    /// Moves vertices. The directions that were chosen follow where all that is around a vertex
+    /// Moves vertices. The details over the faces take the new size if all of them move. The directions that were chosen follow where all that is around a vertex
     /// moves, and stay at a right angle of what they were at a right angle of.
     ///
     /// # Arguments
@@ -160,6 +160,10 @@ impl EditMesh {
         if let Some((topology, normals)) = normals {
             let normals = normals.into_iter();
             self.set_normals(&topology, normals.map(|(corner, it)| (corner, Some(it))));
+        }
+        let mut vertices = 0..self.count(Domain::Vertex) as u32;
+        if let Some(relief) = self.relief.as_mut().filter(|_| vertices.all(moves)) {
+            relief.scale(place.matrix3.determinant().cbrt());
         }
     }
 

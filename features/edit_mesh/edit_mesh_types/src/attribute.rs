@@ -156,6 +156,22 @@ macro_rules! values {
                 }
             }
 
+            /// The values of other elements. Those that come from nowhere get the default one.
+            ///
+            /// # Arguments
+            ///
+            /// * `places` - Where each value comes from.
+            pub(crate) fn picked(&self, places: &[Option<usize>]) -> Self {
+                match self {
+                    $(Self::$name(values) => {
+                        let picked = places.iter().map(|place| {
+                            place.map_or(<$type>::default(), |place| values[place])
+                        });
+                        Self::$name(picked.collect())
+                    }),*
+                }
+            }
+
             /// Whether two elements have the same value.
             ///
             /// # Arguments

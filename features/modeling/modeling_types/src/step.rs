@@ -18,6 +18,8 @@ pub struct ModifierStep {
     follows_meshes: bool,
     /// The paths of the files that it needs.
     files: Vec<String>,
+    /// Whether it gives the mesh to sculpt instead of the one to look at.
+    is_to_sculpt: bool,
 }
 
 type Settings = Box<dyn ModifierSettings>;
@@ -116,7 +118,40 @@ impl ModifierStep {
             follows_objects: !others.is_empty(),
             follows_meshes: !with_mesh.is_empty(),
             files,
+            is_to_sculpt: false,
         })
+    }
+
+    /// The same one, to give the mesh that the user sculpts. `None` if they sculpt the mesh below.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    pub(crate) fn into_sculpted(self, mesh: &EditMesh) -> Option<Self> {
+        let is_sculpted = self.kind.call(|_| self.settings.is_sculpted(mesh));
+        (is_sculpted == Some(true)).then_some(Self {
+            is_to_sculpt: true,
+            ..self
+        })
+    }
+
+    /// The mesh to edit once the user sculpted what this gave.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that was edited until now.
+    /// * `sculpted` - What the user made.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifier cannot keep it, or if it panics.
+    pub(crate) fn sculpted(
+        &self,
+        mesh: &EditMesh,
+        sculpted: &EditMesh,
+    ) -> Result<EditMesh, ModifierError> {
+        let result = self.kind.call(|_| self.settings.sculpted(mesh, sculpted));
+        result.unwrap_or_else(|| Err(ModifierError::stopped()))
     }
 
     /// Whether it gives the same mesh as another one, from the same one.
@@ -126,6 +161,7 @@ impl ModifierStep {
     /// * `other` - The one to compare with.
     pub fn is_same(&self, other: &Self) -> bool {
         self.modifier == other.modifier
+            && self.is_to_sculpt == other.is_to_sculpt
             && self.settings.is_same(&*other.settings)
             && self.places == other.places
     }
@@ -210,9 +246,11 @@ impl ModifierStep {
         edited: &Arc<EditMesh>,
     ) -> Result<EditMesh, ModifierError> {
         let places = self.places.clone().with_edited(edited.clone());
-        let result = self.kind.call(|_| self.settings.apply(mesh, &places));
-        let stopped = || Err(ModifierError::new("the modifier stopped working"));
-        let mesh = result.unwrap_or_else(stopped)?;
+        let result = self.kind.call(|_| match self.is_to_sculpt {
+            true => self.settings.to_sculpt(edited),
+            false => self.settings.apply(mesh, &places),
+        });
+        let mesh = result.unwrap_or_else(|| Err(ModifierError::stopped()))?;
         match mesh.positions().iter().all(|place| place.is_finite()) {
             true => Ok(mesh),
             false => Err(ModifierError::too_large()),

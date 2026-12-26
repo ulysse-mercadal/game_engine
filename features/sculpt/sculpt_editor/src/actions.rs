@@ -11,7 +11,7 @@ use crate::target::{Space, Target};
 use crate::texture::{self, BrushTexture, View};
 use crate::texture_panel;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{EditMesh, ReplaceMesh};
+use edit_mesh_types::EditMesh;
 use editor_api::ui_kit::{tr, tr_with};
 use editor_api::{
     Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, Prepared,
@@ -20,6 +20,7 @@ use engine_api::ecs::{Component, Entity, Resource};
 use engine_api::{ResourceMap, Task};
 use glam::Vec3;
 use mesh_detail_types::Detail;
+use modeling_types::{ReplaceSculpture, Sculpture};
 use paint_editor_types::falloffs;
 use sculpt_editor_types::{
     DetailUse, OwnSetting, OwnUnit, SculptBrushKind, sculpt_brushes, sculpt_guards,
@@ -441,8 +442,10 @@ impl Sculpt {
         let known = sculpt_guards(ctx.extensions);
         self.guards.iter().try_for_each(|used| used.check(&known))?;
         let object = ctx.object(self.object)?;
-        let target = Target::find(ctx.world, Some(object));
-        let target = target.map_err(|missing| ActionError::new(missing.help()))?;
+        let target = Target::now(ctx.world, object)?;
+        if self.detail.is_some() {
+            target.check_faces()?;
+        }
         Ok((target, *kind))
     }
 }
@@ -465,13 +468,16 @@ impl Action for Sculpt {
         let action = self.clone();
         Some(ctx.tasks.start(move || -> Prepared {
             let after = action.sculpted(&target, hand);
-            let sculpted = after.map(|after| Sculpted {
-                after: Arc::new(after),
-                before: target.mesh,
-                action,
+            let after = after.ok().and_then(|after| {
+                let after = target.sculpture.with(Arc::new(after)).ok()?;
+                Some(Sculpted {
+                    after,
+                    before: target.mesh,
+                    action,
+                })
             });
             Box::new(move |session| {
-                if let Ok(sculpted) = sculpted {
+                if let Some(sculpted) = after {
                     sculpted.give(session);
                 }
             })
@@ -482,20 +488,21 @@ impl Action for Sculpt {
         let (target, kind) = self.target(ctx)?;
         let known = Sculpted::find(ctx.session, &self, &target.mesh);
         Sculpted::forget(ctx.session, &self);
-        let mesh = match known {
-            Some(mesh) => mesh,
+        let before = target.mesh.clone();
+        let change = match known {
+            Some(sculpture) => ReplaceSculpture {
+                path: target.path,
+                sculpture,
+            },
             None => {
                 let hand = self.held(ctx, &kind, &target.space)?;
-                Arc::new(self.sculpted(&target, hand)?)
+                let mesh = self.sculpted(&target, hand)?;
+                target.replace(mesh)?
             }
         };
-        if is_same_sculpture(&mesh, &target.mesh) {
+        if is_same_sculpture(&change.sculpture.mesh, &before) {
             return Err(ActionError::new(tr("The brush touches nothing there")));
         }
-        let change = ReplaceMesh {
-            path: target.path,
-            mesh: Some(mesh),
-        };
         ctx.commands.run(tr("Sculpt"), change);
         Ok(())
     }
@@ -506,7 +513,7 @@ impl Action for Sculpt {
 pub struct Sculpted {
     pub action: Sculpt,
     pub before: Arc<EditMesh>,
-    pub after: Arc<EditMesh>,
+    pub after: Sculpture,
 }
 
 /// Those that the actions did not look for yet. It is in the session.
@@ -526,14 +533,14 @@ impl Sculpted {
         session.insert(known);
     }
 
-    /// The mesh once it is sculpted, if it is known.
+    /// What the mesh becomes, if it is known.
     ///
     /// # Arguments
     ///
     /// * `session` - Where it was given.
     /// * `action` - The action.
     /// * `mesh` - What it changes.
-    fn find(session: &ResourceMap, action: &Sculpt, mesh: &Arc<EditMesh>) -> Option<Arc<EditMesh>> {
+    fn find(session: &ResourceMap, action: &Sculpt, mesh: &Arc<EditMesh>) -> Option<Sculpture> {
         let is_it = |it: &&Self| Arc::ptr_eq(&it.before, mesh) && it.action == *action;
         let known = session.get::<Known>()?.0.iter().find(is_it)?;
         Some(known.after.clone())

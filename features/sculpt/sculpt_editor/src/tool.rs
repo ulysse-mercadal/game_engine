@@ -3,18 +3,21 @@ use crate::actions::Known;
 use crate::area_view;
 use crate::colors;
 use crate::filter_view;
-use crate::hand::{Hand, Sculpting};
+use crate::hand::{Hand, Sculpting, run_sections};
 use crate::sculptor::Sculptor;
 use crate::settings::{Held, SculptSettings};
-use crate::target::Target;
+use crate::target::{Target, kept_faces};
 use crate::texture::BrushImages;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
 use engine_api::{Extensions, ResourceMap};
+use modeling_types::SculptObject;
 use paint_editor_types::BRUSH_KEYS;
 use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
-use sculpt_editor_types::{area_tools, sculpt_commands, sculpt_remakes};
+use sculpt_editor_types::{
+    DetailUse, SculptBrushKind, area_tools, sculpt_commands, sculpt_remakes, section_keys,
+};
 
 /// Sculpts the selected mesh.
 pub struct SculptTool;
@@ -52,6 +55,8 @@ impl ViewTool for SculptTool {
         keys.extend(areas.filter_map(|it| Some(ToolKey::new(Modifiers::NONE, it.key?, it.label))));
         let remakes = sculpt_remakes(view.extensions).into_iter();
         keys.extend(remakes.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
+        let sections = section_keys(view.extensions).into_iter();
+        keys.extend(sections.map(|it| tool_key(it.shortcut, it.label)));
         keys
     }
 
@@ -99,12 +104,20 @@ impl ViewTool for SculptTool {
                 let faces = tr_with("{count} faces", &[("count", &faces)]);
                 let help = match sculptor.is_waiting() {
                     true => tr("The mesh is being prepared."),
+                    false if is_useless(&settings, &target, ctx.extensions) => kept_faces(),
                     false => help(&settings, ctx.extensions),
                 };
                 view_hint(ui, ctx.view.rect, &faces, help, muted);
                 is_taken
             }
             Err(missing) => {
+                if let Some(object) = missing.object() {
+                    ctx.commands.hold(SculptObject(Some(object)));
+                    ui.ctx().request_repaint();
+                    if ui.rect_contains_pointer(ctx.view.rect) {
+                        run_sections(ui, ctx, object);
+                    }
+                }
                 let unknown = sculptor.start_again();
                 if sculpting.give_up() {
                     ctx.commands.preview(unknown);
@@ -119,6 +132,19 @@ impl ViewTool for SculptTool {
         ctx.session.insert(images);
         is_taken
     }
+}
+
+/// Whether the brush only changes the faces, when they have to stay.
+///
+/// # Arguments
+///
+/// * `settings` - What the user chose.
+/// * `target` - What they sculpt.
+/// * `extensions` - What the plugins provide.
+fn is_useless(settings: &SculptSettings, target: &Target, extensions: &Extensions) -> bool {
+    let only_faces = |brush: SculptBrushKind| brush.detail == DetailUse::Only;
+    let is_brush = matches!(settings.held, Held::Brush);
+    is_brush && target.check_faces().is_err() && settings.kind(extensions).is_some_and(only_faces)
 }
 
 /// What the mouse and the keys do with what the user holds.

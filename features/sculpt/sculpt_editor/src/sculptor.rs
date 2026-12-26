@@ -7,7 +7,7 @@ use engine_api::{ResourceMap, Task, Tasks};
 use glam::Vec3;
 use mesh_detail_types::Detail;
 use mesh_tools_types::Ray;
-use modeling_types::{MeshInSculpt, Modified, ModifiedMeshes, MoveDrawn, SculptLook};
+use modeling_types::{MeshInSculpt, Modified, ModifiedMeshes, MoveDrawn, SculptLook, Sculpture};
 use scene_types::MeshChange;
 use sculpt_types::{
     DabPlace, DrawnSource, DrawnSurface, DrawnValues, SculptChange, SculptHit, SculptStroke,
@@ -34,7 +34,7 @@ pub struct Sculptor {
 /// A surface that is ready to be sculpted.
 pub struct Clay {
     /// What it looks like, out of a stroke.
-    pub mesh: Arc<EditMesh>,
+    pub sculpture: Sculpture,
     pub surface: SculptSurface,
     /// What the user sculpts in place of it, once a stroke changes the faces.
     fine: Option<FineClay>,
@@ -66,7 +66,7 @@ impl Sculptor {
         if let Some(result) = self.running.as_ref().and_then(Task::take) {
             let old = std::mem::replace(&mut self.clay, result.ok());
             let is_other =
-                |clay: &Clay| !old.is_some_and(|old| has_same_faces(&old.mesh, &clay.mesh));
+                |clay: &Clay| !old.is_some_and(|old| has_same_faces(old.mesh(), clay.mesh()));
             if self.clay.as_ref().is_none_or(is_other) {
                 self.pointed = None;
             }
@@ -77,10 +77,10 @@ impl Sculptor {
             return (false, None);
         };
         let clay = self.clay.as_mut();
-        let followed = clay.and_then(|clay| clay.follow(&look, &target.mesh));
+        let followed = clay.and_then(|clay| clay.follow(&look, &target.sculpture));
         if followed.is_none() && self.running.is_none() {
             let topology = self.clay.as_ref();
-            let topology = topology.filter(|clay| has_same_faces(&clay.mesh, &target.mesh));
+            let topology = topology.filter(|clay| has_same_faces(clay.mesh(), &target.mesh));
             let topology = topology.map(|clay| clay.surface.topology().clone());
             self.running = Clay::prepare(world, &look, target, topology);
         }
@@ -150,7 +150,7 @@ impl Sculptor {
     /// * `mesh` - The mesh.
     pub fn topology(&self, mesh: &Arc<EditMesh>) -> Option<Arc<Topology>> {
         let clay = self.clay.as_ref()?;
-        Arc::ptr_eq(&clay.mesh, mesh).then(|| clay.surface.topology().clone())
+        Arc::ptr_eq(clay.mesh(), mesh).then(|| clay.surface.topology().clone())
     }
 
     /// Whether the surface is still being prepared.
@@ -166,31 +166,41 @@ impl Sculptor {
     }
 
     /// Makes a mesh of the surface once the user moved it. Returns the mesh before and this one, or `None` if nothing
-    /// changed.
-    pub fn keep(&mut self) -> Option<[Arc<EditMesh>; 2]> {
+    /// changed or if it cannot be kept.
+    pub fn keep(&mut self) -> Option<(Arc<EditMesh>, Sculpture)> {
         let clay = self.clay.as_mut()?;
         if let Some(fine) = &mut clay.fine {
             let after = Arc::new(fine.mesh());
             let has_new_faces = fine.surface.has_new_faces();
-            if !has_new_faces && is_same_sculpture(&after, &clay.mesh) {
-                fine.made = Some(clay.mesh.clone());
+            if !has_new_faces && is_same_sculpture(&after, &clay.sculpture.mesh) {
+                fine.made = Some(clay.sculpture.mesh.clone());
                 return None;
             }
             fine.made = Some(after.clone());
             self.pointed = None;
-            return Some([clay.mesh.clone(), after]);
+            let after = clay.sculpture.with(after).ok()?;
+            return Some((clay.sculpture.mesh.clone(), after));
         }
-        if is_same_sculpture(clay.surface.mesh(), &clay.mesh) {
+        if is_same_sculpture(clay.surface.mesh(), clay.mesh()) {
             return None;
         }
         clay.surface.tidy();
         let after = Arc::new(clay.surface.mesh().clone());
-        let before = std::mem::replace(&mut clay.mesh, after.clone());
-        Some([before, after])
+        let Ok(after) = clay.sculpture.with(after) else {
+            self.clay = None;
+            return None;
+        };
+        let before = std::mem::replace(&mut clay.sculpture, after.clone());
+        Some((before.mesh, after))
     }
 }
 
 impl Clay {
+    /// The mesh of the surface, out of a stroke.
+    pub fn mesh(&self) -> &Arc<EditMesh> {
+        &self.sculpture.mesh
+    }
+
     /// Prepares the surface in the background. `None` while the mesh that is drawn is another one.
     ///
     /// # Arguments
@@ -225,7 +235,10 @@ impl Clay {
         let sources = sources.map(|(corners, faces)| DrawnSource { corners, faces });
         let sources: Vec<_> = sources.collect();
         let mut clay = Self {
-            mesh: modified.mesh.clone(),
+            sculpture: Sculpture {
+                recipe: modified.recipe.clone(),
+                mesh: modified.mesh.clone(),
+            },
             drawn: DrawnSurface::new(&surface, &sources),
             names: modified.corners.keys().cloned().collect(),
             masks: Arc::default(),
@@ -295,20 +308,22 @@ impl Clay {
     /// # Arguments
     ///
     /// * `look` - What is drawn.
-    /// * `mesh` - The new version.
-    fn follow(&mut self, look: &SculptLook, mesh: &Arc<EditMesh>) -> Option<Option<MoveDrawn>> {
+    /// * `sculpture` - The new version.
+    fn follow(&mut self, look: &SculptLook, sculpture: &Sculpture) -> Option<Option<MoveDrawn>> {
+        let mesh = &sculpture.mesh;
         if self.fine.is_some() {
             return None;
         }
         let is_drawn = is(look, mesh);
-        if Arc::ptr_eq(&self.mesh, mesh) {
+        if Arc::ptr_eq(self.mesh(), mesh) {
+            self.sculpture = sculpture.clone();
             return is_drawn.then_some(None);
         }
-        let was_drawn = is(look, &self.mesh);
-        if !(is_drawn || was_drawn) || !is_drawn_alike(&self.mesh, mesh) {
+        let was_drawn = is(look, self.mesh());
+        if !(is_drawn || was_drawn) || !is_drawn_alike(self.mesh(), mesh) {
             return None;
         }
-        self.mesh = mesh.clone();
+        self.sculpture = sculpture.clone();
         let moved = self.take_back();
         Some((!is_drawn).then_some(moved))
     }
@@ -322,7 +337,7 @@ impl Clay {
     fn is_drawn(&self, object: Entity, drawn: &MeshInSculpt) -> bool {
         let is_moving = matches!(drawn.look, SculptLook::Moving);
         let is_shown = is_moving || self.made().is_none();
-        drawn.object == Some(object) && is_shown && (is_moving || is(&drawn.look, &self.mesh))
+        drawn.object == Some(object) && is_shown && (is_moving || is(&drawn.look, self.mesh()))
     }
 
     /// Moves what is drawn.
@@ -437,8 +452,8 @@ impl Clay {
 
     /// Becomes the mesh that it was out of a stroke. Returns what to move in what is drawn.
     pub fn take_back(&mut self) -> MoveDrawn {
-        let changed = self.surface.move_to(&self.mesh);
-        self.moved(changed, SculptLook::Mesh(self.mesh.clone()))
+        let changed = self.surface.move_to(&self.sculpture.mesh);
+        self.moved(changed, SculptLook::Mesh(self.sculpture.clone()))
     }
 }
 
@@ -482,5 +497,5 @@ fn is_drawn_alike(a: &EditMesh, b: &EditMesh) -> bool {
 /// * `look` - What is drawn.
 /// * `mesh` - The mesh.
 fn is(look: &SculptLook, mesh: &Arc<EditMesh>) -> bool {
-    matches!(look, SculptLook::Mesh(drawn) if Arc::ptr_eq(drawn, mesh))
+    matches!(look, SculptLook::Mesh(drawn) if Arc::ptr_eq(&drawn.mesh, mesh))
 }
