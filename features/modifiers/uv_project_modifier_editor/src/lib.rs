@@ -32,7 +32,7 @@ impl EditorPlugin for UvProjectEditor {
 
 /// How the settings are shown.
 fn look() -> ComponentLook {
-    let angle = FieldLook::new("angle", "Field of view").kind(FieldKind::Angle);
+    let angle = FieldLook::new("angle", "Angle of view").kind(FieldKind::Angle);
     let angle = angle.limits(1.0, 179.0).unit("°").decimals(1);
     ComponentLook::new(COMPONENT, Icon::Camera)
         .named("Project the UVs")
@@ -42,7 +42,7 @@ fn look() -> ComponentLook {
         .field(angle.starts_at(1.0).absent("None"))
         .field(FieldLook::new("size", "Size").decimals(3))
         .field(
-            FieldLook::new("ratio", "Width for the height")
+            FieldLook::new("ratio", "Width / height")
                 .at_least(0.001)
                 .decimals(3),
         )

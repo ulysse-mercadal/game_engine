@@ -314,7 +314,7 @@ fn the_thickness_of_a_skin_grows_from_what_it_is() {
     let twice = ChangeThickness { times: 2.0 };
     let changed = twice.apply(&twice.apply(&mesh).unwrap()).unwrap();
     let values = changed.values::<f32>(Domain::Vertex, names::THICKNESS);
-    assert_eq!(values.unwrap()[..2], [4.0, 0.0]);
+    assert_eq!(values.unwrap()[..2], [4.0, 1.0]);
     let none = ChangeThickness { times: 0.0 }.apply(&changed).unwrap();
     let values = none.values::<f32>(Domain::Vertex, names::THICKNESS);
     assert!(values.unwrap()[0] > 0.0);

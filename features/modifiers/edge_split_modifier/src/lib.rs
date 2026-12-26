@@ -1,7 +1,7 @@
 //! Takes the faces of a mesh apart along its sharp edges.
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use mesh_tools_types::{cut_edges, sharp_edges};
@@ -27,7 +27,7 @@ impl LogicPlugin for EdgeSplitPlugin {
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.edge_split")]
 pub struct EdgeSplit {
-    /// Cuts the edges where the surface turns more than this, in radians. None is cut for that without it.
+    /// Cuts the edges where the surface turns more than this, in radians, and those with more than two faces. None is cut for that without it.
     pub angle: Option<f32>,
     /// Cuts the edges that are marked as sharp.
     pub cuts_sharp: bool,
@@ -45,7 +45,7 @@ impl Default for EdgeSplit {
 impl Modifier for EdgeSplit {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let mut is_cut = match self.angle {
-            Some(angle) => sharp_edges(mesh, angle),
+            Some(angle) => turning_edges(mesh, angle),
             None => vec![false; mesh.count(Domain::Edge)],
         };
         let sharp = mesh.values::<bool>(Domain::Edge, names::SHARP);
@@ -58,4 +58,17 @@ impl Modifier for EdgeSplit {
             false => Ok(mesh.clone()),
         }
     }
+}
+
+/// The edges where the surface turns more than an angle, or where more than two faces meet.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `angle` - The angle, in radians.
+fn turning_edges(mesh: &EditMesh, angle: f32) -> Vec<bool> {
+    let topology = Topology::new(mesh);
+    let edges = (0..).zip(sharp_edges(mesh, angle));
+    let is_cut = edges.map(|(edge, turns)| turns || topology.edge_corners(edge).len() > 2);
+    is_cut.collect()
 }

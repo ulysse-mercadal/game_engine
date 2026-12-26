@@ -38,7 +38,7 @@ pub struct WeightMix {
     pub outside: f32,
     /// The weight of the vertices that are not in the other group.
     pub other_outside: f32,
-    /// Makes the lowest weight 0 and the highest one 1.
+    /// Makes the lowest weight 0 and the highest one 1, among those that change.
     pub normalizes: bool,
     /// How far weights go to their new value, from 0 to 1.
     pub strength: f32,
@@ -53,20 +53,28 @@ pub enum Mix {
     /// The other one.
     #[default]
     Replace,
+    /// The sum of both.
     Add,
+    /// The first one without the other.
     Subtract,
+    /// One times the other.
     Multiply,
+    /// The first one divided by the other. It stays the same if the other is 0.
     Divide,
     /// How far one is from the other.
     Difference,
+    /// The middle of both.
     Average,
+    /// The lowest of both.
     Lowest,
+    /// The highest of both.
     Highest,
 }
 
 /// The vertices that change.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Which {
+    /// All of them.
     All,
     /// Those of the first group.
     First,
@@ -106,12 +114,17 @@ impl Modifier for WeightMix {
         let values = amounts.map(|(vertex, amount)| {
             let old = weights.find(vertex, group);
             let other = other.and_then(|other| weights.find(vertex, other));
-            self.mixed(old, other, amount * self.strength)
+            match self.changes(old, other) {
+                true => (true, Some(self.mixed(old, other, amount * self.strength))),
+                false => (false, old),
+            }
         });
         let mut values: Vec<_> = values.collect();
         if self.normalizes {
-            normalize(&mut values);
+            let changed = values.iter_mut().filter(|(changes, _)| *changes);
+            normalize(changed.filter_map(|(_, value)| value.as_mut()).collect());
         }
+        let values: Vec<_> = values.into_iter().map(|(_, value)| value).collect();
         let mut mixed = mesh.clone();
         let weights = weights.with_group(&self.group, values);
         mixed
@@ -122,32 +135,37 @@ impl Modifier for WeightMix {
 }
 
 impl WeightMix {
-    /// The new weight of a vertex, or `None` if it is not in the first group.
+    /// Whether a vertex changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `old` - Its weight, or `None` if it is not in the first group.
+    /// * `other` - The one of the other group, or `None` if it is not in it.
+    fn changes(&self, old: Option<f32>, other: Option<f32>) -> bool {
+        match self.vertices {
+            Which::All => true,
+            Which::First => old.is_some(),
+            Which::Other => other.is_some(),
+            Which::Any => old.or(other).is_some(),
+            Which::Both => old.is_some() && other.is_some(),
+        }
+    }
+
+    /// The new weight of a vertex that changes.
     ///
     /// # Arguments
     ///
     /// * `old` - Its weight, or `None` if it is not in the first group.
     /// * `other` - The one of the other group, or `None` if it is not in it.
     /// * `amount` - How far it changes, from 0 to 1.
-    fn mixed(&self, old: Option<f32>, other: Option<f32>, amount: f32) -> Option<f32> {
-        let changes = match self.vertices {
-            Which::All => true,
-            Which::First => old.is_some(),
-            Which::Other => other.is_some(),
-            Which::Any => old.or(other).is_some(),
-            Which::Both => old.is_some() && other.is_some(),
-        };
-        if !changes {
-            return old;
-        }
+    fn mixed(&self, old: Option<f32>, other: Option<f32>, amount: f32) -> f32 {
         let start = old.unwrap_or(self.outside);
         let end = self.mix.of(start, other.unwrap_or(self.other_outside));
         let new = start + (end - start) * amount;
-        Some(if self.normalizes {
-            new
-        } else {
-            new.clamp(0.0, 1.0)
-        })
+        match self.normalizes {
+            true => new,
+            false => new.clamp(0.0, 1.0),
+        }
     }
 }
 
@@ -178,12 +196,13 @@ impl Mix {
 ///
 /// # Arguments
 ///
-/// * `values` - The weights of the vertices that are in the group.
-fn normalize(values: &mut [Option<f32>]) {
-    let known = values.iter().flatten();
+/// * `values` - The weights of the vertices that change.
+fn normalize(values: Vec<&mut f32>) {
     let nothing = [f32::INFINITY, f32::NEG_INFINITY];
-    let [low, high] = known.fold(nothing, |[low, high], it| [low.min(*it), high.max(*it)]);
-    for value in values.iter_mut().flatten() {
+    let [low, high] = values
+        .iter()
+        .fold(nothing, |[low, high], it| [low.min(**it), high.max(**it)]);
+    for value in values {
         *value = match high > low {
             true => (*value - low) / (high - low),
             false => value.clamp(0.0, 1.0),

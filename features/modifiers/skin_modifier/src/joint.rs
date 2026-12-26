@@ -127,6 +127,24 @@ impl Joint {
         self.rings[both[1]] = reversed(ring);
     }
 
+    /// Removes the corners that no face has.
+    ///
+    /// # Arguments
+    ///
+    /// * `first` - The first corner to look at. Those before stay.
+    fn remove_loose(&mut self, first: usize) {
+        for corner in (first..self.places.len()).rev() {
+            let number = corner as u32;
+            if self.faces.iter().flatten().any(|used| *used == number) {
+                continue;
+            }
+            self.places.remove(corner);
+            let after = self.faces.iter_mut().flatten();
+            let after = after.filter(|used| **used > number);
+            after.for_each(|used| *used -= 1);
+        }
+    }
+
     /// Links limbs with the smallest convex shape around their rings. The rings are far enough from the
     /// vertex, or small enough, to be sides of this shape.
     ///
@@ -163,6 +181,7 @@ impl Joint {
             Some(sides) => {
                 let numbers = |side: [u32; 3]| side.map(|corner| corner + first as u32).to_vec();
                 self.faces.extend(sides.into_iter().map(numbers));
+                self.remove_loose(rings.end);
             }
             None => {
                 self.places.truncate(rings.end);

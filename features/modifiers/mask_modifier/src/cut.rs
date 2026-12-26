@@ -1,10 +1,12 @@
 use edit_mesh_types::{EditMesh, MeshBuilder, Mix};
 use std::collections::HashMap;
 
-/// Cuts a mesh along the line where a value of its vertices goes across zero, and only keeps what is above.
+/// Cuts a mesh along the line where a value of its vertices goes across zero, and only keeps one side.
 pub struct Cut<'a> {
     mesh: &'a EditMesh,
     above: &'a [f32],
+    /// Whether each vertex stays.
+    is_kept: Vec<bool>,
     builder: MeshBuilder<'a>,
     /// The new vertex of each one that stays, or that is on the line.
     vertices: Vec<Option<u32>>,
@@ -19,14 +21,17 @@ impl<'a> Cut<'a> {
     ///
     /// * `mesh` - The mesh.
     /// * `above` - The value of each vertex.
-    pub fn new(mesh: &'a EditMesh, above: &'a [f32]) -> Self {
+    /// * `stays` - Whether a vertex with this value stays.
+    pub fn new(mesh: &'a EditMesh, above: &'a [f32], stays: impl Fn(f32) -> bool) -> Self {
+        let is_kept: Vec<_> = above.iter().map(|above| stays(*above)).collect();
         let mut builder = MeshBuilder::new(mesh);
-        let vertices = (0..).zip(above);
-        let vertices = vertices.map(|(it, above)| (*above > 0.0).then(|| builder.copy_vertex(it)));
+        let vertices = (0..).zip(&is_kept);
+        let vertices = vertices.map(|(it, is_kept)| is_kept.then(|| builder.copy_vertex(it)));
         Self {
             mesh,
             above,
             vertices: vertices.collect(),
+            is_kept,
             builder,
             middles: HashMap::new(),
         }
@@ -58,7 +63,7 @@ impl<'a> Cut<'a> {
     ///
     /// * `vertex` - The old vertex.
     fn stays(&self, vertex: u32) -> bool {
-        self.above[vertex as usize] > 0.0
+        self.is_kept[vertex as usize]
     }
 
     /// The new vertex of one that stays.
@@ -78,6 +83,9 @@ impl<'a> Cut<'a> {
     /// * `outside` - The other end.
     fn crossing(&mut self, inside: u32, outside: u32) -> (u32, f32) {
         let [high, low] = [inside, outside].map(|end| self.above[end as usize]);
+        if high == 0.0 {
+            return (self.start(inside), 0.0);
+        }
         let builder = &mut self.builder;
         if low == 0.0 {
             let vertex = &mut self.vertices[outside as usize];

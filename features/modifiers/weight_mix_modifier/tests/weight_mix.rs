@@ -78,3 +78,18 @@ fn weights_are_spread_from_zero_to_one() {
     let expected = [Some(0.0), Some(1.0), Some(0.5 / 0.75), None];
     assert_eq!(mixed(settings), expected);
 }
+
+#[test]
+fn only_the_weights_that_change_are_spread() {
+    let settings = WeightMix {
+        mix: Mix::Add,
+        vertices: Which::Both,
+        normalizes: true,
+        ..WeightMix::default()
+    };
+    let before = mixed(WeightMix {
+        strength: 0.0,
+        ..WeightMix::default()
+    });
+    assert_eq!(mixed(settings)[0], before[0]);
+}

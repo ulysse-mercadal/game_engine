@@ -57,7 +57,7 @@ pub struct DataTransfer {
     pub creases: bool,
     /// Copies the weights of edges for bevels.
     pub bevel_weights: bool,
-    /// How the copied values go with the ones of this mesh.
+    /// How the copied numbers go with the ones of this mesh. Marks, such as seams, always replace them.
     pub mixing: Mixing,
     /// How far values go to the new ones, from 0 to 1. A yes or a no changes from the half.
     pub strength: f32,
@@ -82,9 +82,13 @@ pub enum Match {
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mixing {
     #[default]
+    /// The copied one.
     Replace,
+    /// The sum of both.
     Add,
+    /// The one of this mesh without the copied one.
     Subtract,
+    /// One times the other.
     Multiply,
 }
 

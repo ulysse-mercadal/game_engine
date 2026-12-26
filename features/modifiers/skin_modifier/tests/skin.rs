@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::Vec3;
 use mesh_testing::{assert_ball, assert_closed, counts, mesh, volume};
 use modeling_types::{Modifier, Places};
@@ -18,6 +18,9 @@ fn skin(mesh: &EditMesh, radius: f32) -> EditMesh {
     let made = skin.apply(mesh, &Places::default()).unwrap();
     assert_closed(&made);
     assert!(volume(&made) > 0.0);
+    let topology = Topology::new(&made);
+    let mut vertices = 0..made.count(Domain::Vertex) as u32;
+    assert!(vertices.all(|vertex| !topology.vertex_edges(vertex).is_empty()));
     made
 }
 
@@ -175,4 +178,24 @@ fn only_branches_are_smoothed() {
         .filter(|(a, b)| a != b);
     assert_eq!(moved.count(), 12);
     assert!(round.values::<bool>(Domain::Face, names::SMOOTH).unwrap()[0]);
+}
+
+#[test]
+fn a_skin_has_no_loose_vertex() {
+    let ends = [
+        [-0.632, 0.447, -0.647],
+        [0.088, 0.550, 0.850],
+        [0.887, 0.212, -0.732],
+    ];
+    skin(&star(&ends), 0.05);
+}
+
+#[test]
+fn settings_that_are_not_numbers_are_refused() {
+    let skin = Skin {
+        branch_smoothing: f32::NAN,
+        ..Skin::default()
+    };
+    let line = star(&[[1.0, 0.0, 0.0]]);
+    assert!(skin.apply(&line, &Places::default()).is_err());
 }

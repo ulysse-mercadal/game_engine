@@ -57,8 +57,8 @@ impl Modifier for Skin {
         if (mesh.count(Domain::Edge) + mesh.count(Domain::Vertex)) * CORNERS > LARGEST {
             return Err(ModifierError::too_large());
         }
-        if !self.radius.is_finite() {
-            return Err(ModifierError::new("the radius is not a number"));
+        if !self.radius.is_finite() || !self.branch_smoothing.is_finite() {
+            return Err(ModifierError::new("a setting is not a number"));
         }
         let mut skin = Skeleton::new(mesh, self.radius).skin(self.branch_smoothing.clamp(0.0, 1.0));
         let faces = skin.values_mut::<bool>(Domain::Face, names::SMOOTH);

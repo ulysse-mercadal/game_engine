@@ -53,13 +53,22 @@ impl Modifier for Mask {
             })
             .collect();
         match self.is_smooth {
-            true => Ok(Cut::new(mesh, &above).finish()),
+            true => Ok(Cut::new(mesh, &above, |above| self.stays(above)).finish()),
             false => Ok(self.whole(mesh, &above)),
         }
     }
 }
 
 impl Mask {
+    /// Whether a vertex stays.
+    ///
+    /// # Arguments
+    ///
+    /// * `above` - How far it is above the threshold, or below for the rest.
+    fn stays(&self, above: f32) -> bool {
+        above > 0.0 || self.is_inverted && above == 0.0
+    }
+
     /// The edges and the faces that only have vertices that stay.
     ///
     /// # Arguments
@@ -67,10 +76,7 @@ impl Mask {
     /// * `mesh` - The mesh.
     /// * `above` - How far each vertex is above the threshold.
     fn whole(&self, mesh: &EditMesh, above: &[f32]) -> EditMesh {
-        let stays = |vertex: u32| match self.is_inverted {
-            true => above[vertex as usize] >= 0.0,
-            false => above[vertex as usize] > 0.0,
-        };
+        let stays = |vertex: u32| self.stays(above[vertex as usize]);
         let kept = Kept {
             vertices: (0..above.len() as u32).map(stays).collect(),
             edges: mesh

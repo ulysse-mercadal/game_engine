@@ -31,7 +31,7 @@ pub struct Build {
     pub moment: f32,
     /// When the first face appears, in seconds.
     pub starts_at: f32,
-    /// The time until everything is there, in seconds.
+    /// The time until all the faces are there, in seconds. What has no face only shows in a mesh without any.
     pub duration: f32,
     /// Makes the faces disappear, the last one first.
     pub is_reversed: bool,
