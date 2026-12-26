@@ -5,7 +5,8 @@ use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
-    Given, MeshToolLook, OperationEntry, OperationLook, Target, fade_field, menus, sections,
+    Carried, Given, MeshToolLook, OperationEntry, OperationLook, Target, fade_field, menus,
+    sections,
 };
 
 /// The setting that changes what is around the selection.
@@ -125,7 +126,7 @@ fn move_selected() -> OperationLook {
         .field(length("offset", "Distance"))
         .entry(
             entry
-                .follows_mouse()
+                .carries(Carried::Selection)
                 .again(&["mesh.slide_edges", "mesh.slide_vertices"]),
         )
 }
@@ -179,14 +180,18 @@ fn extrude() -> OperationLook {
         .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude")
         .field(length("offset", "Distance"))
-        .entry(entry.follows_mouse())
+        .entry(entry.carries(Carried::Copy))
 }
 
 fn duplicate() -> OperationLook {
     let entry = mesh("Duplicate").icon(Icon::Duplicate);
     OperationLook::new("mesh.duplicate")
         .field(length("offset", "Distance"))
-        .entry(entry.shortcut(Modifiers::SHIFT, Key::D).follows_mouse())
+        .entry(
+            entry
+                .shortcut(Modifiers::SHIFT, Key::D)
+                .carries(Carried::Copy),
+        )
 }
 
 fn smooth() -> OperationLook {

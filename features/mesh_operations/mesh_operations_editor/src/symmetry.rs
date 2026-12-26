@@ -9,15 +9,15 @@ use editor_api::{
     Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook, ToolbarPart,
 };
 use engine_api::ResourceMap;
-use engine_api::ecs::{Component, Value};
+use engine_api::ecs::{Component, Resource, Value};
 use modeling_editor_types::MODELING;
 use serde_json::json;
 
 const LABEL: &str = "Symmetry";
 const NAMES: [&str; 3] = ["x", "y", "z"];
 
-/// Changes how the operations that move vertices also move those of the other side of the mesh, the opposite
-/// way. Without any setting, turns it on along X, or off. This is not undone.
+/// Changes how moves, turns, sizes and the other deformations also change the other side of the mesh, the
+/// opposite way. What smooths, slides or jostles vertices does not follow it. Without any setting, turns it on along the last axes, or off. This is not undone.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "mesh_operations.symmetry")]
 pub struct ToggleSymmetry {
@@ -38,13 +38,29 @@ struct Sides {
     stays_on_side: bool,
 }
 
+/// The axes that it had before it was turned off.
+#[derive(Resource)]
+#[resource(id = "mesh_operations.last_axes")]
+struct LastAxes([bool; 3]);
+
+impl Default for LastAxes {
+    fn default() -> Self {
+        Self([true, false, false])
+    }
+}
+
 impl Action for ToggleSymmetry {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let mut sides = Sides::kept(ctx.session);
         let asked = [self.x, self.y, self.z];
         let is_toggle = asked == [None; 3] && self.stays_on_side.is_none();
+        let last = ctx.session.get_or_default::<LastAxes>();
+        if sides.is_on() {
+            last.0 = sides.axes;
+        }
         sides.axes = match is_toggle {
-            true => [!sides.is_on(), false, false],
+            true if sides.is_on() => [false; 3],
+            true => last.0,
             false => [0, 1, 2].map(|axis| asked[axis].unwrap_or(sides.axes[axis])),
         };
         sides.stays_on_side = self.stays_on_side.unwrap_or(sides.stays_on_side);

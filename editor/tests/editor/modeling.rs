@@ -2042,6 +2042,103 @@ fn an_object_stops_on_another_one() {
     no_message(&window);
 }
 
+/// The magnet can be turned on once the object is far from where it was.
+#[test]
+fn a_magnet_that_comes_late_stops_at_the_same_place() {
+    let place = |is_late: bool| {
+        let mut window = edit_cube();
+        window.hover_at(OVER);
+        press(&mut window, Modifiers::NONE, Key::Tab);
+        check_option(&mut window, "Aimant", "Sommets");
+        window.hover_at(OVER);
+        press(&mut window, Modifiers::SHIFT, Key::D);
+        for key in [Key::X, Key::Num3, Key::Enter, Key::G] {
+            press(&mut window, Modifiers::NONE, key);
+        }
+        let set = |window: &mut Window| {
+            let settings = window.state_mut().session();
+            settings.get_or_default::<ToolSettings>().is_snapping = true;
+        };
+        if !is_late {
+            set(&mut window);
+        }
+        window.hover_at(OVER + vec2(120.0, 90.0));
+        window.run_steps(2);
+        set(&mut window);
+        window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+        window.run_steps(2);
+        press(&mut window, Modifiers::NONE, Key::Enter);
+        let copy = main_object(&mut window);
+        let world = window.state().world();
+        world.get::<Transform>(copy).unwrap().translation
+    };
+    let (late, early) = (place(true), place(false));
+    assert!(late.distance(early) < 1e-5, "{late} is not {early}");
+    assert!(late.distance(Vec3::X * 3.0) > 1.0);
+}
+
+/// A copy of a corner goes on another corner of what stays there.
+#[test]
+fn a_copy_stops_on_its_original() {
+    let mut window = edit_cube();
+    check_option(&mut window, "Aimant", "Sommets");
+    click(&mut window, "Aimant");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::SHIFT, Key::D);
+    window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let mesh = mesh(&mut window);
+    let place = Vec3::new(-0.5, 0.5, 0.5);
+    let there = mesh.positions().iter();
+    let there = there.filter(|it| it.distance(place) < 1e-5).count();
+    assert_eq!((mesh.count(Domain::Vertex), there), (16, 2));
+}
+
+/// A size does not follow the magnet, whatever is under the mouse.
+#[test]
+fn only_what_goes_somewhere_stops_on_a_mesh() {
+    let mut window = edit_cube();
+    check_option(&mut window, "Aimant", "Sommets");
+    let sized = |window: &mut Window| {
+        click_at(window, CORNER);
+        window.hover_at(CORNER);
+        press(window, Modifiers::COMMAND, Key::B);
+        window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+        window.run_steps(2);
+        press(window, Modifiers::NONE, Key::Enter);
+        let after = mesh(window);
+        undo(window);
+        after
+    };
+    let free = sized(&mut window);
+    check_option(&mut window, "Aimant", "Pas de la grille");
+    click(&mut window, "Aimant");
+    let settings = window.state_mut().session();
+    settings.get_or_default::<ToolSettings>().snap.distance = 1e-6;
+    let held = sized(&mut window);
+    let places = free.positions().iter().zip(held.positions());
+    assert!(places.clone().all(|(a, b)| a.distance(*b) < 1e-3));
+}
+
+/// Something else that the user opens closes the window, even under a list.
+#[test]
+fn a_window_does_not_stay_under_another_menu() {
+    let mut window = edit_cube();
+    let button = "Déplacer aussi autour de la sélection";
+    click(&mut window, &format!("Options : {button}"));
+    let list = |window: &mut Window, name: &str| {
+        window.get_by_role_and_label(Role::ComboBox, name).click();
+        window.run_steps(3);
+    };
+    list(&mut window, "Atténuation");
+    assert!(window.query_by_label("Constante").is_some());
+    list(&mut window, "Point de pivot");
+    assert!(window.query_by_label("Atténuation").is_none());
+    assert!(window.query_by_label("Centre de la boîte").is_some());
+}
+
 #[test]
 fn both_sides_of_a_mesh_move_at_once() {
     let mut window = edit_cube();

@@ -2,7 +2,7 @@
 
 use crate::magnet::Stops;
 use crate::motion::{End, Motion};
-use crate::targets::{Sight, Targets};
+use crate::targets::{Sight, Targets, with_children};
 use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Mat3, Vec3};
@@ -12,6 +12,7 @@ use scene_editor_types::{
     ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, ToolContext, place_objects,
 };
 use scene_types::{GlobalTransform, Transform};
+use std::collections::HashMap;
 
 /// A size of 0 could not be changed anymore.
 const SMALLEST: f32 = 0.001;
@@ -30,6 +31,10 @@ pub struct ObjectDrag {
     motion: Motion,
     /// Of the main object.
     place: Affine3A,
+    /// The point that the user chose to turn around, even for a movement.
+    pivot: Vec3,
+    /// The objects with what is below them, where they were.
+    moving: HashMap<Entity, Affine3A>,
     /// What a movement can stop on, once it is looked for.
     targets: Option<Targets>,
 }
@@ -77,13 +82,21 @@ impl ObjectDrag {
         let cursor = ctx.session.get_or_default::<Cursor>().0;
         let pivot = *ctx.session.get_or_default::<Pivot>();
         let places = objects.iter().map(ObjectBefore::position);
-        let center = pivot.around(places, Some(place.translation.into()), cursor);
+        let active = Some(place.translation.into());
+        let pivot = pivot.around(places.clone(), active, cursor);
+        let center = match kind {
+            Kind::Move => Pivot::Middle.around(places, None, cursor),
+            Kind::Turn | Kind::Resize => pivot,
+        };
+        let moving = with_children(ctx.world, objects.iter().map(|it| it.entity));
         Some(Self {
             kind,
             label,
             objects,
             motion: Motion::new(center, pointer),
             place,
+            pivot,
+            moving,
             targets: None,
         })
     }
@@ -176,14 +189,15 @@ impl ObjectDrag {
         let magnet = stops.map(|stops| stops.magnet);
         let magnet = magnet.filter(|it| it.finds_meshes() && self.kind == Kind::Move);
         let Some(magnet) = magnet else {
-            self.targets = None;
+            self.targets.iter_mut().for_each(Targets::let_go);
             return gesture;
         };
         let targets = self.targets.get_or_insert_with(|| {
-            let objects: Vec<_> = self.objects.iter().map(|it| it.entity).collect();
-            Targets::of_objects(ctx.world, &objects, self.place.translation.into())
+            let active = self.place.translation.into();
+            Targets::of_objects(ctx.world, &self.moving, self.pivot, active)
         });
         let sight = Sight {
+            world: ctx.world,
             projection: ctx.projection,
             sees_through: false,
             pointer: self.motion.pointer(),

@@ -32,6 +32,8 @@ pub struct Drag {
     error: Option<String>,
     motion: Motion,
     aim: Aim,
+    /// The point that the user chose to turn around, in the world, even for an operation that does not turn.
+    pivot: Vec3,
     /// The last selected element, in the world.
     active: Option<Vec3>,
     /// What the movement can stop on, once it is looked for.
@@ -70,15 +72,15 @@ impl Drag {
         pointer: Pos2,
         selects: Domain,
     ) -> Option<Self> {
+        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        let cursor = edited.place.inverse().transform_point3(cursor);
+        let pivot = *ctx.session.get_or_default::<Pivot>();
+        let pivot = pivot.in_mesh(&edited.mesh, selects, cursor);
         let center = match settings.get("center").is_some() {
-            true => {
-                let cursor = ctx.session.get_or_default::<Cursor>().0;
-                let cursor = edited.place.inverse().transform_point3(cursor);
-                let pivot = *ctx.session.get_or_default::<Pivot>();
-                pivot.in_mesh(&edited.mesh, selects, cursor)
-            }
+            true => pivot,
             false => Selection::of(&edited.mesh).center(&edited.mesh),
         };
+        let pivot = edited.place.transform_point3(pivot);
         let active = active_place(&edited.mesh, selects);
         let active = active.map(|active| edited.place.transform_point3(active));
         let center = edited.place.transform_point3(center);
@@ -98,6 +100,7 @@ impl Drag {
             error: None,
             motion: Motion::new(center, pointer),
             aim,
+            pivot,
             active,
             targets: None,
         };
@@ -239,14 +242,16 @@ impl Drag {
         sees_through: bool,
     ) -> Gesture {
         let magnet = stops.map(|stops| stops.magnet);
-        let Some(magnet) = magnet.filter(Magnet::finds_meshes) else {
-            self.targets = None;
+        let magnet = magnet.filter(Magnet::finds_meshes);
+        let Some((magnet, carried)) = magnet.zip(self.choice.entry.carried) else {
+            self.targets.iter_mut().for_each(Targets::let_go);
             return gesture;
         };
-        let targets = self
-            .targets
-            .get_or_insert_with(|| Targets::of_mesh(ctx.world, &self.edited, self.active));
+        let targets = self.targets.get_or_insert_with(|| {
+            Targets::of_mesh(ctx.world, &self.edited, carried, self.pivot, self.active)
+        });
         let sight = Sight {
+            world: ctx.world,
             projection: ctx.projection,
             sees_through,
             pointer: self.motion.pointer(),

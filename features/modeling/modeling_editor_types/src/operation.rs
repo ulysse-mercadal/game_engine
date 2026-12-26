@@ -50,6 +50,9 @@ pub struct OperationEntry {
     pub preset: Vec<(&'static str, Value)>,
     /// Whether the user moves the mouse to choose the settings, then clicks.
     pub follows_mouse: bool,
+    /// What goes with the mouse, if the operation takes something from a place to another one. The magnet of the
+    /// workspace can then stop it on a mesh.
+    pub carried: Option<Carried>,
     /// What gives a value to one of the settings when it starts.
     pub target: Option<Target>,
     /// Settings that get what the user sees when it starts.
@@ -65,6 +68,15 @@ pub struct OperationEntry {
     /// The names of the settings that the mouse gives, once the user holds the operation as a tool or draws
     /// the shape. They are not in the panel of the tool.
     pub by_mouse: &'static [&'static str],
+}
+
+/// What an operation takes from a place to another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Carried {
+    /// The selection, which is not where it was anymore.
+    Selection,
+    /// A copy of the selection, or something that stays linked to it.
+    Copy,
 }
 
 /// What an operation works on, apart from the selection.
@@ -292,6 +304,7 @@ impl OperationEntry {
             is_for_objects: false,
             preset: Vec::new(),
             follows_mouse: false,
+            carried: None,
             target: None,
             given: Vec::new(),
             result: None,
@@ -393,6 +406,18 @@ impl OperationEntry {
     #[must_use]
     pub fn follows_mouse(mut self) -> Self {
         self.follows_mouse = true;
+        self
+    }
+
+    /// Lets the user take something to another place with the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `carried` - What goes there.
+    #[must_use]
+    pub fn carries(mut self, carried: Carried) -> Self {
+        self.follows_mouse = true;
+        self.carried = Some(carried);
         self
     }
 
