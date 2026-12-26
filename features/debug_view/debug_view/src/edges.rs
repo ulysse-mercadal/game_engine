@@ -6,7 +6,7 @@ use render_api::{ExtractContext, Extractor, RenderError};
 use scene_types::{DrawnMeshes, Mesh, MeshInstance};
 use std::collections::HashMap;
 
-/// The sides of the triangles of each mesh, by revision of the asset.
+/// The sides of the triangles of each mesh, by origin of the asset.
 ///
 /// OpenGL cannot draw the sides of triangles on its own, so they are sent as lines.
 #[derive(Resource, Default)]
@@ -35,14 +35,16 @@ impl Extractor for ExtractEdges {
         let computed = ctx.world.query::<&DrawnMeshes>();
         let computed = computed.iter().flat_map(|meshes| &meshes.0);
         for object in instances.iter().chain(computed) {
-            let Some((mesh, revision)) = assets.get_with_revision::<Mesh>(&object.mesh) else {
+            let name = &object.mesh;
+            let mesh = assets.get::<Mesh>(name);
+            let Some((mesh, origin)) = mesh.zip(assets.origin::<Mesh>(name)) else {
                 continue;
             };
-            if used.contains_key(&revision) {
+            if used.contains_key(&origin) {
                 continue;
             }
-            let edges = old.remove(&revision).or_else(|| upload(ctx.device, mesh));
-            used.extend(edges.map(|edges| (revision, edges)));
+            let edges = old.remove(&origin).or_else(|| upload(ctx.device, mesh));
+            used.extend(edges.map(|edges| (origin, edges)));
         }
         ctx.inputs.insert(SceneEdges(used));
         Ok(())

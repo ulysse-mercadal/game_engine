@@ -162,6 +162,7 @@ impl Bender {
             index_count: source.index_count,
             bounds: Sphere::default(),
             revision: source.revision,
+            edits: 0,
         });
         Shape {
             mesh,

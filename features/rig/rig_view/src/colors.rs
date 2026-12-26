@@ -66,10 +66,10 @@ fn update(ctx: &ExtractContext, old: Option<Colors>) -> Option<Colors> {
     let modified = ctx.world.resource::<ModifiedMeshes>()?;
     let modified = modified.0.get(&painted.object)?.clone();
     let assets = ctx.world.resource::<Assets>()?;
-    let drawn = modified.sources.iter().filter_map(|(name, vertices)| {
-        let (_, revision) = assets.get_with_revision::<Mesh>(name)?;
-        Some((revision, vertices))
-    });
+    let drawn = modified
+        .sources
+        .iter()
+        .filter_map(|(name, vertices)| Some((assets.origin::<Mesh>(name)?, vertices)));
     let drawn: Vec<_> = drawn.collect();
     let is_known = |old: &Colors| {
         let mut drawn = drawn.iter();
