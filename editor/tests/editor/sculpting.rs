@@ -21,7 +21,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 const SCULPTURE: &str = "Sculpture";
-const PATH: &str = "models/ball.mesh";
+pub const PATH: &str = "models/ball.mesh";
 /// The middle of the view, where the ball is.
 pub const CENTER: Pos2 = pos2(700.0, 450.0);
 

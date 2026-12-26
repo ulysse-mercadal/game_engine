@@ -39,8 +39,16 @@ impl Panel for BrushPanel {
             missing_field(ui, ctx, missing);
         }
         let settings = ctx.session.get_or_default::<SculptSettings>();
-        if let Some(tool) = settings.area.held(ctx.extensions) {
+        if let Some(tool) = settings.held_area(ctx.extensions) {
             return area_fields(ui, &tool, settings);
+        }
+        if let Some(filter) = settings.held_filter(ctx.extensions) {
+            let id = ui.scope_id().with("filter");
+            Block::new(id, Icon::Filter, tr("Filter of the shape")).show(ui, |ui| {
+                caption(ui, tr(filter.help));
+                settings.filter.fields(ui, ctx.extensions, &filter);
+            });
+            return;
         }
         let Some(kind) = settings.kind(ctx.extensions) else {
             return caption(ui, tr("No plugin has a brush."));

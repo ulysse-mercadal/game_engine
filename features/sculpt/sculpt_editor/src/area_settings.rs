@@ -1,15 +1,12 @@
 use crate::brush_panel::switch;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Property, segments, tr};
-use engine_api::Extensions;
-use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
+use sculpt_editor_types::{AreaShape, AreaTool};
 use std::collections::HashMap;
 
 /// What the user chose for the tools that work on a part of the view.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AreaSettings {
-    /// Id of the tool that they hold. `None` while they hold a brush.
-    pub tool: Option<String>,
     /// What they draw, if the tool can use it.
     pub shape: AreaShape,
     pub is_outside: bool,
@@ -20,16 +17,6 @@ pub struct AreaSettings {
 }
 
 impl AreaSettings {
-    /// The tool that the user holds. `None` for a brush.
-    ///
-    /// # Arguments
-    ///
-    /// * `extensions` - What the plugins provide.
-    pub fn held(&self, extensions: &Extensions) -> Option<AreaTool> {
-        let id = self.tool.as_ref()?;
-        area_tools(extensions).into_iter().find(|it| it.id == id)
-    }
-
     /// Lets the user change how a tool works.
     ///
     /// # Arguments

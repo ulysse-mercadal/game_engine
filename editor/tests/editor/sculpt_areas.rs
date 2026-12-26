@@ -39,7 +39,7 @@ fn drag(window: &mut Window, modifiers: Modifiers, from: Vec2, to: Vec2) {
 /// * `modifiers` - The keys that are held.
 /// * `place` - Where it goes, from the middle of the view.
 /// * `pressed` - Whether the button goes down or up. `None` if it stays as it is.
-fn move_to(window: &mut Window, modifiers: Modifiers, place: Vec2, pressed: Option<bool>) {
+pub fn move_to(window: &mut Window, modifiers: Modifiers, place: Vec2, pressed: Option<bool>) {
     let pos = CENTER + place;
     window.hover_at(pos);
     let events = &mut window.input_mut().events;
@@ -71,7 +71,7 @@ fn choose_shape(window: &mut Window, shape: &str) {
 ///
 /// * `window` - The window of the editor.
 /// * `tool` - What the user reads.
-fn click_tool(window: &mut Window, tool: &str) {
+pub fn click_tool(window: &mut Window, tool: &str) {
     let tools = window.get_all_by_role_and_label(Role::Button, tool);
     let tool = tools.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
     tool.unwrap().click();
