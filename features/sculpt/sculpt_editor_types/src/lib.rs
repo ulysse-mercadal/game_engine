@@ -24,8 +24,6 @@ pub struct SculptBrushKind {
     pub reach: Reach,
     /// See [`passes`](sculpt_types::SculptBrush::passes).
     pub passes: u32,
-    /// See [`settles`](sculpt_types::SculptBrush::settles).
-    pub settles: bool,
     /// The names of what it does and of the opposite, if it can do both.
     pub ways: Option<[&'static str; 2]>,
     /// What the user finds first.

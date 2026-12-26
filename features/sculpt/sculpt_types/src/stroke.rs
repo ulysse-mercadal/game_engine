@@ -23,9 +23,6 @@ pub struct SculptBrush {
     pub reach: Reach,
     /// How many times it does its effect each time that it touches the surface.
     pub passes: u32,
-    /// Whether the effect goes toward a place. Two sides of a symmetry that both touch a vertex do not go past it
-    /// then.
-    pub settles: bool,
     pub falloff: Falloff,
     /// See [`Dab::strength`].
     pub strength: f32,
@@ -160,7 +157,8 @@ impl SculptStroke {
         held.collect()
     }
 
-    /// Where the vertices go, with what all the sides do together.
+    /// Where the vertices go. Where several sides of a symmetry touch the same one, it is between what each of them
+    /// does, closer to the strongest, so that the middle is not done twice and stays smooth.
     ///
     /// # Arguments
     ///
@@ -180,13 +178,10 @@ impl SculptStroke {
             changes.sort_by_key(|change| change.vertex);
         }
         let moves = changes.chunk_by(|a, b| a.vertex == b.vertex).map(|all| {
-            let by: Vec3 = all.iter().map(|change| change.by).sum();
+            let by: Vec3 = all.iter().map(|change| change.by * change.weight).sum();
             let weight: f32 = all.iter().map(|change| change.weight).sum();
-            let most = match self.brush.settles {
-                true => weight.max(1.0),
-                false => 1.0,
-            };
-            (all[0].vertex, all[0].from + by / most)
+            let by = by / weight.max(f32::MIN_POSITIVE);
+            (all[0].vertex, all[0].from + by)
         });
         moves.filter(|(_, place)| place.is_finite()).collect()
     }

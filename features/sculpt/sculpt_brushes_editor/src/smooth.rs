@@ -19,7 +19,6 @@ pub const ALL: [SculptBrushKind; 1] = [SculptBrushKind {
     effect: |sample, dab| (sample.around - sample.position) * dab.strength,
     reach: Reach::Below,
     passes: 4,
-    settles: true,
     ways: None,
     defaults: SculptDefaults {
         strength: 0.5,

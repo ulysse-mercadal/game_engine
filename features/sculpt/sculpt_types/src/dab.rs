@@ -54,7 +54,7 @@ pub struct SculptSample {
     pub position: Vec3,
     /// Where the surface looks there.
     pub normal: Vec3,
-    /// The middle of its neighbors. A vertex on a border only looks at those of the border.
+    /// The middle of its neighbors. A vertex on a border only looks at those of the border, and a corner stays there.
     pub around: Vec3,
 }
 

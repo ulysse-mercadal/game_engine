@@ -20,7 +20,6 @@ pub const ALL: [SculptBrushKind; 1] = [SculptBrushKind {
     effect: draw,
     reach: Reach::Below,
     passes: 1,
-    settles: false,
     ways: Some(["Raise", "Dig"]),
     defaults: SculptDefaults {
         strength: 0.5,

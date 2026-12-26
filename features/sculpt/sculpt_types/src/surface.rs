@@ -122,25 +122,34 @@ impl SculptSurface {
     /// * `vertex` - The vertex.
     pub fn sample(&self, vertex: u32) -> SculptSample {
         let position = self.position(vertex);
-        let is_border = |edge: &u32| self.topology.edge_faces(*edge).count() < 2;
-        let edges = self.topology.vertex_edges(vertex).iter();
-        let edges = edges.map(|edge| (is_border(edge), self.mesh.edges()[*edge as usize]));
-        let other = |[a, b]: [u32; 2]| self.position(if a == vertex { b } else { a });
-        let nothing = [(Vec3::ZERO, 0.0); 2];
-        let [inside, border] = edges.fold(nothing, |mut sums, (is_border, edge)| {
-            let (sum, count) = &mut sums[usize::from(is_border)];
-            *sum += other(edge);
-            *count += 1.0;
-            sums
-        });
-        let (sum, count) = if border.1 > 0.0 { border } else { inside };
         SculptSample {
             position,
             normal: self.normal(vertex),
-            around: match count > 0.0 {
-                true => sum / count,
-                false => position,
-            },
+            around: self.around(vertex).unwrap_or(position),
+        }
+    }
+
+    /// The middle of the neighbors of a vertex, without the edges that have no face. On a border, only those along the
+    /// border count. `None` for a corner of the border, and for what has no neighbor.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    fn around(&self, vertex: u32) -> Option<Vec3> {
+        let mut sums = [(Vec3::ZERO, 0); 2];
+        for edge in self.topology.vertex_edges(vertex) {
+            let faces = self.topology.edge_faces(*edge).count();
+            let [a, b] = self.mesh.edges()[*edge as usize];
+            let other = self.position(if a == vertex { b } else { a });
+            let (sum, count) = &mut sums[usize::from(faces == 1)];
+            if faces > 0 {
+                *sum += other;
+                *count += 1;
+            }
+        }
+        match sums {
+            [(_, 0), (_, 0..=2)] => None,
+            [(sum, count), (_, 0)] | [_, (sum, count)] => Some(sum / count as f32),
         }
     }
 
