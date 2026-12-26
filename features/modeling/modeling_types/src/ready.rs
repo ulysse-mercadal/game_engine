@@ -36,7 +36,7 @@ impl ReadyKey {
     ///
     /// * `source` - The mesh that is edited.
     pub fn new(source: &EditMesh) -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
+        Self(START_OF_HASH)
             .with(env!("CARGO_PKG_VERSION").as_bytes())
             .with(&source.without_tools().to_bytes())
     }
@@ -67,6 +67,9 @@ impl ReadyKey {
         Self(mixed(self.0, bytes))
     }
 }
+
+/// The number that the FNV-1a hash starts with.
+pub(crate) const START_OF_HASH: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// Mixes bytes in a number, with the FNV-1a hash.
 ///

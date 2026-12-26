@@ -53,7 +53,10 @@ impl Modifier for Mask {
             })
             .collect();
         match self.is_smooth {
-            true => Ok(Cut::new(mesh, &above, |above| self.stays(above)).finish()),
+            true => {
+                let cut = Cut::new(mesh, &above, |above| self.stays(above));
+                Ok(cut.in_one_piece(self.is_inverted).finish())
+            }
             false => Ok(self.whole(mesh, &above)),
         }
     }
