@@ -4,8 +4,8 @@ use mesh_detail_types::Detail;
 use mesh_testing::{assert_closed, ball, grid, volume};
 use scene_types::{Mesh, MeshChange, Vertex};
 use sculpt_types::{
-    DabPlace, DrawnSource, FineDrawn, FineSurface, Footprint, Guard, PenUse, Reach, SculptBrush,
-    SculptPlane, SculptStroke, SculptSurface, SculptSymmetry,
+    DabPlace, DrawnSource, FineDrawn, FineSurface, Footprint, Guard, Paint, PenUse, Reach,
+    SculptBrush, SculptPlane, SculptStroke, SculptSurface, SculptSymmetry,
 };
 use std::collections::BTreeMap;
 
@@ -25,6 +25,7 @@ const RAISE: SculptBrush = SculptBrush {
     own: [0.0; 2],
     reads_start: false,
     builds_up: true,
+    paint: Paint::WHITE,
     pen: PenUse {
         strength: false,
         radius: false,

@@ -7,7 +7,7 @@ use crate::pieces::{Piece, cut};
 use crate::places::{Bounds, Places, Zone};
 use crate::sculpture::neighbors;
 use edit_mesh_types::{AttributeValue, Domain, EditMesh, Topology, names};
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use mesh_tools_types::{Ray, in_parallel, parts};
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
@@ -185,6 +185,75 @@ impl SculptSurface {
         }
     }
 
+    /// The color over the material at a vertex, see [`names::COLOR`]. The mean of its corners if they have their own.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn color(&self, vertex: u32) -> Vec4 {
+        let Some(paint) = self.mesh.paint() else {
+            return Vec4::ZERO;
+        };
+        if !paint.is_by_corner() {
+            return paint.at(0, vertex);
+        }
+        let corners = self.topology.vertex_corners(vertex);
+        let sum: Vec4 = corners.iter().map(|corner| paint.at(*corner, vertex)).sum();
+        sum / corners.len().max(1) as f32
+    }
+
+    /// What has the color of a vertex: the vertex itself, or its corners if they have their own.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn colored(&self, vertex: u32) -> impl Iterator<Item = u32> + '_ {
+        let is_by_corner = self.mesh.paint().is_some_and(|it| it.is_by_corner());
+        let corners = is_by_corner.then(|| self.topology.vertex_corners(vertex));
+        let own = (!is_by_corner).then_some(vertex);
+        corners.into_iter().flatten().copied().chain(own)
+    }
+
+    /// The color of a vertex or of a corner.
+    ///
+    /// # Arguments
+    ///
+    /// * `element` - One of what is [`colored`](Self::colored).
+    pub(crate) fn own_color(&self, element: u32) -> Vec4 {
+        let paint = self.mesh.paint();
+        paint.map_or(Vec4::ZERO, |paint| paint.at(element, element))
+    }
+
+    /// Changes colors. Returns the vertices that look different, where one can be several times.
+    ///
+    /// # Arguments
+    ///
+    /// * `changes` - What is [`colored`](Self::colored), with its new color.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have one of these elements.
+    pub fn set_colors(&mut self, changes: &[(u32, Vec4)]) -> Vec<u32> {
+        if changes.is_empty() {
+            return Vec::new();
+        }
+        let is_by_corner = self.mesh.paint().is_some_and(|it| it.is_by_corner());
+        let domain = match is_by_corner {
+            true => Domain::Corner,
+            false => Domain::Vertex,
+        };
+        let colors = self.mesh.values_mut::<Vec4>(domain, names::COLOR);
+        for (element, color) in changes {
+            colors[*element as usize] = *color;
+        }
+        let elements = changes.iter().map(|(element, _)| *element);
+        let vertices = elements.map(|element| match is_by_corner {
+            true => self.mesh.corner_vertex(element),
+            false => element,
+        });
+        vertices.collect()
+    }
+
     /// The number of the part of the mesh that has a vertex. Two parts share nothing.
     ///
     /// # Arguments
@@ -304,7 +373,7 @@ impl SculptSurface {
         middle_along_groups(&self.mesh, &self.topology, self.groups()?, vertex, places)
     }
 
-    /// Forgets the mask if all the vertices are free, and the groups if no face is in one.
+    /// Forgets the mask if all the vertices are free, the groups if no face is in one, and the colors if there are none.
     pub fn tidy(&mut self) {
         let mask = self.mask();
         if mask.is_some_and(|mask| mask.iter().all(|value| *value == 0.0)) {
@@ -313,6 +382,12 @@ impl SculptSurface {
         let groups = self.groups();
         if groups.is_some_and(|groups| groups.iter().all(|group| *group == 0)) {
             self.mesh.remove_values(Domain::Face, names::GROUP);
+        }
+        for domain in [Domain::Vertex, Domain::Corner] {
+            let colors = self.mesh.values::<Vec4>(domain, names::COLOR);
+            if colors.is_some_and(|colors| colors.iter().all(|color| *color == Vec4::ZERO)) {
+                self.mesh.remove_values(domain, names::COLOR);
+            }
         }
     }
 
@@ -345,8 +420,15 @@ impl SculptSurface {
         let places = (0..).zip(mesh.positions());
         let moves = places.filter(|(vertex, place)| self.position(*vertex) != **place);
         let moves: Vec<_> = moves.map(|(vertex, place)| (vertex, *place)).collect();
+        let corners = self.take::<Vec4>(mesh, Domain::Corner, names::COLOR);
+        let corners = corners
+            .iter()
+            .map(|corner| self.mesh.corner_vertex(*corner));
+        let mut colored: Vec<_> = corners.collect();
+        colored.extend(self.take::<Vec4>(mesh, Domain::Vertex, names::COLOR));
         SculptChange {
             moved: self.move_vertices(&moves),
+            colored,
             masked: self.take::<f32>(mesh, Domain::Vertex, names::MASK),
             grouped: self.take::<i32>(mesh, Domain::Face, names::GROUP),
         }

@@ -64,6 +64,9 @@ pub struct SculptBrushKind {
     pub detail: DetailUse,
     /// What it needs of the plane, for the user to only see the settings that count.
     pub plane_use: PlaneUse,
+    /// Whether it lays the [color](sculpt_types::Paint) that the user chose. It lays the second one in place of doing the
+    /// opposite.
+    pub uses_color: bool,
     /// The names of what it does and of the opposite, if it can do both.
     pub ways: Option<[&'static str; 2]>,
     /// What only this brush has. The effect finds their values in [`own`](Dab::own).
@@ -147,6 +150,8 @@ pub struct SculptDefaults {
     pub plane: SculptPlane,
     /// See [`builds_up`](sculpt_types::SculptBrush::builds_up).
     pub builds_up: bool,
+    /// Whether it goes on while the button is down and the mouse stays in place.
+    pub goes_on: bool,
     /// Whether it does the second of its [`ways`](SculptBrushKind::ways).
     pub is_inverted: bool,
 }
@@ -183,6 +188,7 @@ impl SculptBrushKind {
             needs_motion: false,
             detail: DetailUse::Chosen,
             plane_use: PlaneUse::Plane,
+            uses_color: false,
             ways: None,
             own: &[],
             defaults: SculptDefaults::USUAL,
@@ -212,6 +218,7 @@ impl SculptDefaults {
         smoothing: 0.0,
         plane: SculptPlane::USUAL,
         builds_up: false,
+        goes_on: false,
         is_inverted: false,
     };
 }

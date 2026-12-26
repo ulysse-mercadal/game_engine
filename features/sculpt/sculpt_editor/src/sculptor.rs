@@ -305,8 +305,7 @@ impl Clay {
             return is_drawn.then_some(None);
         }
         let was_drawn = is(look, &self.mesh);
-        if !(is_drawn || was_drawn) || !self.mesh.is_moved_copy(mesh, &[names::MASK, names::GROUP])
-        {
+        if !(is_drawn || was_drawn) || !is_drawn_alike(&self.mesh, mesh) {
             return None;
         }
         self.mesh = mesh.clone();
@@ -333,20 +332,24 @@ impl Clay {
     /// * `changed` - What changed.
     /// * `look` - What is drawn then.
     pub fn moved(&mut self, changed: SculptChange, look: SculptLook) -> MoveDrawn {
-        let changed = [changed.moved, changed.masked, changed.grouped];
-        let [moved, masked, grouped] = changed.map(once);
+        let changed = [
+            changed.moved,
+            changed.colored,
+            changed.masked,
+            changed.grouped,
+        ];
+        let [moved, colored, masked, grouped] = changed.map(once);
         self.redraw_mask(&masked);
         self.redraw_groups(&grouped);
         let moves = self.drawn.redraw(&self.surface, &moved);
-        MoveDrawn {
-            meshes: self
-                .names
-                .iter()
-                .cloned()
-                .zip(moves.into_iter().map(MeshChange::Moves))
-                .collect(),
-            look,
+        let moves = moves.into_iter().map(MeshChange::Moves);
+        let mut meshes: Vec<_> = self.names.iter().cloned().zip(moves).collect();
+        if !colored.is_empty() {
+            let colors = self.drawn.recolor(&self.surface, &colored);
+            let colors = colors.into_iter().map(MeshChange::Colors);
+            meshes.extend(self.names.iter().cloned().zip(colors));
         }
+        MoveDrawn { meshes, look }
     }
 
     /// Lets a stroke change the faces from now on. The surface has to be prepared again after it. Returns what to draw
@@ -457,7 +460,19 @@ fn once(mut vertices: Vec<u32>) -> Vec<u32> {
 /// * `a` - A version.
 /// * `b` - The other one.
 fn has_same_faces(a: &EditMesh, b: &EditMesh) -> bool {
-    a.is_moved_copy(b, &[names::MASK, names::GROUP, names::HIDDEN])
+    a.is_moved_copy(b, &[names::MASK, names::GROUP, names::HIDDEN, names::COLOR])
+}
+
+/// Whether two versions of a mesh are drawn with the same vertices, that only have other places or colors.
+///
+/// # Arguments
+///
+/// * `a` - A version.
+/// * `b` - The other one.
+fn is_drawn_alike(a: &EditMesh, b: &EditMesh) -> bool {
+    let [a_by_corner, b_by_corner] = [a, b].map(|mesh| mesh.paint().map(|it| it.is_by_corner()));
+    a_by_corner.unwrap_or_default() == b_by_corner.unwrap_or_default()
+        && a.is_moved_copy(b, &[names::MASK, names::GROUP, names::COLOR])
 }
 
 /// Whether what is drawn is a mesh.

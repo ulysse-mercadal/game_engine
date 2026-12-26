@@ -4,7 +4,7 @@ use crate::cursor::Cursor;
 use crate::detail::StrokeDetail;
 use crate::guards::{GuardInUse, guards_of};
 use crate::plane;
-use crate::settings::{BrushSettings, SculptSettings};
+use crate::settings::{BrushSettings, SculptSettings, color_modes};
 use crate::symmetry_panel;
 use crate::target::{Space, Target};
 use crate::texture::{self, BrushTexture, View};
@@ -60,7 +60,9 @@ pub struct Sculpt {
     /// `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`, `snake`,
     /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pose`, `border`, `pinch`. These protect from the others: `mask`,
     /// `smooth_mask`. These put faces together: `group`, `relax_groups`. These leave the shape as it is: `density` changes
-    /// how fine the faces are, `slide` and `gather` move them. They all start with `sculpt.`. Other plugins can add more.
+    /// how fine the faces are, `slide` and `gather` move them. These change the colors over the material: `paint_soft`,
+    /// `paint_hard`, `paint_square`, `airbrush`, `blend_soft`, `blend_hard`, `blend_square`, `blur`, `smear`. They all
+    /// start with `sculpt.`. Other plugins can add more.
     pub brush: String,
     /// Where the brush goes, in the world, in order. A brush that takes the surface along holds what is around the
     /// first one, and leaves it at the last one.
@@ -80,6 +82,10 @@ pub struct Sculpt {
     /// Between two points, as a part of the width of the brush: each one does less if they are closer. Without it, what
     /// the user chose for this brush.
     pub spacing: Option<f32>,
+    /// What a brush that paints lays, as red, green and blue on a screen, from 0 to 1. Without it, what the user chose.
+    pub color: Option<Vec3>,
+    /// How this color goes with the one below. Without it, what the user chose for this brush.
+    pub blend: Option<String>,
     /// Goes on from what the stroke just did when it comes back to the same place, so that the relief gets wider. Only for
     /// most of the brushes that add volume. Without it, what the user chose for this brush.
     pub builds_up: Option<bool>,
@@ -148,6 +154,8 @@ impl Default for Sculpt {
             eye: None,
             strength: None,
             spacing: None,
+            color: None,
+            blend: None,
             builds_up: None,
             is_inverted: None,
             falloff: None,
@@ -183,11 +191,13 @@ impl Sculpt {
         settings: &BrushSettings,
         all: &SculptSettings,
     ) -> Self {
+        let color = all.colors[settings.color_index()];
         Self {
             object: Some(object),
             brush: kind.id.to_owned(),
             strength: Some(settings.strength),
             spacing: Some(settings.spacing),
+            color: Some(Vec3::from(color.map(f32::from)) / 255.0),
             builds_up: Some(settings.builds_up),
             pen: Some(settings.pen),
             is_inverted: Some(settings.is_inverted),
@@ -258,15 +268,17 @@ impl Sculpt {
         Some(self.detail.as_ref()?.at(index, space))
     }
 
-    /// What the user chose for a brush.
+    /// The color that a brush lays, as it is written for a screen.
     ///
     /// # Arguments
     ///
-    /// * `ctx` - What runs the action.
-    /// * `kind` - The brush.
-    fn settings(ctx: &ActionContext, kind: &SculptBrushKind) -> BrushSettings {
-        let settings = ctx.session.get::<SculptSettings>().cloned();
-        settings.unwrap_or_default().of(kind)
+    /// * `all` - What the user chose.
+    /// * `settings` - The same, for this brush only.
+    fn color(&self, all: &SculptSettings, settings: &BrushSettings) -> [u8; 3] {
+        match self.color {
+            Some(color) => (color * 255.0).to_array().map(|level| level.round() as u8),
+            None => all.colors[settings.color_index()],
+        }
     }
 
     /// The image of the brush, as it is laid on the mesh.
@@ -305,11 +317,14 @@ impl Sculpt {
         kind: &SculptBrushKind,
         space: &Space,
     ) -> Result<InHand, ActionError> {
-        let mut settings = Self::settings(ctx, kind);
+        let all = ctx.session.get::<SculptSettings>().cloned();
+        let all = all.unwrap_or_default();
+        let mut settings = all.of(kind);
         settings.strength = self.strength.unwrap_or(settings.strength);
         settings.spacing = self.spacing.unwrap_or(settings.spacing);
         settings.builds_up = self.builds_up.unwrap_or(settings.builds_up);
         settings.pen = self.pen.unwrap_or(settings.pen);
+        settings.blend = self.blend.clone().unwrap_or(settings.blend);
         settings.falloff = self.falloff.clone().unwrap_or(settings.falloff);
         settings.is_inverted = self.is_inverted.unwrap_or(settings.is_inverted);
         settings.hardness = self.hardness.unwrap_or(settings.hardness);
@@ -322,6 +337,7 @@ impl Sculpt {
         }
         let texture = self.texture.as_ref().unwrap_or(&settings.texture);
         let mut brush = settings.held(kind, ctx.extensions, space, self.symmetry);
+        brush.paint = settings.paint(ctx.extensions, self.color(&all, &settings));
         if self.detail.is_some() && brush.footprint == Footprint::Circle && self.eye.is_none() {
             return Err(ActionError::new(tr(
                 "A circle needs `eye` to change the size of the faces",
@@ -416,6 +432,12 @@ impl Sculpt {
         let falloff = self.falloff.as_deref();
         if let Some(falloff) = falloff.filter(|falloff| !shapes.contains(falloff)) {
             return Err(unknown(falloff, &shapes));
+        }
+        let modes = color_modes(ctx.extensions);
+        let modes: Vec<_> = modes.iter().map(|mode| mode.id).collect();
+        let blend = self.blend.as_deref();
+        if let Some(blend) = blend.filter(|blend| !modes.contains(blend)) {
+            return Err(unknown(blend, &modes));
         }
         let known = sculpt_guards(ctx.extensions);
         self.guards.iter().try_for_each(|used| used.check(&known))?;
