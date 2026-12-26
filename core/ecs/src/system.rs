@@ -60,6 +60,16 @@ impl<'w> SystemContext<'w> {
         self.world.lost_after::<T>(self.ticks.last_run)
     }
 
+    /// The entities for which [`lost`](Self::lost) is true, see [`World::losses_since`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the system did not declare a query that reads it.
+    pub fn losses<T: Component>(&self) -> Option<Vec<Entity>> {
+        self.check(Access::new().query::<&T>());
+        self.world.losses_after::<T>(self.ticks.last_run)
+    }
+
     /// See [`World::sources`]. Systems ask for each entity, so the message of the error, which is
     /// slow to prepare, is only made when there is one.
     ///

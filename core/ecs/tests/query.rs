@@ -172,6 +172,28 @@ fn a_component_that_queries_stop_to_see_is_lost() {
 }
 
 #[test]
+fn the_entities_that_lost_a_component_are_known_until_there_are_too_many() {
+    let (mut world, entities) = moving_world(10_000);
+    let start = world.moment();
+    assert_eq!(world.losses_since::<Position>(start), Some(Vec::new()));
+    world.despawn(entities[3]);
+    let middle = world.moment();
+    world.set_enabled::<Position>(entities[5], false);
+    let losses = |world: &World, moment| world.losses_since::<Position>(moment);
+    assert_eq!(losses(&world, start).unwrap().len(), 2);
+    assert_eq!(losses(&world, middle), Some(vec![entities[5]]));
+    assert_eq!(losses(&world, Moment::default()), None);
+
+    for entity in &entities[1000..9000] {
+        world.remove::<Position>(*entity);
+    }
+    assert_eq!(losses(&world, middle), None);
+    let end = world.moment();
+    world.despawn(entities[7]);
+    assert_eq!(losses(&world, end), Some(vec![entities[7]]));
+}
+
+#[test]
 fn the_moments_of_another_world_are_before_everything() {
     let (world, _) = moving_world(3);
     let other = World::new().moment();

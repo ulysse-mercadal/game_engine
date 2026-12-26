@@ -13,6 +13,7 @@ pub struct Layer(pub String);
 pub const MAX_LAYERS: u32 = 32;
 
 /// The layers of a world. Each has a bit, so that passes can compare them.
+#[derive(Debug, PartialEq)]
 pub struct Layers {
     bits: BTreeMap<String, u32>,
     entities: HashMap<Entity, u32>,
@@ -60,6 +61,24 @@ impl Layers {
     pub fn of(&self, entity: Entity) -> u32 {
         let default = self.bits[""];
         self.entities.get(&entity).copied().unwrap_or(default)
+    }
+
+    /// Whether some entities are in another layer than the default one, or were put in it.
+    pub fn has_entities(&self) -> bool {
+        !self.entities.is_empty()
+    }
+
+    /// The entities that are not in the same layer as before. `None` if the layers themselves are not the same: their
+    /// bits then mean something else.
+    ///
+    /// # Arguments
+    ///
+    /// * `before` - The layers of the same world, some time before.
+    pub fn moved_since(&self, before: &Self) -> Option<Vec<Entity>> {
+        let differ = |entity: &&Entity| self.entities.get(entity) != before.entities.get(entity);
+        let new = self.entities.keys().filter(differ);
+        let old = before.entities.keys().filter(differ);
+        (self.bits == before.bits).then(|| new.chain(old).copied().collect())
     }
 
     /// The bits of these layers, or every bit if `names` is empty. A name that no
@@ -123,6 +142,21 @@ mod tests {
         assert!(sees(&[""], tree) && !sees(&["house", "ghosts"], tree));
         assert!(sees(&[], tree) && sees(&[], ghost));
         assert!(!sees(&["gone"], tree) && !sees(&["gone"], house));
+    }
+
+    #[test]
+    fn what_moves_to_another_layer_is_known() {
+        let mut world = World::new();
+        let house = world.spawn(layer("house")).unwrap();
+        let walls = [(); 3].map(|()| world.spawn(ChildOf(house)).unwrap());
+        let before = layers(&world);
+        assert_eq!(layers(&world).moved_since(&before), Some(Vec::new()));
+        world.remove::<ChildOf>(walls[0]);
+        let after = layers(&world);
+        assert_eq!(after.moved_since(&before), Some(vec![walls[0]]));
+        assert_eq!(before.moved_since(&after), Some(vec![walls[0]]));
+        world.insert(walls[1], layer("ghosts")).unwrap();
+        assert_eq!(layers(&world).moved_since(&before), None);
     }
 
     #[test]
