@@ -1,4 +1,6 @@
-use crate::operations::{descriptor, replace};
+use crate::menus::{Line, shortcuts};
+use crate::operations::{choices, descriptor, replace};
+use crate::state::Modeling;
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Id, Ui};
 use editor_api::ui_kit::{Block, Theme, tr};
@@ -7,6 +9,7 @@ use engine_api::ecs::{ComponentDescriptor, Resource, Value};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{
     ChangeLast, KeptSettings, LastOperation, MODELING, Operate, ReadyOperation, RunningOperation,
+    WorkOn,
 };
 use scene_editor_types::ViewBox;
 use std::sync::Arc;
@@ -24,7 +27,8 @@ impl ViewBox for LastOperationBox {
         let session = &ctx.session;
         let last = session.get::<LastOperation>();
         let adjusting = session.get::<Adjusting>();
-        last.is_some_and(|last| {
+        let is_there = |last: &&LastOperation| descriptor(ctx.world, last.look.id()).is_some();
+        last.filter(is_there).is_some_and(|last| {
             let is_shown = |it: &Adjusting| it.is_shown(ctx.world, last);
             let mut fields = last.look.settings.fields.iter();
             fields.any(|field| !field.is_hidden)
@@ -33,17 +37,27 @@ impl ViewBox for LastOperationBox {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let mut adjusting = ctx.session.remove::<Adjusting>().unwrap_or_default();
+        let frame = ui.ctx().cumulative_frame_nr();
+        let adjusting = ctx.session.remove::<Adjusting>();
+        let adjusting = adjusting.filter(|it| it.frame + 1 >= frame);
+        let mut adjusting = adjusting.unwrap_or_default();
+        adjusting.frame = frame;
         adjusting.ui(ui, ctx);
         ctx.session.insert(adjusting);
+        if ui.ui_contains_pointer() {
+            hold_shortcuts(ctx);
+        }
     }
 }
 
 /// What the user changes in the settings of the last operation. It is done in the background. While the mouse is
-/// held, the result is only shown. It is in the session.
+/// held, the result is only shown. It is in the session, and is forgotten once the settings are not on the screen
+/// anymore, such as after an undo.
 #[derive(Resource, Default)]
 #[resource(id = "modeling_editor.adjusting")]
 struct Adjusting {
+    /// The last one where the settings were on the screen.
+    frame: u64,
     /// What the user chose, until it is done.
     wanted: Option<Value>,
     running: Option<RunningOperation>,
@@ -86,6 +100,7 @@ impl Adjusting {
         let result = self.result.as_ref();
         if !result.is_some_and(|result| Arc::ptr_eq(result, &last.result)) {
             *self = Self {
+                frame: self.frame,
                 result: Some(last.result.clone()),
                 ..Self::default()
             };
@@ -216,5 +231,21 @@ impl Adjusting {
                 ctx.messages.add(Level::Warning, "modeling", error);
             }
         }
+    }
+}
+
+/// Keeps the keys of the operations from meaning something else while the mouse is over the box and the user edits
+/// a mesh: Delete would remove the whole object.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the box.
+fn hold_shortcuts(ctx: &mut PanelContext) {
+    let state = ctx.session.get::<Modeling>();
+    let edited = state.and_then(|state| state.edited(ctx.world, ctx.selection.main()));
+    if edited.is_some() {
+        let choices = choices(ctx.world, ctx.extensions);
+        let lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
+        shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
     }
 }
