@@ -422,9 +422,12 @@ fn click_mask(window: &mut Window, is_brush: bool) {
 /// # Arguments
 ///
 /// * `window` - The window of the editor.
-/// * `change` - What the user reads.
+/// * `change` - What the user reads. If the menu does not show it, it is in the one of what takes a part of the mesh.
 fn change_mask(window: &mut Window, change: &str) {
     click_mask(window, false);
+    if !is_shown(window, change) {
+        click(window, "En prendre une partie");
+    }
     click(window, change);
     ready(window);
 }
@@ -684,6 +687,7 @@ fn the_groups_have_colors_while_they_are_sculpted() {
         };
         let gray = middle(&mut window);
         click(&mut window, "Groupes de faces");
+        click(&mut window, "Créer depuis");
         click(&mut window, "Par normales");
         let colored = middle(&mut window);
         assert_ne!(colored, gray);
@@ -1187,4 +1191,79 @@ fn an_ai_sculpts_with_an_image() {
         let error = session.refused("run_actions", actions);
         assert!(error.contains(reason), "{error}");
     }
+}
+
+/// The other objects that have a mesh that can be edited.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `object` - The one to leave out.
+fn others(window: &Window, object: Entity) -> Vec<Entity> {
+    let all = window.state().world().query::<(Entity, &EditableMesh)>();
+    let all = all.iter().map(|(entity, _)| entity);
+    all.filter(|entity| *entity != object).collect()
+}
+
+#[test]
+fn what_is_protected_goes_in_another_object() {
+    let (mut window, object) = open_ball();
+    let count = others(&window, object).len();
+    click_mask(&mut window, true);
+    stroke(&mut window, Modifiers::NONE, vec2(80.0, 0.0));
+    let before = mesh(&window, object);
+    for (command, takes) in [("Extraire en objet", false), ("Trancher en objet", true)] {
+        change_mask(&mut window, command);
+        let found = others(&window, object);
+        assert_eq!(found.len(), count + 1, "{command}");
+        let faces = |mesh: &EditMesh| mesh.count(Domain::Face);
+        let left = faces(&mesh(&window, object));
+        assert_eq!(left < faces(&before), takes, "{command}");
+        let pieces = found.iter().map(|it| faces(&mesh(&window, *it)));
+        assert!(pieces.min().unwrap() > 0, "{command}");
+        undo(&mut window);
+        ready(&mut window);
+        assert_eq!(others(&window, object).len(), count);
+        assert_eq!(*mesh(&window, object), *before);
+    }
+    let path = PATH.to_owned();
+    let world = window.state_mut().world_mut();
+    let twin = world.spawn((EditableMesh { path }, Transform::default()));
+    change_mask(&mut window, "Trancher en objet");
+    assert_eq!(*mesh(&window, twin.unwrap()), *before);
+    undo(&mut window);
+    ready(&mut window);
+    change_mask(&mut window, "Trancher et boucher");
+    mesh_testing::assert_closed(&mesh(&window, object));
+    no_message(&window);
+}
+
+#[test]
+fn an_ai_copies_a_part_of_a_sculpture_once() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let count = others(&session.window, object).len();
+    let change = |command: &str| {
+        json!([{
+            "action": "sculpt.change",
+            "settings": { "command": command, "times": 3, "thickness": 0.5 },
+        }])
+    };
+    let refused = json!({ "label": "Non", "actions": change("sculpt.mask_extract") });
+    let error = session.refused("run_actions", refused);
+    assert!(error.contains("Protégez"), "{error}");
+    run(&mut session, change("sculpt.mask_all"));
+    run(&mut session, change("sculpt.mask_extract"));
+    let found = others(&session.window, object);
+    assert_eq!(found.len(), count + 1);
+    let heights = found.iter().map(|it| {
+        let mesh = mesh(&session.window, *it);
+        let places = mesh.positions().iter();
+        places.map(|place| place.y).fold(0.0, f32::max)
+    });
+    assert!(
+        heights
+            .into_iter()
+            .any(|height| (height - 1.5).abs() < 0.01)
+    );
 }

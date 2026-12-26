@@ -242,6 +242,9 @@ The menus over the view and the tab `Mask` change the whole mesh at once:
 | Alt+H | Show everything |
 | Page Up, Page Down | Show more, or less |
 
+What is protected can also be sliced off, with or without a face over the holes, or go in another object: moved there, or
+copied with a thickness. A group can be copied the same way.
+
 The tools of the toolbar work on a part of the view, all through the mesh: they protect it, hide it, put it in a group,
 cut it off, or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
 

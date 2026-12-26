@@ -7,7 +7,7 @@ use sculpt_editor_types::{CommandChange, CommandKind, CommandMenu, SculptCommand
 use sculpt_types::{SculptEdit, SculptInput, new_group};
 use std::collections::BTreeMap;
 
-const MENU: CommandMenu = CommandMenu {
+pub const MENU: CommandMenu = CommandMenu {
     id: "sculpt.groups",
     label: "Face groups",
     icon: Icon::Group,
