@@ -1,4 +1,4 @@
-use super::Shape;
+use super::{Placement, Shape};
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditMesh;
 use engine_api::ecs::Component;
@@ -18,6 +18,8 @@ pub struct AddIcosphere {
     pub radius: f32,
     /// How many times each of the 20 first triangles is cut in 4.
     pub cuts: u32,
+    /// Where it goes in the mesh.
+    pub at: Placement,
 }
 
 impl Default for AddIcosphere {
@@ -25,6 +27,7 @@ impl Default for AddIcosphere {
         Self {
             radius: 0.5,
             cuts: 2,
+            at: Placement::default(),
         }
     }
 }
@@ -59,7 +62,7 @@ impl Operation for AddIcosphere {
             }
             faces.into_iter().for_each(|face| shape.face(face));
         }
-        shape.add_to(mesh)
+        shape.add_to(mesh, self.at)
     }
 }
 

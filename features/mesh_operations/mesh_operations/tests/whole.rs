@@ -333,7 +333,11 @@ fn elements_get_values() {
 #[test]
 fn new_shapes_are_closed() {
     for cuts in 0..4 {
-        let ball = AddIcosphere { radius: 1.0, cuts };
+        let ball = AddIcosphere {
+            radius: 1.0,
+            cuts,
+            ..AddIcosphere::default()
+        };
         let ball = ball.apply(&EditMesh::default()).unwrap();
         assert_closed(&ball);
         assert_eq!(ball.count(Domain::Face), 20 << (2 * cuts));

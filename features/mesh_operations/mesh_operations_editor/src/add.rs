@@ -1,11 +1,12 @@
 //! Shapes to start from.
 
+use crate::change::length;
 use editor_api::FieldLook;
 use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
 /// How to show the operations that add a shape.
 pub fn looks() -> Vec<OperationLook> {
-    vec![
+    let looks = vec![
         shape("mesh.add_plane", "Plane").field(size()),
         shape("mesh.add_cube", "Cube").field(size()),
         shape("mesh.add_circle", "Circle")
@@ -47,7 +48,8 @@ pub fn looks() -> Vec<OperationLook> {
             .field(size())
             .field(FieldLook::new("columns", "Columns").limits(1.0, 1000.0))
             .field(FieldLook::new("rows", "Rows").limits(1.0, 1000.0)),
-    ]
+    ];
+    looks.into_iter().map(|look| look.field(place())).collect()
 }
 
 /// An operation that adds a shape.
@@ -58,6 +60,16 @@ pub fn looks() -> Vec<OperationLook> {
 /// * `label` - What the user reads.
 fn shape(operation: &'static str, label: &'static str) -> OperationLook {
     OperationLook::new(operation).entry(OperationEntry::new(label, &menus::ADD))
+}
+
+/// Where a shape goes in the mesh.
+fn place() -> FieldLook {
+    let turn = FieldLook::new("turn", "Rotation").unit("°").decimals(1);
+    FieldLook::new("at", "Placement")
+        .field(length("center", "Center"))
+        .field(turn)
+        .field(FieldLook::new("scale", "Scale").decimals(3))
+        .closed()
 }
 
 fn size() -> FieldLook {
