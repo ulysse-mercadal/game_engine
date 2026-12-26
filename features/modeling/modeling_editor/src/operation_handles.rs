@@ -1,0 +1,334 @@
+//! What the user holds in the view to start the operation that is their tool, and what they see while they
+//! pull it.
+
+use crate::drag::Drag;
+use crate::operations::Choice;
+use crate::state::{Edited, Modeling};
+use edit_mesh_types::{Domain, EditMesh};
+use editor_api::egui::{Ui, vec2};
+use editor_api::{FieldKind, FieldLook};
+use engine_api::ecs::{Resource, Value};
+use glam::Vec3;
+use mesh_tools_types::Selection;
+use modeling_editor_types::{
+    Cursor, Gizmo, Handle, MeshToolContext, MotionHandle, Pivot, Sketch, Target, ToolStep, along,
+    on_screen, readable_length, use_handles,
+};
+use scene_editor_types::{ToolContext, ToolSettings};
+use std::sync::Arc;
+
+/// Where the handles of the last frame were. Going through a large mesh at each frame would be slow. It is in
+/// the session.
+#[derive(Resource)]
+#[resource(id = "modeling_editor.known_anchor")]
+pub struct KnownAnchor {
+    mesh: Arc<EditMesh>,
+    kind: MotionHandle,
+    around: Around,
+    anchor: Option<Anchor>,
+}
+
+/// The point that an operation takes as the middle of the selection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Around {
+    Selection,
+    /// The one that the user chose, with the 3D cursor in the mesh.
+    Pivot {
+        pivot: Pivot,
+        selects: Domain,
+        cursor: Vec3,
+    },
+}
+
+/// Where handles are, in the mesh.
+#[derive(Clone, Debug, PartialEq)]
+struct Anchor {
+    center: Vec3,
+    /// Where the selection looks.
+    normal: Vec3,
+    has_faces: bool,
+    /// The middle of each selected edge, or each selected vertex if there is no edge. Only for
+    /// [`MotionHandle::Closest`].
+    places: Vec<Vec3>,
+}
+
+impl Around {
+    /// The point that an operation uses.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    /// * `choice` - The operation.
+    /// * `edited` - The mesh.
+    /// * `selects` - The kind of the elements that the user selects.
+    fn of(ctx: &mut ToolContext, choice: &Choice, edited: &Edited, selects: Domain) -> Self {
+        let settings = choice.settings(ctx.world, None);
+        if settings.is_none_or(|settings| settings.get("center").is_none()) {
+            return Self::Selection;
+        }
+        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        Self::Pivot {
+            pivot: *ctx.session.get_or_default::<Pivot>(),
+            selects,
+            cursor: edited.place.inverse().transform_point3(cursor),
+        }
+    }
+}
+
+impl Anchor {
+    /// Where the handles are for a mesh. `None` if nothing is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `around` - The point to take as the middle.
+    /// * `kind` - The handles.
+    fn of(mesh: &EditMesh, around: Around, kind: MotionHandle) -> Option<Self> {
+        let selection = Selection::of(mesh);
+        selection.elements(Domain::Vertex).next()?;
+        Some(Self {
+            center: match around {
+                Around::Selection => selection.center(mesh),
+                Around::Pivot {
+                    pivot,
+                    selects,
+                    cursor,
+                } => pivot.in_mesh(mesh, selects, cursor),
+            },
+            normal: selection.normal(mesh),
+            has_faces: selection.faces.contains(&true),
+            places: match kind {
+                MotionHandle::Closest => places(mesh, &selection),
+                _ => Vec::new(),
+            },
+        })
+    }
+}
+
+/// The handles of an operation.
+///
+/// # Arguments
+///
+/// * `ctx` - Where the user works.
+/// * `kind` - What to show.
+/// * `edited` - The mesh.
+/// * `anchor` - Where the handles are in it.
+fn handles(
+    ctx: &mut ToolContext,
+    kind: MotionHandle,
+    edited: &Edited,
+    anchor: &Anchor,
+) -> Vec<Handle> {
+    let in_world = |place: &Vec3| edited.place.transform_point3(*place);
+    let forward = ctx.projection.forward();
+    let depth = |place: &Vec3| place.dot(forward);
+    let places = anchor.places.iter().map(in_world);
+    let closest = places.min_by(|a, b| depth(a).total_cmp(&depth(b)));
+    let center = closest.unwrap_or_else(|| in_world(&anchor.center));
+    let Some(unit) = on_screen(ctx, center, 1.0) else {
+        return Vec::new();
+    };
+    let is_local = ctx.session.get_or_default::<ToolSettings>().is_local;
+    let gizmo = Gizmo {
+        center,
+        place: edited.place,
+        eye: -forward,
+        unit,
+        is_local,
+        grows_local: is_local,
+    };
+    match kind {
+        MotionHandle::Move => gizmo.handles_of(Some("mesh.move")),
+        MotionHandle::Pull => {
+            let out = edited.place.transform_vector3(anchor.normal);
+            let out = out.try_normalize().filter(|_| anchor.has_faces);
+            let mut handles = gizmo.handles_of(Some("mesh.move"));
+            let out = out.filter(|out| !is_on_axis(&gizmo, *out));
+            handles.extend(out.and_then(|out| gizmo.arrow(out, None)));
+            handles
+        }
+        MotionHandle::Size => vec![gizmo.circle()],
+        MotionHandle::Middle | MotionHandle::Closest => vec![gizmo.middle()],
+        MotionHandle::AlongEdge => Vec::new(),
+    }
+}
+
+/// Whether one of the arrows of the axes already goes in a direction or in the opposite one.
+///
+/// # Arguments
+///
+/// * `gizmo` - What has the arrows.
+/// * `way` - The direction, of length 1.
+fn is_on_axis(gizmo: &Gizmo, way: Vec3) -> bool {
+    const SAME: f32 = 0.999;
+    let mut axes = (0..3).map(|axis| along(axis, gizmo.is_local).direction(axis, &gizmo.place));
+    axes.any(|axis| axis.dot(way).abs() > SAME)
+}
+
+/// The middle of each selected edge, or each selected vertex if there is no edge.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is selected.
+fn places(mesh: &EditMesh, selection: &Selection) -> Vec<Vec3> {
+    let edges = selection.elements(Domain::Edge).map(|edge| {
+        let [a, b] = mesh.edges()[edge as usize].map(|end| mesh.position(end));
+        a.midpoint(b)
+    });
+    let edges: Vec<_> = edges.collect();
+    if !edges.is_empty() {
+        return edges;
+    }
+    let vertices = selection.elements(Domain::Vertex);
+    vertices.map(|vertex| mesh.position(vertex)).collect()
+}
+
+/// Shows the handles of the operation that the user holds, and starts it when they press one.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+pub fn use_operation(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    state: &Modeling,
+    edited: &Edited,
+) -> ToolStep {
+    let choice = state.held_operation.as_ref();
+    let Some((choice, kind)) = choice.and_then(|it| Some((it, it.entry.handle?))) else {
+        return ToolStep::Waits;
+    };
+    let around = Around::of(ctx, choice, edited, state.selects);
+    let known = ctx.session.remove::<KnownAnchor>();
+    let is_it = |it: &KnownAnchor| {
+        Arc::ptr_eq(&it.mesh, &edited.mesh) && (it.kind, it.around) == (kind, around)
+    };
+    let known = known.filter(is_it).unwrap_or_else(|| KnownAnchor {
+        mesh: edited.mesh.clone(),
+        kind,
+        around,
+        anchor: Anchor::of(&edited.mesh, around, kind),
+    });
+    let anchor = known.anchor.as_ref();
+    let handles = anchor.map(|anchor| handles(ctx, kind, edited, anchor));
+    let mut handles = handles.unwrap_or_default();
+    ctx.session.insert(known);
+    for handle in &mut handles {
+        handle.motion.operation = choice.look.id();
+        handle.motion.is_straight = kind == MotionHandle::Size;
+    }
+    let mut ctx = MeshToolContext {
+        tool: ctx,
+        edited: None,
+        has_keys: false,
+    };
+    use_handles(ui, &mut ctx, &handles)
+}
+
+/// Shows the value that the user gives by pulling a handle, and the edge that an operation slides along.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - Where the user works.
+/// * `drag` - The operation.
+pub fn show_pulled(ui: &Ui, ctx: &ToolContext, drag: &Drag) {
+    let motion = drag.motion();
+    if !motion.is_held() {
+        return;
+    }
+    if let Some((ends, place)) = on_edge(drag) {
+        let sketch = Sketch::new(ui, ctx, Sketch::DRAWN);
+        sketch.line(ends);
+        sketch.dot(place, 4.5);
+    }
+    if let Some(text) = value(drag) {
+        const ABOVE: f32 = 26.0;
+        let place = motion.pointer() - vec2(0.0, ABOVE);
+        Sketch::new(ui, ctx, Sketch::STILL).text_on_screen(place, &text);
+    }
+}
+
+/// The edge that the operation slides along, and where it is on it. `None` for another operation, or until there
+/// is an edge.
+///
+/// # Arguments
+///
+/// * `drag` - The operation.
+fn on_edge(drag: &Drag) -> Option<([Vec3; 2], Vec3)> {
+    let choice = drag.choice();
+    let is_it = choice.entry.handle == Some(MotionHandle::AlongEdge);
+    let Some(Target::Edge(setting)) = choice.entry.target.filter(|_| is_it) else {
+        return None;
+    };
+    let (edited, settings) = (drag.before(), drag.settings());
+    let edge = settings.get(setting)?.as_u64()? as usize;
+    let ends = edited.mesh.edges().get(edge)?;
+    let ends = ends.map(|end| edited.place.transform_point3(edited.mesh.position(end)));
+    let slide = settings.get("slide")?.as_f64()? as f32;
+    let cuts = settings.get("cuts")?.as_f64()? as f32;
+    Some((ends, ends[0].lerp(ends[1], 0.5 + slide / (cuts + 1.0))))
+}
+
+/// What the mouse gives now to the operation, to read beside it.
+///
+/// # Arguments
+///
+/// * `drag` - The operation.
+fn value(drag: &Drag) -> Option<String> {
+    let choice = drag.choice();
+    let name = *choice.entry.by_mouse.first()?;
+    let mut fields = choice.look.settings.fields.iter();
+    let look = fields.find(|field| field.name == name)?;
+    let value = drag.settings().get(name)?;
+    if let Some(number) = value.as_f64() {
+        return Some(readable(number as f32, look));
+    }
+    let numbers = value.as_array()?.iter().map(Value::as_f64);
+    let numbers: Vec<f64> = numbers.collect::<Option<_>>()?;
+    let [x, y, z] = numbers[..] else {
+        return None;
+    };
+    let offset = Vec3::new(x as f32, y as f32, z as f32);
+    let along = offset.abs().max_position();
+    let is_on_axis = offset.length() - offset[along].abs() < 1e-5;
+    let length = if is_on_axis {
+        offset[along]
+    } else {
+        offset.length()
+    };
+    Some(readable(length, look))
+}
+
+/// A number with its unit.
+///
+/// # Arguments
+///
+/// * `number` - The number, as the operation has it.
+/// * `look` - What it means.
+fn readable(number: f32, look: &FieldLook) -> String {
+    let sign = if number < 0.0 { "-" } else { "" };
+    match look.kind {
+        FieldKind::Angle => format!("{:.1}°", number.to_degrees()),
+        _ if look.unit == "m" => format!("{sign}{}", readable_length(number.abs())),
+        _ => format!("{number:.3}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_have_their_unit() {
+        let length = FieldLook::new("width", "Width").unit("m");
+        assert_eq!(readable(-0.25, &length), "-25.00 cm");
+        let angle = FieldLook::new("angle", "Angle").kind(FieldKind::Angle);
+        assert_eq!(readable(1.0_f32.to_radians(), &angle), "1.0°");
+        assert_eq!(readable(0.5, &FieldLook::new("slide", "Slide")), "0.500");
+    }
+}

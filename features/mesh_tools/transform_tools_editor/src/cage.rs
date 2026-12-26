@@ -1,11 +1,11 @@
-use crate::handle::{Handle, Shape, along, color_of, use_handles};
 use crate::selected::{Known, Selected, corners_of};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
-    HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Sketch, StartMotion, ToolStep, sections,
+    Handle, HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Shape, Sketch, StartMotion,
+    ToolStep, along, color_of, sections, use_handles,
 };
 
 /// A box around what is selected. Its corners resize everything, and its sides along one axis. The
@@ -71,6 +71,7 @@ fn handles(place: &Affine3A, bounds: [Vec3; 2]) -> Vec<Handle> {
             operation: "mesh.resize",
             center: Some(place.transform_point3(center)),
             limit,
+            is_straight: false,
         },
     };
     let middle = low.midpoint(high);

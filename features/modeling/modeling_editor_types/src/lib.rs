@@ -4,6 +4,8 @@ mod actions;
 mod binding;
 mod check_look;
 mod cursor;
+mod gizmo;
+mod handle;
 mod kept;
 mod last;
 mod menu_action;
@@ -28,6 +30,8 @@ pub use actions::MakeMeshEditable;
 pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings, with_settings};
 pub use check_look::{CheckLook, CheckLooks};
 pub use cursor::{CopiedNormal, Cursor};
+pub use gizmo::Gizmo;
+pub use handle::{Handle, Shape, along, color_of, on_screen, ring, use_handles};
 pub use kept::KeptSettings;
 pub use last::LastOperation;
 pub use menu_action::{MenuAction, MenuActions, WorkOn};
@@ -39,7 +43,8 @@ pub use mesh_tool::{
 pub use modifier::{ModifierLook, ModifierLooks, fade_field};
 pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts, new_mesh};
 pub use operation::{
-    Carried, Given, OperationEntry, OperationLook, OperationLooks, OperationMenu, Target, menus,
+    Carried, Given, MotionHandle, OperationEntry, OperationLook, OperationLooks, OperationMenu,
+    Target, menus,
 };
 pub use pivot::{Pivot, active_place};
 pub use quiet::Quiet;

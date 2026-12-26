@@ -304,7 +304,9 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.
 - The panel `Tools` has what the left button of the mouse does in the view: select in several ways, move,
   turn or resize with handles, cut, build faces, measure. An operation that is held as a tool, such as
-  `Extrude`, starts each time the mouse is dragged. Escape lets the tool go. K takes the knife.
+  `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
+  circle of `Resize` for a size. What it gives is written beside the mouse.
+  Escape lets the tool go. K takes the knife.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
 - Ctrl and the right button extrude the selection to the mouse.
