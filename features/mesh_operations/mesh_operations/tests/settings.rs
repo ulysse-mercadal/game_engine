@@ -67,6 +67,7 @@ fn a_spread_moves_what_is_around() {
         let spread = Spread {
             radius: 1.5,
             follows_edges,
+            ..Spread::default()
         };
         let offset = Vec3::Y;
         let moved = Move {
@@ -129,7 +130,11 @@ fn vertices_turn_as_they_are_seen_in_a_stretched_object() {
 #[test]
 fn vertices_are_pushed_and_smoothed() {
     let mesh = select(cube(), &[0, 1, 2, 3, 4, 5, 6, 7]);
-    let larger = PushAlongNormals { distance: 1.0 }.apply(&mesh).unwrap();
+    let push = PushAlongNormals {
+        distance: 1.0,
+        ..PushAlongNormals::default()
+    };
+    let larger = push.apply(&mesh).unwrap();
     assert_near(larger.position(7), Vec3::splat(2.0));
     let smaller = SmoothVertices::default().apply(&mesh).unwrap();
     assert!(smaller.position(7).length() < mesh.position(7).length());
@@ -295,6 +300,7 @@ fn hidden_vertices_do_not_follow() {
     let spread = Spread {
         radius: 1.5,
         follows_edges: false,
+        ..Spread::default()
     };
     let offset = Vec3::Y;
     let moved = Move {

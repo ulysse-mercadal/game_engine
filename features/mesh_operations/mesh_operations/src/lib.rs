@@ -27,6 +27,7 @@ mod marks;
 mod merge;
 mod normals;
 mod offset_loops;
+mod other_side;
 mod patchwork;
 mod plane;
 mod pull;
@@ -85,6 +86,7 @@ pub use normals::{
     RotateNormals, SelectByStrength, SetFaceStrength, SetNormals, SmoothNormals, SplitNormals,
 };
 pub use offset_loops::OffsetLoops;
+pub use other_side::Symmetry;
 pub use pull::{ExtrudeAlongNormals, ExtrudeManifold, ExtrudeTo};
 pub use ring::SubdivideRing;
 pub use rip::{Rip, RipExtend};
