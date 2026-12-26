@@ -8,7 +8,7 @@ use crate::state::Edited;
 use crate::targets::{Sight, Targets};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
-use editor_api::egui::{InputState, Key, KeyboardShortcut, Pos2, Ui};
+use editor_api::egui::{Event, InputState, Key, KeyboardShortcut, Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
@@ -240,10 +240,20 @@ impl Drag {
     ///
     /// * `input` - What the user did.
     fn switch(&mut self, input: &InputState) -> bool {
-        let is_alone = !input.modifiers.any();
-        let is_pressed = |switch: &&Switch| switch.key().is_some_and(|key| input.key_pressed(key));
+        let keys = input.events.iter().filter_map(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } if !modifiers.any() => Some(*key),
+            _ => None,
+        });
+        let keys: Vec<_> = keys.collect();
+        let is_pressed = |switch: &&Switch| switch.key().is_some_and(|key| keys.contains(&key));
         let pressed = self.choice.entry.switches.iter().filter(is_pressed);
-        let pressed: Vec<_> = pressed.filter(|_| is_alone).collect();
+        let pressed: Vec<_> = pressed.collect();
         for switch in &pressed {
             switch.turn(&mut self.start, &self.choice.look.settings.fields);
         }

@@ -385,6 +385,7 @@ fn a_loop_goes_around() {
         edge,
         cuts: 2,
         slide: 0.0,
+        ..LoopCut::default()
     };
     let cut = cut.apply(&mesh).unwrap();
     assert_ball(&cut);
@@ -502,6 +503,7 @@ fn cuts_keep_texture_coordinates() {
         edge: 0,
         cuts: 3,
         slide: 0.5,
+        ..LoopCut::default()
     };
     for mesh in [all, some, ring.apply(&mesh).unwrap()] {
         let uv = mesh.values::<Vec2>(Domain::Corner, names::UV).unwrap();
@@ -610,6 +612,145 @@ fn two_holes_are_bridged() {
     let tunnel = Bridge::default().apply(&select_faces(two, &faces)).unwrap();
     assert_ball(&tunnel);
     close(volume(&tunnel), 4.0 * 7.0);
+}
+
+/// Two sheets side by side, with the line of the first one that is next to the other.
+fn two_sheets() -> EditMesh {
+    let sheet = grid(2);
+    let mut positions = sheet.positions().to_vec();
+    positions.extend(sheet.positions().iter().map(|it| *it + Vec3::X * 4.0));
+    let faces = [0, 9].map(|first| {
+        let faces = sheet.faces();
+        faces
+            .map(move |face| face.vertices().map(|it| it + first).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    });
+    EditMesh::new(positions, &faces.concat(), &[]).unwrap()
+}
+
+/// The new faces look up as those of the sheets, and the cuts are lines between them.
+#[test]
+fn open_lines_are_linked() {
+    let mesh = two_sheets();
+    let place = |vertex: u32| mesh.position(vertex).x;
+    let is_beside = |edge: u32| {
+        let ends = mesh.edges()[edge as usize].map(place);
+        ends == [2.0; 2] || ends == [4.0; 2]
+    };
+    let edges: Vec<_> = (0..mesh.count(Domain::Edge) as u32)
+        .filter(|it| is_beside(*it))
+        .collect();
+    let selected = select_edges(mesh.clone(), &edges);
+    let bridge = Bridge {
+        cuts: 1,
+        ..Bridge::default()
+    };
+    let linked = bridge.apply(&selected).unwrap();
+    assert_eq!(linked.count(Domain::Face), 8 + 4);
+    assert_eq!(linked.count(Domain::Vertex), 18 + 3);
+    let faces = 0..linked.count(Domain::Face) as u32;
+    assert!(
+        faces
+            .into_iter()
+            .all(|face| linked.face_normal(face).y > 0.99)
+    );
+    let merged = Bridge {
+        merges: true,
+        merges_at: 0.25,
+        ..Bridge::default()
+    };
+    let merged = merged.apply(&selected).unwrap();
+    assert_eq!(counts(&merged), [15, 22, 8]);
+    assert_eq!(
+        merged.positions().iter().filter(|it| it.x == 2.5).count(),
+        3
+    );
+    assert!(bridge.apply(&select_edges(mesh, &edges[..1])).is_err());
+}
+
+/// The sides of the tunnel leave a small end and a large one straight out.
+#[test]
+fn a_tunnel_can_be_cut_and_curved() {
+    let ring = |size: f32, y: f32| {
+        [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]]
+            .map(|[x, z]| Vec3::new(x * size, y, z * size))
+    };
+    let positions = [ring(1.0, 0.0), ring(2.0, 4.0)].concat();
+    let wires: Vec<_> = (0..8).map(|it| [it, it / 4 * 4 + (it + 1) % 4]).collect();
+    let mesh = select_all(EditMesh::new(positions, &[], &wires).unwrap());
+    let sizes = |smoothness| {
+        let bridge = Bridge {
+            cuts: 3,
+            smoothness,
+            ..Bridge::default()
+        };
+        let tunnel = bridge.apply(&mesh).unwrap();
+        assert_eq!(counts(&tunnel), [20, 36, 16]);
+        [8, 12, 16].map(|vertex| tunnel.position(vertex).x.abs())
+    };
+    assert_eq!(sizes(0.0), [1.25, 1.5, 1.75]);
+    let [low, middle, high] = sizes(1.0);
+    assert!(low < 1.2 && high > 1.8, "{low} {high}");
+    close(middle, 1.5);
+}
+
+/// The end that is the closest goes with the closest one, even when the lines turn away from each other.
+#[test]
+fn lines_that_turn_away_are_not_crossed() {
+    let positions = [[-1.0, 0.0], [-2.0, 0.0], [0.5, 0.87], [1.0, 1.73]];
+    let positions = positions.map(|[x, z]| Vec3::new(x, 0.0, z));
+    let mesh = EditMesh::new(positions.to_vec(), &[], &[[0, 1], [2, 3]]).unwrap();
+    let mesh = select_all(mesh);
+    let linked = Bridge::default().apply(&mesh).unwrap();
+    let has_edge = |ends: [u32; 2]| linked.edges().contains(&ends);
+    assert!(has_edge([0, 2]) && has_edge([1, 3]));
+    let again = Bridge::default().apply(&select_edges(linked, &[0, 1]));
+    assert!(again.is_err());
+    let turned = Bridge {
+        twist: 1,
+        ..Bridge::default()
+    };
+    let turned = turned.apply(&mesh).unwrap();
+    assert!(turned.edges().contains(&[0, 3]));
+}
+
+/// The top of a sheet with two holes: the tunnel leaves them upwards.
+#[test]
+fn a_handle_goes_over_a_surface() {
+    let mesh = select_faces(grid(5), &[11, 13]);
+    let handle = Bridge {
+        cuts: 3,
+        smoothness: 1.0,
+        ..Bridge::default()
+    };
+    let handle = handle.apply(&mesh).unwrap();
+    let new = &handle.positions()[36..];
+    assert_eq!(new.len(), 12);
+    assert!(new.iter().all(|place| place.y > 0.1), "{new:?}");
+}
+
+/// The front of the top is twice as wide as its back: an even line has the distance of the front everywhere.
+#[test]
+fn a_loop_follows_the_one_beside_it() {
+    let corners = [[0.0, 0.0], [4.0, 0.0], [2.0, -1.0], [0.0, -1.0]];
+    let corners = corners.map(|[x, z]| Vec3::new(x, 0.0, z));
+    let mesh = EditMesh::new(corners.to_vec(), &[(0..4).collect()], &[]).unwrap();
+    let edge = edge_between(&mesh, corners[0], corners[1]);
+    let places = |is_even, flips| {
+        let cut = LoopCut {
+            edge,
+            slide: -0.5,
+            is_even,
+            flips,
+            ..LoopCut::default()
+        };
+        let mesh = cut.apply(&mesh).unwrap();
+        [4, 5].map(|vertex| mesh.position(vertex).x)
+    };
+    assert_eq!(places(false, false), [1.0, 0.5]);
+    assert_eq!(places(true, false), [1.0, 1.0]);
+    let [near, far] = places(true, true);
+    assert!(near == 1.0 && far < 0.01, "{near} {far}");
 }
 
 #[test]

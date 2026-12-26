@@ -1,6 +1,6 @@
 //! Changes the shape of lines of edges.
 
-mod chain;
+pub(crate) mod chain;
 mod circle;
 mod curve;
 mod follow;

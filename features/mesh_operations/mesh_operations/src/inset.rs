@@ -1,7 +1,7 @@
 use crate::common::{region_border, selected_faces, with_selection};
 use crate::extrude::ring_faces;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, names};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::{Selection, groups, inset_point};
@@ -58,7 +58,7 @@ impl Operation for Inset {
                 let moved = inset_point(mesh, &topology, corner, self.thickness) - start;
                 let moved = match self.is_even {
                     true => moved,
-                    false => moved.clamp_length_max(self.thickness),
+                    false => moved.clamp_length_max(self.thickness.abs()),
                 };
                 start + moved + normal * self.depth
             };
@@ -86,9 +86,7 @@ impl Inset {
     /// * `topology` - The topology of `mesh`.
     /// * `faces` - Whether each face is selected.
     fn around(&self, mesh: &EditMesh, topology: &Topology, faces: &[bool]) -> EditMesh {
-        let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
-        let is_other = |face: usize| !faces[face] && hidden.is_none_or(|hidden| !hidden[face]);
-        let others: Vec<_> = (0..faces.len()).map(is_other).collect();
+        let others: Vec<_> = faces.iter().map(|is_selected| !is_selected).collect();
         let mut border = region_border(topology, &others, mesh.count(Domain::Edge));
         border.retain(|corner| {
             let mut around = topology.edge_faces(mesh.corner_edge(*corner));
