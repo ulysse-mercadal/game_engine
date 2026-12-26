@@ -1916,6 +1916,7 @@ dependencies = [
  "mesh_checks_editor",
  "mesh_deform_modifier",
  "mesh_deform_modifier_editor",
+ "mesh_levels_types",
  "mesh_operations",
  "mesh_operations_editor",
  "mesh_testing",
@@ -1928,6 +1929,8 @@ dependencies = [
  "modeling_types",
  "modeling_view",
  "muda",
+ "multiresolution_modifier",
+ "multiresolution_modifier_editor",
  "network",
  "network_editor",
  "network_effects",
@@ -3846,6 +3849,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mesh_levels_types"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+]
+
+[[package]]
 name = "mesh_operations"
 version = "0.1.0"
 dependencies = [
@@ -4124,6 +4137,34 @@ dependencies = [
  "png",
  "thiserror 2.0.24",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "multiresolution_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_levels_types",
+ "mesh_testing",
+ "modeling_types",
+]
+
+[[package]]
+name = "multiresolution_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "mesh_levels_types",
+ "modeling_editor_types",
+ "modeling_types",
+ "sculpt_editor_types",
+ "serde_json",
 ]
 
 [[package]]
@@ -6483,6 +6524,7 @@ dependencies = [
  "edit_mesh_types",
  "engine_api",
  "glam",
+ "mesh_levels_types",
  "mesh_testing",
  "modeling_types",
 ]

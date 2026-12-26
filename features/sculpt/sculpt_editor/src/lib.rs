@@ -53,7 +53,7 @@ use render_api::Pipeline;
 use scene_editor_types::{ViewButtons, ViewOverlay, ViewOverlays, ViewTools};
 use sculpt_editor_types::{
     SculptAreaTools, SculptBrushes, SculptCommands, SculptFilters, SculptGuards, SculptPivots,
-    SculptRemakes,
+    SculptRemakes, SculptSections,
 };
 use std::sync::Arc;
 use tool::SculptTool;
@@ -89,6 +89,7 @@ impl EditorPlugin for SculptEditor {
         registrar.extension_point::<SculptFilters>();
         registrar.extension_point::<SculptPivots>();
         registrar.extension_point::<SculptRemakes>();
+        registrar.extension_point::<SculptSections>();
         registrar.extension_point::<Falloffs>();
         registrar.workspace(
             Workspace::new(WORKSPACE, "Sculpture", Icon::Bump)

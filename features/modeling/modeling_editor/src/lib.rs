@@ -56,7 +56,7 @@ use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
 use modeling_editor_types::{
     CheckLooks, MODELING, MenuActions, MenuHeads, MeshTools, ModifierBindings, ModifierLooks,
-    OperationLooks,
+    ModifierParts, OperationLooks,
 };
 use modifiers_panel::ModifiersPanel;
 use render_api::Pipeline;
@@ -100,6 +100,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.extension_point::<MeshTools>();
         registrar.extension_point::<ModifierLooks>();
         registrar.extension_point::<ModifierBindings>();
+        registrar.extension_point::<ModifierParts>();
         cursor::register(registrar);
         registrar.action(magnet::action());
         registrar.action(pivot::action());

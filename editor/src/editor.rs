@@ -14,7 +14,7 @@ use crate::thumbnails::Artist;
 use crate::views::Views;
 use crate::workspaces::Workspaces;
 use ecs::Host;
-use editor_api::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT};
+use editor_api::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT, ZOOM_RESET};
 use editor_api::egui::{Context, CursorIcon, Rect, Ui};
 use editor_api::ui_kit::{Language, Theme, add_texts, size, tr, tr_with};
 use editor_api::{
@@ -327,7 +327,7 @@ impl Editor {
     /// * `commands` - What the panels asked for.
     fn hold_shortcuts(&mut self, ctx: &Context, commands: &mut Commands) {
         self.held_shortcuts = commands.take_held_shortcuts();
-        let zooms = [ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT];
+        let zooms = [ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT, ZOOM_RESET];
         let can_zoom = !zooms.iter().any(|it| self.held_shortcuts.has(it));
         ctx.options_mut(|options| options.zoom_with_keyboard = can_zoom);
     }

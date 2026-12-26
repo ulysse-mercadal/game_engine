@@ -62,7 +62,7 @@ fn convert(steps: &mut Steps, object: Entity) -> Result<(), CommandError> {
         return steps.mesh(object).map(drop);
     }
     let stored = steps.own_mesh(object)?;
-    let mut mesh = stored.mesh.as_ref().clone();
+    let mut mesh = stored.mesh.without_relief();
     let extensions = steps.world.resource::<Extensions>();
     let extensions = extensions.ok_or_else(|| CommandError::new("there are no plugins"))?;
     for modifier in &modifiers {

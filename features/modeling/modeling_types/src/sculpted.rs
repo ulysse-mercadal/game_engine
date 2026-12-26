@@ -1,4 +1,5 @@
-use edit_mesh_types::EditMesh;
+use crate::{ModifiedMeshes, ModifierError, Recipe};
+use edit_mesh_types::{EditMesh, ReplaceMesh};
 use engine_api::ecs::{Entity, Resource, World};
 use engine_api::{Assets, Command, CommandError};
 use scene_types::{Mesh, MeshChange};
@@ -15,6 +16,145 @@ pub struct MeshInSculpt {
     pub look: SculptLook,
     /// The last object, that the look is about.
     last: Option<Entity>,
+    /// Those that were computed through a modifier, the last one at the end.
+    known: Vec<Sculpture>,
+}
+
+/// The mesh that the user sculpts, with what it comes from.
+#[derive(Clone, Debug, Default)]
+pub struct Sculpture {
+    /// The mesh that is edited, with the modifier that the user sculpts through. Without any, they sculpt this mesh.
+    pub recipe: Recipe,
+    pub mesh: Arc<EditMesh>,
+}
+
+impl Sculpture {
+    /// Finds the one of an object. `None` while it is computed in the background, which is only done for the object that is
+    /// sculpted now.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the object is.
+    /// * `object` - The object.
+    /// * `recipe` - See [`Recipe::to_sculpt`].
+    pub fn find(world: &World, object: Entity, recipe: Recipe) -> Option<Self> {
+        if recipe.steps.is_empty() {
+            let mesh = recipe.source.clone();
+            return Some(Self { recipe, mesh });
+        }
+        let is_it = |other: &Recipe| {
+            Arc::ptr_eq(&other.source, &recipe.source) && other.has_same_steps(&recipe)
+        };
+        let known = world.resource::<MeshInSculpt>()?;
+        if let Some(known) = known.known.iter().rev().find(|known| is_it(&known.recipe)) {
+            return Some(known.clone());
+        }
+        let modified = world.resource::<ModifiedMeshes>()?;
+        let modified = modified.0.get(&object)?;
+        let is_there = is_it(&modified.recipe) && modified.errors.is_empty();
+        let mesh = modified.mesh.clone();
+        is_there.then_some(Self { recipe, mesh })
+    }
+
+    /// Computes the one of a recipe, which takes a while.
+    ///
+    /// # Arguments
+    ///
+    /// * `recipe` - See [`Recipe::to_sculpt`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifier does.
+    pub fn new(recipe: Recipe) -> Result<Self, ModifierError> {
+        let mut mesh = recipe.source.clone();
+        for step in recipe.steps.iter() {
+            mesh = Arc::new(step.apply(&mesh, &recipe.source)?);
+        }
+        Ok(Self { recipe, mesh })
+    }
+
+    /// The one that the user made of this one.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - What they made.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifier cannot keep it.
+    pub fn with(&self, mesh: Arc<EditMesh>) -> Result<Self, ModifierError> {
+        let source = match self.recipe.steps.first() {
+            Some(step) => Arc::new(step.sculpted(&self.recipe.source, &mesh)?),
+            None => mesh.clone(),
+        };
+        let steps = self.recipe.steps.clone();
+        let recipe = Recipe { source, steps };
+        Ok(Self { recipe, mesh })
+    }
+
+    /// Finds the one of an object, or computes it now, for the ones after not to do it again.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the object is.
+    /// * `object` - The object.
+    /// * `recipe` - See [`Recipe::to_sculpt`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifier does.
+    pub fn now(world: &World, object: Entity, recipe: Recipe) -> Result<Self, ModifierError> {
+        if let Some(known) = Self::find(world, object, recipe.clone()) {
+            return Ok(known);
+        }
+        let sculpture = Self::new(recipe)?;
+        if let Some(mut known) = world.resource_mut::<MeshInSculpt>() {
+            known.remember(&sculpture);
+        }
+        Ok(sculpture)
+    }
+
+    /// Whether the user sculpts through a modifier, that only keeps the same faces.
+    pub fn has_modifier(&self) -> bool {
+        !self.recipe.steps.is_empty()
+    }
+}
+
+impl MeshInSculpt {
+    /// Remembers what the user sculpts, for it not to be computed again when they undo what comes after.
+    ///
+    /// # Arguments
+    ///
+    /// * `sculpture` - What they sculpt.
+    pub fn remember(&mut self, sculpture: &Sculpture) {
+        /// More would take a lot of memory.
+        const MOST: usize = 12;
+        let is_it = |other: &Sculpture| Arc::ptr_eq(&other.mesh, &sculpture.mesh);
+        if !sculpture.has_modifier() || self.known.last().is_some_and(is_it) {
+            return;
+        }
+        self.known.retain(|known| !is_it(known));
+        self.known.push(sculpture.clone());
+        let more = self.known.len().saturating_sub(MOST);
+        self.known.drain(..more);
+    }
+}
+
+/// Makes what the user sculpted the mesh of every object that has a path.
+pub struct ReplaceSculpture {
+    pub path: String,
+    pub sculpture: Sculpture,
+}
+
+impl Command for ReplaceSculpture {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        current(world)?.remember(&self.sculpture);
+        let replace = ReplaceMesh {
+            path: self.path,
+            mesh: Some(self.sculpture.recipe.source),
+        };
+        Box::new(replace).apply(world)
+    }
 }
 
 /// What the renderer has for the object that the user sculpts.
@@ -25,8 +165,8 @@ pub enum SculptLook {
     Unknown,
     /// A stroke moves it. Nothing else changes it meanwhile.
     Moving,
-    /// It looks like this mesh, that does not have to be computed again.
-    Mesh(Arc<EditMesh>),
+    /// It looks like this, that does not have to be computed again.
+    Mesh(Sculpture),
 }
 
 /// Shows an object as the one that the user sculpts, or none. It is still shown for a moment once this is taken back,
@@ -40,6 +180,7 @@ impl Command for SculptObject {
         if self.0.is_some() && self.0 != current.last {
             current.look = SculptLook::Unknown;
             current.last = self.0;
+            current.known.clear();
         }
         let before = std::mem::replace(&mut current.object, self.0);
         Ok(Box::new(Self(before)))

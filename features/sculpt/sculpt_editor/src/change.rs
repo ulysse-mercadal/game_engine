@@ -114,8 +114,7 @@ impl ChangeSculpture {
             return Err(unknown(&self.command, &known));
         };
         let object = ctx.object(self.object)?;
-        let target = Target::find(ctx.world, Some(object));
-        let target = target.map_err(|missing| ActionError::new(missing.help()))?;
+        let target = Target::now(ctx.world, object)?;
         let count = target.mesh.count(Domain::Face);
         if self.face.is_some_and(|face| face as usize >= count) {
             return Err(ActionError::new(tr("The mesh does not have this face")));

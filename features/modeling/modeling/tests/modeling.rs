@@ -563,7 +563,8 @@ impl Sculpture {
     /// * `x` - Where it goes.
     fn stroke(&mut self, x: f32) -> (Arc<EditMesh>, Box<dyn Command>) {
         let result = Arc::new(triangle(x));
-        self.draw(x, SculptLook::Mesh(result.clone()));
+        let drawn = modeling_types::Sculpture::default().with(result.clone());
+        self.draw(x, SculptLook::Mesh(drawn.unwrap()));
         let undo = self.store(&result);
         (result, undo)
     }

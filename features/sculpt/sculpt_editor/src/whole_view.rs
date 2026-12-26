@@ -82,7 +82,7 @@ impl Hand<'_, '_> {
     fn start_whole(&mut self, ui: &Ui, change: Option<WholeChange>) {
         let mesh = self.target.mesh.clone();
         let clay = self.sculptor.clay();
-        let is_new = clay.is_some_and(|clay| Arc::ptr_eq(&clay.mesh, &mesh));
+        let is_new = clay.is_some_and(|clay| Arc::ptr_eq(clay.mesh(), &mesh));
         let change = change.filter(|_| is_new);
         self.sculpting.whole = change.map(|change| Whole {
             change,
@@ -177,11 +177,7 @@ impl Hand<'_, '_> {
                 }
             }
         }
-        if let Some(clay) = self.sculptor.clay() {
-            let look = SculptLook::Mesh(clay.mesh.clone());
-            let shown = clay.moved(SculptChange::default(), look);
-            self.ctx.commands.preview(shown);
-        }
+        self.show_kept();
     }
 
     /// Makes what is shown a change of the scene. Returns whether it is one.
@@ -190,11 +186,11 @@ impl Hand<'_, '_> {
     ///
     /// * `action` - What does the same.
     fn act<A: Action + Clone + Sync>(&mut self, action: &A) -> bool {
-        let Some([before, after]) = self.sculptor.keep() else {
+        let Some((before, after)) = self.sculptor.keep() else {
             return false;
         };
         let object = self.target.object;
-        know(self.ctx.session, action, object, before, &after);
+        know(self.ctx.session, action, object, before, after);
         self.ctx.commands.act_late(action);
         true
     }
