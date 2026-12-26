@@ -24,6 +24,8 @@ pub struct Mesh {
 pub enum MeshChange {
     /// The places of some vertices.
     Moves(Vec<VertexMove>),
+    /// The [colors](Vertex::color) of some vertices.
+    Colors(Vec<(u32, [u8; 4])>),
     /// All of some vertices, by their place in the list.
     Vertices(Vec<(u32, Vertex)>),
     /// All of it.
@@ -168,6 +170,18 @@ impl Mesh {
                 let before = before.collect();
                 self.move_vertices(moves);
                 Some(MeshChange::Moves(before))
+            }
+            MeshChange::Colors(colors) => {
+                let before = self.known(colors.iter().map(|(index, _)| *index))?;
+                let changed = before.iter().zip(colors);
+                let changed = changed.map(|((index, vertex), (_, color))| {
+                    let vertex = Vertex { color, ..*vertex };
+                    (*index, vertex)
+                });
+                self.change_vertices(changed);
+                let before = before.into_iter();
+                let before = before.map(|(index, vertex)| (index, vertex.color));
+                Some(MeshChange::Colors(before.collect()))
             }
             MeshChange::Vertices(changes) => {
                 let before = self.known(changes.iter().map(|(index, _)| *index))?;

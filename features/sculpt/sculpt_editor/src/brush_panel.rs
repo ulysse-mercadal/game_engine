@@ -1,6 +1,6 @@
 use crate::guards;
 use crate::plane;
-use crate::settings::{BrushSettings, Held, SculptSettings};
+use crate::settings::{BrushSettings, Held, SculptSettings, color_modes};
 use crate::stroke_panel::{
     measure_fields, pen_fields, pen_summary, radius_field, trail_fields, trail_summary,
 };
@@ -12,8 +12,8 @@ use crate::trail::Method;
 use asset_editor_types::FileChoices;
 use editor_api::egui::{Pos2, ScrollArea, Sense, Shape, Stroke, Ui, vec2};
 use editor_api::ui_kit::{
-    Block, Button, ButtonKind, Icon, Number, Property, Theme, caption, check_row, choice, number,
-    segments, tr,
+    Block, Button, ButtonKind, ColorPair, Icon, Number, PairChange, Property, Theme, caption,
+    check_row, choice, number, segments, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
@@ -79,6 +79,11 @@ impl Panel for BrushPanel {
                 caption(ui, tr(kind.help));
                 brush_fields(ui, &kind, settings);
             });
+            if kind.uses_color {
+                Block::new(id.with("color"), Icon::Eyedropper, tr("Color")).show(ui, |ui| {
+                    color_fields(ui, ctx.extensions, &kind, settings);
+                });
+            }
             if kind.detail == DetailUse::Only {
                 Block::new(id.with("detail"), Icon::Grid, tr("Size of the faces"))
                     .show(ui, |ui| settings.detail.size_fields(ui));
@@ -252,6 +257,44 @@ fn falloff_fields(ui: &mut Ui, extensions: &Extensions, own: &mut BrushSettings)
     let field = |ui: &mut Ui| choice(ui, label, Some(tr(current.label)), &names);
     if let Some(chosen) = Property::new(label).show(ui, field).0 {
         own.falloff = all[chosen].id.to_owned();
+    }
+}
+
+/// What a brush paints with: the two colors, and how they go with what is below.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `extensions` - Has the ways to mix colors.
+/// * `kind` - The brush.
+/// * `settings` - What the user chose.
+fn color_fields(
+    ui: &mut Ui,
+    extensions: &Extensions,
+    kind: &SculptBrushKind,
+    settings: &mut SculptSettings,
+) {
+    let label = tr("Color");
+    let pair = ColorPair {
+        names: [label, tr("Other color")],
+        swap: tr("Swap"),
+        values: settings.colors,
+    };
+    match Property::new(label).show(ui, |ui| pair.show(ui)).0 {
+        Some(PairChange::Color(index, edited)) => settings.colors[index] = edited.value,
+        Some(PairChange::Swap) => settings.colors.reverse(),
+        None => {}
+    }
+    let own = settings.of_mut(kind);
+    let Some(current) = own.blend(extensions) else {
+        return;
+    };
+    let all = color_modes(extensions);
+    let names: Vec<_> = all.iter().map(|mode| tr(mode.label)).collect();
+    let label = tr("Blending");
+    let field = |ui: &mut Ui| choice(ui, label, Some(tr(current.label)), &names);
+    if let Some(chosen) = Property::new(label).show(ui, field).0 {
+        own.blend = all[chosen].id.to_owned();
     }
 }
 

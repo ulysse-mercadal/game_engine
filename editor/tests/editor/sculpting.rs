@@ -107,6 +107,18 @@ pub fn stroke(window: &mut Window, modifiers: Modifiers, by: Vec2) {
     window.run_steps(3);
 }
 
+/// Looks for a brush in the list, and takes it.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `brush` - What it is called.
+pub fn take_brush(window: &mut Window, brush: &str) {
+    write(window, "Rechercher un pinceau", brush);
+    window.run_steps(2);
+    click(window, brush);
+}
+
 /// Chooses what the brush does.
 ///
 /// # Arguments
@@ -144,6 +156,7 @@ pub fn assert_drawn(window: &Window, object: Entity) {
     assert_eq!(drawn.vertices().len(), expected.mesh.vertices().len());
     for (drawn, expected) in drawn.vertices().iter().zip(expected.mesh.vertices()) {
         assert_eq!(drawn.position, expected.position);
+        assert_eq!(drawn.color, expected.color);
         let normals = [drawn.normal, expected.normal].map(Vec3::from);
         assert!(normals[0].distance(normals[1]) < 1e-3, "{normals:?}");
     }
@@ -909,6 +922,7 @@ fn a_line_is_drawn_when_the_button_goes_up() {
 fn an_airbrush_goes_on_while_the_button_is_down() {
     let (mut window, object) = open_ball();
     let before = mesh(&window, object);
+    write(&mut window, "Rechercher un pinceau", "Dessiner");
     click(&mut window, "Tracé");
     choose_in(&mut window, "Méthode", "Aérographe");
     let mut held = |frames: usize| {

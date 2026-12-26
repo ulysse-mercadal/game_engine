@@ -5,6 +5,9 @@ use glam::{BVec3, Vec3, Vec4};
 use paint_editor_types::BlendMode;
 use paint_types::Blend;
 
+/// The way that only makes what is transparent more opaque.
+const ADD_ALPHA: &str = "brushes.add_alpha";
+
 /// Every way to mix colors, in the order of the menu.
 pub fn all() -> impl Iterator<Item = BlendMode> {
     let all: [(&'static str, &'static str, Blend); 21] = [
@@ -72,7 +75,7 @@ pub fn all() -> impl Iterator<Item = BlendMode> {
             "Erase alpha",
             |under, over, amount| under.truncate().extend(under.w * (1.0 - amount * over.w)),
         ),
-        ("brushes.add_alpha", "Add alpha", |under, over, amount| {
+        (ADD_ALPHA, "Add alpha", |under, over, amount| {
             under
                 .truncate()
                 .extend(under.w + (1.0 - under.w) * amount * over.w)
@@ -82,6 +85,7 @@ pub fn all() -> impl Iterator<Item = BlendMode> {
         id,
         label,
         order,
+        changes_color: id != ADD_ALPHA,
         blend,
     })
 }

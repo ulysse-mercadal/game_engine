@@ -7,15 +7,16 @@ use crate::pivot::PivotSettings;
 use crate::size::BrushSize;
 use crate::target::Space;
 use crate::texture::BrushTexture;
-use crate::trail::TrailSettings;
+use crate::trail::{Method, TrailSettings};
 use crate::transform_view::TransformTool;
 use engine_api::Extensions;
 use engine_api::ecs::Resource;
-use paint_editor_types::{Adjusting, FalloffShape, falloffs};
+use paint_editor_types::{Adjusting, BlendMode, FalloffShape, blend_modes, falloffs};
+use scene_types::light_of;
 use sculpt_editor_types::{
     AreaTool, OwnUnit, SculptBrushKind, SculptFilterKind, area_tools, sculpt_brushes,
 };
-use sculpt_types::{Footprint, PenUse, Reach, SculptBrush, SculptPlane, SculptSymmetry};
+use sculpt_types::{Footprint, Paint, PenUse, Reach, SculptBrush, SculptPlane, SculptSymmetry};
 use std::collections::HashMap;
 use std::iter::repeat;
 
@@ -34,6 +35,9 @@ pub struct SculptSettings {
     /// The one of all the brushes, if they share it.
     size: BrushSize,
     pub shares_size: bool,
+    /// What the brushes paint with: the color that they lay, then the one that they lay while Ctrl is held. As they are written
+    /// for a screen.
+    pub colors: [[u8; 3]; 2],
     /// What the user changed for each brush, by id.
     own: HashMap<String, BrushSettings>,
     pub symmetry: SculptSymmetry,
@@ -79,6 +83,8 @@ pub struct BrushSettings {
     /// See [`builds_up`](SculptBrush::builds_up).
     pub builds_up: bool,
     pub pen: PenUse,
+    /// How its color goes with what is below. Id. Empty for the first one.
+    pub blend: String,
     /// Id. Empty for the first one.
     pub falloff: String,
     /// See [`hardness`](SculptBrush::hardness).
@@ -103,6 +109,7 @@ impl Default for SculptSettings {
             brush: String::new(),
             size: BrushSize::default(),
             shares_size: true,
+            colors: [[205, 62, 52], [255; 3]],
             own: HashMap::new(),
             symmetry: SculptSymmetry {
                 mirror: [true, false, false],
@@ -121,6 +128,17 @@ impl Default for SculptSettings {
     }
 }
 
+/// The ways to mix a color with the one of the surface, in order.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins provide.
+pub fn color_modes(extensions: &Extensions) -> Vec<BlendMode> {
+    let mut all = blend_modes(extensions);
+    all.retain(|mode| mode.changes_color);
+    all
+}
+
 impl BrushSettings {
     /// What the user finds first.
     ///
@@ -133,12 +151,19 @@ impl BrushSettings {
             size: BrushSize::default(),
             strength: defaults.strength,
             spacing: defaults.spacing,
-            trail: TrailSettings::default(),
+            trail: TrailSettings {
+                method: match defaults.goes_on {
+                    true => Method::Airbrush,
+                    false => Method::default(),
+                },
+                ..TrailSettings::default()
+            },
             builds_up: defaults.builds_up,
             pen: PenUse {
                 strength: kind.reach == Reach::Below,
                 ..PenUse::default()
             },
+            blend: String::new(),
             falloff: defaults.falloff.to_owned(),
             hardness: defaults.hardness,
             smoothing: defaults.smoothing,
@@ -162,7 +187,37 @@ impl BrushSettings {
         chosen.or(all.first()).copied()
     }
 
-    /// What the user holds during a stroke.
+    /// How the color goes with what is below. `None` if no plugin has a way.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins provide.
+    pub fn blend(&self, extensions: &Extensions) -> Option<BlendMode> {
+        let all = color_modes(extensions);
+        let chosen = all.iter().find(|mode| mode.id == self.blend);
+        chosen.or(all.first()).copied()
+    }
+
+    /// What the brush paints with.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins provide.
+    /// * `color` - The color, as it is written for a screen.
+    pub fn paint(&self, extensions: &Extensions, color: [u8; 3]) -> Paint {
+        let blend = self.blend(extensions);
+        Paint {
+            color: light_of(color),
+            blend: blend.map_or(Paint::default().blend, |mode| mode.blend),
+        }
+    }
+
+    /// Which of the two [colors](SculptSettings::colors) it lays.
+    pub fn color_index(&self) -> usize {
+        usize::from(self.is_inverted)
+    }
+
+    /// What the user holds during a stroke. It still needs what it [paints](Self::paint) with.
     ///
     /// # Arguments
     ///
@@ -187,6 +242,7 @@ impl BrushSettings {
                 footprint => footprint,
             },
             grip: kind.grip,
+            paint: Paint::default(),
             passes: kind.passes,
             reads_start: kind.reads_start,
             reads_groups: kind.reads_groups,

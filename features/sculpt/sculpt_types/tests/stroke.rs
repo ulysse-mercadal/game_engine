@@ -2,7 +2,7 @@ use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use mesh_testing::{ball, grid};
 use sculpt_types::{
-    DabPlace, DrawnSource, DrawnSurface, Facing, Footprint, Guard, Mark, PenUse, Reach,
+    DabPlace, DrawnSource, DrawnSurface, Facing, Footprint, Guard, Mark, Paint, PenUse, Reach,
     SculptBrush, SculptPlane, SculptStroke, SculptSurface, SculptSymmetry, groups_of,
     is_same_sculpture, mask_of, smooth,
 };
@@ -24,6 +24,7 @@ const RAISE: SculptBrush = SculptBrush {
     own: [0.0; 2],
     reads_start: false,
     builds_up: true,
+    paint: Paint::WHITE,
     pen: PenUse {
         strength: false,
         radius: false,

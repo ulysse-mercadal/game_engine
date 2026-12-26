@@ -1,7 +1,9 @@
 use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use sculpt_brushes_editor::brushes;
-use sculpt_types::{DabPlace, PenUse, SculptBrush, SculptStroke, SculptSurface, SculptSymmetry};
+use sculpt_types::{
+    DabPlace, Paint, PenUse, SculptBrush, SculptStroke, SculptSurface, SculptSymmetry,
+};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// How many vertices are around the tube.
@@ -99,6 +101,7 @@ fn held(id: &str, own: [f32; 2], strength: f32) -> SculptBrush {
         reads_groups: false,
         slides: false,
         builds_up: true,
+        paint: Paint::default(),
         pen: PenUse::default(),
         symmetry: SculptSymmetry::NONE,
     }

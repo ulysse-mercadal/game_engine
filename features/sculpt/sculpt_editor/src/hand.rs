@@ -454,6 +454,8 @@ impl Hand<'_, '_> {
         let symmetry = self.settings.symmetry;
         let extensions = self.ctx.extensions;
         let mut brush = settings.held(&kind, extensions, &self.target.space, symmetry);
+        let color = self.settings.colors[settings.color_index()];
+        brush.paint = settings.paint(extensions, color);
         let detail = &self.settings.detail;
         let is_fine = kind.detail == DetailUse::Only || (detail.is_on && kind.can_refine());
         let detail = (is_fine && !method.is_single()).then(|| detail.of_stroke());
@@ -461,6 +463,8 @@ impl Hand<'_, '_> {
         let mut action = Sculpt::new(self.target.object, &kind, &settings, self.settings);
         let falloff = settings.falloff(extensions);
         action.falloff = falloff.map(|shape| shape.id.to_owned());
+        let blend = settings.blend(extensions);
+        action.blend = blend.map(|mode| mode.id.to_owned());
         action.eye = Some(self.ctx.projection.eye_place().unwrap_or_else(|| {
             let ray = self.ctx.projection.ray(place);
             cursor.center - ray.direction * FAR
