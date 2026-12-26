@@ -1,11 +1,11 @@
+use crate::lessons;
 use editor_api::egui::{Key, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
-use glam::{Mat3, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{
-    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolChoices, ToolStep, WorkOn,
-    sections,
+    MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolChoices, ToolStep, WorkOn, sections,
 };
 use scene_editor_types::Projection;
 use serde_json::{Value, json};
@@ -26,6 +26,15 @@ impl MeshTool for BisectTool {
         let look = MeshToolLook::new(ID, "Cut in two", Icon::Bisect, &sections::CUT, 40);
         look.does(OPERATION, &["point", "normal"])
             .only_on(WorkOn::Mesh)
+            .taught_by(lessons::BISECT)
+    }
+
+    fn drawn(&self, places: &[Vec3], projection: &Projection) -> Option<Value> {
+        let [start, end] = places else {
+            return None;
+        };
+        let line = [projection.point(*start)?, projection.point(*end)?];
+        plane(&Affine3A::IDENTITY, projection, line)
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -55,7 +64,7 @@ impl MeshTool for BisectTool {
             ctx.tool.session.insert(Start(start));
             return ToolStep::Busy;
         }
-        if let Some(mut settings) = plane(edited, ctx.tool.projection, [start, end]) {
+        if let Some(mut settings) = plane(&edited.place, ctx.tool.projection, [start, end]) {
             let choices = ctx.tool.session.get_or_default::<ToolChoices>();
             choices.fill(ID, &mut settings);
             let action = edited.operate(OPERATION, settings);
@@ -69,16 +78,16 @@ impl MeshTool for BisectTool {
 ///
 /// # Arguments
 ///
-/// * `edited` - The mesh.
+/// * `place` - Where the object of the mesh is.
 /// * `projection` - How the view shows the world.
 /// * `line` - The ends of the line.
-fn plane(edited: &MeshInView, projection: &Projection, line: [Pos2; 2]) -> Option<Value> {
+fn plane(place: &Affine3A, projection: &Projection, line: [Pos2; 2]) -> Option<Value> {
     const SHORTEST: f32 = 4.0;
     let [start, end] = line;
     if start.distance(end) < SHORTEST {
         return None;
     }
-    let depth = Vec3::from(edited.place.translation);
+    let depth = Vec3::from(place.translation);
     let ahead = || {
         let start = projection.ray(start);
         start.origin + start.direction * start.start.max(1.0)
@@ -87,7 +96,7 @@ fn plane(edited: &MeshInView, projection: &Projection, line: [Pos2; 2]) -> Optio
     let from = projection.level_with(start, depth)?;
     let to = projection.level_with(end, depth)?;
     let normal = (to - from).cross(projection.ray(start).direction);
-    let normal = (Mat3::from(edited.place.matrix3).transpose() * normal).try_normalize()?;
-    let point = edited.place.inverse().transform_point3(from);
+    let normal = (Mat3::from(place.matrix3).transpose() * normal).try_normalize()?;
+    let point = place.inverse().transform_point3(from);
     Some(json!({ "point": point, "normal": normal }))
 }
