@@ -1,6 +1,6 @@
 //! What the user does with the mouse, the wheel and the keys once an operation started.
 
-use editor_api::egui::{Event, InputState, Key, MouseWheelUnit, Pos2, Vec2};
+use editor_api::egui::{Event, InputState, Key, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{HeldAxis, StartMotion};
 use modeling_types::{Gesture, Limit};
@@ -28,6 +28,8 @@ pub struct Motion {
     /// How much it turned around the center.
     angle: f32,
     limit: Option<HeldAxis>,
+    /// The user holds the middle button, to choose the axis with the mouse.
+    is_aiming: bool,
     /// Releasing the button of the mouse accepts, instead of pressing it.
     is_held: bool,
     /// See [`StartMotion::is_straight`].
@@ -53,6 +55,7 @@ impl Motion {
             pointer,
             angle: 0.0,
             limit: None,
+            is_aiming: false,
             is_held: false,
             is_straight: false,
             has_moved: false,
@@ -75,6 +78,21 @@ impl Motion {
             is_straight: asked.is_straight,
             ..self
         }
+    }
+
+    /// The same movement, held to an axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `limit` - The axis. `None` to go anywhere.
+    #[must_use]
+    pub fn held_to(self, limit: Option<HeldAxis>) -> Self {
+        Self { limit, ..self }
+    }
+
+    /// The axis that the movement is held to.
+    pub fn limit(&self) -> Option<HeldAxis> {
+        self.limit
     }
 
     /// The same movement, from where the user pressed the mouse instead of where it is now.
@@ -126,11 +144,13 @@ impl Motion {
     ///
     /// * `input` - What the user did.
     /// * `projection` - How the view shows the world.
+    /// * `object` - Where the object is, which gives the local axes.
     /// * `is_local` - Whether the first axis that the user holds to is one of the object.
     pub fn follow(
         &mut self,
         input: &InputState,
         projection: &Projection,
+        object: &Affine3A,
         is_local: bool,
     ) -> Option<End> {
         let speed = if input.modifiers.shift { PRECISE } else { 1.0 };
@@ -160,6 +180,7 @@ impl Motion {
                 _ => {}
             }
         }
+        self.aim(input, projection, object, is_local);
         let is_pressed = |key| input.key_pressed(key);
         if input.pointer.secondary_pressed() || is_pressed(Key::Escape) {
             return Some(End::Cancel);
@@ -196,6 +217,74 @@ impl Motion {
             let across = from.x * to.y - from.y * to.x;
             self.angle -= across.atan2(from.dot(to));
         }
+    }
+
+    /// Holds the movement to the axis that the mouse follows, while the user holds the middle button. With
+    /// Shift, it is to the two other axes. The button frees a movement that is already held.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - What the user did.
+    /// * `projection` - How the view shows the world.
+    /// * `object` - Where the object is, which gives the local axes.
+    /// * `is_local` - Whether the axis is one of the object.
+    fn aim(
+        &mut self,
+        input: &InputState,
+        projection: &Projection,
+        object: &Affine3A,
+        is_local: bool,
+    ) {
+        if input.pointer.button_pressed(PointerButton::Middle) && !self.is_held {
+            self.is_aiming = self.limit.take().is_none();
+        }
+        if !self.is_aiming {
+            return;
+        }
+        self.is_aiming = input.pointer.middle_down();
+        let axis = self.nearest_axis(projection, object, is_local);
+        self.limit = axis.map(|axis| HeldAxis {
+            axis,
+            is_plane: input.modifiers.shift,
+            is_local,
+        });
+    }
+
+    /// The axis whose line on the screen is the closest to how the mouse moved. `None` if it did not.
+    ///
+    /// # Arguments
+    ///
+    /// * `projection` - How the view shows the world.
+    /// * `object` - Where the object is, which gives the local axes.
+    /// * `is_local` - Whether the axes are those of the object.
+    fn nearest_axis(
+        &self,
+        projection: &Projection,
+        object: &Affine3A,
+        is_local: bool,
+    ) -> Option<usize> {
+        /// How long the part of each axis that is compared would be if it was seen from the side, in points.
+        const LENGTH: f32 = 10.0;
+        /// An axis that points at the user has no direction on the screen.
+        const SHORTEST: f32 = 0.5;
+        let center = projection.point(self.center)?;
+        let step = projection.length_at(self.center)? * LENGTH;
+        let moved = self.pointer - self.start;
+        let along = |axis: usize| {
+            let axis = HeldAxis {
+                axis,
+                is_plane: false,
+                is_local,
+            };
+            let end = self.center + axis.direction(axis.axis, object) * step;
+            let line = projection.point(end)? - center;
+            let length = line.length();
+            (length > SHORTEST).then(|| (line.dot(moved) / length).abs())
+        };
+        let axes = (0..3).filter_map(|axis| Some((axis, along(axis)?)));
+        let nearest = axes.max_by(|a, b| a.1.total_cmp(&b.1));
+        let nearest = nearest.filter(|_| moved.length() > 1.0);
+        nearest.map(|(axis, _)| axis)
     }
 
     /// Holds the movement to an axis. The same one again goes from the first system to
@@ -316,6 +405,18 @@ impl Motion {
             scale: 1.0,
             angle: 0.0,
             ..self.gesture(projection, &Affine3A::IDENTITY, None)
+        }
+    }
+
+    /// The gesture of a movement that never started, whatever the user typed.
+    ///
+    /// # Arguments
+    ///
+    /// * `projection` - How the view shows the world.
+    pub fn no_gesture(&self, projection: &Projection) -> Gesture {
+        Gesture {
+            typed: None,
+            ..self.still_gesture(projection)
         }
     }
 
@@ -468,6 +569,34 @@ mod tests {
     /// * `b` - The other one.
     fn assert_near(a: Vec3, b: Vec3) {
         assert!(a.distance(b) < 1e-4, "{a} is not {b}");
+    }
+
+    #[test]
+    fn the_mouse_chooses_the_nearest_axis() {
+        let (mut motion, projection) = (motion(), projection());
+        let place = Affine3A::from_quat(Quat::from_rotation_z(1.0));
+        assert_eq!(motion.nearest_axis(&projection, &place, false), None);
+        motion.move_by(vec2(-80.0, -50.0), &projection);
+        assert_eq!(motion.nearest_axis(&projection, &place, false), Some(0));
+        assert_eq!(motion.nearest_axis(&projection, &place, true), Some(1));
+        motion.move_by(vec2(70.0, -10.0), &projection);
+        assert_eq!(motion.nearest_axis(&projection, &place, false), Some(1));
+    }
+
+    /// Away from the middle of the view, an axis that goes to the user has a direction on the screen.
+    #[test]
+    fn the_nearest_axis_is_the_one_that_is_seen() {
+        let eye = Viewpoint {
+            place: Affine3A::from_translation(Vec3::Z * 10.0),
+            lens: Lens::Perspective { field_of_view: 1.5 },
+            near: 0.1,
+        };
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 400.0));
+        let projection = Projection::new(&eye, area);
+        let mut motion = Motion::new(Vec3::new(4.0, 4.0, 0.0), pos2(300.0, 100.0));
+        motion.move_by(vec2(50.0, -50.0), &projection);
+        let axis = motion.nearest_axis(&projection, &Affine3A::IDENTITY, false);
+        assert_eq!(axis, Some(2));
     }
 
     #[test]

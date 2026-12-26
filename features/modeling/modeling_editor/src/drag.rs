@@ -2,18 +2,20 @@
 
 use crate::magnet::{Magnet, Stops};
 use crate::motion::{End, Motion, in_mesh};
+use crate::object_drag::Kind;
 use crate::operations::{Choice, apply, follow, replace, set};
 use crate::pick::{Cage, Picker};
 use crate::state::Edited;
 use crate::targets::{Sight, Targets};
 use edit_mesh_types::{Domain, EditMesh};
-use editor_api::ActionSettings;
 use editor_api::egui::{Event, InputState, Key, KeyboardShortcut, Pos2, Ui};
+use editor_api::{ActionSettings, WorldView};
 use engine_api::ecs::Value;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    Cursor, KeptSettings, Operate, Pivot, ReadyOperation, StartMotion, Switch, Target, active_place,
+    Carried, Cursor, HeldAxis, KeptSettings, Operate, Pivot, ReadyOperation, StartMotion, Switch,
+    Target, active_place,
 };
 use modeling_types::Gesture;
 use scene_editor_types::{Projection, ToolContext};
@@ -166,8 +168,8 @@ impl Drag {
     /// cannot be done now cannot be accepted. It also ends when something else changes the
     /// mesh, such as an undo.
     ///
-    /// Some operations start by choosing an edge. If the user gives up once it is chosen,
-    /// the operation is still done on this edge, as if the mouse had not moved since.
+    /// Some operations start by choosing an edge, and others make elements that follow the mouse. If the
+    /// user gives up then, the operation is still done, as if the mouse had not moved since.
     ///
     /// # Arguments
     ///
@@ -192,16 +194,18 @@ impl Drag {
             return Followed::Ended;
         };
         self.edited.place = current.place;
-        let mut end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
+        let place = &self.edited.place;
+        let motion = &mut self.motion;
+        let mut end = ui.input(|input| motion.follow(input, ctx.projection, place, is_local));
         let is_switched = ui.input(|input| self.switch(input));
         let gives_up = end == Some(End::Cancel);
         if matches!(self.aim, Aim::Choosing { .. }) {
             end = self.choose_edge(ctx, cage, sees_through, end);
         } else {
             let gesture = match end {
-                Some(End::Cancel) if self.aim == Aim::Chosen => {
+                Some(End::Cancel) if self.stays() => {
                     end = Some(End::Accept);
-                    self.motion.still_gesture(ctx.projection)
+                    self.motion.no_gesture(ctx.projection)
                 }
                 _ => {
                     let steps = stops.map(|stops| stops.steps);
@@ -232,6 +236,17 @@ impl Drag {
                 Followed::Ended
             }
         }
+    }
+
+    /// Whether what the operation made stays once the user gives up. A handle that they release where they
+    /// pressed it makes nothing.
+    fn stays(&self) -> bool {
+        self.aim == Aim::Chosen || (self.makes_copy() && !self.motion.is_held())
+    }
+
+    /// Whether the operation makes the elements that follow the mouse.
+    fn makes_copy(&self) -> bool {
+        self.choice.entry.carried == Some(Carried::Copy)
     }
 
     /// Changes the settings whose keys are pressed. Returns whether there is one.
@@ -430,6 +445,45 @@ impl Drag {
     /// * `ctx` - Where the user works.
     fn act(&self, ctx: &mut ToolContext) {
         ctx.commands.act(&self.action());
+    }
+
+    /// The same operation, held to an axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `limit` - The axis. `None` to go anywhere.
+    pub fn held_to(mut self, limit: Option<HeldAxis>) -> Self {
+        self.motion = self.motion.held_to(limit);
+        self
+    }
+
+    /// Whether the user can move, turn or resize the same elements in place of what they do. They cannot if
+    /// something else changed the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    pub fn can_turn_into_motion(&self, world: WorldView) -> bool {
+        let current = Edited::of(world, self.edited.object);
+        let is_motion = Kind::of(self.choice.look.id()).is_some();
+        let is_shown = current.is_some_and(|current| Arc::ptr_eq(&current.mesh, &self.shown));
+        is_shown && !self.motion.is_held() && (is_motion || self.makes_copy())
+    }
+
+    /// Ends for another motion of the same elements. Those that the operation made stay, and the others go
+    /// back where they were.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    pub fn make_way(mut self, ctx: &mut ToolContext) {
+        if self.makes_copy() {
+            self.update(ctx, self.motion.no_gesture(ctx.projection), false);
+        }
+        match self.makes_copy() && self.error.is_none() {
+            true => self.accept(ctx),
+            false => self.take_back(ctx),
+        }
     }
 
     /// The keys that start another operation in place of this one, if there is one.
