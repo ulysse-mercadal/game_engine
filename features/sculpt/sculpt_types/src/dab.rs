@@ -130,6 +130,9 @@ pub struct SculptSample {
     /// Which way the [texture](crate::SculptTexture) of the brush moves it, in place of the one of the brush: 1 for all
     /// that the brush can do. `None` if it does not say.
     pub relief: Option<Vec3>,
+    /// The middle of the neighbors along the border between two groups of faces. `None` if the vertex is not on it, or for
+    /// a brush that does not ask for it.
+    pub along_groups: Option<Vec3>,
 }
 
 /// The mask at a vertex below a brush.
@@ -151,7 +154,8 @@ pub struct VertexShape {
     pub around: Vec3,
 }
 
-/// What is around the center of a brush: where it looks, then its middle. `None` if nothing is there.
+/// What is around the center of a brush: where it looks, then its middle. Where no vertex is that close, it is the face
+/// below. `None` if nothing is there.
 ///
 /// # Arguments
 ///
@@ -169,7 +173,10 @@ pub(crate) fn plane_of(
     let vertices = if seen.is_empty() { vertices } else { seen };
     let distance = |vertex: &u32| surface.position(*vertex).distance_squared(place.center);
     let nearest = vertices.iter().map(|it| (distance(it), *it));
-    let (_, nearest) = nearest.min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let Some((_, nearest)) = nearest.min_by(|a, b| a.0.total_cmp(&b.0)) else {
+        let face = surface.nearest_face(place.center, place.radius)?;
+        return Some([surface.face_normal(face), place.center]);
+    };
     let mean = |share: f32, value: &dyn Fn(u32) -> Vec3| {
         let reach = (place.radius * share).powi(2);
         let near = vertices.iter().filter(|vertex| distance(vertex) <= reach);

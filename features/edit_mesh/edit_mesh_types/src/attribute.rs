@@ -42,6 +42,8 @@ pub mod names {
     pub const HIDDEN: &str = ".hidden";
     /// Vertices, `f32` from 0 to 1: how much they are kept from being sculpted.
     pub const MASK: &str = ".mask";
+    /// Faces, `i32` above zero for those that are in a group: which one, for tools to work on it alone.
+    pub const GROUP: &str = ".group";
     /// The usual name for the first texture coordinates: corners, `Vec2`.
     pub const UV: &str = "uv";
 }
