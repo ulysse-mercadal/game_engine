@@ -1931,6 +1931,8 @@ dependencies = [
  "pollster 0.4.0",
  "project",
  "raw-window-handle",
+ "remesh_modifier",
+ "remesh_modifier_editor",
  "render",
  "render_api",
  "render_testing",
@@ -5253,6 +5255,28 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "remesh_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "remesh_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
 
 [[package]]
 name = "render"
