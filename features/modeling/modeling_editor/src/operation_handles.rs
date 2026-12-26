@@ -258,10 +258,10 @@ pub fn show_pulled(ui: &Ui, ctx: &ToolContext, drag: &Drag) {
     if !motion.is_held() {
         return;
     }
-    if let Some((ends, place)) = on_edge(drag) {
-        let sketch = Sketch::new(ui, ctx, Sketch::DRAWN);
-        sketch.line(ends);
-        sketch.dot(place, 4.5);
+    let edited = drag.before();
+    let on_edge = on_edge(drag.choice(), drag.settings(), &edited.mesh, &edited.place);
+    if let Some(on_edge) = on_edge {
+        on_edge.show(&Sketch::new(ui, ctx, Sketch::DRAWN));
     }
     if let Some(text) = value(drag.choice(), drag.settings()) {
         const ABOVE: f32 = 26.0;
@@ -270,25 +270,52 @@ pub fn show_pulled(ui: &Ui, ctx: &ToolContext, drag: &Drag) {
     }
 }
 
-/// The edge that the operation slides along, and where it is on it. `None` for another operation, or until there
-/// is an edge.
+/// The edge that an operation slides along, in the world.
+pub struct OnEdge {
+    ends: [Vec3; 2],
+    /// Where the operation is on it.
+    place: Vec3,
+}
+
+impl OnEdge {
+    /// Draws it.
+    ///
+    /// # Arguments
+    ///
+    /// * `sketch` - What draws.
+    pub fn show(&self, sketch: &Sketch) {
+        sketch.line(self.ends);
+        sketch.dot(self.place, 4.5);
+    }
+}
+
+/// The edge that an operation slides along. `None` for another operation, or until there is an edge.
 ///
 /// # Arguments
 ///
-/// * `drag` - The operation.
-fn on_edge(drag: &Drag) -> Option<([Vec3; 2], Vec3)> {
-    let choice = drag.choice();
+/// * `choice` - The operation.
+/// * `settings` - Its settings now.
+/// * `mesh` - The mesh before the operation.
+/// * `object` - Where the object of the mesh is.
+pub fn on_edge(
+    choice: &Choice,
+    settings: &Value,
+    mesh: &EditMesh,
+    object: &Affine3A,
+) -> Option<OnEdge> {
     let is_it = choice.entry.handle == Some(MotionHandle::AlongEdge);
     let Some(Target::Edge(setting)) = choice.entry.target.filter(|_| is_it) else {
         return None;
     };
-    let (edited, settings) = (drag.before(), drag.settings());
     let edge = settings.get(setting)?.as_u64()? as usize;
-    let ends = edited.mesh.edges().get(edge)?;
-    let ends = ends.map(|end| edited.place.transform_point3(edited.mesh.position(end)));
+    let ends = mesh.edges().get(edge)?;
+    let ends = ends.map(|end| object.transform_point3(mesh.position(end)));
     let slide = settings.get("slide")?.as_f64()? as f32;
     let cuts = settings.get("cuts")?.as_f64()? as f32;
-    Some((ends, ends[0].lerp(ends[1], 0.5 + slide / (cuts + 1.0))))
+    Some(OnEdge {
+        ends,
+        place: ends[0].lerp(ends[1], 0.5 + slide / (cuts + 1.0)),
+    })
 }
 
 /// What the mouse gives now to the operation, to read beside it.
