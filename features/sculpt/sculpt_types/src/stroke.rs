@@ -1,5 +1,8 @@
 use crate::SculptChange;
 use crate::SculptSurface;
+use crate::cloth::{ClothDrive, ClothFeel};
+use crate::cloth_stroke::{ClothSide, ClothStroke};
+use crate::cloth_work::ClothPull;
 use crate::dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape, plane_of, way_along};
 use crate::footprint::Footprint;
 use crate::grip::{GripEffect, GripInput, Gripped};
@@ -25,6 +28,9 @@ const ANY_WAY: Vec3 = Vec3::new(0.8, 0.36, 0.48);
 
 /// How far a brush has to go to forget where it went before, in radiuses.
 const TURN_LENGTH: f32 = 0.5;
+
+/// How much longer cloth gets each time at most, as a part of its length.
+const GROWTH: f32 = 0.2;
 
 /// How far a brush moves a vertex where it is the strongest.
 pub type SculptEffect = fn(&SculptSample, &Dab) -> Vec3;
@@ -58,6 +64,13 @@ pub enum Reach {
     Start,
 }
 
+/// A brush that moves the surface as cloth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cloth {
+    pub drive: ClothDrive,
+    pub feel: ClothFeel,
+}
+
 /// What the user holds during a stroke.
 #[derive(Clone, Copy, Debug)]
 pub struct SculptBrush {
@@ -69,6 +82,9 @@ pub struct SculptBrush {
     pub grip: Option<GripEffect>,
     /// What it changes in place of moving the surface, if it does not.
     pub mark: Option<Mark>,
+    /// How it moves the surface if this is cloth. Only for a brush without [`mark`](Self::mark), and it then does not slide
+    /// or do several passes.
+    pub cloth: Option<Cloth>,
     /// How many times it does its effect each time that it touches the surface.
     pub passes: u32,
     pub falloff: Falloff,
@@ -152,7 +168,7 @@ pub struct SculptStroke {
     turns: Vec<Mat3>,
     /// The planes of the brush on each side of the symmetry.
     planes: HashMap<SideKey, Option<Planes>>,
-    /// Empty until the brush touches something, and for the brushes that always touch what is below.
+    /// Empty until the brush touches something, and for the brushes that always touch what is below but do not move cloth.
     held: Vec<Held>,
     /// `None` until the brush touches something, and if it does not need it.
     start: Option<Start>,
@@ -168,6 +184,8 @@ pub struct SculptStroke {
     /// Where the brush puts the faces, once it touched one.
     group: Option<i32>,
     texture: Option<SculptTexture>,
+    /// `None` until the brush touches cloth.
+    cloth: Option<ClothStroke>,
     pub(crate) guards: Guards,
     /// The box around all that the user sculpts, if the stroke only gets a part of it.
     pub(crate) limits: Option<[Vec3; 2]>,
@@ -197,6 +215,7 @@ impl SculptStroke {
             taken: HashMap::new(),
             group: None,
             texture: None,
+            cloth: None,
             guards: Guards::default(),
             limits: None,
             waiting: None,
@@ -251,6 +270,7 @@ impl SculptStroke {
         self.planes.clear();
         self.slid_to.clear();
         self.coats.clear();
+        self.cloth = None;
         let colors: Vec<_> = self.old_colors.drain().collect();
         self.taken.clear();
         self.guards.start_again();
@@ -389,6 +409,12 @@ impl SculptStroke {
                 normals: surface.normals().to_vec(),
                 bounds: surface.places().bounds.to_vec(),
             });
+        }
+        if let Some(cloth) = brush.cloth.filter(|_| brush.mark.is_none()) {
+            return SculptChange {
+                moved: self.drape(surface, &brush, &cloth, place),
+                ..SculptChange::default()
+            };
         }
         let moved = match (brush.mark, brush.reach) {
             (Some(Mark::Mask(effect)), _) => return self.protect(surface, &brush, place, effect),
@@ -622,6 +648,99 @@ impl SculptStroke {
         }
     }
 
+    /// Holds what was below the brush at the start of the stroke, and tells it where the brush went.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
+    /// * `place` - Where the brush is.
+    fn follow(&mut self, surface: &SculptSurface, brush: &SculptBrush, place: DabPlace) {
+        if self.held.is_empty() {
+            self.held = self.hold(surface, brush, place);
+        }
+        for held in &mut self.held {
+            let place = place.on(&held.side);
+            held.dab.place.motion = place.motion;
+            held.dab.place.drag = place.drag;
+            held.dab.place.turn = place.turn;
+        }
+    }
+
+    /// Moves cloth, with the brush or by itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
+    /// * `cloth` - What the cloth is.
+    /// * `place` - Where the brush is.
+    fn drape(
+        &mut self,
+        surface: &mut SculptSurface,
+        brush: &SculptBrush,
+        cloth: &Cloth,
+        place: DabPlace,
+    ) -> Vec<u32> {
+        let work = self.cloth.take();
+        let mut work = work.unwrap_or_else(|| ClothStroke::new(surface));
+        let places = match brush.reach {
+            Reach::Start => work.strides(place),
+            Reach::Below | Reach::Along => vec![place],
+        };
+        let mut changed = Vec::new();
+        for place in places {
+            if brush.reach == Reach::Start {
+                self.follow(surface, brush, place);
+            } else {
+                self.held = self.hold(surface, brush, place);
+            }
+            changed.extend(self.drape_once(surface, brush, cloth, &mut work));
+        }
+        self.cloth = Some(work);
+        changed
+    }
+
+    /// Lets cloth move once, for what the brush holds now.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
+    /// * `cloth` - What the cloth is.
+    /// * `work` - The cloth itself.
+    fn drape_once(
+        &mut self,
+        surface: &mut SculptSurface,
+        brush: &SculptBrush,
+        cloth: &Cloth,
+        work: &mut ClothStroke,
+    ) -> Vec<u32> {
+        let sides = self.held.iter().filter(|held| !held.vertices.is_empty());
+        let sides = sides.map(|held| ClothSide {
+            key: held.key,
+            side: held.side,
+            dab: &held.dab,
+            touched: held.touched().collect(),
+            guarded: self.guards.free(held.key),
+        });
+        let sides: Vec<_> = sides.collect();
+        work.follow(surface, &cloth.feel, &sides, brush.reach == Reach::Start);
+        let pulls = brush.pulls(&self.held, cloth.drive);
+        let radius = self.held.first().map_or(0.0, |held| held.dab.place.radius);
+        let free = brush.symmetry.free();
+        let moves = work.step(surface, &cloth.feel, &pulls, radius, free);
+        let mut changed = self.apply(surface, &moves);
+        if brush.smoothing > 0.0 {
+            let mut held = self.held.clone();
+            for held in &mut held {
+                held.vertices.retain(|(vertex, _)| work.is_free(*vertex));
+            }
+            changed.extend(self.finish(surface, brush.smoothing, held));
+        }
+        changed
+    }
+
     /// Moves what was below the brush at the start of the stroke.
     ///
     /// # Arguments
@@ -635,15 +754,7 @@ impl SculptStroke {
         brush: &SculptBrush,
         place: DabPlace,
     ) -> Vec<u32> {
-        if self.held.is_empty() {
-            self.held = self.hold(surface, brush, place);
-        }
-        for held in &mut self.held {
-            let place = place.on(&held.side);
-            held.dab.place.motion = place.motion;
-            held.dab.place.drag = place.drag;
-            held.dab.place.turn = place.turn;
-        }
+        self.follow(surface, brush, place);
         let mut changed = self.apply(surface, &brush.moves(&self.held, brush.effect));
         if brush.smoothing > 0.0 {
             let held = self.held.clone();
@@ -716,6 +827,7 @@ impl SculptStroke {
                 share: brush.share,
                 own: brush.own,
                 free: brush.symmetry.free(),
+                turn: side.turn,
             };
             Some(Placed { key, side, dab })
         });
@@ -1059,6 +1171,32 @@ impl SculptBrush {
         moves.filter(|(_, place)| place.is_finite()).collect()
     }
 
+    /// What moves cloth.
+    ///
+    /// # Arguments
+    ///
+    /// * `sides` - What the brush touches on each side.
+    /// * `drive` - How it moves it.
+    fn pulls(&self, sides: &[Held], drive: ClothDrive) -> Vec<(u32, ClothPull)> {
+        let growth = self.strength * self.share * GROWTH;
+        let pulls = merged(sides, |held, _, sample| {
+            let by = match drive {
+                ClothDrive::Push | ClothDrive::Hold => (self.effect)(sample, &held.dab),
+                ClothDrive::Grow => Vec3::ZERO,
+            };
+            (sample.now.position.extend(0.0), by.extend(1.0))
+        });
+        let pulls = pulls.into_iter().map(|(vertex, from, by)| {
+            let pull = match drive {
+                ClothDrive::Push => ClothPull::Push(by.truncate()),
+                ClothDrive::Hold => ClothPull::Hold((from + by).truncate(), by.w),
+                ClothDrive::Grow => ClothPull::Grow(growth * by.w),
+            };
+            (vertex, pull)
+        });
+        pulls.collect()
+    }
+
     /// What the mask becomes.
     ///
     /// # Arguments
@@ -1103,6 +1241,14 @@ impl SculptBrush {
             _ => (self.falloff)((distance - self.hardness) / soft),
         };
         weight.clamp(0.0, 1.0) * front
+    }
+}
+
+impl Held {
+    /// The vertices that it touches, with how strong it is there.
+    fn touched(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
+        let vertices = self.vertices.iter();
+        vertices.map(|(vertex, sample)| (*vertex, sample.weight))
     }
 }
 

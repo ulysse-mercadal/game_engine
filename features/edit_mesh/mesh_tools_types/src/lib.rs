@@ -54,7 +54,7 @@ pub use loops::{edge_loop, edge_ring, next_in_loop};
 pub use nearest::Nearest;
 pub use offset::{inset_point, thickness_directions};
 pub use picks::{active, pick, picks};
-pub use random::{random, random_direction, random_part};
+pub use random::{random, random_bumps, random_direction, random_part};
 pub use rays::{MeshRays, Ray, RayHit, SurfacePoint};
 pub use rebuild::{keep_faces, rebuild};
 pub use selection::Selection;

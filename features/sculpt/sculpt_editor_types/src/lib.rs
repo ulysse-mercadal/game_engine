@@ -11,7 +11,7 @@ mod section;
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
 use sculpt_types::{
-    Dab, Footprint, GripEffect, Mark, Reach, SculptEffect, SculptPlane, SculptSample,
+    Cloth, Dab, Footprint, GripEffect, Mark, Reach, SculptEffect, SculptPlane, SculptSample,
 };
 
 pub use area_tool::{AreaChange, AreaOption, AreaShape, AreaTool, SculptAreaTools, area_tools};
@@ -48,6 +48,8 @@ pub struct SculptBrushKind {
     pub footprint: Footprint,
     /// See [`grip`](sculpt_types::SculptBrush::grip).
     pub grip: Option<GripEffect>,
+    /// See [`cloth`](sculpt_types::SculptBrush::cloth). The user can change what the cloth is made of.
+    pub cloth: Option<Cloth>,
     /// See [`passes`](sculpt_types::SculptBrush::passes).
     pub passes: u32,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
@@ -181,6 +183,7 @@ impl SculptBrushKind {
             reach: Reach::Below,
             footprint: Footprint::Ball,
             grip: None,
+            cloth: None,
             passes: 1,
             reads_start: false,
             reads_groups: false,
@@ -204,6 +207,7 @@ impl SculptBrushKind {
     /// start, or something that each face has.
     pub fn can_refine(&self) -> bool {
         let needs_same_faces = self.mark.is_some()
+            || self.cloth.is_some()
             || self.reads_start
             || self.reads_groups
             || self.reach == Reach::Start;

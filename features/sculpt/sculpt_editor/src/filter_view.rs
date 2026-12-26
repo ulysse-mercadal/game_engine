@@ -1,3 +1,4 @@
+use crate::cloth_panel;
 use crate::colors::{cover, of_screen};
 use crate::filter::{FilterSculpture, MOST};
 use crate::filter_settings::Filtered;
@@ -8,7 +9,7 @@ use crate::whole_view::WholeChange;
 use editor_api::egui::{Pos2, Ui};
 use editor_api::ui_kit::tr;
 use sculpt_editor_types::SculptFilterKind;
-use sculpt_types::{FilterWay, FilterWork, SculptEdit};
+use sculpt_types::{FilterWork, SculptEdit};
 
 /// How far the mouse goes on the screen for an amount of 1.
 const WIDTH: f32 = 200.0;
@@ -17,7 +18,8 @@ const WIDTH: f32 = 200.0;
 pub struct Filtering {
     /// What does the same, until now.
     pub action: FilterSculpture,
-    way: FilterWay,
+    /// The smallest amount.
+    least: f32,
     work: FilterWork,
     /// How much of the filter comes with the motion of the mouse.
     strength: f32,
@@ -30,9 +32,9 @@ pub struct Filtering {
 ///
 /// * `kind` - The filter.
 pub fn help(kind: &SculptFilterKind) -> &'static str {
-    match kind.way {
-        FilterWay::ByPasses => tr("To the right for more"),
-        FilterWay::AtOnce => tr("To the right for more, to the left for the opposite"),
+    match kind.goes_both_ways() {
+        true => tr("To the right for more, to the left for the opposite"),
+        false => tr("To the right for more"),
     }
 }
 
@@ -53,11 +55,7 @@ impl Filtering {
     /// * `place` - Where the mouse is.
     pub fn go_to(&mut self, place: Pos2) -> Option<SculptEdit> {
         let amount = (place.x - self.start.x) / WIDTH * self.strength;
-        let least = match self.way {
-            FilterWay::ByPasses => 0.0,
-            FilterWay::AtOnce => -MOST,
-        };
-        let amount = amount.clamp(least, MOST);
+        let amount = amount.clamp(self.least, MOST);
         if amount == self.action.amount {
             return None;
         }
@@ -93,10 +91,7 @@ impl Hand<'_, '_> {
     /// * `kind` - The filter.
     /// * `place` - Where the button went down.
     fn start_filter(&mut self, kind: &SculptFilterKind, place: Pos2) -> Option<WholeChange> {
-        let filtered = match kind.changes_colors() {
-            true => Filtered::Color,
-            false => Filtered::Shape,
-        };
+        let filtered = Filtered::of(kind);
         let only_group_of = match self.settings.filter(filtered).is_group_only {
             true => Some(self.cursor(place, &BrushSize::default())?.face),
             false => None,
@@ -113,6 +108,7 @@ impl Hand<'_, '_> {
             filter: kind.id.to_owned(),
             amount: 0.0,
             color: kind.changes_colors().then_some(color),
+            cloth: (filtered == Filtered::Cloth).then_some(settings.cloth),
             axes: settings.axes,
             axes_of: settings.axes_of,
             view,
@@ -123,15 +119,16 @@ impl Hand<'_, '_> {
         let mesh = &self.target.mesh;
         let topology = self.sculptor.clay()?.surface.topology().clone();
         let color = cover(action.color, self.ctx.session);
+        let cloth = cloth_panel::chosen(action.cloth, self.ctx.session);
         let filter = read(mesh, &topology, |input| {
-            action.held(kind, space, color, &input)
+            action.held(kind, space, color, cloth, &input)
         });
-        Some(WholeChange::Filter(Filtering {
+        Some(WholeChange::Filter(Box::new(Filtering {
             action,
-            way: kind.way,
+            least: if kind.goes_both_ways() { -MOST } else { 0.0 },
             work: FilterWork::new(filter, mesh.clone(), topology),
             strength: settings.strength,
             start: place,
-        }))
+        })))
     }
 }

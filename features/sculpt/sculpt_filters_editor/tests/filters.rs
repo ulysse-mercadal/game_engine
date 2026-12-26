@@ -1,8 +1,9 @@
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::{Mat3, Vec3, Vec4};
 use mesh_testing::{ball, cube, grid, volume};
+use sculpt_editor_types::SculptFilterKind;
 use sculpt_filters_editor::filters;
-use sculpt_types::{FilterWork, SculptEdit, SculptFilter};
+use sculpt_types::{ClothFeel, FilterWork, SculptEdit, SculptFilter};
 use std::sync::Arc;
 
 /// A filter around the origin that nothing holds back.
@@ -13,12 +14,23 @@ use std::sync::Arc;
 /// * `mesh` - What it changes.
 fn filter(id: &str, mesh: &EditMesh) -> SculptFilter {
     let id = format!("sculpt.filter_{id}");
-    let kind = filters().find(|kind| kind.id == id).unwrap();
+    held(&filters().find(|kind| kind.id == id).unwrap(), mesh)
+}
+
+/// The same, for any filter.
+///
+/// # Arguments
+///
+/// * `kind` - The filter.
+/// * `mesh` - What it changes.
+fn held(kind: &SculptFilterKind, mesh: &EditMesh) -> SculptFilter {
     SculptFilter {
         effect: kind.effect,
         way: kind.way,
         center: Vec3::ZERO,
         color: Vec4::ZERO,
+        cloth: ClothFeel::USUAL,
+        down: Vec3::NEG_Y,
         seed: 3,
         axes: [true; 3],
         to_axes: Mat3::IDENTITY,
@@ -117,8 +129,8 @@ fn rough() -> EditMesh {
 fn every_filter_starts_from_nothing_and_leaves_what_is_protected() {
     let mesh = rough();
     for kind in filters().filter(|kind| !kind.changes_colors()) {
-        let id = kind.id.strip_prefix("sculpt.filter_").unwrap();
-        let mut held = filter(id, &mesh);
+        let id = kind.id;
+        let mut held = held(&kind, &mesh);
         let is_left = |face: u32| mesh.face_center(face).x < 0.0;
         let groups = (0..mesh.count(Domain::Face) as u32).map(|face| i32::from(is_left(face)));
         held.groups = groups.collect();
@@ -252,9 +264,12 @@ fn a_vertex_that_is_nowhere_does_not_spoil_the_others() {
     let mut mesh = ball(12);
     mesh.positions_mut()[0] = Vec3::NAN;
     for kind in filters().filter(|kind| !kind.changes_colors()) {
-        let id = kind.id.strip_prefix("sculpt.filter_").unwrap();
-        let after = places(&mut work(filter(id, &mesh), &mesh), 0.5);
-        assert!(after[1..].iter().all(|place| place.is_finite()), "{id}");
+        let after = places(&mut work(held(&kind, &mesh), &mesh), 0.5);
+        assert!(
+            after[1..].iter().all(|place| place.is_finite()),
+            "{}",
+            kind.id
+        );
     }
 }
 

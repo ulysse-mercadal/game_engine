@@ -1,3 +1,4 @@
+use crate::cloth_panel;
 use crate::filter_settings::Filtered;
 use crate::guards;
 use crate::plane;
@@ -131,6 +132,12 @@ impl Panel for BrushPanel {
             if !kind.own.is_empty() {
                 Block::new(id.with("own"), Icon::Options, tr("Only this brush")).show(ui, |ui| {
                     own_fields(ui, &kind, settings.of_mut(&kind));
+                });
+            }
+            if let Some(cloth) = kind.cloth {
+                let title = tr("What the cloth is made of");
+                Block::new(id.with("cloth"), Icon::Grid, title).show(ui, |ui| {
+                    cloth_panel::fields(ui, &cloth.drive, &mut settings.of_mut(&kind).cloth)
                 });
             }
             if kind.plane_use != PlaneUse::Nothing {
