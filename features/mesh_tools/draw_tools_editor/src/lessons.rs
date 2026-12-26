@@ -1,6 +1,5 @@
 //! The examples that show how to use the tools.
 
-use editor_api::egui::Key;
 use editor_api::ui_kit::{KeyHelp, KeyPart};
 use modeling_editor_types::{Grab, Lesson};
 

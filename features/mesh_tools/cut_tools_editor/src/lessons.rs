@@ -35,7 +35,7 @@ pub const KNIFE: Lesson = Lesson {
         },
         KeyHelp {
             keys: &[KeyPart::RightButton],
-            effect: "Starts another line",
+            effect: "New line",
         },
         KeyHelp {
             keys: &[KeyPart::Key(Key::Enter)],

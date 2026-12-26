@@ -1,5 +1,6 @@
 //! The examples that show how to use the tools.
 
+use editor_api::ui_kit::{KeyHelp, KeyPart};
 use modeling_editor_types::{Grab, Lesson};
 
 pub const MOVE: Lesson = Lesson {
@@ -8,7 +9,12 @@ pub const MOVE: Lesson = Lesson {
     grab: Grab::Axis(1),
     pull: [0.0, -20.0],
     purpose: "Moves the selection",
-    keys: &[Lesson::AXES, Lesson::SLOW, Lesson::LENGTH, Lesson::CANCEL],
+    keys: &[
+        Lesson::AXES,
+        Lesson::SLOW,
+        Lesson::number("Length along the axis"),
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };
 
@@ -29,7 +35,7 @@ pub const RESIZE: Lesson = Lesson {
     keys: &[
         Lesson::AXES,
         Lesson::SLOW,
-        Lesson::number("Exact size"),
+        Lesson::number("2 doubles the size"),
         Lesson::CANCEL,
     ],
     ..Lesson::PLAIN
@@ -55,7 +61,12 @@ pub const CAGE: Lesson = Lesson {
     grab: Grab::Axis(0),
     pull: [24.0, 6.0],
     purpose: "Resizes from the other side",
-    keys: &[Lesson::SLOW, Lesson::number("Exact size"), Lesson::CANCEL],
+    keys: &[
+        Lesson::AXES,
+        Lesson::SLOW,
+        Lesson::number("2 doubles the size"),
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };
 
@@ -66,6 +77,15 @@ pub const SPIN: Lesson = Lesson {
     grab: Grab::Axis(2),
     pull: [-26.0, 46.0],
     purpose: "Extrudes around the 3D cursor",
-    keys: &[Lesson::SLOW, Lesson::ANGLE, Lesson::CANCEL],
+    keys: &[
+        KeyHelp {
+            keys: &[KeyPart::Shift, KeyPart::RightButton],
+            effect: "Places the cursor",
+        },
+        Lesson::AXES,
+        Lesson::SLOW,
+        Lesson::ANGLE,
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };

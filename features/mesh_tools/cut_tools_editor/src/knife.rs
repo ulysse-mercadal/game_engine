@@ -1,7 +1,7 @@
 use crate::lessons;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui, Vec2};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::{Icon, SEPARATOR, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, Vec3};
@@ -77,7 +77,10 @@ impl MeshTool for KnifeTool {
             drawn.add(aimed.place, is_closed);
         }
         drawn.show(ui, ctx.tool, &edited, aimed);
-        ctx.hint(ui, &drawn.title(), help());
+        let modes = drawn.modes();
+        if !modes.is_empty() {
+            ctx.hint(ui, tr("Knife"), &modes);
+        }
         match end {
             Some(End::Accept) if was_busy => {
                 let action = drawn.cut(ctx.tool, &edited);
@@ -104,31 +107,21 @@ enum End {
     Cancel,
 }
 
-/// The keys and the buttons that the user can use.
-fn help() -> &'static str {
-    tr(
-        "Click to add points, twice to close. Enter cuts, right click starts another line. Shift: middles, \
-         Ctrl: anywhere, C: angles, Z: through.",
-    )
-}
-
 impl Lines {
     /// Whether there is a point.
     fn is_started(&self) -> bool {
         self.lines.iter().any(|line| !line.is_empty())
     }
 
-    /// What the user reads for the tool, with its settings.
-    fn title(&self) -> String {
-        let mut title = tr("Knife").to_owned();
+    /// The names of the settings that the user turned on with the keys. Empty if there is none.
+    fn modes(&self) -> String {
         let settings = [
             (self.cuts_through, "Cut through the mesh"),
             (self.keeps_angles, "Keep angles"),
         ];
-        for (_, name) in settings.into_iter().filter(|(is_on, _)| *is_on) {
-            title = format!("{title}  {}", tr(name));
-        }
-        title
+        let on = settings.into_iter().filter(|(is_on, _)| *is_on);
+        let names: Vec<_> = on.map(|(_, name)| tr(name)).collect();
+        names.join(SEPARATOR)
     }
 
     /// Reads the keys and the right button of the mouse. Returns how the drawing ends, if it does.

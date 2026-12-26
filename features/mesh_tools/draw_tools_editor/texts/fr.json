@@ -1,7 +1,5 @@
 {
   "Adds faces to an open edge": "Ajoute des faces à un bord ouvert",
-  "Build faces": "Construire des faces",
-  "Click to add a face to the border, drag a vertex to move it, Shift removes.": "Cliquez pour ajouter une face au bord, tirez un sommet pour le déplacer, Maj supprime.",
   "Drag the base over a surface or beside it. A shape with a height then follows the mouse.": "Tracez la base sur une surface ou à côté. La hauteur, s'il y en a une, suit ensuite la souris.",
   "Draw a shape": "Tracer une forme",
   "Faces": "Faces",

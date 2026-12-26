@@ -1,17 +1,15 @@
 {
   "Cancels": "Annule",
-  "Click to add points, twice to close. Enter cuts, right click starts another line. Shift: middles, Ctrl: anywhere, C: angles, Z: through.": "Cliquez pour ajouter des points, deux fois pour fermer. Entrée coupe, le clic droit commence une autre ligne. Maj : milieux, Ctrl : partout, C : angles, Z : à travers.",
   "Cut in two": "Couper en deux",
   "Cut through the mesh": "Couper à travers le maillage",
   "Cuts from point to point": "Coupe de point en point",
   "Cuts straight through": "Coupe tout droit",
   "Cuts through the mesh": "Traverse le maillage",
-  "Drag a line over the selection. Escape cancels.": "Tracez une ligne sur la sélection. Échap annule.",
   "Goes anywhere": "Va n'importe où",
   "Keep angles": "Garder les angles",
   "Knife": "Couteau",
   "Makes the cut": "Valide la coupe",
   "Middle of the edges": "Milieu des arêtes",
-  "Regular angles": "Angles réguliers",
-  "Starts another line": "Commence une autre ligne"
+  "New line": "Nouvelle ligne",
+  "Regular angles": "Angles réguliers"
 }
