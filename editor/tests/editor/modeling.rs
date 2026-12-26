@@ -664,8 +664,7 @@ fn what_cannot_be_done_is_not_accepted() {
     assert_eq!(left, 0);
 }
 
-/// The title of a modifier or of a group in the panel, which comes after the hierarchy. A window comes after
-/// both.
+/// The title of a modifier or of a group in the panel, which comes after the hierarchy.
 ///
 /// # Arguments
 ///
@@ -1338,7 +1337,8 @@ fn choose_with_the_mouse(window: &mut Window, name: &str) {
     let mouse = window.query_by_role_and_label(Role::RadioButton, "À la souris");
     mouse.expect("the window is open").click();
     window.run_steps(3);
-    title(window, name).click();
+    let shape = window.get_all_by_role_and_label(Role::Button, name).next();
+    shape.expect("the window has the shape").click();
     window.run_steps(3);
 }
 
