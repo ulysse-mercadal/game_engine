@@ -65,6 +65,22 @@ impl SurfacePoint {
             .map(|(vertex, share)| values[*vertex as usize] * share)
             .sum()
     }
+
+    /// The closest place of the same triangle to another place.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh that has the triangle.
+    /// * `place` - Where to look from.
+    #[must_use]
+    pub fn moved_to(&self, mesh: &EditMesh, place: Vec3) -> Self {
+        let triangle = Triangle {
+            corners: self.vertices.map(|vertex| mesh.position(vertex)),
+            vertices: self.vertices,
+            face: self.face,
+        };
+        triangle.nearest(place)
+    }
 }
 
 #[derive(Clone, Copy)]
