@@ -1,8 +1,8 @@
 //! Draws small scenes with every graphics API of the machine and checks the pixels.
 
 use engine::Engine;
-use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity, Inactive, World};
+use engine_api::{Assets, Tasks};
 use glam::{Quat, Vec3};
 use light_render_types::MAX_LIGHTS;
 use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
@@ -141,6 +141,12 @@ impl Studio {
         pixels.map(|pixel| pixel.try_into().unwrap()).collect()
     }
 
+    /// Waits for what is made better in the background.
+    fn wait_for_later(&self) {
+        let tasks = self.engine.world().resource::<Tasks>();
+        tasks.expect("it is always there").wait_for_later();
+    }
+
     fn center(&mut self) -> [u8; 3] {
         let [x, y] = CENTER;
         let [r, g, b, _] = self.render()[(y * SIZE[0] + x) as usize];
@@ -156,6 +162,17 @@ impl Studio {
 /// * `engine` - The engine whose world is drawn.
 fn new_renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
     let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
+    load_pipeline(&mut renderer, engine);
+    renderer
+}
+
+/// Loads the default pipeline of games, even if it is already there.
+///
+/// # Arguments
+///
+/// * `renderer` - What gets it.
+/// * `engine` - The engine whose world is drawn.
+fn load_pipeline(renderer: &mut Renderer, engine: &Engine) {
     let assets = root().join("assets");
     let text = std::fs::read_to_string(assets.join("pipelines/forward.json"));
     let pipeline = Pipeline::from_text(&text.expect("the file exists"));
@@ -163,7 +180,6 @@ fn new_renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
     let shaders = ShaderFolder::new(assets);
     let loaded = renderer.load(pipeline, engine.world(), &shaders, SIZE);
     loaded.expect("the pipeline works");
-    renderer
 }
 
 fn root() -> PathBuf {
@@ -243,8 +259,7 @@ fn triangles(studio: &mut Studio) -> u64 {
     for _ in 0..12 {
         studio.render();
     }
-    let failures = studio.engine.settle();
-    assert!(failures.is_empty(), "{failures:?}");
+    studio.wait_for_later();
     studio.render();
     studio.renderer.stats().triangles()
 }
@@ -1173,6 +1188,44 @@ fn images_are_compressed_and_look_the_same() {
         assert!(differences.iter().all(|it| *it < 40));
         let seen = differences.iter().filter(|it| **it > 8).count();
         assert!(seen * 100 < differences.len(), "{seen}");
+    });
+}
+
+#[test]
+fn another_pipeline_does_not_compress_the_images_again() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        image_memory(studio);
+        load_pipeline(&mut studio.renderer, &studio.engine);
+        for _ in 0..12 {
+            studio.render();
+            let tasks = studio.engine.world().resource::<Tasks>();
+            assert!(tasks.unwrap().is_idle());
+        }
+    });
+}
+
+/// The format of compressed images does not keep an opacity of exactly 1.
+#[test]
+fn a_compressed_image_without_holes_has_none() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let flat = Image::filled([128; 2], [200, 100, 50, 255]).unwrap();
+        studio.assets(|assets| assets.insert("picture", flat));
+        let images = MaterialImages {
+            color: Some("picture".into()),
+            ..MaterialImages::default()
+        };
+        let strict = Material {
+            images,
+            transparency: Transparency::Holes(1.0),
+            ..glowing(Vec3::ONE)
+        };
+        studio.material("paint", strict);
+        let exact = studio.center();
+        assert!(exact[0] > 150);
+        image_memory(studio);
+        assert_eq!(studio.center(), exact);
     });
 }
 

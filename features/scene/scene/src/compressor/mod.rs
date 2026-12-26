@@ -3,7 +3,7 @@ mod shrink;
 
 pub use blocks::Blocks;
 
-use crate::background::{Background, Job};
+use crate::background::Background;
 use engine_api::ecs::Resource;
 use render_api::wgpu::{Device, Features};
 use render_api::{ExtractContext, Sending};
@@ -12,13 +12,14 @@ use scene_types::{Filter, Image};
 use std::sync::atomic::AtomicBool;
 
 /// How many pixels can be worked on at the same time, unless a single image has more.
-const AT_ONCE: usize = 4 << 20;
+const AT_ONCE: usize = 1 << 20;
 /// An image with fewer pixels does not take enough room for it to matter.
 const FEWEST_PIXELS: usize = 128 * 128;
 
 /// Compresses images in the background, so that they take four times less room on the card, which also reads them faster.
 ///
-/// Those that must stay exact are left out: the ones whose pixels are visible, and the ones that change in place.
+/// Those that must stay exact are left out: the ones whose pixels are visible, and the ones that changed in place once,
+/// since they are likely to change again.
 #[derive(Resource)]
 #[resource(id = "scene.compressor")]
 pub struct Compressor {
@@ -67,13 +68,12 @@ impl Compressor {
         if !is_useful(image) {
             return None;
         }
-        let (size, bytes) = (image.size(), |blocks: &Blocks| blocks.data.len());
-        self.images.take(key, sending, bytes, || Job {
-            size: image.pixels().len() / 4,
-            run: {
-                let pixels = image.share_pixels();
-                move |stop: &AtomicBool| Blocks::new(size, &pixels, key.is_color, stop)
-            },
+        let (count, bytes) = (image.pixels().len() / 4, |blocks: &Blocks| {
+            blocks.data.len()
+        });
+        self.images.take(key, count, sending, bytes, || {
+            let (size, pixels) = (image.size(), image.share_pixels());
+            move |stop: &AtomicBool| Blocks::new(size, &pixels, key.role, stop)
         })
     }
 

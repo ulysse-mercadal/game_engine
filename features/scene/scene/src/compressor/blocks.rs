@@ -1,6 +1,8 @@
 use super::shrink::{Tones, shrink};
 use block_compression::encode::compress_rgba8;
 use block_compression::{BC7Settings, CompressionVariant};
+use render_api::wgpu::TextureFormat;
+use scene_render_types::ImageRole;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -9,8 +11,9 @@ pub const SIDE: u32 = 4;
 /// How many rows of blocks are compressed before looking whether to stop.
 const ROWS: u32 = 16;
 
-/// An image in the format BC7, with its smaller versions.
+/// An image that is compressed, with its smaller versions.
 pub struct Blocks {
+    pub format: TextureFormat,
     /// Width and height of the largest one, in pixels.
     pub size: [u32; 2],
     /// The blocks of each version, the largest one first.
@@ -24,21 +27,22 @@ impl Blocks {
     ///
     /// * `size` - Width and height.
     /// * `pixels` - Red, green, blue and alpha, row by row from the top.
-    /// * `is_color` - Whether it holds colors, and not plain numbers.
+    /// * `role` - What it is for.
     /// * `stop` - Tells to stop.
-    pub fn new(size: [u32; 2], pixels: &[u8], is_color: bool, stop: &AtomicBool) -> Option<Self> {
+    pub fn new(size: [u32; 2], pixels: &[u8], role: ImageRole, stop: &AtomicBool) -> Option<Self> {
         let is_opaque = pixels.chunks_exact(4).all(|pixel| pixel[3] == u8::MAX);
-        let format = CompressionVariant::BC7(match is_opaque {
-            true => BC7Settings::opaque_ultra_fast(),
-            false => BC7Settings::alpha_ultrafast(),
-        });
-        let tones = Tones::new(is_color);
+        let (format, method) = match role {
+            ImageRole::Color => (TextureFormat::Bc7RgbaUnormSrgb, bc7(is_opaque, role)),
+            ImageRole::Numbers => (TextureFormat::Bc7RgbaUnorm, bc7(is_opaque, role)),
+            ImageRole::Normals => (TextureFormat::Bc5RgUnorm, CompressionVariant::BC5),
+        };
+        let tones = Tones::new(role == ImageRole::Color);
         let mut data = Vec::new();
         let (mut now, mut level) = (size, Cow::Borrowed(pixels));
         loop {
-            compress(format, now, &level, &mut data, stop)?;
+            compress(method, now, &level, &mut data, stop)?;
             if now == [1, 1] {
-                return Some(Self { size, data });
+                return Some(Self { format, size, data });
             }
             let next = now.map(|side| (side / 2).max(1));
             level = Cow::Owned(shrink(&level, now, next, &tones));
@@ -47,17 +51,33 @@ impl Blocks {
     }
 }
 
+/// How to compress into the format BC7. The channels of an image of numbers have nothing to do with each other, which
+/// takes longer to keep.
+///
+/// # Arguments
+///
+/// * `is_opaque` - Whether it hides everything.
+/// * `role` - What the image is for.
+fn bc7(is_opaque: bool, role: ImageRole) -> CompressionVariant {
+    CompressionVariant::BC7(match (is_opaque, role) {
+        (true, ImageRole::Color) => BC7Settings::opaque_ultra_fast(),
+        (true, _) => BC7Settings::opaque_very_fast(),
+        (false, ImageRole::Color) => BC7Settings::alpha_ultrafast(),
+        (false, _) => BC7Settings::alpha_very_fast(),
+    })
+}
+
 /// Adds the blocks of an image after the others. `None` if it was stopped.
 ///
 /// # Arguments
 ///
-/// * `format` - How to compress it.
+/// * `method` - How to compress it.
 /// * `size` - Width and height.
 /// * `pixels` - Its pixels.
 /// * `data` - Where to add them.
 /// * `stop` - Tells to stop.
 fn compress(
-    format: CompressionVariant,
+    method: CompressionVariant,
     size: [u32; 2],
     pixels: &[u8],
     data: &mut Vec<u8>,
@@ -72,8 +92,8 @@ fn compress(
         }
         let height = part.len() as u32 / stride;
         let start = data.len();
-        data.resize(start + format.blocks_byte_size(whole[0], height), 0);
-        compress_rgba8(format, part, &mut data[start..], whole[0], height, stride);
+        data.resize(start + method.blocks_byte_size(whole[0], height), 0);
+        compress_rgba8(method, part, &mut data[start..], whole[0], height, stride);
     }
     Some(())
 }
@@ -109,7 +129,10 @@ mod tests {
     ///
     /// * `blocks` - The blocks.
     fn read(blocks: &Blocks) -> Vec<Vec<u8>> {
-        let format = CompressionVariant::BC7(BC7Settings::opaque_ultra_fast());
+        let format = match blocks.format {
+            TextureFormat::Bc5RgUnorm => CompressionVariant::BC5,
+            _ => bc7(true, ImageRole::Color),
+        };
         let (mut size, mut data) = (blocks.size, &blocks.data[..]);
         let mut levels = Vec::new();
         while !data.is_empty() {
@@ -136,7 +159,8 @@ mod tests {
                     .chain([alpha])
             });
             let pixels: Vec<_> = pixels.collect();
-            let blocks = Blocks::new(size, &pixels, true, &AtomicBool::new(false)).unwrap();
+            let blocks =
+                Blocks::new(size, &pixels, ImageRole::Color, &AtomicBool::new(false)).unwrap();
             let levels = read(&blocks);
             assert_eq!(levels.len(), 7);
             assert_eq!(levels[6].len(), 4 * 16);
@@ -147,8 +171,22 @@ mod tests {
     }
 
     #[test]
+    fn normals_only_keep_two_channels() {
+        let size = [16, 16];
+        let pixels = (0..=255).flat_map(|it| [it, 255 - it, 9, 255]);
+        let pixels: Vec<u8> = pixels.collect();
+        let never = AtomicBool::new(false);
+        let blocks = Blocks::new(size, &pixels, ImageRole::Normals, &never).unwrap();
+        let levels = read(&blocks);
+        for (read, pixel) in levels[0].chunks(4).zip(pixels.chunks(4)) {
+            let is_close = |channel: usize| read[channel].abs_diff(pixel[channel]) <= 6;
+            assert!(is_close(0) && is_close(1), "{read:?} {pixel:?}");
+        }
+    }
+
+    #[test]
     fn it_can_be_stopped() {
         let pixels = [0; 64 * 64 * 4];
-        assert!(Blocks::new([64; 2], &pixels, false, &AtomicBool::new(true)).is_none());
+        assert!(Blocks::new([64; 2], &pixels, ImageRole::Color, &AtomicBool::new(true)).is_none());
     }
 }

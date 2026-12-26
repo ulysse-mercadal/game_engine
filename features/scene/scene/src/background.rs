@@ -11,22 +11,14 @@ const PATIENCE: u32 = 10;
 
 /// Makes better versions of what is on the card, without making anyone wait.
 ///
-/// It leaves room for what the user waits for: what just came may be replaced at once, so it waits a bit, and large
-/// things are done one after the other.
+/// It leaves room for what the user waits for: it only uses the threads that nobody waits for. What just came may be
+/// replaced at once, so it waits a bit, and large things are done one after the other.
 pub struct Background<K, T> {
     /// `None` in a world where nothing can run in the background. Nothing is then made.
     tasks: Option<Tasks>,
     /// How much can be worked on at the same time, unless a single thing is larger.
     at_once: usize,
     all: HashMap<K, Progress<T>>,
-}
-
-/// Something to work on.
-pub struct Job<F> {
-    /// How large it is, in the unit of the limit.
-    pub size: usize,
-    /// What to run. It stops early when it is told so, and gives `None` if there is nothing better.
-    pub run: F,
 }
 
 enum Progress<T> {
@@ -80,19 +72,22 @@ impl<K: Eq + Hash + Copy, T: Send + 'static> Background<K, T> {
     /// # Arguments
     ///
     /// * `key` - What makes it different from the others.
+    /// * `size` - How large it is, in the unit of the limit.
     /// * `sending` - How much can be sent in this frame.
     /// * `bytes` - How much a result sends.
-    /// * `job` - What to do for it. It is only asked when the work can start.
+    /// * `job` - Makes what to run, only when it can start. That one stops early when it is told so, and gives `None`
+    ///   if there is nothing better.
     pub fn take<F: FnOnce(&AtomicBool) -> Option<T> + Send + 'static>(
         &mut self,
         key: K,
+        size: usize,
         sending: &mut Sending,
         bytes: impl FnOnce(&T) -> usize,
-        job: impl FnOnce() -> Job<F>,
+        job: impl FnOnce() -> F,
     ) -> Option<T> {
         let progress = self.all.remove(&key).unwrap_or(Progress::New(0));
         let progress = match progress {
-            Progress::New(frames) if frames >= PATIENCE => match self.start(job()) {
+            Progress::New(frames) if frames >= PATIENCE => match self.start(size, job) {
                 Some(work) => Progress::Working(work),
                 None => Progress::New(frames),
             },
@@ -117,25 +112,27 @@ impl<K: Eq + Hash + Copy, T: Send + 'static> Background<K, T> {
     ///
     /// # Arguments
     ///
-    /// * `job` - What to do.
+    /// * `size` - How large the thing is.
+    /// * `job` - Makes what to run.
     fn start<F: FnOnce(&AtomicBool) -> Option<T> + Send + 'static>(
         &self,
-        job: Job<F>,
+        size: usize,
+        job: impl FnOnce() -> F,
     ) -> Option<Work<T>> {
         let working = self.all.values().map(|progress| match progress {
             Progress::Working(work) => work.size,
             _ => 0,
         });
         let working: usize = working.sum();
-        if working > 0 && working + job.size > self.at_once {
+        if working > 0 && working + size > self.at_once {
             return None;
         }
         let tasks = self.tasks.as_ref()?;
         let is_stopped = Arc::new(AtomicBool::new(false));
-        let stop = is_stopped.clone();
+        let (run, stop) = (job(), is_stopped.clone());
         Some(Work {
-            result: tasks.start(move || (job.run)(&stop)),
-            size: job.size,
+            result: tasks.start_later(move || run(&stop)),
+            size,
             is_stopped,
         })
     }
