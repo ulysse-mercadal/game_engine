@@ -32,8 +32,9 @@ pub enum Transparency {
     None,
     /// Nothing is drawn where the opacity is lower than this.
     Holes(f32),
-    /// What is behind shows through. Objects are drawn from the furthest to the closest, so two of them that cross
-    /// each other can look wrong.
+    /// What is behind shows through. Whole objects are drawn one after the other, starting with the one whose middle is
+    /// the furthest. So those that cross each other can look wrong, as well as a small one near a large one, or one
+    /// that has several layers.
     Blended,
 }
 

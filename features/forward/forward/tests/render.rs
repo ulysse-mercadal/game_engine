@@ -794,15 +794,22 @@ fn glass_shows_what_is_behind() {
         studio.material("green", glass(GREEN, 0.5));
         studio.material("blue", glowing(Vec3::Z * 0.5));
         studio.object("cube", "red", Transform::at(Vec3::Z * 1.5));
-        studio.object("cube", "blue", Transform::at(Vec3::Z * -1.5));
+        let wall = studio.object("cube", "blue", Transform::at(Vec3::Z * -1.5));
         studio.object("cube", "green", Transform::default());
         let lost_on_screen = 0.04;
         let light = |color: u8| (f32::from(color) / 255.0).powf(2.2) + lost_on_screen;
         let seen = Vec3::from(studio.center().map(light));
         let expected = Vec3::new(0.25, 0.125, 0.125);
         assert!(seen.distance(expected) < 0.01, "{seen}");
-        let place = studio.engine.world_mut().get_mut::<Transform>(camera);
-        *place.unwrap() = Transform::at(Vec3::Z * -5.0).looking_at(Vec3::ZERO);
+        let world = studio.engine.world_mut();
+        *world.get_mut::<Transform>(wall).unwrap() = Transform::at(Vec3::Z * 3.0);
+        *world.get_mut::<Transform>(camera).unwrap() =
+            Transform::at(Vec3::Z * -5.0).looking_at(Vec3::ZERO);
+        let seen = Vec3::from(studio.center().map(light));
+        let expected = Vec3::new(0.125, 0.25, 0.125);
+        assert!(seen.distance(expected) < 0.01, "{seen} from the other side");
+        let place = studio.engine.world_mut().get_mut::<Transform>(wall);
+        *place.unwrap() = Transform::at(Vec3::Z * -3.0);
         let [r, g, b] = studio.center();
         assert!(r == 0 && g == 0 && b > 150, "{r} {g} {b}");
     });
@@ -827,15 +834,18 @@ fn the_back_of_glass_shows_through_its_front() {
     });
 }
 
+/// It is smooth, however much the light is blurred.
 #[test]
 fn glass_has_a_light_shadow() {
     with_every_api(|studio| {
         let cube = shaded_floor(studio);
-        studio.sun(Vec3::new(-1.0, -1.0, 0.0), 1.0);
+        let sun = studio.sun(Vec3::new(-1.0, -1.0, 0.0), 1.0);
         let world = studio.engine.world_mut();
         let mut object = world.get_mut::<MeshInstance>(cube).unwrap();
         object.material = "glass".to_owned();
-        let mut light = |opacity| {
+        let mut light = |opacity, softness| {
+            let mut sun = studio.engine.world_mut().get_mut::<DirectionalLight>(sun);
+            sun.as_mut().unwrap().shadows.softness = softness;
             studio.material("glass", glass(Vec3::ZERO, opacity));
             let image = studio.render();
             let [x, y] = CENTER.map(|it| it as usize);
@@ -844,12 +854,14 @@ fn glass_has_a_light_shadow() {
             let pixels: Vec<_> = pixels.map(|pixel| f32::from(pixel[0])).collect();
             let average = pixels.iter().sum::<f32>() / pixels.len() as f32;
             let is_smooth = pixels.iter().all(|pixel| (pixel - average).abs() < 16.0);
-            assert!(is_smooth, "{opacity} {pixels:?}");
+            assert!(is_smooth, "{opacity} {softness} {pixels:?}");
             average
         };
-        let shades = [0.0, 0.25, 0.5, 0.75, 1.0].map(&mut light);
-        let is_darker = shades.is_sorted_by(|a, b| a > &(b + 10.0));
-        assert!(is_darker && shades[4] == 0.0, "{shades:?}");
+        for softness in [0.0, 0.35, 0.5, 0.875, 1.0] {
+            let shades = [0.0, 0.25, 0.5, 0.75, 1.0].map(|opacity| light(opacity, softness));
+            let is_darker = shades.is_sorted_by(|a, b| a > &(b + 10.0));
+            assert!(is_darker && shades[4] == 0.0, "{softness} {shades:?}");
+        }
     });
 }
 

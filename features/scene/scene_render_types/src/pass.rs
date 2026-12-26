@@ -136,9 +136,15 @@ impl MeshPipelines {
     /// * `meshes` - The meshes of the scene.
     /// * `counts` - Where to count what is drawn.
     pub fn draw_blended(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
-        for (batch, instance) in &meshes.blended {
-            let batch = &meshes.batches[*batch];
-            self.draw(pass, meshes, batch, *instance..instance + 1, counts);
+        let same = meshes.blended.chunk_by(|(a, _), (b, _)| a == b);
+        for run in same {
+            let batch = &meshes.batches[run[0].0];
+            if !bind(pass, meshes, batch) {
+                continue;
+            }
+            for (_, instance) in run {
+                self.draw_bound(pass, meshes, batch, *instance..instance + 1, counts);
+            }
         }
     }
 
@@ -180,13 +186,28 @@ impl MeshPipelines {
         instances: Range<u32>,
         counts: &DrawCounts,
     ) {
-        if batch.mesh.index_count == 0 {
-            return;
+        if bind(pass, meshes, batch) {
+            self.draw_bound(pass, meshes, batch, instances, counts);
         }
-        pass.set_bind_group(1, &batch.material.group, &[]);
-        pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
-        pass.set_vertex_buffer(1, meshes.instances.slice(..));
-        pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
+    }
+
+    /// The same, once the pass has what the batch is made of.
+    ///
+    /// # Arguments
+    ///
+    /// * `pass` - The pass.
+    /// * `meshes` - The meshes of the scene.
+    /// * `batch` - The batch.
+    /// * `instances` - The instances, among those of the batch.
+    /// * `counts` - Where to count what is drawn.
+    fn draw_bound(
+        &self,
+        pass: &mut RenderPass,
+        meshes: &SceneMeshes,
+        batch: &Batch,
+        instances: Range<u32>,
+        counts: &DrawCounts,
+    ) {
         for pipeline in self.get(batch) {
             pass.set_pipeline(pipeline);
             for (instances, level) in meshes.by_level(instances.clone()) {
@@ -214,6 +235,24 @@ impl MeshPipelines {
             &sides.single
         }
     }
+}
+
+/// Gives to a pass what a batch is made of. Returns whether there is something to draw.
+///
+/// # Arguments
+///
+/// * `pass` - The pass.
+/// * `meshes` - The meshes of the scene.
+/// * `batch` - The batch.
+fn bind(pass: &mut RenderPass, meshes: &SceneMeshes, batch: &Batch) -> bool {
+    let is_seen = batch.mesh.index_count > 0;
+    if is_seen {
+        pass.set_bind_group(1, &batch.material.group, &[]);
+        pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
+        pass.set_vertex_buffer(1, meshes.instances.slice(..));
+        pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
+    }
+    is_seen
 }
 
 /// Compiles the shader for one side.
