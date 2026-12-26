@@ -1,15 +1,16 @@
 //! Turns on the merge of what is moved with what is there.
 
 use crate::change::MERGE_CLOSER_THAN;
+use crate::kept::{keep, kept};
 use bevy_reflect::Reflect;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, tool_toggle, tr};
+use editor_api::ui_kit::{Icon, Number, Property, caption, number, tool_with_options, tr};
 use editor_api::{
     Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook, ToolbarPart,
 };
 use engine_api::ResourceMap;
-use engine_api::ecs::Component;
-use modeling_editor_types::{KeptSettings, MODELING};
+use engine_api::ecs::{Component, Value};
+use modeling_editor_types::MODELING;
 
 const LABEL: &str = "Merge automatically";
 /// How close vertices have to be when it is turned on, in meters.
@@ -27,9 +28,10 @@ pub struct ToggleAutoMerge {
 
 impl Action for ToggleAutoMerge {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        let new = if is_on(ctx.session) { 0.0 } else { START };
+        let is_on = distance(ctx.session) > 0.0;
+        let new = if is_on { 0.0 } else { START };
         let distance = self.distance.map_or(new, f64::from);
-        set_distance(ctx.session, distance);
+        keep(ctx.session, MERGE_CLOSER_THAN, distance);
         Ok(())
     }
 }
@@ -54,55 +56,56 @@ impl ToolbarPart for AutoMergeToggle {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
-        let button = tool_toggle(ui, Icon::Merge, tr(LABEL), is_on(ctx.session));
-        if button.on_hover_text(tr(LABEL)).clicked() {
-            ctx.commands.act(&ToggleAutoMerge::default());
+        let (name, old) = (tr(LABEL), distance(ctx.session));
+        let mut new = None;
+        let is_clicked = tool_with_options(ui, Icon::Merge, name, name, old > 0.0, |ui| {
+            let label = tr("Distance");
+            let options = Number {
+                unit: "m",
+                decimals: 4,
+                speed: 0.0005,
+                range: 0.0..=1.0,
+                ..Number::default()
+            };
+            let field = |ui: &mut Ui| number(ui, label, old, &options);
+            let edited = Property::new(label).show(ui, field).0;
+            new = edited.map(|edited| edited.value as f32);
+            caption(
+                ui,
+                tr("Vertices that end closer than this to another one become one with it."),
+            );
+        });
+        if is_clicked || new.is_some() {
+            ctx.commands.act(&ToggleAutoMerge { distance: new });
         }
     }
 }
 
-/// Whether vertices merge when they are moved.
+/// How close vertices have to be for the next operations to merge them, or 0 if they do not.
 ///
 /// # Arguments
 ///
 /// * `session` - What the editor remembers.
-fn is_on(session: &mut ResourceMap) -> bool {
-    let kept = session.get_or_default::<KeptSettings>();
-    let distance = kept.0.get(MERGE_CLOSER_THAN);
-    distance
-        .and_then(|distance| distance.as_f64())
-        .unwrap_or(0.0)
-        > 0.0
-}
-
-/// Keeps how close vertices have to be for the next operations to merge them.
-///
-/// # Arguments
-///
-/// * `session` - Where it is kept.
-/// * `distance` - How close, or 0 to never merge.
-fn set_distance(session: &mut ResourceMap, distance: f64) {
-    let kept = session.get_or_default::<KeptSettings>();
-    kept.0.insert(MERGE_CLOSER_THAN.to_owned(), distance.into());
+fn distance(session: &mut ResourceMap) -> f64 {
+    let distance = kept(session, MERGE_CLOSER_THAN).and_then(Value::as_f64);
+    distance.unwrap_or(0.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine_api::ecs::Value;
+    use modeling_editor_types::KeptSettings;
 
     #[test]
     fn the_next_moves_merge_while_it_is_on() {
         let mut session = ResourceMap::default();
-        assert!(!is_on(&mut session));
-        set_distance(&mut session, START);
-        assert!(is_on(&mut session));
+        assert_eq!(distance(&mut session), 0.0);
+        keep(&mut session, MERGE_CLOSER_THAN, START);
+        assert_eq!(distance(&mut session), START);
         let mut settings = Value::Object(Default::default());
         settings[MERGE_CLOSER_THAN] = 0.0.into();
         let kept = session.get_or_default::<KeptSettings>();
         kept.fill(&mut settings, &[MERGE_CLOSER_THAN]);
         assert_eq!(settings[MERGE_CLOSER_THAN], START);
-        set_distance(&mut session, 0.0);
-        assert!(!is_on(&mut session));
     }
 }

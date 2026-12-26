@@ -9,6 +9,7 @@ mod cut;
 mod elements;
 mod faces;
 mod groups;
+mod kept;
 mod marks;
 mod moves;
 mod normals;
@@ -18,6 +19,7 @@ mod select;
 mod select_by;
 mod spread;
 mod sweep;
+mod symmetry;
 mod whole;
 
 use auto_merge::AutoMergeToggle;
@@ -26,6 +28,7 @@ use editor_api::{EditorPlugin, EditorRegistrar, ToolbarParts, export_editor_plug
 use engine_api::Manifest;
 use modeling_editor_types::OperationLooks;
 use spread::SpreadToggle;
+use symmetry::SymmetryToggle;
 
 #[derive(Default)]
 struct MeshOperationsEditor;
@@ -65,6 +68,8 @@ impl EditorPlugin for MeshOperationsEditor {
         normals::register(registrar);
         registrar.action(spread::action());
         registrar.provide::<ToolbarParts>(Box::new(SpreadToggle));
+        registrar.action(symmetry::action());
+        registrar.provide::<ToolbarParts>(Box::new(SymmetryToggle));
         registrar.action(auto_merge::action());
         registrar.provide::<ToolbarParts>(Box::new(AutoMergeToggle));
     }
