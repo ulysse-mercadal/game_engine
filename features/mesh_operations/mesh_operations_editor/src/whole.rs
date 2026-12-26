@@ -5,6 +5,7 @@ use crate::elements::{for_each, what};
 use edit_mesh_types::Domain;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
+use std::f64::consts::FRAC_PI_4;
 
 /// How to show these operations.
 pub fn looks() -> Vec<OperationLook> {
@@ -12,6 +13,7 @@ pub fn looks() -> Vec<OperationLook> {
         convex_hull(),
         symmetrize(),
         remesh_voxels(),
+        remesh_quads(),
         even_detail(),
         snap_to_symmetry(),
         mirror(),
@@ -49,6 +51,20 @@ fn remesh_voxels() -> OperationLook {
         .field(angle.starts_at(0.02).absent("Never"))
         .field(FieldLook::new("keeps_volume", "Keep the volume"))
         .entry(OperationEntry::hidden("Remesh with voxels"))
+}
+
+fn remesh_quads() -> OperationLook {
+    let angle = FieldLook::new("sharp", "Sharp edges").kind(FieldKind::Angle);
+    let angle = angle.limits(0.0, 180.0).unit("°").decimals(0);
+    OperationLook::new("mesh.remesh_quads")
+        .field(FieldLook::new("count", "Number of faces").at_least(1.0))
+        .field(angle.starts_at(FRAC_PI_4).absent("Rounded"))
+        .field(FieldLook::new("x", "Mirror X"))
+        .field(FieldLook::new("y", "Mirror Y"))
+        .field(FieldLook::new("z", "Mirror Z"))
+        .field(FieldLook::new("is_smooth", "Smooth shading"))
+        .field(FieldLook::new("seed", "Seed"))
+        .entry(OperationEntry::hidden("Remesh with quads"))
 }
 
 fn even_detail() -> OperationLook {
