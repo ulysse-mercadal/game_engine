@@ -90,7 +90,8 @@ impl MeshPipelines {
         }
     }
 
-    /// Draws everything that the eye may see. The pass must have the layout of the materials at the
+    /// Draws everything that the eye may see. What is behind other objects is left out, so a pass that sees through
+    /// them has to draw [`Batch::visible`] instead. The pass must have the layout of the materials at the
     /// group 1.
     ///
     /// # Arguments
@@ -100,7 +101,7 @@ impl MeshPipelines {
     /// * `counts` - Where to count what is drawn.
     pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
         for batch in &meshes.batches {
-            for instances in &batch.visible {
+            for instances in &batch.shown {
                 self.draw(pass, meshes, batch, instances.clone(), counts);
             }
         }

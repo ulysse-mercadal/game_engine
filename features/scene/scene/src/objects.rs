@@ -1,7 +1,7 @@
 //! Keeps what is drawn from one frame to the next, since most objects do not move.
 
 use engine_api::ecs::{Added, Changed, ChildOf, Component, Entity, Moment, Resource, World};
-use glam::Affine3A;
+use glam::{Affine3A, Mat4, Vec4};
 use render_api::ExtractContext;
 use scene_render_types::{
     DeformedMesh, DeformedMeshes, GpuMesh, InstanceData, Sphere, visible_layers,
@@ -89,6 +89,16 @@ impl Objects {
             self.read_all(ctx, deformed, mesh);
             0..self.instances.len()
         })
+    }
+
+    /// Where an instance is in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - Its place among the instances.
+    pub fn place(&self, row: usize) -> Mat4 {
+        let [x, y, z] = self.instances[row].rows.map(Vec4::from);
+        Mat4::from_cols(x, y, z, Vec4::W).transpose()
     }
 
     /// Whether objects are the same as before, wherever they are. They never are in
