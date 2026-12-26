@@ -263,6 +263,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   The two lists choose the axes, and the point that things turn and grow around.
 - "Display", over the view, chooses what is seen of the mesh: how many elements it has, the edges with a mark, the
   normals, and the lengths, angles and areas of what is selected.
+- "Analysis", next to it, colors what may be wrong: overhangs and thin walls for a 3D printer, faces that cross,
+  that are bent or turned inside, tight folds, and also the weights of a group. Each check is a plugin.
 - G twice slides the selected edges, or the vertices, along the surface, and Shift+V slides vertices.
   Shift+Alt+S rounds the selection to a sphere, and Ctrl+Shift+Alt+S leans it.
 - `Mesh > Cut at the cursor` cuts the selection along a plane. The panel `Tool` turns the plane,

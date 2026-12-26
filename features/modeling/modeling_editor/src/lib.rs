@@ -2,6 +2,7 @@
 //! other plugins: operations and modifiers.
 
 mod add_mesh;
+mod analysis;
 mod area;
 mod cursor;
 mod cursor_tool;
@@ -47,7 +48,7 @@ use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
 use modeling_editor_types::{
-    MODELING, MenuActions, MeshTools, ModifierBindings, ModifierLooks, OperationLooks,
+    CheckLooks, MODELING, MenuActions, MeshTools, ModifierBindings, ModifierLooks, OperationLooks,
 };
 use modifiers_panel::ModifiersPanel;
 use render_api::Pipeline;
@@ -83,6 +84,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.workspace_panel(TOOL, ToolPanel::default());
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();
+        registrar.extension_point::<CheckLooks>();
         registrar.extension_point::<MenuActions>();
         registrar.extension_point::<MeshTools>();
         registrar.extension_point::<ModifierLooks>();
@@ -91,6 +93,8 @@ impl EditorPlugin for ModelingEditor {
         registrar.action(magnet::action());
         registrar.action(pivot::action());
         registrar.action(display::action());
+        registrar.action(analysis::show_action());
+        registrar.action(analysis::check_action());
         registrar.extension_point::<ValueEditors>();
         registrar.extension_point::<ObjectTitles>();
         registrar.provide::<ViewTools>(Box::new(ModelingTool));
@@ -98,6 +102,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ToolbarParts>(Box::new(pivot::PivotChoice));
         registrar.provide::<ToolbarParts>(Box::new(magnet::MagnetToggle));
         registrar.provide::<ViewButtons>(Box::new(display::DisplayButton));
+        registrar.provide::<ViewButtons>(Box::new(analysis::AnalysisButton));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
         registrar.provide::<ViewMarks>(Box::new(wires::WireMarks));
