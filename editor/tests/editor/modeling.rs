@@ -1434,6 +1434,17 @@ fn faces_are_built_click_by_click() {
     drag(&mut window, start, vec2(0.0, -30.0));
     assert_eq!(counts(&mut window), triangle);
     undo(&mut window);
+    let mut faces_after = |is_joined: bool| {
+        click_view(&mut window, start - vec2(30.0, 10.0));
+        let faces = counts(&mut window)[2];
+        undo(&mut window);
+        assert_eq!(counts(&mut window), triangle);
+        if is_joined {
+            click_box(&mut window, "Réunir les triangles deux par deux");
+        }
+        faces
+    };
+    assert_eq!([true, false].map(&mut faces_after), [6, 7]);
     undo(&mut window);
     assert_eq!(counts(&mut window), [8, 12, 5]);
 }
@@ -2630,6 +2641,52 @@ fn a_bulb_tells_how_to_use_a_tool() {
     click(&mut window, HOW_TO_USE);
     window.run_steps(2);
     assert!(window.query_by_label(LINE).is_none());
+}
+
+/// A second click without moving the mouse closes the help, however long it is.
+#[test]
+fn the_bulb_stays_in_place_when_the_help_opens() {
+    let mut window = hold_on_front("Extruder");
+    click(&mut window, "Exemple de l'outil");
+    let place = |window: &Window| {
+        let image = window.get_by_role_and_label(Role::Image, "Exemple de l'outil");
+        (window.get_by_label(HOW_TO_USE).rect(), image.rect())
+    };
+    for tool in ["Mesurer", "Incruster", "Couteau"] {
+        click(&mut window, tool);
+        window.run_steps(3);
+        let (closed, low) = place(&window);
+        click(&mut window, HOW_TO_USE);
+        window.run_steps(3);
+        let (open, high) = place(&window);
+        assert!(high.top() < low.top() - 30.0, "{tool}: {low} then {high}");
+        assert!(
+            closed.center().distance(open.center()) < 0.5,
+            "{tool}: {closed} then {open}"
+        );
+        assert!(!high.intersects(open), "{tool}");
+        click(&mut window, HOW_TO_USE);
+        window.run_steps(3);
+        assert_eq!(place(&window), (closed, low), "{tool}");
+    }
+    window.set_size(vec2(1440.0, 640.0));
+    window.run_steps(3);
+    let (closed, _) = place(&window);
+    let click_there = |window: &mut Window| {
+        click_at(window, closed.center());
+        window.run_steps(2);
+        window
+            .query_by_label("Gardez Maj pour aller doucement.")
+            .is_some()
+    };
+    click(&mut window, "Incruster");
+    assert!(click_there(&mut window));
+    let (open, _) = place(&window);
+    assert!(
+        closed.center().distance(open.center()) < 0.5,
+        "{closed} then {open}"
+    );
+    assert!(!click_there(&mut window));
 }
 
 /// The picture is drawn by the engine: the top of the cube, which is selected, goes up.

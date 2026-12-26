@@ -10,7 +10,7 @@ use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::epaint::RectShape;
 use editor_api::egui::{
     Align, Color32, Label, Layout, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    UiBuilder, Vec2, WidgetInfo, pos2, style::ScrollAnimation, vec2,
 };
 use editor_api::ui_kit::{Icon, Theme, icon_button, round_toggle, semibold, size, tr};
 use editor_api::{PanelContext, ViewRequest};
@@ -27,6 +27,17 @@ use std::sync::Arc;
 
 /// The name of the cube in the world of the example.
 const CUBE: &str = "lesson";
+
+/// How far the button of the help is from the edges of what is in the box.
+const BULB_MARGIN: f32 = 4.0;
+
+/// What the box remembers about the help.
+#[derive(Clone, Copy, Default)]
+struct Help {
+    is_open: bool,
+    /// Whether it opened or closed since the last time that it was drawn.
+    is_new: bool,
+}
 
 /// Plays the [`Lesson`](modeling_editor_types::Lesson) of the tool that the user holds, until they close it.
 pub struct LessonBox {
@@ -77,11 +88,15 @@ impl ViewBox for LessonBox {
             }
         });
         let picture = self.play(ui, ctx, &example);
-        if bulb(ui, &picture) {
-            for line in example.lesson.lines {
-                ui.label(RichText::new(tr(line)).size(12.0).color(theme.secondary));
-            }
+        let id = ui.scope_id().with("help");
+        let mut help_state = ui
+            .data(|data| data.get_temp::<Help>(id))
+            .unwrap_or_default();
+        if help_state.is_open {
+            help(ui, example.lesson.lines);
         }
+        bulb(ui, &picture, &mut help_state);
+        ui.data_mut(|data| data.insert_temp(id, help_state));
         if ui.ui_contains_pointer() {
             hold_shortcuts(ctx);
         }
@@ -141,27 +156,60 @@ impl LessonBox {
     }
 }
 
-/// A button in the corner of the picture while the mouse is over it, that shows or hides what there is to know
-/// about the tool. Returns whether it is shown.
+/// What there is to know about the tool. The last line leaves room for the [button](bulb).
 ///
 /// # Arguments
 ///
 /// * `ui` - The box.
+/// * `lines` - What to know, in English.
+fn help(ui: &mut Ui, lines: &[&str]) {
+    let color = Theme::of(ui).secondary;
+    let text = |line: &str| Label::new(RichText::new(tr(line)).size(12.0).color(color)).wrap();
+    let Some((last, lines)) = lines.split_last() else {
+        return;
+    };
+    for line in lines {
+        ui.add(text(line));
+    }
+    let height = size::ROW + BULB_MARGIN;
+    let room = vec2(ui.available_width() - height - BULB_MARGIN, height);
+    ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_height(height);
+        ui.add(text(last));
+    });
+}
+
+/// A button that shows or hides what there is to know about the tool. It is in the bottom right corner of the box,
+/// which grows upwards, so it stays under the mouse. It is only seen over the picture while nothing is shown.
+///
+/// # Arguments
+///
+/// * `ui` - The box, with everything else in it already.
 /// * `picture` - Where the picture is.
-fn bulb(ui: &mut Ui, picture: &Response) -> bool {
-    const MARGIN: f32 = 4.0;
-    let corner = picture.rect.right_bottom() - Vec2::splat(MARGIN);
+/// * `help` - Whether it is shown.
+fn bulb(ui: &mut Ui, picture: &Response, help: &mut Help) {
+    let corner = pos2(picture.rect.right(), ui.min_rect().bottom()) - Vec2::splat(BULB_MARGIN);
     let place = Rect::from_min_max(corner - Vec2::splat(size::ROW), corner);
-    let id = ui.scope_id().with("bulb");
-    let is_open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
-    let is_seen = is_open || ui.rect_contains_pointer(picture.rect);
-    let mut corner = ui.new_child(UiBuilder::new().max_rect(place));
+    if help.is_new {
+        help.is_new = false;
+        let below = place.translate(vec2(0.0, place.height()));
+        ui.scroll_to_rect_animation(below, Some(Align::BOTTOM), ScrollAnimation::none());
+        ui.ctx()
+            .request_discard("the box has another height, and it is placed from its bottom");
+    }
+    let is_seen = help.is_open || ui.rect_contains_pointer(picture.rect);
+    let mut corner = ui.new_child(
+        UiBuilder::new()
+            .scope_id(ui.scope_id().with("bulb"))
+            .max_rect(place),
+    );
     corner.set_opacity(if is_seen { 1.0 } else { 0.0 });
     let name = tr("How to use this tool");
-    let is_clicked = round_toggle(&mut corner, Icon::PointLight, name, is_open).clicked();
-    let is_open = is_open != is_clicked;
-    ui.data_mut(|data| data.insert_temp(id, is_open));
-    is_open
+    if round_toggle(&mut corner, Icon::PointLight, name, help.is_open).clicked() {
+        help.is_open = !help.is_open;
+        help.is_new = true;
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Puts the cube of the example in its world, with a light. Returns it, or `None` if the world has no room.
