@@ -1,10 +1,12 @@
+use crate::compressor::Blocks;
 use crate::mipmaps::Mipmapper;
+use render_api::wgpu::util::{DeviceExt, TextureDataOrder};
 use render_api::wgpu::{
     AddressMode, Device, Extent3d, FilterMode, MipmapFilterMode, Origin3d, Queue, Sampler,
     SamplerDescriptor, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
-use scene_render_types::GpuImage;
+use scene_render_types::{GpuImage, ImageRole};
 use scene_types::{Area, Filter, Image, Wrap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -17,31 +19,69 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// * `queue` - Where to send what goes to the card.
 /// * `mipmapper` - Draws the smaller versions.
 /// * `image` - The image.
-/// * `is_color` - Whether the image holds colors, which are stored with more precision in the dark, and not plain numbers.
+/// * `role` - What the image holds.
 pub fn upload_image(
     device: &Device,
     queue: &Queue,
     mipmapper: &Mipmapper,
     image: Option<&Image>,
-    is_color: bool,
+    role: ImageRole,
 ) -> GpuImage {
     let (size, pixels) = image.map_or(([1, 1], &[255; 4][..]), |it| (it.size(), it.pixels()));
-    let format = if is_color {
+    let format = if role == ImageRole::Color {
         TextureFormat::Rgba8UnormSrgb
     } else {
         TextureFormat::Rgba8Unorm
     };
-    let texture = create_texture(device, size, format);
+    let usage = TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
+    let texture = device.create_texture(&describe(size, format, usage));
     let whole = Area { min: [0, 0], size };
     write_area(queue, &texture, whole, pixels);
     mipmapper.fill(device, queue, &texture);
     let wrap = image.map_or([Wrap::default(); 2], |image| image.wrap);
     let filter = image.map_or(Filter::default(), |image| image.filter);
+    let sampler = create_sampler(device, wrap, filter);
+    on_card(texture, sampler, image.map_or(0, Image::edits))
+}
+
+/// Sends an image that is compressed.
+///
+/// # Arguments
+///
+/// * `device` - The device. It can read such images.
+/// * `queue` - Where to send what goes to the card.
+/// * `sent` - The same image, as it was sent before.
+/// * `blocks` - What to send.
+pub fn upload_blocks(device: &Device, queue: &Queue, sent: &GpuImage, blocks: &Blocks) -> GpuImage {
+    let look = describe(blocks.size, blocks.format, TextureUsages::empty());
+    let order = TextureDataOrder::MipMajor;
+    let texture = device.create_texture_with_data(queue, &look, order, &blocks.data);
+    let edits = sent.edits.load(Ordering::Relaxed);
+    on_card(texture, sent.sampler.clone(), edits)
+}
+
+/// What is known of an image that was sent.
+///
+/// # Arguments
+///
+/// * `texture` - Where it is.
+/// * `sampler` - How to read it.
+/// * `edits` - How many edits of the image it has.
+fn on_card(texture: Texture, sampler: Sampler, edits: u64) -> GpuImage {
+    let format = texture.format();
+    let block = format.block_dimensions();
+    let block_size = format.block_copy_size(None).unwrap_or(0);
+    let levels = (0..texture.mip_level_count()).map(|level| {
+        let [width, height] =
+            [texture.width(), texture.height()].map(|side| (side >> level).max(1));
+        u64::from(width.div_ceil(block.0)) * u64::from(height.div_ceil(block.1))
+    });
     GpuImage {
         view: texture.create_view(&Default::default()),
+        bytes: levels.sum::<u64>() * u64::from(block_size),
         texture,
-        sampler: create_sampler(device, wrap, filter),
-        edits: AtomicU64::new(image.map_or(0, Image::edits)),
+        sampler,
+        edits: AtomicU64::new(edits),
     }
 }
 
@@ -53,7 +93,8 @@ pub fn upload_image(
 ///
 /// * `sent` - The texture.
 /// * `image` - The image.
-pub fn missing_areas(sent: &GpuImage, image: &Image) -> Vec<Area> {
+/// * `is_whole` - Whether it cannot change without being sent whole.
+pub fn missing_areas(sent: &GpuImage, image: &Image, is_whole: bool) -> Vec<Area> {
     let whole = Area {
         min: [0, 0],
         size: image.size(),
@@ -62,7 +103,7 @@ pub fn missing_areas(sent: &GpuImage, image: &Image) -> Vec<Area> {
     let changes: Option<Vec<_>> = changes.map(Iterator::collect);
     let is_small = |areas: &Vec<Area>| {
         let count: usize = areas.iter().map(|area| area.pixel_count()).sum();
-        count < whole.pixel_count()
+        count == 0 || count < whole.pixel_count() && !is_whole
     };
     changes.filter(is_small).unwrap_or_else(|| vec![whole])
 }
@@ -97,32 +138,34 @@ pub fn update_image(
     sent.edits.store(image.edits(), Ordering::Relaxed);
 }
 
-/// An empty texture, with room for the smaller versions.
+/// A texture that shaders read, with room for the smaller versions.
 ///
 /// # Arguments
 ///
-/// * `device` - The device.
 /// * `width` - Its width.
 /// * `height` - Its height.
 /// * `format` - What a pixel is.
-fn create_texture(device: &Device, [width, height]: [u32; 2], format: TextureFormat) -> Texture {
+/// * `usage` - What else it is for.
+fn describe(
+    [width, height]: [u32; 2],
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> TextureDescriptor<'static> {
     let size = Extent3d {
         width,
         height,
         depth_or_array_layers: 1,
     };
-    device.create_texture(&TextureDescriptor {
+    TextureDescriptor {
         label: Some("scene image"),
         size,
         mip_level_count: size.max_mips(TextureDimension::D2),
         sample_count: 1,
         dimension: TextureDimension::D2,
         format,
-        usage: TextureUsages::TEXTURE_BINDING
-            | TextureUsages::COPY_DST
-            | TextureUsages::RENDER_ATTACHMENT,
+        usage: TextureUsages::TEXTURE_BINDING | usage,
         view_formats: &[],
-    })
+    }
 }
 
 /// Sends a part of an image, without the smaller versions.
