@@ -1,7 +1,7 @@
 use crate::lightener::Lightener;
 use crate::mipmaps::Mipmapper;
 use crate::objects::Objects;
-use crate::occlusion::{self, shown};
+use crate::occlusion::{self, Depths, Seen, shown};
 use crate::uploads::Uploader;
 use bytemuck::cast_slice;
 use engine_api::ecs::Definition;
@@ -10,7 +10,7 @@ use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError, Viewpoint};
 use scene_render_types::{
     Batch, DeformedMeshes, Detail, Frustum, InstanceData, MeshDeformers, Occlusion, SceneMeshes,
-    Sharpness, join, viewpoint,
+    Sharpness, Sphere, join, viewpoint,
 };
 use scene_types::DRAWN_OBJECTS;
 use std::ops::Range;
@@ -65,7 +65,19 @@ impl Extractor for ExtractMeshes {
             })
         });
         let mut batches: Vec<_> = batches.collect();
-        let drawn = leave_hidden_out(ctx, eye.as_ref(), &objects, &mut batches);
+        let levels = levels.unwrap_or_default();
+        let occlusion = ctx.settings.get::<Occlusion>().copied().unwrap_or_default();
+        let depths = eye.filter(|_| occlusion.is_on).and_then(|eye| {
+            let seen = Seen {
+                eye: &eye,
+                size: ctx.size,
+                batches: &batches,
+                bounds: &objects.bounds,
+                levels: &levels,
+            };
+            occlusion::draw(&seen, |row| objects.place(row))
+        });
+        let drawn = leave_hidden_out(depths.as_ref(), &objects.bounds, &mut batches);
         let (uploads, sending) = uploader.finish();
         *ctx.sending = sending;
         if let Some(mipmapper) = mipmapper {
@@ -77,7 +89,7 @@ impl Extractor for ExtractMeshes {
             instances: write_instances(ctx, buffer, &objects.instances, changed),
             entities: objects.entities.clone(),
             bounds: objects.bounds.clone(),
-            levels: levels.unwrap_or_default(),
+            levels,
             batches,
             uploads,
         });
@@ -90,25 +102,14 @@ impl Extractor for ExtractMeshes {
 ///
 /// # Arguments
 ///
-/// * `ctx` - The settings and the size of the view.
-/// * `eye` - Where the scene is seen from, if there is a camera.
-/// * `objects` - What there is to draw.
-/// * `batches` - The same, on the card. They get what to draw.
-fn leave_hidden_out(
-    ctx: &ExtractContext,
-    eye: Option<&Viewpoint>,
-    objects: &Objects,
-    batches: &mut [Batch],
-) -> usize {
-    let occlusion = ctx.settings.get::<Occlusion>().copied();
-    let eye = eye.filter(|_| occlusion.unwrap_or_default().is_on);
-    let place = |row: usize| objects.place(row);
-    let depths =
-        eye.and_then(|eye| occlusion::draw(eye, ctx.size, batches, &objects.bounds, place));
+/// * `depths` - What hides the others, if that is known.
+/// * `bounds` - Around every instance.
+/// * `batches` - What the eye may see. They get what to draw.
+fn leave_hidden_out(depths: Option<&Depths>, bounds: &[Sphere], batches: &mut [Batch]) -> usize {
     let mut drawn = 0;
     for batch in batches {
-        let (shown, count) = match &depths {
-            Some(depths) => join(shown(depths, &objects.bounds, &batch.visible)),
+        let (shown, count) = match depths {
+            Some(depths) => join(shown(depths, bounds, &batch.visible)),
             None => (
                 batch.visible.clone(),
                 batch.visible.iter().map(|it| it.len()).sum(),

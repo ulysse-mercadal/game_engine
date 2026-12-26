@@ -403,7 +403,7 @@ fn with_levels(
             contents: cast_slice(&levels.indices),
             usage: BufferUsages::INDEX,
         }),
-        occluder: Occluder::light(mesh, &levels).map(Arc::new),
+        occluder: Occluder::with_levels(mesh, &levels).map(Arc::new),
         levels: levels.all.into(),
         ..*sent
     }
