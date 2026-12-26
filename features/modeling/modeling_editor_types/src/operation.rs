@@ -68,6 +68,27 @@ pub struct OperationEntry {
     /// The names of the settings that the mouse gives, once the user holds the operation as a tool or draws
     /// the shape. They are not in the panel of the tool.
     pub by_mouse: &'static [&'static str],
+    /// What the user can hold in the view to start it, once it is their tool. `None` for nothing: they drag
+    /// anywhere.
+    pub handle: Option<MotionHandle>,
+}
+
+/// Handles in the view that start an operation, where the selection is. They are those of the tools that move and
+/// resize.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionHandle {
+    /// Those that move, for what goes to another place.
+    Move,
+    /// The same, with an arrow out of the selected faces if no axis goes there. The middle also follows it.
+    Pull,
+    /// The circle that resizes, to pull out or to push in.
+    Size,
+    /// The point in the middle that goes anywhere.
+    Middle,
+    /// The same point, on the selected edge or vertex that is the closest to the user.
+    Closest,
+    /// A point that slides along the edge that the operation [targets](Target::Edge), once the user chose it.
+    AlongEdge,
 }
 
 /// What an operation takes from a place to another one.
@@ -311,6 +332,7 @@ impl OperationEntry {
             again: &[],
             tool: None,
             by_mouse: &[],
+            handle: None,
         }
     }
 
@@ -463,6 +485,17 @@ impl OperationEntry {
     #[must_use]
     pub fn by_mouse(mut self, names: &'static [&'static str]) -> Self {
         self.by_mouse = names;
+        self
+    }
+
+    /// See [`handle`](Self::handle).
+    ///
+    /// # Arguments
+    ///
+    /// * `handle` - The handles.
+    #[must_use]
+    pub fn handle(mut self, handle: MotionHandle) -> Self {
+        self.handle = Some(handle);
         self
     }
 

@@ -8,7 +8,7 @@ use crate::state::Edited;
 use crate::targets::{Sight, Targets};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
-use editor_api::egui::{KeyboardShortcut, Pos2, Ui};
+use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
@@ -157,6 +157,7 @@ impl Drag {
             operation: self.choice.look.id(),
             center: None,
             limit: None,
+            is_straight: false,
         };
         Some(self.held_by(&asked, pressed, ctx.projection))
     }
@@ -216,8 +217,14 @@ impl Drag {
                 Followed::GoesOn(self)
             }
             Some(_) if self.error.is_some() || end == Some(End::Cancel) => {
-                self.take_back(ctx);
-                Followed::Ended
+                let has_handles = self.choice.entry.handle.is_some();
+                let is_click = has_handles && self.motion.is_click() && !is_stopped(ui);
+                let pressed = self.motion.start();
+                let before = self.give_up(ctx);
+                match is_click {
+                    true => Followed::Clicked(before, pressed),
+                    false => Followed::Ended,
+                }
             }
             Some(_) => {
                 self.accept(ctx);
@@ -431,6 +438,21 @@ impl Drag {
         self.error.as_deref()
     }
 
+    /// The operation, with its line in the menus.
+    pub fn choice(&self) -> &Choice {
+        &self.choice
+    }
+
+    /// The settings that the mouse gives now.
+    pub fn settings(&self) -> &Value {
+        &self.settings
+    }
+
+    /// The mesh as it was before.
+    pub fn before(&self) -> &Edited {
+        &self.edited
+    }
+
     /// How the mouse moved.
     pub fn motion(&self) -> &Motion {
         &self.motion
@@ -448,4 +470,15 @@ pub enum Followed {
     GoesOn(Drag),
     /// The user accepted it, or gave up.
     Ended,
+    /// The user only clicked on a handle, there. The mesh is as it was before.
+    Clicked(Edited, Pos2),
+}
+
+/// Whether the user gives up with a key or with the right button.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+fn is_stopped(ui: &Ui) -> bool {
+    ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed())
 }

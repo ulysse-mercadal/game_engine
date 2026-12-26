@@ -1,8 +1,8 @@
-use crate::handle::{Handle, Shape, along, color_of, on_screen, ring, use_handles};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Icon, tr};
 use modeling_editor_types::{
-    Cursor, MeshTool, MeshToolContext, MeshToolLook, StartMotion, ToolStep, WorkOn, sections,
+    Cursor, Handle, MeshTool, MeshToolContext, MeshToolLook, Shape, StartMotion, ToolStep, WorkOn,
+    along, color_of, on_screen, ring, sections, use_handles,
 };
 
 /// Circles around the cursor, that extrude the selection several times around an axis.
@@ -39,6 +39,7 @@ impl MeshTool for SpinTool {
                     operation: "mesh.spin",
                     center: Some(center),
                     limit: Some(along(axis, false)),
+                    is_straight: false,
                 },
             }
         };

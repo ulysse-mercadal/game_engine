@@ -2,7 +2,6 @@
 
 mod cage;
 mod gizmo;
-mod handle;
 mod selected;
 mod spin;
 
