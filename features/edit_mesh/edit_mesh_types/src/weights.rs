@@ -85,9 +85,45 @@ impl Weights {
     /// * `vertex` - The vertex.
     /// * `group` - The number of the group.
     pub fn value(&self, vertex: u32, group: u32) -> f32 {
+        self.find(vertex, group).unwrap_or(0.0)
+    }
+
+    /// How much a group pulls a vertex, or `None` if the vertex is not in the group.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    /// * `group` - The number of the group.
+    pub fn find(&self, vertex: u32, group: u32) -> Option<f32> {
         let weights = self.of(vertex);
         let position = weights.binary_search_by_key(&group, |it| it.group);
-        position.map_or(0.0, |position| weights[position].value)
+        position.ok().map(|position| weights[position].value)
+    }
+
+    /// The same weights, with other ones for a group. It is added if it is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the group.
+    /// * `values` - The weight of every vertex, or `None` for those that are not in the group.
+    #[must_use]
+    pub fn with_group(&self, name: &str, values: impl IntoIterator<Item = Option<f32>>) -> Self {
+        let mut groups = self.groups.clone();
+        let group = self.group(name).unwrap_or_else(|| {
+            groups.push(name.to_owned());
+            groups.len() as u32 - 1
+        });
+        let vertices = (0..).zip(values).map(|(vertex, value)| {
+            let others = self.of(vertex).iter().copied();
+            let mut weights: Vec<_> = others.filter(|it| it.group != group).collect();
+            let place = weights.partition_point(|it| it.group < group);
+            if let Some(value) = value {
+                weights.insert(place, Weight { group, value });
+            }
+            weights
+        });
+        let vertices = vertices.collect();
+        Self { groups, vertices }
     }
 
     /// The same weights in other groups. Those that go in the same one are added up.
