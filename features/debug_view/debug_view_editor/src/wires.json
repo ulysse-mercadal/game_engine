@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "nodes": {
+    "depth": { "kind": "overlay.depth" },
+    "wires": {
+      "kind": "debug.wires",
+      "inputs": { "color": "below.color", "depth": "depth.depth" }
+    }
+  },
+  "output": "wires.color"
+}

@@ -138,6 +138,8 @@ shrinkwrap_modifier = { path = "features/modifiers/shrinkwrap_modifier" }
 shrinkwrap_modifier_editor = { path = "features/modifiers/shrinkwrap_modifier_editor" }
 skin_modifier = { path = "features/modifiers/skin_modifier" }
 skin_modifier_editor = { path = "features/modifiers/skin_modifier_editor" }
+smooth_by_angle_modifier = { path = "features/modifiers/smooth_by_angle_modifier" }
+smooth_by_angle_modifier_editor = { path = "features/modifiers/smooth_by_angle_modifier_editor" }
 smooth_modifier = { path = "features/modifiers/smooth_modifier" }
 smooth_modifier_editor = { path = "features/modifiers/smooth_modifier_editor" }
 solidify_modifier = { path = "features/modifiers/solidify_modifier" }

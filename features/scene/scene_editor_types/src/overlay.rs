@@ -38,6 +38,8 @@ engine_api::extension_point! {
 pub struct ViewOverlay {
     /// What the user reads. Those with the same label are shown and hidden together.
     pub label: &'static str,
+    /// Whether it is there until the user hides it.
+    pub is_shown_at_first: bool,
     /// See [`Pipeline::add_overlay`].
     pub pipeline: Arc<Pipeline>,
 }

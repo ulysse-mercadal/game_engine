@@ -1,9 +1,11 @@
-//! Other ways to look at a scene, to understand it: without lights, only its triangles,
-//! its normals or its depth.
+//! Other ways to look at a scene, to work on it or to understand it: in the light of a studio,
+//! without lights, only its triangles, its normals or its depth.
 
 mod edges;
+mod studio;
 mod surface;
 mod wireframe;
+mod wires;
 
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use render_api::wgpu::TextureFormat;
@@ -26,5 +28,7 @@ impl LogicPlugin for DebugViewPlugin {
         registrar.provide::<Extractors>(Box::new(edges::ExtractEdges));
         registrar.provide::<RenderNodes>(Box::new(surface::SurfaceKind));
         registrar.provide::<RenderNodes>(Box::new(wireframe::WireframeKind));
+        registrar.provide::<RenderNodes>(Box::new(wires::WiresKind));
+        registrar.provide::<RenderNodes>(Box::new(studio::StudioKind));
     }
 }
