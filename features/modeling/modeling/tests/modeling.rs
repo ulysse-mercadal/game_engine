@@ -648,6 +648,27 @@ fn a_move_that_cannot_be_done_makes_the_mesh_again() {
     assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
 }
 
+/// Both objects have the same file, and the modifier of the other one does not reach what is sculpted.
+#[test]
+fn an_object_with_the_same_mesh_and_a_modifier_follows_a_stroke() {
+    let mut it = Sculpture::new();
+    let twin = it.it.object();
+    it.it.push(twin, 0, 5.0);
+    it.it.update();
+    let pushed = it.it.x(twin);
+    let (origin, _) = it.seen();
+    for _ in 0..3 {
+        it.it.update();
+        assert_eq!(it.seen(), (origin, 0.0));
+        assert_eq!(it.it.x(it.object), 0.0);
+    }
+    let (result, _) = it.stroke(3.0);
+    it.it.update();
+    assert_eq!(it.seen(), (origin, 3.0));
+    assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
+    assert_eq!(it.it.x(twin), pushed + 2.0 * 3.0);
+}
+
 /// An object pushed toward another one, that is 1 away.
 ///
 /// # Arguments
