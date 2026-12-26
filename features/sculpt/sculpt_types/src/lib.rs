@@ -12,6 +12,7 @@ mod fine;
 mod fine_drawn;
 mod fine_stroke;
 mod footprint;
+mod grip;
 mod groups;
 mod guard;
 mod marks;
@@ -41,6 +42,7 @@ pub use filter::{FilterEffect, FilterInput, FilterWay, FilterWork, SculptFilter}
 pub use fine::FineSurface;
 pub use fine_drawn::FineDrawn;
 pub use footprint::Footprint;
+pub use grip::{GripEffect, GripInput, Gripped, Hinge};
 pub use groups::{ShownGroups, group_color, groups_of, new_group};
 pub use guard::{Free, Guard, GuardEffect, GuardInput, depth};
 pub use mask::{ShownMask, mask_of};
