@@ -181,6 +181,9 @@ skeleton_types = { path = "features/skeleton/skeleton_types" }
 uv = { path = "features/uv/uv" }
 uv_editor = { path = "features/uv/uv_editor" }
 uv_types = { path = "features/uv/uv_types" }
+vertex_points = { path = "features/vertex_points/vertex_points" }
+vertex_points_editor = { path = "features/vertex_points/vertex_points_editor" }
+vertex_points_types = { path = "features/vertex_points/vertex_points_types" }
 stats_editor = { path = "features/stats/stats_editor" }
 
 mesh_testing = { path = "tests/mesh_testing" }

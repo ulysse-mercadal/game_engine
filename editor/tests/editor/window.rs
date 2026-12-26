@@ -87,6 +87,7 @@ pub fn editor(project: &Project) -> Editor {
         &skeleton::ENGINE_PLUGIN,
         &rig::ENGINE_PLUGIN,
         &notes::ENGINE_PLUGIN,
+        &vertex_points::ENGINE_PLUGIN,
         &material::ENGINE_PLUGIN,
     ];
     let panels = [
@@ -107,6 +108,7 @@ pub fn editor(project: &Project) -> Editor {
         &measure_tool_editor::EDITOR_PLUGIN,
         &transform_tools_editor::EDITOR_PLUGIN,
         &notes_editor::EDITOR_PLUGIN,
+        &vertex_points_editor::EDITOR_PLUGIN,
         &armature_modifier_editor::EDITOR_PLUGIN,
         &array_modifier_editor::EDITOR_PLUGIN,
         &bevel_modifier_editor::EDITOR_PLUGIN,
