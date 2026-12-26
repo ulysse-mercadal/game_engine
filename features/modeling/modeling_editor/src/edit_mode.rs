@@ -47,17 +47,21 @@ pub fn edit(
         .filter(|choice| choice.is_for(state.selects))
         .collect();
     let lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
-    let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &lines);
+    let mut bar = bar(ui, ctx.view.rect);
+    let mut chosen = buttons(&mut bar, &lines);
+    state.bar_bottom = bar.min_rect().bottom();
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
         chosen = chosen.or(keys(ui, ctx, state, &lines));
     }
     chosen = menus_at_pointer(ui, &lines, is_over).or(chosen);
     if state.cursor_button.is_none() {
-        context_menu(ctx.view, |ui| {
-            chosen = entries(ui, &lines, context_menu_id(state.selects)).or(chosen.take());
-        });
         pointer(ui, ctx, state, edited, &lines, &mut chosen);
+        if chosen.is_none() || !ctx.view.secondary_clicked() {
+            context_menu(ctx.view, |ui| {
+                chosen = entries(ui, &lines, context_menu_id(state.selects)).or(chosen.take());
+            });
+        }
     }
     match chosen {
         Some(Line::Operation(choice)) => {
@@ -88,22 +92,38 @@ fn pointer(
     chosen: &mut Option<Line>,
 ) {
     let modifiers = ui.input(|input| input.modifiers);
-    if ctx.view.clicked()
-        && let Some(pointer) = ctx.view.interact_pointer_pos()
-    {
-        let is_clicked = |line: &&Line| match line {
-            Line::Operation(choice) => {
-                let click = choice.entry.click;
-                click.is_some_and(|click| modifiers.matches_exact(click))
-            }
-            Line::Action(_) => false,
-        };
-        match lines.iter().find(is_clicked) {
+    let buttons = [PointerButton::Primary, PointerButton::Secondary];
+    let clicked = buttons
+        .into_iter()
+        .find(|button| ctx.view.clicked_by(*button) && !state.has_tool);
+    if let Some((button, pointer)) = clicked.zip(ctx.view.interact_pointer_pos()) {
+        let line = lines
+            .iter()
+            .find(|line| is_clicked(line, button, modifiers));
+        match line {
             Some(line) => *chosen = Some(line.clone()),
-            None => click(ctx, state, edited, pointer, modifiers),
+            None if button == PointerButton::Primary => {
+                click(ctx, state, edited, pointer, modifiers);
+            }
+            None => {}
         }
     }
     start_area(ui, ctx, state, modifiers);
+}
+
+/// Whether a click starts the operation of a line.
+///
+/// # Arguments
+///
+/// * `line` - The line.
+/// * `button` - The button of the mouse.
+/// * `modifiers` - The keys that are held.
+fn is_clicked(line: &Line, button: PointerButton, modifiers: Modifiers) -> bool {
+    let Line::Operation(choice) = line else {
+        return false;
+    };
+    let is_meant = |(by, keys)| by == button && modifiers.matches_exact(keys);
+    choice.entry.click.is_some_and(is_meant)
 }
 
 /// Follows the keys that choose what is selected, or start an area. Returns the line of the
@@ -146,7 +166,8 @@ fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) ->
 /// * `state` - What the user is doing.
 /// * `modifiers` - The keys that are held.
 fn start_area(ui: &Ui, ctx: &ToolContext, state: &mut Modeling, modifiers: Modifiers) {
-    if ctx.view.drag_started_by(PointerButton::Primary) && !modifiers.alt {
+    let selects = !modifiers.alt && !state.has_tool;
+    if ctx.view.drag_started_by(PointerButton::Primary) && selects {
         let start = ui.input(|input| input.pointer.press_origin());
         let mode = ui.input(Mode::of_box);
         state.area = Some(Area::Box { start, mode });
@@ -236,11 +257,11 @@ pub fn start(
     let Some(mut settings) = choice.settings(ctx.world, Some(kept)) else {
         return;
     };
-    for (name, wanted) in &choice.entry.given {
-        set(&mut settings, name, given(*wanted, ctx, &edited.place));
-    }
     let pointer = ui.input(|input| input.pointer.latest_pos());
     let pointer = pointer.unwrap_or(ctx.view.rect.center());
+    for (name, wanted) in &choice.entry.given {
+        set(&mut settings, name, given(*wanted, ctx, edited, pointer));
+    }
     if choice.entry.follows_mouse {
         state.drag = Drag::start(ctx, choice, edited.clone(), settings, pointer);
         return;

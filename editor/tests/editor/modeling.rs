@@ -10,11 +10,13 @@ use egui_kittest::kittest::Queryable;
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Command, Tasks};
 use glam::{Mat3, Quat, Vec3};
+use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{Cursor, LastOperation};
+use modeling_editor_types::{Cursor, HeldTool, LastOperation};
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
+use notes_types::Notes;
 use scene_editor_types::ToolSettings;
 use scene_types::{GlobalTransform, Hidden, MeshInstance, Transform};
 use std::f32::consts::FRAC_PI_2;
@@ -27,6 +29,8 @@ const MODELING: &str = "Espace de travail Modélisation";
 const OVER: Pos2 = pos2(700.0, 420.0);
 /// The closest corner of a cube that is looked at.
 const CORNER: Pos2 = pos2(780.0, 382.0);
+/// The middle of this cube.
+const CENTER: Pos2 = pos2(695.0, 506.0);
 
 fn open_modeling() -> Window {
     let mut window = open();
@@ -1176,4 +1180,377 @@ fn a_mesh_is_cut_along_the_outline_of_other_objects() {
     assert!(one > 0.0 && one < 1.0, "{one}");
     let both = area_in_outlines(&mut window, &[ball, mirrored, cube]);
     assert!(both > one && both < one * 1.5, "{both} is not over {one}");
+}
+
+/// Clicks somewhere in the view with the tool that the user holds.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `place` - Where to click.
+fn click_view(window: &mut Window, place: Pos2) {
+    window.hover_at(place);
+    window.run_steps(1);
+    window.drag_at(place);
+    window.run_steps(1);
+    window.drop_at(place);
+    window.run_steps(1);
+}
+
+#[test]
+fn a_knife_cuts_from_click_to_click() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    press(&mut window, Modifiers::NONE, Key::K);
+    let start = CORNER + vec2(-430.0, 60.0);
+    for along in [0.0, 430.0, 660.0] {
+        click_view(&mut window, start + vec2(along, 0.0));
+    }
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let after = mesh(&mut window);
+    assert_eq!(after.count(Domain::Face), before.count(Domain::Face) + 2);
+    assert_eq!(selected(&mut window, Domain::Edge), 2);
+    undo(&mut window);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    window.hover_at(start);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::K);
+    click_view(&mut window, start);
+    click_view(&mut window, start + vec2(660.0, 0.0));
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+/// Three points on the front of the cube, and two clicks on the last one. The line goes back to the
+/// first one: it cuts a triangle.
+#[test]
+fn a_knife_line_is_closed_by_clicking_twice() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::K);
+    let corners = [vec2(-50.0, -30.0), vec2(50.0, -30.0), vec2(0.0, 40.0)];
+    for corner in corners.into_iter().chain([corners[2]]) {
+        click_view(&mut window, CENTER + corner);
+    }
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let after = mesh(&mut window);
+    let first = before.count(Domain::Vertex) as u32;
+    assert_eq!(after.count(Domain::Vertex) as u32, first + 3);
+    let is_cut_out = |face: &u32| after.face(*face).vertices().all(|vertex| vertex >= first);
+    let faces = 0..after.count(Domain::Face) as u32;
+    assert_eq!(faces.filter(is_cut_out).count(), 1);
+}
+
+#[test]
+fn a_line_cuts_a_mesh_in_two() {
+    let mut window = edit_cube();
+    let before = counts(&mut window);
+    press(&mut window, Modifiers::NONE, Key::A);
+    click(&mut window, "Couper en deux");
+    drag(&mut window, CORNER + vec2(-250.0, 60.0), vec2(500.0, 0.0));
+    let after = counts(&mut window);
+    assert_eq!(after, [before[0] + 4, before[1] + 8, before[2] + 4]);
+}
+
+/// Draws a cube in the view: its base with the mouse held, then its height.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `from` - Where the base starts.
+/// * `base` - From there to the other end of the base.
+/// * `height` - How the mouse then moves.
+fn draw_cube(window: &mut Window, from: Pos2, base: Vec2, height: Vec2) {
+    click(window, "Tracer un cube");
+    drag(window, from, base);
+    window.hover_at(from + base + height);
+    window.run_steps(1);
+    click_view(window, from + base + height);
+    wait(window);
+}
+
+#[test]
+fn a_cube_is_drawn_on_the_ground_and_on_a_face() {
+    let mut window = open_modeling();
+    let from = OVER + vec2(-150.0, 180.0);
+    draw_cube(&mut window, from, vec2(120.0, 40.0), vec2(0.0, -60.0));
+    let last = window.state_mut().session().get::<LastOperation>();
+    assert_eq!(last.unwrap().look.id(), "mesh.add_cube");
+    let object = main_object(&mut window);
+    let place = *window.state().world().get::<Transform>(object).unwrap();
+    assert!(place.scale.min_element() > 0.01, "{place:?}");
+    let bottom = place.translation.y - place.scale.y / 2.0;
+    assert!(bottom.abs() < 1e-4, "{place:?}");
+
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    let from = CORNER + vec2(-200.0, 100.0);
+    draw_cube(&mut window, from, vec2(60.0, 40.0), vec2(0.0, 60.0));
+    let after = mesh(&mut window);
+    assert_eq!(after.count(Domain::Face), before.count(Domain::Face) + 6);
+    let new = &after.positions()[before.count(Domain::Vertex)..];
+    let depths = new.iter().map(|place| place.z);
+    let lowest = depths.fold(f32::MAX, f32::min);
+    assert!((lowest - 0.5).abs() < 1e-3, "{new:?}");
+}
+
+/// The user removes the top of a cube, then closes it again from one of its edges.
+#[test]
+fn faces_are_built_click_by_click() {
+    let mut window = edit_cube();
+    let start = CORNER - vec2(0.0, 60.0);
+    click(&mut window, "Construire des faces");
+    window.hover_at(start);
+    window.run_steps(1);
+    window.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    click_view(&mut window, start);
+    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(counts(&mut window), [8, 12, 5]);
+    click_view(&mut window, start);
+    let triangle = counts(&mut window);
+    assert_eq!(triangle, [9, 14, 6]);
+    drag(&mut window, start, vec2(0.0, -30.0));
+    assert_eq!(counts(&mut window), triangle);
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(counts(&mut window), [8, 12, 5]);
+}
+
+/// The user measures a side of the cube, then bends the ruler, and removes it.
+#[test]
+fn a_ruler_goes_from_corner_to_corner() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    click(&mut window, "Mesurer");
+    let end = CORNER + vec2(-200.0, 100.0);
+    drag(&mut window, CORNER, end - CORNER);
+    let rulers = |window: &mut Window| {
+        let rulers = window.state_mut().session().get::<Rulers>();
+        rulers.map(|rulers| rulers.all.clone()).unwrap_or_default()
+    };
+    let laid = rulers(&mut window);
+    assert_eq!(laid.len(), 1);
+    assert!(laid[0].ends[0].distance(Vec3::splat(0.5)) < 1e-4);
+    assert!((laid[0].ends[1].z - 0.5).abs() < 1e-4);
+    drag(&mut window, end, vec2(30.0, 0.0));
+    let moved = rulers(&mut window);
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].ends[0], laid[0].ends[0]);
+    assert_ne!(moved[0].ends[1], laid[0].ends[1]);
+    window.hover_at(end + vec2(30.0, 0.0));
+    window.run_steps(1);
+    window.drag_at(end + vec2(30.0, 0.0));
+    window.run_steps(1);
+    window.hover_at(end);
+    window.run_steps(1);
+    assert_ne!(rulers(&mut window), moved);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.drop_at(end);
+    window.run_steps(1);
+    assert_eq!(rulers(&mut window), moved);
+    window.hover_at(pos2(100.0, 500.0));
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::X);
+    assert_eq!(rulers(&mut window), moved);
+    window.hover_at(end);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(rulers(&mut window).is_empty());
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+/// Selects the whole mesh, and takes a tool.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - The tool to take.
+fn take_tool(window: &mut Window, name: &str) {
+    window.hover_at(OVER);
+    press(window, Modifiers::NONE, Key::A);
+    click(window, name);
+    window.run_steps(1);
+}
+
+#[test]
+fn a_cage_resizes_from_its_corner() {
+    let mut window = edit_cube();
+    take_tool(&mut window, "Cage de taille");
+    let before = mesh(&mut window);
+    drag(&mut window, CORNER, vec2(0.0, 0.0));
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    drag(&mut window, CORNER, vec2(0.0, 60.0));
+    let after = mesh(&mut window);
+    let ends = |mesh: &EditMesh, end: Vec3| {
+        let near = |place: &&Vec3| place.distance(end) < 1e-4;
+        mesh.positions().iter().filter(near).count()
+    };
+    assert_eq!(ends(&after, Vec3::splat(-0.5)), 1);
+    assert_eq!(ends(&after, Vec3::splat(0.5)), 0);
+    undo(&mut window);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+#[test]
+fn a_cage_resizes_an_object_from_its_other_side() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let cube = main_object(&mut window);
+    click(&mut window, "Cage de taille");
+    window.run_steps(1);
+    drag(&mut window, CORNER, vec2(0.0, 60.0));
+    let place = *window.state().world().get::<Transform>(cube).unwrap();
+    assert_ne!(place.scale, Vec3::ONE);
+    let still = place.affine().transform_point3(Vec3::splat(-0.5));
+    assert!(still.distance(Vec3::splat(-0.5)) < 1e-3, "{place:?}");
+}
+
+/// Only the top of the cube is selected. The cage is around it, then around the whole cube once the user
+/// changes the object instead of its mesh.
+#[test]
+fn a_cage_follows_what_the_user_changes() {
+    let mut window = edit_cube();
+    click(&mut window, "Cage de taille");
+    window.hover_at(OVER);
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    window.run_steps(2);
+    let cube = main_object(&mut window);
+    drag(&mut window, CORNER, vec2(0.0, 60.0));
+    let place = *window.state().world().get::<Transform>(cube).unwrap();
+    let still = place.affine().transform_point3(Vec3::splat(-0.5));
+    assert_ne!(place.scale, Vec3::ONE);
+    assert!(still.distance(Vec3::splat(-0.5)) < 1e-3, "{place:?}");
+}
+
+/// The arrow of the vertical axis starts where the cube is, and goes up on the screen.
+#[test]
+fn an_arrow_moves_a_mesh_along_its_axis() {
+    let mut window = edit_cube();
+    take_tool(&mut window, "Tout en un");
+    let before = mesh(&mut window);
+    drag(&mut window, CENTER - vec2(0.0, 95.0), vec2(20.0, -60.0));
+    let after = mesh(&mut window);
+    let moved = after.position(0) - before.position(0);
+    assert!(moved.y > 0.05, "{moved}");
+    assert_eq!([moved.x, moved.z], [0.0; 2]);
+}
+
+/// The notes of the scene.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn notes(window: &mut Window) -> Vec<Notes> {
+    let world = window.state_mut().world();
+    let notes = world.query::<&Notes>();
+    notes.iter().cloned().collect()
+}
+
+#[test]
+fn notes_are_drawn_and_erased_on_a_mesh() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    click(&mut window, "Dessiner une note");
+    let start = CENTER + vec2(-60.0, 0.0);
+    drag(&mut window, start, vec2(120.0, 0.0));
+    let drawn = notes(&mut window);
+    assert_eq!((drawn.len(), drawn[0].strokes.len()), (1, 1));
+    assert!(drawn[0].strokes[0].points.len() > 3);
+    let is_on_cube = |point: &Vec3| (point.abs().max_element() - 0.5).abs() < 1e-3;
+    assert!(drawn[0].strokes[0].points.iter().all(is_on_cube));
+    click(&mut window, "Note droite");
+    drag(&mut window, start + vec2(0.0, 40.0), vec2(120.0, 0.0));
+    assert_eq!(notes(&mut window)[0].strokes.len(), 2);
+    click(&mut window, "Gommer les notes");
+    drag(&mut window, CENTER + vec2(0.0, -30.0), vec2(0.0, 40.0));
+    let erased = notes(&mut window);
+    assert_eq!(erased[0].strokes.len(), 3);
+    undo(&mut window);
+    let kept = notes(&mut window)[0].strokes.clone();
+    window.hover_at(CENTER + vec2(0.0, -30.0));
+    window.drag_at(CENTER + vec2(0.0, -30.0));
+    window.run_steps(1);
+    window.hover_at(CENTER + vec2(0.0, 10.0));
+    window.run_steps(2);
+    assert_eq!(notes(&mut window)[0].strokes.len(), 3);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.drop_at(CENTER);
+    window.run_steps(1);
+    assert_eq!(notes(&mut window)[0].strokes, kept);
+    undo(&mut window);
+    undo(&mut window);
+    assert!(notes(&mut window).is_empty());
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+#[test]
+fn a_polygon_note_closes_on_its_first_corner() {
+    let mut window = edit_cube();
+    click(&mut window, "Note en polygone");
+    let corners = [vec2(0.0, 0.0), vec2(50.0, 0.0), vec2(50.0, 50.0)];
+    for corner in corners.into_iter().chain([corners[0]]) {
+        drag(&mut window, CENTER + corner, vec2(0.0, 0.0));
+    }
+    let drawn = notes(&mut window);
+    let points = &drawn[0].strokes[0].points;
+    assert!(points[0].distance(points[points.len() - 1]) < 1e-4);
+}
+
+#[test]
+fn edges_follow_a_note() {
+    let mut window = edit_cube();
+    let follow = |window: &mut Window| align(window, "Suivre une note");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = mesh(&mut window);
+    follow(&mut window);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    click(&mut window, "Note droite");
+    drag(&mut window, CENTER, vec2(80.0, 0.0));
+    follow(&mut window);
+    let line = notes(&mut window)[0].strokes[0].points.clone();
+    let after = mesh(&mut window);
+    let is_on_line = |place: &Vec3| line.iter().any(|point| point.distance(*place) < 0.1);
+    assert!(after.positions().iter().any(is_on_line));
+}
+
+#[test]
+fn the_selection_is_extruded_to_the_mouse() {
+    let mut window = edit_cube();
+    let before = counts(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::ALT, Key::A);
+    let place = CENTER + vec2(200.0, 0.0);
+    window.hover_at(place);
+    window.event(Event::ModifiersChanged(Modifiers::COMMAND));
+    for is_pressed in [true, false] {
+        window.event(Event::PointerButton {
+            pos: place,
+            button: PointerButton::Secondary,
+            pressed: is_pressed,
+            modifiers: Modifiers::COMMAND,
+        });
+        window.run_steps(2);
+    }
+    assert_eq!(counts(&mut window)[0], before[0] + 1);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+}
+
+#[test]
+fn a_button_over_the_view_does_not_start_the_tool_that_is_held() {
+    let mut window = edit_cube();
+    for (label, id) in [
+        ("Dessiner une note", "notes.free"),
+        ("Note droite", "notes.straight"),
+        ("Gommer les notes", "notes.eraser"),
+    ] {
+        click(&mut window, label);
+        let held = window.state_mut().session().get::<HeldTool>().copied();
+        assert_eq!(held.and_then(|held| held.id), Some(id));
+    }
+    assert!(notes(&mut window).is_empty());
 }

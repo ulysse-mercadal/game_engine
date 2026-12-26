@@ -4,7 +4,7 @@ use crate::settings::{Held, PaintSettings, Source};
 use crate::surface::Surfaces;
 use crate::target::Target;
 use editor_api::egui::{CursorIcon, Key, Modifiers, Pos2, Response, Ui};
-use editor_api::ui_kit::tr;
+use editor_api::ui_kit::{is_pressed_on, tr};
 use editor_api::{Commands, WorldView};
 use engine_api::ecs::Resource;
 use engine_api::{Assets, Extensions};
@@ -12,7 +12,7 @@ use glam::{Vec2, Vec4};
 use material_types::ReplacePixels;
 use paint_editor_types::{
     Adjusted, Adjusting, Move, Reach, brushes, by_press, draw_circles, from_press, has_release,
-    is_drag, is_pressed, is_pressed_on, moves, resized,
+    is_drag, is_pressed, moves, resized,
 };
 use paint_types::{Brush, Canvas, Pixels, Seams, Stroke};
 use scene_types::Image;

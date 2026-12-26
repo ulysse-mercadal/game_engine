@@ -7,13 +7,16 @@ mod follow;
 mod patch;
 mod plane;
 mod smooth;
+mod stroke;
 
 pub(crate) use chain::{Chain, chains};
 pub use circle::ToCircle;
 pub use plane::{Flatten, FlattenAlong};
 pub use smooth::{CurveLoops, RelaxLoops, SpaceLoops};
+pub use stroke::{FollowLines, LineSpread};
 
-use edit_mesh_types::EditMesh;
+use crate::common::selected;
+use edit_mesh_types::{EditMesh, Topology};
 use glam::Vec3;
 use modeling_types::OperationError;
 use std::collections::BTreeMap;
@@ -51,4 +54,34 @@ fn moved(
         }
     }
     Ok(mesh)
+}
+
+/// The selected edges, in lines.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+///
+/// # Errors
+///
+/// Fails if no edge is selected.
+fn selected_lines(mesh: &EditMesh) -> Result<Vec<Chain>, OperationError> {
+    let selection = selected(mesh)?;
+    let topology = Topology::new(mesh);
+    let lines = chains(mesh, &topology, |edge| selection.edges[edge as usize]);
+    match lines.is_empty() {
+        true => Err(OperationError::new("no edge is selected")),
+        false => Ok(lines),
+    }
+}
+
+/// Where vertices are.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `vertices` - The vertices.
+fn points(mesh: &EditMesh, vertices: &[u32]) -> Vec<Vec3> {
+    let places = vertices.iter().map(|vertex| mesh.position(*vertex));
+    places.collect()
 }

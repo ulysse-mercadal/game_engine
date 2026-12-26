@@ -20,6 +20,9 @@ pub fn looks() -> Vec<OperationLook> {
         wireframe(),
         grid_fill(),
         beautify(),
+        build_face(),
+        place_vertex(),
+        remove_element(),
         OperationLook::new("mesh.split_by_edges").entry(face("Split by the edges")),
         rotate_uvs(),
         OperationLook::new("mesh.reverse_uvs").entry(face("Reverse the UVs")),
@@ -68,6 +71,32 @@ fn unsubdivide() -> OperationLook {
     OperationLook::new("mesh.unsubdivide")
         .field(FieldLook::new("levels", "Levels").limits(1.0, 10.0))
         .entry(edge("Undo a subdivision"))
+}
+
+fn build_face() -> OperationLook {
+    OperationLook::new("mesh.build_face")
+        .field(FieldLook::new(
+            "joins_triangles",
+            "Join triangles two by two",
+        ))
+        .field(FieldLook::new("point", "Point").decimals(3))
+        .field(FieldLook::new("edge", "Edge").closed())
+        .field(FieldLook::new("direction", "Direction").closed())
+        .entry(OperationEntry::hidden("Build a face"))
+}
+
+fn place_vertex() -> OperationLook {
+    OperationLook::new("mesh.place_vertex")
+        .field(FieldLook::new("point", "Point").decimals(3))
+        .field(FieldLook::new("vertex", "Vertex").closed())
+        .entry(OperationEntry::hidden("Move a vertex"))
+}
+
+fn remove_element() -> OperationLook {
+    OperationLook::new("mesh.remove_element")
+        .field(FieldLook::new("what", "Element"))
+        .field(FieldLook::new("element", "Number").closed())
+        .entry(OperationEntry::hidden("Remove an element"))
 }
 
 fn rotate_edge() -> OperationLook {

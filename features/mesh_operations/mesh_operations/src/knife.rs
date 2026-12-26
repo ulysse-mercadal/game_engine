@@ -3,10 +3,10 @@
 mod finder;
 mod sight;
 
+use crate::common::DrawnLine;
 use crate::common::with_selection;
 use crate::drawing::Drawing;
 use bevy_reflect::Reflect;
-use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use finder::Finder;
@@ -21,7 +21,7 @@ use sight::{Segment, Sight};
 #[component(id = "mesh.knife")]
 pub struct Knife {
     /// What to cut along, as the user sees it: how far the points are does not matter.
-    pub lines: Vec<KnifeLine>,
+    pub lines: Vec<DrawnLine>,
     /// Where the user looks from, in the mesh. Without it, they look along `direction` everywhere.
     pub eye: Option<Vec3>,
     /// Where the user looks, without `eye`.
@@ -33,14 +33,6 @@ pub struct Knife {
     /// Selects the faces that the lines go around, instead of the cuts. A line that turns the other way
     /// inside of another one makes a hole.
     pub selects_inside: bool,
-}
-
-/// A line that goes from point to point.
-#[derive(Reflect, Clone, Debug, Default, PartialEq)]
-#[reflect(Default)]
-pub struct KnifeLine {
-    /// The points, in the mesh. The first one is also the last if the line is closed.
-    pub points: Vec<Vec3>,
 }
 
 impl Default for Knife {

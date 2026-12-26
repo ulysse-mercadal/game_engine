@@ -3,13 +3,13 @@ use super::shown::Shown;
 use super::target::Target;
 use edit_mesh_types::{EditMesh, ReplaceMesh, StoredMesh};
 use editor_api::egui::{CursorIcon, Key, Modifiers, Pos2, Response, Ui};
-use editor_api::ui_kit::tr;
+use editor_api::ui_kit::{is_pressed_on, tr};
 use editor_api::{Commands, Selection, WorldView};
 use engine_api::ecs::Resource;
 use engine_api::{Assets, Extensions};
 use glam::Vec2;
 use paint_editor_types::{
-    Adjusted, Adjusting, Move, by_press, draw_circles, is_pressed, is_pressed_on, moves, resized,
+    Adjusted, Adjusting, Move, by_press, draw_circles, is_pressed, moves, resized,
 };
 use paint_types::BrushPath;
 use rig_editor_types::{WeightBrushKind, weight_brushes};

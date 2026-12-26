@@ -108,6 +108,7 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
             chosen = entries(ui, &of_object, menus::OBJECT.id).or(chosen.take());
         });
     }
+    state.bar_bottom = bar.min_rect().bottom();
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
     }

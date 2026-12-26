@@ -2,7 +2,7 @@
 
 use crate::elements::{BY_ELEMENTS, for_each, what};
 use edit_mesh_types::Domain;
-use editor_api::egui::{Key, Modifiers};
+use editor_api::egui::{Key, Modifiers, PointerButton};
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{OperationEntry, OperationLook, Target, menus};
 
@@ -102,8 +102,16 @@ fn path() -> OperationLook {
         let click = OperationEntry::hidden("Shortest path").with("what", what);
         let click = click.only_for(selects).target(target);
         let fills = Modifiers::COMMAND.plus(Modifiers::SHIFT);
-        look.entry(click.clone().clicked_with(Modifiers::COMMAND))
-            .entry(click.clicked_with(fills).with("fills", true))
+        look.entry(
+            click
+                .clone()
+                .clicked_with(PointerButton::Primary, Modifiers::COMMAND),
+        )
+        .entry(
+            click
+                .clicked_with(PointerButton::Primary, fills)
+                .with("fills", true),
+        )
     })
 }
 
@@ -165,7 +173,7 @@ fn invert() -> OperationLook {
 fn loops() -> OperationLook {
     let click = |modifiers| {
         OperationEntry::hidden("Loop")
-            .clicked_with(modifiers)
+            .clicked_with(PointerButton::Primary, modifiers)
             .target(Target::Edge("edge"))
     };
     let ring = Modifiers::ALT.plus(Modifiers::COMMAND);
