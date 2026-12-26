@@ -1,9 +1,11 @@
+use crate::target::Space;
 use engine_api::Extensions;
 use engine_api::ecs::Resource;
 use paint_editor_types::{Adjusted, Adjusting, FalloffShape, falloffs};
-use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{Reach, SculptBrush};
+use sculpt_editor_types::{OwnUnit, SculptBrushKind, sculpt_brushes};
+use sculpt_types::{Footprint, Reach, SculptBrush, SculptPlane};
 use std::collections::HashMap;
+use std::iter::repeat;
 
 /// How many times a brush touches each place when it goes over it, for a distance of one time its width.
 const PASSES_OF_A_BRUSH: f32 = 2.0;
@@ -32,6 +34,17 @@ pub struct BrushSettings {
     pub spacing: f32,
     /// Id. Empty for the first one.
     pub falloff: String,
+    /// See [`hardness`](SculptBrush::hardness).
+    pub hardness: f32,
+    /// See [`smoothing`](SculptBrush::smoothing).
+    pub smoothing: f32,
+    /// Whether it touches all that is in the circle, however far it is, instead of what is in a ball.
+    pub is_circle: bool,
+    /// See [`is_front_only`](SculptBrush::is_front_only).
+    pub is_front_only: bool,
+    pub plane: SculptPlane,
+    /// What only this brush has, in the order and the units of [`SculptBrushKind::own`].
+    pub own: Vec<f32>,
     /// Whether it does the opposite. Ctrl then does the usual effect.
     pub is_inverted: bool,
 }
@@ -55,11 +68,18 @@ impl BrushSettings {
     ///
     /// * `kind` - The brush.
     pub fn new(kind: &SculptBrushKind) -> Self {
+        let defaults = &kind.defaults;
         Self {
-            strength: kind.defaults.strength,
-            spacing: kind.defaults.spacing,
-            falloff: kind.defaults.falloff.to_owned(),
-            is_inverted: false,
+            strength: defaults.strength,
+            spacing: defaults.spacing,
+            falloff: defaults.falloff.to_owned(),
+            hardness: defaults.hardness,
+            smoothing: defaults.smoothing,
+            is_circle: false,
+            is_front_only: false,
+            plane: defaults.plane,
+            own: kind.own.iter().map(|setting| setting.start).collect(),
+            is_inverted: defaults.is_inverted,
         }
     }
 
@@ -80,31 +100,61 @@ impl BrushSettings {
     ///
     /// * `kind` - The brush.
     /// * `extensions` - What the plugins provide.
-    /// * `is_opposite` - Whether it does the opposite.
+    /// * `space` - Where the mesh is.
     /// * `symmetry` - See [`SculptSettings::symmetry`].
     pub fn held(
         &self,
         kind: &SculptBrushKind,
         extensions: &Extensions,
-        is_opposite: bool,
+        space: &Space,
         symmetry: [bool; 3],
     ) -> SculptBrush {
         let falloff = self.falloff(extensions);
         SculptBrush {
             effect: kind.effect,
             reach: kind.reach,
+            footprint: match kind.footprint {
+                Footprint::Ball if self.is_circle => Footprint::Circle,
+                footprint => footprint,
+            },
             passes: kind.passes,
+            reads_start: kind.reads_start,
+            hardness: self.hardness,
+            smoothing: self.smoothing,
+            is_front_only: self.is_front_only,
+            plane: self.plane,
+            own: self.own_values(kind, space),
             falloff: falloff.map_or(|distance| 1.0 - distance, |shape| shape.falloff),
-            strength: match is_opposite && kind.ways.is_some() {
+            strength: match self.is_inverted && kind.ways.is_some() {
                 true => -self.strength,
                 false => self.strength,
             },
             share: match kind.reach {
                 Reach::Below => (self.spacing * PASSES_OF_A_BRUSH).min(1.0),
-                Reach::Start => 1.0,
+                Reach::Along | Reach::Start => 1.0,
             },
             symmetry,
         }
+    }
+
+    /// The values of what only this brush has, as its effect reads them.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The brush.
+    /// * `space` - Where the mesh is.
+    fn own_values(&self, kind: &SculptBrushKind, space: &Space) -> [f32; 2] {
+        let mut values = [0.0; 2];
+        let given = self.own.iter().map(Some).chain(repeat(None));
+        for ((value, setting), given) in values.iter_mut().zip(kind.own).zip(given) {
+            let given = given.copied().unwrap_or(setting.start);
+            *value = match setting.unit {
+                OwnUnit::Share => given,
+                OwnUnit::Length => space.length(given),
+                OwnUnit::Angle => given.to_radians(),
+            };
+        }
+        values
     }
 }
 

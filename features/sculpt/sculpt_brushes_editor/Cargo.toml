@@ -17,3 +17,7 @@ engine_api.workspace = true
 glam.workspace = true
 sculpt_editor_types.workspace = true
 sculpt_types.workspace = true
+
+[dev-dependencies]
+edit_mesh_types.workspace = true
+mesh_testing.workspace = true

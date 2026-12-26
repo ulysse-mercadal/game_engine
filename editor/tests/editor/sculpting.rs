@@ -47,6 +47,7 @@ fn add_ball(window: &mut Window) -> Entity {
 fn open_ball() -> (Window, Entity) {
     let mut window = open();
     let object = add_ball(&mut window);
+    ready(&mut window);
     window.hover_at(CENTER);
     window.run_steps(1);
     press(&mut window, Modifiers::NONE, Key::F);
@@ -192,6 +193,60 @@ fn a_brush_takes_the_surface_along() {
     assert!(largest.y > 0.05, "{largest}");
     assert!(moves.contains(&Vec3::ZERO));
     assert_drawn(&window, object);
+}
+
+/// The mouse turns around the place where the button went down.
+#[test]
+fn a_brush_turns_the_surface_with_the_mouse() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Tordre");
+    let before = mesh(&window, object);
+    let around = |angle: f32| CENTER + Vec2::angled(angle) * 30.0;
+    draw_in_a_frame(
+        &mut window,
+        &[&[CENTER, around(0.0), around(-0.7), around(-1.4)]],
+    );
+    window.run_steps(2);
+    let ends = before
+        .positions()
+        .iter()
+        .zip(mesh(&window, object).positions().to_vec());
+    let turned = ends.filter(|(from, to)| **from != *to);
+    let turned: Vec<_> = turned.map(|(from, to)| (*from, to)).collect();
+    assert!(turned.len() > 10);
+    let volumes = [volume(&before), volume(&mesh(&window, object))];
+    assert!((volumes[0] - volumes[1]).abs() < volumes[0] * 0.01);
+    assert_drawn(&window, object);
+}
+
+/// A tip can be pulled out of the ball, where there is no surface below the mouse.
+#[test]
+fn a_brush_stretches_the_surface_out_of_the_object() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Serpent");
+    stroke(&mut window, Modifiers::NONE, vec2(320.0, 0.0));
+    let after = mesh(&window, object);
+    let far = after.positions().iter().map(|it| it.length());
+    assert!(far.fold(0.0, f32::max) > 1.45);
+    assert_drawn(&window, object);
+}
+
+#[test]
+fn a_brush_keeps_its_own_settings() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Couche");
+    write_number(&mut window, "Hauteur", "0.3");
+    click(&mut window, "Pouce");
+    assert!(!is_shown(&window, "Hauteur"));
+    click(&mut window, "Couche");
+    write_number(&mut window, "Force", "1");
+    for _ in 0..3 {
+        stroke(&mut window, Modifiers::NONE, vec2(60.0, 0.0));
+    }
+    let after = mesh(&window, object);
+    let far = after.positions().iter().map(|it| it.length());
+    let highest = far.fold(0.0, f32::max);
+    assert!((1.31..1.95).contains(&highest), "{highest}");
 }
 
 #[test]
@@ -340,11 +395,33 @@ fn an_ai_sculpts() {
     run(&mut session, stroke("sculpt.draw"));
     let raised = mesh(&session.window, object);
     assert!(volume(&raised) > volume(&before));
+    let plane = json!({ "facing": "View", "offset": -0.2 });
+    let flat = json!([{
+        "action": "sculpt.sculpt",
+        "settings": {
+            "brush": "sculpt.flatten",
+            "points": [[0.0, 41.1, 0.0]],
+            "radius": 0.3,
+            "eye": [0.0, 50.0, 0.0],
+            "hardness": 1.0,
+            "spacing": 0.5,
+            "strength": 1.0,
+            "plane": plane,
+        },
+    }]);
+    run(&mut session, flat);
+    assert!(volume(&mesh(&session.window, object)) < volume(&raised));
     let refused = json!({ "label": "Non", "actions": stroke("sculpt.nothing") });
     let error = session.refused("run_actions", refused);
     assert!(error.contains("sculpt.grab"), "{error}");
     let below = json!([{ "action": "sculpt.sculpt", "settings": { "radii": [-1.0] } }]);
     session.refused("run_actions", json!({ "label": "Non", "actions": below }));
+    let own = json!([{
+        "action": "sculpt.sculpt",
+        "settings": { "brush": "sculpt.crease", "own": [100.0] },
+    }]);
+    let error = session.refused("run_actions", json!({ "label": "Non", "actions": own }));
+    assert!(error.contains("Resserrement"), "{error}");
 }
 
 #[test]

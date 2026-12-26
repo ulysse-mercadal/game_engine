@@ -1,4 +1,4 @@
-use crate::dab::SculptSample;
+use crate::dab::VertexShape;
 use crate::marks::Marks;
 use crate::pieces::{Piece, cut};
 use edit_mesh_types::{Domain, EditMesh, Topology};
@@ -115,18 +115,24 @@ impl SculptSurface {
         })
     }
 
-    /// What a brush knows about a vertex.
+    /// The surface at a vertex.
     ///
     /// # Arguments
     ///
     /// * `vertex` - The vertex.
-    pub fn sample(&self, vertex: u32) -> SculptSample {
+    pub fn shape(&self, vertex: u32) -> VertexShape {
         let position = self.position(vertex);
-        SculptSample {
+        let around = self.around(vertex, self.mesh.positions());
+        VertexShape {
             position,
             normal: self.normal(vertex),
-            around: self.around(vertex).unwrap_or(position),
+            around: around.unwrap_or(position),
         }
+    }
+
+    /// Where the surface looks at each vertex.
+    pub(crate) fn normals(&self) -> &[Vec3] {
+        &self.normals
     }
 
     /// The middle of the neighbors of a vertex, without the edges that have no face. On a border, only those along the
@@ -135,12 +141,13 @@ impl SculptSurface {
     /// # Arguments
     ///
     /// * `vertex` - The vertex.
-    fn around(&self, vertex: u32) -> Option<Vec3> {
+    /// * `positions` - Where each vertex is.
+    pub(crate) fn around(&self, vertex: u32, positions: &[Vec3]) -> Option<Vec3> {
         let mut sums = [(Vec3::ZERO, 0); 2];
         for edge in self.topology.vertex_edges(vertex) {
             let faces = self.topology.edge_faces(*edge).count();
             let [a, b] = self.mesh.edges()[*edge as usize];
-            let other = self.position(if a == vertex { b } else { a });
+            let other = positions[if a == vertex { b } else { a } as usize];
             let (sum, count) = &mut sums[usize::from(faces == 1)];
             if faces > 0 {
                 *sum += other;
@@ -220,12 +227,37 @@ impl SculptSurface {
     /// * `center` - The middle of the ball.
     /// * `radius` - Its radius.
     pub fn within(&self, center: Vec3, radius: f32) -> Vec<u32> {
-        let touched = self.pieces.iter();
-        let touched = touched.filter(|piece| piece.touches(center, radius));
-        let vertices = touched.flat_map(|piece| piece.own_vertices());
-        let is_in =
-            |vertex: &&u32| self.position(**vertex).distance_squared(center) <= radius * radius;
-        vertices.filter(is_in).copied().collect()
+        let is_in = |position: Vec3| position.distance_squared(center) <= radius * radius;
+        self.find(|piece| piece.touches(center, radius), is_in)
+    }
+
+    /// The vertices around a line without an end. Those that no visible face uses are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `line` - A point of the line, then its direction, with a length of 1.
+    /// * `radius` - How far from the line to look.
+    pub fn along_line(&self, line: [Vec3; 2], radius: f32) -> Vec<u32> {
+        let [point, direction] = line;
+        let is_in = |position: Vec3| {
+            let offset = position - point;
+            (offset - direction * offset.dot(direction)).length_squared() <= radius * radius
+        };
+        self.find(|piece| piece.is_around(line, radius), is_in)
+    }
+
+    /// The vertices of some pieces that are at some places.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_near` - Whether some vertices of a piece can be there.
+    /// * `is_in` - Whether a place is one of these.
+    fn find(&self, is_near: impl Fn(&Piece) -> bool, is_in: impl Fn(Vec3) -> bool) -> Vec<u32> {
+        let pieces = self.pieces.iter().filter(|piece| is_near(piece));
+        let vertices = pieces.flat_map(|piece| piece.own_vertices()).copied();
+        vertices
+            .filter(|vertex| is_in(self.position(*vertex)))
+            .collect()
     }
 
     /// Moves vertices. Returns those that are drawn in another way: the ones that moved and those
@@ -299,7 +331,10 @@ impl SculptSurface {
 ///
 /// * `items` - The items.
 /// * `value` - Gives the value of an item.
-pub(crate) fn compute<T: Send>(items: &[u32], value: impl Fn(u32) -> T + Sync) -> Vec<T> {
+pub(crate) fn compute<I: Copy + Sync, T: Send>(
+    items: &[I],
+    value: impl Fn(I) -> T + Sync,
+) -> Vec<T> {
     match items.len() < WORTH_THREADS {
         true => items.iter().map(|item| value(*item)).collect(),
         false => in_parallel(items.len(), |index| value(items[index])),

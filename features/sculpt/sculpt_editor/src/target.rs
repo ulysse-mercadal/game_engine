@@ -117,6 +117,15 @@ impl Space {
         }
     }
 
+    /// The same length in the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `length` - In the world.
+    pub fn length(&self, length: f32) -> f32 {
+        length / self.scale
+    }
+
     /// The same place of a brush in the mesh.
     ///
     /// # Arguments
@@ -126,9 +135,10 @@ impl Space {
         let turned = |direction| self.to_mesh.transform_vector3(direction);
         DabPlace {
             center: self.to_mesh.transform_point3(place.center),
-            radius: place.radius / self.scale,
+            radius: self.length(place.radius),
             motion: turned(place.motion),
             drag: turned(place.drag),
+            turn: place.turn * self.to_mesh.matrix3.determinant().signum(),
             view: turned(place.view).normalize_or_zero(),
         }
     }
