@@ -5,7 +5,6 @@ mod eraser;
 mod follow;
 mod marks;
 mod pen;
-mod quiet;
 
 use actions::{DrawNote, RedrawNotes};
 use editor_api::ui_kit::{Icon, Language};

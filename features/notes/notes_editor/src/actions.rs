@@ -1,11 +1,11 @@
 use crate::marks::visible;
-use crate::quiet::Quiet;
 use bevy_reflect::Reflect;
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{SetComponent, Spawn};
 use glam::Vec3;
+use modeling_editor_types::Quiet;
 use notes_types::{Notes, Stroke};
 use scene_types::{GlobalTransform, Name, Transform};
 
@@ -37,7 +37,8 @@ impl Action for DrawNote {
                 .with(&Name(tr("Notes").to_owned()))
                 .with(&Transform::default())
                 .with(&notes);
-            ctx.commands.run(tr("Draw a note"), Quiet::new(spawn));
+            ctx.commands
+                .run(tr("Draw a note"), Quiet(Box::new(spawn), Vec::new()));
             return Ok(());
         };
         let place = ctx.world.get::<GlobalTransform>(entity);
@@ -50,7 +51,7 @@ impl Action for DrawNote {
             return Err(ActionError::new(tr("The object of the notes is flat")));
         }
         notes.strokes.push(Stroke { points });
-        let command = Quiet::new(SetComponent::new(entity, &notes));
+        let command = Quiet(Box::new(SetComponent::new(entity, &notes)), Vec::new());
         ctx.commands.run(tr("Draw a note"), command);
         Ok(())
     }
@@ -70,12 +71,12 @@ impl DrawNote {
         if let Some(entity) = self.notes {
             return Ok(Some((entity, notes_of(ctx, entity)?)));
         }
-        let visible = visible(ctx.world);
-        let selected = visible
-            .iter()
-            .position(|it| ctx.selection.contains(it.entity));
-        let found = visible.into_iter().nth(selected.unwrap_or(0));
-        Ok(found.map(|seen| (seen.entity, seen.notes)))
+        let visible = visible(ctx.world, |seen| seen.entity);
+        let mut selected = visible.iter().filter(|it| ctx.selection.contains(**it));
+        let Some(entity) = selected.next().or(visible.first()) else {
+            return Ok(None);
+        };
+        Ok(Some((*entity, notes_of(ctx, *entity)?)))
     }
 }
 
@@ -100,7 +101,7 @@ impl Action for RedrawNotes {
             strokes: self.strokes,
             ..notes_of(ctx, entity)?
         };
-        let command = Quiet::new(SetComponent::new(entity, &notes));
+        let command = Quiet(Box::new(SetComponent::new(entity, &notes)), Vec::new());
         ctx.commands.run(tr("Change the notes"), command);
         Ok(())
     }

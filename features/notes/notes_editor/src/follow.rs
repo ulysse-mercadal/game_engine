@@ -4,8 +4,8 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionSettings, Prepared};
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
-use glam::Vec3;
 use modeling_editor_types::Operate;
+use notes_types::Stroke;
 use scene_types::GlobalTransform;
 use serde_json::json;
 
@@ -51,18 +51,18 @@ impl FollowNotes {
             .map(|place| place.affine.inverse())
             .unwrap_or_default();
         let is_meant = |entity| self.notes.is_none_or(|notes| notes == entity);
-        let mut lines = Vec::new();
-        for seen in visible(ctx.world).iter().filter(|it| is_meant(it.entity)) {
+        let lines = visible(ctx.world, |seen| {
             let to_mesh = to_mesh * seen.place;
-            let points = |points: &[Vec3]| -> Vec<Vec3> {
-                points
-                    .iter()
-                    .map(|it| to_mesh.transform_point3(*it))
-                    .collect()
+            let line = |stroke: &Stroke| {
+                let points = stroke.points.iter();
+                let points: Vec<_> = points.map(|it| to_mesh.transform_point3(*it)).collect();
+                json!({ "points": points })
             };
             let strokes = seen.notes.strokes.iter();
-            lines.extend(strokes.map(|stroke| json!({ "points": points(&stroke.points) })));
-        }
+            let strokes = strokes.filter(|_| is_meant(seen.entity));
+            strokes.map(line).collect::<Vec<_>>()
+        });
+        let lines = lines.concat();
         if lines.is_empty() {
             return Err(ActionError::new(tr("Draw a note first")));
         }

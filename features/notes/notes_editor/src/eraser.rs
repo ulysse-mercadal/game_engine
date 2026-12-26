@@ -1,24 +1,33 @@
 use crate::actions::RedrawNotes;
 use crate::marks::{Seen, visible};
-use editor_api::egui::{Color32, Id, Pos2, Stroke as Line, Ui};
+use editor_api::egui::{Color32, Id, Key, Pos2, Stroke as Line, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::Vec3;
 use modeling_editor_types::{MeshTool, MeshToolContext, MeshToolLook, ToolStep};
 use notes_types::Stroke;
-use scene_editor_types::Projection;
+use scene_editor_types::{Projection, distance_to_line};
 
 /// How far from the mouse notes disappear, in points of the screen.
 const RADIUS: f32 = 12.0;
+/// How far apart the points of a line are looked at, in points of the screen.
+const STEP: f32 = 4.0;
+/// The most points to look at in a line.
+const MOST: f32 = 512.0;
 
 /// Erases the notes under the mouse.
 pub struct EraserTool;
 
-/// Where the mouse was in the last frame, while the user erases.
+/// What the user erases until they release the mouse.
 #[derive(Resource)]
 #[resource(id = "notes.eraser")]
-struct Before(Pos2);
+struct Erasing {
+    /// Where the mouse was in the last frame.
+    at: Pos2,
+    /// The notes that changed, as they were.
+    old: Vec<RedrawNotes>,
+}
 
 impl MeshTool for EraserTool {
     fn look(&self) -> MeshToolLook {
@@ -26,7 +35,7 @@ impl MeshTool for EraserTool {
     }
 
     fn leave(&self, session: &mut ResourceMap) {
-        session.remove::<Before>();
+        session.remove::<Erasing>();
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
@@ -39,30 +48,66 @@ impl MeshTool for EraserTool {
             let line = Line::new(1.5, Color32::WHITE);
             ui.painter().circle_stroke(pointer, RADIUS, line);
         }
-        let before = ctx.tool.session.remove::<Before>();
-        let before = before.map(|Before(before)| before);
-        let Some(start) = before.or(ctx.press(ui, false)) else {
+        let erasing = ctx.tool.session.remove::<Erasing>();
+        let started = || {
+            let old = Vec::new();
+            ctx.press(ui, false).map(|at| Erasing { at, old })
+        };
+        let Some(mut erasing) = erasing.or_else(started) else {
             return ToolStep::Waits;
         };
-        let eraser = Eraser {
-            projection: ctx.tool.projection,
-            path: [start, pointer],
-        };
-        for seen in visible(ctx.tool.world) {
-            if let Some(strokes) = eraser.rest(&seen) {
-                let notes = Some(seen.entity);
-                let action = RedrawNotes { notes, strokes };
-                ctx.tool
-                    .commands
-                    .act_during(Id::new("notes.eraser"), &action);
+        if ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed()) {
+            for old in &erasing.old {
+                redraw(ctx, old);
             }
+            return ToolStep::Done;
         }
+        erasing.erase(ctx, pointer);
         if ui.input(|input| input.pointer.primary_down()) {
-            ctx.tool.session.insert(Before(pointer));
+            ctx.tool.session.insert(erasing);
             return ToolStep::Busy;
         }
         ToolStep::Done
     }
+}
+
+impl Erasing {
+    /// Erases what is between the mouse and where it was.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    /// * `pointer` - Where the mouse is.
+    fn erase(&mut self, ctx: &mut MeshToolContext, pointer: Pos2) {
+        let eraser = Eraser {
+            projection: ctx.tool.projection,
+            path: [self.at, pointer],
+        };
+        self.at = pointer;
+        let changes = visible(ctx.tool.world, |seen| {
+            let strokes = eraser.rest(&seen)?;
+            let notes = Some(seen.entity);
+            if self.old.iter().all(|old| old.notes != notes) {
+                let strokes = seen.notes.strokes.clone();
+                self.old.push(RedrawNotes { notes, strokes });
+            }
+            Some(RedrawNotes { notes, strokes })
+        });
+        for change in changes.iter().flatten() {
+            redraw(ctx, change);
+        }
+    }
+}
+
+/// Changes notes. Everything until the mouse is released is undone together.
+///
+/// # Arguments
+///
+/// * `ctx` - Where the user works.
+/// * `change` - The notes and their lines.
+fn redraw(ctx: &mut MeshToolContext, change: &RedrawNotes) {
+    let gesture = Id::unique("notes.eraser");
+    ctx.tool.commands.act_during(gesture, change);
 }
 
 /// What erases in a frame.
@@ -80,12 +125,16 @@ impl Eraser<'_> {
     /// * `seen` - The notes.
     fn rest(&self, seen: &Seen) -> Option<Vec<Stroke>> {
         let is_erased = |point: &Vec3| {
-            let point = seen.place.transform_point3(*point);
-            let shown = self.projection.point(point);
-            shown.is_some_and(|shown| self.reaches(shown))
+            let shown = self.on_screen(seen, *point);
+            shown.is_some_and(|shown| distance_to_line(shown, self.path) <= RADIUS)
+        };
+        let steps = |ends: [Vec3; 2]| {
+            let [start, end] = ends.map(|end| self.on_screen(seen, end));
+            let length = start.zip(end).map(|(start, end)| start.distance(end));
+            length.map_or(MOST, |length| (length / STEP).clamp(1.0, MOST).ceil())
         };
         let parts = seen.notes.strokes.iter();
-        let parts = parts.map(|stroke| cut(&stroke.points, is_erased));
+        let parts = parts.map(|stroke| cut(&stroke.points, steps, is_erased));
         let parts: Vec<_> = parts.collect();
         let is_changed = parts.iter().any(Option::is_some);
         let rest = parts.into_iter().zip(&seen.notes.strokes);
@@ -93,16 +142,14 @@ impl Eraser<'_> {
         is_changed.then(|| rest.collect())
     }
 
-    /// Whether a place of the screen is erased.
+    /// Where a point is on the screen. `None` if the user cannot see it.
     ///
     /// # Arguments
     ///
-    /// * `place` - The place.
-    fn reaches(&self, place: Pos2) -> bool {
-        let [start, end] = self.path;
-        let along = end - start;
-        let share = (place - start).dot(along) / along.length_sq().max(f32::EPSILON);
-        place.distance(start + along * share.clamp(0.0, 1.0)) <= RADIUS
+    /// * `seen` - The notes that have it.
+    /// * `point` - The point.
+    fn on_screen(&self, seen: &Seen, point: Vec3) -> Option<Pos2> {
+        self.projection.point(seen.place.transform_point3(point))
     }
 }
 
@@ -111,16 +158,22 @@ impl Eraser<'_> {
 /// # Arguments
 ///
 /// * `points` - The points of the line.
+/// * `steps` - In how many steps to look between two points.
 /// * `is_erased` - Whether a point disappears. Points between those of the line can too.
-fn cut(points: &[Vec3], is_erased: impl Fn(&Vec3) -> bool) -> Option<Vec<Stroke>> {
-    const STEPS: u16 = 16;
+fn cut(
+    points: &[Vec3],
+    steps: impl Fn([Vec3; 2]) -> f32,
+    is_erased: impl Fn(&Vec3) -> bool,
+) -> Option<Vec<Stroke>> {
     let start = points.first().map(|start| (*start, true, is_erased(start)));
     let along = points.windows(2).flat_map(|ends| {
-        let steps = (1..=STEPS).map(|step| {
-            let point = ends[0].lerp(ends[1], f32::from(step) / f32::from(STEPS));
-            (point, step == STEPS)
-        });
-        steps.map(|(point, is_corner)| (point, is_corner, is_erased(&point)))
+        let ends = [ends[0], ends[1]];
+        let count = steps(ends);
+        let is_erased = &is_erased;
+        (1..=count as u16).map(move |step| {
+            let point = ends[0].lerp(ends[1], f32::from(step) / count);
+            (point, f32::from(step) == count, is_erased(&point))
+        })
     });
     let steps: Vec<_> = start.into_iter().chain(along).collect();
     if !steps.iter().any(|(.., is_erased)| *is_erased) {
@@ -146,15 +199,15 @@ mod tests {
     #[test]
     fn a_line_is_cut_where_it_is_erased() {
         let points = [0.0, 1.0, 2.0, 3.0].map(|x| Vec3::new(x, 0.0, 0.0));
-        assert_eq!(cut(&points, |_| false), None);
-        assert_eq!(cut(&points, |_| true), Some(Vec::new()));
-        let parts = cut(&points, |point| (1.2..1.8).contains(&point.x)).unwrap();
+        assert_eq!(cut(&points, |_| 16.0, |_| false), None);
+        assert_eq!(cut(&points, |_| 16.0, |_| true), Some(Vec::new()));
+        let parts = cut(&points, |_| 16.0, |point| (1.2..1.8).contains(&point.x)).unwrap();
         let [start, end] = parts.try_into().unwrap();
         assert_eq!((start.points.len(), end.points.len()), (3, 3));
         assert!(start.points[2].x > 1.1 && start.points[2].x < 1.2);
         assert!(end.points[0].x >= 1.8 && end.points[0].x < 1.9);
         assert_eq!(end.points[1..], points[2..]);
-        let parts = cut(&points, |point| point.x > 2.5).unwrap();
+        let parts = cut(&points, |_| 16.0, |point| point.x > 2.5).unwrap();
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].points[..3], points[..3]);
     }
