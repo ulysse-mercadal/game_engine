@@ -1,7 +1,7 @@
 //! Turns on the changes around the selection, for the operations that move vertices.
 
 use crate::change::SPREAD;
-use crate::kept::{keep, kept};
+use crate::kept::{check_length, keep, kept};
 use bevy_reflect::Reflect;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Sense, Shape, Stroke, Ui, vec2};
 use editor_api::ui_kit::{
@@ -53,7 +53,12 @@ impl Default for LastRadius {
 }
 
 impl Action for ToggleSpread {
+    fn check(&self, _: &ActionContext) -> Result<(), ActionError> {
+        check_length(self.radius)
+    }
+
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
+        self.check(ctx)?;
         let old = Around::kept(ctx.session);
         let last = ctx.session.get_or_default::<LastRadius>();
         if old.radius > 0.0 {

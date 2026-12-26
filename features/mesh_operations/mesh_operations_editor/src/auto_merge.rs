@@ -1,7 +1,7 @@
 //! Turns on the merge of what is moved with what is there.
 
 use crate::change::MERGE_CLOSER_THAN;
-use crate::kept::{keep, kept};
+use crate::kept::{check_length, keep, kept};
 use bevy_reflect::Reflect;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Icon, Number, Property, caption, number, tool_with_options, tr};
@@ -9,7 +9,7 @@ use editor_api::{
     Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook, ToolbarPart,
 };
 use engine_api::ResourceMap;
-use engine_api::ecs::{Component, Value};
+use engine_api::ecs::{Component, Resource, Value};
 use modeling_editor_types::MODELING;
 
 const LABEL: &str = "Merge automatically";
@@ -26,10 +26,30 @@ pub struct ToggleAutoMerge {
     pub distance: Option<f32>,
 }
 
+/// How close it was before it was turned off.
+#[derive(Resource)]
+#[resource(id = "mesh_operations.last_merge_distance")]
+struct LastDistance(f64);
+
+impl Default for LastDistance {
+    fn default() -> Self {
+        Self(START)
+    }
+}
+
 impl Action for ToggleAutoMerge {
+    fn check(&self, _: &ActionContext) -> Result<(), ActionError> {
+        check_length(self.distance)
+    }
+
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        let is_on = distance(ctx.session) > 0.0;
-        let new = if is_on { 0.0 } else { START };
+        self.check(ctx)?;
+        let old = distance(ctx.session);
+        let last = ctx.session.get_or_default::<LastDistance>();
+        if old > 0.0 {
+            last.0 = old;
+        }
+        let new = if old > 0.0 { 0.0 } else { last.0 };
         let distance = self.distance.map_or(new, f64::from);
         keep(ctx.session, MERGE_CLOSER_THAN, distance);
         Ok(())

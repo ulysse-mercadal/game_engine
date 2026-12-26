@@ -64,7 +64,7 @@ impl OperationError {
 /// those of the mesh.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gesture {
-    /// The middle of what is selected.
+    /// The point that things turn and grow around: the one that the user chose, or the middle of the selection.
     pub center: Vec3,
     /// Where the mouse started, as far from the user as the center.
     pub start: Vec3,
