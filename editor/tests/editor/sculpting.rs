@@ -7,7 +7,10 @@ use crate::weights::mesh;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use editor_api::egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchDeviceId,
+    TouchId, TouchPhase, Vec2, pos2, vec2,
+};
 use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
@@ -436,4 +439,250 @@ fn the_panel_says_why_nothing_can_be_sculpted() {
     type_text(&mut window, "liss");
     window.run_steps(2);
     assert!(is_shown(&window, "Lisser") && !is_shown(&window, "Saisir"));
+}
+
+/// How far a mesh goes from its middle, then how many vertices are not where they were.
+///
+/// # Arguments
+///
+/// * `before` - The mesh before.
+/// * `after` - The mesh now.
+fn change(before: &EditMesh, after: &EditMesh) -> (f32, usize) {
+    let highest = after.positions().iter().map(|it| it.length());
+    let ends = before.positions().iter().zip(after.positions());
+    let moved = ends.filter(|(from, to)| from != to).count();
+    (highest.fold(0.0, f32::max), moved)
+}
+
+#[test]
+fn a_single_dot_follows_the_mouse_and_ends_where_the_button_goes_up() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    click(&mut window, "Tracé");
+    choose_in(&mut window, "Méthode", "Point à placer");
+    stroke(&mut window, Modifiers::NONE, vec2(60.0, 0.0));
+    let slow = mesh(&window, object);
+    assert_drawn(&window, object);
+    undo(&mut window);
+    let places = [CENTER, CENTER + vec2(60.0, 0.0)];
+    draw_in_a_frame(&mut window, &[&places]);
+    assert_eq!(*mesh(&window, object), *slow);
+    undo(&mut window);
+    draw_in_a_frame(&mut window, &[&places[1..]]);
+    assert_eq!(*mesh(&window, object), *slow);
+    assert_ne!(*slow, *before);
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *before);
+}
+
+#[test]
+fn the_mouse_gives_its_size_to_a_brush_that_stays_in_place() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    click(&mut window, "Tracé");
+    choose_in(&mut window, "Méthode", "Taille à la souris");
+    stroke(&mut window, Modifiers::NONE, vec2(90.0, 0.0));
+    let (_, large) = change(&before, &mesh(&window, object));
+    assert_drawn(&window, object);
+    undo(&mut window);
+    stroke(&mut window, Modifiers::NONE, vec2(30.0, 0.0));
+    let (_, small) = change(&before, &mesh(&window, object));
+    assert!(small > 0 && large > small * 4, "{large}, {small}");
+    undo(&mut window);
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    assert!(Arc::ptr_eq(&mesh(&window, object), &before) || *mesh(&window, object) == *before);
+    no_message(&window);
+}
+
+#[test]
+fn a_line_is_drawn_when_the_button_goes_up() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    let end = CENTER + vec2(80.0, 0.0);
+    draw_in_a_frame(&mut window, &[&[CENTER, end]]);
+    let straight = mesh(&window, object);
+    undo(&mut window);
+    click(&mut window, "Tracé");
+    choose_in(&mut window, "Méthode", "Ligne droite");
+    draw_in_a_frame(&mut window, &[&[CENTER, CENTER + vec2(0.0, 90.0), end]]);
+    assert_eq!(*mesh(&window, object), *straight);
+    assert_ne!(*straight, *before);
+}
+
+#[test]
+fn an_airbrush_goes_on_while_the_button_is_down() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    click(&mut window, "Tracé");
+    choose_in(&mut window, "Méthode", "Aérographe");
+    let mut held = |frames: usize| {
+        window.hover_at(CENTER);
+        window.run_steps(1);
+        window.drag_at(CENTER);
+        window.run_steps(frames);
+        window.drop_at(CENTER);
+        window.run_steps(3);
+        let (highest, _) = change(&before, &mesh(&window, object));
+        undo(&mut window);
+        highest
+    };
+    let heights = [held(2), held(80)];
+    assert!(heights[1] > heights[0] + 0.01, "{heights:?}");
+}
+
+#[test]
+fn a_brush_measured_in_the_scene_looks_smaller_from_afar() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    measure_in_scene(&mut window, "0.3");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let width_of_a_side = |after: &EditMesh| {
+        let ends = before.positions().iter().zip(after.positions());
+        let moved = ends.filter(|(from, to)| from != to && from.x > 0.0);
+        let moved: Vec<_> = moved.map(|(from, _)| *from).collect();
+        let distances = moved.iter().map(|it| it.distance(moved[0]));
+        distances.fold(0.0, f32::max)
+    };
+    let near = width_of_a_side(&mesh(&window, object));
+    undo(&mut window);
+    window.hover_at(CENTER);
+    window.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, -3.0),
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+        source: MouseWheelSource::Unknown,
+    });
+    window.run_steps(30);
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let far = width_of_a_side(&mesh(&window, object));
+    assert!((0.5..0.6).contains(&near), "{near}");
+    assert!((0.5..0.6).contains(&far), "{far}");
+}
+
+/// Measures the brush in the scene.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `radius` - Its size, in meters.
+fn measure_in_scene(window: &mut Window, radius: &str) {
+    click(window, "Mesurer le rayon");
+    let scene = window.get_by_role_and_label(Role::RadioButton, "Scène");
+    scene.click();
+    window.run_steps(2);
+    write_number(window, "Rayon", radius);
+}
+
+/// How many vertices a click touches.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `object` - What has the mesh.
+fn touched_by_a_click(window: &mut Window, object: Entity) -> usize {
+    let before = mesh(window, object);
+    draw_in_a_frame(window, &[&[CENTER]]);
+    let (_, moved) = change(&before, &mesh(window, object));
+    undo(window);
+    moved
+}
+
+/// The size that F gives is the one that the mouse shows, whatever it is measured with.
+#[test]
+fn f_changes_a_size_measured_in_the_scene() {
+    let (mut window, object) = open_ball();
+    let grow = |window: &mut Window| {
+        window.hover_at(CENTER);
+        window.run_steps(1);
+        press(window, Modifiers::NONE, Key::F);
+        window.hover_at(CENTER + vec2(60.0, 0.0));
+        window.run_steps(2);
+        press(window, Modifiers::NONE, Key::Enter);
+    };
+    write_number(&mut window, "Rayon", "10");
+    grow(&mut window);
+    let on_screen = touched_by_a_click(&mut window, object);
+    measure_in_scene(&mut window, "0.001");
+    assert!(touched_by_a_click(&mut window, object) < 3);
+    grow(&mut window);
+    let in_scene = touched_by_a_click(&mut window, object);
+    assert!(
+        in_scene > 20 && in_scene < on_screen,
+        "{in_scene}, {on_screen}"
+    );
+}
+
+/// There is no limit in points for a size that is measured in the scene.
+#[test]
+fn keys_change_a_size_measured_in_the_scene() {
+    let (mut window, object) = open_ball();
+    measure_in_scene(&mut window, "5");
+    let whole = touched_by_a_click(&mut window, object);
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    for _ in 0..18 {
+        press(&mut window, Modifiers::NONE, Key::OpenBracket);
+    }
+    let part = touched_by_a_click(&mut window, object);
+    assert!(part > 0 && part < whole / 4, "{part}, {whole}");
+}
+
+/// The circle that the mouse shows is the one of the current brush.
+#[test]
+fn shift_smooths_with_the_size_of_the_current_brush() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Mesurer le rayon");
+    click_box(&mut window, "Partagé");
+    write_number(&mut window, "Rayon", "150");
+    let before = mesh(&window, object);
+    stroke(&mut window, Modifiers::SHIFT, Vec2::ZERO);
+    let (_, wide) = change(&before, &mesh(&window, object));
+    undo(&mut window);
+    click(&mut window, "Lisser");
+    stroke(&mut window, Modifiers::NONE, Vec2::ZERO);
+    let (_, narrow) = change(&before, &mesh(&window, object));
+    assert!(wide > narrow * 4, "{wide}, {narrow}");
+}
+
+#[test]
+fn a_pen_that_is_pushed_softly_sculpts_less() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    let mut touched = |force: Option<f32>| {
+        let touch = |phase| Event::Touch {
+            device_id: TouchDeviceId(1),
+            id: TouchId(1),
+            phase,
+            pos: CENTER,
+            force,
+        };
+        window.hover_at(CENTER);
+        window.run_steps(1);
+        let press = Event::PointerButton {
+            pos: CENTER,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        };
+        let events = &mut window.input_mut().events;
+        events.extend([touch(TouchPhase::Start), press]);
+        window.run_steps(1);
+        let lifted = Event::Touch {
+            device_id: TouchDeviceId(1),
+            id: TouchId(1),
+            phase: TouchPhase::Move,
+            pos: CENTER,
+            force: force.map(|_| 0.01),
+        };
+        window.input_mut().events.push(lifted);
+        window.drop_at(CENTER);
+        window.run_steps(3);
+        let (highest, _) = change(&before, &mesh(&window, object));
+        undo(&mut window);
+        highest - change(&before, &before).0
+    };
+    let [soft, hard, mouse] = [Some(0.3), Some(1.0), None].map(&mut touched);
+    assert!(soft > 0.0 && hard > soft * 2.0, "{soft}, {hard}");
+    assert_eq!(hard, mouse);
 }

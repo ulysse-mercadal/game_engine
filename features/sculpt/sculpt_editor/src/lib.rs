@@ -8,8 +8,11 @@ mod hand;
 mod plane;
 mod sculptor;
 mod settings;
+mod size;
+mod stroke_panel;
 mod target;
 mod tool;
+mod trail;
 
 use brush_panel::BrushPanel;
 use brushes_panel::BrushesPanel;
