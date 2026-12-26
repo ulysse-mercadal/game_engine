@@ -27,6 +27,8 @@ pub struct Gesture {
     is_flipped: bool,
     /// Whether Ctrl was held at the start.
     is_opposite: bool,
+    /// Where the button went down. It moves with the outline.
+    start: Pos2,
     /// Where the mouse was the last time.
     last: Pos2,
     /// The last frame when the user could draw.
@@ -51,6 +53,8 @@ pub struct Drawn {
     pub outline: Vec<Pos2>,
     /// Whether they want the opposite of what the tool does.
     pub is_opposite: bool,
+    /// Where the button went down. It moved with the outline.
+    pub start: Pos2,
 }
 
 /// The keys that change a gesture while it goes on.
@@ -137,6 +141,7 @@ impl Gesture {
             points: vec![place; if is_lasso { 1 } else { 2 }],
             is_flipped: false,
             is_opposite: use_of.has_opposite && modifiers.command,
+            start: place,
             last: place,
             frame,
         }
@@ -167,6 +172,7 @@ impl Gesture {
         let motion = place - std::mem::replace(&mut self.last, place);
         if held.is_moving {
             self.points.iter_mut().for_each(|point| *point += motion);
+            self.start += motion;
             return;
         }
         let Some(end) = self.points.last_mut() else {
@@ -243,6 +249,7 @@ impl Gesture {
         (has_all && size.max_elem() >= SMALLEST).then_some(Drawn {
             outline,
             is_opposite: self.is_opposite,
+            start: self.start,
         })
     }
 }
@@ -338,6 +345,7 @@ mod tests {
         for (before, after) in before.iter().zip(gesture.outline()) {
             assert_eq!(after - *before, Vec2::new(5.0, 20.0));
         }
+        assert_eq!(gesture.start, pos2(15.0, 30.0));
         gesture.is_flipped = true;
         let start = gesture.points[0];
         assert_eq!(gesture.drawn().unwrap().outline[1], start);
