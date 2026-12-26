@@ -378,8 +378,8 @@ impl Shape {
     ///
     /// # Arguments
     ///
-    /// * `look` - What the renderer has.
-    fn follow_sculpture(&mut self, look: &SculptLook) -> bool {
+    /// * `look` - What the renderer has. It is unknown until this shape was computed to be sculpted.
+    fn follow_sculpture(&mut self, look: &mut SculptLook) -> bool {
         let drawn = match look {
             SculptLook::Moving => return false,
             SculptLook::Mesh(drawn) => drawn,
@@ -391,6 +391,7 @@ impl Shape {
         self.is_stale = false;
         let is_sculpted = |done: &&Arc<Done>| done.stack.purpose == Purpose::Sculpt;
         let Some(done) = self.done.as_ref().filter(is_sculpted) else {
+            *look = SculptLook::Unknown;
             return true;
         };
         if !Arc::ptr_eq(&done.modified.mesh, drawn) {
