@@ -5,8 +5,8 @@ use glam::{DVec3, Vec3};
 use mesh_tools_types::in_parallel;
 use std::f64::consts::PI;
 
-/// Links weaker than this do not show.
-const LEAST: f64 = 1e-4;
+/// What the weakest links of a vertex can add up to for them to be left out.
+const LEAST: f64 = 2e-3;
 /// What is closer than this is at the same place.
 const CLOSE: f64 = 1e-7;
 
@@ -14,7 +14,7 @@ const CLOSE: f64 = 1e-7;
 #[derive(Debug)]
 pub struct Links {
     mesh: Vec<Vec3>,
-    cage: Vec<Vec3>,
+    cage: EditMesh,
     /// For each vertex, those of the cage that it follows, and how much.
     vertices: Vec<Vec<(u32, f32)>>,
 }
@@ -26,7 +26,7 @@ impl Links {
     ///
     /// * `mesh` - The vertices that follow the cage.
     /// * `cage` - The cage, in the same space.
-    pub fn new(mesh: &[Vec3], cage: &EditMesh) -> Self {
+    pub fn new(mesh: &[Vec3], cage: EditMesh) -> Self {
         let points: Vec<_> = cage.positions().iter().map(|it| it.as_dvec3()).collect();
         let faces = 0..cage.count(Domain::Face) as u32;
         let triangles = faces.flat_map(|face| {
@@ -39,20 +39,20 @@ impl Links {
         let links = |vertex: usize| links(mesh[vertex].as_dvec3(), &points, &triangles);
         Self {
             mesh: mesh.to_vec(),
-            cage: cage.positions().to_vec(),
             vertices: in_parallel(mesh.len(), links),
+            cage,
         }
     }
 
-    /// Whether these are the links of a mesh and a cage. What is linked in the cage is not looked at:
-    /// it cannot change without its vertices.
+    /// Whether these are the links of a mesh and a cage.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The vertices of the mesh.
-    /// * `cage` - Those of the cage.
-    pub fn is_for(&self, mesh: &[Vec3], cage: &[Vec3]) -> bool {
-        self.mesh == mesh && self.cage == cage
+    /// * `rest` - Those of the cage.
+    /// * `cage` - What has its faces.
+    pub fn is_for(&self, mesh: &[Vec3], rest: &[Vec3], cage: &EditMesh) -> bool {
+        self.mesh == mesh && self.cage.positions() == rest && self.cage.has_same_faces(cage)
     }
 
     /// What a vertex gets from the cage.
@@ -100,15 +100,28 @@ fn links(place: DVec3, points: &[DVec3], triangles: &[[u32; 3]]) -> Vec<(u32, f3
             }
         }
     }
-    let total: f64 = weights.iter().sum();
-    let weights = (0..)
-        .zip(weights)
-        .map(|(vertex, weight)| (vertex, weight / total));
-    let kept: Vec<_> = weights.filter(|(_, weight)| weight.abs() > LEAST).collect();
+    strongest(weights)
+}
+
+/// Leaves out the weights that change nothing, and makes the sum of the others 1.
+///
+/// # Arguments
+///
+/// * `weights` - The one of each vertex of the cage.
+fn strongest(weights: Vec<f64>) -> Vec<(u32, f32)> {
+    let mut lost = weights.iter().map(|weight| weight.abs()).sum::<f64>() * LEAST;
+    let mut links: Vec<_> = (0..).zip(weights).collect();
+    links.sort_by(|(_, one), (_, other)| one.abs().total_cmp(&other.abs()));
+    let weak = links.iter().take_while(|(_, weight)| {
+        lost -= weight.abs();
+        lost >= 0.0
+    });
+    let kept = links.split_off(weak.count());
     let total: f64 = kept.iter().map(|(_, weight)| weight).sum();
-    kept.into_iter()
-        .map(|(vertex, weight)| (vertex, (weight / total) as f32))
-        .collect()
+    let links = kept
+        .into_iter()
+        .map(|(vertex, weight)| (vertex, (weight / total) as f32));
+    links.collect()
 }
 
 /// Adds what a triangle gives to its three corners.

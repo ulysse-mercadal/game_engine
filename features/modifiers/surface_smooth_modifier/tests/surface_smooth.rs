@@ -68,3 +68,18 @@ fn borders_and_axes_can_stay() {
     assert_ne!(corner, sheet.position(0));
     assert!(corner.distance(Vec3::new(2.0, 0.0, 2.0)) < 8.0_f32.sqrt());
 }
+
+#[test]
+fn a_mesh_far_from_its_origin_keeps_its_volume_too() {
+    let far = Vec3::new(3000.0, 500.0, -2000.0);
+    let at = |mesh: &mut EditMesh, by: Vec3| {
+        mesh.positions_mut().iter_mut().for_each(|it| *it += by);
+    };
+    let mut moved = ball(16);
+    at(&mut moved, far);
+    let smooth = SurfaceSmooth::default();
+    let mut round = apply(&smooth, &moved);
+    at(&mut round, -far);
+    let [near, far] = [volume(&apply(&smooth, &ball(16))), volume(&round)];
+    assert!((near - far).abs() < near * 0.01, "{near} {far}");
+}

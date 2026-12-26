@@ -1,4 +1,4 @@
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh, names};
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Vec3};
 use mesh_testing::{ball, cube, mesh};
@@ -86,4 +86,17 @@ fn a_ball_grows_to_the_ball_around_it() {
     for place in grown.positions() {
         assert!((place.length() - 2.0).abs() < 0.03, "{place}");
     }
+}
+
+#[test]
+fn hidden_faces_of_the_target_are_still_there() {
+    let mut target = cube();
+    let hidden = target.values_mut::<bool>(Domain::Face, names::HIDDEN);
+    hidden.fill(true);
+    let ends = moved(Shrinkwrap::default(), target, &[[0.2, 3.0, 0.1]]);
+    assert!(
+        ends[0].distance(Vec3::new(0.2, 1.0, 0.1)) < 1e-5,
+        "{}",
+        ends[0]
+    );
 }

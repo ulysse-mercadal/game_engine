@@ -1,7 +1,7 @@
 use armature_modifier::{Armature, BoundBone, Uses};
 use edit_mesh_types::{EditMesh, Weight, Weights};
 use engine_api::ecs::Entity;
-use glam::{Affine3A, Quat, Vec3};
+use glam::{Affine3A, Mat3, Quat, Vec3};
 use mesh_testing::mesh;
 use modeling_types::{Modifier, Places};
 use std::f32::consts::PI;
@@ -120,4 +120,21 @@ fn a_bone_that_is_gone_is_told() {
             .unwrap(),
         arm()
     );
+}
+
+#[test]
+fn a_flat_or_slanted_bone_moves_what_follows_it_alone() {
+    let slanted = Mat3::from_cols(Vec3::X, Vec3::new(0.8, 1.0, 0.0), Vec3::Z * 2.0);
+    let flat = Mat3::from_diagonal(Vec3::new(1.0, 0.0, 1.0));
+    for matrix in [slanted, flat, -slanted, Mat3::ZERO] {
+        let place = Affine3A::from_mat3_translation(matrix, Vec3::Z);
+        let settings = Armature {
+            keeps_volume: true,
+            ..Armature::default()
+        };
+        let ends = bent(settings, place);
+        let expected = place.transform_point3(Vec3::new(2.0, 1.0, 0.0));
+        assert!(ends[2].distance(expected) < 1e-4, "{} {expected}", ends[2]);
+        assert!(ends.iter().all(|end| end.is_finite()), "{ends:?}");
+    }
 }

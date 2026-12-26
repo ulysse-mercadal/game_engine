@@ -5,8 +5,7 @@ use std::ops::Range;
 /// Triangles in a box that is not cut again.
 const SMALLEST: usize = 4;
 
-/// Finds fast where rays meet a mesh. It is only right until the mesh changes, and leaves out
-/// the faces that are hidden.
+/// Finds fast where rays meet a mesh, and its closest place. It is only right until the mesh changes.
 #[derive(Clone, Debug, Default)]
 pub struct MeshRays {
     /// Boxes in boxes. The first half of what a box holds comes right after it.
@@ -83,8 +82,28 @@ impl MeshRays {
     /// * `mesh` - The mesh.
     pub fn new(mesh: &EditMesh) -> Self {
         let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
-        let is_hidden = |face: u32| hidden.is_some_and(|hidden| hidden[face as usize]);
-        let faces = (0..mesh.count(Domain::Face) as u32).filter(|face| !is_hidden(*face));
+        Self::of_faces(mesh, |face| {
+            hidden.is_none_or(|hidden| !hidden[face as usize])
+        })
+    }
+
+    /// The same with all the faces: what the user hides to edit a mesh is still there for the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    pub fn whole(mesh: &EditMesh) -> Self {
+        Self::of_faces(mesh, |_| true)
+    }
+
+    /// Sorts the triangles of some faces in boxes.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `is_there` - Whether to take a face.
+    fn of_faces(mesh: &EditMesh, is_there: impl Fn(u32) -> bool) -> Self {
+        let faces = (0..mesh.count(Domain::Face) as u32).filter(|face| is_there(*face));
         let triangles = faces.flat_map(|face| {
             let vertices: Vec<_> = mesh.face(face).vertices().collect();
             let points: Vec<_> = vertices.iter().map(|it| mesh.position(*it)).collect();

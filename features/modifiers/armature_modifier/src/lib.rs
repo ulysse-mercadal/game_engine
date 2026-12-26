@@ -38,7 +38,8 @@ pub struct Armature {
     pub bones: Vec<BoundBone>,
     /// What tells which bones a vertex follows.
     pub uses: Uses,
-    /// How far around a bone vertices follow it, in meters, when groups are not used.
+    /// How far around a bone vertices follow it, in the space of the mesh, when groups are
+    /// not used.
     pub reach: f32,
     /// Keeps the thickness of what twists or bends a lot.
     pub keeps_volume: bool,

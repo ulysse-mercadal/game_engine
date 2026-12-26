@@ -5,7 +5,7 @@ use edit_mesh_types::{EditMesh, Topology};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
-use mesh_tools_types::{MeshRays, SurfacePoint, group_weights, thickness_directions};
+use mesh_tools_types::{MeshRays, SurfacePoint, group_weights, in_parallel, thickness_directions};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -104,28 +104,30 @@ impl Modifier for Shrinkwrap {
         let Some(object) = self.object else {
             return Ok(mesh.clone());
         };
-        let (Some(surface), Some(place)) = (places.mesh(object), places.get(object)) else {
-            let message = "the other object has no mesh that can be used";
-            return Err(ModifierError::new(message));
-        };
+        let (surface, place) = places.followed(object)?;
         let surface = EditMesh::default().joined(surface, place);
         let target = Target::new(&surface, self.farthest.unwrap_or(f32::MAX.sqrt()));
         let normals = (self.method == Method::Normals)
             .then(|| thickness_directions(mesh, &Topology::new(mesh), |_| true));
         let weights = group_weights(mesh, &self.group);
         let mut moved = mesh.clone();
-        for (vertex, position) in moved.positions_mut().iter_mut().enumerate() {
+        let end = |vertex: usize| {
+            let position = mesh.position(vertex as u32);
             let point = match (self.method, &normals) {
-                (Method::X, _) => target.across(*position, Vec3::X),
-                (Method::Y, _) => target.across(*position, Vec3::Y),
-                (Method::Z, _) => target.across(*position, Vec3::Z),
-                (_, Some(normals)) => target.across(*position, normals[vertex]),
-                _ => target.rays.nearest(*position, target.farthest),
+                (Method::X, _) => target.across(position, Vec3::X),
+                (Method::Y, _) => target.across(position, Vec3::Y),
+                (Method::Z, _) => target.across(position, Vec3::Z),
+                (_, Some(normals)) => target.across(position, normals[vertex]),
+                _ => target.rays.nearest(position, target.farthest),
             };
-            if let Some(point) = point {
-                let end = self.end(*position, &point, target.outside(*position, &point));
-                *position = position.lerp(end, weights[vertex]);
-            }
+            point.map_or(position, |point| {
+                self.end(position, &point, target.outside(position, &point))
+            })
+        };
+        let ends = in_parallel(weights.len(), end);
+        let vertices = moved.positions_mut().iter_mut().zip(ends);
+        for ((position, end), weight) in vertices.zip(weights) {
+            *position = position.lerp(end, weight);
         }
         Ok(moved)
     }
@@ -160,7 +162,7 @@ impl Target {
     /// * `farthest` - How far to look for it.
     fn new(surface: &EditMesh, farthest: f32) -> Self {
         Self {
-            rays: MeshRays::new(surface),
+            rays: MeshRays::whole(surface),
             normals: thickness_directions(surface, &Topology::new(surface), |_| true),
             farthest,
         }

@@ -30,7 +30,7 @@ pub struct Warp {
     pub from: Option<Entity>,
     /// The object that they go to. Nothing changes without both.
     pub to: Option<Entity>,
-    /// How far around the first object vertices move, in meters.
+    /// How far around the first object vertices move, in the space of the mesh.
     pub radius: f32,
     /// How they move less and less away from it.
     pub fade: Fade,

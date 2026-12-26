@@ -146,6 +146,19 @@ impl ModifierStep {
         Some(())
     }
 
+    /// Takes what the last steps computed for the same modifier, see
+    /// [`Modifier::remember`](crate::Modifier::remember).
+    ///
+    /// # Arguments
+    ///
+    /// * `before` - The last steps of the object.
+    pub fn remember(&self, before: &[Self]) {
+        let last = before.iter().find(|step| step.modifier == self.modifier);
+        if let Some(last) = last {
+            self.kind.call(|_| self.settings.remember(&*last.settings));
+        }
+    }
+
     /// Whether it changes when other objects move.
     pub fn follows_objects(&self) -> bool {
         self.follows_objects

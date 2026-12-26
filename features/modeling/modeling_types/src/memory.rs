@@ -20,6 +20,26 @@ impl<T> Memory<T> {
         *kept = Some(known.clone());
         known
     }
+
+    /// Takes what another one has, if there is nothing here.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other one.
+    pub fn take_from(&self, other: &Self) {
+        if Arc::ptr_eq(&self.0, &other.0) {
+            return;
+        }
+        let known = other
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.is_none() {
+            *kept = known;
+        }
+    }
 }
 
 impl<T> Default for Memory<T> {
@@ -58,5 +78,8 @@ mod tests {
         assert_eq!(*copy.get_or(|value| *value == 3, || 4), 3);
         assert_eq!(*copy.get_or(|value| *value == 4, || 4), 4);
         assert_eq!(*memory.get_or(|_| true, || 5), 4);
+        let other = Memory::default();
+        other.take_from(&memory);
+        assert_eq!(*other.get_or(|_| true, || 6), 4);
     }
 }

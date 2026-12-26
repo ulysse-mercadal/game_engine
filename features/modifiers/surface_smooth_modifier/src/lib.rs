@@ -5,7 +5,7 @@ use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
-use mesh_tools_types::{Surface, group_weights};
+use mesh_tools_types::{Surface, group_weights, in_parallel};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -122,14 +122,14 @@ fn smooth(mesh: &mut EditMesh, strengths: &[f32]) {
     });
     let pulls: Vec<_> = pulls.collect();
     let is_held = |vertex: usize| f64::from(strengths[vertex]) < LEAST;
-    for axis in 0..3 {
+    let axes = in_parallel(3, |axis| {
         let old = mesh.positions().iter().map(|it| f64::from(it[axis]));
         let old: Vec<_> = old.collect();
         let gained = old.iter().zip(&pulls).map(|(old, pull)| old * pull);
-        let new = surface.solve(&pulls, &gained.collect::<Vec<_>>(), old, is_held);
-        for (position, new) in mesh.positions_mut().iter_mut().zip(new) {
-            position[axis] = new as f32;
-        }
+        surface.solve(&pulls, &gained.collect::<Vec<_>>(), old, is_held)
+    });
+    for (vertex, position) in mesh.positions_mut().iter_mut().enumerate() {
+        *position = Vec3::from_array([0, 1, 2].map(|axis| axes[axis][vertex] as f32));
     }
 }
 
@@ -140,8 +140,8 @@ fn smooth(mesh: &mut EditMesh, strengths: &[f32]) {
 /// * `mesh` - The mesh.
 /// * `before` - The volume to have.
 /// * `weights` - How much each vertex can move.
-fn grow(mesh: &mut EditMesh, before: f32, weights: &[f32]) {
-    let ratio = (before / volume(mesh)).cbrt();
+fn grow(mesh: &mut EditMesh, before: f64, weights: &[f32]) {
+    let ratio = (before / volume(mesh)).cbrt() as f32;
     if !ratio.is_finite() || ratio <= 0.0 {
         return;
     }
@@ -157,13 +157,19 @@ fn grow(mesh: &mut EditMesh, before: f32, weights: &[f32]) {
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn volume(mesh: &EditMesh) -> f32 {
+fn volume(mesh: &EditMesh) -> f64 {
+    let from = mesh
+        .positions()
+        .first()
+        .copied()
+        .unwrap_or_default()
+        .as_dvec3();
     let faces = 0..mesh.count(Domain::Face) as u32;
     let volumes = faces.flat_map(|face| {
         let vertices: Vec<_> = mesh.face(face).vertices().collect();
         let triangles = mesh.face_triangles(face).into_iter();
         let triangles = triangles.map(|corners| {
-            let [a, b, c] = corners.map(|corner| mesh.position(vertices[corner]));
+            let [a, b, c] = corners.map(|corner| mesh.position(vertices[corner]).as_dvec3() - from);
             a.dot(b.cross(c)) / 6.0
         });
         triangles.collect::<Vec<_>>()

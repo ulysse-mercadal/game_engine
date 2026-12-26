@@ -1,6 +1,7 @@
 //! Mixes the moves of several bones.
 
 use glam::{Affine3A, Mat3A, Quat, Vec3, Vec4};
+use mesh_tools_types::local_turn;
 
 /// The moves of the bones, ready to be mixed.
 pub enum Blend<'a> {
@@ -55,16 +56,21 @@ impl<'a> Blend<'a> {
 }
 
 impl Turned {
-    /// Divides a move in its parts.
+    /// Divides a move in its parts. One that is slanted or flat has no turn of its own: the closest one
+    /// is taken, and the rest is in the size.
     ///
     /// # Arguments
     ///
     /// * `place` - The move.
     fn new(place: &Affine3A) -> Self {
-        let (_, turn, way) = place.to_scale_rotation_translation();
+        let moves = place.matrix3;
+        let columns = [moves.x_axis, moves.y_axis, moves.z_axis].map(Vec3::from);
+        let pairs = Vec3::AXES.into_iter().zip(columns);
+        let turn = local_turn(pairs.map(|(axis, moved)| (axis, moved, 1.0)));
+        let way = Vec3::from(place.translation);
         let half = Quat::from_vec4((way / 2.0).extend(0.0)) * turn;
         Self {
-            size: Mat3A::from_quat(turn.inverse()) * place.matrix3,
+            size: Mat3A::from_quat(turn.inverse()) * moves,
             turn: turn.into(),
             way: half.into(),
         }

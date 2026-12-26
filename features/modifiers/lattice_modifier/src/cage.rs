@@ -7,7 +7,7 @@ use glam::Vec3;
 use modeling_types::{Operation, OperationError};
 
 /// The most points along an axis.
-const MOST: u32 = 64;
+const MOST: u32 = 32;
 
 /// Makes the straight cage of a modifier `modifier.lattice`, one meter large. It takes the place of the
 /// cage that is there.
