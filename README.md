@@ -223,7 +223,7 @@ the faces along the seams, projects the image on them, and packs the islands so 
 not cover each other. Mark the seams on the model first, as the cuts to lay it flat.
 
 The tools of the workspace `Modeling` are in the view beside it, to choose faces and mark seams.
-The panel `Tool` changes the settings of what was just done, such as the margin
+The box in a corner of the view changes the settings of what was just done, such as the margin
 between the islands.
 
 | Key over the image | What it does |
@@ -290,8 +290,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   that are bent or turned inside, tight folds, and also the weights of a group. Each check is a plugin.
 - G twice slides the selected edges, or the vertices, along the surface, and Shift+V slides vertices.
   Shift+Alt+S rounds the selection to a sphere, and Ctrl+Shift+Alt+S leans it.
-- `Mesh > Cut at the cursor` cuts the selection along a plane. The panel `Tool` turns the plane,
-  takes one side away and closes the shape.
+- `Mesh > Cut at the cursor` cuts the selection along a plane. Its settings turn the plane,
+  take one side away and close the shape.
 - With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
   the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
   object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.

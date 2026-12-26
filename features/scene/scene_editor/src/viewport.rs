@@ -654,7 +654,7 @@ fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
 }
 
 /// The boxes that plugins put in the bottom right corner of the view, over the line that tells what a tool does.
-/// The mouse and the keys do nothing to the view there.
+/// The mouse does nothing to the view there.
 ///
 /// # Arguments
 ///
@@ -666,22 +666,24 @@ fn plugin_boxes(ui: &Ui, area: Rect, ctx: &mut PanelContext) {
     const MARGIN: f32 = 10.0;
     const HINT: f32 = 44.0;
     const INSIDE: f32 = 6.0;
+    const SMALLEST: f32 = 40.0;
     let extensions = ctx.extensions;
     let is_there = |only| ctx.workspace.uses(Some(only));
     let boxes = extensions.get::<ViewBoxes>().filter(|it| {
         it.call(|it| it.workspace().is_none_or(is_there) && it.is_shown(ctx)) == Some(true)
     });
     let boxes: Vec<_> = boxes.collect();
-    let bar = ctx.session.get_or_default::<ViewBar>().height;
+    let bars = ctx.session.get_or_default::<ViewBar>().height + ViewBar::AXES;
     let space = vec2(
         WIDTH.min(area.width() - 2.0 * MARGIN),
-        area.height() - bar - HINT,
+        area.height() - bars - HINT,
     );
-    if boxes.is_empty() || space.min_elem() <= 0.0 {
+    if boxes.is_empty() || space.min_elem() <= SMALLEST {
         return;
     }
     let corner = Area::new(ui.scope_id().with("boxes"))
         .order(Order::Middle)
+        .sense(Sense::click_and_drag())
         .pivot(Align2::RIGHT_BOTTOM)
         .fixed_pos(area.right_bottom() - vec2(MARGIN, HINT));
     let frame = Frame::new()
@@ -689,13 +691,16 @@ fn plugin_boxes(ui: &Ui, area: Rect, ctx: &mut PanelContext) {
         .corner_radius(10)
         .inner_margin(INSIDE);
     corner.show(ui.ctx(), |ui| {
-        for it in boxes {
-            frame.show(ui, |ui| {
-                ui.set_width(space.x - 2.0 * INSIDE);
-                let scroll = ScrollArea::vertical().max_height(space.y - 2.0 * INSIDE);
-                scroll.show(ui, |ui| it.call(|it| it.ui(ui, ctx)));
-            });
-        }
+        ui.set_max_height(space.y);
+        let scroll = ScrollArea::vertical().max_height(space.y);
+        scroll.min_scrolled_height(0.0).show(ui, |ui| {
+            for it in boxes {
+                frame.show(ui, |ui| {
+                    ui.set_width(space.x - 2.0 * INSIDE);
+                    it.call(|it| it.ui(ui, ctx));
+                });
+            }
+        });
     });
 }
 
