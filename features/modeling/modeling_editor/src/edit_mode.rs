@@ -324,7 +324,7 @@ fn grab(
 /// * `edited` - The mesh that they change.
 /// * `pointer` - Where the mouse is.
 /// * `modifiers` - The keys that the user holds.
-fn click(
+pub fn click(
     ctx: &mut ToolContext,
     state: &mut Modeling,
     edited: &Edited,

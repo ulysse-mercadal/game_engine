@@ -136,9 +136,18 @@ impl<'a> Sketch<'a> {
     /// * `place` - Where the point is.
     /// * `text` - What to write.
     pub fn text(&self, place: Vec3, text: &str) {
-        let Some(center) = self.projection.point(place) else {
-            return;
-        };
+        if let Some(center) = self.projection.point(place) {
+            self.text_on_screen(center, text);
+        }
+    }
+
+    /// Writes something on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The middle of the text.
+    /// * `text` - What to write.
+    pub fn text_on_screen(&self, center: Pos2, text: &str) {
         let font = FontId::proportional(12.0);
         let layout = self
             .painter

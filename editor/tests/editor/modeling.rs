@@ -2427,3 +2427,70 @@ fn a_key_over_the_box_does_not_reach_the_object() {
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert!(window.state().world().is_alive(object));
 }
+
+/// A point of the front of the cube that [`edit_cube`] adds, away from the handles of this face.
+const FRONT: Pos2 = pos2(480.0, 450.0);
+
+/// Selects the front of a cube, and holds a tool.
+///
+/// # Arguments
+///
+/// * `name` - The tool.
+fn hold_on_front(name: &str) -> Window {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click_at(&mut window, FRONT);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    click(&mut window, name);
+    window.run_steps(1);
+    window
+}
+
+/// Each arrow pulls the face along its own direction only.
+#[test]
+fn the_arrows_of_an_extrusion_hold_it_to_an_axis() {
+    let arrows = [
+        (pos2(486.0, 626.0), vec2(-60.0, 35.0), Vec3::Z),
+        (pos2(631.0, 611.0), vec2(60.0, 60.0), Vec3::X),
+        (pos2(552.0, 496.0), vec2(40.0, -60.0), Vec3::Y),
+    ];
+    for (place, moved, axis) in arrows {
+        let mut window = hold_on_front("Extruder");
+        drag(&mut window, place, moved);
+        wait(&mut window);
+        assert_eq!(counts(&mut window), [12, 20, 10]);
+        let session = window.state_mut().session();
+        let offset = &session.get::<LastOperation>().unwrap().settings["offset"];
+        let number = |axis: usize| offset[axis].as_f64().unwrap() as f32;
+        let offset = Vec3::from_array([0, 1, 2].map(number));
+        assert!(offset.dot(axis) > 0.05, "{offset} along {axis}");
+        assert!(offset.reject_from(axis).length() < 1e-4, "{offset}");
+        no_message(&window);
+    }
+}
+
+/// The circle of an inset goes towards the middle of the face, and further.
+#[test]
+fn a_circle_is_pushed_to_inset_a_face() {
+    let mut window = hold_on_front("Incruster");
+    drag(&mut window, pos2(631.0, 585.0), vec2(-90.0, 0.0));
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    let session = window.state_mut().session();
+    let thickness = &session.get::<LastOperation>().unwrap().settings["thickness"];
+    assert!(thickness.as_f64().unwrap() > 0.15, "{thickness}");
+    no_message(&window);
+}
+
+#[test]
+fn a_click_on_a_handle_selects_as_beside_it() {
+    let mut window = hold_on_front("Extruder");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    assert_eq!(selected(&mut window, Domain::Face), 6);
+    click_at(&mut window, pos2(CENTER.x, CENTER.y - 88.0));
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    no_message(&window);
+}
