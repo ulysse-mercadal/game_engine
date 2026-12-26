@@ -257,7 +257,10 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   with the left one. To slide the view, use shift and the middle button. Shift+S opens the menu that
   puts the selection or the cursor on something, makes circles, flattens, and evens or bends lines
   of edges.
-- O makes what is around the selection follow it.
+- The toolbar has what every move follows, and an arrow next to a button opens its options. The magnet stops
+  moves on steps, vertices, edges or faces, and Ctrl does the opposite while it is held. The symmetry moves
+  the other side of the mesh too. O makes what is around the selection follow it, and the wheel changes how far.
+  The two lists choose the axes, and the point that things turn and grow around.
 - G twice slides the selected edges, or the vertices, along the surface, and Shift+V slides vertices.
   Shift+Alt+S rounds the selection to a sphere, and Ctrl+Shift+Alt+S leans it.
 - `Mesh > Cut at the cursor` cuts the selection along a plane. The panel `Tool` turns the plane,

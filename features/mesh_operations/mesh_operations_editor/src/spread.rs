@@ -175,7 +175,7 @@ impl Around {
         change.fade =
             chosen.and_then(|chosen| Fade::ALL.into_iter().find(|it| name(*it) == chosen));
         curve(ui, self.fade);
-        let label = tr("Distance measured");
+        let label = tr("Measured");
         let ways = [tr("In a straight line"), tr("Along the edges")];
         let current = ways[usize::from(self.follows_edges)];
         let field = |ui: &mut Ui| choice(ui, label, Some(current), &ways);
