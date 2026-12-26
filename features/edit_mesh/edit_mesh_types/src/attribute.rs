@@ -169,6 +169,21 @@ macro_rules! values {
                 }
             }
 
+            /// Whether an element has another value than the one that it gets from nobody.
+            ///
+            /// # Arguments
+            ///
+            /// * `element` - Its number.
+            ///
+            /// # Panics
+            ///
+            /// Panics if it is not there.
+            pub fn has_value(&self, element: u32) -> bool {
+                match self {
+                    $(Self::$name(values) => values[element as usize] != <$type>::default()),*
+                }
+            }
+
             /// Values of the same type for new elements. Those made from nothing get the
             /// default value.
             ///
