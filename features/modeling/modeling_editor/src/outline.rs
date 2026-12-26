@@ -49,10 +49,24 @@ pub fn outlines(ctx: &ToolContext, place: &Affine3A) -> Vec<[Vec3; 2]> {
         let eye = eye(ctx.projection).map(|eye| to_object.transform_point3(eye));
         let direction = to_object.transform_vector3(sight(ctx.projection));
         let to_mesh = place.inverse() * edited.place;
-        let outline = outline(&mesh, eye, direction).into_iter();
-        lines.extend(outline.map(|ends| ends.map(|end| to_mesh.transform_point3(end))));
+        lines.extend(placed(outline(&mesh, eye, direction), to_mesh));
     }
     lines
+}
+
+/// Lines around an object, in another place. They still turn the same way when that place mirrors them,
+/// for the lines around several objects to add up.
+///
+/// # Arguments
+///
+/// * `lines` - The lines.
+/// * `place` - What moves them.
+fn placed(lines: Vec<[Vec3; 2]>, place: Affine3A) -> impl Iterator<Item = [Vec3; 2]> {
+    let is_mirrored = place.matrix3.determinant() < 0.0;
+    lines.into_iter().map(move |ends| {
+        let [a, b] = ends.map(|end| place.transform_point3(end));
+        if is_mirrored { [b, a] } else { [a, b] }
+    })
 }
 
 /// The edges between what the user sees of a mesh and what they do not see, and those of its borders.
@@ -96,6 +110,17 @@ mod tests {
         assert!(seen.iter().flatten().all(|end| end.z == 1.0));
         let corner = outline(&cube(), Some(Vec3::splat(5.0)), Vec3::NEG_ONE);
         assert_eq!(corner.len(), 12);
+    }
+
+    #[test]
+    fn a_mirrored_object_has_lines_that_turn_the_same_way() {
+        let area = |scale: Vec3| -> f32 {
+            let lines = outline(&cube(), Some(Vec3::Z * 5.0), Vec3::NEG_Z);
+            let lines = placed(lines, Affine3A::from_scale(scale));
+            lines.map(|[a, b]| a.cross(b).z).sum()
+        };
+        assert_eq!(area(Vec3::ONE).abs(), 16.0);
+        assert_eq!(area(Vec3::new(-1.0, 1.0, 1.0)), area(Vec3::ONE));
     }
 
     #[test]
