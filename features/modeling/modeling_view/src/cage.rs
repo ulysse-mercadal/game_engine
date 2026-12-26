@@ -1,15 +1,16 @@
-use crate::elements::{fills, lines, normals, points};
+use crate::elements::{fills, found_edges, found_faces, lines, normals, points};
 use bytemuck::{Pod, Zeroable};
 use edit_mesh_types::{Domain, EditableMesh, StoredMesh};
 use engine_api::Assets;
 use engine_api::ecs::{Definition, Resource};
 use glam::Mat4;
 use mesh_tools_types::Selection;
-use modeling_types::{EditedMesh, MeshDetails};
+use modeling_types::{EditedMesh, Findings, MeshDetails};
 use render_api::wgpu::util::{BufferInitDescriptor, DeviceExt};
 use render_api::wgpu::{Buffer, BufferUsages, Device};
 use render_api::{ExtractContext, Extractor, RenderError};
 use scene_types::GlobalTransform;
+use std::sync::Arc;
 
 /// The mesh that is edited, on the GPU. `None` if there is none.
 #[derive(Resource, Default)]
@@ -19,6 +20,8 @@ pub struct Cage(pub Option<CageBuffers>);
 pub struct CageBuffers {
     /// Revision of the mesh, what the user selects and what they see of it.
     source: (u64, Domain, MeshDetails),
+    /// What was looked for in the mesh.
+    findings: Option<Arc<Findings>>,
     /// Holds a [`CageUniform`].
     pub uniform: Buffer,
     pub fills: Option<Elements>,
@@ -26,6 +29,21 @@ pub struct CageBuffers {
     pub points: Option<Elements>,
     /// They are drawn as lines, with a direction in place of their end.
     pub normals: Option<Elements>,
+    /// The faces to color, in triangles.
+    pub found_faces: Option<Elements>,
+    /// The edges to color, drawn as lines.
+    pub found_edges: Option<Elements>,
+}
+
+impl CageBuffers {
+    /// Whether these were made for the same findings.
+    ///
+    /// # Arguments
+    ///
+    /// * `findings` - The findings.
+    fn has(&self, findings: Option<&Arc<Findings>>) -> bool {
+        self.findings.as_ref().map(Arc::as_ptr) == findings.map(Arc::as_ptr)
+    }
 }
 
 pub struct Elements {
@@ -87,12 +105,16 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
         ..edited.details
     };
     let source = (revision, edited.selects, details);
-    if let Some(old) = old.filter(|old| old.source == source) {
+    if let Some(old) = old.filter(|old| old.source == source && old.has(edited.findings.as_ref())) {
         let bytes = bytemuck::bytes_of(&uniform);
         ctx.queue.write_buffer(&old.uniform, 0, bytes);
         return Some(old);
     }
     let selection = Selection::of(&mesh.0);
+    let findings = edited.findings.as_deref();
+    let findings = findings.filter(|findings| findings.is_for(&mesh.0));
+    let faces = findings.map(|findings| found_faces(&mesh.0, findings));
+    let edges = findings.map(|findings| found_edges(&mesh.0, findings));
     let device = ctx.device;
     Some(CageBuffers {
         source,
@@ -108,6 +130,9 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
         ),
         points: upload(device, &points(&mesh.0, &selection, edited.selects)),
         normals: upload(device, &normals(&mesh.0, &details)),
+        found_faces: upload(device, &faces.unwrap_or_default()),
+        found_edges: upload(device, &edges.unwrap_or_default()),
+        findings: edited.findings.clone(),
     })
 }
 

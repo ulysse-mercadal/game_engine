@@ -1,6 +1,8 @@
+use crate::Findings;
 use edit_mesh_types::Domain;
 use engine_api::ecs::{Entity, Resource, World};
 use engine_api::{Command, CommandError};
+use std::sync::Arc;
 
 /// The mesh that the user edits in a view of the editor, for the passes that draw its
 /// vertices, its edges and its faces. It is in the settings of the view.
@@ -16,6 +18,8 @@ pub struct EditedMesh {
     /// Pixels in a point of the screen, to draw lines and vertices as large everywhere.
     pub scale: f32,
     pub details: MeshDetails,
+    /// What was looked for in the mesh, to draw in color.
+    pub findings: Option<Arc<Findings>>,
 }
 
 /// What is drawn on the mesh that the user edits, apart from its vertices, its edges and its faces. An edge

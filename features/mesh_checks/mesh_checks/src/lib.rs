@@ -1,0 +1,58 @@
+//! What the user can look for in a mesh before they use it: faces that hang, thin walls, faces that cross or
+//! are not flat, and others.
+
+mod bent;
+mod crossings;
+mod facing;
+mod groups;
+mod overhangs;
+mod sharp;
+mod thin;
+
+pub use bent::BentFaces;
+pub use crossings::Crossings;
+pub use facing::InwardFaces;
+pub use groups::GroupWeights;
+pub use overhangs::{Axis, Overhangs};
+pub use sharp::SharpEdges;
+pub use thin::ThinWalls;
+
+use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use modeling_types::provide_check;
+
+#[derive(Default)]
+struct MeshChecksPlugin;
+
+export_plugin!(MeshChecksPlugin);
+
+impl LogicPlugin for MeshChecksPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("mesh_checks", env!("CARGO_PKG_VERSION")).depends_on("modeling")
+    }
+
+    fn register(&self, registrar: &mut LogicRegistrar) {
+        provide_check::<Overhangs>(registrar);
+        provide_check::<ThinWalls>(registrar);
+        provide_check::<Crossings>(registrar);
+        provide_check::<BentFaces>(registrar);
+        provide_check::<SharpEdges>(registrar);
+        provide_check::<InwardFaces>(registrar);
+        provide_check::<GroupWeights>(registrar);
+    }
+}
+
+/// How wrong something is, from almost 0 to 1. 0 if it is not past a limit.
+///
+/// # Arguments
+///
+/// * `value` - What was measured.
+/// * `limit` - Where it starts to be wrong.
+/// * `worst` - Where it cannot be worse.
+fn badness(value: f32, limit: f32, worst: f32) -> f32 {
+    const LEAST: f32 = 0.05;
+    let share = (value - limit) / (worst - limit);
+    match share > 0.0 {
+        true => LEAST + (1.0 - LEAST) * share.min(1.0),
+        false => 0.0,
+    }
+}

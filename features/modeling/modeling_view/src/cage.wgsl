@@ -21,6 +21,7 @@ const BEVEL_WEIGHT: u32 = 32u;
 const VERTEX_NORMAL: u32 = 64u;
 const FACE_NORMAL: u32 = 128u;
 const CORNER_NORMAL: u32 = 256u;
+const FOUND: u32 = 512u;
 
 /// #2BD96A, as the linear color that the image takes.
 const SELECTED_COLOR: vec3f = vec3f(0.0242, 0.6939, 0.1441);
@@ -50,6 +51,8 @@ const MARK_WIDTH: f32 = 2.4;
 const POINT_SIZE: f32 = 5.5;
 /// How much the color of a selected face hides.
 const FILL: f32 = 0.22;
+/// How much the color of a face where something was found hides.
+const FOUND_FILL: f32 = 0.7;
 
 const CORNERS = array(
     vec2f(-1.0, -1.0),
@@ -135,6 +138,52 @@ fn fill(in: Fill) -> @location(0) vec4f {
     return vec4f(SELECTED_COLOR, FILL * shown(in.clip.xy, in.clip.z));
 }
 
+/// The number that comes with what was found, from 0 to 1.
+///
+/// # Arguments
+///
+/// * `flags` - The marks of the element.
+fn found_value(flags: u32) -> f32 {
+    return f32(flags >> 16u) / 255.0;
+}
+
+/// The color of a number: blue, green, yellow, then red.
+///
+/// # Arguments
+///
+/// * `value` - The number, from 0 to 1.
+fn found_color(value: f32) -> vec3f {
+    let hue = vec3f(value * 2.0 - 0.5, 1.5 - abs(value * 4.0 - 2.0), 1.5 - value * 4.0);
+    return saturate(hue);
+}
+
+struct Found {
+    @builtin(position) clip: vec4f,
+    @location(0) value: f32,
+}
+
+/// A corner of a face where something was found.
+@vertex
+fn found_vertex(
+    @builtin(vertex_index) index: u32,
+    @location(0) a: vec3f,
+    @location(1) a_flags: u32,
+    @location(2) b: vec3f,
+    @location(3) b_flags: u32,
+    @location(4) c: vec3f,
+    @location(5) c_flags: u32,
+) -> Found {
+    var corners = array(a, b, c);
+    var flags = array(a_flags, b_flags, c_flags);
+    return Found(to_clip(corners[index]), found_value(flags[index]));
+}
+
+/// The color over a face where something was found.
+@fragment
+fn found(in: Found) -> @location(0) vec4f {
+    return vec4f(found_color(in.value), FOUND_FILL * shown(in.clip.xy, in.clip.z));
+}
+
 struct Line {
     @builtin(position) clip: vec4f,
     @location(0) selected: f32,
@@ -159,7 +208,7 @@ fn selected_color(flags: u32) -> vec3f {
 ///
 /// * `flags` - What the edge is.
 fn half_width(flags: u32) -> f32 {
-    let is_marked = (flags & (SEAM | SHARP | CREASE | BEVEL_WEIGHT)) != 0u;
+    let is_marked = (flags & (SEAM | SHARP | CREASE | BEVEL_WEIGHT | FOUND)) != 0u;
     return select(LINE_WIDTH, MARK_WIDTH, is_marked) * cage.scale / 2.0;
 }
 
@@ -189,6 +238,9 @@ fn end_of_normal(start: vec3f, normal: vec3f) -> vec4f {
 ///
 /// * `flags` - What the line is.
 fn line_color(flags: u32) -> vec3f {
+    if (flags & FOUND) != 0u {
+        return found_color(found_value(flags));
+    }
     var colors = array(
         SEAM_COLOR,
         SHARP_COLOR,
