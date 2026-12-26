@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 bevy_reflect.workspace = true
 edit_mesh_types.workspace = true
+engine_api.workspace = true
 glam.workspace = true
 mesh_tools_types.workspace = true
 paint_types.workspace = true
