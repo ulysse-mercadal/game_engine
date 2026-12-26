@@ -1,0 +1,70 @@
+use edit_mesh_types::EditMesh;
+use glam::Vec3;
+use mesh_testing::{ball, grid, volume};
+use modeling_types::{Modifier, Places};
+use surface_smooth_modifier::SurfaceSmooth;
+
+/// The mesh once the modifier is applied.
+///
+/// # Arguments
+///
+/// * `smooth` - The settings.
+/// * `mesh` - The mesh before.
+fn apply(smooth: &SurfaceSmooth, mesh: &EditMesh) -> EditMesh {
+    smooth.apply(mesh, &Places::default()).unwrap()
+}
+
+/// The largest difference between the vertices and a ball.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh, around the center.
+fn bumps(mesh: &EditMesh) -> f32 {
+    let sizes = mesh.positions().iter().map(|it| it.length());
+    let (low, high) = sizes.fold((f32::MAX, 0.0_f32), |(low, high), it| {
+        (low.min(it), high.max(it))
+    });
+    high - low
+}
+
+#[test]
+fn bumps_go_away_and_the_volume_stays() {
+    let mut rough = ball(16);
+    let places = rough.positions_mut().iter_mut().enumerate();
+    places.for_each(|(index, place)| *place *= 1.0 + 0.1 * (index % 3) as f32);
+    let smooth = SurfaceSmooth {
+        repeat: 3,
+        ..SurfaceSmooth::default()
+    };
+    let round = apply(&smooth, &rough);
+    assert!(bumps(&round) < bumps(&rough) * 0.5, "{}", bumps(&round));
+    let [before, after] = [&rough, &round].map(volume);
+    assert!((after - before).abs() < before * 0.02, "{before} {after}");
+    let shrinks = SurfaceSmooth {
+        keeps_volume: false,
+        ..smooth
+    };
+    assert!(volume(&apply(&shrinks, &rough)) < before);
+}
+
+#[test]
+fn borders_and_axes_can_stay() {
+    let mut sheet = grid(4);
+    sheet.positions_mut()[12].y = 1.0;
+    let flat = apply(&SurfaceSmooth::default(), &sheet);
+    assert!(flat.position(12).y < 0.7, "{}", flat.position(12));
+    assert_eq!(flat.position(0), sheet.position(0));
+    let still = SurfaceSmooth {
+        axes: [true, false, true],
+        ..SurfaceSmooth::default()
+    };
+    let heights = |mesh: &EditMesh| mesh.positions().iter().map(|it| it.y).collect::<Vec<_>>();
+    assert_eq!(heights(&apply(&still, &sheet)), heights(&sheet));
+    let shrinks = SurfaceSmooth {
+        border_strength: 1.0,
+        ..SurfaceSmooth::default()
+    };
+    let corner = apply(&shrinks, &sheet).position(0);
+    assert_ne!(corner, sheet.position(0));
+    assert!(corner.distance(Vec3::new(2.0, 0.0, 2.0)) < 8.0_f32.sqrt());
+}

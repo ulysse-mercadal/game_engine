@@ -1,7 +1,8 @@
 use edit_mesh_types::{Domain, EditMesh, triangulate};
 use glam::{DVec3, Vec3};
 
-/// How heat spreads on the surface of a mesh, to share it between bones without any sharp limit.
+/// How heat spreads on the surface of a mesh. It also gives how much a vertex sticks out of those around
+/// it, whatever the size of the triangles.
 pub struct Surface {
     /// For each vertex, where its row starts in `cells`. One more marks the end.
     rows: Vec<usize>,
@@ -107,19 +108,47 @@ impl Surface {
     ///   separate part of the mesh needs one that does.
     /// * `sources` - The heat of the source of each vertex.
     pub fn spread(&self, pulls: &[f64], sources: &[f64]) -> Vec<f64> {
-        let pulls: Vec<_> = pulls
-            .iter()
-            .zip(&self.areas)
-            .map(|it| it.0 * it.1)
-            .collect();
+        let pulls = pulls.iter().zip(&self.areas);
+        let pulls: Vec<_> = pulls.map(|(pull, area)| pull * area).collect();
+        let gained = pulls.iter().zip(sources);
+        let gained: Vec<_> = gained.map(|(pull, source)| pull * source).collect();
+        self.solve(&pulls, &gained, sources.to_vec(), |_| false)
+    }
+
+    /// The value of each vertex for which what it loses is what it gains. What it loses is the
+    /// difference with those around it, each multiplied by how well heat goes there, and its own value
+    /// multiplied by its pull.
+    ///
+    /// # Arguments
+    ///
+    /// * `pulls` - The one of each vertex.
+    /// * `gained` - What each vertex gains.
+    /// * `values` - Where to start from. The closer to the result, the faster.
+    /// * `is_held` - Whether a vertex keeps the value that it starts from.
+    pub fn solve(
+        &self,
+        pulls: &[f64],
+        gained: &[f64],
+        mut values: Vec<f64>,
+        is_held: impl Fn(usize) -> bool,
+    ) -> Vec<f64> {
         let diagonal: Vec<_> = (0..pulls.len())
             .map(|row| pulls[row] + self.around(row).iter().map(|it| it.1).sum::<f64>())
             .map(|sum| if sum > 0.0 { sum } else { 1.0 })
             .collect();
-        let mut heat = sources.to_vec();
-        let mut rest = self.product(&pulls, &heat);
+        let product = |values: &[f64]| {
+            let mut lost = self.product(pulls, values);
+            let held = lost.iter_mut().enumerate().filter(|(row, _)| is_held(*row));
+            held.for_each(|(_, lost)| *lost = 0.0);
+            lost
+        };
+        let mut rest = product(&values);
         for (row, rest) in rest.iter_mut().enumerate() {
-            *rest = pulls[row] * sources[row] - *rest;
+            *rest = if is_held(row) {
+                0.0
+            } else {
+                gained[row] - *rest
+            };
         }
         let scaled = |rest: &[f64]| -> Vec<f64> {
             rest.iter().zip(&diagonal).map(|it| it.0 / it.1).collect()
@@ -131,9 +160,9 @@ impl Surface {
             if size <= enough || size < f64::MIN_POSITIVE {
                 break;
             }
-            let moved = self.product(&pulls, &step);
+            let moved = product(&step);
             let length = size / dot(&step, &moved);
-            add(&mut heat, &step, length);
+            add(&mut values, &step, length);
             add(&mut rest, &moved, -length);
             let next = scaled(&rest);
             let new_size = dot(&rest, &next);
@@ -143,7 +172,12 @@ impl Surface {
                 .for_each(|(old, new)| *old = new + *old * ratio);
             size = new_size;
         }
-        heat
+        values
+    }
+
+    /// The part of the surface that belongs to each vertex.
+    pub fn areas(&self) -> &[f64] {
+        &self.areas
     }
 
     /// What each vertex loses to those around it and to its source.

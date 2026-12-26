@@ -102,7 +102,7 @@ impl Shown {
     /// those of the code.
     fn variants(&self) -> BTreeSet<String> {
         let mut variants = BTreeSet::new();
-        for source in &self.sources {
+        for source in self.sources.iter().chain(&self.others) {
             visit(source, &mut |tokens| {
                 variants.extend((0..tokens.len()).filter_map(|at| variant_at(tokens, at)));
             });

@@ -25,7 +25,7 @@ pub use mesh_tool::{
     Aimed, HeldTool, MeshInView, MeshSight, MeshTool, MeshToolContext, MeshToolLook, MeshTools,
     ToolStep,
 };
-pub use modifier::{ModifierLook, ModifierLooks};
+pub use modifier::{ModifierLook, ModifierLooks, fade_field};
 pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts};
 pub use operation::{
     Given, OperationEntry, OperationLook, OperationLooks, OperationMenu, Target, menus,

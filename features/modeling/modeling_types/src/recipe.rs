@@ -65,7 +65,7 @@ impl Recipe {
         });
         let mut results = known.to_vec();
         for step in &self.steps[results.len()..] {
-            let result = step.apply(self.last(&results));
+            let result = step.apply(self.last(&results), &self.source);
             results.push(result.map(Arc::new).map_err(|error| error.to_string()));
         }
         results
