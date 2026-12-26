@@ -1,7 +1,6 @@
 {
   "Cage": "Cage",
   "Curve": "Courbe",
-  "Group of vertices": "Groupe de sommets",
   "Points along X": "Points en X",
   "Points along Y": "Points en Y",
   "Points along Z": "Points en Z",
@@ -11,5 +10,9 @@
   "Straight lines": "Lignes droites",
   "Strength": "Force",
   "The object has no mesh of its own. `mesh.make_editable` gives it one.": "L'objet n'a pas son propre maillage. `mesh.make_editable` lui en donne un.",
-  "Through the points": "Par les points"
+  "Through the points": "Par les points",
+  "the cage is flat": "la cage est aplatie",
+  "the object is flat": "l'objet est aplati",
+  "the other object is not a cage": "l'autre objet n'est pas une cage",
+  "this mesh is not a cage": "ce maillage n'est pas une cage"
 }

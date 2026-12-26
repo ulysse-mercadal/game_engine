@@ -215,6 +215,23 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     None
 }
 
+/// Why something cannot be done, if that starts there. The editor translates it when it shows it.
+///
+/// # Arguments
+///
+/// * `tokens` - The code.
+/// * `at` - The position where it starts.
+fn error_at(tokens: &[TokenTree], at: usize) -> Option<String> {
+    let is_error = ["OperationError", "ModifierError", "CommandError"];
+    if !is_error.iter().any(|it| is_name(&tokens[at], it)) || !is_name(tokens.get(at + 3)?, "new") {
+        return None;
+    }
+    let TokenTree::Group(group) = tokens.get(at + 4)? else {
+        return None;
+    };
+    text_of(&group.stream().into_iter().next()?)
+}
+
 /// The first of two texts in parentheses, unless they are for a function.
 ///
 /// # Arguments
@@ -311,6 +328,35 @@ fn every_text_is_translated() {
             let missing: Vec<_> = missing.filter(|text| !texts.contains_key(text)).collect();
             assert!(missing.is_empty(), "{} misses {missing:#?}", file.display());
         }
+    }
+}
+
+/// What fails has no texts itself: they are in a crate that shows it.
+#[test]
+fn every_error_is_translated() {
+    let mut errors = BTreeSet::new();
+    let shown = shown();
+    for source in shown
+        .iter()
+        .flat_map(|it| it.sources.iter().chain(&it.others))
+    {
+        visit(source, &mut |tokens| {
+            errors.extend((0..tokens.len()).filter_map(|at| error_at(tokens, at)));
+        });
+    }
+    assert!(!errors.is_empty());
+    let mut languages: BTreeMap<_, BTreeSet<&String>> = BTreeMap::new();
+    for (file, texts) in shown.iter().flat_map(|it| &it.files) {
+        let language = languages.entry(file.file_name().unwrap()).or_default();
+        language.extend(texts.keys());
+    }
+    for (language, texts) in languages {
+        let missing: Vec<_> = errors.iter().filter(|it| !texts.contains(it)).collect();
+        assert!(
+            missing.is_empty(),
+            "{} misses {missing:#?}",
+            language.display()
+        );
     }
 }
 

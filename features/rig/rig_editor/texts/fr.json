@@ -39,5 +39,13 @@
   "Visible only": "Visible seul",
   "Weight": "Poids",
   "Weights": "Poids",
-  "`{given}` does not exist. Choices: {known}": "`{given}` n’existe pas. Choix : {known}"
+  "`{given}` does not exist. Choices: {known}": "`{given}` n’existe pas. Choix : {known}",
+  "it is not a bone": "ce n'est pas un os",
+  "nothing was added": "rien n'a été ajouté",
+  "select a bone that is not the object itself": "sélectionnez un os qui n'est pas l'objet lui-même",
+  "the bone before is flat": "l'os précédent est aplati",
+  "the mesh is not read yet": "le maillage n'est pas encore lu",
+  "the object is flat": "l'objet est aplati",
+  "the object is not attached to bones": "l'objet n'est pas attaché à des os",
+  "the skeleton is flat": "le squelette est aplati"
 }

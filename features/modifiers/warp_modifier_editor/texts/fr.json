@@ -1,8 +1,9 @@
 {
   "From": "De",
-  "Group of vertices": "Groupe de sommets",
   "Pull between two objects": "Courber entre deux objets",
   "Radius": "Rayon",
   "Strength": "Force",
-  "To": "Vers"
+  "To": "Vers",
+  "one of the objects is not there anymore": "l'un des objets n'est plus là",
+  "the object to start from is flat": "l'objet de départ est aplati"
 }

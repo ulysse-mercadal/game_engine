@@ -4,5 +4,6 @@
   "Intersection": "Intersection",
   "Operation": "Opération",
   "Other object": "Autre objet",
-  "Union": "Union"
+  "Union": "Union",
+  "the other object has no mesh that can be used": "l'autre objet n'a pas de maillage utilisable"
 }

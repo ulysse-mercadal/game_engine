@@ -112,7 +112,7 @@ fn a_file_that_cannot_be_used_says_why() {
     let error = cache.apply(&mesh_testing::cube(), &ready).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the file is for 2 vertices, and the mesh has 8"
+        "the file is for a mesh with more or fewer vertices"
     );
     let gone = Places::default().with_file(FILE, FileContent::new(Err("it is gone".to_owned())));
     let error = cache.apply(&mesh_testing::cube(), &gone).unwrap_err();

@@ -797,9 +797,7 @@ fn a_closed_modifier_tells_its_error() {
     wait(&mut window);
     title(&window, "Booléen").click();
     window.run_steps(3);
-    let world = window.state().world();
-    let meshes = world.resource::<ModifiedMeshes>().unwrap();
-    let error = meshes.0[&object].errors[&modifier].clone();
+    let error = "l'autre objet n'a pas de maillage utilisable";
     assert_eq!(told(&window, "Booléen").unwrap(), error);
 }
 

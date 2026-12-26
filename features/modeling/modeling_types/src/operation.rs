@@ -49,7 +49,7 @@ impl OperationError {
     ///
     /// # Arguments
     ///
-    /// * `message` - What went wrong.
+    /// * `message` - What went wrong, in English and without a capital. The editor translates it.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }

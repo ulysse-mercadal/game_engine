@@ -23,6 +23,7 @@
   "Falloff": "Atténuation",
   "Flat faces": "Faces planes",
   "Generate": "Génération",
+  "Group of vertices": "Groupe de sommets",
   "Groups of vertices": "Groupes de sommets",
   "Inverse square": "Carré inverse",
   "Join": "Joindre",
@@ -33,6 +34,7 @@
   "Mesh": "Maillage",
   "Mesh to the origin": "Maillage vers l'origine",
   "Mirror": "Miroir",
+  "None": "Aucun",
   "Normals": "Normales",
   "Object": "Objet",
   "Origin to the center of mass": "Origine au centre de gravité",
@@ -74,5 +76,13 @@
   "There is no operation to change": "Il n'y a pas d'opération à changer",
   "This mesh can be edited already": "Ce maillage peut déjà être modifié",
   "Vertices": "Sommets",
-  "What is selected": "Ce qui est sélectionné"
+  "What is selected": "Ce qui est sélectionné",
+  "nothing would stay in the object": "il ne resterait rien dans l'objet",
+  "other objects use the same mesh": "d'autres objets utilisent le même maillage",
+  "the mesh is not read yet": "le maillage n'est pas encore lu",
+  "the object cannot be added": "l'objet ne peut pas être ajouté",
+  "the object cannot be copied": "l'objet ne peut pas être copié",
+  "the object is flat": "l'objet est aplati",
+  "the object would be too far": "l'objet serait trop loin",
+  "there are no plugins": "il n'y a pas d'extensions"
 }
