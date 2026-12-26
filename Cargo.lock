@@ -1900,6 +1900,8 @@ dependencies = [
  "measure_tool_editor",
  "mesh_cache_modifier",
  "mesh_cache_modifier_editor",
+ "mesh_checks",
+ "mesh_checks_editor",
  "mesh_deform_modifier",
  "mesh_deform_modifier_editor",
  "mesh_operations",
@@ -3752,6 +3754,28 @@ name = "mesh_cache_modifier_editor"
 version = "0.1.0"
 dependencies = [
  "asset_editor_types",
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
+name = "mesh_checks"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "mesh_checks_editor"
+version = "0.1.0"
+dependencies = [
  "editor_api",
  "engine_api",
  "modeling_editor_types",

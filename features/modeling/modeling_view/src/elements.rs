@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::Vec3;
 use mesh_tools_types::{Selection, active};
-use modeling_types::MeshDetails;
+use modeling_types::{Findings, MeshDetails};
 
 /// A vertex, or the middle of a face.
 #[repr(C)]
@@ -25,6 +25,9 @@ pub const BEVEL_WEIGHT: u32 = 32;
 pub const VERTEX_NORMAL: u32 = 64;
 pub const FACE_NORMAL: u32 = 128;
 pub const CORNER_NORMAL: u32 = 256;
+/// Has the color of a number from 0 to 255, which comes after [`FOUND_VALUE`] bits.
+pub const FOUND: u32 = 512;
+const FOUND_VALUE: u32 = 16;
 
 /// Tells which elements are hidden.
 ///
@@ -123,6 +126,70 @@ fn marks(mesh: &EditMesh, details: &MeshDetails) -> impl Fn(u32) -> u32 {
         let flags = flags.map(|(_, flag)| flag);
         flags.chain(weights.map(|(_, flag)| flag)).sum()
     }
+}
+
+/// A vertex with the color of what was found there.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `vertex` - The vertex.
+/// * `value` - What was found, from 0 to 1.
+fn found_point(mesh: &EditMesh, vertex: u32, value: f32) -> Point {
+    let value = (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+    Point {
+        position: mesh.position(vertex).to_array(),
+        flags: FOUND | value << FOUND_VALUE,
+    }
+}
+
+/// The triangles of the faces where something was found, or of all of them for the numbers of the vertices.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `findings` - What was found in it.
+pub fn found_faces(mesh: &EditMesh, findings: &Findings) -> Vec<[Point; 3]> {
+    let is_smooth = findings.domain == Domain::Vertex;
+    if !is_smooth && findings.domain != Domain::Face {
+        return Vec::new();
+    }
+    let is_hidden = hidden(mesh, Domain::Face);
+    let is_shown = |face: &u32| is_smooth || findings.values[*face as usize] > 0.0;
+    let faces = 0..mesh.count(Domain::Face) as u32;
+    let faces = faces.filter(|face| is_shown(face) && !is_hidden(*face));
+    let triangles = faces.flat_map(|face| {
+        let vertices: Vec<_> = mesh.face(face).vertices().collect();
+        let triangles = mesh.face_triangles(face).into_iter();
+        let triangles = triangles.map(|corners| {
+            corners.map(|corner| {
+                let vertex = vertices[corner];
+                let element = if is_smooth { vertex } else { face };
+                found_point(mesh, vertex, findings.values[element as usize])
+            })
+        });
+        triangles.collect::<Vec<_>>()
+    });
+    triangles.collect()
+}
+
+/// The edges where something was found.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `findings` - What was found in it.
+pub fn found_edges(mesh: &EditMesh, findings: &Findings) -> Vec<[Point; 2]> {
+    if findings.domain != Domain::Edge {
+        return Vec::new();
+    }
+    let is_hidden = hidden(mesh, Domain::Edge);
+    let edges = findings.found().filter(|edge| !is_hidden(*edge));
+    let lines = edges.map(|edge| {
+        let value = findings.values[edge as usize];
+        mesh.edges()[edge as usize].map(|end| found_point(mesh, end, value))
+    });
+    lines.collect()
 }
 
 /// Where a vertex looks: the mix of its faces, each as much as its angle there. Zero without any face.
@@ -319,6 +386,26 @@ mod tests {
         );
         mesh.values_mut::<bool>(Domain::Face, names::HIDDEN)[0] = true;
         assert_eq!(normals(&mesh, &details).len(), 4);
+    }
+
+    #[test]
+    fn what_is_found_is_drawn_where_it_is() {
+        let mesh = square();
+        let findings = |domain, values: &[f32]| Findings {
+            domain,
+            values: values.to_vec(),
+        };
+        let value = |point: &Point| point.flags >> FOUND_VALUE;
+        assert!(found_faces(&mesh, &findings(Domain::Face, &[0.0])).is_empty());
+        let face = found_faces(&mesh, &findings(Domain::Face, &[1.0]));
+        assert_eq!((face.len(), value(&face[0][0])), (2, 255));
+        let vertices = found_faces(&mesh, &findings(Domain::Vertex, &[0.0, 1.0, 1.0, 1.0]));
+        let zeros = vertices.iter().flatten().filter(|point| value(point) == 0);
+        assert!(zeros.clone().count() > 0);
+        assert!(zeros.into_iter().all(|point| point.position == [0.0; 3]));
+        let edges = findings(Domain::Edge, &[0.0, 0.5, 0.0, 1.0]);
+        assert_eq!(found_edges(&mesh, &edges).len(), 2);
+        assert!(found_faces(&mesh, &edges).is_empty());
     }
 
     #[test]
