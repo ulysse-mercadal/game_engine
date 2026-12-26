@@ -18,7 +18,7 @@ use engine_api::Assets;
 use engine_api::ecs::{Entity, World};
 use glam::Vec3;
 use light_types::DirectionalLight;
-use modeling_editor_types::{MODELING, Sketch, color_of};
+use modeling_editor_types::{Lesson, MODELING, Sketch, color_of};
 use modeling_types::{EditedMesh, MeshDetails};
 use render_api::Pipeline;
 use scene_editor_types::{BoxSide, ViewBox};
@@ -39,7 +39,7 @@ struct Help {
     is_new: bool,
 }
 
-/// Plays the [`Lesson`](modeling_editor_types::Lesson) of the tool that the user holds, until they close it.
+/// Plays the [`Lesson`] of the tool that the user holds, until they close it.
 pub struct LessonBox {
     picture: Arc<Pipeline>,
     cage: Arc<Pipeline>,
@@ -93,7 +93,7 @@ impl ViewBox for LessonBox {
             .data(|data| data.get_temp::<Help>(id))
             .unwrap_or_default();
         if help_state.is_open {
-            help(ui, example.lesson.lines);
+            ui.scope(|ui| help(ui, &example.lesson));
         }
         bulb(ui, &picture, &mut help_state);
         ui.data_mut(|data| data.insert_temp(id, help_state));
@@ -156,27 +156,33 @@ impl LessonBox {
     }
 }
 
-/// What there is to know about the tool. The last line leaves room for the [button](bulb).
+/// What the tool does, then its keys. The last one leaves room for the [button](bulb).
 ///
 /// # Arguments
 ///
 /// * `ui` - The box.
-/// * `lines` - What to know, in English.
-fn help(ui: &mut Ui, lines: &[&str]) {
-    let color = Theme::of(ui).secondary;
-    let text = |line: &str| Label::new(RichText::new(tr(line)).size(12.0).color(color)).wrap();
-    let Some((last, lines)) = lines.split_last() else {
-        return;
-    };
-    for line in lines {
-        ui.add(text(line));
+/// * `lesson` - Has the texts.
+fn help(ui: &mut Ui, lesson: &Lesson) {
+    const LINE: f32 = 7.0;
+    let theme = Theme::of(ui);
+    let purpose = RichText::new(tr(lesson.purpose)).font(semibold(12.0));
+    ui.add(Label::new(purpose.color(theme.text)).selectable(false));
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), LINE), Sense::hover());
+    let stroke = Stroke::new(1.0, theme.line);
+    ui.painter().hline(line.x_range(), line.center().y, stroke);
+    ui.spacing_mut().item_spacing.y = 1.0;
+    for (index, keys) in lesson.keys.iter().enumerate() {
+        let is_last = index + 1 == lesson.keys.len();
+        keys.show(
+            ui,
+            if is_last {
+                size::ROW + 2.0 * BULB_MARGIN
+            } else {
+                0.0
+            },
+        );
     }
-    let height = size::ROW + BULB_MARGIN;
-    let room = vec2(ui.available_width() - height - BULB_MARGIN, height);
-    ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center), |ui| {
-        ui.set_min_height(height);
-        ui.add(text(last));
-    });
+    ui.add_space(BULB_MARGIN);
 }
 
 /// A button that shows or hides what there is to know about the tool. It is in the bottom right corner of the box,

@@ -2624,7 +2624,7 @@ fn every_tool_plays_its_example() {
 
 #[test]
 fn a_bulb_tells_how_to_use_a_tool() {
-    const LINE: &str = "Tirez à côté des flèches pour aller n'importe où.";
+    const LINE: &str = "X Y Z: Bloque sur un axe";
     let mut window = hold_on_front("Extruder");
     click(&mut window, "Exemple de l'outil");
     assert!(window.query_by_label(LINE).is_none());
@@ -2675,9 +2675,7 @@ fn the_bulb_stays_in_place_when_the_help_opens() {
     let click_there = |window: &mut Window| {
         click_at(window, closed.center());
         window.run_steps(2);
-        window
-            .query_by_label("Gardez Maj pour aller doucement.")
-            .is_some()
+        window.query_by_label("Maj: Va doucement").is_some()
     };
     click(&mut window, "Incruster");
     assert!(click_there(&mut window));
