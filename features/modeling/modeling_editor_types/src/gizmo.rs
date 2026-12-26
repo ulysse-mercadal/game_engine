@@ -4,6 +4,8 @@ use glam::{Affine3A, Vec3};
 
 /// The radius of the circles, on the screen.
 const RING: f32 = 74.0;
+/// The length of the arrows, on the screen.
+const ARROW: f32 = 111.0;
 
 /// The handles that move, turn and resize something, around a point of the world.
 pub struct Gizmo {
@@ -26,14 +28,28 @@ impl Gizmo {
     ///
     /// * `operation` - The operation. `None` for every one.
     pub fn handles_of(&self, operation: Option<&str>) -> Vec<Handle> {
-        let mut handles = self.handles();
-        if let Some(operation) = operation {
-            handles.retain(|handle| handle.motion.operation == operation);
+        let Some(operation) = operation else {
+            return self.handles();
+        };
+        if operation == "mesh.move" {
+            return self.moves();
         }
-        if operation == Some("mesh.resize") {
+        let mut handles = self.handles();
+        handles.retain(|handle| handle.motion.operation == operation);
+        if operation == "mesh.resize" {
             handles.push(self.circle());
         }
         handles
+    }
+
+    /// What moves, as for the objects of a scene: arrows from the center, and upright planes only.
+    fn moves(&self) -> Vec<Handle> {
+        let planes = [0, 2].into_iter().filter_map(|axis| self.plane(axis));
+        let arrows = (0..3).filter_map(|axis| {
+            let limit = along(axis, self.is_local);
+            self.arrow(limit.direction(axis, &self.place), Some(limit))
+        });
+        planes.chain(arrows).collect()
     }
 
     /// The circle that resizes everything.
@@ -47,15 +63,25 @@ impl Gizmo {
         self.handle("mesh.move", Shape::Dot(self.center), None)
     }
 
-    /// The arrow of a direction, like those of the axes. `None` if it goes straight to the user.
+    /// The arrow that goes from the center in a direction. `None` if it goes straight to the user.
     ///
     /// # Arguments
     ///
     /// * `way` - The direction, of length 1.
     /// * `limit` - What it is held to.
     pub fn arrow(&self, way: Vec3, limit: Option<HeldAxis>) -> Option<Handle> {
-        const ARROW: [f32; 2] = [82.0, 112.0];
-        let ends = ARROW.map(|far| self.center + way * far * self.unit);
+        self.arrow_from(0.0, way, limit)
+    }
+
+    /// The same without what is close to the center.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Where it starts, on the screen.
+    /// * `way` - The direction, of length 1.
+    /// * `limit` - What it is held to.
+    fn arrow_from(&self, start: f32, way: Vec3, limit: Option<HeldAxis>) -> Option<Handle> {
+        let ends = [start, ARROW].map(|far| self.center + way * far * self.unit);
         let arrow = || self.handle("mesh.move", Shape::Arrow(ends), limit);
         self.is_seen(way).then(arrow)
     }
@@ -115,7 +141,7 @@ impl Gizmo {
         }
     }
 
-    /// The arrow that moves along an axis, and the point that resizes along it. Nothing if the axis goes
+    /// The arrow that moves along an axis, out of the circles, and the point that resizes along it. Nothing if the axis goes
     /// straight to the user.
     ///
     /// # Arguments
@@ -123,11 +149,12 @@ impl Gizmo {
     /// * `axis` - The number of the axis.
     fn line(&self, axis: usize) -> Vec<Handle> {
         const POINT: f32 = 56.0;
+        const START: f32 = 82.0;
         let [moves, grows] = [self.is_local, self.grows_local].map(|is_local| {
             let limit = along(axis, is_local);
             (limit, limit.direction(axis, &self.place))
         });
-        let moves = self.arrow(moves.1, Some(moves.0));
+        let moves = self.arrow_from(START, moves.1, Some(moves.0));
         let grows = self.is_seen(grows.1).then(|| {
             let point = Shape::Dot(self.center + grows.1 * POINT * self.unit);
             self.handle("mesh.resize", point, Some(grows.0))
@@ -141,8 +168,8 @@ impl Gizmo {
     ///
     /// * `axis` - The number of the axis.
     fn plane(&self, axis: usize) -> Option<Handle> {
-        const MIDDLE: f32 = 32.0;
-        const HALF: f32 = 7.0;
+        const MIDDLE: f32 = 34.0;
+        const HALF: f32 = 9.0;
         const FLATTEST: f32 = 0.15;
         let limit = HeldAxis {
             is_plane: true,
@@ -179,7 +206,10 @@ mod tests {
         assert_eq!(gizmo.handles().len(), 14);
         let count = |operation| gizmo.handles_of(Some(operation)).len();
         let counts = ["mesh.move", "mesh.rotate", "mesh.resize"].map(count);
-        assert_eq!(counts, [7, 4, 4]);
+        assert_eq!(counts, [5, 4, 4]);
+        let moves = gizmo.handles_of(Some("mesh.move"));
+        let starts = |handle: &&Handle| matches!(handle.shape, Shape::Arrow([Vec3::ZERO, _]));
+        assert_eq!(moves.iter().filter(starts).count(), 3);
         let far = |handle: &Handle| match &handle.shape {
             Shape::Path(points) => points[0].length(),
             Shape::Dot(place) => place.length(),
