@@ -3,7 +3,7 @@
 use crate::add_mesh::add_by_key;
 use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
-use crate::keys::{is_key_pressed, is_pressed, leave_controls};
+use crate::keys::{is_key_pressed, is_pressed, leave_controls, pressed_at};
 use crate::menus::{Line, bar, buttons, context_menu_id, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
@@ -192,8 +192,7 @@ fn use_held(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edite
         start(ui, ctx, state, edited, choice);
     } else if ctx.view.drag_started_by(PointerButton::Primary) && is_alone {
         start(ui, ctx, state, edited, held.clone());
-        let pressed = ui.input(|input| input.pointer.press_origin());
-        let drag = state.drag.take().zip(pressed);
+        let drag = state.drag.take().zip(pressed_at(ui));
         let (cage, sees_through) = (&mut state.cage, state.sees_through);
         state.drag = drag.and_then(|(drag, at)| drag.held_from(ctx, cage, sees_through, at));
     }

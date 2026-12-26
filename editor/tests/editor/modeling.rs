@@ -1795,3 +1795,30 @@ fn a_shape_is_added_from_the_panel_to_the_edited_mesh() {
     assert!(window.query_by_label("Icosphère").is_none());
     no_message(&window);
 }
+
+/// The button can go down and up in a single slow frame.
+#[test]
+fn a_handle_that_is_released_at_once_changes_nothing() {
+    let handles = [
+        ("Cage de taille", CORNER),
+        ("Redimensionner", CENTER + vec2(-74.0, 0.0)),
+    ];
+    for (tool, place) in handles {
+        let mut window = edit_cube();
+        take_tool(&mut window, tool);
+        let before = mesh(&mut window);
+        window.hover_at(place);
+        window.run_steps(1);
+        for pressed in [true, false] {
+            window.input_mut().events.push(Event::PointerButton {
+                pos: place,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        window.run_steps(4);
+        assert!(Arc::ptr_eq(&mesh(&mut window), &before), "{tool}");
+        no_message(&window);
+    }
+}
