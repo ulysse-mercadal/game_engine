@@ -44,3 +44,30 @@ fn a_mesh_with_wrong_indices_is_refused() {
     let error = Mesh::new(vertices, vec![0, 1, 3]).unwrap_err();
     assert_eq!(error, MeshError::UnknownVertex { index: 3, count: 3 });
 }
+
+#[test]
+fn vertices_can_move_in_place() {
+    let mut mesh = Mesh::sphere(1.0, 40);
+    let last = mesh.vertices().len() as u32 - 1;
+    assert!(last > 3000 && mesh.changed_since(0).is_empty());
+    let same = mesh.clone();
+    let far = [Vec3::X * 9.0, Vec3::Y];
+    mesh.move_vertices([(1, far), (600, far)]);
+    let moved = mesh.vertices()[600];
+    assert_eq!((mesh.edits(), moved.position), (1, [9.0, 0.0, 0.0]));
+    assert_eq!(moved.normal, [0.0, 1.0, 0.0]);
+    assert_eq!(moved.uv, same.vertices()[600].uv);
+    let first = 0..1024;
+    assert_eq!(mesh.changed_since(0), std::slice::from_ref(&first));
+    mesh.move_vertices([(last, far)]);
+    let page = last as usize / 512 * 512..last as usize + 1;
+    assert_eq!(mesh.changed_since(1), std::slice::from_ref(&page));
+    assert_eq!(mesh.changed_since(0), [first, page]);
+    assert!(mesh.changed_since(2).is_empty());
+    assert_eq!(mesh.bounds().unwrap()[1].x, 9.0);
+    mesh.move_vertices([1, 600, last].map(|index| {
+        let vertex = same.vertices()[index as usize];
+        (index, [vertex.position, vertex.normal].map(Vec3::from))
+    }));
+    assert_eq!(mesh, same);
+}

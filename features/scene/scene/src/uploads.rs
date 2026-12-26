@@ -12,9 +12,10 @@ use scene_render_types::{
     GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, Sphere,
     Uploads, material_layout,
 };
-use scene_types::{Image, Material, Mesh, Transparency};
+use scene_types::{Image, Material, Mesh, Transparency, Vertex};
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::ops::Range;
 use std::sync::Arc;
 
 /// Sends assets to the GPU, unless the frame before already did.
@@ -67,14 +68,21 @@ impl<'a> Uploader<'a> {
     /// * `assets` - The assets.
     /// * `name` - Name of the asset.
     pub fn mesh(&mut self, assets: &Assets, name: &str) -> Option<Arc<GpuMesh>> {
-        let mesh = assets.get_with_revision::<Mesh>(name);
         let largest = self.device.limits().max_buffer_size;
-        let (mesh, revision) = mesh.filter(|(mesh, _)| largest_buffer(mesh) <= largest)?;
+        let mesh = assets.get::<Mesh>(name);
+        let mesh = mesh.filter(|mesh| largest_buffer(mesh) <= largest)?;
+        let origin = assets.origin::<Mesh>(name)?;
         let (used, old) = (&mut self.used.meshes, &mut self.old.meshes);
-        let sent = share(used, old, revision, || {
+        let mut sent = share(used, old, origin, || {
             let is_allowed = self.sending.allows(mesh_size(mesh));
-            is_allowed.then(|| upload_mesh(self.device, name, mesh, revision))
+            is_allowed.then(|| upload_mesh(self.device, name, mesh, origin))
         });
+        if let Some(sent) = &mut sent
+            && let Some(updated) = update_mesh(self.queue, &mut self.sending, sent, mesh)
+        {
+            *sent = Arc::new(updated);
+            used.insert(origin, sent.clone());
+        }
         let (named, before) = (&mut self.used.named_meshes, &self.old.named_meshes);
         keep(named, before, name, sent)
     }
@@ -333,8 +341,8 @@ fn mesh_size(mesh: &Mesh) -> u64 {
 /// * `device` - The device.
 /// * `name` - Name of the asset.
 /// * `mesh` - The mesh.
-/// * `revision` - Revision of the asset.
-fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, revision: u64) -> GpuMesh {
+/// * `origin` - Origin of the asset.
+fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, origin: u64) -> GpuMesh {
     let buffer = |contents, usage| {
         device.create_buffer_init(&BufferInitDescriptor {
             label: Some(name),
@@ -343,12 +351,53 @@ fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, revision: u64) -> GpuMe
         })
     };
     GpuMesh {
-        vertices: buffer(cast_slice(mesh.vertices()), BufferUsages::VERTEX),
+        vertices: buffer(
+            cast_slice(mesh.vertices()),
+            BufferUsages::VERTEX | BufferUsages::COPY_DST,
+        ),
         indices: buffer(cast_slice(mesh.indices()), BufferUsages::INDEX),
         index_count: mesh.indices().len() as u32,
         bounds: bounds(mesh),
-        revision,
+        revision: origin,
+        edits: mesh.edits(),
     }
+}
+
+/// Sends the vertices that changed since the last time. `None` if there are none, or if they have to wait.
+///
+/// # Arguments
+///
+/// * `queue` - Where to send what goes to the card.
+/// * `sending` - How much can be sent in this frame.
+/// * `sent` - What is on the card.
+/// * `mesh` - The mesh.
+fn update_mesh(
+    queue: &Queue,
+    sending: &mut Sending,
+    sent: &GpuMesh,
+    mesh: &Mesh,
+) -> Option<GpuMesh> {
+    let changed = match sent.edits == mesh.edits() {
+        true => return None,
+        false => mesh.changed_since(sent.edits),
+    };
+    let count: usize = changed.iter().map(Range::len).sum();
+    if !sending.allows((count * size_of::<Vertex>()) as u64) {
+        return None;
+    }
+    for part in changed {
+        let start = part.start * size_of::<Vertex>();
+        let bytes = cast_slice(&mesh.vertices()[part]);
+        queue.write_buffer(&sent.vertices, start as u64, bytes);
+    }
+    Some(GpuMesh {
+        vertices: sent.vertices.clone(),
+        indices: sent.indices.clone(),
+        index_count: sent.index_count,
+        bounds: bounds(mesh),
+        revision: sent.revision,
+        edits: mesh.edits(),
+    })
 }
 
 /// A sphere around a mesh.

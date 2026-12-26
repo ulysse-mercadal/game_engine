@@ -16,13 +16,16 @@ pub struct MeshPart {
     pub faces: Vec<u32>,
 }
 
+/// What a vertex that is drawn comes from: a vertex of the mesh, and its smooth part if that keeps it apart.
+type Source = (u32, Option<u32>);
+
 #[derive(Default)]
 struct PartBuilder {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     sources: Vec<u32>,
     faces: Vec<u32>,
-    known: HashMap<(u32, [u32; 5]), u32>,
+    known: HashMap<(Source, [u32; 5]), u32>,
 }
 
 impl EditMesh {
@@ -111,6 +114,35 @@ impl EditMesh {
     /// * `is_drawn` - Tells whether to take each face.
     pub fn parts_of(&self, is_drawn: impl Fn(u32) -> bool) -> Vec<MeshPart> {
         let normals = self.corner_normals(&Topology::new(self));
+        self.parts_with(is_drawn, &normals, None)
+    }
+
+    /// The same for a mesh whose vertices are about to move. The faces that light does not go over share no
+    /// vertex, even if they look the same way for now, and the directions that were chosen are left out.
+    /// Meshes with the same faces have the same vertices in the same order.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_drawn` - Tells whether to take each face.
+    pub fn parts_to_move(&self, is_drawn: impl Fn(u32) -> bool) -> Vec<MeshPart> {
+        let topology = Topology::new(self);
+        let (smooth, normals) = self.shape(&topology);
+        self.parts_with(is_drawn, &normals, Some(&smooth))
+    }
+
+    /// The triangles to draw of some of the faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_drawn` - Tells whether to take each face.
+    /// * `normals` - The direction that light sees at each corner.
+    /// * `smooth` - The smooth part of each corner, if those of different ones share no vertex.
+    fn parts_with(
+        &self,
+        is_drawn: impl Fn(u32) -> bool,
+        normals: &[Vec3],
+        smooth: Option<&[u32]>,
+    ) -> Vec<MeshPart> {
         let uvs = self.drawn_uv();
         let uvs = uvs.and_then(|name| self.values::<Vec2>(Domain::Corner, name));
         let mut parts: BTreeMap<usize, PartBuilder> = BTreeMap::new();
@@ -125,7 +157,8 @@ impl EditMesh {
                 let corner = corner as usize;
                 let vertex = vertices[corner - corners.indices().start as usize];
                 let uv = uvs.map_or(Vec2::ZERO, |uvs| uvs[corner]);
-                part.vertex(vertex, self.position(vertex), normals[corner], uv)
+                let source = (vertex, smooth.map(|smooth| smooth[corner]));
+                part.vertex(source, self.position(vertex), normals[corner], uv)
             });
             let drawn: Vec<_> = drawn.collect();
             for triangle in self.face_triangles(face) {
@@ -162,21 +195,25 @@ impl EditMesh {
 
 impl PartBuilder {
     /// Adds a vertex to draw and returns its number. The same one is used by all the
-    /// faces that see it the same way.
+    /// faces that see it the same way, or by all those of its smooth part.
     ///
     /// # Arguments
     ///
-    /// * `source` - The vertex of the mesh.
+    /// * `source` - What it comes from.
     /// * `position` - Where it is.
     /// * `normal` - The direction that light sees there.
     /// * `uv` - The texture coordinates there.
-    fn vertex(&mut self, source: u32, position: Vec3, normal: Vec3, uv: Vec2) -> u32 {
-        let [x, y, z] = normal.to_array().map(f32::to_bits);
+    fn vertex(&mut self, source: Source, position: Vec3, normal: Vec3, uv: Vec2) -> u32 {
+        let look = match source.1 {
+            Some(_) => Vec3::ZERO,
+            None => normal,
+        };
+        let [x, y, z] = look.to_array().map(f32::to_bits);
         let [u, v] = uv.to_array().map(f32::to_bits);
         let next = self.vertices.len() as u32;
         let index = *self.known.entry((source, [x, y, z, u, v])).or_insert(next);
         if index == next {
-            self.sources.push(source);
+            self.sources.push(source.0);
             self.vertices.push(Vertex {
                 position: position.to_array(),
                 normal: normal.to_array(),

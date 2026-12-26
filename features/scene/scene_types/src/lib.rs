@@ -13,7 +13,7 @@ pub use components::{
 pub use image::{Area, Filter, Image, ImageError, Wrap};
 pub use layers::{Layer, Layers, MAX_LAYERS};
 pub use material::{Material, MaterialImages, Transparency};
-pub use mesh::{Mesh, MeshError, Vertex};
+pub use mesh::{Mesh, MeshError, Vertex, VertexMove};
 
 /// How many objects an image draws, among the counts of the scene.
 pub const DRAWN_OBJECTS: &str = "scene.drawn_objects";

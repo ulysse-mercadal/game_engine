@@ -123,6 +123,8 @@ pub struct Content<'a> {
     pub skeleton: Skeleton,
     /// Of the mesh and of the influences.
     pub revisions: [u64; 2],
+    /// The one of the mesh, see [`Assets::origin`].
+    pub origin: u64,
 }
 
 impl<'a> Content<'a> {
@@ -145,6 +147,7 @@ impl<'a> Content<'a> {
     ) -> Option<Self> {
         let name = &instance.mesh;
         let (mesh, mesh_revision) = assets.get_with_revision::<Mesh>(name)?;
+        let origin = assets.origin::<Mesh>(name)?;
         let (influences, revision) = assets.get_with_revision::<Influences>(name)?;
         let skeleton = Skeleton::of(assets, skin, binding, influences)?;
         let is_empty = skeleton.bones.is_empty() || mesh.indices().is_empty();
@@ -154,6 +157,7 @@ impl<'a> Content<'a> {
             influences,
             skeleton,
             revisions: [mesh_revision, revision],
+            origin,
         })
     }
 }

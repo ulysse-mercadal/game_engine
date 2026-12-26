@@ -33,7 +33,7 @@ pub struct Source {
     vertex_count: u32,
     /// See [`Influences::boxes`].
     boxes: Vec<Option<[Vec3; 2]>>,
-    revision: u64,
+    origin: u64,
 }
 
 /// The mesh of one object.
@@ -122,7 +122,7 @@ impl Bender {
             index_count: mesh.indices().len() as u32,
             vertex_count: count,
             boxes: influences.boxes(mesh, content.skeleton.bones.len()),
-            revision: content.revisions[0],
+            origin: content.origin,
         })
     }
 
@@ -161,7 +161,8 @@ impl Bender {
             indices: source.indices.clone(),
             index_count: source.index_count,
             bounds: Sphere::default(),
-            revision: source.revision,
+            revision: source.origin,
+            edits: 0,
         });
         Shape {
             mesh,

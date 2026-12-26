@@ -198,6 +198,7 @@ scene_editor = { path = "features/scene/scene_editor" }
 scene_editor_types = { path = "features/scene/scene_editor_types" }
 scene_render_types = { path = "features/scene/scene_render_types" }
 scene_types = { path = "features/scene/scene_types" }
+sculpt_types = { path = "features/sculpt/sculpt_types" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
 
 skeleton = { path = "features/skeleton/skeleton" }

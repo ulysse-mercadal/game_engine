@@ -3,8 +3,9 @@ use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
 use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, World, catch_panic};
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
-    Description, MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, ReadyFile,
-    ReadyKey, ReadyMesh, Recipe, StackedModifier, StepResult, describe, ready_path, steps_of,
+    Description, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes, ModifierStep, Modifiers,
+    ReadyFile, ReadyKey, ReadyMesh, Recipe, SculptLook, StackedModifier, StepResult, describe,
+    ready_path, steps_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -42,8 +43,19 @@ struct Ready {
 #[derive(Clone, Default)]
 struct Stack {
     recipe: Recipe,
-    /// What the user hid is not drawn while they edit the mesh.
-    is_edited: bool,
+    purpose: Purpose,
+}
+
+/// What a mesh is shown for.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Purpose {
+    /// To look at the object.
+    #[default]
+    Look,
+    /// To edit it. What the user hid is not drawn.
+    Edit,
+    /// The same without modifiers, and its vertices are about to move.
+    Sculpt,
 }
 
 #[derive(Default)]
@@ -52,6 +64,8 @@ struct Shape {
     /// `None` until something was computed.
     done: Option<Arc<Done>>,
     running: Option<Task<Done>>,
+    /// Whether the meshes of the renderer are not those that were computed anymore.
+    is_stale: bool,
 }
 
 /// A stack once its modifiers are applied.
@@ -162,25 +176,38 @@ impl Shapes {
         };
         let edited = world.resource::<MeshInEdit>();
         let edited = edited.and_then(|edited| edited.0.clone());
+        let sculpted = world.resource::<MeshInSculpt>().and_then(|it| it.object);
+        let sculpted_path = sculpted.and_then(|object| world.get::<EditableMesh>(object));
+        let sculpted_path = sculpted_path.map(|mesh| mesh.path.clone());
+        let purpose = |path: &String, has_steps: bool| {
+            let is_sculpted = sculpted_path.as_ref() == Some(path);
+            match path {
+                _ if is_sculpted && !has_steps => Purpose::Sculpt,
+                _ if is_sculpted || edited.as_ref() == Some(path) => Purpose::Edit,
+                _ => Purpose::Look,
+            }
+        };
         let mut before = std::mem::take(&mut self.shapes);
         let mut objects = Vec::new();
         for (object, mesh) in world.query::<(Entity, &EditableMesh)>().iter() {
             let Some(source) = assets.get::<StoredMesh>(&mesh.path) else {
                 continue;
             };
-            let steps = self.steps.get(&object).cloned();
+            let steps = self.steps.get(&object);
+            let steps = steps.filter(|_| sculpted != Some(object)).cloned();
             let name = match steps {
                 None => mesh.path.clone(),
                 Some(_) => format!("{}@{object:?}", mesh.path),
             };
             let shape = self.shapes.entry(name.clone());
             let shape = shape.or_insert_with(|| before.remove(&name).unwrap_or_default());
+            let purpose = purpose(&mesh.path, steps.is_some());
             shape.wanted = Stack {
                 recipe: Recipe {
                     source: source.0.clone(),
                     steps: steps.unwrap_or_default(),
                 },
-                is_edited: edited.as_ref() == Some(&mesh.path),
+                purpose,
             };
             objects.push((object, name));
         }
@@ -225,18 +252,28 @@ impl Shapes {
         let (Some(mut assets), Some(tasks)) = resources else {
             return;
         };
+        let mut sculpted = world.resource_mut::<MeshInSculpt>();
+        let mut unknown = SculptLook::Unknown;
+        let look = sculpted.as_mut().map_or(&mut unknown, |it| &mut it.look);
         for (name, shape) in &mut self.shapes {
-            if let Some(result) = shape.running.as_ref().and_then(Task::take) {
-                shape.running = None;
-                if let Ok(done) = result {
-                    shape.replace(done, &mut assets);
+            if shape.wanted.purpose == Purpose::Sculpt && !shape.follow_sculpture(look) {
+                continue;
+            }
+            let result = shape.running.as_ref().and_then(Task::take);
+            shape.running = shape.running.take().filter(|_| result.is_none());
+            if let Some(Ok(done)) = result {
+                if done.stack.purpose == Purpose::Sculpt {
+                    *look = SculptLook::Mesh(done.modified.mesh.clone());
                 }
+                shape.replace(done, &mut assets);
             }
             let waits = shape.wanted.recipe.waits_for_files();
             if shape.running.is_none() && !waits && !shape.is_up_to_date() {
                 let (name, wanted) = (name.clone(), shape.wanted.clone());
                 let before = shape.done.clone();
-                let ready = self.ready.as_ref().map(|ready| ready.file.clone());
+                let ready = self.ready.as_ref();
+                let ready = ready.filter(|_| wanted.purpose == Purpose::Look);
+                let ready = ready.map(|ready| ready.file.clone());
                 let ready = ready.and_then(|file| Some((file, describe(world, &wanted.recipe)?)));
                 let compute = move || match read_ready(ready, &wanted.recipe) {
                     Some(ready) => Done::from_ready(&name, wanted, ready),
@@ -298,7 +335,36 @@ impl Shapes {
 impl Shape {
     fn is_up_to_date(&self) -> bool {
         let done = self.done.as_ref();
-        done.is_some_and(|done| done.stack.looks_like(&self.wanted))
+        !self.is_stale && done.is_some_and(|done| done.stack.looks_like(&self.wanted))
+    }
+
+    /// Keeps what is drawn if it was moved to look like the mesh to show, instead of computing it again. Returns
+    /// whether something else may change what is drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `look` - What the renderer has.
+    fn follow_sculpture(&mut self, look: &SculptLook) -> bool {
+        let drawn = match look {
+            SculptLook::Moving => return false,
+            SculptLook::Mesh(drawn) => drawn,
+            SculptLook::Unknown => {
+                self.is_stale = true;
+                return true;
+            }
+        };
+        self.is_stale = false;
+        let is_sculpted = |done: &&Arc<Done>| done.stack.purpose == Purpose::Sculpt;
+        let Some(done) = self.done.as_ref().filter(is_sculpted) else {
+            return true;
+        };
+        if !Arc::ptr_eq(&done.modified.mesh, drawn) {
+            self.done = Some(Arc::new(done.moved_to(drawn)));
+        }
+        if self.is_up_to_date() {
+            self.running = None;
+        }
+        true
     }
 
     /// Gives the new meshes to the renderer, and takes back those that are not used anymore.
@@ -315,6 +381,7 @@ impl Shape {
             before.forget(assets, &done.instances);
         }
         self.done = Some(Arc::new(done));
+        self.is_stale = false;
     }
 }
 
@@ -326,7 +393,10 @@ impl Stack {
     /// * `other` - The one to compare with.
     fn looks_like(&self, other: &Self) -> bool {
         let has_same_source = Arc::ptr_eq(&self.recipe.source, &other.recipe.source);
-        self.recipe.looks_like(&other.recipe) && self.has_same_hidden(other, has_same_source)
+        let is_sculpted = [self, other].map(|it| it.purpose == Purpose::Sculpt);
+        is_sculpted[0] == is_sculpted[1]
+            && self.recipe.looks_like(&other.recipe)
+            && self.has_same_hidden(other, has_same_source)
     }
 
     /// Whether the same faces are hidden.
@@ -336,9 +406,9 @@ impl Stack {
     /// * `other` - The one to compare with.
     /// * `has_same_source` - Whether both edit the same mesh.
     fn has_same_hidden(&self, other: &Self, has_same_source: bool) -> bool {
-        self.is_edited == other.is_edited && (has_same_source || !self.is_edited)
-            || hidden_faces(&self.recipe.source, self.is_edited)
-                == hidden_faces(&other.recipe.source, other.is_edited)
+        self.purpose == other.purpose && (has_same_source || self.purpose == Purpose::Look)
+            || hidden_faces(&self.recipe.source, self.purpose)
+                == hidden_faces(&other.recipe.source, other.purpose)
     }
 }
 
@@ -347,10 +417,10 @@ impl Stack {
 /// # Arguments
 ///
 /// * `mesh` - The one to draw.
-/// * `is_edited` - Whether the user edits it.
-fn hidden_faces(mesh: &EditMesh, is_edited: bool) -> Option<&[bool]> {
+/// * `purpose` - What it is shown for.
+fn hidden_faces(mesh: &EditMesh, purpose: Purpose) -> Option<&[bool]> {
     let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
-    hidden.filter(|hidden| is_edited && hidden.contains(&true))
+    hidden.filter(|hidden| purpose != Purpose::Look && hidden.contains(&true))
 }
 
 /// Looks for a mesh that was computed ahead of time.
@@ -377,9 +447,13 @@ impl Done {
         let before = before.map(|before| (&before.stack.recipe, &before.results[..]));
         let results = stack.recipe.run(before);
         let mesh = stack.recipe.last(&results).clone();
-        let hidden = hidden_faces(&mesh, stack.is_edited);
+        let hidden = hidden_faces(&mesh, stack.purpose);
         let is_drawn = |face: u32| hidden.is_none_or(|hidden| !hidden[face as usize]);
-        let parts = catch_panic(|| mesh.parts_of(is_drawn)).unwrap_or_default();
+        let parts = catch_panic(|| match stack.purpose {
+            Purpose::Sculpt => mesh.parts_to_move(is_drawn),
+            _ => mesh.parts_of(is_drawn),
+        });
+        let parts = parts.unwrap_or_default();
         Self::finish(name, stack, results, ReadyMesh { mesh, parts })
     }
 
@@ -414,13 +488,15 @@ impl Done {
             errors: errors.collect(),
             mesh: ready.mesh,
             sources: BTreeMap::new(),
+            faces: BTreeMap::new(),
         };
         let mut instances = Vec::with_capacity(ready.parts.len());
         let mut meshes = Vec::with_capacity(ready.parts.len());
         for part in ready.parts {
             let name = format!("{name}#{}", part.material);
             let material = modified.mesh.materials().get(part.material);
-            modified.sources.insert(name.clone(), part.vertices);
+            modified.sources.insert(name.clone(), part.vertices.into());
+            modified.faces.insert(name.clone(), part.faces.into());
             meshes.push(part.mesh);
             instances.push(MeshInstance {
                 mesh: name,
@@ -432,6 +508,33 @@ impl Done {
             results,
             meshes,
             instances,
+            modified: Arc::new(modified),
+        }
+    }
+
+    /// The same meshes of the renderer once their vertices moved.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - What they look like. It has no modifier.
+    fn moved_to(&self, mesh: &Arc<EditMesh>) -> Self {
+        let recipe = Recipe {
+            source: mesh.clone(),
+            ..Recipe::default()
+        };
+        let modified = Modified {
+            recipe: recipe.clone(),
+            mesh: mesh.clone(),
+            ..Modified::clone(&self.modified)
+        };
+        Self {
+            stack: Stack {
+                recipe,
+                purpose: Purpose::Sculpt,
+            },
+            results: Vec::new(),
+            meshes: Vec::new(),
+            instances: self.instances.clone(),
             modified: Arc::new(modified),
         }
     }

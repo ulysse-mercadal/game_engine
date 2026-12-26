@@ -83,10 +83,12 @@ impl SurfacePoint {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Ray {
-    origin: Vec3,
-    direction: Vec3,
+/// A line that starts somewhere and never ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    pub origin: Vec3,
+    /// Distances are counted in its length.
+    pub direction: Vec3,
 }
 
 impl MeshRays {
@@ -215,7 +217,7 @@ impl MeshRays {
         };
         while let Some(index) = waiting.pop() {
             let bounds = &self.boxes[index];
-            if !ray.crosses(bounds, distances.start..end) {
+            if !ray.crosses([bounds.low, bounds.high], distances.start..end) {
                 continue;
             }
             match &bounds.inside {
@@ -246,7 +248,7 @@ impl MeshRays {
         let mut waiting: Vec<_> = (0..self.boxes.len().min(1)).collect();
         while let Some(index) = waiting.pop() {
             let bounds = &self.boxes[index];
-            if !ray.crosses(bounds, distances.clone()) {
+            if !ray.crosses([bounds.low, bounds.high], distances.clone()) {
                 continue;
             }
             match &bounds.inside {
@@ -399,13 +401,14 @@ impl Ray {
     ///
     /// # Arguments
     ///
-    /// * `bounds` - The box.
+    /// * `lowest` - The lowest corner of the box.
+    /// * `highest` - The highest one.
     /// * `distances` - The distances to look at.
-    fn crosses(self, bounds: &Bounds, distances: Range<f32>) -> bool {
+    pub fn crosses(self, [lowest, highest]: [Vec3; 2], distances: Range<f32>) -> bool {
         let (mut enter, mut leave) = (distances.start, distances.end);
         for axis in 0..3 {
             let (origin, direction) = (self.origin[axis], self.direction[axis]);
-            let (low, high) = (bounds.low[axis], bounds.high[axis]);
+            let (low, high) = (lowest[axis], highest[axis]);
             if direction == 0.0 {
                 if origin < low || origin > high {
                     return false;
@@ -427,7 +430,7 @@ impl Ray {
     /// * `a` - The first corner of the triangle.
     /// * `b` - The second corner.
     /// * `c` - The third corner.
-    fn distance_to(self, [a, b, c]: [Vec3; 3]) -> Option<f32> {
+    pub fn distance_to(self, [a, b, c]: [Vec3; 3]) -> Option<f32> {
         let (side, other_side) = (b - a, c - a);
         let normal = self.direction.cross(other_side);
         let scale = side.dot(normal);

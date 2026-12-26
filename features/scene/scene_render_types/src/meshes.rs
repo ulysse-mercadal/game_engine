@@ -28,8 +28,8 @@ pub struct Sphere {
     pub radius: f32,
 }
 
-/// What the batches use, by revision of the assets. The next frame takes it from here
-/// instead of sending it again.
+/// What the batches use, by revision of the assets, or by origin for those that change in place.
+/// The next frame takes it from here instead of sending it again.
 #[derive(Default)]
 pub struct Uploads {
     pub meshes: HashMap<u64, Arc<GpuMesh>>,
@@ -62,8 +62,11 @@ pub struct GpuMesh {
     pub index_count: u32,
     /// Around the vertices.
     pub bounds: Sphere,
-    /// Of the asset.
+    /// The [origin](engine_api::Assets::origin) of the asset, which stays the same while its vertices change in
+    /// place.
     pub revision: u64,
+    /// How many [edits](scene_types::Mesh::edits) of the asset are in the vertices.
+    pub edits: u64,
 }
 
 #[repr(C)]
