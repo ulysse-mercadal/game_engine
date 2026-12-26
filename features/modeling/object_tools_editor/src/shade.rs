@@ -1,23 +1,11 @@
 use crate::targets::with_mesh;
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
-use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
-use editor_api::egui::Ui;
-use editor_api::ui_kit::{Entry, tr};
-use editor_api::{
-    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, PanelContext,
-};
-use engine_api::Assets;
+use edit_mesh_types::{Domain, EditMesh, names};
+use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
 use mesh_tools_types::sharp_edges;
-use modeling_editor_types::{InSteps, MenuHead, MenuHeads, OperationMenu, Steps, menus};
-
-/// The choices, in the order of the list.
-const CHOICES: [(&str, Shading); 3] = [
-    ("Flat faces", Shading::Flat),
-    ("Smooth by angle", Shading::SmoothByAngle),
-    ("Smooth everywhere", Shading::Smooth),
-];
+use modeling_editor_types::{InSteps, Steps};
 
 /// Adds the tool.
 ///
@@ -29,38 +17,6 @@ pub fn register(registrar: &mut EditorRegistrar) {
         .unit("°")
         .limits(0.0, 180.0);
     registrar.action(ActionLook::<ShadeObjects>::new("Shade").field(angle));
-    for menu in [&menus::OBJECT, &menus::MESH] {
-        registrar.provide::<MenuHeads>(Box::new(ShadingChoice(menu)));
-    }
-}
-
-/// The choice of how light goes over the selected objects, at the top of a list. It shows the one of the last object.
-struct ShadingChoice(&'static OperationMenu);
-
-impl MenuHead for ShadingChoice {
-    fn menu(&self) -> &'static OperationMenu {
-        self.0
-    }
-
-    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let main = ctx.selection.main();
-        let Some(path) = main.and_then(|main| ctx.world.get::<EditableMesh>(main)) else {
-            return;
-        };
-        let assets = ctx.world.resource::<Assets>();
-        let mesh = assets.and_then(|assets| assets.get::<StoredMesh>(&path.path).cloned());
-        let current = mesh.and_then(|mesh| Shading::of(&mesh.0));
-        Entry::title(ui, tr("Shade"));
-        for (label, shading) in CHOICES {
-            let entry = Entry::new(tr(label)).checked(current == Some(shading));
-            if entry.show(ui).clicked() {
-                ctx.commands.act(&ShadeObjects {
-                    shading,
-                    ..ShadeObjects::default()
-                });
-            }
-        }
-    }
 }
 
 /// How light goes from one face to the next one.
@@ -83,7 +39,7 @@ impl Shading {
     /// # Arguments
     ///
     /// * `mesh` - The mesh.
-    fn of(mesh: &EditMesh) -> Option<Self> {
+    pub fn of(mesh: &EditMesh) -> Option<Self> {
         let marks = |domain, name| {
             let marks = mesh.values::<bool>(domain, name);
             marks.map(|marks| (marks.contains(&true), marks.contains(&false)))
