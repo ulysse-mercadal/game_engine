@@ -1076,3 +1076,104 @@ fn a_normal_is_copied_to_other_faces() {
     undo(&mut window);
     assert!(!is_lit_from_above(&mut window));
 }
+
+/// Edges go along those that they meet once the key that moves them is pressed again.
+#[test]
+fn edges_slide_when_the_key_is_pressed_twice() {
+    let mut window = edit_cube();
+    let before = counts(&mut window);
+    let old = mesh(&mut window);
+    let object = main_object(&mut window);
+    let world = window.state().world();
+    let path = world.get::<EditableMesh>(object).unwrap().path.clone();
+    let mut one = old.as_ref().clone();
+    Selection::of_edges(&one, |edge| edge == 0).write(&mut one);
+    let world = window.state_mut().world_mut();
+    Box::new(ReplaceMesh::new(&path, one)).apply(world).unwrap();
+    window.run_steps(2);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Num2);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(30.0, 10.0));
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(60.0, 40.0));
+    window.hover_at(OVER + vec2(90.0, 70.0));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let last = window.state_mut().session().get::<LastOperation>();
+    assert_eq!(last.unwrap().look.id(), "mesh.slide_edges");
+    assert_eq!(counts(&mut window), before);
+    let [a, b] = old.edges()[0];
+    let new = mesh(&mut window);
+    for end in [a, b] {
+        let moved = new.position(end) - old.position(end);
+        let axes = moved.abs().to_array().into_iter();
+        assert_eq!(axes.filter(|along| *along > 1e-4).count(), 1, "{moved}");
+    }
+}
+
+/// Adds a shape at the origin, and returns it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the user clicks to add it.
+fn add_shape(window: &mut Window, name: &str) -> Entity {
+    window.hover_at(OVER);
+    press(window, Modifiers::SHIFT, Key::A);
+    click(window, name);
+    wait(window);
+    main_object(window)
+}
+
+/// Cuts the mesh of the last object along the others, and returns the area of what is inside. Then the
+/// cut is undone.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `objects` - The objects.
+fn area_in_outlines(window: &mut Window, objects: &[Entity]) -> f32 {
+    window
+        .state_mut()
+        .selection()
+        .select_all(objects.iter().copied());
+    window.run_steps(1);
+    let before = mesh(window);
+    click(window, "Maillage");
+    click(window, "Couper le long du contour des autres objets");
+    let after = mesh(window);
+    let inside: Vec<_> = Selection::of(&after).elements(Domain::Face).collect();
+    assert_eq!(
+        after.count(Domain::Face),
+        before.count(Domain::Face) + inside.len()
+    );
+    undo(window);
+    assert!(Arc::ptr_eq(&mesh(window), &before));
+    let areas = inside.iter().map(|it| after.face_area_normal(*it));
+    areas.map(|area| area.length() / 2.0).sum()
+}
+
+/// The user cuts a cube along what they see of a ball inside of it, then of two balls that overlap. One
+/// of them is mirrored.
+#[test]
+fn a_mesh_is_cut_along_the_outline_of_other_objects() {
+    let mut window = open_modeling();
+    let ball = add_shape(&mut window, "Sphère");
+    let mirrored = add_shape(&mut window, "Icosphère");
+    let world = window.state_mut().world_mut();
+    world.get_mut::<Transform>(ball).unwrap().scale = Vec3::splat(0.4);
+    *world.get_mut::<Transform>(mirrored).unwrap() = Transform {
+        translation: Vec3::Y * 0.05,
+        scale: Vec3::new(-0.4, 0.4, 0.4),
+        ..Transform::default()
+    };
+    let cube = add_shape(&mut window, "Cube");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Period);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    let one = area_in_outlines(&mut window, &[ball, cube]);
+    assert!(one > 0.0 && one < 1.0, "{one}");
+    let both = area_in_outlines(&mut window, &[ball, mirrored, cube]);
+    assert!(both > one && both < one * 1.5, "{both} is not over {one}");
+}

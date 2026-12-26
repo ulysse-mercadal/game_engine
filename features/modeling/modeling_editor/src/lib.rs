@@ -19,6 +19,7 @@ mod object_mode;
 mod objects;
 mod operation_panel;
 mod operations;
+mod outline;
 mod pick;
 mod state;
 mod tool;

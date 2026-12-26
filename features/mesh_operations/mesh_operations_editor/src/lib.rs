@@ -5,10 +5,12 @@ mod align;
 mod auto_merge;
 mod change;
 mod clean;
+mod cut;
 mod elements;
 mod faces;
 mod groups;
 mod marks;
+mod moves;
 mod normals;
 mod open;
 mod remove;
@@ -45,9 +47,11 @@ impl EditorPlugin for MeshOperationsEditor {
             select_by::looks(),
             change::looks(),
             align::looks(),
+            moves::looks(),
             sweep::looks(),
             faces::looks(),
             open::looks(),
+            cut::looks(),
             marks::looks(),
             groups::looks(),
             normals::looks(),

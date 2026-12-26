@@ -5,10 +5,10 @@ use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls};
 use crate::menus::{Line, bar, buttons, context_menu_id, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
-use crate::operations::{Choice, choices, given, set};
+use crate::operations::{Choice, apply, choices, given, set};
 use crate::pick::Picker;
 use crate::state::{Awaited, Edited, Modeling};
-use edit_mesh_types::Domain;
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Ui};
 use editor_api::ui_kit::context_menu;
@@ -197,6 +197,25 @@ fn click(
     }
 }
 
+/// The first of some operations that can be done. `None` if none can.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read and change.
+/// * `next` - The mesh to change, with the ids of the operations.
+pub fn first_possible(ctx: &ToolContext, next: (&EditMesh, &[&str])) -> Option<Choice> {
+    let (mesh, operations) = next;
+    let choices = choices(ctx.world, ctx.extensions);
+    let known = operations.iter();
+    let mut known = known.filter_map(|id| choices.iter().find(|choice| choice.look.id() == *id));
+    let can_be_done = |choice: &&Choice| {
+        let settings = choice.settings(ctx.world, None);
+        let result = settings.map(|it| apply(ctx.world, choice.look.id(), &it, mesh));
+        result.is_some_and(|result| result.is_ok())
+    };
+    known.find(can_be_done).cloned()
+}
+
 /// Starts an operation, or does it at once if it does not follow the mouse.
 ///
 /// # Arguments
@@ -206,7 +225,13 @@ fn click(
 /// * `state` - What the user is doing.
 /// * `edited` - The mesh that they change.
 /// * `choice` - The operation.
-fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, choice: Choice) {
+pub fn start(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    choice: Choice,
+) {
     let kept = ctx.session.get_or_default::<KeptSettings>();
     let Some(mut settings) = choice.settings(ctx.world, Some(kept)) else {
         return;

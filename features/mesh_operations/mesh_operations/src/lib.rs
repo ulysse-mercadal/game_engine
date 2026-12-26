@@ -3,10 +3,12 @@
 mod add;
 mod align;
 mod bevel;
+mod bisect;
 mod clean;
 mod common;
 mod connect_path;
 mod cut;
+mod deform;
 mod delete;
 mod dissolve;
 mod drawing;
@@ -17,16 +19,22 @@ mod fill;
 mod hull;
 mod inset;
 mod intersect;
+mod into_face;
+mod knife;
 mod loops;
 mod marks;
 mod merge;
 mod normals;
+mod offset_loops;
 mod patchwork;
+mod plane;
+mod pull;
 mod ring;
 mod rip;
 mod select;
 mod set_attribute;
 mod slice;
+mod slide;
 mod sort;
 mod sweep;
 mod symmetry;
@@ -39,6 +47,7 @@ pub use add::{
 };
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
 pub use bevel::{BevelEdges, BevelVertices};
+pub use bisect::Bisect;
 pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
     SplitConcave, SplitNonPlanar,
@@ -46,6 +55,7 @@ pub use clean::{
 pub use common::{Compare, Elements};
 pub use connect_path::ConnectPath;
 pub use cut::{LoopCut, Subdivide};
+pub use deform::{PushPull, Randomize, Shear, ToSphere};
 pub use delete::{Delete, Removed};
 pub use dissolve::Dissolve;
 pub use duplicate::{Duplicate, Split};
@@ -59,6 +69,7 @@ pub use fill::{Bridge, Fill};
 pub use hull::ConvexHull;
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};
+pub use knife::{Knife, KnifeLine};
 pub use loops::{CurveLoops, Flatten, FlattenAlong, RelaxLoops, SpaceLoops, ToCircle};
 pub use marks::{
     BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
@@ -68,6 +79,8 @@ pub use normals::{
     AverageNormals, MergeNormals, NormalsFromFaces, PointNormals, PointWay, ResetNormals,
     RotateNormals, SelectByStrength, SetFaceStrength, SetNormals, SmoothNormals, SplitNormals,
 };
+pub use offset_loops::OffsetLoops;
+pub use pull::{ExtrudeAlongNormals, ExtrudeManifold, ExtrudeTo};
 pub use ring::SubdivideRing;
 pub use rip::{Rip, RipExtend};
 pub use select::{
@@ -79,6 +92,7 @@ pub use select::{
     SelectSimilarVertices, SelectUngrouped, Shown, Shrink, Side, VertexTrait,
 };
 pub use set_attribute::{Given, SetAttribute};
+pub use slide::{SlideEdges, SlideVertices};
 pub use sort::{Order, Sort};
 pub use sweep::{ExtrudeRepeat, Spin};
 pub use symmetry::{Half, Meeting, MirrorPlace, MirrorSelected, SnapToSymmetry, Symmetrize};
@@ -127,6 +141,7 @@ impl LogicPlugin for MeshOperations {
             BevelEdges,
             BevelVertices,
             BevelWeight,
+            Bisect,
             Bridge,
             ChangeDiagonal,
             CombineVolumes,
@@ -144,8 +159,11 @@ impl LogicPlugin for MeshOperations {
             DissolveFlat,
             Duplicate,
             Extrude,
+            ExtrudeAlongNormals,
             ExtrudeFaces,
+            ExtrudeManifold,
             ExtrudeRepeat,
+            ExtrudeTo,
             Fill,
             FillHoles,
             Flatten,
@@ -156,6 +174,7 @@ impl LogicPlugin for MeshOperations {
             Inset,
             Intersect,
             InvertSelection,
+            Knife,
             LeaveGroup,
             LoopCut,
             MakeConsistent,
@@ -169,9 +188,12 @@ impl LogicPlugin for MeshOperations {
             MirrorSelected,
             Move,
             NormalsFromFaces,
+            OffsetLoops,
             PointNormals,
             Poke,
             PushAlongNormals,
+            PushPull,
+            Randomize,
             RelaxLoops,
             ResetNormals,
             Resize,
@@ -212,8 +234,11 @@ impl LogicPlugin for MeshOperations {
             SetFaceStrength,
             SetNormals,
             Shade,
+            Shear,
             Shown,
             Shrink,
+            SlideEdges,
+            SlideVertices,
             SmoothInPlace,
             SmoothNormals,
             SmoothVertices,
@@ -233,6 +258,7 @@ impl LogicPlugin for MeshOperations {
             SubdivideRing,
             Symmetrize,
             ToCircle,
+            ToSphere,
             TrianglesToQuads,
             Triangulate,
             Unsubdivide,

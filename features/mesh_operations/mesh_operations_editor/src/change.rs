@@ -16,8 +16,8 @@ pub const MERGE_CLOSER_THAN: &str = "merge_closer_than";
 pub fn looks() -> Vec<OperationLook> {
     let transforms = [move_selected(), rotate(), resize()];
     let transforms = transforms.map(|look| {
-        let look = look.field(spread()).keep(SPREAD);
-        look.field(auto_merge()).keep(MERGE_CLOSER_THAN)
+        let look = with_spread(look).field(auto_merge());
+        look.keep(MERGE_CLOSER_THAN)
     });
     let mut looks = Vec::from(transforms);
     looks.extend([
@@ -85,17 +85,27 @@ fn auto_merge() -> FieldLook {
     distance.decimals(4)
 }
 
-fn spread() -> FieldLook {
-    FieldLook::new(SPREAD, "Around the selection")
+/// Adds the setting that changes what is around the selection.
+///
+/// # Arguments
+///
+/// * `look` - The operation.
+pub fn with_spread(look: OperationLook) -> OperationLook {
+    let spread = FieldLook::new(SPREAD, "Around the selection")
         .field(length("radius", "Radius").at_least(0.0))
-        .field(FieldLook::new("follows_edges", "Along the edges"))
+        .field(FieldLook::new("follows_edges", "Along the edges"));
+    look.field(spread).keep(SPREAD)
 }
 
 fn move_selected() -> OperationLook {
     let entry = mesh("Move").icon(Icon::Move).key(Key::G);
     OperationLook::new("mesh.move")
         .field(length("offset", "Distance"))
-        .entry(entry.follows_mouse())
+        .entry(
+            entry
+                .follows_mouse()
+                .again(&["mesh.slide_edges", "mesh.slide_vertices"]),
+        )
 }
 
 fn rotate() -> OperationLook {
