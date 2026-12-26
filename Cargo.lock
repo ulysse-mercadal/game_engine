@@ -291,6 +291,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "armature_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "armature_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "modeling_editor_types",
+ "skeleton_editor_types",
+ "skeleton_types",
+]
+
+[[package]]
 name = "array_modifier"
 version = "0.1.0"
 dependencies = [
@@ -1738,6 +1764,8 @@ dependencies = [
  "animation",
  "animation_editor",
  "animation_types",
+ "armature_modifier",
+ "armature_modifier_editor",
  "array_modifier",
  "array_modifier_editor",
  "asset_editor",
@@ -1781,12 +1809,16 @@ dependencies = [
  "gizmo_editor",
  "glam",
  "gltf_import",
+ "hook_modifier",
+ "hook_modifier_editor",
  "image",
  "import",
  "import_editor",
  "import_types",
  "inspector_editor",
  "inspector_editor_types",
+ "lattice_modifier",
+ "lattice_modifier_editor",
  "light",
  "light_editor",
  "light_types",
@@ -1794,6 +1826,8 @@ dependencies = [
  "material_editor",
  "material_types",
  "measure_tool_editor",
+ "mesh_deform_modifier",
+ "mesh_deform_modifier_editor",
  "mesh_operations",
  "mesh_operations_editor",
  "mesh_testing",
@@ -1856,6 +1890,8 @@ dependencies = [
  "stats_editor",
  "subdivision_modifier",
  "subdivision_modifier_editor",
+ "surface_deform_modifier",
+ "surface_deform_modifier_editor",
  "surface_smooth_modifier",
  "surface_smooth_modifier_editor",
  "sys-locale",
@@ -1867,6 +1903,9 @@ dependencies = [
  "uv",
  "uv_editor",
  "uv_types",
+ "vertex_points",
+ "vertex_points_editor",
+ "vertex_points_types",
  "warp_modifier",
  "warp_modifier_editor",
  "wave_modifier",
@@ -2913,6 +2952,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "hook_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_tools_types",
+ "modeling_editor_types",
+ "modeling_types",
+ "scene_editor_types",
+ "scene_types",
+ "serde_json",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3235,6 +3304,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "lattice_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "lattice_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "modeling_editor_types",
+ "modeling_types",
+ "scene_types",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3525,6 +3622,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "mesh_deform_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "mesh_deform_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -5156,6 +5277,7 @@ dependencies = [
  "rig_types",
  "scene_editor_types",
  "scene_types",
+ "skeleton_editor_types",
  "skeleton_types",
 ]
 
@@ -5656,6 +5778,16 @@ dependencies = [
  "glam",
  "scene_editor_types",
  "scene_types",
+ "skeleton_editor_types",
+ "skeleton_types",
+]
+
+[[package]]
+name = "skeleton_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
  "skeleton_types",
 ]
 
@@ -5921,6 +6053,30 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
+name = "surface_deform_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "surface_deform_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "editor_api",
+ "engine_api",
+ "glam",
  "modeling_editor_types",
 ]
 
@@ -6529,6 +6685,45 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vertex_points"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+ "modeling_types",
+ "scene_types",
+ "vertex_points_types",
+]
+
+[[package]]
+name = "vertex_points_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_tools_types",
+ "modeling_editor_types",
+ "modeling_types",
+ "scene_editor_types",
+ "scene_types",
+ "vertex_points_types",
+]
+
+[[package]]
+name = "vertex_points_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "scene_types",
+]
 
 [[package]]
 name = "walkdir"

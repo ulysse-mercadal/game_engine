@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps, ancestors, several_with_mesh};
+use crate::targets::several_with_mesh;
 use crate::{line, provide, shortcut};
 use bevy_reflect::Reflect;
 use editor_api::egui::{Key, Modifiers};
@@ -6,7 +6,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, DespawnAll};
-use modeling_editor_types::menus;
+use modeling_editor_types::{InSteps, Steps, ancestors, menus};
 
 /// Adds the tool.
 ///

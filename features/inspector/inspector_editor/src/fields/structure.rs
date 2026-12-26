@@ -32,6 +32,8 @@ pub(super) fn edit_fields(
         _ => &[],
     };
     let type_of = |name: &str| field_type(owner.info, name);
+    let is_shown = |name: &str| !looks.iter().any(|look| look.is_hidden && look.name == name);
+    let fields = fields.iter_mut().filter(|(name, _)| is_shown(name));
     let parts = named_parts(fields, names, groups);
     edit_named(ui, parts, owner, looks, type_of)
 }
@@ -51,7 +53,7 @@ pub(super) enum Part<'a> {
 /// * `names` - Those of the fields, in the order of the code.
 /// * `groups` - Those that show together.
 pub(super) fn named_parts<'a>(
-    fields: &'a mut Map<String, Value>,
+    fields: impl IntoIterator<Item = (&'a String, &'a mut Value)>,
     names: &[&str],
     groups: &[FieldGroup],
 ) -> Vec<Part<'a>> {

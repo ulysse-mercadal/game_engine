@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps, with_mesh};
+use crate::targets::with_mesh;
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
@@ -8,7 +8,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity, World};
 use engine_api::{CommandError, SetComponent};
 use glam::{DVec3, Vec3};
-use modeling_editor_types::{Cursor, OperationMenu, menus};
+use modeling_editor_types::{Cursor, InSteps, OperationMenu, Steps, menus};
 use scene_types::Transform;
 use std::collections::HashSet;
 

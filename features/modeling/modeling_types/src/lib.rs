@@ -3,6 +3,7 @@
 
 mod edited;
 mod files;
+mod memory;
 mod modified;
 mod modifier;
 mod operation;
@@ -14,6 +15,7 @@ mod step;
 
 pub use edited::{EditedMesh, MeshInEdit};
 pub use files::{MeshFile, MeshFiles};
+pub use memory::Memory;
 pub use modified::{ApplyModifier, Modified, ModifiedMeshes, modifiers_of};
 pub use modifier::{
     Modifier, ModifierError, ModifierKind, ModifierSettings, Modifiers, Places, StackedModifier,

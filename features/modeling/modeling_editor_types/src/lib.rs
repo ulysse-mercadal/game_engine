@@ -1,6 +1,7 @@
 //! What the plugins that bring modifiers and operations tell to the workspace of modeling.
 
 mod actions;
+mod binding;
 mod cursor;
 mod kept;
 mod last;
@@ -14,8 +15,10 @@ mod quiet;
 mod running;
 mod sketch;
 mod start_motion;
+mod steps;
 
 pub use actions::MakeMeshEditable;
+pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings};
 pub use cursor::{CopiedNormal, Cursor};
 pub use kept::KeptSettings;
 pub use last::LastOperation;
@@ -31,9 +34,10 @@ pub use operation::{
     Given, OperationEntry, OperationLook, OperationLooks, OperationMenu, Target, menus,
 };
 pub use quiet::Quiet;
-pub use running::{RunningOperation, apply_operation, find_operation};
+pub use running::{RunningOperation, apply_operation, find_operation, missing};
 pub use sketch::Sketch;
 pub use start_motion::{HeldAxis, StartMotion};
+pub use steps::{InSteps, NewModifier, Steps, Stored, ancestors};
 
 /// Id of the workspace.
 pub const MODELING: &str = "modeling";

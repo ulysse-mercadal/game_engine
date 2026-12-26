@@ -789,6 +789,28 @@ fn a_closed_modifier_tells_its_error() {
     assert_eq!(told(&window, "Booléen").unwrap(), error);
 }
 
+#[test]
+fn vertices_are_hooked_with_keys_and_a_button_takes_it_back() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::COMMAND, Key::H);
+    click(&mut window, "Accrocher à un nouvel objet");
+    wait(&mut window);
+    assert_eq!(main_object(&mut window), object);
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    let world = window.state().world();
+    let hook = find(world, "Crochet");
+    assert_eq!(world.sources::<ChildOf>(object).len(), 1);
+    assert!(world.is_alive(hook));
+    click(&mut window, "Délier");
+    window.run_steps(2);
+    assert!(is_shown(&window, "Lier"));
+    undo(&mut window);
+    undo(&mut window);
+    assert!(window.state().world().sources::<ChildOf>(object).is_empty());
+}
+
 /// Where the 3D cursor is.
 ///
 /// # Arguments
