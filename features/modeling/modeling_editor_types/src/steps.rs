@@ -1,68 +1,14 @@
-//! Changes that need to see what the ones before them did.
-
+use crate::Quiet;
 use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh};
-use editor_api::ui_kit::tr;
-use editor_api::{ActionContext, ActionError};
-use engine_api::ecs::{ChildOf, Entity, World};
+use engine_api::ecs::{ChildOf, Entity, Value, World};
 use engine_api::{
     Assets, Batch, Command, CommandError, DespawnAll, Duplicate, RemoveComponent, SetComponent,
+    Spawn,
 };
 use glam::Affine3A;
-use modeling_editor_types::Quiet;
-use modeling_types::{MakeEditable, OwnMeshes, StackedModifier, is_shared};
-use scene_types::{MeshInstance, Transform};
-use std::collections::HashSet;
+use modeling_types::{MakeEditable, OwnMeshes, StackedModifier, is_shared, modifiers_of};
+use scene_types::{Name, Transform};
 use std::sync::Arc;
-
-/// The objects that an action is for, without those that have no mesh. Each one is there once.
-///
-/// # Arguments
-///
-/// * `ctx` - What the action knows.
-/// * `given` - Those of its settings. The selected ones if there is none.
-///
-/// # Errors
-///
-/// Fails if none has a mesh, or if one is gone.
-pub fn with_mesh(ctx: &ActionContext, given: &[Entity]) -> Result<Vec<Entity>, ActionError> {
-    let mut objects = ctx.objects(given)?;
-    let mut known = HashSet::new();
-    objects.reverse();
-    objects.retain(|object| {
-        let is_edited = ctx.world.get::<EditableMesh>(*object).is_some();
-        let has_mesh = is_edited || ctx.world.get::<MeshInstance>(*object).is_some();
-        has_mesh && known.insert(*object)
-    });
-    objects.reverse();
-    match objects.is_empty() {
-        true => Err(ActionError::new(tr("The object has no mesh"))),
-        false => Ok(objects),
-    }
-}
-
-/// The same for an action between the last object and the others.
-///
-/// # Arguments
-///
-/// * `ctx` - What the action knows.
-/// * `given` - Those of its settings. The selected ones if there is none.
-///
-/// # Errors
-///
-/// Fails if the last one has no mesh, if it is alone, or if one is gone.
-pub fn several_with_mesh(
-    ctx: &ActionContext,
-    given: &[Entity],
-) -> Result<Vec<Entity>, ActionError> {
-    let objects = with_mesh(ctx, given)?;
-    if ctx.objects(given)?.last() != objects.last() {
-        return Err(ActionError::new(tr("The object has no mesh")));
-    }
-    match objects.len() {
-        1 => Err(ActionError::new(tr("Select several objects first"))),
-        _ => Ok(objects),
-    }
-}
 
 /// The objects above another one, the closest first.
 ///
@@ -115,6 +61,16 @@ where
     fn targets(&self) -> Vec<Entity> {
         self.objects.clone()
     }
+}
+
+/// A modifier to give to an object.
+pub struct NewModifier {
+    /// What the user reads.
+    pub name: String,
+    /// Id of its component.
+    pub component: &'static str,
+    /// Those that are missing have their usual value.
+    pub settings: Value,
 }
 
 /// The mesh of an object, with the path where it is saved.
@@ -191,6 +147,54 @@ impl Steps<'_> {
         self.run(ReplaceMesh::new(path, mesh)).map(drop)
     }
 
+    /// Adds an object, and returns it.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - Its components.
+    ///
+    /// # Errors
+    ///
+    /// Fails if one of them cannot be added.
+    pub fn add(&mut self, object: Spawn) -> Result<Entity, CommandError> {
+        let added = self.run(object)?;
+        let none = || CommandError::new("the object cannot be added");
+        added.first().copied().ok_or_else(none)
+    }
+
+    /// Gives a modifier to an object, before the others or after them.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `modifier` - The modifier.
+    /// * `is_first` - Whether it comes before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the plugin of the modifier is gone, or if it refuses the settings.
+    pub fn add_modifier(
+        &mut self,
+        object: Entity,
+        modifier: NewModifier,
+        is_first: bool,
+    ) -> Result<Entity, CommandError> {
+        let others = modifiers_of(self.world, object).into_iter();
+        let orders = others.filter_map(|it| Some(self.world.get::<StackedModifier>(it)?.order));
+        let order = match is_first {
+            true => orders.min().map_or(0, |first| first - 1),
+            false => orders.max().map_or(0, |last| last + 1),
+        };
+        let mut added = Spawn::default()
+            .with(&Name(modifier.name))
+            .with(&ChildOf(object))
+            .with(&StackedModifier { order });
+        added
+            .0
+            .push((modifier.component.to_owned(), modifier.settings));
+        self.add(added)
+    }
+
     /// What is directly below an object, apart from its modifiers.
     ///
     /// # Arguments
@@ -241,10 +245,12 @@ impl Steps<'_> {
             let transform = transform.ok_or_else(|| CommandError::new("the object is flat"))?;
             self.run(SetComponent::new(object, &transform))?;
         }
-        match parent {
-            Some(parent) => self.run(SetComponent::new(object, &ChildOf(parent)))?,
-            None => self.run(RemoveComponent::new::<ChildOf>(object))?,
-        };
+        let is_inside = self.world.get::<ChildOf>(object).is_some();
+        if let Some(parent) = parent {
+            self.run(SetComponent::new(object, &ChildOf(parent)))?;
+        } else if is_inside {
+            self.run(RemoveComponent::new::<ChildOf>(object))?;
+        }
         Ok(())
     }
 

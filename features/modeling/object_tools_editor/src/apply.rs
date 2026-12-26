@@ -1,5 +1,5 @@
 use crate::reset::without;
-use crate::steps::{InSteps, Steps, ancestors, with_mesh};
+use crate::targets::with_mesh;
 use crate::{line, provide, shortcut};
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditableMesh;
@@ -9,7 +9,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, SetComponent};
 use glam::Affine3A;
-use modeling_editor_types::{OperationMenu, menus};
+use modeling_editor_types::{InSteps, OperationMenu, Steps, ancestors, menus};
 use modeling_types::is_shared;
 use scene_types::Transform;
 

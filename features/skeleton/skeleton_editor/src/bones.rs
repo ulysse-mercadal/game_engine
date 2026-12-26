@@ -1,12 +1,12 @@
 //! Draws bones as long as something of their model is selected.
 
-use crate::View;
 use editor_api::WorldView;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use glam::Vec3;
 use scene_editor_types::{Mark, ViewMark};
 use scene_types::GlobalTransform;
+use skeleton_editor_types::SceneLinks;
 use skeleton_types::{
     Binding, Skeleton, SkeletonBone, Skin, bone_ends, find_around, whole_skeleton,
 };
@@ -34,7 +34,7 @@ impl ViewMark for BoneMarks {
 /// * `world` - The scene.
 /// * `entity` - The object.
 fn bones_of(world: WorldView, entity: Entity) -> Vec<Entity> {
-    let links = View(world);
+    let links = SceneLinks(world);
     let mut bones = whole_skeleton(&links, entity);
     let names = bone_names(world, entity);
     let names = names.iter().map(String::as_str);
@@ -68,7 +68,7 @@ fn bone_names(world: WorldView, entity: Entity) -> Vec<String> {
 /// * `world` - The scene.
 /// * `entity` - The bone.
 fn lines(world: WorldView, entity: Entity) -> Vec<[Vec3; 2]> {
-    let links = View(world);
+    let links = SceneLinks(world);
     let place = |entity| world.get::<GlobalTransform>(entity).map(|it| it.position());
     let Some(start) = place(entity) else {
         return Vec::new();

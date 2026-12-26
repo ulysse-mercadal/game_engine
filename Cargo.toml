@@ -88,6 +88,8 @@ notes_editor = { path = "features/notes/notes_editor" }
 notes_types = { path = "features/notes/notes_types" }
 object_tools_editor = { path = "features/modeling/object_tools_editor" }
 modeling_types = { path = "features/modeling/modeling_types" }
+armature_modifier = { path = "features/modifiers/armature_modifier" }
+armature_modifier_editor = { path = "features/modifiers/armature_modifier_editor" }
 array_modifier = { path = "features/modifiers/array_modifier" }
 array_modifier_editor = { path = "features/modifiers/array_modifier_editor" }
 bevel_modifier = { path = "features/modifiers/bevel_modifier" }
@@ -106,6 +108,12 @@ displace_modifier = { path = "features/modifiers/displace_modifier" }
 displace_modifier_editor = { path = "features/modifiers/displace_modifier_editor" }
 free_deform_modifier = { path = "features/modifiers/free_deform_modifier" }
 free_deform_modifier_editor = { path = "features/modifiers/free_deform_modifier_editor" }
+hook_modifier = { path = "features/modifiers/hook_modifier" }
+hook_modifier_editor = { path = "features/modifiers/hook_modifier_editor" }
+lattice_modifier = { path = "features/modifiers/lattice_modifier" }
+lattice_modifier_editor = { path = "features/modifiers/lattice_modifier_editor" }
+mesh_deform_modifier = { path = "features/modifiers/mesh_deform_modifier" }
+mesh_deform_modifier_editor = { path = "features/modifiers/mesh_deform_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }
 mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
 normal_edit_modifier = { path = "features/modifiers/normal_edit_modifier" }
@@ -120,6 +128,8 @@ solidify_modifier = { path = "features/modifiers/solidify_modifier" }
 solidify_modifier_editor = { path = "features/modifiers/solidify_modifier_editor" }
 subdivision_modifier = { path = "features/modifiers/subdivision_modifier" }
 subdivision_modifier_editor = { path = "features/modifiers/subdivision_modifier_editor" }
+surface_deform_modifier = { path = "features/modifiers/surface_deform_modifier" }
+surface_deform_modifier_editor = { path = "features/modifiers/surface_deform_modifier_editor" }
 surface_smooth_modifier = { path = "features/modifiers/surface_smooth_modifier" }
 surface_smooth_modifier_editor = { path = "features/modifiers/surface_smooth_modifier_editor" }
 triangulate_modifier = { path = "features/modifiers/triangulate_modifier" }
@@ -166,6 +176,7 @@ shader_pass = { path = "features/shader_pass/shader_pass" }
 
 skeleton = { path = "features/skeleton/skeleton" }
 skeleton_editor = { path = "features/skeleton/skeleton_editor" }
+skeleton_editor_types = { path = "features/skeleton/skeleton_editor_types" }
 skeleton_types = { path = "features/skeleton/skeleton_types" }
 uv = { path = "features/uv/uv" }
 uv_editor = { path = "features/uv/uv_editor" }

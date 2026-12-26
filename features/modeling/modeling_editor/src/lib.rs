@@ -26,6 +26,7 @@ mod pick;
 mod state;
 mod tool;
 mod toolbar;
+mod wires;
 
 use asset_editor_types::AssetKinds;
 use editor_api::ui_kit::{Icon, Language};
@@ -36,11 +37,13 @@ use editor_api::{
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
-use modeling_editor_types::{MODELING, MenuActions, MeshTools, ModifierLooks, OperationLooks};
+use modeling_editor_types::{
+    MODELING, MenuActions, MeshTools, ModifierBindings, ModifierLooks, OperationLooks,
+};
 use modifiers_panel::ModifiersPanel;
 use operation_panel::OperationPanel;
 use render_api::Pipeline;
-use scene_editor_types::{ViewOverlay, ViewOverlays, ViewTools};
+use scene_editor_types::{ViewMarks, ViewOverlay, ViewOverlays, ViewTools};
 use std::sync::Arc;
 use tool::ModelingTool;
 use toolbar::EditModes;
@@ -71,6 +74,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.extension_point::<MenuActions>();
         registrar.extension_point::<MeshTools>();
         registrar.extension_point::<ModifierLooks>();
+        registrar.extension_point::<ModifierBindings>();
         cursor::register(registrar);
         registrar.extension_point::<ValueEditors>();
         registrar.extension_point::<ObjectTitles>();
@@ -78,6 +82,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ToolbarParts>(Box::new(EditModes));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
+        registrar.provide::<ViewMarks>(Box::new(wires::WireMarks));
         registrar.provide::<ViewOverlays>(Box::new(cage()));
         let file = FieldLook::new("path", "File").kind(FieldKind::File(MeshKind::ID));
         let source = ComponentLook::new("edit_mesh.source", Icon::Mesh);

@@ -196,13 +196,16 @@ impl MeshRays {
                     waiting.extend(halves);
                 }
                 Inside::Triangles(range) => {
-                    for triangle in &self.triangles[range.clone()] {
+                    let points = self.triangles[range.clone()].iter();
+                    let points = points.map(|triangle| {
                         let point = triangle.nearest(place);
-                        let far = point.place.distance_squared(place);
-                        if far < closest || nearest.is_none() && far <= closest {
-                            closest = far;
-                            nearest = Some(point);
-                        }
+                        (point.place.distance_squared(place), point)
+                    });
+                    let found = points.min_by(|one, other| one.0.total_cmp(&other.0));
+                    let is_closer = |far: f32| far < closest || nearest.is_none() && far <= closest;
+                    if let Some((far, point)) = found.filter(|(far, _)| is_closer(*far)) {
+                        closest = far;
+                        nearest = Some(point);
                     }
                 }
             }

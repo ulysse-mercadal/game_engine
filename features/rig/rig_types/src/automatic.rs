@@ -1,8 +1,6 @@
 use edit_mesh_types::{Domain, EditMesh, EditMeshError, Weight, Weights};
 use glam::{Affine3A, Vec3};
-use mesh_tools_types::Surface;
-use std::num::NonZero;
-use std::thread;
+use mesh_tools_types::{Surface, in_parallel};
 
 /// A bone, for the vertices around it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -76,7 +74,7 @@ pub fn automatic_weights(
         _ => 0.0,
     });
     let pulls: Vec<_> = pulls.collect();
-    let heat = spread_all(bones.len(), |bone| {
+    let heat = in_parallel(bones.len(), |bone| {
         let sources = closest.iter().map(|near| {
             let is_near = near.iter().any(|it| it.bone == bone);
             if is_near {
@@ -88,29 +86,6 @@ pub fn automatic_weights(
         surface.spread(&pulls, &sources.collect::<Vec<_>>())
     });
     merge(mesh, bones, &heat)
-}
-
-/// Does the work of each bone, several at once.
-///
-/// # Arguments
-///
-/// * `count` - How many bones there are.
-/// * `spread` - Gives the heat of every vertex for a bone.
-fn spread_all(count: usize, spread: impl Fn(usize) -> Vec<f64> + Sync) -> Vec<Vec<f64>> {
-    let mut heat = vec![Vec::new(); count];
-    let threads = thread::available_parallelism().map_or(1, NonZero::get);
-    let size = count.div_ceil(threads).max(1);
-    thread::scope(|scope| {
-        for (part, results) in heat.chunks_mut(size).enumerate() {
-            let spread = &spread;
-            scope.spawn(move || {
-                for (index, result) in results.iter_mut().enumerate() {
-                    *result = spread(part * size + index);
-                }
-            });
-        }
-    });
-    heat
 }
 
 /// Puts the weights of the bones with the groups that the mesh already has.

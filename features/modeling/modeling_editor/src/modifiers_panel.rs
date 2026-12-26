@@ -1,6 +1,7 @@
 use crate::mesh_actions::GiveOwnMesh;
 use crate::modifier_actions::{
-    AddModifier, ApplyOneModifier, EnableModifier, MoveModifier, RemoveModifier, SetModifier,
+    AddModifier, ApplyOneModifier, BindModifier, EnableModifier, MoveModifier, RemoveModifier,
+    SetModifier, binding,
 };
 use crate::objects;
 use edit_mesh_types::EditableMesh;
@@ -10,7 +11,7 @@ use editor_api::ui_kit::{
 };
 use editor_api::{ActionSettings, GameState, Looks, Panel, PanelContext, WorldView};
 use engine_api::Extensions;
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::{ChildOf, Entity, Value};
 use inspector_editor_types::{About, edit_value, object_title, value_summary};
 use modeling_editor_types::{MakeMeshEditable, ModifierLook, ModifierLooks};
 use modeling_types::{MeshFile, MeshFiles, ModifiedMeshes, Modifiers, StackedModifier};
@@ -401,7 +402,9 @@ fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'st
         component: descriptor,
         look: ctx.looks.get(component),
     };
-    let Some(change) = edit_value(ui, ctx, &mut value, about) else {
+    let change = edit_value(ui, ctx, &mut value, about);
+    bind_button(ui, ctx, modifier, component, &value);
+    let Some(change) = change else {
         return;
     };
     let set = SetModifier {
@@ -411,6 +414,44 @@ fn fields(ui: &mut Ui, ctx: &mut PanelContext, modifier: Entity, component: &'st
     match change.gesture {
         Some(gesture) => ctx.commands.act_during(gesture, &set),
         None => ctx.commands.act(&set),
+    }
+}
+
+/// The button that binds a modifier to the object that it follows, or takes it back.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `modifier` - The modifier.
+/// * `component` - The component that holds its settings.
+/// * `settings` - Its settings.
+fn bind_button(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    modifier: Entity,
+    component: &str,
+    settings: &Value,
+) {
+    let Some(binding) = binding(ctx.extensions, component) else {
+        return;
+    };
+    if (binding.target)(settings).is_none() {
+        return caption(ui, tr("Choose the object to follow first"));
+    }
+    let is_bound = (binding.is_bound)(settings);
+    let label = if is_bound { tr("Unbind") } else { tr("Bind") };
+    ui.add_space(4.0);
+    if Button::new(label)
+        .icon(Icon::Link)
+        .wide()
+        .show(ui)
+        .clicked()
+    {
+        ctx.commands.act(&BindModifier {
+            modifier,
+            is_bound: !is_bound,
+        });
     }
 }
 

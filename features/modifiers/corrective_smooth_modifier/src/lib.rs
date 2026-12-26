@@ -4,8 +4,8 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use glam::{Quat, Vec3};
-use mesh_tools_types::{group_weights, local_turn, smooth};
+use glam::Vec3;
+use mesh_tools_types::{group_weights, smooth, surface_turns};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -76,41 +76,16 @@ impl Modifier for CorrectiveSmooth {
             smoothed
         };
         let [rest, now] = [details, mesh.positions()].map(smoothed);
+        let turns = surface_turns(&rest, &now, &topology);
         let weights = group_weights(mesh, &self.group);
         let mut corrected = mesh.clone();
         let vertices = (0..mesh.count(Domain::Vertex) as u32).zip(corrected.positions_mut());
         for (vertex, position) in vertices {
             let detail = details[vertex as usize] - rest.position(vertex);
-            let turned = turn(&rest, &now, &topology, vertex) * detail;
+            let turned = turns[vertex as usize] * detail;
             let end = now.position(vertex) + turned;
             *position = position.lerp(end, weights[vertex as usize]);
         }
         Ok(corrected)
     }
-}
-
-/// How the surface around a vertex turned between two meshes.
-///
-/// # Arguments
-///
-/// * `rest` - The first one.
-/// * `now` - The second one.
-/// * `topology` - The one of both.
-/// * `vertex` - The vertex.
-fn turn(rest: &EditMesh, now: &EditMesh, topology: &Topology, vertex: u32) -> Quat {
-    let edges = topology.vertex_edges(vertex).iter();
-    let edges = edges.map(|edge| {
-        let other = rest.edges()[*edge as usize];
-        let other = if other[0] == vertex {
-            other[1]
-        } else {
-            other[0]
-        };
-        let along =
-            |mesh: &EditMesh| (mesh.position(other) - mesh.position(vertex)).normalize_or_zero();
-        (along(rest), along(now), 1.0)
-    });
-    let faces = topology.vertex_faces(vertex);
-    let faces = faces.map(|face| (rest.face_normal(face), now.face_normal(face), 1.0));
-    local_turn(edges.chain(faces))
 }

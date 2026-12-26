@@ -18,7 +18,7 @@ use std::sync::Arc;
 ///
 /// * `session` - The editor.
 /// * `actions` - The actions with their settings.
-fn run(session: &mut Session, actions: &[(&str, Value)]) -> String {
+pub fn run(session: &mut Session, actions: &[(&str, Value)]) -> String {
     let actions = actions.iter();
     let actions =
         actions.map(|(action, settings)| json!({ "action": action, "settings": settings }));
@@ -38,7 +38,7 @@ fn run(session: &mut Session, actions: &[(&str, Value)]) -> String {
 /// * `session` - The editor.
 /// * `name` - What it is called.
 /// * `transform` - Where it is.
-fn add_cube(session: &mut Session, name: &str, transform: Value) -> Entity {
+pub fn add_cube(session: &mut Session, name: &str, transform: Value) -> Entity {
     let cube = json!({ "kind": "mesh.add_cube", "name": name, "transform": transform });
     run(session, &[("mesh.add", cube)]);
     find(session.window.state().world(), name)
@@ -49,7 +49,7 @@ fn add_cube(session: &mut Session, name: &str, transform: Value) -> Entity {
 /// # Arguments
 ///
 /// * `objects` - The objects.
-fn all<const N: usize>(objects: [Entity; N]) -> Vec<String> {
+pub fn all<const N: usize>(objects: [Entity; N]) -> Vec<String> {
     objects.iter().map(|object| format!("{object:?}")).collect()
 }
 
@@ -85,7 +85,7 @@ fn seen(session: &Session, object: Entity) -> Vec<Vec3> {
 ///
 /// * `session` - The editor.
 /// * `object` - The object.
-fn place(session: &Session, object: Entity) -> Affine3A {
+pub fn place(session: &Session, object: Entity) -> Affine3A {
     let world = session.window.state().world();
     world.get::<GlobalTransform>(object).unwrap().affine
 }

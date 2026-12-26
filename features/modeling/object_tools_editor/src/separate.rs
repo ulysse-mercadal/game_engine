@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps, with_mesh};
+use crate::targets::with_mesh;
 use crate::{line, provide, shortcut};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
@@ -9,7 +9,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity};
 use engine_api::{Assets, CommandError, SetComponent};
 use mesh_tools_types::{Kept, Selection, parts, split};
-use modeling_editor_types::{MenuAction, OperationMenu, WorkOn, menus};
+use modeling_editor_types::{InSteps, MenuAction, OperationMenu, Steps, WorkOn, menus};
 use modeling_types::free_paths;
 use scene_types::Name;
 use std::collections::BTreeSet;
