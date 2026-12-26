@@ -1,5 +1,5 @@
 use glam::{Vec2, Vec3};
-use scene_types::Vertex;
+use scene_types::{Vertex, color_of, light_of};
 
 /// A triangle with what its corners have.
 #[derive(Clone, Copy)]
@@ -43,12 +43,18 @@ impl Triangle {
             values.map(|(value, share)| value * share).sum()
         };
         let normal = sum(|corner| corner.normal.into());
+        let light = sum(|corner| {
+            let [red, green, blue, _] = corner.color;
+            light_of([red, green, blue])
+        });
+        let [red, green, blue] = color_of(light);
         Vertex {
             position: sum(|corner| corner.position.into()).to_array(),
             normal: normal.normalize_or_zero().to_array(),
             uv: sum(|corner| Vec2::from(corner.uv).extend(0.0))
                 .truncate()
                 .to_array(),
+            color: [red, green, blue, u8::MAX],
         }
     }
 }
@@ -105,6 +111,7 @@ mod tests {
             position: [uv[0], 0.0, uv[1]],
             normal: [0.0, 1.0, 0.0],
             uv,
+            color: Vertex::WHITE,
         }
     }
 

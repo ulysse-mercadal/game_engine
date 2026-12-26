@@ -19,7 +19,7 @@ use serde::Deserialize;
 const COLOR: &str = "color";
 const DEPTH: &str = "depth";
 const LABEL: Option<&str> = Some("weights of a bone");
-const WEIGHT: [VertexAttribute; 1] = vertex_attr_array![7 => Float32];
+const WEIGHT: [VertexAttribute; 1] = vertex_attr_array![8 => Float32];
 
 /// Creates a [`WeightsNode`].
 pub struct WeightsKind;

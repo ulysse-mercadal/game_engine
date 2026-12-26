@@ -3,6 +3,8 @@ struct SurfaceInput {
     /// Of the front side, with a length of 1.
     normal: vec3f,
     uv: vec2f,
+    /// The one of the mesh, as light. It multiplies the one of the material.
+    color: vec3f,
 }
 
 struct SurfaceOutput {
@@ -66,7 +68,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
     let emission = textureSample(emission_image, emission_sampler, in.uv).rgb;
     let opacity = material.opacity * color.a;
     return SurfaceOutput(
-        material.color * color.rgb,
+        material.color * color.rgb * in.color,
         relief(in, vec3f(slope * material.relief, height)),
         material.roughness * shine.g,
         material.metallic * shine.b,

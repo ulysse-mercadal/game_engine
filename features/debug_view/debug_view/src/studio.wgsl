@@ -99,13 +99,13 @@ fn shown(color: vec3f) -> vec3f {
 /// The surface in the light of the studio, whatever the lights of the scene.
 @fragment
 fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
-    var point = surface(SurfaceInput(in.position, unit(in.normal), in.uv));
+    var point = surface(SurfaceInput(in.position, unit(in.normal), in.uv, in.color));
     if !point.visible {
         discard;
     }
     if studio.clay.a > 0.0 {
         point = SurfaceOutput(
-            studio.clay.rgb, unit(in.normal), 1.0, 0.0, 1.0, vec3f(0.0), 1.0, true,
+            studio.clay.rgb * in.color, unit(in.normal), 1.0, 0.0, 1.0, vec3f(0.0), 1.0, true,
         );
     }
     let normal = point.normal * select(-1.0, 1.0, is_front);

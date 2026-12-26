@@ -43,11 +43,30 @@ impl PartialEq for Mesh {
 engine_api::asset!(Mesh, "scene.mesh");
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub uv: [f32; 2],
+    /// Multiplies the light that the material gives back, as it is written for a screen. White leaves the material as it is.
+    /// The last number does nothing.
+    pub color: [u8; 4],
+}
+
+impl Vertex {
+    /// The color that leaves the material as it is.
+    pub const WHITE: [u8; 4] = [u8::MAX; 4];
+}
+
+impl Default for Vertex {
+    fn default() -> Self {
+        Self {
+            position: [0.0; 3],
+            normal: [0.0; 3],
+            uv: [0.0; 2],
+            color: Self::WHITE,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -117,7 +136,7 @@ impl Mesh {
         }
     }
 
-    /// The same as [`move_vertices`](Self::move_vertices), for vertices that also have other texture coordinates.
+    /// The same as [`move_vertices`](Self::move_vertices), for vertices that also have other texture coordinates or another color.
     ///
     /// # Arguments
     ///
@@ -235,6 +254,7 @@ impl Mesh {
                         .to_array(),
                     normal: normal.to_array(),
                     uv: [u, v],
+                    color: Vertex::WHITE,
                 }
             }));
             let triangles = [0, 1, 2, 0, 2, 3].map(|corner| first + corner);
@@ -261,6 +281,7 @@ impl Mesh {
                     position: (normal * radius).to_array(),
                     normal: normal.to_array(),
                     uv,
+                    color: Vertex::WHITE,
                 });
             }
         }
