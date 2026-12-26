@@ -241,8 +241,13 @@ The menus over the view and the tab `Mask` change the whole mesh at once:
 | Alt+H | Show everything |
 | Page Up, Page Down | Show more, or less |
 
-All of it stays with the mesh. A plugin adds a command with the extension point `SculptCommands`, and the ones that come
-with the editor are in `sculpt_commands_editor`.
+The block `Automatic protection` of the brush keeps a part of the surface for as long as a stroke lasts, without a mask:
+only the part of the mesh or the group where the stroke starts, the borders, the hollows or the bumps, or what looks
+elsewhere. A plugin adds a protection with the extension point `SculptGuards`, and the ones that come with the editor
+are in `sculpt_guards_editor`.
+
+What the commands change stays with the mesh. A plugin adds a command with the extension point `SculptCommands`, and
+the ones that come with the editor are in `sculpt_commands_editor`.
 
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.

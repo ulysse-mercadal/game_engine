@@ -204,6 +204,7 @@ sculpt_brushes_editor = { path = "features/sculpt/sculpt_brushes_editor" }
 sculpt_commands_editor = { path = "features/sculpt/sculpt_commands_editor" }
 sculpt_editor = { path = "features/sculpt/sculpt_editor" }
 sculpt_editor_types = { path = "features/sculpt/sculpt_editor_types" }
+sculpt_guards_editor = { path = "features/sculpt/sculpt_guards_editor" }
 sculpt_types = { path = "features/sculpt/sculpt_types" }
 sculpt_view = { path = "features/sculpt/sculpt_view" }
 shader_pass = { path = "features/shader_pass/shader_pass" }
