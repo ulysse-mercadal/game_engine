@@ -3,6 +3,7 @@ use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::{Entity, Resource};
 use glam::Vec3;
 use render_api::wgpu::Buffer;
+use scene_types::Transparency;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -21,6 +22,9 @@ pub struct SceneMeshes {
     /// whole mesh.
     pub levels: Vec<u8>,
     pub batches: Vec<Batch>,
+    /// What is seen through and [shown](Batch::shown): the place of its batch, and its instance. The furthest ones
+    /// are first.
+    pub blended: Vec<(usize, u32)>,
     pub uploads: Uploads,
 }
 
@@ -88,6 +92,13 @@ impl GpuMesh {
     pub fn triangles(&self, level: u8) -> Range<u32> {
         let level = self.levels.get(usize::from(level));
         level.map_or(0..self.index_count, |level| level.indices.clone())
+    }
+}
+
+impl Batch {
+    /// Whether what is behind shows through.
+    pub fn is_blended(&self) -> bool {
+        self.material.transparency == Transparency::Blended
     }
 }
 

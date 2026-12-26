@@ -14,6 +14,8 @@ struct SurfaceOutput {
     /// How much ambient light reaches the point.
     occlusion: f32,
     emission: vec3f,
+    /// How much it hides what is behind. 1 unless the material is blended.
+    opacity: f32,
     /// Nothing must be drawn there if false.
     visible: bool,
 }
@@ -24,6 +26,7 @@ struct Material {
     emission: vec3f,
     metallic: f32,
     opacity: f32,
+    /// Nothing is drawn where the opacity is lower. Negative if what is behind shows through.
     cutoff: f32,
     /// 0 without an image of normals.
     relief: f32,
@@ -57,6 +60,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
     let direction = textureSample(normal_image, normal_sampler, in.uv).xyz * 2.0 - 1.0;
     let occlusion = textureSample(occlusion_image, occlusion_sampler, in.uv).r;
     let emission = textureSample(emission_image, emission_sampler, in.uv).rgb;
+    let opacity = material.opacity * color.a;
     return SurfaceOutput(
         material.color * color.rgb,
         relief(in, vec3f(direction.xy * material.relief, direction.z)),
@@ -64,7 +68,8 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
         material.metallic * shine.b,
         mix(1.0, occlusion, material.occlusion),
         material.emission * emission,
-        material.opacity * color.a >= material.cutoff,
+        select(1.0, saturate(opacity), material.cutoff < 0.0),
+        opacity >= material.cutoff,
     );
 }
 

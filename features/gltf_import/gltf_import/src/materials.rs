@@ -52,9 +52,6 @@ fn convert(
     let shine = material.pbr_metallic_roughness();
     let [r, g, b, opacity] = shine.base_color_factor();
     let strength = material.emissive_strength().unwrap_or(1.0);
-    if material.alpha_mode() == AlphaMode::Blend {
-        model.warn("transparent materials are drawn as opaque");
-    }
     Material {
         color: Vec3::new(r, g, b),
         roughness: shine.roughness_factor(),

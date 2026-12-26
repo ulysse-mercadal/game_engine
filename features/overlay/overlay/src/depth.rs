@@ -50,6 +50,7 @@ impl RenderNode for DepthNode {
             fragment: "fragment",
             targets: &[],
             depth: Some(closest_depth(DEPTH)),
+            is_back_first: false,
         };
         self.gpu = Some((view_layout, MeshPipelines::new(device, &pass)));
         Ok(())
