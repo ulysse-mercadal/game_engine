@@ -16,13 +16,16 @@ pub struct MeshPart {
     pub faces: Vec<u32>,
 }
 
+/// What a vertex that is drawn comes from: a vertex of the mesh, and its smooth part if that keeps it apart.
+type Source = (u32, Option<u32>);
+
 #[derive(Default)]
 struct PartBuilder {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     sources: Vec<u32>,
     faces: Vec<u32>,
-    known: HashMap<((u32, u32), [u32; 5]), u32>,
+    known: HashMap<(Source, [u32; 5]), u32>,
 }
 
 impl EditMesh {
@@ -154,7 +157,7 @@ impl EditMesh {
                 let corner = corner as usize;
                 let vertex = vertices[corner - corners.indices().start as usize];
                 let uv = uvs.map_or(Vec2::ZERO, |uvs| uvs[corner]);
-                let source = (vertex, smooth.map_or(0, |smooth| smooth[corner]));
+                let source = (vertex, smooth.map(|smooth| smooth[corner]));
                 part.vertex(source, self.position(vertex), normals[corner], uv)
             });
             let drawn: Vec<_> = drawn.collect();
@@ -192,16 +195,20 @@ impl EditMesh {
 
 impl PartBuilder {
     /// Adds a vertex to draw and returns its number. The same one is used by all the
-    /// faces that see it the same way.
+    /// faces that see it the same way, or by all those of its smooth part.
     ///
     /// # Arguments
     ///
-    /// * `source` - The vertex of the mesh, and its smooth part if that keeps it apart.
+    /// * `source` - What it comes from.
     /// * `position` - Where it is.
     /// * `normal` - The direction that light sees there.
     /// * `uv` - The texture coordinates there.
-    fn vertex(&mut self, source: (u32, u32), position: Vec3, normal: Vec3, uv: Vec2) -> u32 {
-        let [x, y, z] = normal.to_array().map(f32::to_bits);
+    fn vertex(&mut self, source: Source, position: Vec3, normal: Vec3, uv: Vec2) -> u32 {
+        let look = match source.1 {
+            Some(_) => Vec3::ZERO,
+            None => normal,
+        };
+        let [x, y, z] = look.to_array().map(f32::to_bits);
         let [u, v] = uv.to_array().map(f32::to_bits);
         let next = self.vertices.len() as u32;
         let index = *self.known.entry((source, [x, y, z, u, v])).or_insert(next);

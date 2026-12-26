@@ -6,8 +6,8 @@ use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest
 use glam::Vec3;
 use modeling_types::{
     ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes,
-    Modifier, ModifierError, MoveDrawn, Places, ReadyKey, ReadyMeshes, Recipe, StackedModifier,
-    describe, provide_modifier, ready_path,
+    Modifier, ModifierError, MoveDrawn, Places, ReadyKey, ReadyMeshes, Recipe, SculptLook,
+    StackedModifier, describe, provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -507,45 +507,145 @@ fn a_sculpted_mesh_has_no_modifiers() {
     assert_eq!(it.x(object), pushed);
 }
 
+/// Something is sculpted, with what a tool does to it.
+struct Sculpture {
+    it: Fixture,
+    object: Entity,
+    name: String,
+}
+
+impl Sculpture {
+    /// The triangle is ready to be sculpted.
+    fn new() -> Self {
+        let mut it = Fixture::new();
+        let object = it.object();
+        let sculpt = MeshInSculpt::new(Some(object));
+        Box::new(sculpt).apply(it.world()).unwrap();
+        it.update();
+        let name = it.drawn(object).remove(0);
+        Self { it, object, name }
+    }
+
+    /// Moves what is drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Where the triangle goes.
+    /// * `look` - What it is then.
+    fn draw(&mut self, x: f32, look: SculptLook) -> Box<dyn Command> {
+        let parts = triangle(x).parts_to_move(|_| true);
+        let moves = (0..).zip(parts[0].mesh.vertices()).map(|(index, vertex)| {
+            let look = [vertex.position, vertex.normal].map(Vec3::from);
+            (index, look)
+        });
+        let meshes = vec![(self.name.clone(), moves.collect())];
+        let moved = Box::new(MoveDrawn { meshes, look });
+        moved.apply(self.it.world()).unwrap()
+    }
+
+    /// Makes another mesh the one of the file. Returns what comes back to the old one.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The new one.
+    fn store(&mut self, mesh: &Arc<EditMesh>) -> Box<dyn Command> {
+        let replace = ReplaceMesh {
+            path: PATH.to_owned(),
+            mesh: Some(mesh.clone()),
+        };
+        Box::new(replace).apply(self.it.world()).unwrap()
+    }
+
+    /// Does a whole stroke, that moves the triangle. Returns what comes back to the old mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Where it goes.
+    fn stroke(&mut self, x: f32) -> (Arc<EditMesh>, Box<dyn Command>) {
+        let result = Arc::new(triangle(x));
+        self.draw(x, SculptLook::Mesh(result.clone()));
+        let undo = self.store(&result);
+        (result, undo)
+    }
+
+    /// The origin of the mesh of the renderer, and where its first vertex is along X.
+    fn seen(&self) -> (u64, f32) {
+        let assets = self.it.engine.world().resource::<Assets>().unwrap();
+        let mesh = assets.get::<Mesh>(&self.name).unwrap();
+        let x = mesh.vertices()[0].position[0];
+        (assets.origin::<Mesh>(&self.name).unwrap(), x)
+    }
+
+    /// Looks at the scene once, without waiting for what is computed.
+    fn frame(&mut self) {
+        _ = self.it.engine.update(Duration::ZERO);
+    }
+}
+
 /// The mesh of the renderer is not made again, or its origin would change.
 #[test]
 fn what_is_drawn_can_move_with_a_sculpted_mesh() {
-    let mut it = Fixture::new();
-    let object = it.object();
-    let sculpt = MeshInSculpt::new(Some(object));
-    Box::new(sculpt).apply(it.world()).unwrap();
-    it.update();
-    let name = it.drawn(object).remove(0);
-    let origin = |it: &mut Fixture| {
-        let assets = it.world().resource::<Assets>().unwrap();
-        let mesh = assets.get::<Mesh>(&name).unwrap();
-        let x = mesh.vertices()[0].position[0];
-        (assets.origin::<Mesh>(&name).unwrap(), x)
-    };
-    let (first, x) = origin(&mut it);
-    let result = Arc::new(triangle(3.0));
-    let moves = result.parts_to_move(|_| true)[0].mesh.vertices().to_vec();
-    let moves = (0..).zip(moves).map(|(index, vertex)| {
-        let look = [vertex.position, vertex.normal].map(Vec3::from);
-        (index, look)
-    });
-    let moved = MoveDrawn {
-        meshes: vec![(name.clone(), moves.collect())],
-        result: Some(result.clone()),
-    };
-    Box::new(moved).apply(it.world()).unwrap();
-    let replace = ReplaceMesh {
-        path: PATH.to_owned(),
-        mesh: Some(result.clone()),
-    };
-    let undo = Box::new(replace).apply(it.world()).unwrap();
-    it.update();
-    assert_eq!(origin(&mut it), (first, x + 3.0));
-    assert!(Arc::ptr_eq(&it.modified(object).mesh, &result));
-    undo.apply(it.world()).unwrap();
-    it.update();
-    let (last, old) = origin(&mut it);
-    assert!(last != first && old == x);
+    let mut it = Sculpture::new();
+    let (first, _) = it.seen();
+    let (result, undo) = it.stroke(3.0);
+    it.it.update();
+    assert_eq!(it.seen(), (first, 3.0));
+    assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
+    undo.apply(it.it.world()).unwrap();
+    it.it.update();
+    let (last, x) = it.seen();
+    assert!(last != first && x == 0.0);
+}
+
+#[test]
+fn undoing_another_change_after_a_stroke_draws_the_stroke_again() {
+    let mut it = Sculpture::new();
+    it.stroke(3.0);
+    it.it.update();
+    let undo = it.store(&Arc::new(triangle(7.0)));
+    it.it.update();
+    assert_eq!(it.seen().1, 7.0);
+    undo.apply(it.it.world()).unwrap();
+    it.it.update();
+    assert_eq!(it.seen().1, 3.0);
+}
+
+#[test]
+fn undoing_then_redoing_at_once_changes_nothing() {
+    let mut it = Sculpture::new();
+    let (_, undo) = it.stroke(3.0);
+    it.it.update();
+    let redo = undo.apply(it.it.world()).unwrap();
+    it.frame();
+    redo.apply(it.it.world()).unwrap();
+    it.it.update();
+    assert_eq!(it.seen().1, 3.0);
+}
+
+#[test]
+fn nothing_else_is_drawn_during_a_stroke() {
+    let mut it = Sculpture::new();
+    let (_, undo) = it.stroke(3.0);
+    it.it.update();
+    undo.apply(it.it.world()).unwrap();
+    it.frame();
+    it.draw(5.0, SculptLook::Moving);
+    it.it.update();
+    assert_eq!(it.seen().1, 5.0);
+    it.draw(5.0, SculptLook::Unknown);
+    it.it.update();
+    assert_eq!(it.seen().1, 0.0);
+}
+
+#[test]
+fn a_move_that_cannot_be_done_makes_the_mesh_again() {
+    let mut it = Sculpture::new();
+    it.name = "nothing".to_owned();
+    let (result, _) = it.stroke(3.0);
+    it.it.update();
+    it.name = it.it.drawn(it.object).remove(0);
+    assert_eq!(it.seen().1, 3.0);
+    assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
 }
 
 /// An object pushed toward another one, that is 1 away.

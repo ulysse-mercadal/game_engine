@@ -103,3 +103,18 @@ fn nothing_is_drawn_for_a_vertex_without_a_face() {
     let mesh = EditMesh::new(vec![Vec3::ZERO, Vec3::X], &[], &[[0, 1]]).unwrap();
     assert_follows(&mesh);
 }
+
+/// Two faces that are shut on each other look nowhere at their common edge.
+#[test]
+fn a_fold_keeps_its_vertices_when_it_opens() {
+    let shut = [Vec3::ZERO, Vec3::Y, Vec3::X, Vec3::X];
+    let faces = [vec![0, 1, 2], vec![1, 0, 3]];
+    let mut mesh = EditMesh::new(shut.to_vec(), &faces, &[]).unwrap();
+    mesh.values_mut::<bool>(Domain::Face, names::SMOOTH)
+        .fill(true);
+    let mut open = mesh.clone();
+    open.positions_mut()[3] = Vec3::Z;
+    let vertices = [mesh, open].map(|mesh| mesh.parts_to_move(|_| true).remove(0).vertices);
+    assert_eq!(vertices[0], vertices[1]);
+    assert_eq!(vertices[0].len(), 4);
+}

@@ -172,7 +172,8 @@ impl SculptSurface {
         vertices.filter(is_in).copied().collect()
     }
 
-    /// Moves vertices. Returns those whose normal may not be the same: the ones that moved and those around.
+    /// Moves vertices. Returns those that are drawn in another way: the ones that moved and those
+    /// around, without those that no face uses.
     ///
     /// # Arguments
     ///

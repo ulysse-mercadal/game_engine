@@ -509,7 +509,6 @@ fn a_replaced_asset_shows_at_once() {
     });
 }
 
-/// The camera is inside the cube.
 /// The box leaves the place where it was, and its shadow and its limits follow.
 #[test]
 fn a_mesh_can_change_in_place() {
@@ -539,6 +538,7 @@ fn a_mesh_can_change_in_place() {
     });
 }
 
+/// The camera is inside the cube.
 #[test]
 fn a_double_sided_surface_is_visible_from_behind() {
     with_every_api(|studio| {
