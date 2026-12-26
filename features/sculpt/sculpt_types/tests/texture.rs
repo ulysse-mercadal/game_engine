@@ -16,6 +16,7 @@ const HALF: i32 = 10;
 /// Raises the surface as much everywhere, or where the texture says.
 const RAISE: SculptBrush = SculptBrush {
     effect: |sample, dab| sample.relief.unwrap_or(dab.normal),
+    mask: None,
     reach: Reach::Below,
     footprint: Footprint::Ball,
     passes: 1,

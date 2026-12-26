@@ -110,7 +110,7 @@ impl Panel for BrushPanel {
 /// * `ui` - What draws it.
 /// * `ctx` - Where changes go.
 /// * `missing` - The reason.
-fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
+pub fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
     caption(ui, missing.help());
     let Missing::Editable(object) = missing else {
         return;
@@ -149,7 +149,9 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
             own.is_inverted = chosen == 1;
         }
     }
-    number_field(ui, tr("Smoothing"), &mut own.smoothing, &level());
+    if kind.mask.is_none() {
+        number_field(ui, tr("Smoothing"), &mut own.smoothing, &level());
+    }
     if has_size {
         measure_fields(ui, kind, settings);
     }

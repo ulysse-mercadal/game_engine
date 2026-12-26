@@ -132,6 +132,15 @@ pub struct SculptSample {
     pub relief: Option<Vec3>,
 }
 
+/// The mask at a vertex below a brush.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaskSample {
+    /// How much the vertex is kept from being sculpted, from 0 to 1.
+    pub now: f32,
+    /// The mean of its neighbors.
+    pub around: f32,
+}
+
 /// The surface at a vertex.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VertexShape {

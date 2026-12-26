@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "nodes": {
+    "depth": { "kind": "overlay.depth" },
+    "mask": {
+      "kind": "sculpt.mask",
+      "inputs": { "color": "below.color", "depth": "depth.depth" }
+    }
+  },
+  "output": "mask.color"
+}

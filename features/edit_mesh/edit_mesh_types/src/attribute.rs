@@ -40,6 +40,8 @@ pub mod names {
     pub const PICKED: &str = ".picked";
     /// Vertices, edges and faces, `bool`: what the user put away to work on the rest.
     pub const HIDDEN: &str = ".hidden";
+    /// Vertices, `f32` from 0 to 1: how much they are kept from being sculpted.
+    pub const MASK: &str = ".mask";
     /// The usual name for the first texture coordinates: corners, `Vec2`.
     pub const UV: &str = "uv";
 }

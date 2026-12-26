@@ -20,7 +20,7 @@ use paint_editor_types::falloffs;
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
 use sculpt_types::{
     DabPlace, Pattern, PenUse, SculptBrush, SculptPlane, SculptStroke, SculptSurface,
-    SculptSymmetry, SculptTexture, TextureLook,
+    SculptSymmetry, SculptTexture, TextureLook, is_same_sculpture,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,7 +53,8 @@ pub struct Sculpt {
     /// What to sculpt with. These add volume: `sculpt.draw`, `draw_sharp`, `clay`, `clay_strips`, `clay_thumb`, `layer`,
     /// `inflate`, `blob`, `crease`, `soft_crease`. These flatten: `smooth`, `sharpen`, `flatten`, `scrape`, `fill`,
     /// `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`, `snake`,
-    /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pinch`. They all start with `sculpt.`. Other plugins can add
+    /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pinch`. These protect from the others: `mask`,
+    /// `smooth_mask`. They all start with `sculpt.`. Other plugins can add
     /// more.
     pub brush: String,
     /// Where the brush goes, in the world, in order. A brush that takes the surface along holds what is around the
@@ -364,10 +365,10 @@ impl Sculpt {
 
 impl Action for Sculpt {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
-        if self.symmetry.locked == [true; 3] {
+        let (target, kind) = self.target(ctx)?;
+        if self.symmetry.locked == [true; 3] && kind.mask.is_none() {
             return Err(ActionError::new(tr("Every axis is locked")));
         }
-        let (target, kind) = self.target(ctx)?;
         self.held(ctx, &kind, &target.space).map(drop)
     }
 
@@ -404,7 +405,7 @@ impl Action for Sculpt {
                 Arc::new(self.sculpted(&target, hand)?)
             }
         };
-        if mesh.positions() == target.mesh.positions() {
+        if is_same_sculpture(&mesh, &target.mesh) {
             return Err(ActionError::new(tr("The brush touches nothing there")));
         }
         let change = ReplaceMesh {
@@ -490,7 +491,7 @@ fn wrong_own(kind: &SculptBrushKind) -> ActionError {
 ///
 /// * `given` - What the settings have.
 /// * `known` - What they can have.
-fn unknown(given: &str, known: &[&str]) -> ActionError {
+pub fn unknown(given: &str, known: &[&str]) -> ActionError {
     ActionError::new(tr_with(
         "`{given}` does not exist. Choices: {known}",
         &[("given", &given), ("known", &known.join(", "))],

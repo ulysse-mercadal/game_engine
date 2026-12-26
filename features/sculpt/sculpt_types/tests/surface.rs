@@ -2,7 +2,7 @@ use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use mesh_testing::{ball, cube, grid};
 use mesh_tools_types::{MeshRays, Ray};
-use sculpt_types::SculptSurface;
+use sculpt_types::{SculptChange, SculptSurface, is_same_sculpture};
 
 /// Checks that a surface knows the same as a new one with the same mesh.
 ///
@@ -188,4 +188,31 @@ fn time() {
             );
         }
     }
+}
+
+/// A change of the mask only.
+///
+/// # Arguments
+///
+/// * `masked` - The vertices.
+fn only_masked(masked: Vec<u32>) -> SculptChange {
+    SculptChange {
+        masked,
+        ..SculptChange::default()
+    }
+}
+
+#[test]
+fn a_surface_takes_the_mask_of_another_version() {
+    let free = ball(24);
+    let mut masked = free.clone();
+    masked.values_mut::<f32>(Domain::Vertex, names::MASK)[3] = 0.5;
+    let mut surface = SculptSurface::new(&free);
+    assert_eq!(surface.mask(), None);
+    assert_eq!(surface.move_to(&masked), only_masked(vec![3]));
+    assert_eq!(surface.mask().unwrap()[3], 0.5);
+    assert!(surface.move_to(&masked).is_empty());
+    assert_eq!(surface.move_to(&free), only_masked(vec![3]));
+    assert_eq!(surface.mask(), None);
+    assert!(!is_same_sculpture(surface.mesh(), &masked));
 }
