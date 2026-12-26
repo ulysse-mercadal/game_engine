@@ -10,6 +10,7 @@ mod elements;
 mod faces;
 mod groups;
 mod kept;
+mod lessons;
 mod marks;
 mod moves;
 mod normals;

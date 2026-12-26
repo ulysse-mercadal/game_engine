@@ -59,12 +59,12 @@ impl ViewBox for LessonBox {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let Some((choice, lesson)) = held(ctx.session) else {
+        let Some((choice, name, lesson)) = held(ctx.session) else {
             return;
         };
         let theme = Theme::of(ui);
         ui.horizontal(|ui| {
-            let title = RichText::new(tr(choice.entry.label)).font(semibold(12.0));
+            let title = RichText::new(tr(name)).font(semibold(12.0));
             ui.add(Label::new(title.color(theme.text)).selectable(false));
             let keys = RichText::new(keys::name(ui, &choice.entry.shortcuts)).size(12.0);
             ui.add(Label::new(keys.color(theme.muted)).selectable(false));
@@ -109,7 +109,6 @@ impl LessonBox {
         const ROUND: f32 = 6.0;
         let width = ui.available_width();
         let (area, response) = ui.allocate_exact_size(vec2(width, width * RATIO), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("Example of the tool")));
         let play = ctx.session.remove::<Play>();
         let mut play = Play::go_on(play, ui, choice, lesson);
         let frame = play.frame(ui, ctx.world, choice, lesson, area);
@@ -117,6 +116,7 @@ impl LessonBox {
         let Some(frame) = frame else {
             return response;
         };
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("Example of the tool")));
         let scale = ui.pixels_per_point();
         let size = [area.width(), area.height()].map(|side| (side * scale).round() as u32);
         let mut request = ViewRequest::new(size, Some(*frame.projection.eye()));
@@ -172,15 +172,15 @@ fn bulb(ui: &mut Ui, picture: &Response) -> bool {
     is_open
 }
 
-/// The operation that the user holds as a tool, and what shows how to use it. `None` if there is nothing to show.
+/// The operation that the user holds as a tool, the name of this tool, and what shows how to use it. `None` if there is nothing to show.
 ///
 /// # Arguments
 ///
 /// * `session` - What has the tool.
-fn held(session: &ResourceMap) -> Option<(Choice, Lesson)> {
+fn held(session: &ResourceMap) -> Option<(Choice, &'static str, Lesson)> {
     let choice = session.get::<Modeling>()?.held_operation.as_ref()?;
-    let lesson = choice.entry.tool.as_ref()?.lesson?;
-    Some((choice.clone(), lesson))
+    let tool = choice.entry.tool.as_ref()?;
+    Some((choice.clone(), tool.label, tool.lesson?))
 }
 
 /// Puts the cube of the example in its world, with a light. Returns it, or `None` if the world has no room.
@@ -231,7 +231,6 @@ fn put(world: &mut World, mesh: Arc<EditMesh>) -> Option<Entity> {
 /// * `area` - Where the picture is.
 /// * `frame` - What happens now.
 fn show(ui: &Ui, area: Rect, frame: &Frame) {
-    const BESIDE: Vec2 = vec2(46.0, 8.0);
     let painter = ui.painter_at(area);
     let sketch = |color| Sketch::over(painter.clone(), &frame.projection, color);
     for (axis, line) in &frame.axes {
@@ -241,9 +240,11 @@ fn show(ui: &Ui, area: Rect, frame: &Frame) {
         let is_lit = frame.lit == Some(index);
         handle.show(&sketch(handle.color_when(is_lit)));
     }
-    if let Some(value) = &frame.value {
-        let place = frame.pointer + BESIDE;
-        sketch(Sketch::STILL).text_on_screen(place, value);
+    if let Some(on_edge) = &frame.on_edge {
+        on_edge.show(&sketch(Sketch::DRAWN));
+    }
+    if let Some((place, value)) = &frame.value {
+        sketch(Sketch::STILL).text_on_screen(*place, value);
     }
     if frame.is_pressed {
         let ring = Stroke::new(2.0, Sketch::DRAWN);

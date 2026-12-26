@@ -1,12 +1,13 @@
 //! What moves, cuts and adds.
 
+use crate::lessons;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
-    Carried, Given, Grab, Lesson, MeshToolLook, MotionHandle, OperationEntry, OperationLook,
-    Target, fade_field, menus, sections,
+    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Target, fade_field,
+    menus, sections,
 };
 
 /// The setting that changes what is around the selection.
@@ -157,7 +158,8 @@ fn push() -> OperationLook {
         Icon::AlongNormals,
         &sections::DEFORM,
         50,
-    );
+    )
+    .taught_by(lessons::PUSH);
     let entry = mesh("Push along the normals")
         .shortcut(Modifiers::ALT, Key::S)
         .held_as(tool)
@@ -174,20 +176,8 @@ fn extrude() -> OperationLook {
         Icon::Extrude,
         &sections::BUILD,
         10,
-    );
-    let tool = tool.taught_by(Lesson {
-        selects: Domain::Face,
-        chosen: &[Lesson::TOP],
-        grab: Grab::Axis(1),
-        pull: [0.0, -26.0],
-        lines: &[
-            "Drag an arrow to pull the faces out, or a square to follow two axes.",
-            "Drag beside the arrows to go anywhere.",
-            "Press X, Y or Z to follow an axis, and hold Shift to go slowly.",
-            "Type a number for an exact length.",
-            "Escape or a right click cancels.",
-        ],
-    });
+    )
+    .taught_by(lessons::EXTRUDE);
     let entry = mesh("Extrude")
         .key(Key::E)
         .held_as(tool)
@@ -217,7 +207,8 @@ fn smooth() -> OperationLook {
         Icon::Smooth,
         &sections::DEFORM,
         10,
-    );
+    )
+    .taught_by(lessons::SMOOTH);
     let held = OperationEntry::hidden("Smooth the vertices")
         .held_as(tool)
         .handle(MotionHandle::Size)
@@ -303,7 +294,8 @@ fn bevel_edges() -> OperationLook {
         Icon::Bevel,
         &sections::BUILD,
         30,
-    );
+    )
+    .taught_by(lessons::BEVEL);
     let entry = edge("Bevel edges")
         .shortcut(Modifiers::COMMAND, Key::B)
         .held_as(tool)
@@ -319,7 +311,8 @@ fn loop_cut() -> OperationLook {
         Icon::LoopCut,
         &sections::CUT,
         10,
-    );
+    )
+    .taught_by(lessons::LOOP_CUT);
     let entry = edge("Loop cut")
         .shortcut(Modifiers::COMMAND, Key::R)
         .held_as(tool)
@@ -355,7 +348,8 @@ fn inset() -> OperationLook {
         Icon::Inset,
         &sections::BUILD,
         20,
-    );
+    )
+    .taught_by(lessons::INSET);
     let entry = face("Inset")
         .key(Key::I)
         .held_as(tool)

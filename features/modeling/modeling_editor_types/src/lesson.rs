@@ -2,6 +2,7 @@ use crate::handle::{Handle, Shape};
 use edit_mesh_types::{Domain, EditMesh};
 use glam::Vec3;
 use mesh_tools_types::Selection;
+use std::collections::HashMap;
 
 /// A short example of how to use a tool. The workspace plays it again and again in a corner of the view while the
 /// user holds the tool.
@@ -12,8 +13,12 @@ use mesh_tools_types::Selection;
 pub struct Lesson {
     /// What the user would select.
     pub selects: Domain,
-    /// The numbers of what is selected in the [cube](Self::cube).
-    pub chosen: &'static [u32],
+    /// How many pieces each side of the [cube](Self::cube) is cut into.
+    pub pieces: u32,
+    /// Two opposite corners of a box. What is entirely in it is selected.
+    pub chosen: [[f32; 3]; 2],
+    /// How much room the picture leaves above the cube, in meters.
+    pub room: f32,
     /// What the mouse pulls.
     pub grab: Grab,
     /// How far it goes on the screen, to the right then down, in points.
@@ -23,42 +28,83 @@ pub struct Lesson {
 }
 
 /// One of the handles of a tool.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Grab {
     /// The arrow of an axis: X, Y or Z.
     Axis(usize),
     /// The circle or the point that goes anywhere.
     Free,
+    /// The edge that the operation [targets](crate::Target::Edge): the one whose middle is there.
+    Edge([f32; 3]),
 }
 
 impl Lesson {
-    /// The face of the cube that looks up.
-    pub const TOP: u32 = 0;
+    /// Where the cube looks up.
+    pub const TOP: [[f32; 3]; 2] = [[-0.5, 0.5, -0.5], [0.5; 3]];
+    /// The whole cube.
+    pub const ALL: [[f32; 3]; 2] = [[-0.5; 3], [0.5; 3]];
+    /// A place where the cube is not.
+    pub const NOTHING: [[f32; 3]; 2] = [[1.0; 3]; 2];
 
     /// The cube of the example, with what is selected. Its sides are a meter long.
     ///
     /// # Panics
     ///
-    /// Never, since the cube is always the same.
+    /// If its sides have no piece.
     pub fn cube(&self) -> EditMesh {
-        let positions = (0..8).map(|index| {
-            let side = |axis: u32| (index >> axis & 1) as f32 - 0.5;
-            Vec3::new(side(0), side(1), side(2))
-        });
-        let faces = [
-            vec![2, 6, 7, 3],
-            vec![0, 1, 5, 4],
-            vec![4, 5, 7, 6],
-            vec![0, 2, 3, 1],
-            vec![1, 3, 7, 5],
-            vec![0, 4, 6, 2],
-        ];
-        let mesh = EditMesh::new(positions.collect(), &faces, &[]);
+        const CLOSE: f32 = 1e-4;
+        let (positions, faces) = cube(self.pieces);
+        let mesh = EditMesh::new(positions, &faces, &[]);
         let mut mesh = mesh.expect("a cube is a valid mesh");
-        let is_chosen = |element| self.chosen.contains(&element);
-        Selection::of_elements(&mesh, self.selects, is_chosen).write(&mut mesh);
+        let [least, most] = self.chosen.map(Vec3::from);
+        let (least, most) = (least - CLOSE, most + CLOSE);
+        let is_in = |vertex: u32| {
+            let place = mesh.position(vertex);
+            place.cmpge(least).all() && place.cmple(most).all()
+        };
+        let is_chosen = |element: u32| match self.selects {
+            Domain::Vertex => is_in(element),
+            Domain::Edge => mesh.edges()[element as usize].into_iter().all(is_in),
+            _ => faces[element as usize].iter().copied().all(is_in),
+        };
+        let selection = Selection::of_elements(&mesh, self.selects, is_chosen);
+        selection.write(&mut mesh);
         mesh
     }
+}
+
+/// The vertices and the faces of a cube.
+///
+/// # Arguments
+///
+/// * `pieces` - How many pieces each side is cut into.
+fn cube(pieces: u32) -> (Vec<Vec3>, Vec<Vec<u32>>) {
+    let mut positions = Vec::new();
+    let mut known = HashMap::new();
+    let mut vertex = |place: [u32; 3]| {
+        *known.entry(place).or_insert_with(|| {
+            let place = place.map(|part| part as f32 / pieces as f32 - 0.5);
+            positions.push(Vec3::from(place));
+            positions.len() as u32 - 1
+        })
+    };
+    let squares = (0..pieces).flat_map(|row| (0..pieces).map(move |column| (row, column)));
+    let sides = (0..3).flat_map(|axis| [(axis, 0), (axis, pieces)]);
+    let faces = sides.flat_map(|side| squares.clone().map(move |square| (side, square)));
+    let faces = faces.map(|((axis, far), (row, column))| {
+        let mut face = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(across, up)| {
+            let mut place = [far; 3];
+            place[(axis + 1) % 3] = row + across;
+            place[(axis + 2) % 3] = column + up;
+            vertex(place)
+        });
+        if far == 0 {
+            face.reverse();
+        }
+        face.to_vec()
+    });
+    let faces = faces.collect();
+    (positions, faces)
 }
 
 impl Grab {
@@ -72,6 +118,7 @@ impl Grab {
         match self {
             Self::Axis(axis) => limit.is_some_and(|limit| limit.axis == axis && !limit.is_plane),
             Self::Free => limit.is_none() && !matches!(handle.shape, Shape::Arrow(_)),
+            Self::Edge(_) => false,
         }
     }
 }
@@ -84,7 +131,9 @@ mod tests {
     fn the_top_of_the_cube_looks_up() {
         let lesson = Lesson {
             selects: Domain::Face,
-            chosen: &[Lesson::TOP],
+            pieces: 1,
+            chosen: Lesson::TOP,
+            room: 0.0,
             grab: Grab::Axis(1),
             pull: [0.0, -40.0],
             lines: &[],
@@ -94,5 +143,18 @@ mod tests {
         assert_eq!(selection.elements(Domain::Face).count(), 1);
         assert_eq!(selection.normal(&mesh), Vec3::Y);
         assert_eq!(selection.center(&mesh), Vec3::Y * 0.5);
+    }
+
+    #[test]
+    fn the_cube_is_cut_into_pieces() {
+        let (positions, faces) = cube(3);
+        assert_eq!((positions.len(), faces.len()), (56, 54));
+        let mesh = EditMesh::new(positions, &faces, &[]).unwrap();
+        assert_eq!(mesh.count(Domain::Edge), 108);
+        for face in 0..54 {
+            let middle = faces[face as usize].iter().map(|it| mesh.position(*it));
+            let middle = middle.sum::<Vec3>() / 4.0;
+            assert!(mesh.face_normal(face).dot(middle) > 0.49);
+        }
     }
 }
