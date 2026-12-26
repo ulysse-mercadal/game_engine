@@ -308,8 +308,10 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
 - Ctrl and the right button extrude the selection to the mouse.
-- The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts, and below those
-  of the last operation, which do it again. The first ones stay for the next times.
+- The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts. They stay for the
+  next times.
+- After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
+  each edge. Changing one does the operation again.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 
