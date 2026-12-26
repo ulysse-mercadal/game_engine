@@ -1,7 +1,8 @@
 use crate::paint::{focus_ring, line_text, pill, text_width};
-use crate::{Icon, LARGE, SMALL, Theme, fonts, size};
+use crate::{CHEVRON, Icon, LARGE, SMALL, Theme, fonts, size, tr_with, window_below};
 use egui::{
-    Align2, Color32, FontId, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, FontId, Rect, Response, RichText, Role, Sense, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -299,4 +300,46 @@ pub fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_enabled: bool) -> Res
     icon.paint(ui, area.center(), LARGE, ink);
     focus_ring(ui, area, &response);
     response
+}
+
+/// A button of the toolbar that stays pressed, with an arrow that opens a window with its options. Returns
+/// whether the button was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `icon` - The icon.
+/// * `name` - What the button turns on, which is also the title of the window.
+/// * `help` - The tooltip of the button.
+/// * `is_on` - Whether it is pressed.
+/// * `options` - What is in the window.
+pub fn tool_with_options(
+    ui: &mut Ui,
+    icon: Icon,
+    name: &str,
+    help: &str,
+    is_on: bool,
+    options: impl FnOnce(&mut Ui),
+) -> bool {
+    const WIDTH: f32 = 280.0;
+    let button = tool_toggle(ui, icon, name, is_on).on_hover_text(help);
+    let theme = Theme::of(ui);
+    let (area, arrow) = ui.allocate_exact_size(vec2(16.0, 28.0), Sense::click());
+    let label = tr_with("Options of {title}", &[("title", &name)]);
+    arrow.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+    if arrow.hovered() {
+        pill(ui, area, theme.button);
+    }
+    Icon::ChevronDown.paint(ui, area.center(), CHEVRON, theme.secondary);
+    focus_ring(ui, area, &arrow);
+    window_below(&arrow.on_hover_text(label), |ui| {
+        ui.set_width(WIDTH);
+        ui.label(
+            RichText::new(name)
+                .font(fonts::semibold(13.0))
+                .color(theme.text),
+        );
+        options(ui);
+    });
+    button.clicked()
 }

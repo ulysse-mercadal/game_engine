@@ -35,6 +35,7 @@ mod vector;
 
 pub use button::{
     Button, ButtonKind, TOOL_BUTTON, icon_button, tool_button, tool_line, tool_toggle,
+    tool_with_options,
 };
 pub use check::{check_box, check_row};
 pub use choice::{choice, small_choice, tool_choice};
