@@ -1,3 +1,4 @@
+use crate::guards;
 use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
 use crate::stroke_panel::{
@@ -99,6 +100,11 @@ impl Panel for BrushPanel {
             let block = Block::new(id.with("symmetry"), Icon::Symmetry, tr("Symmetry"));
             block.closed(&summary).show(ui, |ui| {
                 symmetry_panel::fields(ui, &mut settings.symmetry);
+            });
+            let summary = guards::summary(ctx.extensions, &settings.guards);
+            let block = Block::new(id.with("guards"), Icon::Lock, tr("Automatic protection"));
+            block.closed(&summary).show(ui, |ui| {
+                guards::fields(ui, ctx.extensions, &mut settings.guards);
             });
         });
     }

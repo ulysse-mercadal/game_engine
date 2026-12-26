@@ -4,7 +4,7 @@ use editor_api::ui_kit::Icon;
 use glam::Vec3;
 use mesh_tools_types::{in_parallel, parts};
 use sculpt_editor_types::{CommandChange, CommandKind, CommandMenu, SculptCommand};
-use sculpt_types::{SculptEdit, SculptInput};
+use sculpt_types::{SculptEdit, SculptInput, depth};
 
 const MENU: CommandMenu = CommandMenu {
     id: "sculpt.mask",
@@ -186,13 +186,12 @@ fn hollows(input: &SculptInput) -> Result<SculptEdit, &'static str> {
     each(input, |vertex, _| {
         let faces = input.topology.vertex_faces(vertex);
         let normal: Vec3 = faces.map(|face| input.mesh.face_normal(face)).sum();
-        let place = positions[vertex as usize];
-        let ways = input.neighbors(vertex);
-        let ways = ways.map(|other| positions[other as usize] - place);
-        let (way, length) = ways.fold((Vec3::ZERO, 0.0), |(sum, length), way| {
-            (sum + way, length + way.length())
-        });
-        let height = way.dot(normal.normalize_or_zero());
-        height / (length * DEEP).max(f32::MIN_POSITIVE)
+        let around = input.neighbors(vertex);
+        let around = around.map(|other| positions[other as usize]);
+        depth(
+            positions[vertex as usize],
+            normal.normalize_or_zero(),
+            around,
+        ) / DEEP
     })
 }

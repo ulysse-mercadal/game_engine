@@ -6,6 +6,7 @@ mod brushes_panel;
 mod change;
 mod command_menu;
 mod cursor;
+mod guards;
 mod hand;
 mod plane;
 mod sculptor;
@@ -28,7 +29,7 @@ use engine_api::Manifest;
 use paint_editor_types::Falloffs;
 use render_api::Pipeline;
 use scene_editor_types::{ViewButtons, ViewOverlay, ViewOverlays, ViewTools};
-use sculpt_editor_types::{SculptBrushes, SculptCommands};
+use sculpt_editor_types::{SculptBrushes, SculptCommands, SculptGuards};
 use std::sync::Arc;
 use tool::SculptTool;
 
@@ -55,6 +56,7 @@ impl EditorPlugin for SculptEditor {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.extension_point::<SculptBrushes>();
         registrar.extension_point::<SculptCommands>();
+        registrar.extension_point::<SculptGuards>();
         registrar.extension_point::<Falloffs>();
         registrar.workspace(
             Workspace::new(WORKSPACE, "Sculpture", Icon::Bump)
