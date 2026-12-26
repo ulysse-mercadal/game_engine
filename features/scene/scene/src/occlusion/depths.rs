@@ -103,23 +103,52 @@ impl Depths {
     ///
     /// * `sphere` - In the world.
     pub fn hides(&self, sphere: Sphere) -> bool {
-        self.around(sphere)
-            .is_some_and(|area| self.is_covered(area))
+        let center = self.to_eye.transform_point3(sphere.center);
+        let Some(depth) = self.nearest(center, sphere.radius) else {
+            return false;
+        };
+        self.hides_point(center, depth)
+            && self.is_covered(self.around(center, sphere.radius, depth))
     }
 
-    /// The part of the image where a sphere is. `None` if it is too close to the eye.
+    /// The depth of the closest point of a sphere. `None` if it is too close to the eye.
     ///
     /// # Arguments
     ///
-    /// * `sphere` - In the world.
-    fn around(&self, sphere: Sphere) -> Option<Area> {
-        let center = self.to_eye.transform_point3(sphere.center);
-        let radius = Vec3::splat(sphere.radius);
+    /// * `center` - Seen from the eye.
+    /// * `radius` - Its size.
+    fn nearest(&self, center: Vec3, radius: f32) -> Option<f32> {
+        let nearest = self.lens * Vec4::new(0.0, 0.0, center.z + radius, 1.0);
+        (nearest.w > 0.0 && nearest.z < nearest.w).then(|| nearest.z / nearest.w)
+    }
+
+    /// Whether the pixel of a point has something closer than a depth. Most objects that are not hidden are found
+    /// this way, which is much faster than looking at everything around them.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Seen from the eye. It is in front of it.
+    /// * `depth` - The depth.
+    fn hides_point(&self, point: Vec3, depth: f32) -> bool {
+        let place = self.lens * point.extend(1.0);
+        let place = place.truncate() / place.w * 0.5 + 0.5;
+        let pixel = |place: f32, count: usize| ((place * count as f32) as usize).min(count - 1);
+        let (column, row) = (pixel(place.x, self.size[0]), pixel(place.y, self.size[1]));
+        let tile = &self.tiles[row / SIDE * self.count[0] + column / SIDE];
+        let [column, row] = [column, row].map(|it| [it % SIDE; 2]);
+        tile.hides(depth, || rectangle(column, row))
+    }
+
+    /// The part of the image where a sphere is.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - Seen from the eye.
+    /// * `radius` - Its size.
+    /// * `depth` - Of its closest point.
+    fn around(&self, center: Vec3, radius: f32, depth: f32) -> Area {
+        let radius = Vec3::splat(radius);
         let [far, near] = [center - radius, center + radius];
-        let nearest = self.lens * Vec4::new(0.0, 0.0, near.z, 1.0);
-        if !(nearest.w > 0.0 && nearest.z < nearest.w) {
-            return None;
-        }
         let corners = [near.z, far.z].map(|z| {
             let corner = |place: Vec3| self.pixel(self.lens * place.with_z(z).extend(1.0));
             [corner(far), corner(near)]
@@ -127,11 +156,11 @@ impl Depths {
         let corners = corners.as_flattened();
         let low = corners.iter().fold(DVec3::INFINITY, |a, b| a.min(*b));
         let high = corners.iter().fold(DVec3::NEG_INFINITY, |a, b| a.max(*b));
-        Some(Area {
+        Area {
             columns: outside([low.x, high.x], self.size[0]),
             rows: outside([low.y, high.y], self.size[1]),
-            depth: nearest.z / nearest.w,
-        })
+            depth,
+        }
     }
 
     /// Whether every pixel of an area has something closer than what is there.
