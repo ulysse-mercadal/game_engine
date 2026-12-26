@@ -1,19 +1,21 @@
 //! What the user does to a mesh with the mouse and the keys.
 
-use crate::area::{Area, Mode, selected};
+use crate::add_mesh::add_by_key;
+use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls};
 use crate::menus::{Line, bar, buttons, context_menu_id, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
+use crate::own_tool::OwnTool;
 use crate::pick::Picker;
 use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Ui};
-use editor_api::ui_kit::context_menu;
-use mesh_tools_types::active;
-use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target, WorkOn};
+use editor_api::ui_kit::{context_menu, is_pressed_on};
+use mesh_tools_types::{Selection, active};
+use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target, WorkOn, menus};
 use scene_editor_types::ToolContext;
 
 /// What each key selects.
@@ -46,10 +48,11 @@ pub fn edit(
         .into_iter()
         .filter(|choice| choice.is_for(state.selects))
         .collect();
-    let lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
+    let mut lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
+    lines.retain(|line| !line.is_in(&menus::ADD));
+    add_by_key(ui, ctx, Some(edited.object), is_over);
     let mut bar = bar(ui, ctx.view.rect);
     let mut chosen = buttons(&mut bar, &lines);
-    state.bar_bottom = bar.min_rect().bottom();
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
         chosen = chosen.or(keys(ui, ctx, state, &lines));
@@ -96,19 +99,24 @@ fn pointer(
     let clicked = buttons
         .into_iter()
         .find(|button| ctx.view.clicked_by(*button) && !state.has_tool);
+    let aims = |choice: &Choice| choice.entry.target.is_some();
     if let Some((button, pointer)) = clicked.zip(ctx.view.interact_pointer_pos()) {
         let line = lines
             .iter()
             .find(|line| is_clicked(line, button, modifiers));
         match line {
             Some(line) => *chosen = Some(line.clone()),
+            None if state.held_operation.as_ref().is_some_and(aims) => {}
             None if button == PointerButton::Primary => {
                 click(ctx, state, edited, pointer, modifiers);
             }
             None => {}
         }
     }
-    start_area(ui, ctx, state, modifiers);
+    match state.held_operation.clone() {
+        Some(held) => use_held(ui, ctx, state, edited, &held),
+        None => start_area(ui, ctx, state, edited, modifiers),
+    }
 }
 
 /// Whether a click starts the operation of a line.
@@ -149,36 +157,146 @@ fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) ->
         state.area = Some(Area::Box { start, mode });
     }
     if is_key_pressed(ui, Key::C) {
-        state.area = Some(Area::BRUSH);
+        state.area = Some(Area::Brush {
+            radius: state.circle,
+            stroke: None,
+            is_held: false,
+        });
     }
     let by_key = lines.iter();
     let mut by_key = by_key.filter(|line| is_pressed(ui, line.shortcuts()));
     by_key.next().cloned()
 }
 
-/// Starts to select a part of the view when the mouse is dragged: a box, or a lasso with the
-/// right button and the command key.
+/// Does the operation that the user holds as a tool: a drag starts it, and so does a click for one that
+/// works on what is under the mouse.
 ///
 /// # Arguments
 ///
 /// * `ui` - The view.
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+/// * `held` - The operation.
+fn use_held(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edited, held: &Choice) {
+    let is_alone = ui.input(|input| !input.modifiers.alt);
+    let is_clicked = ctx.view.clicked_by(PointerButton::Primary) && held.entry.target.is_some();
+    if is_clicked && is_alone {
+        let mut choice = held.clone();
+        choice.entry.follows_mouse = false;
+        start(ui, ctx, state, edited, choice);
+    } else if ctx.view.drag_started_by(PointerButton::Primary) && is_alone {
+        start(ui, ctx, state, edited, held.clone());
+        let pressed = ui.input(|input| input.pointer.press_origin());
+        let drag = state.drag.take().zip(pressed);
+        let (cage, sees_through) = (&mut state.cage, state.sees_through);
+        state.drag = drag.and_then(|(drag, at)| drag.held_from(ctx, cage, sees_through, at));
+    }
+}
+
+/// Starts to select a part of the view when the mouse is dragged: what the tool of the user draws, or a
+/// lasso with the right button and the command key.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
 /// * `modifiers` - The keys that are held.
-fn start_area(ui: &Ui, ctx: &ToolContext, state: &mut Modeling, modifiers: Modifiers) {
+fn start_area(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    modifiers: Modifiers,
+) {
     let selects = !modifiers.alt && !state.has_tool;
-    if ctx.view.drag_started_by(PointerButton::Primary) && selects {
-        let start = ui.input(|input| input.pointer.press_origin());
-        let mode = ui.input(Mode::of_box);
-        state.area = Some(Area::Box { start, mode });
+    let is_dragged = ctx.view.drag_started_by(PointerButton::Primary);
+    let ends = ui.input(|input| [input.pointer.press_origin(), input.pointer.latest_pos()]);
+    let mode = ui.input(Mode::of_box);
+    if state.own_tool == OwnTool::Circle && selects {
+        start_circle(ui, ctx, state);
+    } else if is_dragged && selects {
+        let is_grabbed = state.own_tool == OwnTool::Grab && grab(ctx, state, edited, ends[0], mode);
+        state.area = match state.own_tool {
+            _ if is_grabbed => None,
+            OwnTool::Lasso => Some(Area::Lasso {
+                line: ends.into_iter().flatten().collect(),
+                mode,
+            }),
+            _ => Some(Area::Box {
+                start: ends[0],
+                mode,
+            }),
+        };
     }
     if ctx.view.drag_started_by(PointerButton::Secondary)
         && let Some(mode) = Mode::of_lasso(modifiers)
     {
-        let ends = ui.input(|input| [input.pointer.press_origin(), input.pointer.latest_pos()]);
         let line = ends.into_iter().flatten().collect();
         state.area = Some(Area::Lasso { line, mode });
     }
+}
+
+/// Shows the circle that selects, and starts to paint with it once the button is pressed.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - Where the user works.
+/// * `state` - What the user is doing.
+fn start_circle(ui: &Ui, ctx: &ToolContext, state: &mut Modeling) {
+    let Some(pointer) = ctx.view.hover_pos() else {
+        return;
+    };
+    draw_circle(ui, ctx.view.rect, pointer, state.circle);
+    let is_pressed = ui.input(|input| input.pointer.primary_pressed());
+    if is_pressed && is_pressed_on(ui, ctx.view, pointer) {
+        state.area = Some(Area::Brush {
+            radius: state.circle,
+            stroke: None,
+            is_held: true,
+        });
+    }
+}
+
+/// Selects what the user drags, for it to follow the mouse next. Returns whether there is something.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read and change.
+/// * `state` - What the user is doing.
+/// * `edited` - The mesh that they change.
+/// * `pressed` - Where they pressed the mouse.
+/// * `mode` - What happens to the rest of the selection.
+fn grab(
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    edited: &Edited,
+    pressed: Option<Pos2>,
+    mode: Mode,
+) -> bool {
+    let picker = Picker::new(&mut state.cage, edited, ctx.projection, state.sees_through);
+    let Some(found) = pressed.and_then(|at| picker.at(state.selects, at)) else {
+        return false;
+    };
+    let selection = Selection::of(&edited.mesh);
+    if !selection.list(state.selects)[found as usize] {
+        ctx.commands.act(&SelectElements {
+            object: Some(edited.object),
+            parts: Parts::of(state.selects),
+            elements: Some(vec![found]),
+            mode: if mode == Mode::Add {
+                mode
+            } else {
+                Mode::Replace
+            },
+            ..SelectElements::default()
+        });
+    }
+    state.grabs = true;
+    true
 }
 
 /// Selects what is under the mouse, instead of the rest. With Shift, the rest stays as it is,

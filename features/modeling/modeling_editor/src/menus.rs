@@ -61,14 +61,15 @@ impl Line {
     }
 
     /// What the user reads, in English.
-    fn label(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
             Self::Operation(choice) => choice.entry.label,
             Self::Action(action) => action.label,
         }
     }
 
-    fn icon(&self) -> Option<Icon> {
+    /// Its icon, if it has one.
+    pub fn icon(&self) -> Option<Icon> {
         match self {
             Self::Operation(choice) => choice.entry.icon,
             Self::Action(action) => action.icon,

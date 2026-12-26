@@ -4,7 +4,7 @@ use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use glam::Vec3;
 use modeling_editor_types::{
-    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep,
+    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, sections,
 };
 use scene_editor_types::ToolContext;
 
@@ -14,7 +14,13 @@ pub struct MeasureTool;
 
 impl MeshTool for MeasureTool {
     fn look(&self) -> MeshToolLook {
-        MeshToolLook::new("measure_tool.measure", "Measure", Icon::Measure, 400)
+        MeshToolLook::new(
+            "measure_tool.measure",
+            "Measure",
+            Icon::Measure,
+            &sections::MEASURE,
+            10,
+        )
     }
 
     /// The rulers stay for the next time.

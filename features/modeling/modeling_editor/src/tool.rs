@@ -1,6 +1,6 @@
 //! What the mouse and the keys do in the view of the workspace.
 
-use crate::area::Mode;
+use crate::area::{self, Mode};
 use crate::cursor_tool::{self, is_for_cursor};
 use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit, first_possible, start};
@@ -21,7 +21,7 @@ use editor_api::ui_kit::Icon;
 use editor_api::{Commands, WorldView};
 use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
-use modeling_editor_types::{MODELING, ToolStep};
+use modeling_editor_types::{MODELING, StartMotion, ToolStep};
 use modeling_types::{EditedMesh, MeshInEdit};
 use scene_editor_types::{Snap, ToolContext, ToolSettings, ToolView, ViewTool};
 
@@ -166,8 +166,17 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     let is_over = ctx.view.contains_pointer() && keys::are_free(ui);
     let main = ctx.selection.main();
     let edited = state.edited(ctx.world, main);
+    if std::mem::take(&mut state.grabs) {
+        ctx.session.insert(StartMotion {
+            operation: "mesh.move",
+            center: None,
+            limit: None,
+        });
+        start_asked(ui, ctx, state, edited.as_ref());
+        return true;
+    }
     let step = use_tools(ui, ctx, state, edited.as_ref(), is_over);
-    if matches!(step, Some(ToolStep::Busy | ToolStep::Done)) {
+    if step != ToolStep::Waits {
         start_asked(ui, ctx, state, edited.as_ref());
         state.ignores_mouse = !state.is_busy();
         ui.request_repaint();
@@ -249,6 +258,9 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let picker = Picker::new(&mut state.cage, &edited, ctx.projection, state.sees_through);
         let (view, domain) = (ctx.view.rect, state.selects);
         state.area = area.follow(ui, view, &picker, &edited, domain, ctx.commands);
+    }
+    if let Some(area::Area::Brush { radius, .. }) = &state.area {
+        state.circle = *radius;
     }
     state.ignores_mouse = !state.is_moving();
     ui.request_repaint();

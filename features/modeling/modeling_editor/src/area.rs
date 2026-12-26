@@ -24,7 +24,12 @@ pub enum Area {
     /// `line` is where the mouse went.
     Lasso { line: Vec<Pos2>, mode: Mode },
     /// `stroke` is what is painted now: it is undone at once.
-    Brush { radius: f32, stroke: Option<Id> },
+    Brush {
+        radius: f32,
+        stroke: Option<Id>,
+        /// It ends when the user releases the button of the mouse.
+        is_held: bool,
+    },
 }
 
 /// What happens to the elements that are found.
@@ -71,11 +76,6 @@ impl Mode {
 }
 
 impl Area {
-    pub const BRUSH: Self = Self::Brush {
-        radius: 25.0,
-        stroke: None,
-    };
-
     /// Follows the mouse. Returns what is left to do, or `None` once it ended.
     ///
     /// # Arguments
@@ -112,8 +112,19 @@ impl Area {
         match self {
             Self::Box { start, mode } => finder.follow_box(ui, area, pointer, start, mode),
             Self::Lasso { line, mode } => finder.follow_lasso(ui, area, pointer, line, mode),
-            Self::Brush { radius, stroke } => {
-                Some(finder.follow_brush(ui, area, pointer, radius, stroke))
+            Self::Brush {
+                radius,
+                stroke,
+                is_held,
+            } => {
+                let turned: f32 = ui.input(|input| input.events.iter().map(wheel).sum());
+                let radius = (radius * 1.1_f32.powf(turned)).max(SMALLEST_BRUSH);
+                let stroke = finder.follow_brush(ui, area, pointer, radius, stroke);
+                (stroke.is_some() || !is_held).then_some(Self::Brush {
+                    radius,
+                    stroke,
+                    is_held,
+                })
             }
         }
     }
@@ -214,7 +225,7 @@ impl Finder<'_, '_> {
         if last.is_none_or(|last| last.distance(pointer) >= LASSO_STEP) {
             points.push(pointer);
         }
-        if ui.input(|input| input.pointer.secondary_down()) {
+        if ui.input(|input| input.pointer.any_down()) {
             draw_loop(ui, area, &points);
             return Some(Area::Lasso { line: points, mode });
         }
@@ -223,8 +234,7 @@ impl Finder<'_, '_> {
     }
 
     /// Selects what is under a circle while the button is pressed, or removes it from the selection
-    /// with the shift key or the middle button. The wheel changes the size of the circle. Returns
-    /// the brush, which goes on until the user leaves it.
+    /// with the shift key or the middle button. Returns the stroke, until the button is released.
     ///
     /// # Arguments
     ///
@@ -240,31 +250,36 @@ impl Finder<'_, '_> {
         pointer: Pos2,
         radius: f32,
         stroke: Option<Id>,
-    ) -> Area {
-        let turned: f32 = ui.input(|input| input.events.iter().map(wheel).sum());
-        let radius = (radius * 1.1_f32.powf(turned)).max(SMALLEST_BRUSH);
-        let painter = ui.painter_at(area);
-        painter.circle_stroke(pointer, radius, line());
+    ) -> Option<Id> {
+        draw_circle(ui, area, pointer, radius);
         let input = ui.input(|input| {
             let is_down = input.pointer.primary_down() || input.pointer.middle_down();
             let is_down = is_down && area.contains(pointer);
             is_down.then(|| input.modifiers.shift || input.pointer.middle_down())
         });
-        let Some(removes) = input else {
-            let stroke = None;
-            return Area::Brush { radius, stroke };
-        };
+        let removes = input?;
         let frame = ui.ctx().cumulative_frame_nr();
         let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
         let mode = if removes { Mode::Remove } else { Mode::Add };
         self.select(Zone::Circle(pointer, radius), mode, Some(stroke));
-        let stroke = Some(stroke);
-        Area::Brush { radius, stroke }
+        Some(stroke)
     }
 }
 
 fn line() -> Stroke {
     Stroke::new(1.0, view::SELECTION)
+}
+
+/// Draws the circle that selects.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where the view is in the window.
+/// * `pointer` - Where the mouse is.
+/// * `radius` - The one of the circle.
+pub fn draw_circle(ui: &Ui, area: Rect, pointer: Pos2, radius: f32) {
+    ui.painter_at(area).circle_stroke(pointer, radius, line());
 }
 
 /// Draws a line across the view each way, to see where a box would start.

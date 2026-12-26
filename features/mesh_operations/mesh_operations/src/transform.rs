@@ -382,6 +382,15 @@ impl Default for SmoothVertices {
 }
 
 impl Operation for SmoothVertices {
+    /// They go further as the mouse leaves the middle, and the wheel does it again.
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        let factor = gesture.typed.unwrap_or(self.factor * gesture.scale);
+        Self {
+            factor: factor.clamp(0.0, 1.0),
+            repeat: self.repeat.saturating_add_signed(gesture.scrolled).max(1),
+        }
+    }
+
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let amount = |vertex| f32::from(selection.vertices[vertex as usize]) * self.factor;

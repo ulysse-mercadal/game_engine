@@ -5,6 +5,7 @@ use engine_api::ResourceMap;
 use engine_api::ecs::{Entity, Resource};
 use modeling_editor_types::{
     MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep, WorkOn,
+    sections,
 };
 use scene_editor_types::{ToolContext, distance_to_line};
 use serde_json::json;
@@ -44,7 +45,13 @@ struct Pressed {
 
 impl MeshTool for BuildTool {
     fn look(&self) -> MeshToolLook {
-        let look = MeshToolLook::new("draw_tools.build", "Build faces", Icon::Build, 300);
+        let look = MeshToolLook::new(
+            "draw_tools.build",
+            "Free faces",
+            Icon::Build,
+            &sections::BUILD,
+            40,
+        );
         look.only_on(WorkOn::Mesh)
     }
 

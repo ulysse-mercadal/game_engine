@@ -13,9 +13,11 @@ mod operate;
 mod operation;
 mod quiet;
 mod running;
+mod shape_to_draw;
 mod sketch;
 mod start_motion;
 mod steps;
+mod tool_section;
 
 pub use actions::MakeMeshEditable;
 pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings, with_settings};
@@ -35,9 +37,11 @@ pub use operation::{
 };
 pub use quiet::Quiet;
 pub use running::{RunningOperation, apply_operation, find_operation, missing};
+pub use shape_to_draw::ShapeToDraw;
 pub use sketch::Sketch;
 pub use start_motion::{HeldAxis, StartMotion};
 pub use steps::{InSteps, NewModifier, Steps, Stored, ancestors};
+pub use tool_section::{ToolSection, sections};
 
 /// Id of the workspace.
 pub const MODELING: &str = "modeling";

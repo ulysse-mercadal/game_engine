@@ -5,7 +5,7 @@ use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
-    HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Sketch, StartMotion, ToolStep,
+    HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Sketch, StartMotion, ToolStep, sections,
 };
 
 /// A box around what is selected. Its corners resize everything, and its sides along one axis. The
@@ -14,7 +14,14 @@ pub struct CageTool;
 
 impl MeshTool for CageTool {
     fn look(&self) -> MeshToolLook {
-        MeshToolLook::new("transform_tools.cage", "Scale cage", Icon::Cage, 10).selects()
+        MeshToolLook::new(
+            "transform_tools.cage",
+            "Scale cage",
+            Icon::Cage,
+            &sections::TRANSFORM,
+            40,
+        )
+        .selects()
     }
 
     fn leave(&self, session: &mut ResourceMap) {

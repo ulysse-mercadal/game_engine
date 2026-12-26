@@ -253,7 +253,8 @@ fn faces_are_clicked_then_extruded() {
     assert_eq!(selected(&mut window, Domain::Face), 1);
     let [low, high] = bounds(&mesh(&mut window));
     assert!(((high - low).element_sum() - 4.0).abs() < 1e-4);
-    assert!(window.query_by_label("Extruder").is_some());
+    let last = window.state_mut().session().get::<LastOperation>();
+    assert_eq!(last.unwrap().label, "Extrude");
     click_at(&mut window, pos2(1080.0, 780.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
     no_message(&window);
@@ -611,6 +612,7 @@ fn objects_are_deleted_from_the_hierarchy_too() {
     let mut window = open_modeling();
     let count = |window: &Window| window.state().world().entity_count();
     let before = count(&window);
+    open_tab(&mut window, "Hiérarchie");
     click(&mut window, "Crates");
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert!(count(&window) < before);
@@ -619,12 +621,12 @@ fn objects_are_deleted_from_the_hierarchy_too() {
 #[test]
 fn the_menus_go_to_the_next_line_in_a_narrow_view() {
     let mut window = edit_cube();
-    let top = |window: &Window, name| window.get_by_label(name).rect();
-    let [first, last] = ["Ajouter", "Supprimer"].map(|name| top(&window, name));
+    let top = |window: &Window, name| window.get_by_role_and_label(Role::Button, name).rect();
+    let [first, last] = ["Sélectionner", "Supprimer"].map(|name| top(&window, name));
     assert_eq!(first.top(), last.top());
     window.set_size(vec2(960.0, 900.0));
     window.run_steps(3);
-    let [first, last] = ["Ajouter", "Supprimer"].map(|name| top(&window, name));
+    let [first, last] = ["Sélectionner", "Supprimer"].map(|name| top(&window, name));
     assert!(last.top() >= first.bottom(), "{first} {last}");
     let axes = top(&window, "Tourner la vue");
     for name in [
@@ -845,7 +847,13 @@ fn align(window: &mut Window, line: &str) {
 fn the_cursor_is_placed_with_the_mouse_and_gathers_the_selection() {
     let mut window = edit_cube();
     let before = mesh(&mut window);
-    drag_with(&mut window, Modifiers::SHIFT, Modifiers::SHIFT, &[CORNER]);
+    drag_with(
+        &mut window,
+        PointerButton::Secondary,
+        Modifiers::SHIFT,
+        Modifiers::SHIFT,
+        &[CORNER],
+    );
     let on_cube = cursor(&mut window);
     let half = bounds(&before)[1];
     let is_on_face = |axis: usize| (on_cube[axis].abs() - half[axis]).abs() < 1e-3;
@@ -895,18 +903,25 @@ fn objects_go_to_the_cursor_and_the_cursor_to_objects() {
     assert_eq!(place(&mut window), Vec3::ZERO);
 }
 
-/// Drags the right button along a line, with keys that change once it is pressed.
+/// Drags the mouse along a line, with keys that change once it is pressed.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
+/// * `by` - The button of the mouse.
 /// * `pressed` - The keys that are held when the button is pressed.
 /// * `then` - Those that are held after.
 /// * `line` - Where the mouse goes.
-fn drag_with(window: &mut Window, pressed: Modifiers, then: Modifiers, line: &[Pos2]) {
+fn drag_with(
+    window: &mut Window,
+    by: PointerButton,
+    pressed: Modifiers,
+    then: Modifiers,
+    line: &[Pos2],
+) {
     let button = |pos, pressed, modifiers| Event::PointerButton {
         pos,
-        button: PointerButton::Secondary,
+        button: by,
         pressed,
         modifiers,
     };
@@ -932,15 +947,33 @@ fn the_keys_of_the_first_press_say_what_a_drag_is_for() {
     let mut window = edit_cube();
     let to = OVER + vec2(60.0, 20.0);
     let place = |window: &mut Window, at: Pos2| {
-        drag_with(window, Modifiers::SHIFT, Modifiers::SHIFT, &[at]);
+        drag_with(
+            window,
+            PointerButton::Secondary,
+            Modifiers::SHIFT,
+            Modifiers::SHIFT,
+            &[at],
+        );
         cursor(window)
     };
     let known = place(&mut window, to);
     window.state_mut().session().insert(Cursor(Vec3::ZERO));
-    drag_with(&mut window, Modifiers::SHIFT, Modifiers::NONE, &[OVER, to]);
+    drag_with(
+        &mut window,
+        PointerButton::Secondary,
+        Modifiers::SHIFT,
+        Modifiers::NONE,
+        &[OVER, to],
+    );
     assert_eq!(cursor(&mut window), known);
     assert_eq!(place(&mut window, to), known);
-    drag_with(&mut window, Modifiers::NONE, Modifiers::SHIFT, &[OVER, to]);
+    drag_with(
+        &mut window,
+        PointerButton::Secondary,
+        Modifiers::NONE,
+        Modifiers::SHIFT,
+        &[OVER, to],
+    );
     assert_eq!(cursor(&mut window), known);
     assert_ne!(place(&mut window, to), known);
 }
@@ -1284,6 +1317,21 @@ fn a_line_cuts_a_mesh_in_two() {
     assert_eq!(after, [before[0] + 4, before[1] + 8, before[2] + 4]);
 }
 
+/// Asks to draw a shape in the view.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the user clicks for the shape.
+fn choose_with_the_mouse(window: &mut Window, name: &str) {
+    window.hover_at(OVER);
+    press(window, Modifiers::SHIFT, Key::A);
+    let mouse = window.query_by_role_and_label(Role::RadioButton, "À la souris");
+    mouse.expect("the window is open").click();
+    window.run_steps(3);
+    click(window, name);
+}
+
 /// Draws a cube in the view: its base with the mouse held, then its height.
 ///
 /// # Arguments
@@ -1293,7 +1341,7 @@ fn a_line_cuts_a_mesh_in_two() {
 /// * `base` - From there to the other end of the base.
 /// * `height` - How the mouse then moves.
 fn draw_cube(window: &mut Window, from: Pos2, base: Vec2, height: Vec2) {
-    click(window, "Tracer un cube");
+    choose_with_the_mouse(window, "Cube");
     drag(window, from, base);
     window.hover_at(from + base + height);
     window.run_steps(1);
@@ -1331,7 +1379,7 @@ fn a_cube_is_drawn_on_the_ground_and_on_a_face() {
 fn faces_are_built_click_by_click() {
     let mut window = edit_cube();
     let start = CORNER - vec2(0.0, 60.0);
-    click(&mut window, "Construire des faces");
+    click(&mut window, "Faces libres");
     window.hover_at(start);
     window.run_steps(1);
     window.event(Event::ModifiersChanged(Modifiers::SHIFT));
@@ -1483,7 +1531,7 @@ fn notes(window: &mut Window) -> Vec<Notes> {
 fn notes_are_drawn_and_erased_on_a_mesh() {
     let mut window = edit_cube();
     let before = mesh(&mut window);
-    click(&mut window, "Dessiner une note");
+    click(&mut window, "Note libre");
     let start = CENTER + vec2(-60.0, 0.0);
     drag(&mut window, start, vec2(120.0, 0.0));
     let drawn = notes(&mut window);
@@ -1494,7 +1542,7 @@ fn notes_are_drawn_and_erased_on_a_mesh() {
     click(&mut window, "Note droite");
     drag(&mut window, start + vec2(0.0, 40.0), vec2(120.0, 0.0));
     assert_eq!(notes(&mut window)[0].strokes.len(), 2);
-    click(&mut window, "Gommer les notes");
+    click(&mut window, "Gommer");
     drag(&mut window, CENTER + vec2(0.0, -30.0), vec2(0.0, 40.0));
     let erased = notes(&mut window);
     assert_eq!(erased[0].strokes.len(), 3);
@@ -1519,7 +1567,7 @@ fn notes_are_drawn_and_erased_on_a_mesh() {
 #[test]
 fn a_polygon_note_closes_on_its_first_corner() {
     let mut window = edit_cube();
-    click(&mut window, "Note en polygone");
+    click(&mut window, "Note polygone");
     let corners = [vec2(0.0, 0.0), vec2(50.0, 0.0), vec2(50.0, 50.0)];
     for corner in corners.into_iter().chain([corners[0]]) {
         drag(&mut window, CENTER + corner, vec2(0.0, 0.0));
@@ -1573,13 +1621,137 @@ fn the_selection_is_extruded_to_the_mouse() {
 fn a_button_over_the_view_does_not_start_the_tool_that_is_held() {
     let mut window = edit_cube();
     for (label, id) in [
-        ("Dessiner une note", "notes.free"),
+        ("Note libre", "notes.free"),
         ("Note droite", "notes.straight"),
-        ("Gommer les notes", "notes.eraser"),
+        ("Gommer", "notes.eraser"),
     ] {
         click(&mut window, label);
         let held = window.state_mut().session().get::<HeldTool>().copied();
         assert_eq!(held.and_then(|held| held.id), Some(id));
     }
     assert!(notes(&mut window).is_empty());
+}
+
+/// Selects one face of a new cube with a click. Returns the window with the place of this face in the view.
+fn click_a_face() -> (Window, Pos2) {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    let center = window.get_by_role_and_label(Role::Tab, "Scène").rect();
+    let center = pos2(center.left() + 395.0, OVER.y);
+    click_at(&mut window, center);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    (window, center)
+}
+
+/// An operation that is held starts with a drag, as many times as the user wants. A click still selects.
+#[test]
+fn an_operation_is_held_as_a_tool() {
+    let (mut window, face) = click_a_face();
+    click(&mut window, "Extruder");
+    drag(&mut window, face, vec2(0.0, -40.0));
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    drag(&mut window, face, vec2(0.0, -40.0));
+    assert_eq!(counts(&mut window), [16, 28, 14]);
+    undo(&mut window);
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    click_at(&mut window, pos2(1080.0, 780.0));
+    assert_eq!(selected(&mut window, Domain::Face), 0);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    drag(&mut window, face, vec2(0.0, -40.0));
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    no_message(&window);
+}
+
+#[test]
+fn a_loop_is_cut_with_a_click_of_its_tool() {
+    let mut window = edit_cube();
+    click(&mut window, "Boucle");
+    click_at(&mut window, CORNER + vec2(0.0, 60.0));
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    let middle = |window: &mut Window| {
+        let mesh = mesh(window);
+        let selection = Selection::of(&mesh);
+        mesh.position(selection.elements(Domain::Vertex).next().unwrap())
+    };
+    assert_eq!(middle(&mut window).y, 0.0);
+    undo(&mut window);
+    drag(&mut window, CORNER + vec2(0.0, 60.0), vec2(0.0, -40.0));
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    assert_ne!(middle(&mut window).y, 0.0);
+    no_message(&window);
+}
+
+#[test]
+fn the_tools_that_select_follow_the_left_button() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    click(&mut window, "Cercle");
+    drag(&mut window, CORNER, vec2(4.0, 0.0));
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    let shift = Modifiers::SHIFT;
+    drag_with(
+        &mut window,
+        PointerButton::Primary,
+        shift,
+        shift,
+        &[CORNER; 2],
+    );
+    assert_eq!(selected(&mut window, Domain::Vertex), 0);
+    click(&mut window, "Lasso");
+    let around = [
+        vec2(-40.0, -40.0),
+        vec2(40.0, -40.0),
+        vec2(40.0, 40.0),
+        vec2(-40.0, 40.0),
+    ];
+    let around = around.map(|side| CORNER + side);
+    let none = Modifiers::NONE;
+    drag_with(&mut window, PointerButton::Primary, none, none, &around);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    no_message(&window);
+}
+
+/// What the user drags is selected first, instead of the rest, then follows the mouse.
+#[test]
+fn what_is_clicked_is_moved() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    press(&mut window, Modifiers::ALT, Key::A);
+    click(&mut window, "Au clic");
+    drag(&mut window, CORNER, vec2(0.0, 40.0));
+    let after = mesh(&mut window);
+    let moved = |vertex: &u32| before.position(*vertex) != after.position(*vertex);
+    assert_eq!((0..8).filter(moved).count(), 1);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    no_message(&window);
+}
+
+/// A plane has no height: it is there as soon as its base is.
+#[test]
+fn a_plane_is_drawn_in_one_drag() {
+    let mut window = open_modeling();
+    window.hover_at(OVER);
+    choose_with_the_mouse(&mut window, "Plan");
+    drag(&mut window, OVER + vec2(-150.0, 180.0), vec2(120.0, 40.0));
+    wait(&mut window);
+    let object = main_object(&mut window);
+    let place = *window.state().world().get::<Transform>(object).unwrap();
+    assert_eq!(place.scale.y, 1.0);
+    assert!(place.translation.y.abs() < 1e-4, "{place:?}");
+    let held = window.state_mut().session().get::<HeldTool>().copied();
+    assert_eq!(held, Some(HeldTool::default()));
+    no_message(&window);
+}
+
+#[test]
+fn a_shape_is_added_from_the_panel_to_the_edited_mesh() {
+    let mut window = edit_cube();
+    click(&mut window, "Ajouter un mesh");
+    assert!(window.query_by_label("Cage").is_none());
+    click(&mut window, "Plan");
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [12, 16, 7]);
+    assert!(window.query_by_label("Icosphère").is_none());
+    no_message(&window);
 }

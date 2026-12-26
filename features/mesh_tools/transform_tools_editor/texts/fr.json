@@ -2,7 +2,13 @@
   "All in one": "Tout en un",
   "Arrows move, circles turn, points resize along an axis.": "Les flèches déplacent, les cercles tournent, les points redimensionnent selon un axe.",
   "Drag a circle to extrude the selection around the cursor.": "Tirez un cercle pour extruder la sélection autour du curseur.",
+  "Drag a circle to turn around an axis, or the large one to turn in the view.": "Tirez un cercle pour tourner autour d'un axe, ou le grand pour tourner dans la vue.",
   "Drag a corner to resize everything, or the middle of a side for one axis.": "Tirez un coin pour tout redimensionner, ou le milieu d'un côté pour un seul axe.",
+  "Drag a point to resize along an axis, or the center to resize everything.": "Tirez un point pour redimensionner selon un axe, ou le centre pour tout redimensionner.",
+  "Drag an arrow to move along an axis, or the center to go anywhere.": "Tirez une flèche pour déplacer selon un axe, ou le centre pour aller n'importe où.",
+  "Move": "Déplacer",
+  "Resize": "Redimensionner",
+  "Rotate": "Tourner",
   "Scale cage": "Cage de taille",
   "Spin": "Révolution"
 }
