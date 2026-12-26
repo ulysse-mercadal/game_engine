@@ -39,6 +39,7 @@
   "This mesh comes from a file. Make it editable to sculpt it.": "Ce maillage vient d'un fichier. Rendez-le modifiable pour le sculpter.",
   "Toward the view": "Selon la vue",
   "Way": "Sens",
+  "What only this brush has, in order: {each}": "Réglages propres à ce pinceau, dans l'ordre : {each}",
   "Zone": "Zone",
   "`{given}` does not exist. Choices: {known}": "`{given}` n’existe pas. Choix : {known}",
   "{count} faces": "{count} faces"

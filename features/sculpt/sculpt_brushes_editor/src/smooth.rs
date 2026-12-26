@@ -1,7 +1,9 @@
 use crate::shared::rate;
 use editor_api::ui_kit::Icon;
 use glam::Vec3;
-use sculpt_editor_types::{BrushFamily, OwnSetting, OwnUnit, SculptBrushKind, SculptDefaults};
+use sculpt_editor_types::{
+    BrushFamily, OwnSetting, OwnUnit, PlaneUse, SculptBrushKind, SculptDefaults,
+};
 use sculpt_types::{Dab, SculptPlane, SculptSample, smooth};
 
 const BASE: SculptBrushKind = SculptBrushKind::new(BrushFamily {
@@ -9,6 +11,16 @@ const BASE: SculptBrushKind = SculptBrushKind::new(BrushFamily {
     label: "Smooth and flatten",
     order: 10,
 });
+
+/// For the brushes that bring everything to a plane: a plane that only follows the center leans more each time.
+const FLAT: SculptDefaults = SculptDefaults {
+    plane: SculptPlane {
+        normal_share: 1.0,
+        middle_share: 1.0,
+        ..SculptPlane::USUAL
+    },
+    ..SculptDefaults::USUAL
+};
 
 const DEPTH: OwnSetting = OwnSetting {
     label: "Depth",
@@ -25,6 +37,7 @@ pub const ALL: [SculptBrushKind; 8] = [
         help: "Softens bumps",
         icon: Icon::Smooth,
         effect: smooth,
+        plane_use: PlaneUse::Nothing,
         passes: 4,
         is_quick: true,
         ..BASE
@@ -36,6 +49,7 @@ pub const ALL: [SculptBrushKind; 8] = [
         icon: Icon::Sharpen,
         effect: |sample, dab| (sample.first.position - sample.first.around) * rate(dab),
         reads_start: true,
+        plane_use: PlaneUse::Nothing,
         ..BASE
     },
     SculptBrushKind {
@@ -45,6 +59,7 @@ pub const ALL: [SculptBrushKind; 8] = [
         icon: Icon::Flatten,
         effect: |sample, dab| toward_plane(sample, dab, f32::NEG_INFINITY..f32::INFINITY),
         ways: Some(["Flatten", "Move away"]),
+        defaults: FLAT,
         ..BASE
     },
     SculptBrushKind {
@@ -54,6 +69,7 @@ pub const ALL: [SculptBrushKind; 8] = [
         icon: Icon::Scrape,
         effect: one_side,
         ways: Some(["Scrape", "Fill in"]),
+        defaults: FLAT,
         ..BASE
     },
     SculptBrushKind {
@@ -63,6 +79,7 @@ pub const ALL: [SculptBrushKind; 8] = [
         icon: Icon::FillHollow,
         effect: |sample, dab| one_side(sample, &opposite(dab)),
         ways: Some(["Fill in", "Scrape"]),
+        defaults: FLAT,
         ..BASE
     },
     SculptBrushKind {
@@ -119,7 +136,7 @@ pub const ALL: [SculptBrushKind; 8] = [
         defaults: SculptDefaults {
             strength: 1.0,
             hardness: 0.7,
-            ..SculptDefaults::USUAL
+            ..FLAT
         },
         ..BASE
     },

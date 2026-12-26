@@ -1,7 +1,9 @@
 use crate::shared::{across, height, rate};
 use editor_api::ui_kit::Icon;
 use glam::{Quat, Vec3};
-use sculpt_editor_types::{BrushFamily, OwnSetting, OwnUnit, SculptBrushKind, SculptDefaults};
+use sculpt_editor_types::{
+    BrushFamily, OwnSetting, OwnUnit, PlaneUse, SculptBrushKind, SculptDefaults,
+};
 use sculpt_types::{Dab, Footprint, SculptSample};
 
 /// How far above the surface clay goes each time, in radiuses of the brush.
@@ -29,6 +31,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         id: "sculpt.draw",
         label: "Draw relief",
         help: "Raises or digs",
+        plane_use: PlaneUse::Normal,
         icon: Icon::Bump,
         effect: |_, dab| dab.normal * height(dab),
         ..BASE
@@ -37,6 +40,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         id: "sculpt.draw_sharp",
         label: "Draw a sharp line",
         help: "A clean groove or ridge",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::DrawSharp,
         effect: |sample, dab| sample.first.normal * height(dab),
         reads_start: true,
@@ -81,6 +85,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         id: "sculpt.layer",
         label: "Layer of clay",
         help: "The same height everywhere",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::Layer,
         effect: layer,
         reads_start: true,
@@ -96,6 +101,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         id: "sculpt.inflate",
         label: "Swell",
         help: "Pushes along the normals",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::Inflate,
         effect: |sample, dab| sample.now.normal * height(dab),
         ..BASE
@@ -104,6 +110,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         id: "sculpt.blob",
         label: "Ball of clay",
         help: "Swells as a ball",
+        plane_use: PlaneUse::Normal,
         icon: Icon::Blob,
         effect: |sample, dab| {
             let outward = across(sample, dab) * dab.own[0] * rate(dab).abs();
@@ -119,6 +126,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         id: "sculpt.crease",
         label: "Sharp crease",
         help: "Digs and tightens",
+        plane_use: PlaneUse::Normal,
         icon: Icon::Crease,
         effect: crease,
         own: &[PINCH],
@@ -134,6 +142,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         id: "sculpt.soft_crease",
         label: "Soft crease",
         help: "Digs and softens",
+        plane_use: PlaneUse::Normal,
         icon: Icon::SoftCrease,
         effect: crease,
         own: &[PINCH],

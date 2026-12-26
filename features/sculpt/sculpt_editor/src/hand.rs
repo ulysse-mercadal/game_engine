@@ -45,6 +45,8 @@ struct Active {
     last: Pos2,
     /// How far it turned around the start, in radians.
     turn: f32,
+    /// Whether the surface did not follow the mouse there yet.
+    is_late: bool,
     /// Between two times that it touches the surface, in points.
     step: f32,
     /// The vertices that changed since the last frame.
@@ -235,6 +237,7 @@ impl Hand<'_, '_> {
             pressed: place,
             last: place,
             turn: 0.0,
+            is_late: false,
             step: self.settings.radius * 2.0 * settings.spacing,
             changed: Vec::new(),
             frame: ui.ctx().cumulative_frame_nr(),
@@ -279,7 +282,11 @@ impl Hand<'_, '_> {
             return;
         };
         match active.reach {
-            Reach::Start => self.drag(&mut active, place),
+            Reach::Start => {
+                active.turn += turn_between(active.pressed, [active.last, place]);
+                active.last = place;
+                active.is_late = true;
+            }
             Reach::Below | Reach::Along => {
                 for mark in active.trail.go_to(Vec2::new(place.x, place.y), active.step) {
                     let place = Pos2::new(mark.center.x, mark.center.y);
@@ -309,15 +316,15 @@ impl Hand<'_, '_> {
         Some((center, start.radius))
     }
 
-    /// Takes along what the brush touched first, at the same distance from the eye.
+    /// Takes along what the brush touched first, at the same distance from the eye. Only the last place of a frame
+    /// counts.
     ///
     /// # Arguments
     ///
     /// * `active` - The stroke.
-    /// * `place` - Where the mouse is.
-    fn drag(&mut self, active: &mut Active, place: Pos2) {
+    fn drag(&mut self, active: &mut Active) {
         let start = active.start;
-        let places = [active.pressed, place];
+        let places = [active.pressed, active.last];
         let places = places.map(|place| self.ctx.projection.level_with(place, start.center));
         let [Some(from), Some(center)] = places else {
             return;
@@ -325,8 +332,6 @@ impl Hand<'_, '_> {
         if active.action.points.is_empty() {
             self.touch(active, from, start.radius);
         }
-        active.turn += turn_between(active.pressed, [active.last, place]);
-        active.last = place;
         active.action.turn = active.turn;
         active.action.points.truncate(1);
         active.action.radii.truncate(1);
@@ -353,6 +358,11 @@ impl Hand<'_, '_> {
 
     /// Draws what the stroke did, without a way to undo it yet.
     fn show(&mut self) {
+        if let Some(mut active) = self.sculpting.stroke.take_if(|active| active.is_late) {
+            active.is_late = false;
+            self.drag(&mut active);
+            self.sculpting.stroke = Some(active);
+        }
         let stroke = self.sculpting.stroke.as_mut();
         let Some((active, clay)) = stroke.zip(self.sculptor.clay()) else {
             return;

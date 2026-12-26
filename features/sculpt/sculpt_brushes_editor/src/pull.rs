@@ -1,7 +1,9 @@
 use crate::shared::{across, rate};
 use editor_api::ui_kit::Icon;
 use glam::{Quat, Vec3};
-use sculpt_editor_types::{BrushFamily, OwnSetting, OwnUnit, SculptBrushKind, SculptDefaults};
+use sculpt_editor_types::{
+    BrushFamily, OwnSetting, OwnUnit, PlaneUse, SculptBrushKind, SculptDefaults,
+};
 use sculpt_types::{Dab, Footprint, Reach, SculptSample};
 
 const BASE: SculptBrushKind = SculptBrushKind {
@@ -35,6 +37,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.grab",
         label: "Grab",
         help: "Moves the area",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::Grab,
         effect: |_, dab| dab.place.drag * dab.strength,
         ..HOLDS
@@ -43,6 +46,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.grab_flat",
         label: "Grab flat",
         help: "Moves all that is in the circle",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::GrabFlat,
         effect: |_, dab| dab.place.drag * dab.strength,
         footprint: Footprint::Circle,
@@ -52,6 +56,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.grab_silhouette",
         label: "Silhouette",
         help: "Leaves the other side",
+        plane_use: PlaneUse::Normal,
         icon: Icon::GrabSilhouette,
         effect: |sample, dab| {
             let drag = dab.place.drag;
@@ -64,6 +69,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.grab_elastic",
         label: "Elastic grab",
         help: "Moves and keeps the volume",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::GrabElastic,
         effect: |sample, dab| stretched(sample, dab, dab.place.drag),
         footprint: Footprint::Wide(4.0),
@@ -74,6 +80,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.snake",
         label: "Snake",
         help: "Stretches a tip",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::Snake,
         effect: |sample, dab| {
             let step = dab.place.motion.length() / dab.place.radius.max(f32::MIN_POSITIVE);
@@ -95,6 +102,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.soft_snake",
         label: "Elastic snake",
         help: "Stretches and keeps the volume",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::SoftSnake,
         effect: |sample, dab| stretched(sample, dab, dab.place.motion),
         reach: Reach::Along,
@@ -106,6 +114,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.pull",
         label: "Pull",
         help: "Pulls the surface",
+        plane_use: PlaneUse::Nothing,
         icon: Icon::Pull,
         effect: |_, dab| dab.place.motion * dab.strength,
         reach: Reach::Along,
@@ -120,14 +129,19 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.nudge",
         label: "Push",
         help: "Pushes along the stroke",
+        plane_use: PlaneUse::Normal,
         icon: Icon::Nudge,
-        effect: |_, dab| dab.along(dab.place.motion) * dab.strength,
+        effect: |_, dab| {
+            let motion = dab.along(dab.place.motion);
+            motion.clamp_length_max(dab.place.radius) * dab.strength
+        },
         ..BASE
     },
     SculptBrushKind {
         id: "sculpt.thumb",
         label: "Thumb",
         help: "Spreads in one direction",
+        plane_use: PlaneUse::Normal,
         icon: Icon::Thumb,
         effect: |_, dab| dab.along(dab.place.drag) * dab.strength,
         ..HOLDS
@@ -136,6 +150,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.twist",
         label: "Twist around",
         help: "Turns in place",
+        plane_use: PlaneUse::Normal,
         icon: Icon::Twist,
         effect: twist,
         ..HOLDS
@@ -144,6 +159,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         id: "sculpt.pinch",
         label: "Tighten",
         help: "Brings closer or spreads",
+        plane_use: PlaneUse::Normal,
         icon: Icon::Pinch,
         effect: |sample, dab| -across(sample, dab) * rate(dab),
         ways: Some(["Bring closer", "Spread"]),
@@ -162,7 +178,12 @@ fn twist(sample: &SculptSample, dab: &Dab) -> Vec3 {
     if dab.normal == Vec3::ZERO {
         return Vec3::ZERO;
     }
-    let angle = dab.place.turn * dab.strength * sample.weight;
+    let way = if dab.normal.dot(dab.place.view) < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let angle = way * dab.place.turn * dab.strength * sample.weight;
     let offset = sample.now.position - dab.place.center;
     let turned = Quat::from_axis_angle(dab.normal, angle) * offset;
     (turned - offset) / sample.weight

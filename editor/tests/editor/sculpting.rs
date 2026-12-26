@@ -227,7 +227,7 @@ fn a_brush_stretches_the_surface_out_of_the_object() {
     stroke(&mut window, Modifiers::NONE, vec2(320.0, 0.0));
     let after = mesh(&window, object);
     let far = after.positions().iter().map(|it| it.length());
-    assert!(far.fold(0.0, f32::max) > 1.3);
+    assert!(far.fold(0.0, f32::max) > 1.45);
     assert_drawn(&window, object);
 }
 
@@ -416,6 +416,12 @@ fn an_ai_sculpts() {
     assert!(error.contains("sculpt.grab"), "{error}");
     let below = json!([{ "action": "sculpt.sculpt", "settings": { "radii": [-1.0] } }]);
     session.refused("run_actions", json!({ "label": "Non", "actions": below }));
+    let own = json!([{
+        "action": "sculpt.sculpt",
+        "settings": { "brush": "sculpt.crease", "own": [100.0] },
+    }]);
+    let error = session.refused("run_actions", json!({ "label": "Non", "actions": own }));
+    assert!(error.contains("Resserrement"), "{error}");
 }
 
 #[test]

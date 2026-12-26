@@ -28,6 +28,8 @@ pub struct SculptBrushKind {
     pub passes: u32,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
     pub reads_start: bool,
+    /// What it needs of the plane, for the user to only see the settings that count.
+    pub plane_use: PlaneUse,
     /// The names of what it does and of the opposite, if it can do both.
     pub ways: Option<[&'static str; 2]>,
     /// What only this brush has. The effect finds their values in [`own`](Dab::own).
@@ -46,6 +48,17 @@ pub struct BrushFamily {
     pub label: &'static str,
     /// The one with the smallest number comes first.
     pub order: i32,
+}
+
+/// What a brush needs of the plane below it, see [`SculptPlane`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaneUse {
+    Nothing,
+    /// Where it looks.
+    Normal,
+    /// Where it looks and how high it is.
+    #[default]
+    Plane,
 }
 
 /// A number that only one brush has.
@@ -111,6 +124,7 @@ impl SculptBrushKind {
             footprint: Footprint::Ball,
             passes: 1,
             reads_start: false,
+            plane_use: PlaneUse::Plane,
             ways: None,
             own: &[],
             defaults: SculptDefaults::USUAL,

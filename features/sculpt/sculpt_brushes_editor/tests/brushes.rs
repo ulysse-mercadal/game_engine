@@ -289,3 +289,81 @@ fn tightening_brings_the_sides_of_the_stroke_closer() {
     let before = width(&mesh);
     assert!(after(1.0) < before * 0.9 && after(-1.0) > before * 1.1);
 }
+
+/// Going over the same place for long does not dig further each time.
+#[test]
+fn flattening_for_long_stays_at_the_surface() {
+    let mesh = ground(0.2);
+    for id in [
+        "sculpt.flatten",
+        "sculpt.scrape",
+        "sculpt.fill",
+        "sculpt.trim",
+    ] {
+        let mut surface = SculptSurface::new(&mesh);
+        let mut stroke = SculptStroke::new(held(&kind(id), 1.0));
+        for index in 0..1500 {
+            let aside = (index as f32 * 0.07).sin() * RADIUS * 1.5;
+            stroke.touch(&mut surface, at(Vec3::X * aside));
+        }
+        let heights = surface.mesh().positions().iter().map(|it| it.y.abs());
+        let farthest = heights.fold(0.0, f32::max);
+        assert!(farthest < 0.6, "{id} goes to {farthest}");
+    }
+}
+
+/// A brush that did not move yet.
+///
+/// # Arguments
+///
+/// * `center` - Where it is.
+fn at(center: Vec3) -> DabPlace {
+    DabPlace {
+        center,
+        radius: RADIUS,
+        view: Vec3::Y,
+        ..DabPlace::default()
+    }
+}
+
+#[test]
+fn a_tip_follows_the_brush_however_far_its_points_are() {
+    let mesh = grid_around(40);
+    for step in [0.2, 0.5, 1.0].map(|share| share * RADIUS) {
+        for id in ["sculpt.snake", "sculpt.soft_snake"] {
+            let mut surface = SculptSurface::new(&mesh);
+            let mut stroke = SculptStroke::new(held(&kind(id), 1.0));
+            let count = (RADIUS * 5.0 / step).round() as u32;
+            stroke.touch(&mut surface, at(Vec3::ZERO));
+            for index in 1..=count {
+                let motion = Vec3::Y * step;
+                let place = DabPlace {
+                    motion,
+                    ..at(motion * index as f32)
+                };
+                stroke.touch(&mut surface, place);
+            }
+            let heights = surface.mesh().positions().iter().map(|it| it.y);
+            let highest = heights.fold(0.0, f32::max);
+            assert!((highest - RADIUS * 5.0).abs() < 0.1, "{id}: {highest}");
+        }
+    }
+}
+
+/// Seen from above, counterclockwise goes from X to the opposite of Z. It is the same from below.
+#[test]
+fn twisting_goes_the_way_of_the_mouse() {
+    let mesh = grid_around(12);
+    let ahead = mesh.positions().iter().position(|it| *it == Vec3::X);
+    for view in [Vec3::Y, Vec3::NEG_Y] {
+        let mut surface = SculptSurface::new(&mesh);
+        let place = DabPlace {
+            turn: 0.5,
+            view,
+            ..at(Vec3::ZERO)
+        };
+        SculptStroke::new(held(&kind("sculpt.twist"), 1.0)).touch(&mut surface, place);
+        let turned = surface.position(ahead.unwrap() as u32);
+        assert!(turned.z * view.y < -0.2, "{turned}");
+    }
+}
