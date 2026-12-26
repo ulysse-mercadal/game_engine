@@ -1,3 +1,4 @@
+use crate::area_settings::AreaSettings;
 use crate::guards::GuardInUse;
 use crate::size::BrushSize;
 use crate::target::Space;
@@ -32,6 +33,7 @@ pub struct SculptSettings {
     /// What all the brushes leave as it is.
     pub guards: Vec<GuardInUse>,
     pub adjusting: Option<Adjusting>,
+    pub area: AreaSettings,
 }
 
 /// What the user can change for each brush.
@@ -78,6 +80,7 @@ impl Default for SculptSettings {
             },
             guards: Vec::new(),
             adjusting: None,
+            area: AreaSettings::default(),
         }
     }
 }

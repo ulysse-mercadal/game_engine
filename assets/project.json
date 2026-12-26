@@ -133,6 +133,7 @@
     "animation_editor",
     "material_editor",
     "brushes_editor",
+    "sculpt_areas_editor",
     "sculpt_brushes_editor",
     "sculpt_commands_editor",
     "sculpt_guards_editor",
