@@ -29,11 +29,13 @@ pub use hierarchy::{ancestors, parent_of};
 pub use hint::view_hint;
 pub use layers::{layer_label, layer_names, layer_of};
 pub use marks::{Mark, MeshShape, MeshShapes, ViewMark, ViewMarks};
-pub use overlay::{ViewMode, ViewModes, ViewOverlay, ViewOverlays};
+pub use overlay::{ViewMode, ViewModeUse, ViewModes, ViewOverlay, ViewOverlays};
 pub use placing::{Move, ObjectPlace, PlaceObjects, Resize, Turn};
 pub use projection::{Projection, Ray};
 pub use screen::distance_to_line;
 pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
 pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ToolView, ViewTool, ViewTools};
 pub use view_box::{BoxSide, ViewBox, ViewBoxes};
-pub use view_button::{ViewBar, ViewButton, ViewButtons, view_menu_button, view_toggle};
+pub use view_button::{
+    ViewBar, ViewButton, ViewButtons, ViewDisplay, ViewDisplays, action_list, view_list,
+};

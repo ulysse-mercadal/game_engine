@@ -1,5 +1,4 @@
 use editor_api::egui::Key;
-use editor_api::ui_kit::Icon;
 use render_api::Pipeline;
 use std::sync::Arc;
 
@@ -12,9 +11,21 @@ engine_api::extension_point! {
 pub struct ViewMode {
     /// What the user reads.
     pub label: &'static str,
+    /// What it shows, in a few words.
+    pub help: &'static str,
+    pub usage: ViewModeUse,
     /// Selects it while the mouse is over the view.
     pub key: Option<Key>,
     pub pipeline: Arc<Pipeline>,
+}
+
+/// When the user needs a way to draw the scene. Those for the same use are together in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewModeUse {
+    /// To make and place things.
+    Work,
+    /// To look for what is wrong in one property of the surfaces.
+    Check,
 }
 
 engine_api::extension_point! {
@@ -29,7 +40,6 @@ engine_api::extension_point! {
 pub struct ViewOverlay {
     /// What the user reads. Those with the same label are shown and hidden together.
     pub label: &'static str,
-    pub icon: Icon,
     /// See [`Pipeline::add_overlay`].
     pub pipeline: Arc<Pipeline>,
 }

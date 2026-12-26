@@ -5,7 +5,8 @@ use crate::aimed::show_aimed;
 use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls, pressed_at};
-use crate::menus::{Line, bar, buttons, context_menu_id, entries, menus_at_pointer, shortcuts};
+use crate::lists::elements_menu;
+use crate::menus::{Line, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
 use crate::own_tool::OwnTool;
@@ -16,7 +17,7 @@ use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, PointerButton, Popup, Pos2, Ui};
 use editor_api::ui_kit::{context_menu, is_pressed_on};
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{KeptSettings, LastOperation, Operate, WorkOn, menus};
+use modeling_editor_types::{KeptSettings, LastOperation, Operate, menus};
 use scene_editor_types::ToolContext;
 
 /// What each key selects.
@@ -26,7 +27,7 @@ pub const DOMAINS: [(Key, Domain); 3] = [
     (Key::Num3, Domain::Face),
 ];
 
-/// Selects in the mesh, and starts operations on it, from the bar, the keys, the menus
+/// Selects in the mesh, and starts operations on it, from the lists, the keys, the menus
 /// or a click.
 ///
 /// # Arguments
@@ -36,24 +37,19 @@ pub const DOMAINS: [(Key, Domain); 3] = [
 /// * `state` - What the user is doing.
 /// * `edited` - The mesh that they change.
 /// * `is_over` - Whether the mouse is over the view, and the keys are for it.
+/// * `chosen` - What the user clicked in a list.
 pub fn edit(
     ui: &mut Ui,
     ctx: &mut ToolContext,
     state: &mut Modeling,
     edited: &Edited,
     is_over: bool,
+    mut chosen: Option<Line>,
 ) {
     state.follow_result(&edited.mesh, ctx.session.get::<LastOperation>());
-    let choices = choices(ctx.world, ctx.extensions);
-    let choices: Vec<_> = choices
-        .into_iter()
-        .filter(|choice| choice.is_for(state.selects))
-        .collect();
-    let mut lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
+    let mut lines = Line::of_mesh(ctx.world, ctx.extensions, state.selects);
     lines.retain(|line| !line.is_in(&menus::ADD));
     add_by_key(ui, ctx, Some(edited.object), is_over);
-    let mut bar = bar(ui, ctx);
-    let mut chosen = buttons(&mut bar, &lines);
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
         chosen = chosen.or(keys(ui, ctx, state, &lines));
@@ -63,7 +59,7 @@ pub fn edit(
         pointer(ui, ctx, state, edited, &lines, &mut chosen);
         if chosen.is_none() || !ctx.view.secondary_clicked() {
             context_menu(ctx.view, |ui| {
-                chosen = entries(ui, &lines, context_menu_id(state.selects)).or(chosen.take());
+                chosen = entries(ui, &lines, elements_menu(state.selects).id).or(chosen.take());
             });
         }
     }

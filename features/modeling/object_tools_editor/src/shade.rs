@@ -1,16 +1,23 @@
 use crate::targets::with_mesh;
-use crate::{line, provide};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
-use edit_mesh_types::{Domain, EditMesh, names};
-use editor_api::ui_kit::tr;
-use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
+use editor_api::egui::Ui;
+use editor_api::ui_kit::{Entry, tr};
+use editor_api::{
+    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, PanelContext,
+};
+use engine_api::Assets;
 use engine_api::ecs::{Component, Entity};
 use mesh_tools_types::sharp_edges;
-use modeling_editor_types::{InSteps, OperationMenu, Steps, menus};
+use modeling_editor_types::{InSteps, MenuHead, MenuHeads, OperationMenu, Steps, menus};
 
-const MENU: OperationMenu =
-    OperationMenu::new("object_tools.shade", "Shade", 50).inside(&menus::OBJECT);
+/// The choices, in the order of the list.
+const CHOICES: [(&str, Shading); 3] = [
+    ("Flat faces", Shading::Flat),
+    ("Smooth by angle", Shading::SmoothByAngle),
+    ("Smooth everywhere", Shading::Smooth),
+];
 
 /// Adds the tool.
 ///
@@ -22,19 +29,38 @@ pub fn register(registrar: &mut EditorRegistrar) {
         .unit("°")
         .limits(0.0, 180.0);
     registrar.action(ActionLook::<ShadeObjects>::new("Shade").field(angle));
-    let lines = [
-        ("Smooth everywhere", Shading::Smooth),
-        ("Smooth by angle", Shading::SmoothByAngle),
-        ("Flat faces", Shading::Flat),
-    ];
-    let lines = lines.map(|(label, shading)| {
-        let action = ShadeObjects {
-            shading,
-            ..ShadeObjects::default()
+    for menu in [&menus::OBJECT, &menus::MESH] {
+        registrar.provide::<MenuHeads>(Box::new(ShadingChoice(menu)));
+    }
+}
+
+/// The choice of how light goes over the selected objects, at the top of a list. It shows the one of the last object.
+struct ShadingChoice(&'static OperationMenu);
+
+impl MenuHead for ShadingChoice {
+    fn menu(&self) -> &'static OperationMenu {
+        self.0
+    }
+
+    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let main = ctx.selection.main();
+        let Some(path) = main.and_then(|main| ctx.world.get::<EditableMesh>(main)) else {
+            return;
         };
-        line(label, &MENU, action)
-    });
-    provide(registrar, lines);
+        let assets = ctx.world.resource::<Assets>();
+        let mesh = assets.and_then(|assets| assets.get::<StoredMesh>(&path.path).cloned());
+        let current = mesh.and_then(|mesh| Shading::of(&mesh.0));
+        Entry::title(ui, tr("Shade"));
+        for (label, shading) in CHOICES {
+            let entry = Entry::new(tr(label)).checked(current == Some(shading));
+            if entry.show(ui).clicked() {
+                ctx.commands.act(&ShadeObjects {
+                    shading,
+                    ..ShadeObjects::default()
+                });
+            }
+        }
+    }
 }
 
 /// How light goes from one face to the next one.
@@ -49,6 +75,27 @@ pub enum Shading {
     SmoothByAngle,
     /// Each face looks flat.
     Flat,
+}
+
+impl Shading {
+    /// How light goes over a mesh. `None` if only some of its faces are smooth.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    fn of(mesh: &EditMesh) -> Option<Self> {
+        let marks = |domain, name| {
+            let marks = mesh.values::<bool>(domain, name);
+            marks.map(|marks| (marks.contains(&true), marks.contains(&false)))
+        };
+        let has_sharp = marks(Domain::Edge, names::SHARP).is_some_and(|(is_some, _)| is_some);
+        match marks(Domain::Face, names::SMOOTH) {
+            None | Some((false, _)) => Some(Self::Flat),
+            Some((true, true)) => None,
+            Some((true, false)) if has_sharp => Some(Self::SmoothByAngle),
+            Some((true, false)) => Some(Self::Smooth),
+        }
+    }
 }
 
 /// Changes how light goes over the whole mesh of objects, and of the others that have the same mesh.

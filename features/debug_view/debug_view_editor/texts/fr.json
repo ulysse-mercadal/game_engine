@@ -1,6 +1,10 @@
 {
   "Depth": "Profondeur",
+  "Light in front, dark far away": "Clair devant, sombre au fond",
   "Normals": "Normales",
+  "Only the colors": "Les couleurs seules",
+  "Only the edges": "Les arêtes seules",
   "Unlit": "Non éclairé",
+  "Where each face looks": "Où regarde chaque face",
   "Wireframe": "Fil de fer"
 }

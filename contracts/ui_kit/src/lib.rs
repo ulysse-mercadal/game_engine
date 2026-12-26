@@ -49,7 +49,8 @@ pub use key_help::{KeyHelp, KeyPart};
 pub use language::{Language, add_texts, language, set_language, tr, tr_with};
 pub use list::{ItemAction, ListAction, ListItems, list_buttons, next_line};
 pub use menu::{
-    Entry, context_menu, menu, menu_at, menu_at_pointer, window_at_pointer, window_below,
+    Entry, context_menu, menu, menu_at, menu_at_pointer, menu_that_stays, window_at_pointer,
+    window_below,
 };
 pub use number::{Edited, Number, number};
 pub use paint::{Truncated, line_text, line_top, text_width};

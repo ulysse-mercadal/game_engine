@@ -47,7 +47,7 @@ fn dissolve() -> OperationLook {
 }
 
 fn hide() -> OperationLook {
-    let entry = |label| OperationEntry::new(label, &menus::MESH);
+    let entry = |label| OperationEntry::new(label, &menus::HIDE);
     let mut look = OperationLook::new("mesh.hide")
         .field(what())
         .field(FieldLook::new("others", "The others"));
@@ -65,6 +65,6 @@ fn hide() -> OperationLook {
 }
 
 fn show() -> OperationLook {
-    let entry = OperationEntry::new("Show what is hidden", &menus::MESH);
+    let entry = OperationEntry::new("Show what is hidden", &menus::HIDE);
     OperationLook::new("mesh.show").entry(entry.shortcut(Modifiers::ALT, Key::H))
 }
