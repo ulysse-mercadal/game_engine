@@ -9,9 +9,9 @@ use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
 use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
-use scene_render_types::{Detail, Occlusion};
+use scene_render_types::{Compression, Detail, Occlusion};
 use scene_types::{
-    Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, Image, Layer, Material,
+    Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, IMAGE_MEMORY, Image, Layer, Material,
     MaterialImages, Mesh, MeshInstance, Transform, Transparency,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -1104,6 +1104,108 @@ fn an_image_is_laid_upright_and_can_have_holes() {
         assert_eq!(strongest(0.7, 0.2), [false, true, false]);
         assert_eq!(strongest(0.3, 0.8), [false, false, true]);
         assert_eq!(strongest(0.7, 0.8), [false; 3]);
+    });
+}
+
+/// A large image that varies everywhere, on a cube that gives its light.
+///
+/// # Arguments
+///
+/// * `studio` - The scene. It gets the image as `picture`.
+fn show_picture(studio: &mut Studio) {
+    const SIDE: u32 = 512;
+    studio.darken();
+    studio.camera(Vec3::Z * 1.5);
+    let pixels = (0..SIDE).flat_map(|y| {
+        let light = move |x: u32| {
+            if (x / 32 + y / 32).is_multiple_of(2) {
+                1
+            } else {
+                2
+            }
+        };
+        (0..SIDE).flat_map(move |x| [x / 4 * light(x), y / 4 * light(x), 80, 255])
+    });
+    let pixels: Vec<_> = pixels.map(|value| value as u8).collect();
+    let image = Image::new([SIDE; 2], pixels).unwrap();
+    studio.assets(|assets| assets.insert("picture", image));
+    let images = MaterialImages {
+        emission: Some("picture".into()),
+        ..MaterialImages::default()
+    };
+    let paint = Material {
+        images,
+        ..glowing(Vec3::ONE)
+    };
+    studio.material("paint", paint);
+    studio.object("cube", "paint", Transform::default());
+}
+
+/// Draws until everything that is made in the background is there. Returns how much room the images take.
+///
+/// # Arguments
+///
+/// * `studio` - The scene.
+fn image_memory(studio: &mut Studio) -> u64 {
+    triangles(studio);
+    studio.renderer.stats().scene[IMAGE_MEMORY]
+}
+
+#[test]
+fn images_are_compressed_and_look_the_same() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let exact = studio.render();
+        let whole = studio.renderer.stats().scene[IMAGE_MEMORY];
+        let compressed = image_memory(studio);
+        let can_compress = studio.gpu.device.features();
+        if !can_compress.contains(Features::TEXTURE_COMPRESSION_BC) {
+            assert_eq!(compressed, whole);
+            return;
+        }
+        assert!(compressed * 7 < whole * 2, "{compressed} {whole}");
+        let image = studio.render();
+        let difference = |(a, b): (&[u8; 4], &[u8; 4])| {
+            let sides = a.iter().zip(b);
+            sides.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+        };
+        let differences: Vec<_> = image.iter().zip(&exact).map(difference).collect();
+        assert!(differences.iter().all(|it| *it < 40));
+        let seen = differences.iter().filter(|it| **it > 8).count();
+        assert!(seen * 100 < differences.len(), "{seen}");
+    });
+}
+
+#[test]
+fn a_compressed_image_can_be_painted() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        image_memory(studio);
+        let area = Area {
+            min: [192; 2],
+            size: [128; 2],
+        };
+        studio.assets(|assets| {
+            let green = [0, 255, 0, 255].repeat(area.pixel_count());
+            let paint = |image: &mut Image| image.replace(area, &green);
+            assets.edit("picture", paint).unwrap().unwrap();
+        });
+        let [r, g, b] = studio.center();
+        assert!(r < 60 && g > 150 && b < 60, "{r} {g} {b}");
+        let painted = studio.renderer.stats().scene[IMAGE_MEMORY];
+        assert_eq!(image_memory(studio), painted, "it stays exact");
+    });
+}
+
+#[test]
+fn images_can_stay_exact() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let off = Compression { is_on: false };
+        studio.renderer.settings.insert(off);
+        studio.render();
+        let whole = studio.renderer.stats().scene[IMAGE_MEMORY];
+        assert_eq!(image_memory(studio), whole);
     });
 }
 

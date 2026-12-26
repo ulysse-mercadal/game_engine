@@ -1,8 +1,9 @@
+use crate::compressor::Compressor;
 use crate::lightener::Lightener;
 use crate::mipmaps::Mipmapper;
 use crate::objects::Objects;
 use crate::occlusion::{self, Depths, Seen, shown};
-use crate::uploads::Uploader;
+use crate::uploads::{Uploader, Workers};
 use bytemuck::cast_slice;
 use engine_api::ecs::Definition;
 use engine_api::{Assets, Extensions};
@@ -12,7 +13,7 @@ use scene_render_types::{
     Batch, DeformedMeshes, Detail, Frustum, InstanceData, MeshDeformers, Occlusion, SceneMeshes,
     Sharpness, Sphere, join, viewpoint,
 };
-use scene_types::DRAWN_OBJECTS;
+use scene_types::{DRAWN_OBJECTS, IMAGE_MEMORY};
 use std::ops::Range;
 
 pub struct ExtractMeshes;
@@ -34,13 +35,18 @@ impl Extractor for ExtractMeshes {
         let mut mipmapper = ctx.inputs.remove::<Mipmapper>();
         let mut lightener = ctx.inputs.remove::<Lightener>().unwrap_or_default();
         lightener.follow(ctx.world);
+        let mut compressor = ctx.inputs.remove::<Compressor>().unwrap_or_default();
+        compressor.follow(ctx);
         let mut uploader = Uploader::new(
             ctx.device,
             ctx.queue,
             sending,
             uploads,
-            &mut mipmapper,
-            &mut lightener,
+            Workers {
+                mipmapper: &mut mipmapper,
+                lightener: &mut lightener,
+                compressor: &mut compressor,
+            },
         );
 
         let mut objects = ctx.inputs.remove::<Objects>().unwrap_or_default();
@@ -84,7 +90,10 @@ impl Extractor for ExtractMeshes {
             ctx.inputs.insert(mipmapper);
         }
         ctx.inputs.insert(lightener);
+        ctx.inputs.insert(compressor);
         ctx.counts.insert(DRAWN_OBJECTS, drawn as u64);
+        let memory: u64 = uploads.images.values().map(|image| image.bytes).sum();
+        ctx.counts.insert(IMAGE_MEMORY, memory / 1024);
         ctx.inputs.insert(SceneMeshes {
             instances: write_instances(ctx, buffer, &objects.instances, changed),
             entities: objects.entities.clone(),

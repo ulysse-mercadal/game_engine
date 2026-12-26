@@ -1,5 +1,6 @@
 //! The scene as passes see it, on the GPU.
 
+mod compression;
 mod copy;
 mod deform;
 mod frustum;
@@ -10,6 +11,7 @@ mod occluder;
 mod pass;
 mod view;
 
+pub use compression::Compression;
 pub use copy::CopyImage;
 pub use deform::{DeformedMesh, DeformedMeshes, MeshDeformer, MeshDeformers};
 pub use frustum::{Frustum, join};

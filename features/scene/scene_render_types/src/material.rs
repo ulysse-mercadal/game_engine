@@ -17,11 +17,11 @@ pub struct ImageKey {
     pub is_color: bool,
 }
 
-/// Revision of a material, and its images in the order of [`material_layout`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Revision of a material, and its images on the card in the order of [`material_layout`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MaterialKey {
     pub revision: u64,
-    pub images: [ImageKey; IMAGE_COUNT],
+    pub images: Vec<Texture>,
 }
 
 pub struct GpuImage {
@@ -30,6 +30,8 @@ pub struct GpuImage {
     pub sampler: Sampler,
     /// How many edits of the image it has.
     pub edits: AtomicU64,
+    /// How much room it takes on the card.
+    pub bytes: u64,
 }
 
 pub struct GpuMaterial {
