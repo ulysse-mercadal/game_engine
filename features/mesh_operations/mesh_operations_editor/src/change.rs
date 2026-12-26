@@ -37,6 +37,8 @@ const LOOP_KEYS: &[Switch] = &[
     Switch::new(&[KeyPart::Key(Key::F)], "flips", "On the other side"),
 ];
 
+const PUSH_KEYS: &[Switch] = &[Switch::new(&[KeyPart::Key(Key::E)], "is_even", "Evenly")];
+
 const INSET_KEYS: &[Switch] = &[
     Switch::new(&[KeyPart::Key(Key::I)], "each_face", "Each face alone"),
     Switch::new(&[KeyPart::Key(Key::O)], "goes_out", "Around the selection"),
@@ -200,8 +202,11 @@ fn push() -> OperationLook {
         .shortcut(Modifiers::ALT, Key::S)
         .held_as(tool)
         .handle(MotionHandle::Size)
+        .switched_by(PUSH_KEYS)
         .by_mouse(&["distance"]);
-    let look = OperationLook::new("mesh.push_along_normals").field(length("distance", "Distance"));
+    let look = OperationLook::new("mesh.push_along_normals")
+        .field(length("distance", "Distance"))
+        .field(FieldLook::new("is_even", "Evenly"));
     with_symmetry(look).entry(entry.follows_mouse())
 }
 
