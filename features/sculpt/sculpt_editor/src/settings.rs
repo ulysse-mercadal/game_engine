@@ -189,6 +189,7 @@ impl BrushSettings {
             passes: kind.passes,
             reads_start: kind.reads_start,
             reads_groups: kind.reads_groups,
+            slides: kind.slides,
             builds_up: self.builds_up || !kind.can_build_up,
             pen: self.pen,
             hardness: self.hardness,

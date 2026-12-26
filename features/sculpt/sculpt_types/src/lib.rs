@@ -24,6 +24,7 @@ mod pivot;
 mod places;
 mod plane;
 mod sculpture;
+mod slide;
 mod stroke;
 mod surface;
 mod symmetry;

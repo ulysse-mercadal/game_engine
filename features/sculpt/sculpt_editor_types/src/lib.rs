@@ -48,6 +48,8 @@ pub struct SculptBrushKind {
     pub reads_start: bool,
     /// See [`reads_groups`](sculpt_types::SculptBrush::reads_groups).
     pub reads_groups: bool,
+    /// See [`slides`](sculpt_types::SculptBrush::slides).
+    pub slides: bool,
     /// Whether it goes where the colors of its texture say, see [`relief`](SculptSample::relief).
     pub reads_relief: bool,
     /// Whether the user chooses if it [`builds_up`](sculpt_types::SculptBrush::builds_up). The others always do.
@@ -168,6 +170,7 @@ impl SculptBrushKind {
             passes: 1,
             reads_start: false,
             reads_groups: false,
+            slides: false,
             reads_relief: false,
             can_build_up: false,
             needs_motion: false,
