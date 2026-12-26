@@ -1732,6 +1732,31 @@ fn a_loop_is_cut_with_a_click_of_its_tool() {
     no_message(&window);
 }
 
+/// The loop is on the screen before anything is pressed, and the mesh is still the same.
+#[test]
+fn a_loop_is_seen_before_it_is_cut() {
+    let edge = CORNER + vec2(0.0, 60.0);
+    let _alone = crate::use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = crate::open_with_gpu(gpu);
+        open_workspace(&mut window, MODELING);
+        add_cube_to_edit(&mut window);
+        click(&mut window, "Boucle");
+        click(&mut window, HIDE_EXAMPLE);
+        let mut seen = |place| {
+            window.hover_at(place);
+            window.run_steps(3);
+            crate::picture(&mut window, gpu)
+        };
+        let [without, with] = [seen(pos2(330.0, 250.0)), seen(edge)];
+        let pixels = without.pixels().zip(with.pixels());
+        let changed = pixels.filter(|(a, b)| a.0[0].abs_diff(b.0[0]) > 40);
+        let changed = changed.count();
+        assert!(changed > 200, "only {changed} pixels changed");
+        assert_eq!(counts(&mut window), [8, 12, 6]);
+    }
+}
+
 #[test]
 fn the_tools_that_select_follow_the_left_button() {
     let mut window = edit_cube();
@@ -2532,9 +2557,44 @@ fn the_example_of_a_tool_is_closed_and_comes_back() {
     assert!(is_there(&window));
     assert_eq!(is_kept(&window), Some(true));
     assert_eq!(counts(&mut window), [8, 12, 6]);
-    click(&mut window, "Incruster");
+    click(&mut window, "Couteau");
     window.run_steps(1);
     assert!(!is_there(&window));
+    no_message(&window);
+}
+
+/// Each operation can be done at any time of its example.
+#[test]
+fn every_operation_that_is_a_tool_has_an_example() {
+    /// Enough for the whole example.
+    const STEPS: usize = 18;
+    let tools = [
+        "Extruder",
+        "Incruster",
+        "Biseauter",
+        "Boucle",
+        "Border",
+        "Déchirer",
+        "Prolonger",
+        "Lisser",
+        "Bousculer",
+        "Glisser arêtes",
+        "Glisser points",
+        "Selon normales",
+        "Pousser ou tirer",
+        "Cisailler",
+        "En sphère",
+    ];
+    let mut window = hold_on_front("Border");
+    click(&mut window, "Exemple de l'outil");
+    for tool in tools {
+        click(&mut window, tool);
+        for step in 0..STEPS {
+            window.run_steps(1);
+            let example = window.query_by_role_and_label(Role::Image, "Exemple de l'outil");
+            assert!(example.is_some(), "{tool} at {step}");
+        }
+    }
     no_message(&window);
 }
 

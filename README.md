@@ -307,7 +307,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
   circle of `Resize` for a size. What it gives is written beside the mouse.
   Escape lets the tool go. K takes the knife.
-- An example of the tool plays in a corner of the view, such as an arrow that pulls a face for `Extrude`. A light
+- An example of each operation that is a tool plays in a corner of the view, such as an arrow that pulls a
+  face for `Extrude`. A light
   bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and `?` over the view
   brings it back.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
