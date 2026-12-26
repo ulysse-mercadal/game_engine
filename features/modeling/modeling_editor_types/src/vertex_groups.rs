@@ -32,8 +32,8 @@ pub fn group_names(world: WorldView) -> BTreeSet<String> {
     let Some(assets) = world.resource::<Assets>() else {
         return BTreeSet::new();
     };
-    let meshes = assets.names::<StoredMesh>().into_iter();
-    let meshes = meshes.filter_map(|name| assets.get::<StoredMesh>(name));
-    let names = meshes.flat_map(|mesh| mesh.0.weights().groups().to_vec());
-    names.collect()
+    let meshes = assets.all::<StoredMesh>().map(|(_, mesh)| mesh);
+    let names = meshes.flat_map(|mesh| mesh.0.weights().groups());
+    let names: BTreeSet<_> = names.collect();
+    names.into_iter().cloned().collect()
 }

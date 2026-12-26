@@ -81,8 +81,8 @@ impl Editor {
             Ok(shown) => shown,
             Err(error) => {
                 let cancelled = self.history.cancel(group, self.engine.world_mut());
-                cancelled.map_err(|error| error.to_string())?;
-                return Err(error.to_string());
+                cancelled.map_err(|error| tr(&error.to_string()).to_owned())?;
+                return Err(tr(&error.to_string()).to_owned());
             }
         };
         self.history.end(group, label, gesture);

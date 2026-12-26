@@ -394,7 +394,7 @@ impl Editor {
     fn show(&mut self, command: Box<dyn Command>) -> Option<Box<dyn Command>> {
         let result = apply_safely(command, self.engine.world_mut());
         result
-            .inspect_err(|error| self.report("scene", error.to_string()))
+            .inspect_err(|error| self.report("scene", tr(&error.to_string()).to_owned()))
             .ok()
     }
 

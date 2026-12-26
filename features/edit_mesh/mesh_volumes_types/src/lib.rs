@@ -24,7 +24,18 @@ pub enum Volumes {
 /// Why two volumes cannot be combined, for the user.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
-pub struct VolumeError(String);
+pub struct VolumeError(&'static str);
+
+impl VolumeError {
+    /// An error for the user.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` - What went wrong, in English and without a capital. The editor translates it.
+    pub(crate) fn new(message: &'static str) -> Self {
+        Self(message)
+    }
+}
 
 /// Makes one volume of two parts of a mesh. Both have to be closed. Vertices and edges without a
 /// face are left out.
