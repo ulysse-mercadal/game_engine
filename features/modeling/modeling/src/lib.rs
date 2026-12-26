@@ -2,6 +2,7 @@
 //! gives the result to the renderer. Other plugins bring the modifiers.
 
 mod files;
+mod needed;
 mod shapes;
 
 use edit_mesh_types::EditableMesh;
@@ -9,7 +10,8 @@ use engine_api::ecs::{Access, ChildOf, FnSystem, Phase};
 use engine_api::{Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, Tasks, export_plugin};
 use files::Reading;
 use modeling_types::{
-    MeshFiles, MeshInEdit, ModifiedMeshes, Modifiers, Operations, StackedModifier, WeightSources,
+    MeshFiles, MeshInEdit, ModifiedMeshes, ModifierFiles, Modifiers, Operations, StackedModifier,
+    WeightSources,
 };
 use scene_types::{DrawnMeshes, GlobalTransform};
 use shapes::Shapes;
@@ -37,6 +39,7 @@ impl LogicPlugin for ModelingPlugin {
         registrar.extension_point::<WeightSources>();
         registrar.resource(MeshFiles::default());
         registrar.resource(ModifiedMeshes::default());
+        registrar.resource(ModifierFiles::default());
         registrar.resource(MeshInEdit::default());
         registrar.resource(Reading::default());
         registrar.resource(Shapes::default());

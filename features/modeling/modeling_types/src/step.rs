@@ -1,6 +1,6 @@
 use crate::{
-    Description, ModifiedMeshes, ModifierError, ModifierKind, ModifierSettings, Modifiers, Places,
-    modifiers_of,
+    Description, ModifiedMeshes, ModifierError, ModifierFiles, ModifierKind, ModifierSettings,
+    Modifiers, Places, modifiers_of,
 };
 use edit_mesh_types::EditMesh;
 use engine_api::ecs::{Entity, Prefab, World};
@@ -16,6 +16,8 @@ pub struct ModifierStep {
     places: Places,
     follows_objects: bool,
     follows_meshes: bool,
+    /// The paths of the files that it needs.
+    files: Vec<String>,
 }
 
 type Settings = Box<dyn ModifierSettings>;
@@ -97,6 +99,15 @@ impl ModifierStep {
                 places = places.with_mesh(*other, mesh);
             }
         }
+        let mut files = kind.call(|_| settings.files()).unwrap_or_default();
+        files.retain(|path| !path.is_empty());
+        let contents = world.resource::<ModifierFiles>();
+        for path in &files {
+            let content = contents.as_ref().and_then(|contents| contents.0.get(path));
+            if let Some(content) = content {
+                places = places.with_file(path, content.clone());
+            }
+        }
         Some(Self {
             modifier,
             kind,
@@ -104,6 +115,7 @@ impl ModifierStep {
             places,
             follows_objects: !others.is_empty(),
             follows_meshes: !with_mesh.is_empty(),
+            files,
         })
     }
 
@@ -143,6 +155,8 @@ impl ModifierStep {
         let text = format!("{id} {revision} {version} {settings} {places:?}\n");
         description.text.push_str(&text);
         description.meshes.extend(meshes);
+        let files = self.files.iter().map(|path| self.places.file_key(path));
+        description.files.extend(files);
         Some(())
     }
 
@@ -167,6 +181,16 @@ impl ModifierStep {
     /// Whether it changes when the meshes of other objects do.
     pub fn follows_meshes(&self) -> bool {
         self.follows_meshes
+    }
+
+    /// The files that it needs, from the folder of the project.
+    pub fn files(&self) -> &[String] {
+        &self.files
+    }
+
+    /// Whether it needs a file that is still being read.
+    pub fn waits_for_files(&self) -> bool {
+        self.files.iter().any(|path| !self.places.knows_file(path))
     }
 
     /// Applies the modifier, and returns the new mesh.

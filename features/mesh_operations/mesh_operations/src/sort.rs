@@ -1,12 +1,11 @@
 //! The order of the elements, that some modifiers and programs follow.
 
 use crate::common::{Elements, middle, selected};
-use crate::select::random;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::Component;
 use glam::{Mat3, Vec3};
-use mesh_tools_types::Selection;
+use mesh_tools_types::{Selection, random};
 use modeling_types::{Operation, OperationError};
 
 /// What tells which element comes first.

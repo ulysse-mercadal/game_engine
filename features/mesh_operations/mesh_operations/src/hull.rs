@@ -1,15 +1,12 @@
 //! The smallest convex shape around the selection.
 
-mod quick;
-
 use crate::common::{agreeing_with_faces, selected, with_selection};
-use crate::patchwork::Around as Corners;
+use crate::patchwork;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
-use mesh_tools_types::{Kept, Selection, flatten};
+use mesh_tools_types::{Around, Kept, Selection, flatten, hull};
 use modeling_types::{Operation, OperationError};
-use quick::{Around, hull};
 use std::collections::HashSet;
 
 /// How much two faces of the hull can turn from each other to be in the same plane, in radians.
@@ -68,7 +65,7 @@ impl Operation for ConvexHull {
 
 /// A new face, with what it is made from.
 struct Side {
-    corners: Corners,
+    corners: patchwork::Around,
     /// The face of the mesh that has all of its vertices, if there is one.
     from: Option<u32>,
 }

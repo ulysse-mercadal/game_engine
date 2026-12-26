@@ -911,6 +911,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "build_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1462,6 +1483,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "data_transfer_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "data_transfer_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "debug_view"
 version = "0.1.0"
 dependencies = [
@@ -1743,6 +1786,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "edge_split_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "edge_split_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "edit_mesh_types"
 version = "0.1.0"
 dependencies = [
@@ -1777,6 +1841,8 @@ dependencies = [
  "boolean_modifier",
  "boolean_modifier_editor",
  "brushes_editor",
+ "build_modifier",
+ "build_modifier_editor",
  "cast_modifier",
  "cast_modifier_editor",
  "chrono",
@@ -1784,6 +1850,8 @@ dependencies = [
  "corrective_smooth_modifier_editor",
  "curve_modifiers",
  "cut_tools_editor",
+ "data_transfer_modifier",
+ "data_transfer_modifier_editor",
  "debug_view",
  "debug_view_editor",
  "decimate_modifier",
@@ -1795,6 +1863,8 @@ dependencies = [
  "draw_tools_editor",
  "easing",
  "ecs",
+ "edge_split_modifier",
+ "edge_split_modifier_editor",
  "edit_mesh_types",
  "editor_api",
  "eframe",
@@ -1822,10 +1892,14 @@ dependencies = [
  "light",
  "light_editor",
  "light_types",
+ "mask_modifier",
+ "mask_modifier_editor",
  "material",
  "material_editor",
  "material_types",
  "measure_tool_editor",
+ "mesh_cache_modifier",
+ "mesh_cache_modifier_editor",
  "mesh_deform_modifier",
  "mesh_deform_modifier_editor",
  "mesh_operations",
@@ -1859,6 +1933,8 @@ dependencies = [
  "pollster 0.4.0",
  "project",
  "raw-window-handle",
+ "remesh_modifier",
+ "remesh_modifier_editor",
  "render",
  "render_api",
  "render_testing",
@@ -1883,6 +1959,8 @@ dependencies = [
  "skeleton",
  "skeleton_editor",
  "skeleton_types",
+ "skin_modifier",
+ "skin_modifier_editor",
  "smooth_modifier",
  "smooth_modifier_editor",
  "solidify_modifier",
@@ -1902,7 +1980,11 @@ dependencies = [
  "triangulate_modifier_editor",
  "uv",
  "uv_editor",
+ "uv_project_modifier",
+ "uv_project_modifier_editor",
  "uv_types",
+ "uv_warp_modifier",
+ "uv_warp_modifier_editor",
  "vertex_points",
  "vertex_points_editor",
  "vertex_points_types",
@@ -1910,6 +1992,12 @@ dependencies = [
  "warp_modifier_editor",
  "wave_modifier",
  "wave_modifier_editor",
+ "weight_edit_modifier",
+ "weight_edit_modifier_editor",
+ "weight_mix_modifier",
+ "weight_mix_modifier_editor",
+ "weight_proximity_modifier",
+ "weight_proximity_modifier_editor",
  "weighted_normals_modifier",
  "weighted_normals_modifier_editor",
  "weld_modifier",
@@ -3523,6 +3611,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "mask_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "mask_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "material"
 version = "0.1.0"
 dependencies = [
@@ -3622,6 +3732,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "mesh_cache_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "mesh_cache_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "asset_editor_types",
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -5151,6 +5284,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "remesh_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "remesh_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "render"
 version = "0.1.0"
 dependencies = [
@@ -5801,6 +5956,28 @@ dependencies = [
  "glam",
  "scene_types",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "skin_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "skin_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -6625,6 +6802,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "uv_project_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "uv_project_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "uv_types"
 version = "0.1.0"
 dependencies = [
@@ -6633,6 +6832,28 @@ dependencies = [
  "glam",
  "mesh_testing",
  "scene_types",
+]
+
+[[package]]
+name = "uv_warp_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "uv_warp_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -7007,6 +7228,70 @@ name = "weezl"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
+
+[[package]]
+name = "weight_edit_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "weight_edit_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
+name = "weight_mix_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "weight_mix_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
+name = "weight_proximity_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "weight_proximity_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
 
 [[package]]
 name = "weighted_normals_modifier"

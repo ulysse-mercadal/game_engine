@@ -122,24 +122,25 @@ impl EditMesh {
     }
 
     /// Makes a change to how light goes over the surface, such as a sharp edge. The directions that
-    /// were chosen stay the same.
+    /// were chosen stay the same. It returns what the change does.
     ///
     /// # Arguments
     ///
     /// * `change` - Makes the change. The corners stay the same.
-    pub fn keep_normals(&mut self, change: impl FnOnce(&mut Self)) {
+    pub fn keep_normals<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
         let Some(is_chosen) = self.chosen_normals() else {
             return change(self);
         };
         let topology = Topology::new(self);
         let normals = self.corner_normals(&topology);
-        change(self);
+        let result = change(self);
         let chosen = (0..).zip(normals).zip(is_chosen);
         let chosen = chosen.filter(|(_, is_chosen)| *is_chosen);
         self.set_normals(
             &topology,
             chosen.map(|((corner, it), _)| (corner, Some(it))),
         );
+        result
     }
 
     /// Moves vertices. The directions that were chosen follow where all that is around a vertex

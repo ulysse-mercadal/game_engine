@@ -73,11 +73,21 @@ fn show(popup: Popup, content: impl FnOnce(&mut Ui)) {
     popup
         .close_behavior(PopupCloseBehavior::CloseOnClick)
         .show(|ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let height = ui.ctx().content_rect().height() - 2.0 * MARGIN;
-            let entries = ScrollArea::vertical().min_scrolled_height(height);
-            entries.max_height(height).show(ui, content);
+            entries(ui, content);
         });
+}
+
+/// Draws the entries of a menu, one just below the other.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `content` - What draws the entries.
+fn entries(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    let height = ui.ctx().content_rect().height() - 2.0 * MARGIN;
+    let entries = ScrollArea::vertical().min_scrolled_height(height);
+    entries.max_height(height).show(ui, content);
 }
 
 /// A line of a menu.
@@ -169,10 +179,7 @@ impl<'a> Entry<'a> {
         let response = self.show(ui);
         let end = pos2(response.rect.right() - PADDING, response.rect.center().y);
         Icon::ChevronRight.paint(ui, end, SMALL, ink);
-        SubMenu::new().show(ui, &response, |ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            content(ui);
-        });
+        SubMenu::new().show(ui, &response, |ui| entries(ui, content));
     }
 
     /// Draws the entry, with the state that is set around it.

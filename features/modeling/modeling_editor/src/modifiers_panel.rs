@@ -5,7 +5,7 @@ use crate::modifier_actions::{
 };
 use crate::objects;
 use edit_mesh_types::EditableMesh;
-use editor_api::egui::{Response, RichText, ScrollArea, Ui};
+use editor_api::egui::{Response, ScrollArea, Ui};
 use editor_api::ui_kit::{
     Button, Entry, Heading, Icon, Theme, caption, empty_state, error_details, menu, tr,
 };
@@ -220,25 +220,33 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
             }
         }
         for group in groups {
-            let title = RichText::new(tr(group)).small();
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                ui.label(title.color(Theme::of(ui).muted));
+            Entry::new(tr(group)).show_menu(ui, |ui| {
+                let looks = looks.iter().filter(|look| look.group == group);
+                looks.for_each(|look| add_entry(ui, ctx, object, look.component));
             });
-            for look in looks.iter().filter(|look| look.group == group) {
-                let icon = ctx.looks.get(look.component);
-                let icon = icon.map_or(Icon::Modifier, |look| look.icon);
-                let label = tr(label(ctx.looks, look.component));
-                if Entry::new(label).icon(icon).show(ui).clicked() {
-                    ctx.commands.act(&AddModifier {
-                        object: Some(object),
-                        kind: look.component.to_owned(),
-                        ..AddModifier::default()
-                    });
-                }
-            }
         }
     });
+}
+
+/// A line of the menu that adds a modifier.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the panel can read and change.
+/// * `object` - The object.
+/// * `component` - The one of the modifier.
+fn add_entry(ui: &mut Ui, ctx: &mut PanelContext, object: Entity, component: &'static str) {
+    let icon = ctx.looks.get(component);
+    let icon = icon.map_or(Icon::Modifier, |look| look.icon);
+    let label = tr(label(ctx.looks, component));
+    if Entry::new(label).icon(icon).show(ui).clicked() {
+        ctx.commands.act(&AddModifier {
+            object: Some(object),
+            kind: component.to_owned(),
+            ..AddModifier::default()
+        });
+    }
 }
 
 /// The modifiers whose plugin runs.

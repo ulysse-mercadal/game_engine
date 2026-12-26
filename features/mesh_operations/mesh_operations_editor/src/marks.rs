@@ -12,7 +12,13 @@ pub fn looks() -> Vec<OperationLook> {
     let amount = || FieldLook::new("amount", "Strength").limits(0.0, 1.0);
     let vertex_crease = OperationEntry::new("Crease the vertices", &menus::VERTEX);
     let crease = edge("Crease").shortcut(Modifiers::SHIFT, Key::E);
+    let times = FieldLook::new("times", "Factor").at_least(0.0);
+    let thickness = OperationEntry::new("Change the thickness of the skin", &menus::VERTEX);
+    let thickness = thickness.shortcut(Modifiers::COMMAND, Key::A);
     vec![
+        OperationLook::new("mesh.change_thickness")
+            .field(times.decimals(3))
+            .entry(thickness.follows_mouse()),
         OperationLook::new("mesh.crease")
             .field(amount().decimals(2))
             .entry(crease.follows_mouse()),

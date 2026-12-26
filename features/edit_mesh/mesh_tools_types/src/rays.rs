@@ -65,6 +65,22 @@ impl SurfacePoint {
             .map(|(vertex, share)| values[*vertex as usize] * share)
             .sum()
     }
+
+    /// The closest place of the same triangle to another place.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh that has the triangle.
+    /// * `place` - Where to look from.
+    #[must_use]
+    pub fn moved_to(&self, mesh: &EditMesh, place: Vec3) -> Self {
+        let triangle = Triangle {
+            corners: self.vertices.map(|vertex| mesh.position(vertex)),
+            vertices: self.vertices,
+            face: self.face,
+        };
+        triangle.nearest(place)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -96,6 +112,24 @@ impl MeshRays {
         Self::of_faces(mesh, |_| true)
     }
 
+    /// The edges, to look for the closest place on them. What is found has the number of an edge instead of
+    /// the one of a face.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    pub fn edges(mesh: &EditMesh) -> Self {
+        let lines = (0..).zip(mesh.edges()).map(|(edge, [a, b])| {
+            let vertices = [*a, *b, *b];
+            Triangle {
+                corners: vertices.map(|vertex| mesh.position(vertex)),
+                vertices,
+                face: edge,
+            }
+        });
+        Self::of_triangles(lines.collect())
+    }
+
     /// Sorts the triangles of some faces in boxes.
     ///
     /// # Arguments
@@ -115,8 +149,17 @@ impl MeshRays {
             });
             triangles.collect::<Vec<_>>()
         });
+        Self::of_triangles(triangles.collect())
+    }
+
+    /// Sorts triangles in boxes.
+    ///
+    /// # Arguments
+    ///
+    /// * `triangles` - The triangles.
+    fn of_triangles(triangles: Vec<Triangle>) -> Self {
         let mut rays = Self {
-            triangles: triangles.collect(),
+            triangles,
             boxes: Vec::new(),
         };
         if !rays.triangles.is_empty() {
